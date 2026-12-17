@@ -12,13 +12,34 @@
 //!   fade   = rising linearly over `fadeIn` from 0, falling linearly over the last `fadeOut` to 0
 //! as ffmpeg's `atrim`, `afade` (its default triangular curve), `volume` and `adelay` take them, but evaluated at every
 //! sample rather than once per decoded frame.
+//!
+//! A sound at another speed (docs/decisions/media.md#speed) has a time `map` in place of `in + t`: [seconds from its
+//! start, its file's second] points joined by straight lines, so a keyed speed is sampled into it and the mixer reads
+//! no curve of its own. Its pitch is kept by default: [`Stretch`] lays grains of its file along the map by WSOLA
+//! (storytold's `craft-audio-dsp`), each one moved within a few milliseconds of where the map puts it to the place
+//! that continues the grain before it, so a voice at 2× is quicker, not higher. `pitch: "shift"` reads the file along
+//! the map instead, higher when faster, as tape is. Where the map holds still (a frame held, speed 0) it is silent.
 
+use craft_audio_dsp::stretch::Wsola;
 use serde::Deserialize;
 
 /// Samples a second, every sound's and the mix's.
 pub const RATE: u32 = 48_000;
 /// Channels, interleaved left then right.
 pub const CHANNELS: usize = 2;
+
+/// How a sound at another speed sounds: its pitch kept (time stretched, the default) or moved with its speed (read
+/// faster or slower, as tape is).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Pitch {
+    #[default]
+    Keep,
+    Shift,
+}
+
+/// Below this speed a sound holds still and is not heard: a held frame is silent.
+pub const HELD: f64 = 0.01;
 
 /// One sound of the film, as core/types.ts `Sound` says it (seconds).
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -39,9 +60,68 @@ pub struct Sound {
     /// a keyframed volume: [seconds from its start, level] points, in place of `volume`
     #[serde(default)]
     pub gain: Vec<(f64, f64)>,
+    /// at another speed: [seconds from its start, its file's second] points joined by straight lines, in place of
+    /// `in + t` (`in` is then its first point's)
+    #[serde(default)]
+    pub map: Vec<(f64, f64)>,
+    #[serde(default)]
+    pub pitch: Pitch,
+}
+
+impl From<&moga_format::sounds::Sound> for Sound {
+    /// A TSX composition's sound as its track places it (moga_format::sounds), as the mixer takes it.
+    fn from(s: &moga_format::sounds::Sound) -> Sound {
+        Sound {
+            src: s.src.clone(),
+            video: s.video,
+            at: s.at,
+            skip: s.skip,
+            dur: Some(s.dur),
+            volume: s.volume,
+            fade_in: s.fade_in,
+            fade_out: s.fade_out,
+            gain: s.gain.clone(),
+            map: s.map.clone(),
+            pitch: if s.pitch.as_deref() == Some("shift") {
+                Pitch::Shift
+            } else {
+                Pitch::Keep
+            },
+        }
+    }
 }
 
 impl Sound {
+    /// Its file's second `t` seconds from its start: `in + t`, or along its map (the first or last straight line
+    /// carried on before or after it).
+    pub fn source(&self, t: f64) -> f64 {
+        let m = &self.map;
+        match m.len() {
+            0 => self.skip + t,
+            1 => m[0].1,
+            n => {
+                let k = m.partition_point(|p| p.0 <= t).clamp(1, n - 1);
+                let ((a, sa), (b, sb)) = (m[k - 1], m[k]);
+                if b > a {
+                    sa + (sb - sa) * (t - a) / (b - a)
+                } else {
+                    sb
+                }
+            }
+        }
+    }
+
+    /// Its file's seconds a second `t` seconds from its start: 1, or its map's slope there.
+    pub fn speed(&self, t: f64) -> f64 {
+        let m = &self.map;
+        if m.len() < 2 {
+            return if m.is_empty() { 1.0 } else { 0.0 };
+        }
+        let k = m.partition_point(|p| p.0 <= t).clamp(1, m.len() - 1);
+        let ((a, sa), (b, sb)) = (m[k - 1], m[k]);
+        if b > a { (sb - sa) / (b - a) } else { 0.0 }
+    }
+
     /// Its level `t` seconds from its start (core/types.ts `gainAt`).
     pub fn level(&self, t: f64) -> f64 {
         let g = &self.gain;
@@ -65,7 +145,7 @@ impl Sound {
     }
 
     /// Its fade `t` seconds from its start, when it lasts `dur`.
-    fn fade(&self, t: f64, dur: f64) -> f64 {
+    pub fn fade(&self, t: f64, dur: f64) -> f64 {
         let mut f = 1.0;
         if let Some(d) = self.fade_in.filter(|d| *d > 0.0) {
             f *= (t / d).clamp(0.0, 1.0);
@@ -76,6 +156,120 @@ impl Sound {
             f *= ((dur - t) / d).clamp(0.0, 1.0);
         }
         f
+    }
+}
+
+/// WSOLA grains are chained from one to the next, and laid afresh (at the place that continues where the grain before
+/// would have been) every this many: so a stretch of the film is the same mixed alone or as part of the whole, and a
+/// player that jumps lays at most this many grains to get going again.
+const ANCHOR: i64 = 16;
+/// Farther apart than this (frames) a grain's nominal place and the continuation of the one before are not matched:
+/// at a speed that high nothing would match.
+const REACH: i64 = RATE as i64 / 4;
+
+/// A sound read through its time map at [`RATE`], frame by frame (frames counted from its start): its pitch kept by
+/// WSOLA, or moved with its speed. Holds the grains it laid last, so frames asked for in order lay each grain once.
+pub struct Stretch {
+    wsola: Wsola,
+    hop: i64,
+    /// the last grain laid, where it is read from, and where the one before it is
+    last: Option<(i64, i64, i64)>,
+    guide: Vec<f32>,
+}
+
+impl Default for Stretch {
+    fn default() -> Self {
+        let wsola = Wsola::new(RATE);
+        let hop = wsola.hop() as i64;
+        Self {
+            wsola,
+            hop,
+            last: None,
+            guide: Vec::new(),
+        }
+    }
+}
+
+impl Stretch {
+    /// Where grain `j` would be read from: its file's frame at the grain's start, along the map.
+    fn nominal(&self, s: &Sound, j: i64) -> i64 {
+        (s.source((j * self.hop) as f64 / RATE as f64) * RATE as f64).round() as i64
+    }
+
+    /// Where grain `j` is read from, given where the grain before it is (a fresh lay at an anchor ignores it).
+    fn lay(
+        &mut self,
+        s: &Sound,
+        j: i64,
+        before: i64,
+        read: &mut impl FnMut(i64) -> [f32; 2],
+    ) -> i64 {
+        let h = self.hop;
+        let continuation = if j.rem_euclid(ANCHOR) == 0 {
+            self.nominal(s, j - 1) + h
+        } else {
+            before + h
+        };
+        let nominal = self.nominal(s, j);
+        let tol = self.wsola.tolerance() as i64;
+        let (lo, hi) = (
+            continuation.min(nominal - tol),
+            continuation.max(nominal + tol) + h,
+        );
+        if hi - lo > REACH {
+            return nominal;
+        }
+        self.guide.clear();
+        self.guide.extend((lo..hi).map(|i| {
+            let [l, r] = read(i);
+            0.5 * (l + r)
+        }));
+        lo + self
+            .wsola
+            .align(&self.guide, continuation - lo, nominal - lo)
+    }
+
+    /// Where grains `j` and `j - 1` are read from: on from the last laid, else laid from the anchor before.
+    fn grains(&mut self, s: &Sound, j: i64, read: &mut impl FnMut(i64) -> [f32; 2]) -> (i64, i64) {
+        match self.last {
+            Some((k, p, before)) if k == j => return (p, before),
+            Some((k, p, _)) if k + 1 == j => {
+                let next = self.lay(s, j, p, read);
+                self.last = Some((j, next, p));
+                return (next, p);
+            }
+            _ => {}
+        }
+        let a = (j - 1).div_euclid(ANCHOR) * ANCHOR;
+        let mut before = self.nominal(s, a - 1);
+        let mut p = self.lay(s, a, before, read);
+        for k in a + 1..=j {
+            before = p;
+            p = self.lay(s, k, before, read);
+        }
+        self.last = Some((j, p, before));
+        (p, before)
+    }
+
+    /// Its frame `n` (from its start) on both channels, reading its file's frames through `read` (silence outside it).
+    pub fn frame(&mut self, s: &Sound, n: i64, read: &mut impl FnMut(i64) -> [f32; 2]) -> [f32; 2] {
+        let t = n as f64 / RATE as f64;
+        if s.speed(t).abs() < HELD {
+            return [0.0; 2];
+        }
+        if s.pitch == Pitch::Shift {
+            let x = s.source(t) * RATE as f64;
+            let i = x.floor() as i64;
+            let f = (x - i as f64) as f32;
+            let ([a, b], [c, d]) = (read(i), read(i + 1));
+            return [a + (c - a) * f, b + (d - b) * f];
+        }
+        let h = self.hop;
+        let (j, r) = (n.div_euclid(h), n.rem_euclid(h));
+        let (p, before) = self.grains(s, j, read);
+        let w = self.wsola.rise(r as usize);
+        let ([a, b], [c, d]) = (read(before + h + r), read(p + r));
+        [a * (1.0 - w) + c * w, b * (1.0 - w) + d * w]
     }
 }
 
@@ -103,6 +297,30 @@ pub fn mix<'a>(
         // the sound's own frames, and where in the mix its first one lands (frames from the stretch's start)
         let have = pcm.len() / CHANNELS;
         let start = ((s.at - from) * rate).round() as i64;
+        if !s.map.is_empty() {
+            // along its map: as long as it lasts, its file read where the map says (silence past its end)
+            let len = s.dur.unwrap_or_else(|| s.map.last().map_or(0.0, |p| p.0));
+            let last = (len * rate).round() as i64;
+            let mut read = |i: i64| -> [f32; 2] {
+                if i < 0 || i as usize >= have {
+                    return [0.0; 2];
+                }
+                let o = i as usize * CHANNELS;
+                [pcm[o], pcm[o + 1]]
+            };
+            let mut stretch = Stretch::default();
+            for n in start.max(0)..(start + last).min(frames as i64) {
+                let k = n - start;
+                let t = k as f64 / rate;
+                let g = (s.level(t) * s.fade(t, len)) as f32;
+                let [l, r] = stretch.frame(s, k, &mut read);
+                let o = n as usize * CHANNELS;
+                out[o] += l * g;
+                out[o + 1] += r * g;
+                any = true;
+            }
+            continue;
+        }
         let first = (s.skip * rate).round() as i64;
         let last = if dur.is_finite() {
             ((dur * rate).round() as i64).min(have as i64 - first)
@@ -228,5 +446,125 @@ mod tests {
             ..Default::default()
         };
         assert!(mix(std::slice::from_ref(&a), |_| None, 0.0, 1.0).is_err());
+    }
+
+    /// a sine at `hz` on both channels for `seconds`
+    fn sine(hz: f64, seconds: f64) -> Vec<f32> {
+        (0..(seconds * RATE as f64) as usize)
+            .flat_map(|i| {
+                let v = (std::f64::consts::TAU * hz * i as f64 / RATE as f64).sin() as f32 * 0.5;
+                [v, v]
+            })
+            .collect()
+    }
+
+    /// upward zero crossings a second of the left channel over [a, b) seconds
+    fn pitch(mix: &[f32], a: f64, b: f64) -> f64 {
+        let (i, j) = ((a * RATE as f64) as usize, (b * RATE as f64) as usize);
+        let ups = (i + 1..j)
+            .filter(|&n| mix[(n - 1) * CHANNELS] < 0.0 && mix[n * CHANNELS] >= 0.0)
+            .count();
+        ups as f64 / (b - a)
+    }
+
+    fn timed(map: Vec<(f64, f64)>, pitch: Pitch, dur: f64) -> Sound {
+        Sound {
+            src: "a".into(),
+            dur: Some(dur),
+            map,
+            pitch,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn at_twice_the_speed_a_tone_keeps_its_pitch_or_rises_an_octave() {
+        let a = sine(440.0, 4.0);
+        // 4 s of file in 2 s
+        let map = vec![(0.0, 0.0), (2.0, 4.0)];
+        let kept = mix(
+            &[timed(map.clone(), Pitch::Keep, 2.0)],
+            |_| Some(&a[..]),
+            0.0,
+            2.0,
+        )
+        .unwrap()
+        .unwrap();
+        let hz = pitch(&kept, 0.2, 1.8);
+        assert!((hz - 440.0).abs() < 5.0, "kept at {hz} Hz");
+        let level = kept[(RATE as usize) * CHANNELS..(RATE as usize + 4800) * CHANNELS]
+            .iter()
+            .fold(0f32, |m, v| m.max(v.abs()));
+        assert!((level - 0.5).abs() < 0.05, "level {level}");
+        let shifted = mix(&[timed(map, Pitch::Shift, 2.0)], |_| Some(&a[..]), 0.0, 2.0)
+            .unwrap()
+            .unwrap();
+        let hz = pitch(&shifted, 0.2, 1.8);
+        assert!((hz - 880.0).abs() < 5.0, "shifted to {hz} Hz");
+    }
+
+    #[test]
+    fn at_its_own_speed_the_map_plays_the_file_as_it_is() {
+        let a: Vec<f32> = (0..2 * RATE as usize)
+            .flat_map(|i| [(i % 97) as f32, 1.0])
+            .collect();
+        let plain = mix(
+            &[Sound {
+                src: "a".into(),
+                skip: 0.5,
+                dur: Some(1.0),
+                ..Default::default()
+            }],
+            |_| Some(&a[..]),
+            0.0,
+            1.0,
+        )
+        .unwrap()
+        .unwrap();
+        let mapped = mix(
+            &[timed(vec![(0.0, 0.5), (1.0, 1.5)], Pitch::Keep, 1.0)],
+            |_| Some(&a[..]),
+            0.0,
+            1.0,
+        )
+        .unwrap()
+        .unwrap();
+        let worst = plain
+            .iter()
+            .zip(&mapped)
+            .map(|(x, y)| (x - y).abs())
+            .fold(0f32, f32::max);
+        assert!(worst < 1e-3, "worst {worst}");
+    }
+
+    #[test]
+    fn a_held_stretch_is_silent_and_a_stretch_mixed_alone_is_the_whole_mix_there() {
+        let a = sine(220.0, 6.0);
+        // 1 s at 1.5×, held for a second, then 1 s at 0.5×
+        let s = timed(
+            vec![(0.0, 0.0), (1.0, 1.5), (2.0, 1.5), (3.0, 2.0)],
+            Pitch::Keep,
+            3.0,
+        );
+        let whole = mix(std::slice::from_ref(&s), |_| Some(&a[..]), 0.0, 3.0)
+            .unwrap()
+            .unwrap();
+        assert!(
+            whole[(1.2 * RATE as f64) as usize * CHANNELS..(1.8 * RATE as f64) as usize * CHANNELS]
+                .iter()
+                .all(|v| *v == 0.0)
+        );
+        let hz = pitch(&whole, 2.2, 2.9);
+        assert!((hz - 220.0).abs() < 5.0, "slowed at {hz} Hz");
+        let part = mix(std::slice::from_ref(&s), |_| Some(&a[..]), 2.3, 0.4)
+            .unwrap()
+            .unwrap();
+        let o = (2.3 * RATE as f64).round() as usize * CHANNELS;
+        let worst = part
+            .iter()
+            .zip(&whole[o..])
+            .map(|(x, y)| (x - y).abs())
+            .fold(0f32, f32::max);
+        assert!(worst < 1e-6, "worst {worst}");
     }
 }

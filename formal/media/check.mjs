@@ -1,4 +1,4 @@
-// Model-checks formal/media/MediaQuota.tla with TLC, once per config, and compares each result with what the config
+// Model-checks the media quota and the projects sharing it with TLC, once per config, and compares each result with what the config
 // is expected to give (EXPECT below); formal/tlc.mjs runs it. docs/decisions/sync.md#media-quota is the design.
 import path from 'node:path';
 import { check } from '../tlc.mjs';
@@ -24,4 +24,13 @@ const EXPECT = {
   ProxyExport: 'NeverExportProxy violated',
 };
 
-check(here, 'MediaQuota', EXPECT);
+check(here, 'MediaQuota', EXPECT, [
+  {
+    module: 'MediaProjects',
+    expect: {
+      MediaProjects: 'pass',
+      StaleQuota: 'WithinQuota violated', // two projects both take the last slot
+      DropShared: 'Readable violated', // deleting A lets the sweep remove B's file
+    },
+  },
+]);

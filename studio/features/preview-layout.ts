@@ -11,6 +11,19 @@ export function columnSizes(height: number, needs: number, topShare: number | nu
   return { top, topMin, topMax, middleMin };
 }
 
+export type PropertyField = 'number' | 'color' | 'boolean' | 'choice' | 'wide';
+
+/** Budget the width *inside* the row after the tree lanes and padding. The
+ * label is independent of the current value, so scrubbing cannot reflow it. */
+export function propertyFits(width: number, label: string, field: PropertyField, keyable: boolean, stops: number, keyBelow = false) {
+  if (field === 'wide' || (!keyBelow && width < 156)) return false;
+  // At label-large size, allow a full em for wide glyphs and half for Latin.
+  const text = Array.from(label).reduce((w, c) => w + (/^[a-z0-9 .]$/.test(c) ? 8 : 14), 0);
+  const editor = field === 'number' ? 64 : field === 'boolean' ? 52 : 128;
+  const count = stops ? (keyBelow ? 28 : 36) + String(stops).length * 8 : 0;
+  return text <= 84 && width >= text + count + editor + (keyable && !keyBelow ? 36 : 0) + 8;
+}
+
 type Track = { id: string; name?: string; label: string; clips: readonly { element: string }[] };
 export type TrackGroup<T> = { track?: Track; items: T[] };
 export function trackGroups<T extends { id: string; start: number }>(tracks: readonly Track[] | null, items: T[], filtered: boolean): TrackGroup<T>[] {

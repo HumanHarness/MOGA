@@ -13,6 +13,7 @@
 //! decoded is placed by its own time, so a decoder that drops or repeats a frame never shifts the ones after it.
 
 use super::{Backend, Decoder, Error, Layout, Picture, Pool, Timing, YuvMatrix, err, timing_of};
+use crate::yuv::{Chroma, Packed, Planes, Sampling};
 use ffmpeg_sys_next as ff;
 use std::ffi::{CStr, CString, c_int};
 use std::os::unix::ffi::OsStringExt;
@@ -34,32 +35,6 @@ const SWS_ACCURATE_RND: c_int = 0x40000;
 const SWS_FULL_CHR_H_INT: c_int = 0x2000;
 /// swscale's `SWS_CS_DEFAULT` (BT.601), for the RGB side of a conversion, where it is not used.
 const SWS_CS_DEFAULT: c_int = 5;
-/// libavutil's `AVContentLightMetadata` (content_light_level.h) and `AVMasteringDisplayMetadata`
-/// (mastering_display_metadata.h), the side data's layout: written out here because ffmpeg-sys-next's bindings do not
-/// include those headers.
-#[repr(C)]
-struct ContentLight {
-    #[allow(non_snake_case)]
-    MaxCLL: u32,
-    #[allow(non_snake_case, dead_code)]
-    MaxFALL: u32,
-}
-#[repr(C)]
-struct MasteringDisplay {
-    #[allow(dead_code)]
-    display_primaries: [[ff::AVRational; 2]; 3],
-    #[allow(dead_code)]
-    white_point: [ff::AVRational; 2],
-    #[allow(dead_code)]
-    min_luminance: ff::AVRational,
-    max_luminance: ff::AVRational,
-    #[allow(dead_code)]
-    has_primaries: c_int,
-    has_luminance: c_int,
-}
-/// Clips decoding on the hardware device at once; past it, in software. A film rarely shows more clips than this at
-/// once.
-const HW_SESSIONS: usize = 6;
 /// NVDEC frames a clip leaves on the GPU at once ([`CudaFrame`]); past it they come down to memory. The renderer and the
 /// reader ahead hold a few each: 8 at 4K is about 100 MB of video memory a clip.
 #[cfg(target_os = "linux")]
@@ -116,7 +91,7 @@ fn devices() -> &'static [Device] {
         // a device this machine has not got is no error to say
         let level = unsafe { ff::av_log_get_level() };
         unsafe { ff::av_log_set_level(ff::AV_LOG_QUIET) };
-        let made = order
+        let made: Vec<Device> = order
             .into_iter()
             .filter_map(|kind| {
                 let node = match kind {
@@ -140,36 +115,68 @@ fn devices() -> &'static [Device] {
             })
             .collect();
         unsafe { ff::av_log_set_level(level) };
+        #[cfg(target_os = "linux")]
+        if made.iter().any(|d| d.kind == AV_HWDEVICE_TYPE_CUDA) {
+            let _ = std::thread::Builder::new()
+                .name("moga-decoder-busy".into())
+                .spawn(sample_nvdec);
+        }
         made
     })
 }
 
-/// Clips decoding on a hardware device now.
-static HW_IN_USE: AtomicUsize = AtomicUsize::new(0);
+/// A clip's place on the hardware device ([`super::places`]), given back when its decoder goes.
+type Session = super::places::Place;
 
-/// A place among the hardware sessions, given back when the clip's decoder goes.
-struct Session;
-
-impl Session {
-    fn take(overlap: bool) -> Option<Self> {
-        HW_IN_USE
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                (n < HW_SESSIONS + usize::from(overlap) * super::PREROLL_STEPS).then_some(n + 1)
-            })
-            .ok()
-            .map(|_| Session)
+/// Samples NVDEC's busy share once a second for [`super::places`] through NVML (`libnvidia-ml.so.1`, opened at run time
+/// as libcuda is), on the GPU libav's CUDA device decodes on: CUDA's device 0, found in NVML by its PCI bus id. Without
+/// NVML nothing is sampled and the places stay at [`super::places::START`], the count before #1656; VA-API has no such
+/// counter.
+#[cfg(target_os = "linux")]
+fn sample_nvdec() {
+    use std::ffi::{c_char, c_uint, c_void};
+    type Status = c_int;
+    type Util = unsafe extern "C" fn(*mut c_void, *mut c_uint, *mut c_uint) -> Status;
+    // SAFETY: NVIDIA's driver libraries, whose symbols have the signatures cuda.h and nvml.h give them; the libraries
+    // stay loaded for the process (the thread never returns once it samples)
+    let opened = unsafe {
+        (|| {
+            let cuda = libloading::Library::new("libcuda.so.1").ok()?;
+            let init: unsafe extern "C" fn(c_uint) -> Status = *cuda.get(b"cuInit\0").ok()?;
+            let device: unsafe extern "C" fn(*mut c_int, c_int) -> Status =
+                *cuda.get(b"cuDeviceGet\0").ok()?;
+            let bus: unsafe extern "C" fn(*mut c_char, c_int, c_int) -> Status =
+                *cuda.get(b"cuDeviceGetPCIBusId\0").ok()?;
+            let (mut d, mut id) = (0, [0 as c_char; 32]);
+            if init(0) != 0
+                || device(&mut d, 0) != 0
+                || bus(id.as_mut_ptr(), id.len() as c_int, d) != 0
+            {
+                return None;
+            }
+            let nvml = libloading::Library::new("libnvidia-ml.so.1").ok()?;
+            let start: unsafe extern "C" fn() -> Status = *nvml.get(b"nvmlInit_v2\0").ok()?;
+            let by_bus: unsafe extern "C" fn(*const c_char, *mut *mut c_void) -> Status =
+                *nvml.get(b"nvmlDeviceGetHandleByPciBusId_v2\0").ok()?;
+            let util: Util = *nvml.get(b"nvmlDeviceGetDecoderUtilization\0").ok()?;
+            let mut handle = ptr::null_mut();
+            if start() != 0 || by_bus(id.as_ptr(), &mut handle) != 0 {
+                return None;
+            }
+            Some((cuda, nvml, handle, util))
+        })()
+    };
+    let Some((_cuda, _nvml, handle, util)) = opened else {
+        return;
+    };
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let (mut percent, mut period) = (0, 0);
+        // SAFETY: a handle NVML gave, for a device that stays while the driver is loaded
+        if unsafe { util(handle, &mut percent, &mut period) } == 0 {
+            super::places::places().busy(f64::from(percent.min(100)) / 100.0);
+        }
     }
-}
-
-impl Drop for Session {
-    fn drop(&mut self) {
-        HW_IN_USE.fetch_sub(1, Ordering::AcqRel);
-    }
-}
-
-/// Hardware sessions open now (for tests and reports).
-pub fn hardware_sessions() -> usize {
-    HW_IN_USE.load(Ordering::Acquire)
 }
 
 fn averr(code: c_int) -> String {
@@ -208,16 +215,32 @@ impl Backend for Libav {
         "libav"
     }
 
-    fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
-        Clip::open(path, self.hardware, false).map(|c| Box::new(c) as Box<dyn Decoder>)
+    fn open_clip(
+        &self,
+        path: &Path,
+        colour: Option<crate::colour::Source>,
+    ) -> Result<Box<dyn Decoder>, Error> {
+        Clip::open(path, colour, self.hardware, false).map(|c| Box::new(c) as Box<dyn Decoder>)
     }
 
     fn can_preroll(&self) -> bool {
-        HW_IN_USE.load(Ordering::Acquire) < HW_SESSIONS + super::PREROLL_STEPS
+        super::places::places().room(super::PREROLL_STEPS)
     }
 
-    fn open_preroll(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
-        Clip::open(path, self.hardware, true).map(|c| Box::new(c) as Box<dyn Decoder>)
+    fn has_room(&self, clip: u64, software: bool) -> bool {
+        !software
+            && self.hardware != Hardware::Off
+            && !devices().is_empty()
+            && super::places::places().offer(clip)
+            || super::places::software().offer(clip)
+    }
+
+    fn open_preroll(
+        &self,
+        path: &Path,
+        colour: Option<crate::colour::Source>,
+    ) -> Result<Box<dyn Decoder>, Error> {
+        Clip::open(path, colour, self.hardware, true).map(|c| Box::new(c) as Box<dyn Decoder>)
     }
 }
 
@@ -232,6 +255,8 @@ struct Clip {
     ctx: *mut ff::AVCodecContext,
     /// on a hardware device, with its pixel format there and its place among the sessions
     hw: Option<(ff::AVPixelFormat, Session)>,
+    /// its place among the software decoders ([`super::places::software`]) while it decodes in software
+    cpu: Option<super::places::Place>,
     packet: *mut ff::AVPacket,
     frame: *mut ff::AVFrame,
     soft: *mut ff::AVFrame,
@@ -241,7 +266,8 @@ struct Clip {
     size: (u32, u32),
     turn: u8,
     colour: crate::colour::Source,
-    nv12: Option<YuvMatrix>,
+    /// decoded as its planes (`Layout::Nv12`; camera Log's as `Layout::Yuv`, 16 bits), or as RGBA
+    planes: Option<Layout>,
     /// the frame the decoder puts out next, when it is decoding on from a known place
     next: Option<usize>,
     /// the demuxer reached its end and the decoder was asked to drain
@@ -271,7 +297,12 @@ impl Drop for Clip {
 }
 
 impl Clip {
-    fn open(path: &Path, hardware: Hardware, overlap: bool) -> Result<Self, Error> {
+    fn open(
+        path: &Path,
+        interpretation: Option<crate::colour::Source>,
+        hardware: Hardware,
+        overlap: bool,
+    ) -> Result<Self, Error> {
         static QUIET: OnceLock<()> = OnceLock::new();
         QUIET.get_or_init(|| unsafe { ff::av_log_set_level(ff::AV_LOG_ERROR) });
         let shown = path.display().to_string();
@@ -286,6 +317,7 @@ impl Clip {
             codec: ptr::null(),
             ctx: ptr::null_mut(),
             hw: None,
+            cpu: None,
             packet: unsafe { ff::av_packet_alloc() },
             frame: unsafe { ff::av_frame_alloc() },
             soft: unsafe { ff::av_frame_alloc() },
@@ -294,7 +326,7 @@ impl Clip {
             size: (0, 0),
             turn: 0,
             colour: crate::colour::Source::default(),
-            nv12: None,
+            planes: None,
             next: None,
             drained: false,
             pool: Pool::default(),
@@ -385,6 +417,8 @@ impl Clip {
             .filter(|m| m.has_luminance != 0 && m.max_luminance.den != 0)
             .map(|m| m.max_luminance.num as f64 / m.max_luminance.den as f64);
             clip.colour = clip.colour.with_light(cll, mastering);
+            // what a person said it was recorded in, over its tags
+            clip.colour = interpretation.unwrap_or(clip.colour);
             // as the ffmpeg process: 8-bit 4:2:0 in limited range as NV12, its matrix as tagged, untagged BT.601
             let space = name(ff::av_color_space_name((*par).color_space));
             let matrix = match space.as_deref() {
@@ -398,18 +432,49 @@ impl Clip {
             >((*par).format)));
             let range = name(ff::av_color_range_name((*par).color_range));
             let (cw, ch) = clip.size;
-            clip.nv12 = matrix.filter(|_| {
-                clip.colour.is_srgb()
-                    && matches!(pix.as_deref(), Some("yuv420p" | "nv12"))
-                    && range.as_deref() != Some("pc")
-                    && cw % 2 == 0
-                    && ch % 2 == 0
-            });
+            let even = cw % 2 == 0 && ch % 2 == 0;
+            let pix = pix.as_deref().unwrap_or("");
+            clip.planes = if clip.colour.is_log() {
+                // camera Log as its planes, in all their bits and its own range (swscale keeps it, from Y′CbCr to
+                // Y′CbCr), which the renderer reads as code values (yuv::Planes::reading); its matrix as tagged
+                let matrix = match space.as_deref() {
+                    Some("bt2020nc" | "bt2020c") => YuvMatrix::Bt2020,
+                    _ => matrix.unwrap_or(YuvMatrix::Bt709),
+                };
+                let sampling = if pix.contains("444") {
+                    Sampling::S444
+                } else if pix.contains("422") && even {
+                    Sampling::S422
+                } else {
+                    Sampling::S420
+                };
+                Some(Layout::Yuv(Packed {
+                    planes: Planes {
+                        matrix,
+                        sixteen: true,
+                        full_range: range.as_deref() == Some("pc"),
+                        chroma: Chroma::Linear,
+                        codes: false,
+                    },
+                    sampling,
+                    alpha: false,
+                }))
+            } else {
+                matrix
+                    .filter(|_| {
+                        clip.colour.is_srgb()
+                            && matches!(pix, "yuv420p" | "nv12")
+                            && range.as_deref() != Some("pc")
+                            && even
+                    })
+                    .map(Layout::Nv12)
+            };
             // read once per file (#1542)
             let path = std::path::PathBuf::from(&clip.path);
             let timing = super::scanned("libav", &path, || clip.scan())?;
             clip.timing = timing;
-            clip.open_decoder(hardware == Hardware::Auto && clip.nv12.is_some(), overlap)?;
+            let nv12 = matches!(clip.planes, Some(Layout::Nv12(_)));
+            clip.open_decoder(hardware == Hardware::Auto && nv12, overlap)?;
         }
         Ok(clip)
     }
@@ -457,11 +522,13 @@ impl Clip {
                     (*self.ctx).opaque = format as c_int as usize as *mut std::ffi::c_void;
                     (*self.ctx).get_format = Some(get_format);
                     self.hw = Some((format, session));
+                    self.cpu = None;
                 }
                 None => {
-                    // threads enough to keep up, leaving the rest to the encoder and the other clips
-                    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
-                    (*self.ctx).thread_count = (cores / 2).clamp(1, 8) as c_int;
+                    self.cpu = Some(super::places::software().hold());
+                    // threads enough to keep up, leaving the rest to the encoder and the other clips; started from the
+                    // clip's own decoding thread, they take its priority, below the drawing (`cpu`)
+                    (*self.ctx).thread_count = super::cpu::threads() as c_int;
                     (*self.ctx).thread_type = (ff::FF_THREAD_FRAME | ff::FF_THREAD_SLICE) as c_int;
                 }
             }
@@ -494,7 +561,9 @@ impl Clip {
                 if c.device_type == d.kind
                     && c.methods & ff::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as c_int != 0
                 {
-                    return Session::take(overlap).map(|s| (d.ctx, c.pix_fmt, s));
+                    return super::places::places()
+                        .take(usize::from(overlap) * super::PREROLL_STEPS)
+                        .map(|s| (d.ctx, c.pix_fmt, s));
                 }
                 i += 1;
             }
@@ -640,51 +709,55 @@ impl Clip {
             };
             let (w, h) = self.size;
             let layout = self.layout();
-            let mut buf = self.pool.take(layout.bytes(w, h));
             let f = &*src;
             let same = f.width as u32 == w && f.height as u32 == h;
             let format = f.format;
-            if same
+            // a frame decoded without an alpha plane (any but ProRes 4444, VP9 or HEVC with alpha) is opaque
+            let desc =
+                ff::av_pix_fmt_desc_get(std::mem::transmute::<c_int, ff::AVPixelFormat>(format));
+            let opaque = !desc.is_null() && (*desc).flags & ff::AV_PIX_FMT_FLAG_ALPHA as u64 == 0;
+            // the decoder's row of plane `i`
+            let line = |i: usize, y: usize, n: usize| {
+                std::slice::from_raw_parts(f.data[i].add(y * f.linesize[i] as usize), n)
+            };
+            // straight into the buffer the renderer copies from, when it does (`staging::pack`)
+            let mut p = if same
                 && matches!(layout, Layout::Nv12(_))
                 && format == ff::AVPixelFormat::AV_PIX_FMT_NV12 as c_int
             {
-                copy_plane(f.data[0], f.linesize[0], w as usize, h as usize, &mut buf);
-                let luma = (w * h) as usize;
-                copy_plane(
-                    f.data[1],
-                    f.linesize[1],
-                    w as usize,
-                    h as usize / 2,
-                    &mut buf[luma..],
-                );
+                super::staging::pack(w, h, layout, opaque, &self.pool, |plane, y, row| {
+                    row.copy_from_slice(line(plane, y, row.len()))
+                })
             } else if same
                 && matches!(layout, Layout::Nv12(_))
                 && format == ff::AVPixelFormat::AV_PIX_FMT_YUV420P as c_int
             {
-                copy_plane(f.data[0], f.linesize[0], w as usize, h as usize, &mut buf);
-                let luma = (w * h) as usize;
-                let (cw, ch) = (w as usize / 2, h as usize / 2);
-                for y in 0..ch {
-                    let u =
-                        std::slice::from_raw_parts(f.data[1].add(y * f.linesize[1] as usize), cw);
-                    let v =
-                        std::slice::from_raw_parts(f.data[2].add(y * f.linesize[2] as usize), cw);
-                    let row = &mut buf[luma + y * cw * 2..luma + (y + 1) * cw * 2];
-                    for x in 0..cw {
-                        row[2 * x] = u[x];
-                        row[2 * x + 1] = v[x];
+                super::staging::pack(w, h, layout, opaque, &self.pool, |plane, y, row| {
+                    if plane == 0 {
+                        row.copy_from_slice(line(0, y, row.len()));
+                        return;
                     }
-                }
+                    let cw = row.len() / 2;
+                    for ((o, &u), &v) in row
+                        .as_chunks_mut::<2>()
+                        .0
+                        .iter_mut()
+                        .zip(line(1, y, cw))
+                        .zip(line(2, y, cw))
+                    {
+                        *o = [u, v];
+                    }
+                })
             } else {
+                let mut buf = self.pool.take(layout.bytes(w, h));
                 self.scale(src, &mut buf)?;
-            }
-            let mut p = Picture::new(w, h, layout, buf, self.turn);
-            // a frame decoded without an alpha plane (any but ProRes 4444, VP9 or HEVC with alpha) is opaque
-            let desc =
-                ff::av_pix_fmt_desc_get(std::mem::transmute::<c_int, ff::AVPixelFormat>(format));
-            p.opaque = !desc.is_null() && (*desc).flags & ff::AV_PIX_FMT_FLAG_ALPHA as u64 == 0;
+                let mut p = Picture::new(w, h, layout, buf, self.turn);
+                p.opaque = opaque;
+                p.pool = Some(self.pool.clone());
+                p
+            };
+            p.turn = self.turn;
             p.colour = self.colour;
-            p.pool = Some(self.pool.clone());
             Ok(p)
         }
     }
@@ -731,6 +804,11 @@ impl Clip {
         let layout = self.layout();
         let (out, planes): (ff::AVPixelFormat, usize) = match layout {
             Layout::Nv12(_) => (ff::AVPixelFormat::AV_PIX_FMT_NV12, 2),
+            Layout::Yuv(p) => match p.sampling {
+                Sampling::S420 => (ff::AVPixelFormat::AV_PIX_FMT_P016LE, 2),
+                Sampling::S422 => (ff::AVPixelFormat::AV_PIX_FMT_P216LE, 2),
+                Sampling::S444 => (ff::AVPixelFormat::AV_PIX_FMT_P416LE, 2),
+            },
             Layout::Rgba16 => (ff::AVPixelFormat::AV_PIX_FMT_RGBA64LE, 1),
             _ => (ff::AVPixelFormat::AV_PIX_FMT_RGBA, 1),
         };
@@ -771,14 +849,18 @@ impl Clip {
                 );
             }
             let bpp = layout.bytes_per_pixel() as usize;
-            let luma = (w * h) as usize;
+            let luma = (w * h) as usize * bpp;
             let mut dst = [ptr::null_mut::<u8>(); 4];
             let mut stride = [0 as c_int; 4];
             dst[0] = buf.as_mut_ptr();
             stride[0] = (w as usize * bpp) as c_int;
             if planes == 2 {
+                // Cb and Cr interleaved, at the chroma plane's width
+                let cw = layout
+                    .yuv()
+                    .map_or(w.div_ceil(2), |p| p.sampling.chroma(w, h).0);
                 dst[1] = buf.as_mut_ptr().add(luma);
-                stride[1] = w as c_int;
+                stride[1] = (cw as usize * 2 * bpp) as c_int;
             }
             let r = ff::sws_scale(
                 self.sws,
@@ -806,8 +888,8 @@ impl Clip {
     }
 
     fn layout(&self) -> Layout {
-        if let Some(m) = self.nv12 {
-            Layout::Nv12(m)
+        if let Some(l) = self.planes {
+            l
         } else if self.colour.is_srgb() {
             Layout::Rgba8
         } else {
@@ -996,10 +1078,10 @@ mod tests {
         let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let path = sample("app.webm");
         let mut reference = super::super::ffmpeg::Ffmpeg::default()
-            .open_clip(&path)
+            .open_clip(&path, None)
             .unwrap();
         for hardware in [Hardware::Off, Hardware::Auto] {
-            let mut clip = Libav { hardware }.open_clip(&path).unwrap();
+            let mut clip = Libav { hardware }.open_clip(&path, None).unwrap();
             assert_eq!(clip.timing().times, reference.timing().times);
             for i in [0, 1, 2, 30, 5, 89, 31, 0] {
                 let a = clip.frame(i).unwrap();
@@ -1032,13 +1114,13 @@ mod tests {
         let names = ["app.webm", "studio-take.webm", "app.webm"];
         let mut clips: Vec<_> = names
             .iter()
-            .map(|n| Libav::default().open_clip(&sample(n)).unwrap())
+            .map(|n| Libav::default().open_clip(&sample(n), None).unwrap())
             .collect();
         let mut refs: Vec<_> = names
             .iter()
             .map(|n| {
                 super::super::ffmpeg::Ffmpeg::default()
-                    .open_clip(&sample(n))
+                    .open_clip(&sample(n), None)
                     .unwrap()
             })
             .collect();
@@ -1064,7 +1146,7 @@ mod tests {
             assert!(own > 40.0, "clip {c} frame {i}: {own:.1} dB");
         }
         drop(clips);
-        assert_eq!(hardware_sessions(), 0);
+        assert_eq!(super::super::places::places().held(), 0);
     }
 
     /// Where this machine has a hardware device, an 8-bit H.264 clip really decodes on it, the same pictures as in
@@ -1102,12 +1184,12 @@ mod tests {
         let mut hw = Libav {
             hardware: Hardware::Auto,
         }
-        .open_clip(&path)
+        .open_clip(&path, None)
         .unwrap();
         let mut sw = Libav {
             hardware: Hardware::Off,
         }
-        .open_clip(&path)
+        .open_clip(&path, None)
         .unwrap();
         assert_eq!(sw.backend(), Some("libav"));
         let on_device = !devices().is_empty();

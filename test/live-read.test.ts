@@ -5,7 +5,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { LiveSync, type Socket } from '../ops/live-sync.ts';
+import { adopt, LiveSync, readOnlyWhy, type Socket } from '../ops/live-sync.ts';
+import { createContext } from '../ops/context.ts';
+import { registry } from '../ops/registry.ts';
+import { schedules } from './collaboration-seeds.ts';
+import { memoryRoom, project, tick, write } from './live-room.ts';
 import { READ_ONLY_MOVED, type FromRoom, type ToRoom } from '../core/sync-patch.ts';
 
 const settle = async () => {
@@ -75,4 +79,58 @@ test('a reader sends nothing, notes included, and all of it once it edits again'
   assert.ok(changed().includes('compositions/main.json'));
   assert.ok(changed().includes('library/examples/n1.json'), 'the note goes too');
   sync.stop();
+});
+
+schedules('the organization or device can make one copy read-only while an edit waits', async (seed, random, t) => {
+  const room = memoryRoom('owner', undefined, 'org_team');
+  const dir = project({ 'moga.json': { name: 'Test', lang: 'zh' } });
+  const ctx = createContext(dir);
+  let socket!: Socket;
+  const sync = new LiveSync(dir, 'room-role', {
+    token: () => 'person:editor',
+    connect: () => (socket = room.connect('person:editor')),
+    gather: 0,
+  }).start();
+  const forget = adopt(dir, sync);
+  t.after(async () => {
+    forget();
+    sync.stop();
+    await ctx.renderer.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const wait = async (f: () => boolean) => {
+    for (let until = Date.now() + 5000; !f();) {
+      assert.ok(!sync.status().error && Date.now() < until, JSON.stringify(sync.status()));
+      await tick();
+    }
+    await sync.idle();
+  };
+  await wait(() => sync.status().rev === 1);
+  const notify = async (m: FromRoom) => {
+    socket.onmessage?.({ data: JSON.stringify(m) });
+    await sync.idle();
+  };
+  const file = 'locales/en.json';
+  for (let step = 0; step < 4; step++) {
+    const change = { word: 'local-' + seed + '-' + step };
+    const initial = room.saved.rev;
+    // The file was written locally. The room changes this copy to reader before the gather timer runs.
+    write(sync, file, change);
+    await notify({ t: 'read', limit: 0 });
+    for (let n = 1 + Math.floor(random() * 4); n > 0; n--) {
+      const reason = random();
+      await notify(reason < 0.33 ? { t: 'read', limit: 0 } : reason < 0.66 ? { t: 'read', limit: 1 } : { t: 'read', limit: 5, moved: true });
+      assert.equal(readOnlyWhy(dir)?.why, sync.status().read);
+      await assert.rejects(registry.run('put_strings', { lang: 'en', strings: { word: 'blocked' } }, ctx));
+      await tick();
+      await sync.idle();
+      assert.equal(room.saved.rev, initial);
+      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')), change);
+    }
+    await notify({ t: 'read', limit: null });
+    await wait(() => sync.status().rev > initial);
+    assert.equal(readOnlyWhy(dir), null);
+    assert.equal(room.saved.rev, initial + 1);
+    assert.deepEqual(room.saved.files[file], change);
+  }
 });

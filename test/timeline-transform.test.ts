@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 import { apply, inQuad, invert, multiply, placementMatrix, quadOf, type PreviewBox } from '../core/preview-boxes.ts';
-import { changed, dragTo, grab, handleBox, handles, placementOf } from '../core/transform-gesture.ts';
+import { changed, dragTo, grab, handleBox, handles, placementOf, turnHandle } from '../core/transform-gesture.ts';
 import type { Doc } from '../core/types.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -71,6 +71,7 @@ test('transform_elements: move, scale and turn around a pivot; keyframed values 
   await assert.rejects(run('transform_elements', { composition: 'tf', elements: ['e'], at: 2.5, move: { x: 1, y: 0 } }), /not drawn at 2.5s/);
   await assert.rejects(run('transform_elements', { composition: 'tf', elements: ['k'], at: 0.5, move: { x: 1, y: 0 } }), /not drawn at 0.5s/);
   await assert.rejects(run('transform_elements', { composition: 'tf', elements: ['inner'], at: 0, move: { x: 1, y: 0 } }), /inside a group/);
+  await assert.rejects(run('transform_elements', { composition: 'tf', elements: ['b'], at: 0, stretch: { x: 2 } }), /for a TSX composition/);
   await assert.rejects(run('transform_elements', { composition: 'tf', elements: ['a'], at: 0 }), /takes move, scale, rotate or anchor/);
 });
 
@@ -132,6 +133,16 @@ test('transform box gestures: what a press takes hold of, and what a drag change
   assert.deepEqual(grab([a], [90, 45], 4), { kind: 'move' });
   assert.deepEqual(grab([a], [125, 64], 4), { kind: 'rotate' });
   assert.equal(grab([a], [10, 10], 4), null);
+  // the turn handle: 24 px out from the top edge's middle, square to it, and turning with the box
+  assert.deepEqual(turnHandle(a, 24).at, [100, 16]);
+  assert.deepEqual(grab([a], [100, 17], 4, false, 24), { kind: 'rotate' });
+  assert.equal(grab([a], [100, 17], 4), null);
+  const turned = (() => {
+    const matrix = placementMatrix({ x: 100, y: 50, scale: 1, rotate: 90, anchorX: 20, anchorY: 10 });
+    return { ...a, matrix, quad: quadOf(matrix, 40, 20) };
+  })();
+  const out = turnHandle(turned, 24).at;
+  assert.ok(Math.abs(out[0] - 134) < 1e-9 && Math.abs(out[1] - 50) < 1e-9, `turned a quarter, the handle is to the right: ${out}`);
   // a move snaps its left edge (80) to the frame's centre (100) when it comes within reach
   const m = dragTo([a], { kind: 'move' }, [100, 50], [117, 50], {}, [], frame, 4);
   assert.deepEqual(m.change.move, { x: 20, y: 0 });
@@ -145,10 +156,37 @@ test('transform box gestures: what a press takes hold of, and what a drag change
   assert.deepEqual(big!.quad[0], [80, 40]);
   assert.deepEqual(big!.quad[2], [160, 80]);
   // Alt scales from the centre
-  assert.deepEqual(dragTo([a], { kind: 'scale', hx: 1, hy: 0 }, [120, 50], [140, 50], { alt: true }, [], frame, 4).change, {
+  assert.deepEqual(dragTo([a], { kind: 'scale', hx: 1, hy: 1 }, [120, 60], [140, 70], { alt: true }, [], frame, 4).change, {
     scale: 2,
     pivot: { x: 100, y: 50 },
   });
+  // a side handle stretches its own axis alone, from the side across (Alt: the centre)
+  assert.deepEqual(dragTo([a], { kind: 'scale', hx: 1, hy: 0 }, [120, 50], [140, 50], { alt: true }, [], frame, 4).change, {
+    stretch: { x: 2 },
+    pivot: { x: 100, y: 50 },
+  });
+  const side = dragTo([a], { kind: 'scale', hx: 0, hy: -1 }, [100, 40], [100, 20], {}, [], frame, 4).change;
+  assert.deepEqual(side, { stretch: { y: 2 }, pivot: { x: 100, y: 60 } });
+  assert.deepEqual(changed([a], side)[0]!.quad[0], [80, 20]);
+  assert.deepEqual(placementOf(changed([a], side)[0]!), { x: 100, y: 40, scale: 1, scaleX: 1, scaleY: 2, rotate: 0, anchorX: 20, anchorY: 10 });
+  // Shift on a corner scales each axis on its own
+  assert.deepEqual(dragTo([a], { kind: 'scale', hx: 1, hy: 1 }, [120, 60], [200, 60], { shift: true }, [], frame, 4).change, {
+    stretch: { x: 3, y: 1 },
+    pivot: { x: 80, y: 40 },
+  });
+  // turned a quarter, its own x runs down the frame: a stretch of it makes it taller on the frame
+  const turnedM = placementMatrix({ x: 100, y: 50, scale: 1, rotate: 90, anchorX: 20, anchorY: 10 });
+  const quarter: PreviewBox = { ...a, matrix: turnedM, quad: quadOf(turnedM, 40, 20) };
+  const tall = changed([quarter], { stretch: { x: 2 }, pivot: { x: 100, y: 50 } })[0]!;
+  assert.deepEqual(
+    tall.quad.map((p) => p.map((v) => Math.round(v))),
+    [
+      [110, 10],
+      [110, 90],
+      [90, 90],
+      [90, 10],
+    ],
+  );
   // turning around the anchor; Shift lands on 15°
   const r = dragTo([a], { kind: 'rotate' }, [130, 50], [130, 60], { shift: true }, [], frame, 4);
   assert.equal(r.change.rotate, 15);

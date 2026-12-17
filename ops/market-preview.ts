@@ -1,8 +1,7 @@
 // What the Studio's market preview tab (studio/features/market-preview.tsx) draws for a component or a composition of
 // MOGA Hub before anything is imported: a stage document and its tokens, as the stage takes them inline. Nothing goes
 // into the open project, its history or its library.
-// - A component: the Hub's own live preview of its package (GET /v1/stage/<hash>, hub/stage.ts): the document that
-//   draws it framed as preview_component frames it, with its built code, its default props and its preview length.
+// - A component: only the selected module gets a placement, using the publisher's own framing.
 // - A composition of a bundle: the package is downloaded as a preview (?preview=1: no download counted) into a cache
 //   under the MOGA home, one throwaway project per version, the composition and what it needs imported there as
 //   hub_import would (its components, nested compositions, pictures), and its stage document read from that project.
@@ -10,11 +9,15 @@
 // The cache keeps the KEEP versions used last and removes the rest.
 import fs from 'node:fs';
 import path from 'node:path';
+import { readBuilds } from '../core/component-builds.ts';
+import { marketDoc, previewTokens } from './market-component.ts';
 import type { Doc } from '../core/types.ts';
+import { importSource } from './source-packages.ts';
+import { importPackage } from './packages.ts';
 import { importBundle } from './bundles.ts';
 import { download } from './download.ts';
 import { hubUrl, info } from './hub.ts';
-import { readAny } from './package-format.ts';
+import { readAny, sha, SOURCE_COMPONENT, TAG, type AnyManifest } from './package-format.ts';
 import { home } from './projects.ts';
 import { MG, Project } from './project.ts';
 import { mogaAgent } from './user-agent.ts';
@@ -54,38 +57,16 @@ export async function marketStage(name: string, item: string): Promise<MarketSta
   if ((kind !== 'component' && kind !== 'composition') || !what) throw new Error(`item is component:<tag> or composition:<name>, not "${item}"`);
   const pkg = await info(name);
   if (kind === 'component') {
-    const r = await fetch(`${hubUrl()}/v1/stage/${pkg.hash}`, { headers: mogaAgent() });
+    const r = await fetch(`${hubUrl()}/v1/builds/${pkg.hash}`, { headers: mogaAgent() });
     if (!r.ok) throw new Error(`the Hub has no preview of ${name} (${r.status})`);
-    const stage = (await r.json()) as { items: { tag: string; doc?: Doc; error?: string }[]; tokens: unknown };
-    const one = stage.items.find((i) => i.tag === what);
+    const builds = readBuilds(await r.json(), pkg.hash);
+    const one = builds.items.find((i) => i.tag === what);
     if (!one) throw new Error(`${name} has no component "${what}"`);
-    if (!one.doc) throw new Error(`${name}'s ${what} has no preview: ${one.error ?? 'it does not build'}`);
-    return {
-      kind,
-      name: what,
-      doc: one.doc,
-      tokens: stage.tokens,
-      ...(one.doc.meta?.duration !== undefined ? { duration: Number(one.doc.meta.duration) } : {}),
-    };
+    if (one.code === undefined) throw new Error(`${name}'s ${what} has no preview: ${one.error}`);
+    const doc = marketDoc(one, pkg.hash);
+    return { kind, name: what, doc, tokens: previewTokens(), ...(doc.meta?.duration !== undefined ? { duration: Number(doc.meta.duration) } : {}) };
   }
-  // a composition: imported into this version's own throwaway project, never the open one
-  const dir = path.join(cacheRoot(), pkg.hash.slice(7, 23));
-  if (!fs.existsSync(path.join(dir, 'moga.json'))) {
-    for (const sub of ['compositions', 'assets', 'media']) fs.mkdirSync(path.join(dir, sub), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: `${pkg.name} (market preview)` }, null, 2) + '\n');
-  }
-  const now = new Date();
-  fs.utimesSync(dir, now, now);
-  const p = new Project(dir);
-  if (!p.list('compositions').includes(what)) {
-    const bytes = await download(`${hubUrl()}/v1/blobs/${pkg.hash}?preview=1`, {
-      label: `${pkg.name}@${pkg.version}`,
-      key: `hub-preview-${pkg.hash.slice(7, 39)}`,
-    });
-    if (readAny(bytes).manifest.hash !== pkg.hash) throw new Error(`${name} came back as another version`);
-    importBundle(p, bytes, { items: [item], replace: true, skipRemote: true });
-  }
-  prune(cacheRoot());
+  const { p, dir } = await previewProject(pkg, item);
   // what it shows from the project's media/ is the bundle's media item of that name, played from the Hub
   const media = new Set((pkg.items ?? []).filter((i) => i.kind === 'media').map((i) => i.name));
   const doc = mapMedia(p.stageDoc(what), (src) => {
@@ -93,4 +74,56 @@ export async function marketStage(name: string, item: string): Promise<MarketSta
     return src.replace(/^\//, '').startsWith('media/') && media.has(rel) && !fs.existsSync(path.join(dir, 'media', rel)) ? fileUrl(pkg.hash, rel) : null;
   }) as Doc;
   return { kind, name: what, doc, tokens: p.tokens(), duration: +MG.duration(p.compiled({ composition: what })).toFixed(3) };
+}
+
+type Package = Awaited<ReturnType<typeof info>>;
+type MakePreview = (p: Project, m: AnyManifest, name: string, theme: 'light' | 'dark') => Promise<void>;
+type Preview = { p: Project; dir: string; composition: string };
+const pending = new Map<string, Promise<Preview>>();
+
+/** A component is converted once per theme. Keep it separate from a bundle composition of the same name. */
+export function previewProject(pkg: Package, item: string, theme?: string, make?: MakePreview): Promise<Preview> {
+  const variant = theme === 'dark' ? 'dark' : 'light';
+  const key = JSON.stringify([cacheRoot(), pkg.name, pkg.hash, item, variant]);
+  const started = pending.get(key);
+  if (started) return started;
+  const result = prepare(pkg, item, variant, make).finally(() => pending.delete(key));
+  pending.set(key, result);
+  return result;
+}
+
+async function prepare(pkg: Package, item: string, theme: 'light' | 'dark', make?: MakePreview): Promise<Preview> {
+  const component = item.startsWith('component:');
+  const composition = item.slice(item.indexOf(':') + 1);
+  if (component && !SOURCE_COMPONENT.test(composition) && !TAG.test(composition)) throw new Error('invalid component name');
+  const root = path.join(cacheRoot(), pkg.hash.slice(7, 23));
+  // Source definitions share a pinned copy. Separate 0.x imports so conversions cannot overwrite a sibling's pages or package records.
+  const owner = pkg.kind === 'source' ? pkg.name : JSON.stringify([pkg.name, item]);
+  const dir = component ? path.join(root, 'tsx-' + theme, sha(owner).slice(0, 16)) : root;
+  if (!fs.existsSync(path.join(dir, 'moga.json'))) {
+    for (const sub of ['compositions', 'assets', 'media']) fs.mkdirSync(path.join(dir, sub), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: `${pkg.name} (market preview)` }, null, 2) + '\n');
+  }
+  const now = new Date();
+  fs.utimesSync(root, now, now);
+  const p = new Project(dir);
+  const ready = component ? fs.existsSync(path.join(dir, 'compositions', composition + '.tsx')) : p.list('compositions').includes(composition);
+  if (!ready) {
+    const bytes = await download(`${hubUrl()}/v1/blobs/${pkg.hash}?preview=1`, {
+      label: `${pkg.name}@${pkg.version}`,
+      key: `hub-preview-${pkg.hash.slice(7, 39)}`,
+    });
+    const { manifest } = readAny(bytes);
+    if (manifest.hash !== pkg.hash || manifest.name !== pkg.name) throw new Error(`${pkg.name} came back as another version`);
+    if (manifest.kind === 'bundle') importBundle(p, bytes, { items: [item], replace: true, skipRemote: true });
+    else if (manifest.kind === 'source' && component) importSource(p, bytes);
+    else if (manifest.kind === 'component' && component) importPackage(p, bytes, { replace: true });
+    else throw new Error(`${pkg.name} has no item ${item}`);
+    if (component) {
+      if (!make) throw new Error('component preview requires a placement');
+      await make(p, manifest, composition, theme);
+    }
+  }
+  prune(cacheRoot());
+  return { p, dir, composition };
 }

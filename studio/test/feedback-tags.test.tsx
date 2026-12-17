@@ -25,11 +25,14 @@ for (const colorScheme of ['light', 'dark'] as const)
       };
       const wait = (id: string) => app.waitFor('id:' + id, { timeout: 15000 });
       await app.waitFor('id:stage-ready', { timeout: 60000 });
-      await app.press('id:rail-feedback');
+      await app.press('id:rail-chat');
+      await app.press('id:hub-feedback');
       const row = 'id:feedback-list >> label:' + text;
       await app.waitFor(row, { timeout: 15000 });
       await app.press(row);
-      await app.waitFor('id:said-card >> text:' + text, { timeout: 10000 });
+      await wait('feedback-open-thread');
+      await app.press('id:feedback-open-thread');
+      await app.waitFor('id:feedback-detail >> text:' + text, { timeout: 10000 });
       await wait('resolve-note');
       await shot('open');
       await app.press('id:feedback-tag-edit');

@@ -10,7 +10,6 @@ import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import { chromium } from 'playwright';
 import { createContext } from '../ops/context.ts';
-import { bakeSegmentKeyer, bakeVariant } from '../core/bake-key.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
 import { frame as previewFrame } from '../studio/features/preview-view.ts';
 import { tmpProject } from './helpers.ts';
@@ -145,35 +144,6 @@ test('a kept component keeps the style it gave its own element: its words stay c
   assert.equal(await left(), fresh);
 });
 
-test('a resized preview reads the new bake size and keeps the frame on screen', async (t) => {
-  await step(t, () => page.goto(stage));
-  await load(t, 'centred');
-  const before = await frame(t, 0);
-  const { c, theme } = await step(t, () => page.evaluate(() => ({ c: window.MOGA.compiled, theme: window.MOGA.theme })));
-  const half = bakeSegmentKeyer(c, theme, 'full', 0.5)(0);
-  const full = bakeSegmentKeyer(c, theme, 'full', 1)(0);
-  await step(t, async () => {
-    await page.route('**/baked/index.json', (r) => r.fulfill({ json: { version: 3, segments: [full, half] } }));
-    await page.route('**/footage?**', (r) => r.fulfill({ status: 404 }));
-    try {
-      const old = await page.locator('[data-own] span').elementHandle();
-      const index = page.waitForResponse('**/baked/index.json');
-      const requested = page.waitForRequest((r) => new URL(r.url()).pathname.endsWith('/footage'));
-      // the Studio hands the keys bake_status worked out (runtime/baked.ts); here, the half-size second's
-      await page.evaluate((keys) => window.MOGA.refreshBake(keys), { variant: bakeVariant(theme, 'full', 0.5, 1, ''), seconds: { 0: half } });
-      await page.evaluate(() => postMessage(JSON.stringify({ type: 'view', x: 0, y: 0, width: innerWidth, height: innerHeight, bakeScale: 0.5 }), '*'));
-      await (await index).finished();
-      await page.evaluate(() => window.MOGA.scrub(0));
-      assert.equal(new URL((await requested).url()).searchParams.get('src'), `out/baked/${half}.mp4`);
-      assert.ok(await old?.evaluate((el) => el.isConnected));
-      assert.equal(diff(before, PNG.sync.read(await page.screenshot())), 0);
-    } finally {
-      await page.unroute('**/baked/index.json');
-      await page.unroute('**/footage?**');
-    }
-  });
-});
-
 test('a panel release keeps the same framing whether the viewport or its view message resizes first', async (t) => {
   await step(t, async () => {
     // Hold the resize notification for the whole test. The browser can paint before either it or the next view message arrives.
@@ -222,37 +192,34 @@ test('a panel release keeps the same framing whether the viewport or its view me
   });
 });
 
-test('a zoomed stage follows both dimensions of its mask even before resize is delivered', async (t) => {
+test("the canvas's frame lands where the Studio says, in the part of it the stage draws", async (t) => {
   await step(t, () => page.goto(stage));
   await load(t, 'centred');
   await step(t, async () => {
     const film = { width: 1920, height: 1080 };
     const original = page.viewportSize()!;
-    await page.evaluate(() => {
-      const hold = (e: Event) => e.stopImmediatePropagation();
-      addEventListener('resize', hold, true);
-      visualViewport?.addEventListener('resize', hold, true);
-    });
     try {
-      for (const camera of [
-        { zoom: 2.25, centre: { x: 0.42, y: 0.62 } },
-        { zoom: 8, centre: { x: 0, y: 1 } },
-      ]) {
-        await page.evaluate((v) => postMessage(JSON.stringify({ type: 'view', camera: v }), '*'), { ...camera, aspect: film.width / film.height });
+      for (const view of [
+        { zoom: 2.25, pan: { x: -140, y: 90 } },
+        { zoom: 8, pan: { x: 4000, y: -2000 } },
+        { zoom: 0.4, pan: { x: 0, y: 0 } },
+      ])
         for (const [width, height] of [
           [960, 360],
           [447, 480],
-          [880, 210],
-          [447, 480],
         ] as const) {
-          const f = previewFrame({ width, height }, film, camera);
+          const f = previewFrame({ width, height }, film, view);
           await page.setViewportSize({ width: f.mask.width, height: f.mask.height });
+          await page.evaluate((m) => postMessage(JSON.stringify({ type: 'view', ...m }), '*'), {
+            ...f.stage,
+            viewportWidth: f.mask.width,
+            viewportHeight: f.mask.height,
+          });
           const rect = await page.locator('#stage').boundingBox();
           assert.ok(rect);
           for (const key of ['x', 'y', 'width', 'height'] as const)
-            assert.ok(Math.abs(rect[key] - f.image[key]) < 1.1, `${width}×${height} at ${camera.zoom}×: ${key} ${rect[key]} vs ${f.image[key]}`);
+            assert.ok(Math.abs(rect[key] - f.stage[key]) < 1.1, `${width}×${height} at ${view.zoom}×: ${key} ${rect[key]} vs ${f.stage[key]}`);
         }
-      }
     } finally {
       await page.setViewportSize(original);
     }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { columnSizes, trackContents, trackGroups } from '../studio/features/preview-layout.ts';
+import { propertyFits, columnSizes, trackContents, trackGroups } from '../studio/features/preview-layout.ts';
 
 test('the split leaves space for content even in a short window', () => {
   assert.equal(columnSizes(800, 420, 0.25, true).top, 200);
@@ -49,4 +49,23 @@ test('an animated track filters its own visible elements and keeps the way back 
   assert.deepEqual(trackContents(group, counts, true), { track, items: items.slice(1), total: 3, keys: 5, only: true });
   assert.deepEqual(trackContents({ track, items: items.slice(0, 2) }, counts, false), { track, items: items.slice(0, 2), total: 2, keys: 2, only: false });
   assert.deepEqual(trackContents(group, new Map(), true), { track, items, total: 3, keys: 0, only: false });
+});
+
+test('property rows reserve both the count and the diamond after tree indentation', () => {
+  assert.ok(propertyFits(246, '水平位置 px', 'number', true, 0));
+  assert.ok(propertyFits(220, 'opacity', 'number', true, 2));
+  assert.ok(!propertyFits(175, 'opacity', 'number', true, 2));
+  assert.ok(!propertyFits(140, 'X', 'number', true, 0));
+  assert.ok(propertyFits(208, '填充', 'color', false, 0));
+  assert.ok(propertyFits(185, '发光', 'boolean', false, 0));
+  assert.ok(!propertyFits(340, '沿路径旋转角度', 'number', true, 0));
+  assert.ok(!propertyFits(340, 'X', 'wide', true, 2));
+  assert.ok(!propertyFits(216, '水平位置 px', 'number', true, 600));
+});
+
+test('a control with its diamond below the field fits the narrow tab, but long labels still wrap', () => {
+  assert.equal(propertyFits(136, '风力', 'number', true, 2, true), true);
+  assert.equal(propertyFits(136, '风力', 'number', true, 2), false);
+  assert.equal(propertyFits(136, 'Wind strength', 'number', true, 2, true), false);
+  assert.equal(propertyFits(106, '风力', 'number', true, 2, true), false);
 });

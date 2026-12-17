@@ -11,11 +11,16 @@
 //! play from where the last one started plays from there again); `playing`; `request`, the Studio's frame request (studio/features/frame-owed.ts); `follow`, the ids whose
 //! boxes each frame drawn while playing answers; `realTime`, the Studio's choice of how it plays, or null for the
 //! composition's own (real time for a track composition, exact for a layer composition: #1534); `asks`, requests of the engine protocol (engine/src/protocol.rs:
-//! `boxes`, `hit`, `values`, `shown` …) as `[{ id, ask }]`, each answered once. Events: `loaded`
+//! `boxes`, `hit`, `values`, `shown` …) as `[{ id, ask }]`, each answered once; `tune` `{ over, url, asWritten }`, values
+//! tuned and not yet written, drawn in place of the source's own: set in the compiled composition when they can be
+//! (`Comp::tune`, the next frame draws them), else compiled (`url`: the load's source fetched with them); `view`
+//! `{ x, y, width, height }`, where the whole frame is in the view as shares of its width and height (the Studio's
+//! preview canvas draws only the part of a zoomed or moved frame inside its body: studio/features/preview-view.ts), or
+//! null to fit it whole. Events: `loaded`
 //! `{ width, height, fps, rate, duration, pickable, tracks }` (`tracks`: its videos are on tracks) once a source is drawn, `error` `{ message }` when one cannot be,
 //! `shown` `{ request, t }` once a frame is drawn for a request, `time` `{ t, boxes? }` each film frame drawn while
 //! playing (at the composition's rate, not the display's), `waiting` `{ waiting }` when exact playing starts or stops
-//! falling behind the clock for a frame not drawn in time (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, and `ended`.
+//! falling behind the clock for a frame not drawn in time (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, `tuned` `{}` or `{ error }` once a tune is drawn or cannot be, and `ended`.
 //!
 //! The engine's protocol `Session` keeps what the web's engine worker keeps (the composition, its faces and clips,
 //! solo and hide), so a request is answered here as it is there: one protocol on every platform (docs/decisions/web.md,
@@ -25,9 +30,10 @@
 //! of those asked, so the render thread keeps drawing the frame before until it lands, and wakes the view when it has.
 //! The same source again keeps what is drawn, compiled once. Playing, the view is drawn at the film's rate,
 //! not the display's: each film frame drawn asks for the next at its time (`Ticker`, through NSH's `GpuWaker`), and
-//! no display frame in between draws or presents anything. The frame is drawn at the view's size in pixels, the composition fitted and
-//! centred, as moga-play draws it into its window.
+//! no display frame in between draws or presents anything. The frame is drawn at the view's size in pixels, the composition where
+//! `view` puts it, or fitted and centred, as moga-play draws it into its window.
 
+use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Condvar, Mutex};
@@ -37,9 +43,46 @@ use moga_gpu::format::{self, Comp};
 use moga_gpu::gpu::Renderer;
 use moga_gpu::protocol::{At, RateIn, Request, Session, Step};
 use moga_gpu::scene::Item;
+
+use crate::sound::Speaker;
 use nsh_core::JsonValue;
 use nsh_gpu::{GpuContext, GpuFrame, GpuRenderer, GpuWaker, wgpu};
 use serde_json::json;
+
+/// Where the whole frame is in the view (`view`): its top left and width, as shares of the view's width and height
+/// (its height follows from the film's).
+#[derive(serde::Deserialize, Clone, Copy, PartialEq, Debug)]
+struct Placed {
+    x: f64,
+    y: f64,
+    width: f64,
+}
+
+/// The matrix that draws a frame of `film` (width, height) into a view of `view` pixels: where `placed` says, or fitted
+/// and centred.
+fn placing(film: (f64, f64), view: (f64, f64), placed: Option<Placed>) -> [f64; 6] {
+    let (w, h) = view;
+    match placed {
+        Some(p) if film.0 > 0.0 => {
+            let k = p.width * w / film.0;
+            [k, 0.0, 0.0, k, p.x * w, p.y * h]
+        }
+        _ => {
+            let k = (w / film.0).min(h / film.1);
+            [
+                k,
+                0.0,
+                0.0,
+                k,
+                (w - film.0 * k) / 2.0,
+                (h - film.1 * k) / 2.0,
+            ]
+        }
+    }
+}
+
+/// The film frame last drawn while playing: its number, the view's size, where the frame was in it, what it drew.
+type Last = (i64, (u32, u32), Option<Placed>, moga_gpu::Prims);
 
 /// How far ahead clips are read while playing, as moga-play reads them (seconds).
 const PREROLL: f64 = 0.5;
@@ -49,7 +92,7 @@ const PREROLL: f64 = 0.5;
 struct Source {
     entry: Option<String>,
     #[serde(default)]
-    files: std::collections::HashMap<String, String>,
+    files: HashMap<String, String>,
     /// the server's runtime folder: the stage's faces (`stage.html`'s stylesheets) and the packs'
     runtime: Option<String>,
     /// the project's folder: its own faces, and the clips and pictures the composition names
@@ -68,6 +111,7 @@ struct Compiled {
     faces: Vec<moga_gpu::fonts::Face>,
     dir: String,
     pickable: JsonValue,
+    sounds: Vec<moga_gpu::mix::Sound>,
 }
 
 /// A source drawn: the engine's session holding it, with its faces and clips.
@@ -139,10 +183,20 @@ impl Compiled {
     }
 }
 
-/// What the loader answers a load with.
+/// What the loader answers a load or a tune with.
 enum Fetched {
-    /// the source compiled, by its hash
+    /// the source compiled, by its hash (0 for one loaded with values tuned)
     Compiled(u64, Box<Compiled>),
+    /// the source drawn with values tuned and not yet written (or with none any more, `over` false): its composition, the
+    /// faces it may use, and the tune it answers (`Stage::tunes`)
+    Tuned {
+        comp: Box<Comp>,
+        faces: Vec<moga_gpu::fonts::Face>,
+        over: bool,
+        seq: u64,
+    },
+    /// a tune that did not compile, and the tune it answers: what is drawn stays
+    Untuned(String, u64),
     /// the same source as the one compiled before it (by its hash): nothing compiled again
     Unchanged(u64),
     Failed(String),
@@ -153,42 +207,93 @@ enum Fetched {
 /// again (the Studio loads the same URL again for its own reasons, and a TSX composition's compile takes as much memory
 /// as the composition many times over: two at once held 65 MB more at their peak).
 struct Loader {
-    asks: Sender<String>,
+    asks: Sender<Ask>,
     answers: Receiver<Fetched>,
+}
+
+/// What the loader is asked.
+enum Ask {
+    /// a load's URL; `tuned` when it carries values tuned and not yet written, so its source is no base for a tune
+    Load { url: String, tuned: bool },
+    /// values tuned on what was loaded last (`tune`), with the tune's number (`Stage::tunes`)
+    Tune(Tune, u64),
+}
+
+/// Values tuned and not yet written, on what was loaded last: `over` by element id and prop (null: none any more),
+/// `url` the load's own with them, `as_written` when the load is a TSX composition as written (not the converter's).
+#[derive(serde::Deserialize)]
+struct Tune {
+    over: Option<JsonValue>,
+    url: String,
+    #[serde(rename = "asWritten", default)]
+    as_written: bool,
+}
+
+/// The source last loaded with nothing tuned, with the spans the engine can edit in it: a tune of a value written
+/// there as itself is set in place and compiled again here, in milliseconds, as the engine page does
+/// (runtime/engine-tune.ts); any other is loaded again with the tune, which the server converts.
+struct Untuned {
+    entry: String,
+    files: HashMap<String, String>,
+    editable: Vec<format::Editable>,
+    faces: Vec<moga_gpu::fonts::Face>,
 }
 
 impl Loader {
     fn new(waker: Option<GpuWaker>) -> Option<Self> {
-        let (asks, asked) = channel::<String>();
+        let (asks, asked) = channel::<Ask>();
         let (answer, answers) = channel();
         std::thread::Builder::new()
             .name("moga-stage-load".into())
             .spawn(move || {
                 // the last source compiled, by its hash: the render thread takes the answers in order, so one the
-                // same as it is drawn by the time it reads this answer (or it did not open, and is told so again)
+                // same as it is drawn by the time it reads this answer (or it did not open, and is told so again);
+                // 0 once something tuned is drawn instead
                 let mut last = 0;
+                let mut untuned: Option<Untuned> = None;
                 // ends once the stage lets its loader go
                 while let Ok(first) = asked.recv() {
-                    let url = asked.try_iter().last().unwrap_or(first);
-                    let fetched = match fetch(&url) {
-                        Ok(body) => {
-                            let hash = hash_of(&body);
-                            if hash == last {
-                                Fetched::Unchanged(hash)
-                            } else {
-                                match compile(&body) {
-                                    Ok(compiled) => {
-                                        last = hash;
-                                        Fetched::Compiled(hash, Box::new(compiled))
+                    // of those waiting, the newest load and the newest tune after it: a tune before a load is of
+                    // what that load replaces
+                    let (mut load, mut tune) = (None, None);
+                    for ask in std::iter::once(first).chain(asked.try_iter()) {
+                        match ask {
+                            Ask::Load { url, tuned } => {
+                                load = Some((url, tuned));
+                                tune = None;
+                            }
+                            Ask::Tune(t, seq) => tune = Some((t, seq)),
+                        }
+                    }
+                    let mut answered = vec![];
+                    if let Some((url, tuned)) = load {
+                        answered.push(match fetch(&url) {
+                            Ok(body) => {
+                                let hash = hash_of(&body);
+                                if hash == last && !tuned {
+                                    Fetched::Unchanged(hash)
+                                } else {
+                                    match compile(&body) {
+                                        Ok((compiled, base)) => {
+                                            last = if tuned { 0 } else { hash };
+                                            untuned = (!tuned).then_some(base);
+                                            Fetched::Compiled(last, Box::new(compiled))
+                                        }
+                                        Err(message) => Fetched::Failed(message),
                                     }
-                                    Err(message) => Fetched::Failed(message),
                                 }
                             }
+                            Err(message) => Fetched::Failed(message),
+                        });
+                    }
+                    if let Some((t, seq)) = tune {
+                        last = 0;
+                        answered.push(retune(&t, seq, untuned.as_ref()));
+                    }
+                    for fetched in answered {
+                        if answer.send(fetched).is_err() {
+                            return;
                         }
-                        Err(message) => Fetched::Failed(message),
-                    };
-                    if answer.send(fetched).is_err() {
-                        return;
                     }
                     if let Some(waker) = &waker {
                         waker.wake();
@@ -217,8 +322,143 @@ fn fetch(url: &str) -> Result<String, String> {
         .map_err(|e| format!("engine source: {e}"))
 }
 
-/// Compiles a source and finds the faces it may use. Runs on the loader's thread.
-fn compile(body: &str) -> Result<Compiled, String> {
+/// The source drawn with values tuned: set in place in the untuned source where each is written as itself, else the
+/// load's source fetched again with them.
+fn retune(t: &Tune, seq: u64, base: Option<&Untuned>) -> Fetched {
+    let over = t.over.is_some();
+    let in_place = base.and_then(|u| {
+        let source = u.files.get(&u.entry)?;
+        let text = match &t.over {
+            Some(over) => tuned_source(source, &u.editable, over, t.as_written)?,
+            None => source.clone(),
+        };
+        let files = &u.files;
+        let compiled = format::compile_files(&u.entry, &|p| {
+            if p == u.entry {
+                Some(text.clone())
+            } else {
+                files.get(p).cloned()
+            }
+        });
+        Some((compiled, u.faces.clone()))
+    });
+    let (compiled, faces) = match in_place {
+        Some(done) => done,
+        None => match fetch(&t.url).and_then(|body| compile(&body)) {
+            Ok((compiled, _)) => {
+                return Fetched::Tuned {
+                    comp: Box::new(compiled.comp),
+                    faces: compiled.faces,
+                    over,
+                    seq,
+                };
+            }
+            Err(message) => return Fetched::Untuned(message, seq),
+        },
+    };
+    match errors_of(&compiled).and_then(|()| compiled.comp.ok_or_else(|| "nothing compiled".into()))
+    {
+        Ok(comp) => Fetched::Tuned {
+            comp: Box::new(comp),
+            faces,
+            over,
+            seq,
+        },
+        Err(message) => Fetched::Untuned(message, seq),
+    }
+}
+
+/// The props whose value the converter writes unchanged as the attribute of the same name (engine/convert.ts `place`).
+const PLACE: [&str; 7] = ["x", "y", "rotate", "scale", "opacity", "z", "blur"];
+
+/// `source` with each tuned value written over its own at the spans the engine can edit, or None when one of them
+/// cannot be set this way (runtime/engine-tune.ts `tunedSource`, which the engine page runs). `as_written`: the source
+/// is a TSX composition as written, so any number or string the engine reports as a literal is set in place.
+fn tuned_source(
+    source: &str,
+    editable: &[format::Editable],
+    over: &JsonValue,
+    as_written: bool,
+) -> Option<String> {
+    let bytes = source.as_bytes();
+    let mut edits: Vec<(usize, usize, String)> = vec![];
+    for (id, props) in over.as_object()? {
+        for (prop, value) in props.as_object()? {
+            if !as_written && !PLACE.contains(&prop.as_str()) {
+                return None;
+            }
+            let own = format!("{id}/{prop}");
+            let keyed = format!("{id}/{prop}/keys/");
+            let spans: Vec<&format::Editable> = editable
+                .iter()
+                .filter(|e| {
+                    e.path == own
+                        || e.path.strip_prefix(&keyed).is_some_and(|rest| {
+                            rest.strip_suffix("/value").is_some_and(|n| {
+                                !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
+                            })
+                        })
+                })
+                .collect();
+            if spans.is_empty() || spans.iter().any(|e| e.computed) {
+                return None;
+            }
+            for e in spans {
+                let (start, end) = (e.start as usize, e.end as usize);
+                let quoted = matches!(bytes.get(start), Some(b'"' | b'\''));
+                let text = match value {
+                    JsonValue::Number(n) if bytes.get(start).is_some() && !quoted => {
+                        let v = n.as_f64()?;
+                        let v = if prop == "opacity" {
+                            v.clamp(0.0, 1.0)
+                        } else {
+                            v
+                        };
+                        let v = (v * 1e6).round() / 1e6;
+                        // as JavaScript writes it: no `.0`, no negative zero
+                        if v == 0.0 {
+                            "0".to_string()
+                        } else {
+                            format!("{v}")
+                        }
+                    }
+                    JsonValue::String(text) if quoted => serde_json::to_string(text).ok()?,
+                    _ => return None,
+                };
+                edits.push((start, end, text));
+            }
+        }
+    }
+    edits.sort_by_key(|e| std::cmp::Reverse(e.0));
+    let mut out = source.to_string();
+    let mut at = bytes.len();
+    for (start, end, text) in edits {
+        if end > at || !out.is_char_boundary(start) || !out.is_char_boundary(end) {
+            return None;
+        }
+        out.replace_range(start..end, &text);
+        at = start;
+    }
+    Some(out)
+}
+
+/// The compile's errors, as one message.
+fn errors_of(out: &format::Output) -> Result<(), String> {
+    let errors: Vec<String> = out
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == format::Severity::Error)
+        .map(|d| format!("{}:{} {}", d.line, d.column, d.message))
+        .collect();
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("\n"))
+    }
+}
+
+/// Compiles a source and finds the faces it may use, with what a tune of it needs. Runs on the loader's thread.
+fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
     let got: Source = serde_json::from_str(body).map_err(|e| format!("engine source: {e}"))?;
     let entry = got.entry.ok_or_else(|| {
         got.skipped
@@ -226,17 +466,15 @@ fn compile(body: &str) -> Result<Compiled, String> {
             .unwrap_or_else(|| "no engine source".into())
     })?;
     let files = got.files;
-    let compiled = format::compile_files(&entry, &|p| files.get(p).cloned());
-    let errors: Vec<String> = compiled
-        .diagnostics
+    let mut compiled = format::compile_files(&entry, &|p| files.get(p).cloned());
+    errors_of(&compiled)?;
+    let comp = compiled.comp.take().ok_or("nothing compiled")?;
+    // the composition's sound track as an export mixes it (moga_format::sounds), played on the stage's clock (sound.rs)
+    let sounds = moga_gpu::sounds::track(&comp)
+        .sounds
         .iter()
-        .filter(|d| d.severity == format::Severity::Error)
-        .map(|d| format!("{}:{} {}", d.line, d.column, d.message))
+        .map(moga_gpu::mix::Sound::from)
         .collect();
-    if !errors.is_empty() {
-        return Err(errors.join("\n"));
-    }
-    let comp = compiled.comp.ok_or("nothing compiled")?;
     let dir = got.dir.unwrap_or_else(|| {
         std::path::Path::new(&entry)
             .parent()
@@ -250,12 +488,22 @@ fn compile(body: &str) -> Result<Compiled, String> {
         faces.extend(moga_gpu::fonts::library_faces(runtime));
     }
     faces.extend(moga_gpu::fonts::project_faces(std::path::Path::new(&dir)));
-    Ok(Compiled {
-        comp,
-        faces,
-        dir,
-        pickable: got.pickable.unwrap_or_else(|| json!({})),
-    })
+    let base = Untuned {
+        entry,
+        files,
+        editable: std::mem::take(&mut compiled.editable),
+        faces: faces.clone(),
+    };
+    Ok((
+        Compiled {
+            comp,
+            faces,
+            dir,
+            pickable: got.pickable.unwrap_or_else(|| json!({})),
+            sounds,
+        },
+        base,
+    ))
 }
 
 /// Asks for the view's next frame at a time: a thread of its own that sleeps until then and wakes the view (a film
@@ -346,7 +594,9 @@ pub struct Stage {
     request: Option<i64>,
     /// the film frame last drawn while playing, at the view's size, with what it drew: a display frame that falls in
     /// the same film frame draws it again without sampling, painting or reading ahead, and sends no `time`
-    last: Option<(i64, (u32, u32), moga_gpu::Prims)>,
+    last: Option<Last>,
+    /// where the whole frame is in the view (`view`), or None to fit it whole
+    placed: Option<Placed>,
     /// the ids whose boxes each frame drawn while playing answers (`follow`)
     follow: Vec<String>,
     /// the Studio's choice of real time (`realTime`), or None for the composition's own
@@ -358,6 +608,52 @@ pub struct Stage {
     /// the protocol requests the Studio asked (`asks`), and the newest id answered
     asks: Vec<(u64, JsonValue)>,
     answered: u64,
+    /// the composition's sound, on the default output device (made with the first load that has any)
+    speaker: Option<Speaker>,
+    /// no output device could be opened
+    mute: bool,
+    /// the server the load came from, whose `/sound` reads the sounds' samples
+    origin: String,
+    /// the listening volume (`volume`), None for full
+    volume: Option<f32>,
+    /// where playing has got to on the view's clock, before it is held to a frame's start: the sound's clock
+    heard: f64,
+    /// the tunes taken (`tune`), numbered: a tune the loader answers after a newer one was set here is not drawn
+    tunes: u64,
+    /// the values tuned set in the composition drawn, in place (`Comp::tune`), with what each replaced
+    here: Option<Here>,
+    /// what is drawn was compiled with values tuned in its source (a load that carried them, or a tune the loader
+    /// compiled): a tune is set in place only on a source compiled as written, where taking it off gives the source back
+    compiled_tuned: bool,
+    /// a tune set in place since the last frame: the next frame drawn answers it with `tuned`, as the loader's are
+    tuned_here: bool,
+}
+
+/// Values tuned set in place in the composition drawn: the tune, and what setting it replaced.
+struct Here {
+    over: JsonValue,
+    tuned: Vec<format::Tuned>,
+}
+
+/// Sets every element's values of a tune (`over`: by element id and prop) in place in `comp`, or none: None when one
+/// cannot be set that way, with `comp` as it was.
+fn tune_in_place(comp: &mut Comp, over: &JsonValue) -> Option<Vec<format::Tuned>> {
+    let mut done = vec![];
+    for (id, props) in over.as_object()? {
+        let values: Option<Vec<(&str, &JsonValue)>> = props
+            .as_object()
+            .map(|p| p.iter().map(|(k, v)| (k.as_str(), v)).collect());
+        match values.and_then(|v| comp.tune(id, &v)) {
+            Some(t) => done.push(t),
+            None => {
+                for t in done.into_iter().rev() {
+                    comp.untune(t);
+                }
+                return None;
+            }
+        }
+    }
+    Some(done)
 }
 
 // SAFETY: what is not `Send` in a `Stage` is the engine's painter (its clips' decoders) and renderer (its outside
@@ -371,12 +667,27 @@ impl Stage {
         Self::default()
     }
 
-    fn fetch(&mut self, url: String) {
+    /// The sounds of what is drawn, played from now on (none: whatever played stops).
+    fn play_sounds(&mut self, sounds: &[moga_gpu::mix::Sound]) {
+        if self.speaker.is_none() && !sounds.is_empty() && !self.mute {
+            self.speaker = Speaker::new();
+            // a machine with no output device is not asked again each load
+            self.mute = self.speaker.is_none();
+            if let (Some(speaker), Some(v)) = (&self.speaker, self.volume) {
+                speaker.volume(v);
+            }
+        }
+        if let Some(speaker) = &self.speaker {
+            speaker.sounds(sounds, &self.origin);
+        }
+    }
+
+    fn ask(&mut self, ask: Ask) {
         if self.loader.is_none() {
             self.loader = Loader::new(self.waker.clone());
         }
         if let Some(loader) = &self.loader {
-            let _ = loader.asks.send(url);
+            let _ = loader.asks.send(ask);
         }
     }
 
@@ -398,8 +709,20 @@ impl Stage {
             match fetched {
                 Fetched::Compiled(hash, mut compiled) => {
                     let pickable = std::mem::take(&mut compiled.pickable);
+                    let sounds = std::mem::take(&mut compiled.sounds);
                     match compiled.open(self.real_time) {
-                        Ok(loaded) => {
+                        Ok(mut loaded) => {
+                            self.play_sounds(&sounds);
+                            // a load that carried values tuned is compiled with them (hash 0)
+                            self.compiled_tuned = hash == 0;
+                            // values tuned here since the load was asked: set again in what it drew, which a tune
+                            // that cannot be set there leaves to the loader's next answer
+                            if let Some(h) = self.here.take()
+                                && let Some(comp) = loaded.session.comp.as_mut()
+                                && let Some(tuned) = tune_in_place(comp, &h.over)
+                            {
+                                self.here = Some(Here { over: h.over, tuned });
+                            }
                             self.shown = Some(loaded);
                             self.pickable = pickable;
                             self.cued = false;
@@ -424,8 +747,75 @@ impl Stage {
                     json!({ "message": self.opened.clone().unwrap_or_else(|| "the source did not open".into()) }),
                 )),
                 Fetched::Failed(message) => events.push(("error", json!({ "message": message }))),
+                // a newer tune was taken meanwhile: it is drawn, or the loader answers it next
+                Fetched::Tuned { seq, .. } | Fetched::Untuned(_, seq) if seq != self.tunes => {}
+                Fetched::Tuned {
+                    comp,
+                    faces,
+                    over,
+                    ..
+                } => {
+                    let Some(shown) = &mut self.shown else {
+                        continue;
+                    };
+                    // the faces of characters the tune brought: the others are registered already
+                    let had: std::collections::HashSet<char> = shown
+                        .session
+                        .comp
+                        .as_ref()
+                        .map(|c| c.chars().chars().collect())
+                        .unwrap_or_default();
+                    let new: String = comp.chars().chars().filter(|c| !had.contains(c)).collect();
+                    if !new.is_empty()
+                        && let Err(message) = moga_gpu::fonts::add_used(&mut shown.session.painter, &faces, &new)
+                    {
+                        events.push(("tuned", json!({ "error": message })));
+                        continue;
+                    }
+                    shown.rate = RateIn {
+                        num: comp.rate.num,
+                        den: comp.rate.den,
+                    };
+                    shown.session.comp = Some(*comp);
+                    self.here = None;
+                    self.compiled_tuned = over;
+                    // what is drawn is no longer a source the loader compiled whole
+                    self.drawn = 0;
+                    self.last = None;
+                    events.push(("tuned", json!({})));
+                }
+                Fetched::Untuned(message, _) => events.push(("tuned", json!({ "error": message }))),
             }
         }
+    }
+
+    /// Draws a tune (`over`, null for none) by setting its values in place in the composition drawn, with nothing
+    /// compiled: what a drag of a value draws on its next frame. The tune set here before is taken off first. False
+    /// when it cannot be set that way (what is drawn was compiled with values tuned, or a value is not one the
+    /// composition reads again each frame): the loader then compiles it.
+    fn tune_here(&mut self, over: Option<&JsonValue>) -> bool {
+        let Some(comp) = self.shown.as_mut().and_then(|s| s.session.comp.as_mut()) else {
+            return false;
+        };
+        if let Some(h) = self.here.take() {
+            for t in h.tuned.into_iter().rev() {
+                comp.untune(t);
+            }
+        }
+        if self.compiled_tuned {
+            return false;
+        }
+        let Some(over) = over else {
+            return true;
+        };
+        let Some(tuned) = tune_in_place(comp, over) else {
+            return false;
+        };
+        self.here = Some(Here {
+            over: over.clone(),
+            tuned,
+        });
+        true
     }
 
     /// Answers a load with what is drawn.
@@ -511,6 +901,7 @@ impl Stage {
                 t = held;
             }
         }
+        self.heard = t;
         if t >= duration {
             self.playing = false;
             self.started = None;
@@ -539,7 +930,16 @@ impl GpuRenderer for Stage {
             "load" => match value.and_then(JsonValue::as_str) {
                 Some(load) if self.source.as_deref() != Some(load) => {
                     let url = load.split_once(' ').map_or(load, |(_, url)| url);
-                    self.fetch(url.to_owned());
+                    if let Some((origin, _)) = url.split_once("/api/engine-source") {
+                        self.origin = origin.to_owned();
+                    }
+                    let tuned = url
+                        .split_once('?')
+                        .is_some_and(|(_, q)| q.split('&').any(|p| p.starts_with("tune=")));
+                    self.ask(Ask::Load {
+                        url: url.to_owned(),
+                        tuned,
+                    });
                     self.source = Some(load.to_owned());
                 }
                 Some(_) => {}
@@ -548,6 +948,8 @@ impl GpuRenderer for Stage {
                     // a compile under way ends unanswered: the loader's thread ends with it
                     self.loader = None;
                     self.shown = None;
+                    self.here = None;
+                    self.compiled_tuned = false;
                 }
             },
             "t" => {
@@ -562,6 +964,17 @@ impl GpuRenderer for Stage {
                 self.cued = false;
             }
             "request" => self.request = value.and_then(JsonValue::as_i64),
+            "view" => {
+                self.placed = value.and_then(|v| serde_json::from_value::<Placed>(v.clone()).ok());
+                self.last = None;
+            }
+            // the listening volume (studio/features/volume.tsx): 0 to 1.5
+            "volume" => {
+                self.volume = value.and_then(JsonValue::as_f64).map(|v| v as f32);
+                if let Some(speaker) = &self.speaker {
+                    speaker.volume(self.volume.unwrap_or(1.0));
+                }
+            }
             "follow" => {
                 self.follow = value
                     .and_then(JsonValue::as_array)
@@ -581,6 +994,19 @@ impl GpuRenderer for Stage {
                             .collect()
                     })
                     .unwrap_or_default();
+            }
+            // values tuned and not yet written, on what was loaded last: `{ over, url, asWritten }`
+            "tune" => {
+                if let Some(t) = value.and_then(|v| serde_json::from_value::<Tune>(v.clone()).ok())
+                {
+                    self.tunes += 1;
+                    if self.tune_here(t.over.as_ref()) {
+                        self.last = None;
+                        self.tuned_here = true;
+                    } else {
+                        self.ask(Ask::Tune(t, self.tunes));
+                    }
+                }
             }
             "realTime" => {
                 self.real_time = value.and_then(JsonValue::as_bool);
@@ -606,8 +1032,20 @@ impl GpuRenderer for Stage {
     fn render(&mut self, frame: &mut GpuFrame<'_>) {
         let mut events: Vec<(&'static str, JsonValue)> = vec![];
         self.take_loaded(&mut events);
+        if std::mem::take(&mut self.tuned_here) {
+            events.push(("tuned", json!({})));
+        }
         self.answer(&mut events);
         let t = self.now(frame.time(), &mut events);
+        if let Some(speaker) = &self.speaker {
+            // the sound plays on from where the film is now, held while paused or while exact playing is behind
+            speaker.at(
+                if self.playing { self.heard } else { t },
+                Instant::now(),
+                self.playing,
+                self.behind,
+            );
+        }
         let (width, height, format) = (frame.width(), frame.height(), frame.format());
         let Some((device, queue)) = &self.device else {
             return;
@@ -658,9 +1096,10 @@ impl GpuRenderer for Stage {
             ticker.at(Instant::now() + next.saturating_sub(frame.time()));
         }
         if self.playing {
-            if let Some((f, size, prims)) = &self.last
+            if let Some((f, size, placed, prims)) = &self.last
                 && *f == film
                 && *size == (width, height)
+                && *placed == self.placed
             {
                 gpu.draw(prims, frame.target());
                 for (name, data) in events {
@@ -688,9 +1127,9 @@ impl GpuRenderer for Stage {
         {
             self.cued = true;
             let until = std::time::Instant::now() + Duration::from_millis(500);
-            session.painter.cue(t, PREROLL, until, |p, s| {
-                comp.frame_with(s, &mut |item, span| p.laid(item, span, None))
-            });
+            session
+                .painter
+                .cue(t, PREROLL, until, |p, s| comp.frame_lay(s, &mut *p));
         }
         let mut drawn = match session.frame_at(at) {
             Ok(drawn) => drawn,
@@ -702,16 +1141,15 @@ impl GpuRenderer for Stage {
                 return;
             }
         };
-        // drawn at the view's size: the composition fitted and centred
+        // drawn at the view's size: the composition where the Studio's canvas puts it, or fitted and centred
         let (w, h) = (width as f64, height as f64);
-        let k = (w / drawn.width).min(h / drawn.height);
-        let (dx, dy) = ((w - drawn.width * k) / 2.0, (h - drawn.height * k) / 2.0);
+        let matrix = placing((drawn.width, drawn.height), (w, h), self.placed);
         drawn.items.insert(
             0,
             Item::Push {
                 streak: None,
                 blur: 0.0,
-                matrix: [k, 0.0, 0.0, k, dx, dy],
+                matrix,
                 opacity: 1.0,
                 clip: None,
                 corners: None,
@@ -738,15 +1176,15 @@ impl GpuRenderer for Stage {
                     break;
                 }
                 let at = t + lead;
-                let soon = comp.frame_with(at, &mut |item, span| painter.laid(item, span, None));
-                painter.preroll_from(t, at, &soon, |p, s| {
-                    comp.frame_with(s, &mut |item, span| p.laid(item, span, None))
-                });
+                let soon = comp.frame_lay(at, &mut *painter);
+                painter.preroll_from(t, at, &soon, |p, s| comp.frame_lay(s, &mut *p));
             }
         }
         // the engine submits its own work, before NSH submits the frame's encoder and shows the frame
         gpu.draw(&prims, frame.target());
-        self.last = self.playing.then_some((film, (width, height), prims));
+        self.last = self
+            .playing
+            .then_some((film, (width, height), self.placed, prims));
         if let Some(request) = self.request.take() {
             events.push(("shown", json!({ "request": request, "t": t })));
         }
@@ -765,6 +1203,79 @@ impl GpuRenderer for Stage {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_tune_is_set_in_place_whole_or_not_at_all() {
+        let src = r##"export default (
+  <Composition id="c" width={400} height={200} fps={30} duration={2}>
+    <Rect id="a" x={100} y={100} w={40} h={20} fill="#000" />
+    <Rect id="b" x={300} y={100} w={40} h={20} fill="#000" />
+  </Composition>
+);"##;
+        let mut comp = format::compile(src).comp.unwrap();
+        let at = |c: &Comp| -> Vec<[[f64; 2]; 4]> {
+            c.boxes(0.0, &["a", "b"], None)
+                .iter()
+                .map(|b| b.quad)
+                .collect()
+        };
+        let before = at(&comp);
+        // b's anchorX is no prop of a <Rect>: a is given back too, and the loader compiles the tune
+        let bad = serde_json::json!({ "a": { "x": 150 }, "b": { "anchorX": 20 } });
+        assert!(tune_in_place(&mut comp, &bad).is_none());
+        assert_eq!(at(&comp), before);
+        let good =
+            serde_json::json!({ "a": { "x": 150 }, "b": { "rotate": 90, "fill": "#ff0000" } });
+        let tuned = tune_in_place(&mut comp, &good).unwrap();
+        assert_ne!(at(&comp), before);
+        for t in tuned.into_iter().rev() {
+            comp.untune(t);
+        }
+        assert_eq!(at(&comp), before);
+    }
+
+    #[test]
+    #[ignore = "a timing, run by hand: cargo test -p moga-native --release -- --ignored --nocapture tune_timing"]
+    fn tune_timing() {
+        let dir = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../engine/fixture/projects/sample/"
+        );
+        let read = |p: &str| std::fs::read_to_string(std::path::Path::new(dir).join(p)).ok();
+        let entry = "moga-promo.tsx";
+        let source = read(entry).unwrap();
+        let mut out = format::compile_files(entry, &|p| read(p));
+        let mut comp = out.comp.take().unwrap();
+        let over = serde_json::json!({ "s3-el-panel-repeat": { "x": 260.5, "y": 300.25, "scale": 1.2, "rotate": 12.0 } });
+        let n = 30;
+        let t0 = Instant::now();
+        for _ in 0..n {
+            let text = tuned_source(&source, &out.editable, &over, true);
+            let _ = format::compile_files(entry, &|p| {
+                if p == entry {
+                    text.clone().or(Some(source.clone()))
+                } else {
+                    read(p)
+                }
+            });
+        }
+        let old = t0.elapsed() / n;
+        let t0 = Instant::now();
+        let mut here: Option<Vec<format::Tuned>> = None;
+        for _ in 0..n {
+            if let Some(h) = here.take() {
+                for t in h.into_iter().rev() {
+                    comp.untune(t);
+                }
+            }
+            here = Some(tune_in_place(&mut comp, &over).unwrap());
+        }
+        let new = t0.elapsed() / n;
+        println!(
+            "tune of one element in {entry} ({} bytes): compiled again {old:?}, set in place {new:?}",
+            source.len()
+        );
+    }
+
     fn tracks(videos: &str) -> bool {
         let src = format!(
             r#"export default (
@@ -777,7 +1288,67 @@ mod tests {
         on_tracks(&out.comp.expect("compiles").nodes)
     }
 
+    fn editable(src: &str) -> Vec<format::Editable> {
+        format::compile(src).editable
+    }
+
+    const PLACED: &str = r##"export default (
+  <Composition id="c" width={200} height={200} fps={30}>
+    <Rect id="a" x={10} opacity={0.5} w={20} fill="#fff" />
+  </Composition>
+);"##;
+
+    /// A placing number is written over its own; the source still compiles to the tuned value.
+    #[test]
+    fn a_tuned_place_is_set_in_the_source() {
+        let over = serde_json::json!({ "a": { "x": 42.25, "opacity": 3 } });
+        let out = tuned_source(PLACED, &editable(PLACED), &over, false).expect("set in place");
+        assert!(
+            out.contains("x={42.25}") && out.contains("opacity={1}"),
+            "{out}"
+        );
+        assert!(format::compile(&out).comp.is_some());
+    }
+
+    /// What the converter does not write as itself is left to a conversion, as the engine page does.
+    #[test]
+    fn a_tune_the_source_cannot_hold_answers_none() {
+        let e = editable(PLACED);
+        for over in [
+            serde_json::json!({ "a": { "fill": "#000" } }),
+            serde_json::json!({ "a": { "x": "far" } }),
+            serde_json::json!({ "a": { "x": null } }),
+            serde_json::json!({ "missing": { "x": 1 } }),
+        ] {
+            assert_eq!(tuned_source(PLACED, &e, &over, false), None, "{over}");
+        }
+        // a composition as written takes any literal the engine reports, placing or not
+        let width = serde_json::json!({ "a": { "w": 64 } });
+        assert_eq!(tuned_source(PLACED, &e, &width, false), None);
+        let out = tuned_source(PLACED, &e, &width, true).expect("as written");
+        assert!(out.contains("w={64}"), "{out}");
+    }
+
     /// Every frame's own start is in that frame, so exact playing clamped to the next frame's start moves on to it.
+    #[test]
+    fn a_frame_is_drawn_where_the_canvas_puts_it_or_fitted() {
+        // fitted: a 16:9 film in a square view, centred down
+        assert_eq!(
+            placing((1920.0, 1080.0), (960.0, 960.0), None),
+            [0.5, 0.0, 0.0, 0.5, 0.0, 210.0]
+        );
+        // placed: twice the view's width, its top left a quarter of the way out to the left and up
+        let p = Placed {
+            x: -0.5,
+            y: -0.25,
+            width: 2.0,
+        };
+        assert_eq!(
+            placing((1920.0, 1080.0), (960.0, 540.0), Some(p)),
+            [1.0, 0.0, 0.0, 1.0, -480.0, -135.0]
+        );
+    }
+
     #[test]
     fn a_frames_start_is_in_that_frame() {
         for f in 0..3000 {

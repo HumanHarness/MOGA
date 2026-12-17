@@ -22,6 +22,7 @@ import {
 import { Input, Slider as BaseSlider } from 'nsh/base';
 import { LOOK, type Label } from './labels';
 import { Dashed } from './dashed';
+import { shownNumber, typedNumber } from '../../core/number-precision.ts';
 
 /** A value a drag changes: where it is, what it may be, and how it moves under the finger. */
 export type Scrub = {
@@ -183,11 +184,6 @@ function glider(
   return glide;
 }
 
-/** A buffered stretch's fill: the track's own tone moved toward the foreground (darker in light, lighter in dark). */
-const BUFFERED = 'bg-foreground/20';
-/** What is being made ready while it waits to play (a bake, then play), over the buffered tone: the primary colour, lighter. */
-const MAKING = 'bg-primary/45';
-
 export function Slider(
   props: Scrub & {
     label: string;
@@ -201,14 +197,6 @@ export function Slider(
      * handle, each in its label's container colour, the same on both sides of the handle (none: the tertiary colour);
      * `dashed`: what is gone there, a dashed outline alone, so what else changed there shows through it. */
     ranges?: { from: number; to: number; look?: Label; dashed?: boolean }[];
-    /** Stretches ready to play ahead of the handle (a film's baked seconds), drawn on the unplayed track a tone nearer
-     * the foreground, as a video player draws what it has buffered; under the played part they do not show. */
-    buffered?: { from: number; to: number }[];
-    /** Independently published preview frames stay visible on both sides of the playhead. */
-    frameCoverage?: { from: number; to: number }[];
-    /** Stretches being made ready while the handle waits (what a bake, then play has baked so far, growing frame by
-     * frame), drawn ahead of the handle in a lighter primary colour over the buffered tone; not while playing. */
-    making?: { from: number; to: number }[];
     testID?: string;
     handleTestID?: string;
     /** The value is advancing by itself, one unit a second (a film playing): the handle and track glide there on every
@@ -334,31 +322,6 @@ export function Slider(
           <>
             {seg(0, x(props.value) - gap(), true)}
             {seg(x(props.value) + gap(), width(), false)}
-            {(props.buffered ?? []).map((r) => {
-              const l = Math.max(x(r.from), x(props.value) + gap());
-              const w = Math.min(x(r.to), width()) - l;
-              return w >= 1 ? (
-                <View
-                  class={`absolute ${lg ? 'h-4' : 'h-2'} rounded-(--radius-xs) ${BUFFERED}`}
-                  style={{ left: l, width: w, pointerEvents: 'none' }}
-                  testID={props.testID ? `${props.testID}-buffered` : undefined}
-                />
-              ) : null;
-            })}
-            {(props.making ?? []).map((r) => {
-              const l = Math.max(x(r.from), x(props.value) + gap());
-              const w = Math.min(x(r.to), width()) - l;
-              return w >= 1 ? (
-                // on the track's own tone, so it is one colour over the buffered tone and the bare track alike
-                <View
-                  class={`absolute ${lg ? 'h-4' : 'h-2'} overflow-hidden rounded-(--radius-xs) bg-surface-container-highest`}
-                  style={{ left: l, width: w, pointerEvents: 'none' }}
-                  testID={props.testID ? `${props.testID}-making` : undefined}
-                >
-                  <View class={`absolute inset-0 ${MAKING}`} />
-                </View>
-              ) : null;
-            })}
             {(props.ranges ?? []).flatMap((r) => lit(x(r.from), x(r.to), r.look, r.dashed))}
           </>
         }
@@ -371,23 +334,9 @@ export function Slider(
             style={{ left: 0, width: width(), transform: [{ translateX: glide.add(-gap() - width()) }] }}
           />
           <View
-            class={`absolute top-0 bottom-0 overflow-hidden rounded-l-(--radius-xs) bg-surface-container-highest`}
+            class={`absolute top-0 bottom-0 rounded-l-(--radius-xs) bg-surface-container-highest`}
             style={{ left: 0, width: width(), transform: [{ translateX: glide.add(gap()) }] }}
-          >
-            {/* what is buffered, on the track's own coordinates: held still against the part's slide, so it stays
-                where its time is and only shows ahead of the handle */}
-            <View class="absolute top-0 bottom-0 left-0" style={{ width: width(), transform: [{ translateX: glide.add(gap()).mul(-1) }] }}>
-              {(props.buffered ?? [])
-                .filter((r) => r.to > props.min && r.from < props.max)
-                .map((r) => (
-                  <View
-                    class={`absolute top-0 bottom-0 rounded-(--radius-xs) ${BUFFERED}`}
-                    style={{ left: x(r.from), width: Math.max(1, x(r.to) - x(r.from)) }}
-                    testID={props.testID ? `${props.testID}-buffered` : undefined}
-                  />
-                ))}
-            </View>
-          </View>
+          />
         </View>
         {(props.ranges ?? []).map((r) => (
           <View
@@ -396,15 +345,6 @@ export function Slider(
           />
         ))}
       </If>
-      {(props.frameCoverage ?? [])
-        .filter((r) => r.to > props.min && r.from < props.max)
-        .map((r) => (
-          <View
-            class="absolute top-0 h-2 rounded-(--radius-xs) bg-muted-foreground"
-            style={{ left: x(r.from), width: Math.max(1, x(r.to) - x(r.from)), pointerEvents: 'none' }}
-            testID={props.testID ? `${props.testID}-buffered` : undefined}
-          />
-        ))}
       <View
         class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center"
         style={{
@@ -431,6 +371,9 @@ export function NumberField(
     label: string;
     changed?: boolean;
     displayDecimals?: number;
+    /** At most this many decimals shown, trailing zeros dropped (core/number-precision.ts: an attribute's precision);
+     * typed in, the field shows the value as written. */
+    decimals?: number;
     /** Words shown in place of the number while it is not held or typed in (混合 for values that differ). */
     shown?: string;
     /** A number typed in, as it is kept: given, typing draws nothing as it goes and the drag's onChange/onEnd are
@@ -439,15 +382,23 @@ export function NumberField(
     testID?: string;
   },
 ) {
-  const number = () => (props.displayDecimals === undefined ? fmt(props.value, props.step) : String(+props.value.toFixed(props.displayDecimals)));
+  const number = () =>
+    props.decimals !== undefined
+      ? shownNumber(props.value, props.decimals)
+      : props.displayDecimals === undefined
+        ? fmt(props.value, props.step)
+        : String(+props.value.toFixed(props.displayDecimals));
   const display = () => props.shown ?? number();
   const editing = signal(false);
   const draft = signal('');
   let before = 0;
+  // what the field opened with: left as it was, nothing is written (a value finer than the step stays as written)
+  let opened = '';
   const s = (): Scrub => props;
   const drag = scrubbing(s, () => {
     before = props.value;
-    draft.set(props.shown === undefined ? number() : '');
+    opened = props.shown !== undefined ? '' : props.decimals !== undefined ? typedNumber(props.value) : number();
+    draft.set(opened);
     editing.set(true);
   });
   const typed = (t: string) => {
@@ -458,6 +409,10 @@ export function NumberField(
   const done = () => {
     if (!editing()) return;
     editing.set(false);
+    if (draft().trim() === opened.trim()) {
+      if (!props.onSet) props.onChange(before);
+      return;
+    }
     const n = snap(Number(draft().trim()), props);
     if (props.onSet) {
       if (draft().trim() && Number.isFinite(Number(draft().trim()))) props.onSet(n);
@@ -468,7 +423,9 @@ export function NumberField(
       props.onEnd?.(n);
     } else props.onChange(before);
   };
-  const box = 'h-7 w-16 rounded-(--radius-xs) px-(--space-2)';
+  // as wide as its number, from 64 to 160 points, never wrapping: past that it ends in an ellipsis. Typed in, it widens
+  // with what is typed, so the whole value shows however narrow the column (issue #1875).
+  const box = 'h-7 min-w-16 rounded-(--radius-xs) px-(--space-2)';
   const words = `tabular-nums text-right text-(length:--type-label-large) leading-(--type-label-large-line) font-medium`;
   const field = (
     <View
@@ -478,12 +435,14 @@ export function NumberField(
       {...adjustable(s)}
       accessibilityLabel={props.label}
       accessibilityValue={{ min: props.min, max: props.max, now: props.value, text: display() }}
-      class={`${box} justify-center select-none ${drag.held() ? 'bg-primary' : 'bg-muted hover:bg-surface-container-highest focus-visible:bg-surface-container-highest'}`}
+      class={`${box} max-w-40 justify-center select-none ${drag.held() ? 'bg-primary' : 'bg-muted hover:bg-surface-container-highest focus-visible:bg-surface-container-highest'}`}
       // dragged across, it steps: the sideways arrows, as a scrubby field's
       style={{ cursor: VALUE_DRAG }}
       testID={props.testID}
     >
-      <Text class={`tabular-nums ${words} ${drag.held() ? 'text-primary-foreground' : props.changed ? 'text-primary' : 'text-foreground'}`}>{display()}</Text>
+      <Text class={`truncate tabular-nums ${words} ${drag.held() ? 'text-primary-foreground' : props.changed ? 'text-primary' : 'text-foreground'}`}>
+        {display()}
+      </Text>
     </View>
   );
   return (
@@ -502,10 +461,15 @@ export function NumberField(
         accessibilityLabel={props.label}
         testID={props.testID ? `${props.testID}-input` : undefined}
         class={`${box} ${words} bg-surface-container-highest text-foreground`}
+        style={{ width: typedWidth(draft()) }}
       />
     </If>
   );
 }
+
+/** The width of a number field being typed in: its text at label-large's tabular digits, with its padding, from 64 to
+ * 200 points (a field's text scrolls past that). */
+const typedWidth = (text: string) => Math.min(200, Math.max(64, 18 + 9 * text.length));
 
 /** A scroll bar under a strip wider than its room (the timeline zoomed in): a pill that is the part shown. */
 export function ScrollBar(props: { value: number; max: number; onChange: (v: number) => void; label: string; testID?: string }) {

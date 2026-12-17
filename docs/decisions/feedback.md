@@ -138,9 +138,17 @@ source does not churn the feedback.
 
 <a id="pick-toolbar"></a>
 
-A pick (elements on the frame or the timeline, clips, keyframes, a stretch of the ruler) shows a small floating toolbar
-next to where the hand let go, with the actions of that pick (调整, hide, crop; for keyframes the ease, 曲线, copy and
-delete; for a stretch, loop) and then 批注 (C) and 引用 (⇧C). Nothing else opens on a pick.
+A pick (elements on the frame or the timeline, clips, keyframes, a stretch of time) shows a small floating toolbar with
+the actions of that pick (调整, hide, crop; for keyframes the ease, 曲线, copy and delete; for a stretch alone, loop) and
+then 批注 (C) and 引用 (⇧C). Nothing else opens on a pick.
+
+- **Where it sits** (_changed 2026-12-16_, #1653). Picked on the frame, it sits under the picked box (over it when there
+  is no room below), never where the pointer let go, so it never covers a handle; it follows the box as the stage draws
+  it, and hides while the box is moved, scaled or turned, coming back when the hand lets go. Picked anywhere else (the
+  timeline, a keyframe row, the range bar), it sits under where the hand let go (over it when there is no room).
+- **Keyframes** carry their ease, 曲线, copy and delete on this toolbar; there is no second toolbar over the lanes.
+- **The words** (批注) open beside the frame they are about (at its right, else at its left, else under it), never
+  over it, until the person moves them.
 
 - 批注 opens a small composer by the pick; sending keeps the feedback with the pick as its targets (held for the batch,
   [studio §17](studio.md#feedback-batch)).
@@ -152,12 +160,65 @@ The selection toolbar's card rows ([studio §5](studio.md#selection-model)) no l
 Why: a pick now moves things (the transform box, the motion path, dragging clips and keys), so opening a writing panel
 on every pick got in the way of editing.
 
-Enforced by: `PickToolbar` in `studio/features/pick-toolbar.tsx` (placed where the hand let go when the pick changed,
-so a press on the toolbar itself never moves it); the words (`studio/features/selection-toolbar.tsx`) show only once
-批注 or C opens them; Esc closes the words and keeps the pick. `studio/test/pick-toolbar.test.tsx`; other Studio tests
-open the words with `openWords` (`studio/test/words.ts`). The words open over the hand until the person moves them (`handNow`); keyframes picked when
-they open are kept as their targets (`add_note { keys }`, a keys target first so the time follows them).
+Enforced by: `PickToolbar` in `studio/features/pick-toolbar.tsx` (placed by the picked box on the frame,
+`pickedOnFrame`, else where the hand let go when the pick changed, so a press on the toolbar itself never moves it;
+hidden while `transforming`); the keyframes' actions are `KeyActions` in `studio/features/timeline-keys.tsx`; the
+words (`studio/features/selection-toolbar.tsx`) show only once 批注 or C opens them; Esc closes the words and keeps the
+pick. `studio/test/pick-toolbar.test.tsx`; other Studio tests open the words with `openWords` (`studio/test/words.ts`).
+The words open beside the frame until the person moves them (`besideFrame`); keyframes picked when they open are kept
+as their targets (`add_note { keys }`, a keys target first so the time follows them).
 `studio/test/key-note.test.tsx`, and `add_note` with keys in `test/feedback-carry.test.ts`.
+
+### Picking on the frame
+
+<a id="picking-on-the-frame"></a>
+
+Where elements overlap, a click on the frame picks as After Effects and Figma do (#1649):
+
+- **A click** lands on the topmost thing drawn under the pointer that a person can see there: a shape by its outline,
+  a shape with no fill by its stroke, text and pictures by their box; what a mask draws, what is hidden or left out by
+  solo, and what is fully transparent are not under it. A thing drawn below 25% opacity there (a grain, a grading veil
+  over the whole frame) is a veil: the click passes it for what is clearer beneath, and lands on it only when nothing
+  else is there.
+- **Groups**: the click picks the outermost element holding what it landed on (a group whole). While something inside
+  a group is picked, a click inside what is picked keeps it, and a click on something beside it in a group holding
+  both picks at that level, as Figma keeps a selection's level. A **double click** goes one level in; on an element
+  holding nothing there it opens it, as before. **Ctrl/⌘-click** picks the element drawn there directly (deep select);
+  Shift adds and takes out as anywhere else.
+- **Text is edited where it is drawn**, as in After Effects (Vain, #1720): a double click whose element (the one it
+  picked or went into) is a `<Text>`, a layer whose text node drew there, or a placed component whose text comes from
+  a string input opens a field beside the text's box with its words. Each key is tuned on the stage, so the frame shows
+  the engine's own typesetting while typing; ⌘/Ctrl+Enter or a press elsewhere writes it once, as the tab column's field
+  does (a keyframed text sets the keyframe at the playhead), and Escape lets it go. A text worked out by an expression,
+  or written inside a component rather than by its input, is not edited there: the field says where to change it
+  (`core/tsx-text.ts`, `studio/features/text-edit.tsx`). The field sits beside the box rather than over it, so a turned,
+  scaled or per-unit animated text is always seen as the engine draws it.
+- **Nested compositions** are picked whole, as After Effects picks a precomp: nothing a composition placed in the one
+  shown draws is picked on its frame, by a click, Ctrl/⌘ or 选择图层; the element placing it stands for it, and a
+  double click on it opens it in its own tab. That is what nesting is for (Vain, #1668). The engine marks what is
+  inside one (`Under.nested`, from the compiler's `Comp::nested`), and a TSX timeline names the composition on its
+  track (`ops/registry/tsx-read.ts`).
+- **Right-click → 选择图层** lists everything stacked under the pointer, top first (what drew each thing, then the
+  groups holding them), each with its icon; a row picks it. Hide (H) is offered for any element picked on the frame,
+  the timeline's tracks or not, so a veil can be hidden and clicked through.
+
+- **A circled part is an edge with nothing inside** (Vain, 2026-12-17, #1800): the marquee, the lasso, the region
+  they leave and a part circled on a picture's tab are a solid 2 pt edge in the annotation red (`core/labels.ts`
+  `ANNOTATION`), the same in every scheme and mode, and an agent sees the same red box on the note's frame. A person
+  circles a part to talk about how it looks, and a tint over it would change the very colours being judged; red reads
+  as "look here" on any frame, where the theme colour means "picked" and can vanish on a dark or blue frame. Any other
+  outline over a picture (the crop box, the library's drag box) is an edge alone too, in the theme colour. Layer boxes
+  keep the theme colour.
+
+The Alt-click cycle is gone. Pointing at a row of 选择图层 does not yet outline it on the frame: the desktop's own menu
+reports no highlighted row (an NSH feature to ask for upstream).
+
+Enforced by: the engine's `hit` (`engine/format/src/boxes.rs`: every thing under the point, front to back, the
+elements holding each, innermost first, and its opacity there; `PreviewBox.within`), `core/pick-under.ts` (`landed`,
+`clicked`, `entered`, `stacked`, `pickAnswer`), the engine stages' `pick` (`studio/features/native-stage.tsx`,
+`runtime/engine-stage.ts`), the canvas in `studio/features/preview.tsx` and `studio/features/preview-menu.ts`.
+`test/pick-under.test.ts`, and the `boxes` tests in `engine/format`. The DOM stage keeps its own pick (its topmost
+element, a frame-covering one last: `core/near.ts` `groundsLast`) until it is removed.
 
 ## 10. The feedback bar, its cards and the panel
 
@@ -172,8 +233,9 @@ they open are kept as their targets (`add_note { keys }`, a keys target first so
 - **Pressing one** moves the playhead to it and opens its card above it: the time and one chip per target (a gone one
   struck through, a rebuilt one marked), the thread, a reply field, resolve and 引用. A press on a chip picks that
   target.
-- **The panel** lists the feedback in time order, filtered by 未解决 / 已解决 / 已失效 / 全部, by author, and by "about
-  the pick" (feedback with a target in the pick, or whose time meets a picked stretch).
+- **The panel** (反馈's 批注 side, [§15](#feedback-panel)) lists the feedback in time order, filtered by 未解决 / 已解决 /
+  已失效 / 全部, by author, and by "about the pick" (feedback with a target in the pick, or whose time meets a picked
+  stretch). While it shows, a piece opens there instead of in a card over the frame.
 - Rows and keyframes carry at most a count of the open feedback about them, never a pin.
 
 Enforced by (F6): `Ticks` in `studio/features/playbar-ticks.tsx` (one row; `clusters` in
@@ -184,8 +246,8 @@ is lit: the frame's fill, the clips not lit dimmed, the keyframes in the primary
 ruler) and `studio/features/said-targets.tsx` (the card's chips). `studio/test/feedback-lit.test.tsx`,
 `studio/test/playbar-ticks.test.tsx`.
 
-Enforced by (F7): the 批注 panel beside the conversation, `studio/features/feedback-panel.tsx` (author chips once two
-people or agents have spoken; a row lights its targets and opens its card), its rules in
+Enforced by (F7): 反馈's 批注 side, `studio/features/feedback-panel.tsx` (author chips once two people or agents have
+spoken; a row lights its targets and opens the piece in the panel), its rules in
 `studio/features/feedback-filter.ts` (`test/feedback-filter.test.ts`), and `studio/test/feedback-panel.test.tsx`. A
 good or bad mark is listed with its note's worked-out targets, so a mark whose element is gone lapses as a comment does.
 
@@ -203,6 +265,20 @@ a target naming nothing, a path outside the composition, or a time.from that is 
 `keysTags` gives each note's and quoted moment's keyframes to the agent; 引用 and ⇧C quote the picked keyframes
 (`quoteSelection` in `studio/features/feedback.ts`). `test/feedback-carry.test.ts`, `test/chat.test.ts`,
 `studio/test/key-note.test.tsx`.
+
+<a id="agent-tsx-cite"></a>
+
+In a composition written in TSX, the prompt cites what was pointed at the way a code tool cites a selection: the file
+and the lines that write each picked element (`compositions/teaser.tsx#L47-57`), with what the source does not say
+(its time on the film's clock, the part of it inside the picked range, its own time). Only picked elements bring their
+lines; the others on screen are listed one line each (name, tag, label, lines, time), folded to id and label when many.
+The composition's source itself comes once per conversation: in full when the first message points at nothing (the
+agent will build or edit from it), as its header alone when the first message points at something (the agent reads
+more on demand); later turns get only what changed since the agent's last turn, so the prompt prefix stays cached.
+
+Enforced by: `ops/tsx-where.ts`, `agent/tsx-pointed.ts`, `agent/composition-index.ts` (`indexFor`), the conversation's
+`seen` index in `agent/chat.ts`. `test/note-where.test.ts`, `test/chat.test.ts`; measured with
+`scripts/agent-pointed-ab.ts` and `scripts/agent-context-ab.ts` (issue #1749).
 
 ## 12. Every piece of feedback belongs to one composition, on that composition's own clock
 
@@ -279,6 +355,90 @@ defaults stay hidden until explicitly restored. Removing a favorite never edits 
 wording in its own message. Ordinary CLI messages keep their agent attribution. The documented CLI
 `add-note --verdict` and `tag_note` are personal actions. MCP and chat callers cannot take them. Favorites stay
 private to the Studio.
+
+## 15. 反馈: one panel for 批注 and 对话
+
+<a id="feedback-panel"></a>
+
+批注 and the conversation do one job, telling the agent what to change, so they share one panel and one rail switch:
+反馈 (Feedback), its icon a speech bubble with lines (`message-square-text`), the sign of review comments in the tools
+people already know. It is not named 对话, since an agent outside MOGA has no conversation here, and not by a bot or ✨,
+which say who works rather than what the person does here.
+
+- The header holds the two sides as icons, their names in tooltips, and the agent the person works with as one more
+  icon whose menu says what each choice means. No words sit in the header.
+- 批注 is the more exact feedback: a piece names what it is about and when. A row, folded, says its words, when and
+  what about, with its tags and the people in its thread (their pictures overlapping) at its foot and the split button
+  that settles it. Pressed, it unfolds in place, one at a time: its latest three replies, the verdict on a fix, a field
+  to answer and a press to the next piece, so most feedback is answered without leaving the list
+  ([below](#thread-people)). Its whole thread opens as a page of its own: the panel shows the piece as a
+  thread, as a group chat's thread reads: a line saying what it is about under a back button, then its messages, the
+  piece itself first (who said it, its words and pictures, one chip per target: a press moves the playhead to it and
+  picks it; a gone one is struck through and goes nowhere; its tags) and every reply after it, from people and agents.
+  The messages are nsh's virtualized list: it opens at the latest, at the bottom, with the last ten made, and more
+  come as it is scrolled to the top. What the person does with it (the verdict on a fix, 暂不处理, 标为已解决) sits
+  above the field at the panel's foot; a settled piece has no field, only 重新打开, until it is opened again.
+  标为已解决 and 暂不处理 are one M3 split button of icons, the same in a folded row and on the thread; more ways to
+  close a piece would go to a ⋯ menu on its second half.
+- The batch ([studio §17](studio.md#feedback-batch)) sits at 批注's foot, closed to one line while a piece is open.
+- Above it, a field takes a note with nothing picked: about what the tab shows at the playhead, naming what it is about
+  by @, a skill by / and a look by a reference picture, as the selection toolbar's words do
+  ([below](#note-skill)). It waits in the batch like any note.
+- The header's controls look and act as the preview header's: small icon buttons, standard while off and tonal while on
+  or open; the agent mode is a menu under its button, each choice with a line on what it means.
+- The rail's figure counts what waits for the person: open feedback, fixes waiting for their look among it.
+
+<a id="agent-mode"></a>
+
+**The agent mode.** A person works with the built-in agent (批注 and 对话; the conversation shows first, as a person
+working with it mostly talks) or with an agent outside MOGA over MCP or the CLI (批注 alone, its batch handed to the
+agent waiting in `wait_feedback`). The first run asks, and the header's menu changes it at any time. It is the person's
+own way of working, so it is kept per person and per project, never in the project: two people on one cloud project
+each keep theirs, and every piece of feedback still says who handed it and to which agent.
+
+The panel keeps the conversation's id (`chat`), so layouts, the rail's order and what a person took off the rail carry
+over. 批注's own place in a saved layout goes, as any retired panel's does; nothing else of the old panel is read
+(1.0 keeps compatibility only in the project and user-data migration).
+
+Enforced by: `studio/features/feedback-hub.tsx` (the panel, its header), `Detail` in `studio/features/feedback-panel.tsx` (a piece as a thread), `NoteActions` in `studio/features/note-detail.tsx`, `studio/features/hub-view.ts` (the side
+last turned to; quoting into the composer brings the conversation forward), `agentMode` and `hubShown` in
+`studio/features/agent-access.tsx` (the choice per person and project, and the side it leaves showing), `Batch` in `studio/features/hand-feedback.tsx`, `RETIRED` in `studio/panels.tsx`. `studio/test/feedback-hub.test.tsx`, `studio/test/feedback-panel.test.tsx`.
+Each person's choice is kept on the device for now; following it across their devices waits for account settings.
+
+<a id="note-skill"></a>
+
+**A note names a skill and brings reference pictures.** A note's words take what the composer's take: `/` opens the
+library's skills and puts one in as a chip (the note keeps `skill:<name>`, its words say `/name`), and a picture pasted
+into the words or picked with + comes into the library as the composer brings files in and goes into the note as a
+chip (`media:<path>`). Both are mentions, so the note keeps one list of what it points at and every reader gets them
+the same way: the built-in agent is handed the skill a note names when the message names none, with a line asking it
+to `look` at each picture before it changes anything; an agent over MCP or the CLI reads the same meaning in the
+mentions' description. A picture reaches an agent through `look`, as every picture does, since what a person says
+reaches each engine as text. The note's page shows its pictures under its words. A follow-up on an opened note is written in the
+same field, kept at the panel's foot where the new note's field is, and its reply keeps its own mentions, so a
+follow-up can ask for a skill or bring a picture as the note did.
+
+Enforced by: `NoteField` in `studio/features/note-field.tsx` (反馈's new note and follow-up), `mentionEditor` in
+`studio/features/say-mentions.tsx` (those and the selection toolbar's words), `Pictures` in
+`studio/features/thread-message.tsx`, `agent/note-asks.ts` (what the built-in agent is handed), `noteMentions` in
+`core/note-rpc.ts` (what an outside agent reads). `test/chat.test.ts`, `studio/test/feedback-hub.test.tsx`.
+
+<a id="thread-people"></a>
+
+**Who says what in a thread.** Each message reads as a chat's: the speaker's picture in a column of its own, then
+their name and how long ago, their words, what they point at as chips (a composition, an element, an asset, a picture
+or a clip, a `/skill`: pressed, it opens; gone, it is struck through and its tooltip says so) and the pictures they
+brought. A person shows their account's picture. An agent shows a shape of the M3 Expressive loading indicator, in a
+colour of its own, named by the program its MCP client reports (Claude Code, Codex, Cursor) or as MOGA Agent for the
+built-in one. The shape and colour follow from which agent it is, so it is the same one on every copy of a project
+and to every person on it with nothing stored; MCP does not say which model runs an agent, so a thread names the
+program. An agent's words are Markdown with `<mention/>`s in the line, as its chat replies are, whether it answered
+in MOGA's chat or over MCP: `reply_note` and `review_note` describe the form, and the Studio draws each as a chip.
+
+Enforced by: `ThreadMessage` in `studio/features/thread-message.tsx`, `studio/features/people.tsx`,
+`NoteMentions` in `studio/features/note-mentions.tsx`, `said` in `core/note-rpc.ts`, `Row` and `Unfolded` in
+`studio/features/feedback-panel.tsx`, `Settle` in `studio/features/note-detail.tsx`.
+`studio/test/feedback-hub.test.tsx`.
 
 ## Migration
 

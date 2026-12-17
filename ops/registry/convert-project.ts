@@ -3,7 +3,7 @@
 // composition goes through engine/convert.ts, and what it writes for a folder of its own is placed in the project:
 // the files in compositions/, the engine library's components it imports as packages (@moga/<pack>, kept in
 // packages/), the pages of the project's own components in pages/<tag>/, and the files it names as project paths. The
-// JSON files are kept aside in archive/json/, and the whole is one change of the history, so undo puts it back. A
+// JSON files (and, once no composition is left in JSON, the JSON assets) are kept aside in archive/json/, and the whole is one change of the history, so undo puts it back. A
 // composition the result would not compile for changes nothing: the error says which and why.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,9 +11,10 @@ import path from 'node:path';
 import type { Context } from '../context.ts';
 import { runOperation, type Operation } from '../operation.ts';
 import { REPO } from '../project.ts';
+import type { Doc } from '../../core/types.ts';
 import { packSource, importSource } from '../source-packages.ts';
 import { compileTsx } from '../tsx-compile.ts';
-import { convertComposition, type Bake } from '../../engine/convert-core.ts';
+import { convertComposition, convertible, type Bake } from '../../engine/convert-core.ts';
 import { nodeHost } from '../../engine/convert-host.ts';
 import { createContext } from '../context.ts';
 import { feedbackShape, idOfPath, pathOf, type FeedbackShape, type Look } from '../../core/feedback-targets.ts';
@@ -21,6 +22,8 @@ import { printTree, type TsxEl } from '../../core/tsx-tree.ts';
 import { withMeta } from '../tsx-meta.ts';
 import { lookIn } from '../feedback.ts';
 import { parseTsx } from '../tsx-parse.ts';
+import { before2, formatOf, FORMAT, migrateTree, repath } from '../../core/tsx-migrate.ts';
+import { forgetMemos } from '../memo.ts';
 
 const LIBRARY = path.join(REPO, 'engine/library');
 /** Where the JSON files go, from the project. */
@@ -36,16 +39,80 @@ export type Converted = {
   kept?: string;
   /** what to know of the conversion: what it does not carry over, and what it moved */
   notes: string[];
+  /** the TSX files already here, written in the format of today from the one moga.json said (core/tsx-migrate.ts) */
+  migrated?: { from: string; to: string; files: string[] };
 };
 
+/** Whether the project's TSX files are written in a format before today's (moga.json `format`, 1.0 when it says none). */
+export function formatBehind(dir: string): boolean {
+  const config = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as { format?: unknown };
+  return config.format !== FORMAT && before2(formatOf(config.format));
+}
+
+/** Every .tsx under a folder of the project, from the project. */
+function tsxUnder(dir: string, sub: string): string[] {
+  const root = path.join(dir, sub);
+  if (!fs.existsSync(root)) return [];
+  return (fs.readdirSync(root, { recursive: true }) as string[]).filter((f) => f.endsWith('.tsx')).map((f) => posix(path.join(sub, f)));
+}
+
+/**
+ * The project's TSX files (its compositions and the source packages in packages/) moved to today's format, and the
+ * notes on them pointing at the paths their elements have now; then moga.json says today's format. A file that does
+ * not parse is left as it is, and said. Nothing is written when the project says today's format already.
+ */
+function migrateFormat(dir: string, write: (rel: string, data: string) => void, out: Converted): void {
+  const file = path.join(dir, 'moga.json');
+  const config = JSON.parse(fs.readFileSync(file, 'utf8')) as { format?: unknown };
+  if (config.format === FORMAT) return;
+  const from = formatOf(config.format);
+  const files: string[] = [];
+  if (before2(from)) {
+    const trees = new Map<string, ReturnType<typeof parseTsx>>();
+    for (const rel of [...tsxUnder(dir, 'compositions'), ...tsxUnder(dir, 'packages')]) {
+      let tree;
+      try {
+        tree = parseTsx(fs.readFileSync(path.join(dir, rel), 'utf8'));
+      } catch (e) {
+        out.notes.push(`${rel} does not parse, so it is left in format ${from}: ${(e as Error).message}`);
+        continue;
+      }
+      const m = migrateTree(tree);
+      out.notes.push(...m.notes.map((n) => `${rel}: ${n}`));
+      if (JSON.stringify(m.tree) === JSON.stringify(tree)) continue;
+      write(rel, printTree(m.tree));
+      files.push(rel);
+      if (rel.startsWith('compositions/')) trees.set(path.basename(rel, '.tsx'), m.tree);
+    }
+    // a note names its elements by path: one through a clock group taken away names what it held
+    const notesDir = path.join(dir, 'library/examples');
+    for (const n of trees.size && fs.existsSync(notesDir) ? fs.readdirSync(notesDir).filter((n) => n.endsWith('.json')) : []) {
+      const record = JSON.parse(fs.readFileSync(path.join(notesDir, n), 'utf8')) as { composition?: string; targets?: Record<string, unknown>[] };
+      const tree = record.composition ? trees.get(record.composition) : undefined;
+      if (!tree || !Array.isArray(record.targets)) continue;
+      const move = (p: unknown) => {
+        if (typeof p !== 'string') return p;
+        const [home, ...ids] = p.split('/');
+        return [home, ...repath(tree, [tree.root[0]!.id, ...ids]).slice(1)].join('/');
+      };
+      const targets = record.targets.map((g) =>
+        Object.fromEntries(Object.entries(g).map(([k, v]) => [k, ['element', 'keys', 'node'].includes(k) ? move(v) : v])),
+      );
+      if (JSON.stringify(targets) !== JSON.stringify(record.targets)) write(`library/examples/${n}`, JSON.stringify({ ...record, targets }, null, 2) + '\n');
+    }
+  }
+  write('moga.json', JSON.stringify({ ...config, format: FORMAT }, null, 2) + '\n');
+  out.migrated = { from, to: FORMAT, files };
+}
+
 /** Each element id of a converted composition and its path from under the root (`intro/intro-look/kicker`), the
- * first where an id repeats; a clock group (`<id>@time`) is passed through, as the paths of notes pass it. */
+ * first where an id repeats. */
 function pathsOf(text: string): Map<string, { path: string; tag: string }> {
   const out = new Map<string, { path: string; tag: string }>();
   const walk = (els: TsxEl[], at: string[]) => {
     for (const el of els) {
-      const here = el.id.endsWith('@time') ? at : [...at, el.id];
-      if (!el.id.endsWith('@time') && !out.has(el.id)) out.set(el.id, { path: here.join('/'), tag: el.tag });
+      const here = [...at, el.id];
+      if (!out.has(el.id)) out.set(el.id, { path: here.join('/'), tag: el.tag });
       walk(el.children, here);
     }
   };
@@ -125,20 +192,43 @@ async function bakeFrames(dir: string, b: Bake) {
     fs.writeFileSync(path.join(b.into, 'done'), '');
   } finally {
     await c.renderer.close();
+    forgetMemos(tmp);
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
+/** The JSON assets kept aside (archive/json/assets/), once no composition is left in JSON: the TSX holds what they
+ * drew and nothing in TSX names an asset, so left in assets/ they would only open as tabs of their own. */
+function assetsAside(dir: string, write: (rel: string, data: Buffer) => void, before: Map<string, Buffer | null>) {
+  const assets = path.join(dir, 'assets');
+  const compositions = path.join(dir, 'compositions');
+  if (!fs.existsSync(assets) || (fs.existsSync(compositions) && fs.readdirSync(compositions).some((f) => f.endsWith('.json')))) return;
+  for (const f of fs.readdirSync(assets).filter((f) => f.endsWith('.json'))) {
+    const from = path.join(assets, f);
+    write(`${KEPT}/assets/${f}`, fs.readFileSync(from));
+    before.set(`assets/${f}`, fs.readFileSync(from));
+    fs.rmSync(from);
+  }
+}
+
 /** The project's JSON compositions as TSX (see the top of this file). */
-export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark' }): Promise<Converted> {
+export async function convertProject(
+  ctx: Pick<Context, 'project'>,
+  i: { theme?: 'light' | 'dark' },
+  previews?: Map<string, Doc>,
+  previewSource?: Pick<Context, 'project' | 'previewStyles'>,
+): Promise<Converted> {
   const dir = ctx.project.dir;
+  const source = previewSource?.project ?? ctx.project;
   const out: Converted = { converted: [], skipped: [], packages: [], pages: [], notes: [] };
-  const names = ctx.project.list('compositions').filter((n) => {
-    if (!fs.existsSync(path.join(dir, 'compositions', `${n}.tsx`))) return true;
-    out.skipped.push({ composition: n, why: `compositions/${n}.tsx is already there` });
-    return false;
-  });
-  if (!names.length) return out;
+  // Opening a package only converts synthetic placements, never any compositions carried by a bundle.
+  const names = previews
+    ? [...previews.keys()]
+    : ctx.project.list('compositions').filter((n) => {
+        if (!fs.existsSync(path.join(dir, 'compositions', `${n}.tsx`))) return true;
+        out.skipped.push({ composition: n, why: `compositions/${n}.tsx is already there` });
+        return false;
+      });
   // every file written here, with what it held before (null: it was not there), to put back if anything fails
   const before = new Map<string, Buffer | null>();
   const write = (rel: string, data: string | Buffer) => {
@@ -148,6 +238,13 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
     fs.writeFileSync(file, data);
   };
   const config = fs.readFileSync(path.join(dir, 'moga.json'));
+  // what is in TSX already, in today's format: what this conversion writes is
+  if (!previews) migrateFormat(dir, write, out);
+  // a project converted before the assets went aside too: only they are left
+  if (!names.length) {
+    if (!previews) assetsAside(dir, write, before);
+    return out;
+  }
   const newPackages: string[] = [];
   const undo = () => {
     fs.writeFileSync(path.join(dir, 'moga.json'), config);
@@ -165,21 +262,27 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
     for (const name of names) {
       // written for the project's own folder, so the paths in it are project paths: its pages (pages/<composition>-<id>/)
       // and baked frames (out/baked/) where they are named; a component's page goes to pages/<tag>/
+      const preview = previews?.get(name);
+      const host = nodeHost(source.dir, REPO);
+      // The converter also asks for the raw props when preserving a custom component as a page.
+      const raw = posix(path.resolve(source.dir, 'compositions', name + '.json'));
       const r = await convertComposition({
-        compiled: ctx.project.compiled({ composition: name }),
+        compiled: convertible(preview ?? ctx.project.stageDoc(name), preview ? source.tokens() : ctx.project.tokensFor(name)),
         composition: name,
-        dir: posix(dir),
+        dir: posix(source.dir),
         out: posix(dir),
         repo: posix(REPO),
         cwd: posix(dir),
         from: name,
-        config: ctx.project.config as Record<string, unknown>,
-        host: nodeHost(dir, REPO),
+        host: preview ? { ...host, read: (file) => (file === raw ? new TextEncoder().encode(JSON.stringify(preview)) : host.read(file)) } : host,
         live: true,
+        pageStyles: previewSource ? ((await previewSource.previewStyles?.()) ?? 'stage') : undefined,
         ...(i.theme ? { theme: i.theme } : {}),
       }).catch((e: unknown) => {
         throw new Error(`${name} could not be converted: ${e instanceof Error ? e.message : String(e)}`);
       });
+      if (preview && (r.bakes.length || r.missing.length))
+        throw new Error(`cannot preserve component preview ${name}: ${r.missing[0]?.why ?? 'requires baked frames'}`);
       for (const b of r.bakes) await bakeFrames(dir, b);
       const made: string[] = [];
       for (const [file, data] of r.files) {
@@ -189,7 +292,7 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
           let text = placed(typeof data === 'string' ? data : new TextDecoder().decode(data), dir, dir, packs, pages);
           // its title, label, icon and description, as the library shows them, in its meta
           if (rel === `${name}.tsx`) {
-            const m = (ctx.project.get('compositions', name) as { meta?: Record<string, unknown> }).meta ?? {};
+            const m = ((preview ?? ctx.project.get('compositions', name)) as { meta?: Record<string, unknown> }).meta ?? {};
             const keep = Object.fromEntries(['title', 'label', 'icon', 'description'].filter((k) => typeof m[k] === 'string' && m[k]).map((k) => [k, m[k]]));
             if (Object.keys(keep).length) text = printTree(withMeta(parseTsx(text), keep));
           }
@@ -207,7 +310,7 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
     const notesDir = path.join(dir, 'library/examples');
     const notes: { rel: string; record: Record<string, unknown>; shape: FeedbackShape }[] = [];
     const looks = new Map<string, Look>();
-    for (const n of fs.existsSync(notesDir) ? fs.readdirSync(notesDir).filter((n) => n.endsWith('.json')) : []) {
+    for (const n of !previews && fs.existsSync(notesDir) ? fs.readdirSync(notesDir).filter((n) => n.endsWith('.json')) : []) {
       const record = JSON.parse(fs.readFileSync(path.join(notesDir, n), 'utf8')) as Record<string, unknown> & { composition?: string };
       if (!record.composition || !names.includes(record.composition) || record.scope === 'asset' || record.scope === 'reference') continue;
       if (!looks.has(record.composition)) looks.set(record.composition, lookIn(ctx.project, record.composition));
@@ -233,6 +336,7 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
       for (const d of s.diagnostics.filter((d) => d.severity === 'error')) errors.push(`compositions/${f}:${d.line}:${d.column} ${d.message}`);
     }
     if (errors.length) throw new Error(`the converted project would not compile, so nothing was changed: ${errors.slice(0, 5).join('; ')}`);
+    if (previews) return out;
     for (const n of notes) {
       const home = n.record.composition as string;
       const text = files.get(`${home}.tsx`)?.text;
@@ -249,6 +353,7 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
       fs.rmSync(from);
     }
     out.kept = `${KEPT}/compositions/`;
+    assetsAside(dir, write, before);
     if (fs.existsSync(path.join(dir, 'locales')))
       out.notes.push('translations (locales/) are not carried into the TSX yet: the films are in their own language');
     if (out.converted.some((c) => c.missing.length)) out.notes.push('missing lists what the engine does not draw yet, by composition');
@@ -264,7 +369,7 @@ export const CONVERT_PROJECT: Operation = {
   fr: 'FR4',
   mutates: true,
   description:
-    "Convert a project still in JSON (compositions/<name>.json, MOGA 0.x) to TSX, once: each composition becomes compositions/<name>.tsx (a nested one a file of its own), MOGA's library components it uses come in as packages (@moga/<pack>), its own components as pages (pages/<tag>/). The JSON files are kept in archive/json/, and undo puts everything back. Answers what was converted, what the engine does not draw yet (missing), and what is not carried over. A composition with a TSX file of its name already is left as it is.",
+    "Convert a project still in JSON (compositions/<name>.json, MOGA 0.x) to TSX, once: each composition becomes compositions/<name>.tsx (a nested one a file of its own), MOGA's library components it uses come in as packages (@moga/<pack>), its own components as pages (pages/<tag>/). The JSON files are kept in archive/json/, and undo puts everything back. Answers what was converted, what the engine does not draw yet (missing), and what is not carried over. A composition with a TSX file of its name already is left as it is. TSX files written in a format before today's (moga.json `format`) are moved to today's first (migrated).",
   input: {
     type: 'object',
     properties: { theme: { type: 'string', enum: ['light', 'dark'], description: 'The theme to convert in (default: each composition’s own, else light)' } },
@@ -283,7 +388,10 @@ export function convertOnOpen(ctx: Context, run: (name: string, input: unknown, 
   let p = converting.get(dir);
   if (!p) {
     p = (async () => {
-      if (!ctx.project.list('compositions').some((n) => !fs.existsSync(path.join(dir, 'compositions', `${n}.tsx`)))) return;
+      const json = ctx.project.list('compositions').some((n) => !fs.existsSync(path.join(dir, 'compositions', `${n}.tsx`)));
+      // a project converted before its assets went aside with its compositions: they go now; one in TSX of a format
+      // before today's is moved to it
+      if (!json && !ctx.project.list('assets').length && !formatBehind(dir)) return;
       try {
         await ctx.convertReady?.();
         // MOGA's own change, not the agent's or the person's: no one is asked to review it
@@ -292,7 +400,8 @@ export function convertOnOpen(ctx: Context, run: (name: string, input: unknown, 
           {},
           { ...ctx, opened: false, surface: undefined, by: undefined, client: undefined, session: undefined },
         )) as Converted;
-        said(`converted to TSX: ${r.converted.map((c) => c.composition).join(', ')}; the JSON is kept in ${r.kept}`);
+        if (r.converted.length) said(`converted to TSX: ${r.converted.map((c) => c.composition).join(', ')}; the JSON is kept in ${r.kept}`);
+        if (r.migrated?.files.length) said(`moved to format ${r.migrated.to} from ${r.migrated.from}: ${r.migrated.files.join(', ')}`);
       } catch (e) {
         said(`left in JSON, as it could not be converted: ${(e as Error).message}`);
       }

@@ -1,30 +1,118 @@
-// A pick shows a small toolbar next to where the hand let go (docs/decisions/feedback.md#pick-toolbar): the actions of
-// that pick (hide, focus, crop, 调整) and then 批注 (C) and 引用 (⇧C). Nothing else opens on a pick: 批注 opens the
-// words (selection-toolbar.tsx) on what is picked, 引用 puts it in the chat's composer. It stays inside the window,
-// under the hand, or over it when there is no room below.
-import { computed, signal, View } from 'nsh';
+// A pick shows a small toolbar (docs/decisions/feedback.md#pick-toolbar): the actions of that pick and then 批注 (C)
+// and 引用 (⇧C). Elements: hide, focus, crop, 调整; keyframes: ease, 曲线, copy, delete; a stretch of time alone: loop.
+// Nothing else opens on a pick: 批注 opens the words (selection-toolbar.tsx) on what is picked, 引用 puts it in the
+// chat's composer. Picked on the frame, it sits under the picked box (over it when there is no room below), never over
+// a handle, and keeps out of the way while the box is moved, scaled or turned; picked anywhere else, it sits under where
+// the hand let go (over it when there is no room below). It stays inside the window.
+import { computed, signal, untracked, View, type ViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button, IconButton } from '../ui/button';
 import { TOUCH } from '../ui/touch';
-import { launching, selection } from '../store';
-import { isFocused, pickedHidden, pickedTracks, quoteSelection, sayAboutIt, subject, toggleFocus, toggleHide, writing } from './feedback';
+import { unzoom } from '../ui/zoom';
+import { launching, selection, timeline } from '../store';
+import { isFocused, pickedHidden, pickedTracks, quoteSelection, sayAboutIt, subject, toggleFocus, toggleHide, workArea, writing } from './feedback';
 import { CropToggle } from './crop-trim';
 import { keyPicked } from './key-picked';
 import { inlinePick } from './adjusted';
 import { AdjustToggle } from './adjust';
 import { comparing } from './compare';
 import { settingsOpen } from './settings-open';
+import { KeyActions } from './key-actions';
+import { looping } from './preview-stage';
+import { pickedBoxes, transforming } from './transform-box';
+import { textEdit } from './text-edit';
 
-/** Where the hand last let go, in the window's points (not a signal: a press on the toolbar itself must not move it). The
- * words open by it too (selection-toolbar.tsx). */
+/** Where the hand last let go, in the window's points (not a signal: a press on the toolbar itself must not move it). */
 let lastUp: { x: number; y: number } | null = null;
 export const handNow = () => lastUp;
+/** What was picked when the hand went down, and a count of the let-gos that end a drag that picked as it went (the
+ * range bar): the toolbar goes to where that hand let go, not where the one before did. */
+let pickAtDown: unknown[] = [];
+const dragLetGo = signal(0);
+const pickNow = () => [untracked(selection), untracked(keyPicked)];
+/** The window's root hears every press go down, before the view under it does. */
+export const notePress = () => {
+  pickAtDown = pickNow();
+};
 /** The window's root hears every press let go, before the view under it does (so before the pick it makes). */
 export const noteHand = (p: { x: number; y: number }) => {
-  if (Number.isFinite(p.x) && Number.isFinite(p.y)) lastUp = p;
+  if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
+  lastUp = p;
+  if (pickNow().some((v, i) => v !== pickAtDown[i])) dragLetGo.set(untracked(dragLetGo) + 1);
 };
 
-/** Room between the hand and the toolbar, and between it and the window's edge. */
+/** Where the frame is, as last laid out or under the pointer: its top-left in the window's points and its points per
+ * frame pixel. */
+let frameAt: { x: number; y: number; k: number } | null = null;
+/** The frame laid out (preview.tsx measures it): `page` its top-left in the window (as the view's measure has it, before
+ * the UI's zoom), `k` its points per frame pixel. */
+export const noteFrameAt = (page: { x: number; y: number }, k: number) => {
+  const p = unzoom(page);
+  if (Number.isFinite(p.x) && Number.isFinite(p.y) && k > 0) frameAt = { ...p, k };
+};
+/** The frame view's ref and layout handler: it is measured each time it is laid out, so what opens by the frame knows
+ * where it is before the pointer has been over it. `ref` is the view's other ref, if any (the guide's spot). */
+export function frameLayout(ref: ((r: ViewRef) => void) | undefined, k: () => number) {
+  let view: ViewRef | undefined;
+  return {
+    ref: (r: ViewRef) => ((view = r), ref?.(r)),
+    onLayout: () =>
+      void view?.measure().then(
+        (m) => m && noteFrameAt(m.pagePosition, k()),
+        () => null,
+      ),
+  };
+}
+/** The pointer on the frame, pressed or passing over it: `page` where it is in the window (as the event has it, before
+ * the UI's zoom), `at` where on the frame, `k` the frame's points per frame pixel. A zoomed-in picture moves under the
+ * pointer without a new layout, so the pointer keeps it current. */
+export const noteFrame = (page: { x: number; y: number }, at: { x: number; y: number }, k: number) => noteFrameAt({ x: page.x - at.x, y: page.y - at.y }, k);
+
+/** A rectangle in the window's points. */
+type Rect = { x: number; y: number; w: number; h: number };
+
+/** The frame's size in frame pixels, as the preview draws it (1920 × 1080 until the composition's timeline is read). */
+const frameSize = () => ({ w: timeline()?.width ?? 1920, h: timeline()?.height ?? 1080 });
+
+/** The frame in the window's points (null: not laid out yet). */
+export function frameRect(): Rect | null {
+  const f = frameAt;
+  const size = frameSize();
+  return f ? { x: f.x, y: f.y, w: size.w * f.k, h: size.h * f.k } : null;
+}
+
+/** What was picked on the frame, in the window's points: the picked elements' boxes as the stage draws them (their
+ * bounds, however they are turned), else the circled region or the pick's box; only the part on the frame, as an element
+ * can reach past its edges (the toolbar goes under what is seen); null when the hand let go off the frame. */
+function pickedOnFrame(): Rect | null {
+  const f = frameAt;
+  const at = frameRect();
+  const h = lastUp;
+  if (!f || !at || !h) return null;
+  if (h.x < at.x || h.y < at.y || h.x > at.x + at.w || h.y > at.y + at.h) return null;
+  const pts = pickedBoxes().flatMap((b) => b.quad);
+  const s = selection();
+  const r = s?.region ?? s?.box;
+  const frame: Rect | null = pts.length
+    ? (() => {
+        const xs = pts.map((p) => p[0]);
+        const ys = pts.map((p) => p[1]);
+        return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+      })()
+    : r
+      ? { x: r.x, y: r.y, w: r.w, h: r.h }
+      : null;
+  if (!frame) return null;
+  const size = frameSize();
+  const x0 = Math.max(0, frame.x);
+  const y0 = Math.max(0, frame.y);
+  const x1 = Math.min(size.w, frame.x + frame.w);
+  const y1 = Math.min(size.h, frame.y + frame.h);
+  if (x1 < x0 || y1 < y0) return null;
+  return { x: f.x + x0 * f.k, y: f.y + y0 * f.k, w: (x1 - x0) * f.k, h: (y1 - y0) * f.k };
+}
+
+/** Room between what it sits by and the toolbar, and between it and the window's edge. */
 const GAP = 16;
 const EDGE = 8;
 const SIZE = TOUCH ? 'lg' : 'sm';
@@ -32,17 +120,33 @@ const SIZE = TOUCH ? 'lg' : 'sm';
 export function PickToolbar() {
   const area = signal({ w: 0, h: 0 });
   // where the hand let go when what is picked last changed: worked out again only when the pick changes
-  const hand = computed(() => (selection(), keyPicked(), lastUp));
+  const hand = computed(() => (selection(), keyPicked(), dragLetGo(), lastUp));
+  // what was picked on the frame follows the picked box as the stage draws it (moved, or the playhead moved)
+  const onFrame = computed(() => (hand(), pickedOnFrame()));
   const size = signal({ w: 0, h: 0 });
+  const keys = () => keyPicked().size > 0;
+  // a stretch of time picked alone, by I/O, the range bar or Alt and a box on the lanes
+  const stretchAlone = () => selection()?.scope === 'range' && !!workArea();
   const shown = () =>
-    ((!!selection() && selection() !== inlinePick()) || keyPicked().size > 0) && !writing() && !subject() && !launching() && !settingsOpen() && !comparing();
+    ((!!selection() && selection() !== inlinePick()) || keys()) &&
+    !transforming() &&
+    // a text edited where it is drawn: its field sits under the box, where the toolbar would (text-edit.tsx)
+    !textEdit() &&
+    !writing() &&
+    !subject() &&
+    !launching() &&
+    !settingsOpen() &&
+    !comparing();
   const place = () => {
     const a = area();
     const s = size();
+    // under (else over) the picked box, or the point the hand let go
+    const box = onFrame();
     const h = hand() ?? { x: a.w / 2, y: a.h / 2 };
-    const x = Math.max(EDGE, Math.min(h.x - s.w / 2, a.w - s.w - EDGE));
-    const below = h.y + GAP;
-    const y = below + s.h + EDGE <= a.h ? below : Math.max(EDGE, h.y - GAP - s.h);
+    const by = box ?? { x: h.x, y: h.y, w: 0, h: 0 };
+    const x = Math.max(EDGE, Math.min(by.x + by.w / 2 - s.w / 2, a.w - s.w - EDGE));
+    const below = by.y + by.h + GAP;
+    const y = below + s.h + EDGE <= a.h ? below : Math.max(EDGE, by.y - GAP - s.h);
     return { x, y };
   };
   return (
@@ -54,28 +158,49 @@ export function PickToolbar() {
           onLayout={(e) => size.set({ w: e.bounds.size.width, h: e.bounds.size.height })}
           testID="pick-toolbar"
         >
-          <If when={pickedTracks().length}>
-            <IconButton
-              icon={pickedHidden() ? 'eye' : 'eye-off'}
-              label={`${pickedHidden() ? tr('timeline.show', { name: pickedTracks().join(tr('common.list_sep')) }) : tr('timeline.hide', { name: pickedTracks().join(tr('common.list_sep')) })} (H)`}
-              size={SIZE}
-              selected={pickedHidden()}
-              onPress={toggleHide}
-              testID="pick-hide"
-            />
+          {/* keyframes: their own actions (timeline-keys.tsx) */}
+          <If
+            when={keys()}
+            else={
+              <>
+                <If when={pickedTracks().length}>
+                  <IconButton
+                    icon={pickedHidden() ? 'eye' : 'eye-off'}
+                    label={`${pickedHidden() ? tr('timeline.show', { name: pickedTracks().join(tr('common.list_sep')) }) : tr('timeline.hide', { name: pickedTracks().join(tr('common.list_sep')) })} (H)`}
+                    size={SIZE}
+                    selected={pickedHidden()}
+                    onPress={toggleHide}
+                    testID="pick-hide"
+                  />
+                </If>
+                <If when={selection()?.layer || pickedTracks().length}>
+                  <IconButton
+                    icon="scan-eye"
+                    label={`${isFocused() ? tr('preview.see_all') : tr('preview.solo')} (F)`}
+                    size={SIZE}
+                    selected={isFocused()}
+                    onPress={toggleFocus}
+                    testID="pick-focus"
+                  />
+                </If>
+                {/* a stretch alone: play it over and over (the work area, docs/decisions/timeline.md §7.5) */}
+                <If when={stretchAlone()}>
+                  <IconButton
+                    icon="repeat"
+                    label={looping() ? tr('preview.loop_off') : tr('preview.loop_on')}
+                    size={SIZE}
+                    selected={looping()}
+                    onPress={() => looping.set(!looping())}
+                    testID="pick-loop"
+                  />
+                </If>
+                <CropToggle />
+                <AdjustToggle size={SIZE} />
+              </>
+            }
+          >
+            <KeyActions size={SIZE} />
           </If>
-          <If when={selection()?.layer || pickedTracks().length}>
-            <IconButton
-              icon="scan-eye"
-              label={`${isFocused() ? tr('preview.see_all') : tr('preview.solo')} (F)`}
-              size={SIZE}
-              selected={isFocused()}
-              onPress={toggleFocus}
-              testID="pick-focus"
-            />
-          </If>
-          <CropToggle />
-          <AdjustToggle size={SIZE} />
           <Button
             label={tr('pick.comment')}
             icon="message-square-plus"
@@ -86,7 +211,13 @@ export function PickToolbar() {
             testID="pick-comment"
           />
           <IconButton icon="quote" label={`${tr('pick.quote')} (⇧C)`} size={SIZE} onPress={() => quoteSelection(selection())} testID="pick-quote" />
-          <IconButton icon="x" label={`${tr('shortcut.clear')} (Esc)`} size={SIZE} onPress={() => selection.set(null)} testID="pick-close" />
+          <IconButton
+            icon="x"
+            label={`${tr('shortcut.clear')} (Esc)`}
+            size={SIZE}
+            onPress={() => (keys() ? keyPicked.set(new Set()) : selection.set(null))}
+            testID="pick-close"
+          />
         </View>
       </View>
     </If>

@@ -7,7 +7,8 @@ How MOGA's own wgpu engine handles colour from the moment a picture, clip or col
 frame leaves for a screen, a PNG or a video file. The Chromium route is not changed and will not be: the engine
 replaces it, so colour work goes to the engine only. The engine is [gpu-engine.md](gpu-engine.md); decoding and
 encoding are [media.md](media.md). Code: `engine/src/colour.rs` (the maths, tested against BT.709, BT.2087 and
-BT.2408), `engine/src/colour.wgsl` (the same on the GPU, its matrices written by `colour.rs`), the present pass in
+BT.2408), `engine/src/colour.wgsl` (the same on the GPU, its matrices written by `colour.rs`), camera Log in
+`engine/src/colour/camera.rs` (section 5), the present pass in
 `engine/src/shaders.wgsl`, the picture pass in `pictures.wgsl`, the Y′CbCr pass in `encode/nv12.wgsl`.
 
 ## 1. One working space: linear light on sRGB's primaries, unbounded
@@ -274,6 +275,77 @@ white. The grade's opacity still mixes display values (the extended sRGB curve p
 core/grade.ts's and an SDR film's grades are unchanged: `engine/fixture/source/layers.tsx` byte-identical frame by
 frame. The one SDR change is light pushed past white by an exposure grade: `examples/transitions`' light sweep
 (+1.1 to +1.8 stops, blurred) is a whiter band in 8 of its 196 sampled frames (at most 19 levels of 255).
+
+## 5. Camera Log: a colour interpretation, decoded in the engine
+
+<a id="camera-log"></a>
+_Accepted (2026-12-17, #1811); the curves, gamuts and interpretations are built in `engine/src/colour/camera.rs`, the
+GPU decode in `colour.wgsl` and `yuv.rs` (`Planes::codes`), the interpretation handed to every decoder in
+`media::Media::interpret` (the protocol's `interpret`, `moga-gpu --interpret`); the field in `media.json`, the
+operation that sets it and the Studio's picker are to come._
+
+Camera Log footage (S-Log3, V-Log, Canon Log, LogC, Apple Log, D-Log, F-Log) is almost never tagged as what it is: the
+files say BT.709 or nothing, so a clip drawn by its tags alone is flat and grey. A **colour interpretation** says what
+a file was recorded in when its tags do not: a stable id (`slog3-sgamut3cine`, `logc4-awg4`, `applelog`…) for one Log
+curve and one camera gamut, kept with the file. What a clip is drawn as: its interpretation, else its tags, else sRGB.
+
+- **In the engine, not a library.** The ten curves (S-Log3, V-Log, Canon Log 2 and 3, LogC3 at EI 800, LogC4, Apple
+  Log, D-Log, F-Log, F-Log2) and nine camera gamuts (S-Gamut3, S-Gamut3.Cine, V-Gamut, Cinema Gamut, ARRI Wide Gamut 3
+  and 4, Apple Wide Gamut, D-Gamut, F-Gamut C; Apple Log and F-Log are on BT.2020) are a few lines each from the
+  makers' white papers, so they are `Transfer` and `Primaries` values like the others, converted by the same code on
+  the CPU and the GPU, with no OpenColorIO at run time and nothing more in the Wasm build. Every gamut is D65,
+  Canon's Cinema Gamut too (the ACES configs' "D55" names the illuminant its input transform was made for), so no
+  chromatic adaptation is needed.
+- **Checked against OpenColorIO.** The pure-Rust `ocio` crate (a port of OpenColorIO, BSD-3-Clause) is a
+  dev-dependency, pinned (`=0.3.1`), never in a build MOGA ships: `cargo test` decodes all 1024 codes of each curve with
+  its ACES studio config (ACES 2.0) and ours, within 0.1 % (0.2 % for Apple Log, which it runs through a half-float
+  table), and builds each gamut's matrix to ACES from the primaries here with OpenColorIO's own code to land on the
+  config's matrix within 2e-6, so every primary is the config's to the digit. F-Log, F-Log2 and F-Log2 C, which the
+  config lacks, are checked against Fujifilm's code values (reflection 0, 18 % and 90 % to codes 95, 470, 705 and 95,
+  400, 570). On ARRI's own reference frames ("Helen & John", ALEXA 35 LogC4 and ALEXA Mini LF LogC3 TIFFs against the
+  ACES EXRs ARRI made of them), the decode lands within 0.3 % of ARRI's on average per channel; single pixels scatter
+  by about 2 % because ARRI rendered the two files separately.
+- **Two code scales.** Sony, Panasonic, ARRI, DJI and Fujifilm state their curves on `code / 1023` (S-Log3's grey at
+  code 420); Canon and Apple on the video-range signal `(code − 64) / 876`, their "IRE" (Canon Log 3's grey at 34.3 %).
+  The functions take `code / 1023` for all and convert, so a Log picture's texture holds the code itself: the
+  Y′CbCr pass reads its planes as code values (`Planes::codes`, set from the picture's colour by `Planes::reading`),
+  Y′ from code 0 to 1023 whatever the range and chroma's span widened by as much, so nothing a limited-range clip
+  records under black or over white is cut off as a range expansion would. The shaders' curves (`camera_decode`) and
+  gamut matrices are written from the Rust ones (`camera::wgsl`, `colour::wgsl`), and a GPU test draws every
+  interpretation against the CPU's conversion within 1.5 of 255. A conversion to RGB before the engine (swscale,
+  a browser's RGBA) would expand the range and cut it off, so a Log clip reaches the renderer as its decoder's own
+  planes: each backend is told the interpretation when it opens the clip (`Backend::open_clip`). The ffmpeg process
+  and libav hand its planes at 16 bits a sample in the file's range and sampling (`p016le`, `p216le`, `p416le`, range
+  kept), Media Foundation its P010 or NV12 (a Log clip it gives none of goes to ffmpeg), AVFoundation its Y′CbCr
+  (BT.709 when untagged), and the web driver copies the `VideoFrame`'s planes at their own depth, range and sampling
+  (`runtime/engine-media.ts`, the protocol's `frame` with `ycbcr`). An H.264 proxy keeps a full-range source's range
+  (ffmpeg squeezed it into limited range, code 1000 back as 923), so a proxy reads the same codes as its source;
+  ProRes and DNxHR proxies are limited range by their encoders, so a full-range Log clip's codes are squeezed there.
+  The Y′CbCr matrix stays the file's own (cameras record their gamuts with BT.709's, Fujifilm's F-Log on BT.2020
+  included), BT.709 when untagged, never one implied by the interpretation's primaries.
+- **Scene light as the working space's light.** A Log curve decodes to scene-linear light with an 18 % grey card at
+  0.18, taken as it is: grey at 0.18 of reference white, a 90 % reflector about at it. In an SDR film the highlights
+  then roll off with the HDR footage's BT.2390 EETF (section 2) from `LOG_PEAK`, 4000 cd/m² (FilmCraft's); an HDR
+  film keeps them. The A/B against real footage (2026-12-17, frames shrunk to 1024 wide) did not pin it down. The
+  brightest 0.1 % of the footage decodes to 180–1900 cd/m² (ARRI's reference frames 234–240, the ALEXA 35 and Mini LF
+  camera files 210 and 936, DJI's X9 and Ronin 4D 447–1908, the GH6's V-Log 180–665), far under the top codes (LogC4
+  95 000, Canon Log 2 30 000, LogC3 11 000, S-Log3 7800, Apple Log 5300, F-Log 1500), so no single clip's peak is the
+  curve's. Against the makers' own SDR renders of the same frames, the highlights (their brighter half) are closest
+  from 8000–16 000 cd/m² for ARRI's Rec.709 (13.6 and 9.7 of 255 off at 8000, 23.3 and 19.3 at 4000) but from 1000
+  for DJI's (2.9 off, 16.0 at 4000): the renders carry each maker's own tone curve, which is a look, not the decode.
+  4000 sits between and stays. Through the middle tones the decode is about 0.1 (encoded) brighter than either
+  maker's render, whose S-curve darkens the shadows; that contrast is what a person adds with a `<Grade>` or the
+  maker's LUT. No contrast curve is added: the look a maker's own LUT gives is a `<Grade>` on top, now working on
+  the clip's full range rather than on a clipped display value.
+- **Not an ACES view by default.** Only a Log or HDR clip is converted, clip by clip; the film is not put through an
+  ACES output transform, which would wash out brand colours and bring pure-white text to about 0.8. Reading arbitrary
+  `.ocio` configs and the ACES 2.0 output transforms stay out until a person needs them; then OpenColorIO's code is
+  copied in under its licence rather than added as a dependency.
+- **Interpretations at import.** A file's metadata sets one where it can (an ARRI MXF's capture gamma UL, Fujifilm's
+  MXF transfer UL, Sony's NonRealTimeMeta), shown on the media card where a person can change it; a file whose picture
+  looks like Log (raised blacks, nothing near 0 or 1, low saturation, 10-bit) with no metadata saying so gets a hint,
+  never an interpretation (Vain, 2026-12-17). Test footage for both is in the project's shared files
+  (`log-footage/`: DJI D-Log and Panasonic V-Log with no Log metadata, ARRI LogC3 and LogC4 camera MXFs).
 
 ## Backlog (in order)
 

@@ -11,10 +11,14 @@ import { d1, r2, serve } from '../hub/local.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { cacheRoot, KEEP } from '../ops/market-preview.ts';
+import { packSource } from '../ops/source-packages.ts';
+import { publish } from '../ops/hub.ts';
+import { marketSource } from '../ops/market-source.ts';
 import { tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
-const env: Env = { DB: d1(), BLOBS: r2(), HUB_ADMIN_TOKEN: 'secret' };
+const bucket = r2();
+const env: Env = { DB: d1(), BLOBS: bucket, HUB_ADMIN_TOKEN: 'secret' };
 const { server, url: base } = await serve(env);
 process.env.MOGA_HUB_URL = base;
 process.env.MOGA_HUB_TOKEN = 'secret';
@@ -77,4 +81,149 @@ test("a bundle's composition and a component are previewed from the Hub, nothing
   await assert.rejects(run(b, 'market_preview', { name: 'score-reel', item: 'component:nope' }), /no component "nope"/);
   await assert.rejects(run(b, 'market_preview', { name: 'score-reel', item: 'skill:x' }), /component:<tag> or composition:<name>/);
   assert.ok(KEEP >= 1);
+});
+
+test('the engine draws a Hub item from its source, converted in the throwaway copy as an older project is', async () => {
+  const a = createContext(tmpProject());
+  const c = path.join(a.project.dir, 'components', 'flag-tile');
+  fs.mkdirSync(c, { recursive: true });
+  fs.writeFileSync(path.join(c, 'component.js'), `export default class extends HTMLElement { renderAt(t, p) { this.textContent = 'F ' + p.value; } }\n`);
+  fs.writeFileSync(path.join(c, 'schema.json'), JSON.stringify({ ...SCHEMA, title: 'Flag tile' }));
+  const doc = (title: string, elements: unknown[]) => ({ version: 2, meta: { title, width: 1280, height: 720, fps: 30 }, elements });
+  fs.writeFileSync(
+    path.join(a.project.dir, 'compositions', 'plain-card.json'),
+    JSON.stringify(doc('Plain card', [{ id: 'card', type: 'rect', start: 0, end: 2, props: { x: 640, y: 360, w: 400, h: 200, fill: '#3366ff' } }])),
+  );
+  await run(a, 'hub_publish', {
+    items: [
+      { kind: 'composition', name: 'plain-card' },
+      { kind: 'component', name: 'flag-tile' },
+    ],
+    version: '1.0.0',
+    name: 'plain-card',
+    preview: false,
+  });
+  const before = fs.readdirSync(a.project.dir).sort();
+  const card = await marketSource('plain-card', 'composition:plain-card', 'dark');
+  assert.ok(!('skipped' in card.source), JSON.stringify(card.source));
+  const files = (card.source as { entry: string; files: Record<string, string> }).files;
+  const entry = files[(card.source as { entry: string }).entry]!;
+  assert.match(entry, /<Composition[^>]*width=\{1280\}/);
+  assert.match(entry, /<Rect id="card"/);
+  assert.match(entry, /theme="dark"/);
+  // in the cache's copy, never the open project
+  assert.ok(card.dir.startsWith(cacheRoot()));
+  assert.deepEqual(fs.readdirSync(a.project.dir).sort(), before);
+  // a component, framed as look frames it; one that builds its own DOM is a page the engine shows (<Html>)
+  const tile = await marketSource('plain-card', 'component:flag-tile');
+  assert.ok(!('skipped' in tile.source), JSON.stringify(tile.source));
+  const t = tile.source as { entry: string; files: Record<string, string> };
+  assert.match(t.files[t.entry]!, /<Html[^>]*src="pages\/flag-tile\/index.html"/);
+  assert.ok(fs.existsSync(path.join(tile.dir, 'pages/flag-tile/component.js')));
+  assert.deepEqual(fs.readdirSync(path.join(tile.dir, 'compositions')), ['flag-tile.tsx']);
+  await assert.rejects(marketSource('plain-card', 'component:nope'), /no item component:nope/);
+  await assert.rejects(marketSource('plain-card', 'skill:x'), /component:<tag> or composition:<name>/);
+});
+
+test('native market previews a source package in isolation and keeps each theme', async () => {
+  const { bytes } = packSource(path.resolve(import.meta.dirname, '../engine/library/callouts'), {
+    name: '@demo/notes',
+    version: '1.0.0',
+    title: 'Notes',
+    description: 'Notes',
+  });
+  await publish(bytes);
+  const load = (theme: string) => marketSource('@demo/notes', 'component:arrow-note', theme);
+  const [a, b] = await Promise.all([load('dark'), load('dark')]);
+  assert.deepEqual(a, b);
+  const light = await load('light');
+  assert.notEqual(a.dir, light.dir);
+  for (const [theme, r] of [
+    ['dark', a],
+    ['light', light],
+  ] as const) {
+    assert.ok(!('skipped' in r.source));
+    const text = r.source.files[r.source.entry]!;
+    assert.ok(text.includes('from "@demo/notes/arrow-note.tsx"'));
+    assert.ok(text.includes(`theme="${theme}"`));
+    assert.ok(Object.keys(r.source.files).some((k) => k.endsWith('packages/@demo/notes/arrow-note.tsx')));
+    assert.deepEqual(fs.readdirSync(path.join(r.dir, 'compositions')), ['arrow-note.tsx']);
+  }
+  assert.deepEqual(await load('dark'), a);
+  await assert.rejects(marketSource('@demo/notes', 'component:nope'), /no component/);
+});
+
+test('a package has a live preview: the Hub builds each component as MOGA does and sets it alone in a document', async () => {
+  const user = createContext(tmpProject());
+  const kit = createContext(tmpProject());
+  const d = path.join(kit.project.dir, 'components', 'beat-dot');
+  fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, 'ease.ts'), 'export const ease = (t: number): number => t * t;\n');
+  fs.writeFileSync(
+    path.join(d, 'component.tsx'),
+    "import { ease } from './ease.ts';\nexport default class extends HTMLElement {\n  renderAt(t: number, p: { size: number }) {\n    this.replaceChildren(<div style={`scale:${ease(t)}`}>{p.size}</div>);\n  }\n}\n",
+  );
+  fs.writeFileSync(
+    path.join(d, 'schema.json'),
+    JSON.stringify({
+      title: 'Beat dot',
+      description: 'A dot on the beat',
+      'x-moga-label': 'green',
+      'x-moga-icon': 'rocket',
+      properties: { size: { type: 'number', default: 4, minimum: 1, maximum: 9, 'x-m3e-animatable': true } },
+    }),
+  );
+  const r = await run(kit, 'hub_publish', { tag: 'beat-dot', version: '1.0.0', preview: false });
+  const before = (await run(user, 'hub_search', { query: 'beat-dot' })).packages[0].imports;
+  const buildsUrl = `${base}/v1/builds/${r.hash}`;
+  const built = await fetch(buildsUrl);
+  assert.equal(built.status, 200);
+  assert.equal(built.headers.get('access-control-allow-origin'), '*');
+  const builds = await built.json();
+  assert.equal(builds.hash, r.hash);
+  assert.equal(builds.format, 1);
+  assert.equal(builds.tokens, undefined);
+  assert.equal(builds.items[0].doc, undefined);
+  assert.equal(builds.items[0].schema.properties.size.default, 4);
+  assert.match(builds.items[0].code, /t \* t/);
+  const res = await fetch(`${base}/v1/stage/${r.hash}`);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('access-control-allow-origin'), '*');
+  const s = await res.json();
+  assert.equal(s.name, 'beat-dot');
+  const [item] = s.items;
+  const tile = await run(user, 'market_preview', { name: 'beat-dot', item: 'component:beat-dot' });
+  assert.deepEqual(tile.doc, item.doc);
+  assert.deepEqual(tile.tokens, s.tokens);
+  assert.equal(item.title, 'Beat dot');
+  assert.deepEqual([item.label, item.icon], ['green', 'rocket'], 'its chip takes the label and icon its schema gives');
+  const c = item.doc.components['beat-dot'];
+  assert.match(c.code, /t \* t/, 'its own file is bundled in');
+  assert.match(c.code, /__mogaH\("div"/, 'JSX makes DOM elements, as on the desktop');
+  assert.doesNotMatch(c.code, /^import /m);
+  assert.deepEqual(c.props.size, { type: 'number', default: 4 });
+  assert.equal(item.doc.elements[0].props.tag, 'beat-dot');
+  assert.deepEqual([item.doc.meta.width, item.doc.meta.height], [1920, 1080], 'a 16:9 frame');
+  assert.deepEqual([item.doc.elements[0].props.w, item.doc.elements[0].props.h], [1920, 1080], 'unframed, it covers the frame');
+  assert.deepEqual(item.doc.elements[0].anim, [], 'on its own clock: no prop is swept');
+  assert.ok(s.tokens.md, 'the tokens a stage needs come with it');
+  assert.equal(s.format, 3);
+  assert.equal(c.code, builds.items[0].code);
+  const key = `builds/1/${r.hash}.json`;
+  assert.ok(bucket.keys().includes(key));
+  assert.ok(!bucket.keys().includes(`stage/3/${r.hash}.json`));
+  assert.deepEqual(await (await fetch(buildsUrl)).json(), builds);
+  assert.equal((await run(user, 'hub_search', { query: 'beat-dot' })).packages[0].imports, before, 'looking is not importing');
+  assert.equal((await fetch(`${base}/v1/stage/sha256-${'0'.repeat(64)}`)).status, 404);
+  assert.equal((await fetch(`${base}/v1/builds/not-a-hash`)).status, 400);
+  const oldKey = `stage/3/${r.hash}.json`;
+  await bucket.put(oldKey, new TextEncoder().encode(JSON.stringify({ ...s, version: 'warm' })));
+  assert.equal((await (await fetch(`${base}/v1/stage/${r.hash}`)).json()).version, 'warm');
+  assert.deepEqual(await (await fetch(buildsUrl)).json(), builds);
+  await run(kit, 'hub_unlist', { name: 'beat-dot' });
+  for (const url of [buildsUrl, `${base}/v1/stage/${r.hash}`]) assert.equal((await fetch(url)).status, 410);
+  await run(kit, 'hub_delete', { name: 'beat-dot' });
+  assert.ok(!bucket.keys().includes(key));
+  assert.ok(!bucket.keys().includes(oldKey));
+  assert.equal((await fetch(buildsUrl)).status, 404);
 });

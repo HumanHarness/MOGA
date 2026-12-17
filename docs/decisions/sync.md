@@ -233,14 +233,18 @@ An element's keyframes are its `anim`, an array of segments (`{ prop, from, to, 
 Now:
 
 - **An array whose items all have a `prop` and no `id` is addressed per prop** (`core/sync-patch.ts`): `@<prop>` names that prop's segments, in their order; a change sets or removes them together, and the props' order is a change of its own (`order` with `@<prop>` names), as with id-keyed items. An element's first keyframes make its `anim`; taking its last away removes the segments and then the array only when nothing is left in it (`del` with `empty`), so another device's keyframes added meanwhile stay. Segments of one prop not kept together are said as one value as before, so every copy still ends the same.
-- **Two edits of the same value's keyframes** are still decided by the room: the later wins, as with any property ([room](#room)).
+- **Two edits of one curve** can keep both recordings when their influence on the curve is provably separate. The copy supplies the prior curve as an optional hint. The room compares it with the proposed and current curves, including interpolated frames outside the edited stops. The room publishes the resulting value so older readers can use it. Touching or overlapping ranges, unsupported expressions and an old room retain the whole-property ordering rule. Two offline batches with interleaved ranges also use whole-property order when neither fits in an unchanged interval of the other. A reversal in flight can pass only if the room can prove independence from each intervening peer write. See `formal/keys/Ranges.tla` and `test/collaboration-keyframes.test.ts`.
 - **Mixed versions.** A copy says `keys` in its hello and the room says `keys` in its answer. A copy talks per prop only to a room that said so; to a room from before it says the whole array, as before. A copy from before (no `keys`) hears a change said per prop as the whole array as the room has it right after (`legacy` beside the message, `hub/room.ts` legacyChanges), and a catch-up holding one comes to it as the whole project. Deploy order does not matter.
 
 Checked for every order in a small model (`pnpm verify:keys`, `formal/keys/Keyframes.tla`: three copies editing and undoing two values' keyframes; `Before.cfg`, the code before, loses one; `Mixed.cfg`, a copy from before among new ones, agrees) and on the real code (`test/keyframe-sync.test.ts`, with seeded random edits on new copies and copies from before; `test/sync-patch.test.ts`).
 
 <a id="undo"></a>
 
+An explicit TSX rename or move of a single subtree can carry an independent attribute edit across the change. A copy remembers the relocation while its batch awaits acknowledgement. A reused identity, a deletion or ambiguous structure cannot establish a relocation. Matching the contents of two elements alone would attach edits to unrelated work. See `formal/tsx/Refactor.tla`.
+
 ## Undo is per copy
+
+On the desktop a multi-file reversal can be interrupted between file replacements. The recovery record belongs to this device in the MOGA home, outside project history and outside the files carried by the room. Under the project lock, the complete history entry determines whether to finish cleaning up or roll back the partial replacement. A file changed independently on disk must survive recovery. This mechanism covers a process exit with the same local project, history objects and home. Browser storage has its own mirror and failure handling.
 
 Undo is itself a change and syncs like one. Each copy (each device, each tab) undoes only the changes made on it, its agents' included, never another device's. _Changed 2026-12-06, replacing "never an agent's": Cmd+Z taking back an agent's change that went wrong is what the person wants._
 
@@ -277,6 +281,8 @@ On a computer, the app (`moga serve`) is the project's one copy in the room; a C
 What the room and the app last agreed on is kept in the MOGA home (`sync/<room>.json`), so an edit made while the app was closed, by an agent or by hand, is found by comparing the files with it when the app opens, and sent on top of what other copies changed meanwhile.
 
 <a id="media"></a>
+
+In the browser an open copy pauses writes when the account changes. The original account can resume. A failed OPFS flush keeps pending writes in memory for a retry when the tab becomes active. Closing the tab before storage recovers can still lose those writes. See `formal/opfs/TabRecovery.tla`.
 
 ## Media: the index syncs at once, the bytes follow
 
@@ -318,6 +324,10 @@ A adds a 10 GB video and keeps working; B is another copy.
 | 16  | An element names a file whose entry is gone                       | Shown as missing (`media_state` `missing`), as today; the history can bring the entry back within 30 days.                                                     |
 
 <a id="media-states"></a>
+
+### Media ids
+
+A file brought in gets an id from its name (`media:logo`, `ops/media-ids.ts`), and `library/media.json` merges per property. A copy only sees its own table when it names a file, so two copies that bring in different files with the same name before either hears of the other's would both take `logo`, the room would keep one of the two keys, and whatever one copy wrote about its own file would show the other's. In a project with other copies (a room, or a live copy running) a new id therefore carries the start of the file's hash, `logo-04af`, which no other file's id can carry; a project of this computer alone keeps the plain stem. Ids already given stay as they are. `formal/media-ids/MediaIds.tla` (`pnpm verify:media-ids`) checks that each copy's notes still name the file they were written about once both copies have everything (`ChipKeepsFile`); with stem-only ids it breaks.
 
 ### Media: two state machines, each a closed set
 
@@ -395,6 +405,8 @@ Chats are part of the document and sync from the first phase of chats. Each chat
 **Built so far** (#556, #557, #558): `chats/<id>.json` syncs as a document, its messages merged by id, and is held back while a turn runs in it on this computer (`agent/working.ts` tells live sync), so a turn reaches the other copies as one change when it ends; meanwhile its reply goes out as it grows, at most once a second, passed on by the room and not kept. Each new chat records its home device (`home`). A message to a Claude Code or Codex chat whose home is another device (`chat_send`) becomes an _ask_: the room keeps it until that device, joined, has run it (in the room's order, one at a time; `moga serve` runs it with `chat_send`), and every copy shows it waiting (`get_chat`), with "电脑离线，上线后执行" while the home device is not there. The home device says it is done only once the turn is in the room, so the conversation is there when the wait ends. A message sent here with an API engine runs here, with this device's key (keys stay in the MOGA home, never in a project); what this copy had asked the home device and still waits is taken back and carried into it. An API conversation's context (`chats/<id>.context`) stays where its turns ran. The open chat in the Studio follows another copy's turn as it grows (the event stream says the chat changed; the Studio reads it again with the turn so far), and stopping a turn from any copy stops it on its home device (the room passes `stop` on).
 
 <a id="kinds"></a>
+
+The room keeps a request until it is withdrawn or completed. A reconnect rebuilds pending requests from the room. A read-only home waits for edit access. A cancellation can discard a queued request, but cannot recall a tool that already ran. If delivery is uncertain, inspect the conversation and resulting versions before asking again. This protocol does not elect another home after a crash. See `formal/agent/Handoff.tla` and `formal/access/InFlight.tla`.
 
 ## What syncs and how it merges: one table
 

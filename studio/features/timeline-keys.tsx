@@ -3,11 +3,14 @@
 // keyframe before), its value at the playhead as a number field (held-key.ts), the keyframe toggle (filled when a keyframe sits at the playhead: a press takes it out, hollow: a
 // press puts one in with the value there) and › (the next); its lane draws the value's keyframes as diamonds on the
 // composition's clock, a faint line between two. The values come from element_params, read again with the rows.
-// Picked keyframes (key-pick.ts, held-picked.ts) are drawn larger; a value's name pressed picks all its keyframes; with
-// two or more picked, a toolbar floats over them with their ease and delete. Resting on a keyframe opens a popover under
+// Picked keyframes (key-pick.ts, held-picked.ts) are drawn larger; a value's name pressed picks all its keyframes; the
+// pick toolbar then carries their ease, curves, copy and delete (KeyActions). Resting on a keyframe opens a popover under
 // it with its own value, ease and delete.
 // Design: docs/decisions/timeline.md#keyframe-rows.
+import { numberPrecision } from '../../core/number-precision.ts';
 import { keyShape, type KeyShape } from '../../core/key-shape.ts';
+import { optics } from './tsx-transform-3d';
+import { paramLabel } from './attr-labels';
 import { signal, Text, untracked, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { ElementParams } from '../../core/params.ts';
@@ -16,6 +19,7 @@ import { op, rpc } from '../api';
 import { here, scoped } from '../scope';
 import { keyParams, loadKeys, opened, rows, type Opened } from './timeline-rows';
 import { TREE_STEP, tsxKeyToggle } from './timeline-tree';
+import { textKeyRows } from './unit-rows';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapBy } from './timeline-snap';
 import { playhead, refresh, tell, timelineComposition } from '../store';
@@ -30,28 +34,14 @@ import { Picker } from '../ui/select';
 import { togglesOne } from '../ui/held';
 import { inContent } from '../ui/zoom';
 import { clampMove, keyId, keyOf, keysInBox, pressed, type LaneSlot } from './key-pick';
-import {
-  cancelPicked,
-  copyPickedKeys,
-  curvesOfPicked,
-  deletePickedKeys,
-  dropPicked,
-  easePicked,
-  holdPicked,
-  keyBox,
-  keyCopying,
-  keyPicked,
-  keyShift,
-  type PickedDrag,
-} from './held-picked';
+import { cancelPicked, deletePickedKeys, dropPicked, easePicked, holdPicked, keyBox, keyCopying, keyPicked, keyShift, type PickedDrag } from './held-picked';
 import { DRAG_PX } from './param-looks';
-import { laneCurves } from './timeline-curves';
 import { keyLit, lit } from './feedback-lit';
 
 export type KeyParam = ElementParams['params'][number];
 
 /** A diamond's size, and how far a key row's header is indented under its layer's (px). */
-const INDENT = 28;
+export const INDENT = 28;
 /** A keyframe row's height: its number field (28) with room above and below. */
 export const KEY_ROW = 34;
 /** A diamond's press target (px). */
@@ -70,8 +60,9 @@ const leavePop = () => {
   const w = here();
   leaving = setTimeout(() => w.run(() => !untracked(keyPop)?.pinned && keyPop.set(null)), LEAVE_MS);
 };
-/** About how wide the picked keyframes' toolbar is, to centre it over them (px). */
-const TOOLBAR = 180;
+
+/** The tag of a layer's element (its node's in a composition in TSX), which names its values (attr-labels.ts). */
+const tagOf = (r: TimelineRow) => r.tsx?.tag ?? keyParams()[r.id]?.tag;
 
 /** Opens a layer (or, open the same way already, closes it). */
 export function toggleOpen(id: string, how: Opened, w = here()) {
@@ -83,11 +74,41 @@ export function toggleOpen(id: string, how: Opened, w = here()) {
 }
 
 /** The values a layer shows rows for, opened as it is: those it can animate, or those with keyframes. */
-export function keyRowsOf(r: TimelineRow): KeyParam[] {
+type CameraSection = 'transform' | 'lens';
+const folded = scoped<Record<string, boolean>>({});
+export function CameraFold(props: { row: TimelineRow; group: CameraSection }) {
+  const id = props.row.id + '/' + props.group;
+  const closed = () => folded()[id];
+  return (
+    <Press
+      class="flex-row items-center gap-(--space-2) pl-(--space-6) hover:bg-accent"
+      style={{ height: KEY_ROW }}
+      onPress={() => folded.set({ ...folded(), [id]: !closed() })}
+      testID={`timeline-${props.group}-${props.row.id}`}
+    >
+      <Icon name={closed() ? 'chevron-right' : 'chevron-down'} size={14} tone="muted-foreground" />
+      <Text class="text-(length:--type-label-medium) font-semibold text-foreground">
+        {props.group === 'lens' ? tr('timeline.camera_lens') : tr('timeline.camera_transform')}
+      </Text>
+    </Press>
+  );
+}
+export function keyRowsOf(r: TimelineRow): (KeyParam | CameraSection)[] {
   const how = opened()[r.id];
   const p = keyParams()[r.id];
   if (!how || !p) return [];
-  return p.params.filter((x) => x.keyable && (how === 'all' || x.stops?.length));
+  // a text's animator is a group of its own, after its other values (unit-rows.ts)
+  if (p.tag === 'Text') return textKeyRows(p, how === 'all');
+  const keys = p.params.filter((x) => x.keyable && (how === 'all' || x.stops?.length));
+  if (r.tsx?.tag !== 'Camera' || how !== 'all') return keys;
+  const list: (KeyParam | CameraSection)[] = [];
+  for (const group of ['transform', 'lens'] as const) {
+    const groupKeys = keys.filter((k) => optics.has(k.name) === (group === 'lens'));
+    if (!groupKeys.length) continue;
+    list.push(group);
+    if (!folded()[r.id + '/' + group]) list.push(...groupKeys);
+  }
+  return list;
 }
 
 /** The keyframe chip's words: how many values have keyframes, and how many keyframes. */
@@ -124,7 +145,7 @@ export function KeyHeader(props: { row: TimelineRow & { depth?: number }; param:
   return (
     <View
       class="flex-row items-center gap-(--space-1)"
-      style={{ height: KEY_ROW, paddingLeft: INDENT + (props.row.depth ?? 0) * TREE_STEP }}
+      style={{ height: KEY_ROW, paddingLeft: INDENT + ((props.row.depth ?? 0) + (props.param.group === 'units' ? 1 : 0)) * TREE_STEP }}
       testID={`timeline-key-head-${id}`}
     >
       {/* its name pressed picks all its keyframes, as in After Effects */}
@@ -133,10 +154,14 @@ export function KeyHeader(props: { row: TimelineRow & { depth?: number }; param:
           keyPicked.set(new Set(stops().map((s) => keyId({ element: props.row.id, name: props.param.name, frame: frameOf(s.t, rows()?.fps ?? p().fps) }))))
         }
         accessibilityLabel={tr('timeline.keys_pick_all')}
+        tooltip={paramLabel(props.param, tagOf(props.row)) !== props.param.prop ? <Hint>{props.param.prop}</Hint> : undefined}
         class="min-w-0 flex-1 rounded-(--radius-xs) hover:bg-accent"
         testID={`timeline-key-name-${id}`}
       >
-        <MiddleText text={props.param.label} class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground" />
+        <MiddleText
+          text={paramLabel(props.param, tagOf(props.row))}
+          class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground"
+        />
       </Press>
       <KeyValue row={props.row} param={props.param} />
       <View class="flex-row">
@@ -381,13 +406,14 @@ function KeyValue(props: { row: TimelineRow; param: KeyParam }) {
         value={Number(v()) || 0}
         min={props.param.min ?? -1e6}
         max={props.param.max ?? 1e6}
-        step={stepOf(props.param)}
+        step={numberPrecision(props.param.prop, stepOf(props.param)).step}
+        decimals={numberPrecision(props.param.prop, stepOf(props.param)).decimals}
         onChange={(n) => keyHeld().hold(a, n)}
         onEnd={(n) => {
           keyHeld().hold(a, n);
           void keyHeld().commit(a.key);
         }}
-        label={props.param.label}
+        label={paramLabel(props.param, tagOf(props.row))}
         testID={id}
       />
     </If>
@@ -400,63 +426,6 @@ const pickedMoments = (picked: ReadonlySet<string>, fps: number) =>
     const p = keyParams()[k.element];
     return p ? [p.start + k.frame / fps] : [];
   });
-
-/** The picked keyframes as they stand on the composition's clock: their element's start plus their frame. */
-const pickedTimes = () => {
-  const fps = rows()?.fps ?? 30;
-  return [...keyPicked()].map(keyOf).flatMap((k) => {
-    const p = keyParams()[k.element];
-    const stops = p?.params.find((x) => x.name === k.name)?.stops ?? [];
-    const at = stops.findIndex((s) => frameOf(s.t, fps) === k.frame);
-    // a value's first keyframe has nothing to ease from
-    return p ? [{ k, t: p.start + k.frame / fps, stop: at > 0 ? stops[at] : undefined }] : [];
-  });
-};
-
-/** With two or more keyframes picked, a toolbar floats over the lanes above them: their ease (the one they share, else
- * 自定义), the curves (the curve area under the lanes, a panel per value they are on), copy (⌘V pastes them at the
- * playhead) and delete. `left` places it on the panel from a moment on the composition's clock. */
-export function KeyToolbar(props: { left: (t: number) => number }) {
-  const w = here();
-  const ks = () => pickedTimes();
-  const mid = () => (Math.min(...ks().map((x) => x.t)) + Math.max(...ks().map((x) => x.t))) / 2;
-  const shared = () => {
-    const names = new Set(ks().flatMap((x) => (x.stop ? [easeName(x.stop.ease)] : [])));
-    return names.size === 1 ? [...names][0]! : names.size ? 'custom' : null;
-  };
-  return (
-    <If when={ks().length >= 2}>
-      <View
-        class="absolute flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-secondary-container p-(--space-1) shadow-lg"
-        style={{ top: 4, left: Math.max(0, props.left(mid()) - TOOLBAR / 2) }}
-        testID="timeline-key-toolbar"
-      >
-        <Picker
-          items={[...EASES.map((e) => ({ value: e.value, title: tr(`preview.ease_${e.value}`) })), { value: 'custom', title: tr('preview.ease_custom') }]}
-          value={shared()}
-          placeholder={tr('preview.params_ease')}
-          onChange={(v) => {
-            const e = EASES.find((x) => x.value === v);
-            if (e) easePicked(e.ease, w);
-          }}
-          label={tr('preview.params_ease')}
-          size="sm"
-          testID="timeline-key-ease"
-        />
-        <IconButton
-          icon="spline"
-          label={curvesOfPicked().length ? tr('timeline.keys_curve') : tr('timeline.keys_curve_off')}
-          size="sm"
-          disabled={!curvesOfPicked().length}
-          onPress={() => laneCurves.set(curvesOfPicked())}
-          testID="timeline-key-curve"
-        />
-        <IconButton icon="copy" label={tr('timeline.keys_copy')} size="sm" onPress={() => void copyPickedKeys()} testID="timeline-key-copy" />
-        <IconButton icon="trash" label={tr('timeline.keys_delete')} size="sm" onPress={() => void deletePickedKeys(w)} testID="timeline-key-delete" />
-      </View>
-    </If>
-  );
-}
 
 /** Resting on a keyframe opens a small popover under it: its value as a number field, its ease, and delete. Each writes
  * on that keyframe's time, whatever the playhead: set_param, ease_keyframes, delete_keyframes. */
@@ -517,14 +486,15 @@ export function KeyPopover(props: { x: (t: number) => number }) {
             value={Number(v()) || 0}
             min={key()!.param.min ?? -1e6}
             max={key()!.param.max ?? 1e6}
-            step={stepOf(key()!.param)}
+            step={numberPrecision(key()!.param.prop, stepOf(key()!.param)).step}
+            decimals={numberPrecision(key()!.param.prop, stepOf(key()!.param)).decimals}
             onChange={(n) => keyHeld().hold(a(), n)}
             onEnd={(n) => {
               const x = a();
               keyHeld().hold(x, n);
               void keyHeld().commit(x.key);
             }}
-            label={key()!.param.label}
+            label={paramLabel(key()!.param, key()!.p.tag)}
             testID="timeline-key-pop-value"
           />
         </If>

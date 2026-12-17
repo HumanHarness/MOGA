@@ -38,4 +38,17 @@ check(here, 'Access', EXPECT, [
       LateNotice: 'KeepRejoined violated',
     },
   },
+  {
+    module: 'InFlight',
+    expect: {
+      InFlight: 'pass',
+      EarlyCommit: 'NoLateCommit violated',
+      KeepBytes: 'ReleaseMedia violated',
+      CachedReply: 'NoStaleReply violated',
+      UncheckedAsk: 'AuthorizedDispatch violated',
+      AnonymousAsk: 'AuthorizedDispatch violated',
+      BlindCancel: 'KeepRejoined violated',
+      StaleQueue: 'ClearHome violated',
+    },
+  },
 ]);

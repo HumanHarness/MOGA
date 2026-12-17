@@ -2,13 +2,14 @@
 // a picture's own file, a frame of a composition, an asset or a video, a project component drawn on its own, a token set's colours, a token's value, or else
 // its kind's icon. Frames are asked for once per item and kept for every view that shows it. An asset that draws less
 // than the frame (a button, a label) is cut to what it draws and shown enlarged, as an element is (element-cover.tsx).
-import { Image, signal, Text, View, type Signal } from 'nsh';
+import { cleanup, Image, signal, Text, untracked, View, type Signal } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Picture } from '../ui/surface';
 import { Icon } from '../ui/icon';
 import { Chip } from '../ui/chip';
 import { base, rpc, fileUrl, viewable, WEB, type Region } from '../api';
 import { outPath } from '../file-url';
+import { note } from '../log';
 import { mode } from '../store';
 import { later, rushWhile } from '../background';
 import { here, perScope } from '../scope';
@@ -65,10 +66,8 @@ export function CutPicture(props: { url: string; box: Region; frame: { w: number
 
 // ---- what a person is looking at now goes first
 /** The pictures on screen in the palette, by the key their frame is kept under (several cards may show one): they go
- * ahead of every other piece of background work but a bake that play waits on, and start without waiting for the
- * Studio to be quiet. */
+ * ahead of every other piece of background work, and start without waiting for the Studio to be quiet. */
 const soon = perScope(() => new Map<string, number>());
-/** Above a bake ahead of the playhead (5000 and less: bake-preview.ts), under one that play waits on (10000 less). */
 export const SOON = 9000;
 /** Whether a frame kept under `k` is wanted on screen now. */
 export const isSoon = (k: string) => (soon().get(k) ?? 0) > 0;
@@ -94,6 +93,14 @@ export function ask(k: string, run: () => Promise<unknown>) {
     priority: () => (!w.closed && w.run(() => isSoon(k)) ? SOON : 0),
     run: () => run().finally(() => p.delete(k)),
   });
+}
+
+/** Marks `r`'s frame as on screen while this is mounted (a card shown outside a list: a tab's, the Exports panel's), so
+ * it is drawn first and at once rather than when the Studio is next quiet. */
+export function Wanted(props: { r: Row | null }) {
+  const r = props.r;
+  if (r) cleanup(wantSoon(untracked(() => frameKey(r))));
+  return null;
 }
 
 /** The key a row's frame is kept under: its picture in the Studio's own light or dark, as the preview shows it. */
@@ -128,18 +135,8 @@ function coverFrame(r: Row): CoverFrame | undefined {
     (r.kind === 'reference'
       ? rpc('reference_frame', { reference: r.name, t }, w)
       : r.kind === 'component'
-        ? // a component on its own, as its x-moga-preview shows it, cut to what it draws: the middle of three
-          // frames, where an entrance has landed and an exit has not begun
-          rpc(
-            'preview_component',
-            {
-              tag: r.name,
-              theme,
-              frames: 3,
-              trim: true,
-            },
-            w,
-          ).then((x) => x.frames[1] ?? x.frames[0])
+        ? // perf: background (ask queues one card at a time, three frames share one crop)
+          rpc('still', { component: r.name, theme, t: [0, (r.duration ?? 2) / 2, r.duration ?? 2], cover: true, width: 640 }, w).then((x) => x[1] ?? x[0])
         : r.kind === 'asset'
           ? // what it draws then, to cut it out when it is small on its frame
             Promise.all([
@@ -166,6 +163,8 @@ function coverFrame(r: Row): CoverFrame | undefined {
                 theme,
                 t: [t],
                 cover: true,
+                // a card's picture, shrunk where it is kept (an asset stays whole: it may be cut and enlarged)
+                width: 640,
               },
               w,
             ).then((x) => x[0])
@@ -173,7 +172,8 @@ function coverFrame(r: Row): CoverFrame | undefined {
       .then((f) => {
         if (f?.file) frame.set({ url: `${at}/${outPath(f.file)}`, cut });
       })
-      .catch(() => {});
+      // the card keeps its kind's icon; the log says why
+      .catch((e) => note('warn', 'studio.cover', { msg: (e as Error).message, data: { kind: r.kind, name: r.name } }));
   // one at a time and only while the Studio is quiet: each frame is a whole stage loaded in the same page, and drawing
   // them while the film played took its first seconds on an iPad from 24 to 10 frames a second. One on screen in the
   // palette goes first (ask)

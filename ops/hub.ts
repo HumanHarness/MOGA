@@ -4,14 +4,13 @@
 // The Hub is hub.trymoga.app, or MOGA_HUB_URL (a local copy while testing). Publishing needs an account: signing in
 // (WorkOS's device flow: a code confirmed in the browser with Google or GitHub) leaves a session token in the MOGA
 // home (hub.json), sent with every call; who calls go as (the person, or MOGA: a staff member acting for it) is ops/hub-session.ts.
+import { modulesOf, readBuilds } from '../core/component-builds.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Project } from './project.ts';
-import { home, newProject, openPack, openProject, type ProjectEntry } from './projects.ts';
+import { type ProjectEntry } from './projects.ts';
 import { addPrebuilt, BUILT, canBundle, contentKey, contentKeyOf } from './components.ts';
-import { previewDoc, previewHint } from './component-build.ts';
-import type { ComponentSchema } from '../core/types.ts';
 import { importPackage, records, packageStatus, type ImportResult } from './packages.ts';
 import { bundleRecords, bundleStatus, importBundle, type BundleImport } from './bundles.ts';
 import { importSource, sourceRecords, sourceStatus, type SourceImport } from './source-packages.ts';
@@ -19,8 +18,6 @@ import { CHUNK, componentFolders, joinMedia, readAny, splitMedia, type PackageKi
 import { openProjectPackage, type PackageOrigin } from './project-package.ts';
 import { placeholderOf } from './placeholder.ts';
 import { download, downloadGroup, type Download } from './download.ts';
-import { openRemotePack } from './open-link.ts';
-import { addLater } from './media-later.ts';
 import type { MediaInfo } from './media-meta.ts';
 
 export { actAsMoga, actingAsMoga, adminAuthed, asMoga, asMogaFor, authed, HUB_AS, hubUrl, session, token, type HubAs, type HubUser } from './hub-session.ts';
@@ -279,7 +276,7 @@ export function parseRef(ref: string): { name: string; version?: string } {
 export type HubFetch = { bytes: Uint8Array; url: string; builds?: Record<string, string> };
 
 /**
- * A package's components' modules by tag, from the Hub's live preview of it (GET /v1/stage/<hash>, hub/stage.ts: built
+ * A package's components' modules by tag, from the Hub (GET /v1/builds/<hash>, built
  * exactly as MOGA builds them). The web version cannot bundle, so a component in TypeScript, JSX or with imports
  * imports and draws with these; where MOGA bundles itself, or the package has no component, none are asked for. A Hub
  * that has none leaves the import to say why it cannot build.
@@ -288,15 +285,9 @@ export async function hubBuilds(hub: string, bytes: Uint8Array): Promise<Record<
   const m = readAny(bytes).manifest;
   if (!componentFolders(m).length || canBundle()) return undefined;
   try {
-    const r = await fetch(`${hub}/v1/stage/${m.hash}`);
+    const r = await fetch(`${hub}/v1/builds/${m.hash}`);
     if (!r.ok) return undefined;
-    const s = (await r.json()) as { items?: { tag: string; doc?: { components?: Record<string, { code?: string }> } }[] };
-    const out: Record<string, string> = {};
-    for (const i of s.items ?? []) {
-      const code = i.doc?.components?.[i.tag]?.code;
-      if (typeof code === 'string') out[i.tag] = code;
-    }
-    return Object.keys(out).length ? out : undefined;
+    return modulesOf(readBuilds(await r.json(), m.hash));
   } catch {
     return undefined;
   }
@@ -304,7 +295,7 @@ export async function hubBuilds(hub: string, bytes: Uint8Array): Promise<Record<
 
 /** Each component of a package that has a build, by the content of its folder: made known (addPrebuilt), so its import
  * checks it builds and its layers draw where esbuild is not. */
-function prebuild(bytes: Uint8Array, builds: Record<string, string> | undefined): [tag: string, key: string, code: string][] {
+export function prebuild(bytes: Uint8Array, builds: Record<string, string> | undefined): [tag: string, key: string, code: string][] {
   if (!builds) return [];
   const { manifest: m, files } = readAny(bytes);
   const built: [string, string, string][] = [];
@@ -320,7 +311,7 @@ function prebuild(bytes: Uint8Array, builds: Record<string, string> | undefined)
 }
 /** Keeps each build beside the component it was made for (a dot folder: not part of it), so it still draws after a
  * reload (moduleCode). Under its own tag, or the one it was imported as; only a folder still holding those exact files. */
-function keepBuilds(projectDir: string, built: [string, string, string][], as?: string): void {
+export function keepBuilds(projectDir: string, built: [string, string, string][], as?: string): void {
   for (const [tag, key, code] of built) {
     for (const t of new Set([as, tag])) {
       if (!t) continue;
@@ -442,85 +433,6 @@ export async function importFromHub(
   o: { as?: string; replace?: boolean; items?: string[] } = {},
 ): Promise<ImportResult | BundleImport | ProjectOpened | SourceImport> {
   return importFetched(p, await fetchFromHub(p, ref), o);
-}
-
-/**
- * A package opened as a project of its own (the website's "Open in MOGA Studio"): a new project under the MOGA home
- * named after it, the package imported as hub_import would (recorded with url), and a composition per component that
- * shows it as its live preview does (its x-moga-preview, else the whole 1920×1080 frame), so a person who only wanted
- * to see it has it on a timeline at once. builds are its components' modules by tag, made where esbuild is (the Hub's
- * live preview): kept by the content of each folder, so the web version, which cannot bundle, draws them.
- */
-export function openPackage(bytes: Uint8Array, o: { url?: string; builds?: Record<string, string>; name?: string } = {}): ProjectEntry & { later?: number } {
-  const { manifest: m, remote } = readAny(bytes);
-  // a project package is a project already: it opens as itself
-  if (m.kind === 'project') return openProjectPackage(bytes, o);
-  if (m.kind === 'source')
-    throw new Error('a source package is imported into a project (import_package or hub_import), whose compositions import its components by name');
-  const folders = componentFolders(m);
-  const built = prebuild(bytes, o.builds);
-  const base = (o.name || m.title || m.name).replace(/[\\/:*?"<>|]/g, '-').trim() || 'package';
-  const root = path.join(home(), 'projects');
-  let dir = path.join(root, base);
-  for (let n = 2; fs.existsSync(dir); n++) dir = path.join(root, `${base}-${n}`);
-  newProject(base, dir);
-  const p = new Project(dir);
-  // the Hub's copy of a bundle keeps its video and sound apart: the project opens with the rest, and they come after it
-  // (fetch_media), each from its pieces on the Hub it was opened from
-  const hub = o.url && /^https?:/.test(o.url) ? new URL(o.url).origin : '';
-  const items = m.kind === 'bundle' || m.kind === 'media';
-  const later = items && hub ? Object.keys(remote) : [];
-  if (items && later.length) {
-    const rest = m.items.filter((i) => !later.some((rel) => rel === `media/${i.name}`));
-    if (rest.length) importBundle(p, bytes, { url: o.url, items: rest.map((i) => `${i.kind}:${i.name}`) });
-    addLater(
-      dir,
-      later.map((rel) => ({ path: rel, size: remote[rel].size, from: { hub, package: m.hash, sha256: m.files[rel], chunks: remote[rel].chunks } })),
-    );
-  } else if (items) importBundle(p, bytes, { url: o.url });
-  else importPackage(p, bytes, { url: o.url });
-  keepBuilds(dir, built);
-  const schemas = p.components();
-  for (const [tag] of folders) {
-    const schema = schemas[tag] as ComponentSchema | undefined;
-    if (!schema) continue;
-    const doc = previewDoc(tag, schema, { dur: previewHint(schema).dur ?? 3 });
-    fs.writeFileSync(path.join(dir, 'compositions', `${tag}.json`), JSON.stringify(doc, null, 2) + '\n');
-  }
-  return { ...openProject(dir), ...(later.length ? { later: later.length } : {}) };
-}
-
-/** What open_pack opens: a package as a project of its own (openPackage), anything else as a packed project. Given only a
- * url, it is downloaded from there: a .moga file is read in pieces where the server can (open-link.ts), so it opens
- * before its large media are in. */
-export async function openFile(i: {
-  data?: string;
-  path?: string;
-  name?: string;
-  url?: string;
-  builds?: Record<string, string>;
-  signal?: AbortSignal;
-}): Promise<ProjectEntry & { later?: number }> {
-  if (!i.data && !i.path && !i.url) throw new Error('give the bytes (data), where the file is (path) or its web address (url)');
-  if (!i.data && !i.path) {
-    const u = new URL(i.url!);
-    if (!/^https?:$/.test(u.protocol)) throw new Error('url must be a web address (http or https)');
-    // a Hub package is one file to import whole; a project file is read in pieces when the server allows
-    if (!/\/v1\/blobs\//.test(u.pathname)) {
-      const opened = await openRemotePack(i.url!, { name: i.name, signal: i.signal });
-      if (opened) return opened;
-    }
-    return openBytes(await download(i.url!, { label: decodeURIComponent(u.pathname.split('/').pop() || u.hostname), signal: i.signal }), i);
-  }
-  return openBytes(new Uint8Array(i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path!)), i);
-}
-function openBytes(bytes: Uint8Array, i: { name?: string; url?: string; builds?: Record<string, string> }): ProjectEntry {
-  try {
-    readAny(bytes);
-  } catch {
-    return openPack(bytes, i.name);
-  }
-  return openPackage(bytes, i);
 }
 
 export type Outdated = {
@@ -698,6 +610,7 @@ export async function signOut(): Promise<{ signedOut: boolean }> {
   const s = session();
   if (!s) return { signedOut: false };
   await call('/v1/auth/logout', { method: 'POST', headers: authed() }).catch(() => undefined);
+  if (session()?.token !== s.token) return { signedOut: false };
   saveSession(null);
   return { signedOut: true };
 }
@@ -708,9 +621,14 @@ export async function me(): Promise<HubUser | null> {
   if (!s) return null;
   try {
     const user = await call<HubUser>('/v1/me', { headers: authed() });
+    // A refresh can finish after a sign-out or another tab's sign-in.
+    const now = session();
+    if (now?.token !== s.token) return now?.user ?? null;
     saveSession({ ...s, user });
     return user;
   } catch (e) {
+    const now = session();
+    if (now?.token !== s.token) return now?.user ?? null;
     if (/not signed in/.test((e as Error).message)) {
       saveSession(null);
       return null;
@@ -728,6 +646,7 @@ export async function setProfile(o: { name?: string; avatar?: Uint8Array | null 
     body: JSON.stringify({ name: o.name, avatar: o.avatar === undefined ? undefined : o.avatar && Buffer.from(o.avatar).toString('base64') }),
     headers: { ...authed(), 'content-type': 'application/json' },
   });
+  if (session()?.token !== s.token) throw new Error('The account changed while updating the profile.');
   saveSession({ ...s, user });
   return user;
 }

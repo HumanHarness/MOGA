@@ -32,6 +32,13 @@ mod android;
 #[cfg(target_vendor = "apple")]
 pub mod apple;
 pub mod baked;
+pub mod cpu;
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "ios"),
+    not(target_os = "android")
+))]
+mod craft;
 #[cfg(all(
     not(target_arch = "wasm32"),
     not(target_os = "ios"),
@@ -45,7 +52,9 @@ pub mod ffmpeg;
     not(target_os = "android")
 ))]
 pub mod libav;
+pub mod places;
 mod proxy;
+pub mod staging;
 #[cfg(target_arch = "wasm32")]
 mod web;
 #[cfg(windows)]
@@ -77,14 +86,11 @@ pub enum Layout {
     /// 8-bit Y′CbCr 4:2:0, limited range, in this matrix: Y′ rows (width bytes each), then Cb and Cr interleaved at half
     /// width and height (rounded up). A video decoder's own output, turned into RGB on the GPU (`crate::yuv`).
     Nv12(YuvMatrix),
-    /// Y′CbCr 4:2:0 laid out as [`Layout::Nv12`] but of what NV12 does not describe: 16 bits a sample, little-endian,
-    /// the value in the top bits (P010, 10-bit video), or full range. A decoder's own output of a clip of more than 8
-    /// bits or in its own colour, turned into 16-bit RGB on the GPU (`crate::yuv`) as NV12 is.
-    Yuv420 {
-        matrix: YuvMatrix,
-        sixteen: bool,
-        full_range: bool,
-    },
+    /// Y′CbCr that NV12 does not describe, laid out as [`crate::yuv::Packed`] says: 16 bits a sample (little-endian, the
+    /// value in the top bits: P010 for 10-bit video), full range, 4:2:2 or 4:4:4 chroma, or an alpha plane. A decoder's
+    /// own output (Media Foundation's P010, ProRes and DNx from `craft`), turned into RGB on the GPU (`crate::yuv`) as
+    /// NV12 is.
+    Yuv(crate::yuv::Packed),
 }
 
 /// The matrix a Y′CbCr picture was made with.
@@ -109,13 +115,12 @@ impl YuvMatrix {
 }
 
 impl Layout {
-    /// Bytes a pixel of an RGB layout; a Y′CbCr one's luma sample (its pixels take 1.5 times that: see
-    /// [`Layout::bytes`]).
+    /// Bytes a pixel of an RGB layout; a Y′CbCr one's sample (its pixels take more: see [`Layout::bytes`]).
     pub fn bytes_per_pixel(self) -> u32 {
         match self {
             Self::Rgba16 => 8,
             Self::Nv12(_) => 1,
-            Self::Yuv420 { sixteen, .. } => 1 + u32::from(sixteen),
+            Self::Yuv(p) => 1 + u32::from(p.planes.sixteen),
             _ => 4,
         }
     }
@@ -123,28 +128,52 @@ impl Layout {
     /// Bytes a picture of `w` × `h` takes.
     pub fn bytes(self, w: u32, h: u32) -> usize {
         match self {
-            Self::Nv12(_) | Self::Yuv420 { .. } => {
-                ((w * h + w.div_ceil(2) * 2 * h.div_ceil(2)) * self.bytes_per_pixel()) as usize
-            }
+            Self::Nv12(_) => (w * h + w.div_ceil(2) * 2 * h.div_ceil(2)) as usize,
+            Self::Yuv(p) => p.bytes(w, h),
             _ => (w * h * self.bytes_per_pixel()) as usize,
         }
     }
 
-    /// How a Y′CbCr layout's planes are read (`crate::yuv`); None for an RGB one.
-    pub fn yuv(self) -> Option<crate::yuv::Planes> {
-        match self {
-            Self::Nv12(matrix) => Some(crate::yuv::Planes::nv12(matrix)),
-            Self::Yuv420 {
-                matrix,
-                sixteen,
-                full_range,
-            } => Some(crate::yuv::Planes {
+    /// Y′CbCr 4:2:0 that NV12 does not describe (a decoder's P010, or full range), its chroma spread linearly as NV12's
+    /// is.
+    pub fn yuv420(matrix: YuvMatrix, sixteen: bool, full_range: bool) -> Self {
+        Self::Yuv(crate::yuv::Packed {
+            planes: crate::yuv::Planes {
                 matrix,
                 sixteen,
                 full_range,
                 chroma: crate::yuv::Chroma::Linear,
+                codes: false,
+            },
+            sampling: crate::yuv::Sampling::S420,
+            alpha: false,
+        })
+    }
+
+    /// How a Y′CbCr layout's planes are laid out and read (`crate::yuv`); None for an RGB one.
+    pub fn yuv(self) -> Option<crate::yuv::Packed> {
+        match self {
+            Self::Nv12(matrix) => Some(crate::yuv::Packed {
+                planes: crate::yuv::Planes::nv12(matrix),
+                sampling: crate::yuv::Sampling::S420,
+                alpha: false,
             }),
+            Self::Yuv(p) => Some(p),
             _ => None,
+        }
+    }
+}
+
+/// 16-bit RGBA rows (rgba64le) with each colour multiplied by its alpha, in place ([`Picture::premultiplied`]).
+pub fn premultiply16(rgba: &mut [u8]) {
+    for p in rgba.as_chunks_mut::<8>().0 {
+        let a = u16::from_le_bytes([p[6], p[7]]) as u64;
+        if a < 65535 {
+            for i in 0..3 {
+                let c = u16::from_le_bytes([p[2 * i], p[2 * i + 1]]) as u64;
+                let m = ((c * a + 32767) / 65535) as u16;
+                p[2 * i..2 * i + 2].copy_from_slice(&m.to_le_bytes());
+            }
         }
     }
 }
@@ -157,7 +186,7 @@ pub struct Picture {
     pub width: u32,
     pub height: u32,
     pub layout: Layout,
-    /// Its rows, packed; empty when it is on a `surface` (read it through [`Picture::packed`]).
+    /// Its rows, packed; empty when it is on a `surface` or `staged` (read it through [`Picture::packed`]).
     pub pixels: Vec<u8>,
     /// Quarter turns clockwise it is shown with (a phone video recorded upright is stored on its side).
     pub turn: u8,
@@ -178,6 +207,10 @@ pub struct Picture {
     pub cuda: Option<Arc<libav::CudaFrame>>,
     /// Where its pixels go back to when it is dropped, for the next frame to be decoded into.
     pub pool: Option<Pool>,
+    /// Its pixels also in a buffer of the renderer's device, copied there on the thread that decoded it, for the
+    /// renderer to copy into a texture with nothing done on the drawing thread (`staging`).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub staged: Option<staging::Staged>,
     /// Every pixel's alpha is full, as its decoder knows (a frame from Y′CbCr without an alpha plane): then
     /// [`Picture::premultiplied`] need not look. False when it may not be, and it is looked at.
     pub opaque: bool,
@@ -201,7 +234,7 @@ impl Pool {
         }
     }
 
-    fn give(&self, buffer: Vec<u8>) {
+    pub(super) fn give(&self, buffer: Vec<u8>) {
         let mut kept = self.0.lock().unwrap();
         if kept.len() < Self::KEEP {
             kept.push(buffer);
@@ -216,7 +249,8 @@ impl Pool {
 
 impl Drop for Picture {
     fn drop(&mut self) {
-        if let Some(pool) = self.pool.take() {
+        // a staged picture's pixels went back when they were staged
+        if let Some(pool) = self.pool.take().filter(|_| !self.pixels.is_empty()) {
             pool.give(std::mem::take(&mut self.pixels));
         }
     }
@@ -257,6 +291,8 @@ impl Picture {
             #[cfg(all(feature = "libav", target_os = "linux"))]
             cuda: None,
             pool: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            staged: None,
             opaque: false,
         }
     }
@@ -275,6 +311,15 @@ impl Picture {
         p
     }
 
+    /// How its Y′CbCr planes are laid out and read into R′G′B′, as its colour wants them read
+    /// ([`crate::yuv::Planes::reading`]); None when it is RGB.
+    pub fn yuv(&self) -> Option<crate::yuv::Packed> {
+        self.layout.yuv().map(|p| crate::yuv::Packed {
+            planes: p.planes.reading(self.colour),
+            ..p
+        })
+    }
+
     /// Its rows, packed, as `layout` lays them out: copied off its surface when it is on one.
     pub fn packed(&self) -> Cow<'_, [u8]> {
         #[cfg(target_vendor = "apple")]
@@ -288,6 +333,10 @@ impl Picture {
         #[cfg(all(feature = "libav", target_os = "linux"))]
         if let Some(f) = &self.cuda {
             return Cow::Owned(f.packed(self.width, self.height));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(s) = self.staged.as_ref().filter(|_| self.pixels.is_empty()) {
+            return Cow::Owned(s.read());
         }
         Cow::Borrowed(&self.pixels)
     }
@@ -328,19 +377,11 @@ impl Picture {
                     return packed;
                 }
                 let mut out = packed.into_owned();
-                for p in out.as_chunks_mut::<8>().0 {
-                    let a = u16::from_le_bytes([p[6], p[7]]) as u64;
-                    if a < 65535 {
-                        for i in 0..3 {
-                            let c = u16::from_le_bytes([p[2 * i], p[2 * i + 1]]) as u64;
-                            let m = ((c * a + 32767) / 65535) as u16;
-                            p[2 * i..2 * i + 2].copy_from_slice(&m.to_le_bytes());
-                        }
-                    }
-                }
+                premultiply16(&mut out);
                 Cow::Owned(out)
             }
-            Layout::Nv12(_) | Layout::Yuv420 { .. } => packed,
+            // turned into RGB on the GPU, alpha and all
+            Layout::Nv12(_) | Layout::Yuv(_) => packed,
         }
     }
 
@@ -443,15 +484,35 @@ pub trait Backend: Send + Sync {
     fn fed(&self) -> bool {
         false
     }
-    fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error>;
+    /// A clip's decoder. `colour`, when said (a colour interpretation, [`Media::interpret`]), is the clip's colour in
+    /// place of its tags': its frames carry it, and are read as it needs (a camera Log clip's in all its bits, as its
+    /// Y′CbCr planes, which the renderer reads as code values: `yuv::Planes::reading`).
+    fn open_clip(
+        &self,
+        path: &Path,
+        colour: Option<crate::colour::Source>,
+    ) -> Result<Box<dyn Decoder>, Error>;
     /// At capacity, leave an incoming cut for the next sample. A seat may free
     /// as the previous cut retires. Visible clips can always open in software.
     fn can_preroll(&self) -> bool {
         true
     }
+    /// Whether a clip coming into view may open a decoder now: a place free on the hardware decoder or among the
+    /// software decoders ([`places`]), only among the software ones when `software` (its file decoded in software
+    /// before: a codec the hardware does not take). Asking counts the clip, named by `clip`, turned away, so the places
+    /// may grow. A backend whose decoders the computer does not share out (the web's, the system's own) always has
+    /// room.
+    fn has_room(&self, clip: u64, software: bool) -> bool {
+        let _ = (clip, software);
+        true
+    }
     /// The incoming element can overlap a full screen of outgoing decoders until the cut.
-    fn open_preroll(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
-        self.open_clip(path)
+    fn open_preroll(
+        &self,
+        path: &Path,
+        colour: Option<crate::colour::Source>,
+    ) -> Result<Box<dyn Decoder>, Error> {
+        self.open_clip(path, colour)
     }
     fn open_picture(&self, path: &Path) -> Result<Picture, Error> {
         decode_picture(&crate::files::read(path).map_err(err)?)
@@ -659,6 +720,10 @@ pub enum Pace {
 
 /// How many frames are asked for ahead of the one drawn: the stage reads up to 6 at once.
 pub const AHEAD: usize = 6;
+
+/// The most bytes of frames the clips playing hold read ahead, shared among them.
+pub const AHEAD_BYTES: usize = 1 << 30;
+
 /// A clip coming into view in real time shows a frame from the one it came in at for this many frames; past them (a
 /// jump), from the one drawn. As far as a native reader decodes forward rather than seek (ahead.rs `FORWARD`).
 const ENTERING: usize = 48;
@@ -824,6 +889,8 @@ pub struct Media {
     requested: HashMap<Stream, (u64, crate::clock::Instant)>,
     retiring: Vec<std::thread::JoinHandle<()>>,
     pictures: HashMap<String, Result<Arc<Picture>, Error>>,
+    /// colour interpretations by src ([`Media::interpret`])
+    interpretations: HashMap<String, crate::colour::Source>,
     /// frames drawn so far, counted by [`Media::next_frame`]
     frame: u64,
     /// pictures a host handed in (the web's page decodes with WebCodecs): by src and still
@@ -834,10 +901,31 @@ pub struct Media {
     /// clips and pictures a fed backend was asked for that the host has not handed in
     unopened: std::collections::BTreeSet<Stream>,
     pub(crate) host_preview: bool,
+    /// frames read back since a preview's last draw (a bake's or a check's `pixels`): they are not the preview's
+    /// frames, so the clips it shows do not age by them ([`Media::next_frame`])
+    readbacks: u64,
     /// a live preview that never waits on a clip coming into view ([`Media::set_real_time`])
     real_time: bool,
     /// clips coming into view that had no frame yet: in the draw being drawn, and in the one before
     entering: (usize, usize),
+    /// how the clips drawn in the draw being drawn kept to the clock ([`Media::timeliness`])
+    timely: Timeliness,
+}
+
+/// How the video clips of one draw kept to the clock: drawn at their own frame, drawn behind it (a frame from before,
+/// while their decoder catches up), or not drawn yet (in real time, a clip whose frame is not back).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Timeliness {
+    pub exact: u32,
+    pub behind: u32,
+    pub waiting: u32,
+}
+
+impl Timeliness {
+    /// Every clip drawn showed its own frame (and one was drawn).
+    pub fn on_time(&self) -> bool {
+        self.exact > 0 && self.behind == 0 && self.waiting == 0
+    }
 }
 
 /// Clips still opening are waited for, so their decode threads are joined (their readers dropped) before the media
@@ -866,13 +954,16 @@ impl Media {
             retiring: Vec::new(),
             frame: 0,
             pictures: HashMap::new(),
+            interpretations: HashMap::new(),
             given: HashMap::new(),
             luts: HashMap::new(),
             svgs: HashMap::new(),
             unopened: Default::default(),
             host_preview: false,
+            readbacks: 0,
             real_time: false,
             entering: (0, 0),
+            timely: Timeliness::default(),
         }
     }
 
@@ -920,9 +1011,35 @@ impl Media {
             .map_err(|e| err(format!("cannot read original video {src}: {e}")))
     }
 
+    /// What `src` was recorded in when its tags do not say (a colour interpretation, `colour::camera`), or None to go
+    /// by its tags again: its clips and picture open again with it, and frames the host decodes take it. The host says
+    /// it for each file the project interprets, under the src the film names it by.
+    pub fn interpret(&mut self, src: &str, colour: Option<crate::colour::Source>) {
+        let before = match colour {
+            Some(c) => self.interpretations.insert(src.to_owned(), c),
+            None => self.interpretations.remove(src),
+        };
+        if before == colour {
+            return;
+        }
+        self.clips.retain(|key, _| key.src != src);
+        self.opening.retain(|key, _| key.src != src);
+        self.pictures.remove(src);
+        self.given.retain(|(s, _), _| s != src);
+    }
+
+    /// `picture` in `src`'s colour interpretation, if it has one.
+    fn interpreted(&self, src: &str, mut picture: Picture) -> Picture {
+        if let Some(c) = self.interpretations.get(src) {
+            picture.colour = *c;
+        }
+        picture
+    }
+
     /// A picture the host decoded itself, for `src` (a picture: `still` -1; a clip: the still it shows).
     pub fn insert(&mut self, src: &str, still: i64, picture: Picture) {
         self.unopened.remove(&Stream::file(src));
+        let picture = self.interpreted(src, picture);
         self.given
             .insert((src.to_owned(), still), Arc::new(picture));
     }
@@ -983,6 +1100,7 @@ impl Media {
             src: src.into(),
             element,
         };
+        let picture = self.interpreted(src, picture);
         match self.clips.get_mut(&key) {
             Some(Ok(Clip {
                 decoder: Source::Fed(f),
@@ -1070,10 +1188,26 @@ impl Media {
     /// than playing on.
     pub fn next_frame(&mut self) {
         self.frame += 1;
+        self.timely = Timeliness::default();
         self.entering = (0, self.entering.0);
         if self.backend.fed() {
+            // A preview's clips are let go two of its draws after it last drew them, as its host lets go of their
+            // decoders (runtime/engine-media.ts). A frame read back in between (a resting preview's bake reads
+            // hundreds) is another frame than the one the preview shows: counting it let go of the clips of a paused
+            // frame, which then showed nothing until they were opened and decoded again (#1578).
+            if !self.host_preview {
+                self.readbacks += 1;
+                return;
+            }
+            let (frame, readbacks) = (self.frame, std::mem::take(&mut self.readbacks));
             self.clips.retain(|key, c| {
-                key.element.is_empty() || c.as_ref().is_ok_and(|clip| clip.drawn + 2 >= self.frame)
+                let Ok(clip) = c else {
+                    return key.element.is_empty();
+                };
+                if !key.element.is_empty() {
+                    clip.drawn = (clip.drawn + readbacks).min(frame - 1);
+                }
+                key.element.is_empty() || clip.drawn + 2 >= frame
             });
             return;
         }
@@ -1121,14 +1255,16 @@ impl Media {
     /// retiring reader finishes the frame it is decoding, a seek from a key frame included). Letting a clip drawn now
     /// past them (#1534, bcc000ee) put some 50 decoders on one 4K hardware decoder on the Mac mini, and none kept up.
     /// A clip drawn beyond them is decoded on the drawing thread in exact; in real time it waits for a seat, its track
-    /// holding its picture ([`Media::still_for`]).
+    /// holding its picture ([`Media::still_for`]). So does a clip the decoders have no place for, on the hardware or
+    /// in software ([`Backend::has_room`], #1656): before, a clip past the hardware's places always opened in software,
+    /// and two 4K clips there took about 10 cores each beside six on NVDEC.
     fn request(&mut self, key: &Stream) -> bool {
         if self.pace != Pace::Live || self.frames.contains_key(&key.src) {
             return true;
         }
         const READERS: usize = 16;
         if !self.requested.contains_key(key)
-            && self.requested.len() + self.retiring.len() >= READERS
+            && (self.requested.len() + self.retiring.len() >= READERS || !self.has_room(key))
         {
             return false;
         }
@@ -1137,12 +1273,28 @@ impl Media {
         true
     }
 
+    /// Whether the backend has a decoder place for the clip ([`Backend::has_room`]): in software only when a clip of
+    /// its file open now names a software decoder (`ffmpeg`, `libav`; Media Foundation names only its hardware one, as
+    /// a clip there may move onto the GPU).
+    fn has_room(&self, key: &Stream) -> bool {
+        use std::hash::{Hash, Hasher};
+        let software = self.clips.iter().any(|(k, c)| {
+            k.src == key.src
+                && c.as_ref()
+                    .is_ok_and(|c| c.decoder.backend().is_some_and(|b| !b.ends_with("-hw")))
+        });
+        let mut h = std::hash::DefaultHasher::new();
+        key.hash(&mut h);
+        self.backend.has_room(h.finish(), software)
+    }
+
     fn start_open(&mut self, key: Stream, overlap: bool) {
         let (done, opened) = std::sync::mpsc::channel();
         let (backend, path) = (self.backend.clone(), self.path(&key.src));
         let project = (self.pace == Pace::Live).then(|| self.root.clone());
+        let colour = self.interpretations.get(&key.src).copied();
         let opening = move || {
-            let _ = done.send(ahead::Reader::open(backend, path, project, overlap));
+            let _ = done.send(ahead::Reader::open(backend, path, colour, project, overlap));
         };
         // No thread available: open on first draw.
         if crate::parallel::spawn("moga-open".into(), opening).is_ok() {
@@ -1378,7 +1530,10 @@ impl Media {
             return Err(err(PENDING));
         }
         if !self.pictures.contains_key(src) {
-            let got = self.backend.open_picture(&self.path(src)).map(Arc::new);
+            let got = self
+                .backend
+                .open_picture(&self.path(src))
+                .map(|p| Arc::new(self.interpreted(src, p)));
             self.pictures.insert(src.to_owned(), got);
         }
         self.pictures[src].clone()
@@ -1415,12 +1570,13 @@ impl Media {
         }
         if !self.clips.contains_key(key) {
             let path = self.path(src);
+            let colour = self.interpretations.get(src).copied();
             let got = match (self.pace, self.frames.get(src)) {
                 (Pace::Asked, Some(f)) => Ok(Source::Asked(f.decoder())),
                 (_, Some(f)) => {
                     ahead::Reader::frames(f.clone()).map(|r| Source::Ahead(Box::new(r)))
                 }
-                (Pace::Asked, None) => self.backend.open_clip(&path).map(Source::Asked),
+                (Pace::Asked, None) => self.backend.open_clip(&path, colour).map(Source::Asked),
                 _ => match self.opening.remove(key) {
                     // being opened for a coming cut: wait for it there
                     Some(opened) => opened
@@ -1429,6 +1585,7 @@ impl Media {
                     None => ahead::Reader::open(
                         self.backend.clone(),
                         path,
+                        colour,
                         (self.pace == Pace::Live).then(|| self.root.clone()),
                         false,
                     ),
@@ -1458,6 +1615,11 @@ impl Media {
         self.still_for(src, "", k, fps)
     }
 
+    /// How the clips drawn since [`Media::next_frame`] kept to the clock.
+    pub fn timeliness(&self) -> Timeliness {
+        self.timely
+    }
+
     pub(crate) fn still_for(
         &mut self,
         src: &str,
@@ -1465,10 +1627,28 @@ impl Media {
         k: i64,
         fps: f64,
     ) -> Result<Arc<Picture>, Error> {
+        let got = self.still_drawn(src, element, k, fps);
+        match &got {
+            Ok((_, true)) => self.timely.exact += 1,
+            Ok((_, false)) => self.timely.behind += 1,
+            Err(e) if e.0 == PENDING => self.timely.waiting += 1,
+            Err(_) => {}
+        }
+        got.map(|(p, _)| p)
+    }
+
+    /// [`Media::still_for`], and whether the picture is the clip's own frame `k` (not one from before it).
+    fn still_drawn(
+        &mut self,
+        src: &str,
+        element: &str,
+        k: i64,
+        fps: f64,
+    ) -> Result<(Arc<Picture>, bool), Error> {
         let key = self.stream(src, element);
         let rate = Rate::from_f64(fps);
         if let Some(p) = self.given.get(&(src.to_owned(), k)) {
-            return Ok(p.clone());
+            return Ok((p.clone(), true));
         }
         let (pace, frame, real_time, cut_waits) =
             (self.pace, self.frame, self.real_time, self.entering.1 > 0);
@@ -1478,13 +1658,14 @@ impl Media {
                 self.entering.0 += 1;
                 return Err(err(PENDING));
             }
-            let mut decoder = self.backend.open_clip(&self.path(src))?;
+            let colour = self.interpretations.get(src).copied();
+            let mut decoder = self.backend.open_clip(&self.path(src), colour)?;
             let frames = still_frames(decoder.timing(), rate);
             let index = frames
                 .get(k.max(0) as usize)
                 .or_else(|| frames.last())
                 .ok_or_else(|| err(format!("{src} has no video frames")))?;
-            return decoder.frame(*index).map(Arc::new);
+            return decoder.frame(*index).map(|p| (Arc::new(p), true));
         }
         // in real time a clip not open yet is opened off the drawing thread, as a coming cut's is
         if self.real_time() && !self.clips.contains_key(&key) && !self.frames.contains_key(src) {
@@ -1537,7 +1718,7 @@ impl Media {
         if let Some((i, p)) = &clip.last
             && *i == index
         {
-            return Ok(p.clone());
+            return Ok((p.clone(), true));
         }
         // the frames the stills after `from` show, past `index`, each once
         let next = |from: usize| {
@@ -1580,7 +1761,7 @@ impl Media {
                     // becomes known on the first draw, before we release any of them.
                     let budget = clip.last.as_ref().map_or(AHEAD, |(_, p)| {
                         let bytes = p.layout.bytes(p.width, p.height).max(1);
-                        ((1 << 30) / readers / bytes).max(1)
+                        (AHEAD_BYTES / readers / bytes).max(1)
                     });
                     depth = depth.min(r.live_depth(frame == 1 && clip.last.is_none(), budget));
                 }
@@ -1622,7 +1803,7 @@ impl Media {
             }
         };
         clip.last = Some((shown, p.clone()));
-        Ok(p)
+        Ok((p, shown == index))
     }
 }
 
@@ -1762,7 +1943,11 @@ mod tests {
         fn turns(&self) -> Arc<ahead::Turns> {
             self.turns.clone()
         }
-        fn open_clip(&self, _: &Path) -> Result<Box<dyn Decoder>, Error> {
+        fn open_clip(
+            &self,
+            _: &Path,
+            _: Option<crate::colour::Source>,
+        ) -> Result<Box<dyn Decoder>, Error> {
             Ok(Box::new(CountedClip(
                 at(30.0, self.n),
                 self.ms,
@@ -1804,7 +1989,11 @@ mod tests {
         fn name(&self) -> &'static str {
             "freed"
         }
-        fn open_clip(&self, _: &Path) -> Result<Box<dyn Decoder>, Error> {
+        fn open_clip(
+            &self,
+            _: &Path,
+            _: Option<crate::colour::Source>,
+        ) -> Result<Box<dyn Decoder>, Error> {
             std::thread::sleep(std::time::Duration::from_millis(self.ms));
             Ok(Box::new(FreedClip(
                 at(30.0, 100),
@@ -2002,6 +2191,42 @@ mod tests {
             after.windows(2).all(|w| w[0] < w[1]),
             "decoded back after coming in: {after:?}"
         );
+    }
+
+    #[test]
+    fn a_draw_counts_its_clips_as_waiting_behind_or_at_their_own_frame() {
+        // what moga-play reports as the film's video frames on time (#1656)
+        let (mut m, _) = counted(300, 60, Pace::Live);
+        m.set_real_time(true);
+        m.next_frame();
+        assert!(m.still_for("c.mp4", "in", 0, 30.0).is_err());
+        assert_eq!(
+            m.timeliness(),
+            Timeliness {
+                waiting: 1,
+                ..Default::default()
+            }
+        );
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            m.next_frame();
+            if m.still_for("c.mp4", "in", 0, 30.0).is_ok() {
+                break;
+            }
+            assert!(std::time::Instant::now() < until);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(m.timeliness().on_time());
+        // the clock runs on faster than the clip decodes (60 ms a frame): it is drawn behind, from a frame before
+        let mut behind = false;
+        for k in 1..10 {
+            m.next_frame();
+            m.still_for("c.mp4", "in", k * 3, 30.0).unwrap();
+            let got = m.timeliness();
+            assert_eq!(got.exact + got.behind, 1);
+            behind |= got.behind == 1;
+        }
+        assert!(behind);
     }
 
     #[test]
@@ -2306,7 +2531,11 @@ mod tests {
             fn fed(&self) -> bool {
                 true
             }
-            fn open_clip(&self, _: &Path) -> Result<Box<dyn Decoder>, Error> {
+            fn open_clip(
+                &self,
+                _: &Path,
+                _: Option<crate::colour::Source>,
+            ) -> Result<Box<dyn Decoder>, Error> {
                 panic!("never opened here")
             }
             fn open_picture(&self, _: &Path) -> Result<Picture, Error> {
@@ -2357,13 +2586,47 @@ mod tests {
         }
         assert_eq!(m.still_for("a.mp4", "left", 0, 30.).unwrap().pixels[0], 2);
         assert_eq!(m.still_for("a.mp4", "right", 0, 30.).unwrap().pixels[0], 3);
+        // A readback draws the original, and the preview's clips stay for its next draw (#1578).
         m.host_preview = false;
         for _ in 0..3 {
             m.next_frame();
         }
-        m.put_frame_for("a.mp4", "left".into(), 0, px(4)).unwrap();
-        assert_eq!(m.clips.len(), 1);
         assert_eq!(m.still_for("a.mp4", "left", 0, 30.).unwrap().pixels[0], 1);
+        m.put_frame_for("a.mp4", "left".into(), 0, px(4)).unwrap();
+        assert_eq!(m.clips.len(), 3);
+        m.host_preview = true;
+        m.next_frame();
+        assert_eq!(m.still_for("a.mp4", "left", 0, 30.).unwrap().pixels[0], 2);
+        assert!(m.wants().iter().all(|w| !w.open && !w.waited));
+        // two of the preview's draws without them, and they go
+        for _ in 0..3 {
+            m.next_frame();
+        }
+        assert_eq!(m.clips.len(), 1);
+
+        // a colour interpretation: what was handed in before is asked for again, and what comes takes it
+        m.host_preview = false;
+        let log = crate::colour::Source::interpret("vlog-vgamut").unwrap();
+        m.interpret("p.png", Some(log));
+        assert_eq!(m.picture("p.png").unwrap_err().0, PENDING);
+        m.insert("p.png", -1, px(7));
+        assert_eq!(m.picture("p.png").unwrap().colour, log);
+        m.interpret("a.mp4", Some(log));
+        m.next_frame();
+        assert_eq!(m.still("a.mp4", 0, 30.0).unwrap_err().0, PENDING);
+        let timing = Timing {
+            times: vec![0.0],
+            end: 1.0 / 30.0,
+        };
+        m.feed("a.mp4", timing);
+        m.put_frame("a.mp4", 0, px(1)).unwrap();
+        m.next_frame();
+        assert_eq!(m.still("a.mp4", 0, 30.0).unwrap().colour, log);
+        // said again, it stays; taken back, the tags count again
+        m.interpret("a.mp4", Some(log));
+        assert_eq!(m.still("a.mp4", 0, 30.0).unwrap().colour, log);
+        m.interpret("a.mp4", None);
+        assert_eq!(m.still("a.mp4", 0, 30.0).unwrap_err().0, PENDING);
     }
 
     #[test]
@@ -2476,6 +2739,32 @@ mod tests {
     }
 
     #[test]
+    fn a_jump_back_onto_the_cued_opening_plays_on_from_it() {
+        // #1632: a seek back to 0:00 found the cued opening frames still held, asked on from where the reader had
+        // been before the jump, and the picture stayed on the last opening frame until the clock got back there
+        let (m, _) = counted(400, 0, Pace::Live);
+        let mut p = crate::Painter::new(false);
+        p.media = Some(m);
+        let until = crate::clock::Instant::now() + std::time::Duration::from_secs(5);
+        assert!(p.cue(0., 0.5, until, |_, t| film(t)));
+        let m = p.media.as_mut().unwrap();
+        let play = |m: &mut Media, ks: std::ops::Range<i64>| {
+            for k in ks {
+                m.next_frame();
+                while m.still("d.mp4", k, 30.).unwrap().pixels[0] != k as u8 {
+                    assert!(
+                        crate::clock::Instant::now() < until,
+                        "stuck before frame {k}"
+                    );
+                    std::thread::yield_now();
+                }
+            }
+        };
+        play(m, 0..90);
+        play(m, 0..30);
+    }
+
+    #[test]
     fn a_loop_never_rewinds_a_playing_reader_until_the_boundary() {
         let (mut m, decoded) = counted(300, 0, Pace::Live);
         m.next_frame();
@@ -2519,7 +2808,11 @@ mod tests {
             fn can_preroll(&self) -> bool {
                 false
             }
-            fn open_clip(&self, _: &Path) -> Result<Box<dyn Decoder>, Error> {
+            fn open_clip(
+                &self,
+                _: &Path,
+                _: Option<crate::colour::Source>,
+            ) -> Result<Box<dyn Decoder>, Error> {
                 Ok(Box::new(CountedClip(at(30., 60), 0, Default::default())))
             }
         }

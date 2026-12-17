@@ -32,6 +32,30 @@ function project(source = SOURCE) {
   return { dir, ctx: createContext(dir) };
 }
 
+test('timeline names the composition a nested one places on its track, so a double click on the frame opens it', async () => {
+  const { dir, ctx } = project(`import Shot from "./shot.tsx";
+export default (
+  <Composition id="film" width={400} height={200} fps={30} duration={2}>
+    <Rect id="back" x={200} y={100} w={400} h={200} fill="#fff" />
+    <Shot id="s" />
+  </Composition>
+);
+`);
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'shot.tsx'),
+    `export default (
+  <Composition id="shot" width={400} height={200} fps={30} duration={2}>
+    <Rect id="face" x={200} y={100} w={100} h={50} fill="#000" />
+  </Composition>
+);
+`,
+  );
+  const o = (await registry.run('timeline', { composition: 'film' }, ctx)) as TimelineOverview;
+  const named = Object.fromEntries(o.tracks.map((t) => [t.track, t.composition]));
+  assert.equal(named.s, 'shot');
+  assert.equal(named.back, null);
+});
+
 test('timeline without a time lists every element with when it is on screen', async () => {
   const { ctx } = project();
   const o = (await registry.run('timeline', { composition: 'film' }, ctx)) as TimelineOverview;
@@ -158,22 +182,6 @@ test('used_in finds the TSX compositions that place this one', async () => {
   assert.deepEqual(await registry.run('used_in', { composition: 'film' }, ctx), []);
 });
 
-test("timeline_rows gives an element held by a clock group one row, with the group's time", async () => {
-  const { ctx } = project(
-    SOURCE.replace('<Rect id="ground"', '<Group id="ground@time" start={0.5} duration={1}><Rect id="ground"').replace(
-      'fill="#101820" />',
-      'fill="#101820" /></Group>',
-    ),
-  );
-  const r = (await registry.run('timeline_rows', { composition: 'film' }, ctx)) as TimelineRows;
-  const row = r.rows.find((x) => x.label === 'ground')!;
-  assert.deepEqual(
-    [row.id, row.tsx?.path, row.tsx?.tag, row.clips[0]!.start, row.clips[0]!.end],
-    ['ground@time/ground', 'film/ground@time/ground', 'Rect', 0.5, 1.5],
-  );
-  assert.equal(r.rows.length, 3);
-});
-
 test('timeline_rows gives the markers, and Notes and Markers are not rows', async () => {
   const { ctx } = project(SOURCE.replace('    <Rect id="ground"', '    <Marker id="drop" at={2} text="beat drop" />\n    <Rect id="ground"'));
   const r = (await registry.run('timeline_rows', { composition: 'film' }, ctx)) as TimelineRows;
@@ -205,6 +213,40 @@ test("timeline_rows gives a row per element, top first, each group's children na
   );
 });
 
+test("timeline_rows reads the layer switches set_layers writes as an element's attributes", async () => {
+  const { dir, ctx } = project();
+  await registry.run('set_layers', { composition: 'film', elements: ['ground'], off: true }, ctx);
+  await registry.run('set_layers', { composition: 'film', elements: ['card/plate'], solo: true, locked: true, label: 'teal' }, ctx);
+  const text = fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8');
+  assert.match(text, /<Rect id="ground"[^>]* off=\{true\}/);
+  const rows = async () => (await registry.run('timeline_rows', { composition: 'film' }, ctx)) as TimelineRows;
+  const byId = (r: TimelineRows) => Object.fromEntries(r.rows.map((x) => [x.id, x.layer]));
+  let r = byId(await rows());
+  assert.equal(r.ground?.off, true);
+  assert.deepEqual([r['card/plate']?.solo, r['card/plate']?.locked, r['card/plate']?.label, r['card/plate']?.off], [true, true, 'teal', undefined]);
+  // nothing here plays sound, so no row has a mute switch
+  assert.ok(Object.values(r).every((l) => !l?.sound));
+  // turned off again, the attribute goes
+  await registry.run('set_layers', { composition: 'film', elements: ['ground'], off: false }, ctx);
+  r = byId(await rows());
+  assert.equal(r.ground?.off, undefined);
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'), /off=/);
+});
+
+test('timeline_rows marks the rows that play sound, and the groups that hold one, for their mute switch', async () => {
+  const { ctx } = project(SOURCE.replace('    </Group>', '      <Video id="clip" src="media/clip.webm" x={640} y={360} w={320} h={180} />\n    </Group>'));
+  const r = (await registry.run('timeline_rows', { composition: 'film' }, ctx)) as TimelineRows;
+  assert.deepEqual(
+    r.rows.map((x) => [x.id, !!x.layer?.sound]),
+    [
+      ['card', true],
+      ['card/clip', true],
+      ['card/plate', false],
+      ['ground', false],
+    ],
+  );
+});
+
 test('component arguments survive edits, reopening and seeking in element_params', async () => {
   const { dir, ctx } = project(`import Part from '../components/part.tsx';
     export default (<Composition id="film" width={600} height={300} duration={3}>
@@ -226,10 +268,132 @@ test('component arguments survive edits, reopening and seeking in element_params
   await registry.run('edit_tsx', { path: file, edit: { edit: 'rename', element: 'seat', to: 'chair' } }, ctx);
   const p = (await registry.run('element_params', { composition: 'film', element: 'p', t: 1 }, createContext(dir))) as ElementParams;
   const flag = p.params.find((a) => a.name === 'visible')!;
-  assert.deepEqual([flag.type, flag.value, flag.keyable], ['boolean', false, false]);
+  assert.deepEqual([flag.type, flag.value, flag.keyable], ['boolean', false, true]);
   assert.deepEqual(p.params.find((a) => a.name === 'tilt')!.stops, [
     { t: 0, v: 0 },
     { t: 1, v: 30 },
   ]);
   assert.match(fs.readFileSync(path.join(dir, file), 'utf8'), /ref\(['"]chair['"]\)/);
+});
+
+import { mapSource, readMap, mapTargets } from '../core/tsx-mapping.ts';
+import { readTsx } from '../ops/tsx-nodes.ts';
+import { dependencies } from '../core/tsx-dependencies.ts';
+import { tsxParams } from '../studio/features/tsx-keys.ts';
+
+test('Kiko instances share the drawing, keep their own controls and restore omitted layout inputs', async () => {
+  const file = 'compositions/film.tsx';
+  const source = fs
+    .readFileSync('engine/fixture/projects/kiko/compositions/acceptance.tsx', 'utf8')
+    .replace('</Composition>', '<Kiko id="twin" slotOf={ref("end")} /></Composition>');
+  const { dir, ctx } = project(source);
+  fs.cpSync('engine/fixture/projects/kiko/components', path.join(dir, 'components'), { recursive: true });
+  const read = () => readTsx(dir, file);
+  const initial = read();
+  const def = initial.tree.definitions!.Kiko!;
+  assert.deepEqual(def.callers, ['kiko', 'twin']);
+  assert.equal(def.root.children.length, 5);
+  const p = tsxParams(file, initial.tree, true);
+  for (const name of ['pitch', 'yaw', 'glassesColor', 'blink'])
+    assert.ok(
+      p.params.some((x) => x.name === 'twin/' + name && x.keyable),
+      name,
+    );
+  const set = (name: string, t: number, value: unknown) => registry.run('set_param', { composition: 'film', element: 'kiko', name, t, value }, ctx);
+  const args = (t: number, element = 'kiko') =>
+    registry.run('element_params', { composition: 'film', element, t }, createContext(dir)) as Promise<ElementParams>;
+  for (const [name, a, b] of [
+    ['blink', true, false],
+    ['glassesColor', '#ff0000', '#0000ff'],
+    ['pitch', 0, 15],
+  ] as const) {
+    await set(name, 0, a);
+    await set(name, 1, b);
+  }
+  assert.equal((await args(1)).now!.blink, false);
+  assert.equal((await args(29 / 30)).now!.blink, true);
+  assert.equal((await args(1, 'twin')).now!.blink, true);
+  assert.equal((await args(1, 'twin')).now!.pitch, 0);
+  assert.equal((await args(0.5)).now!.glassesColor, 'rgba(128, 0, 128, 1)');
+  const bind = (value: string | null, expected: string | null) =>
+    registry.run('set_tsx_attr', { path: file, guard: 'layout', element: 'kiko', attr: 'slotOf', value, expected }, ctx);
+  const slot = () => read().tree.root[0]!.children.find((c) => c.id === 'kiko')!.attrs.slotOf ?? null;
+  await bind('{' + "ref('end')" + '}', slot());
+  await assert.rejects(bind(null, '{ref("seat")}'), /changed/);
+  await assert.rejects(bind('{ref("kiko")}', slot()), /layout/);
+  await bind(null, slot());
+  assert.equal(slot(), null);
+  await bind('{ref("seat")}', null);
+  const before = read().text;
+  const update = () =>
+    registry.run(
+      'set_tsx_attr',
+      { path: file, guard: 'definition', instance: 'kiko', element: 'rig/backplate', attr: 'fill', value: '"#f5ccdc"', expected: def.revision },
+      ctx,
+    );
+  await update();
+  await assert.rejects(update(), /changed/);
+  assert.equal(read().text, before);
+  assert.equal(read().tree.definitions!.Kiko!.root.children[0]!.attrs.fill, '"#f5ccdc"');
+  assert.equal((await args(1)).now!.pitch, 15);
+  await set('blink', 2 / 30, false);
+  assert.equal((await args(1 / 30)).now!.blink, true);
+  assert.equal((await args(2 / 30)).now!.blink, false);
+});
+
+test('trace two consumers in one layer, ignore literals, guard mappings against stale values, keys and formulas', async () => {
+  const source = fs
+    .readFileSync('examples/camera-pad/controls.tsx', 'utf8')
+    .replace('<Draw id="badge-draw"', `<Ellipse id="halo" w={t=>40+prop('wind','value')} h={42} fill="#ff0000"/><Draw id="badge-draw"`)
+    .replace("[ref('ring')]", "[ref('ring'),ref('halo')]")
+    .replace('</Composition>', `<Text id="literal" text="size('wind').w" /></Composition>`);
+  const { dir, ctx } = project(source);
+  const file = 'compositions/film.tsx';
+  const read = () => readTsx(dir, file);
+  const data = (await registry.run('read_tsx', { path: file }, ctx)) as { dependencies: ReturnType<typeof dependencies> };
+  assert.deepEqual(
+    data.dependencies.edges.filter((e) => e.from.layer === 'wind').map((e) => [e.from.attr, e.to.path, e.to.attr]),
+    [
+      ['value', 'controls/badge/ring', 'w'],
+      ['value', 'controls/badge/halo', 'w'],
+      ['value', 'controls/meter/bar', 'h'],
+    ],
+  );
+  const attr = (element: string, attr: string) => mapTargets(read().tree).find((t) => t.element === element && t.attr === attr)!;
+  const bar = attr('meter/bar', 'h'),
+    ring = attr('badge/ring', 'w');
+  assert.equal(bar.map!.high, 40);
+  const m = { ...ring.map!, low: 140, high: 20, clamp: true };
+  const value = mapSource(m);
+  const change = (target: typeof ring) =>
+    registry.run('set_tsx_attr', { path: file, guard: 'mapping', element: target.element, attr: target.attr, expected: target.expected, value }, ctx);
+  await change(ring);
+  assert.deepEqual(readMap(attr('badge/ring', 'w').src), m);
+  assert.equal(attr('meter/bar', 'h').src, bar.src);
+  const before = read().text;
+  await assert.rejects(change(ring), /changed/);
+  await assert.rejects(change(attr('badge/halo', 'w')), /original/);
+  await assert.rejects(registry.run('set_param', { composition: 'film', element: 'badge', name: 'ring/w', t: 1, value: 30 }, ctx), /formula/);
+  assert.equal(read().text, before);
+});
+
+test('the content and alignment jump on the given frame, with links and fixed properties protected', async () => {
+  const { ctx, dir } = project(`export default (<Composition id="film" width={300} height={180} fps={30} duration={3}>
+ <Text id="label" text="old" align="left" locked={false} x={t=>24+t}/>
+ </Composition>);`);
+  const key = (name: string, t: number, value: unknown) => registry.run('set_param', { composition: 'film', element: 'label', name, t, value }, ctx);
+  await key('text', 0, 'old');
+  await key('text', 1, "don't");
+  await key('align', 0, 'left');
+  await key('align', 1, 'center');
+  const at = async (t: number) => ((await registry.run('element_params', { composition: 'film', element: 'label', t }, ctx)) as ElementParams).now!;
+  assert.equal((await at(1)).text, "don't");
+  assert.equal((await at(29 / 30)).align, 'left');
+  assert.equal((await at(1)).align, 'center');
+  const text = () => fs.readFileSync(path.join(dir, 'compositions/film.tsx'), 'utf8');
+  const before = text();
+  await assert.rejects(key('locked', 0, true));
+  await assert.rejects(key('x', 1, 12), /formula/);
+  await assert.rejects(key('align', 1, 'far'));
+  assert.equal(text(), before);
 });

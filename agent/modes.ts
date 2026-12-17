@@ -1,10 +1,11 @@
 // Modes (DP8, experiment): a conversation for a small model that builds and changes a film from the project's
-// components alone (compose), or edits it from its media (edit). The full toolset is design. It sends four of MOGA's
+// components alone (compose), or edits it from its media (edit). The full toolset is design. It sends a subset of MOGA's
 // operations (read a composition or an element's values, write a composition whole in TSX, change elements), each with
 // a schema cut to what placing components, keying what they expose and timing them needs, and a short system prompt
 // that lists the components, so a turn reads a few thousand tokens instead of tens of thousands and has fewer ways to
 // go wrong. Everything else (look, search, files, presets, taste, feedback) is out of reach. Compositions are TSX
 // files (issue #1375).
+import { mappingInput } from '../core/mapping-input.ts';
 import { tsxComponents, type TsxComponent } from '../ops/tsx-components.ts';
 
 /** compose: build from the project's motion components; edit: cut it from its footage, pictures and sound (no code,
@@ -14,7 +15,7 @@ export const MODES = ['compose', 'edit'] as const;
 export const modeOf = (m: unknown): ChatMode | undefined => (m === 'compose' || m === 'lite' ? 'compose' : m === 'edit' || m === 'cut' ? 'edit' : undefined);
 export type ChatMode = (typeof MODES)[number];
 /** The operations a mode's conversation sends, and nothing else. */
-export const MODE_TOOLS = ['get_composition', 'element_params', 'put_composition', 'edit_elements'];
+export const MODE_TOOLS = ['get_composition', 'element_params', 'put_composition', 'edit_elements', 'add_null', 'link_value', 'link'];
 const EASE = '{md.sys.motion.spring.standard.spatial.default}';
 
 const time = { type: ['number', 'string'], description: "Seconds on the clock of the element's parent" };
@@ -25,7 +26,13 @@ const SCHEMAS: Record<string, { description: string; parameters: unknown }> = {
     parameters: {
       type: 'object',
       required: ['composition', 'element'],
-      properties: { composition: { type: 'string' }, element: { type: 'string' }, t: { type: 'number', minimum: 0 }, stops: { type: 'boolean' } },
+      properties: {
+        proposeMapping: mappingInput,
+        composition: { type: 'string' },
+        element: { type: 'string' },
+        t: { type: 'number', minimum: 0 },
+        stops: { type: 'boolean' },
+      },
     },
   },
   edit_elements: {
@@ -42,7 +49,13 @@ const SCHEMAS: Record<string, { description: string; parameters: unknown }> = {
             required: ['element'],
             properties: {
               element: { type: 'string', description: 'Element id' },
-              props: { type: 'object', description: 'Attributes by name, e.g. { "title": "Hi", "side": "right" }' },
+              order: { enum: ['front', 'forward', 'backward', 'back'] },
+              mapping: mappingInput,
+              props: {
+                type: 'object',
+                description:
+                  'Attributes by name. For TSX Camera use {orient:"path",target:null}, {orient:null,target:[x,y,z]}, or both null for manual rotation.',
+              },
               start: time,
               end: time,
               keyframes: {
@@ -68,7 +81,12 @@ const SCHEMAS: Record<string, { description: string; parameters: unknown }> = {
     parameters: {
       type: 'object',
       required: ['name'],
-      properties: { name: { type: 'string', description: 'Composition name' }, element: { type: 'string', description: 'Element id' } },
+      properties: {
+        name: { type: 'string', description: 'Composition name' },
+        element: { type: 'string', description: 'Element id' },
+        cameras: { type: 'boolean', description: 'Read Camera layers, cuts, local.orient, local.target and world.forward' },
+        frame: { type: 'integer', minimum: 0 },
+      },
     },
   },
 };
@@ -109,6 +127,12 @@ ${CLOSING}`;
 }
 
 const TOOLS = `- A composition is a TSX file: export default (<Composition id width height fps duration background>…</Composition>), each element a tag with an id and attributes. The message has <composition-now> with the file as it is: trust it.
+- Reference a property with link {composition, element, attr, t}, or a saved change with link {composition, diff}. For a comparison give link {compare,t} with 2-4 explicit saved versions in order. These open from a chip in chat.
+- Choose driver and driverAttr together from drivers for an earlier numeric instance input. curve can be linear, quad, smooth, step or four Bézier coordinates. Keep the curve unless requested.
+- For TSX cuts use get_composition {name, cameras:true, frame} for active id, gaps and effective [start,end) frames. Use element to inspect one Camera even while another films. Target its id with edit_elements. For path orientation use a moving position and props {orient:"path",target:null}. Check world.forward at turns. Rotation offsets remain editable.
+- For an orbit in TSX put a Null at the subject, key its rotateY and parent a Camera to it with local x/y zero and z equal to lens in pixels. scaleZ changes the orbit radius. Link to the Null’s rotateY at a key frame.
+- For shared TSX controls, add_null with controls (type and default), inspect element_params, then link_value with element, attr and source {element, attr}. For several inputs use expression e.g. prop("rig","turn") + prop("rig","bias"). Keep keys, pass expected when replacing a link. Use link to cite the edited attribute.
+- For TSX control mappings read element_params first. Apply requested edits directly with edit_elements. Use proposeMapping only when the user asks for a preview. To change the output range preserve the control and its keys: pass mapping with attr, high and expected in edit_elements (or proposeMapping in element_params for a preview). Never replace a driven attribute with props or keyframes.
 - Use element_params to find an element's values and keys. Use edit_elements to change, time or key existing elements, every change in one call.
 - To add or remove elements, write the file again with put_composition (name, tsx: the whole file), keeping every element you do not change as it is.`;
 const CLOSING = `Do the whole request in as few calls as you can. Pass your reply (a line or two, in the person's language: what you made or changed) as reply on the last call. When the turn ends, lint checks what changed and sends back errors: fix them.`;

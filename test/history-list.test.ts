@@ -39,7 +39,7 @@ test('the compositions a version changed, once each, in order', () => {
 test('the list leaves out code-only versions, counts them, and keeps one still waiting', () => {
   const edit = v('set_props', ['compositions/teaser.json']);
   const imp = v('import_package', ['components/x/component.ts']);
-  const waiting = v('put_component', ['components/y/component.ts']);
+  const waiting = v('import_package', ['components/y/component.ts']);
   const all = [edit, imp, waiting];
   assert.deepEqual(shown(all), { list: [edit], hidden: 2 });
   assert.deepEqual(shown(all, { keep: (c) => c === waiting }), {

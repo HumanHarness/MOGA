@@ -1,32 +1,37 @@
-//! A TSX composition's sound track: each `<Audio>` placed on the film's clock, as the mixer takes it
-//! (engine/src/mix.rs `Sound`, core/types.ts `Sound`), so an export of a TSX composition carries its sound
-//! (docs/decisions/web.md, section 10, row 9). The TSX `<Video>` carries no sound of its own: a video's sound is an
-//! `<Audio>` of its file beside it (engine/convert-core.ts `sounds`).
+//! A TSX composition's sound track: each `<Audio>` and each `<Video>`'s own sound placed on the film's clock, as the
+//! mixer takes it (engine/src/mix.rs `Sound`, core/types.ts `Sound`). It is the one track: an export mixes it, and the
+//! Studio's previews play it, natively and in the browser, as the engine they draw with answers it (`sounds`), so what
+//! is heard while editing is what is exported (docs/decisions/media.md#speed-sound). A video's own sound is marked
+//! `video`: a file with none adds nothing.
 //!
 //! On the way down each group's own time is applied as it is drawn: nothing outside [start, start + duration), its
-//! children's clock moved by `start` and `offset`. A sound plays from its `start` on its parent's clock, `offset`
-//! seconds into its file, until its file ends or a group (or the composition) ends; cut at the front, it is heard from
-//! further in. Its volume is read on its parent's clock: a still one is its `volume`, a keyed or worked-out one its
-//! curve sampled [`GAIN_RATE`] times a second and joined by straight lines (core/sound-track.ts `volumeEnvelope`).
+//! children's clock moved by `start` and `offset`, and run at its `speed` or along its `time`. A sound plays from its
+//! `start` on its parent's clock, `offset` seconds into its file, until its file ends or a group (or the composition)
+//! ends; cut at the front, it is heard from further in. Its volume is read on its parent's clock: a still one is its
+//! `volume`, a keyed or worked-out one its curve sampled [`GAIN_RATE`] times a second and joined by straight lines.
 //!
-//! A sound inside a group whose clock runs at another speed (`speed` other than 1, or a `time` remap) is not heard,
-//! as core does not hear a video at another rate (core/sound-track.ts `videoSound`): played at its own speed it would
-//! leave the picture behind. Those are named in [`Track::unheard`], so a host can say so.
+//! A sound whose file does not run at the film's pace (its own `speed`, keyed or not, or `time`, or a group's around
+//! it) plays its file along a time map (docs/decisions/media.md#speed): its file's second sampled [`GAIN_RATE`] times
+//! a second as `Node::own_time` works it out through each clock above it, joined by straight lines, so the mixer reads
+//! no curve of its own (engine/src/mix.rs `Stretch`); its `pitch` says whether it keeps its pitch.
 
 use serde::Serialize;
 
 use crate::format::{At, Comp, Kind, Node, Param, Value};
 
-/// Points a second of a keyed volume's curve.
+/// Points a second of a keyed volume's curve, a time map's and a clock's at another speed.
 pub const GAIN_RATE: f64 = 60.0;
 
 /// One sound of the film, in seconds: placed at `at`, from `in` seconds into its file, for at most `dur`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Sound {
-    /// the `<Audio>` element it is
+    /// the `<Audio>` or `<Video>` element it is
     pub id: String,
     pub src: String,
+    /// a `<Video>`'s own sound, which its file may not have
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub video: bool,
     pub at: f64,
     #[serde(rename = "in", skip_serializing_if = "is_zero")]
     pub skip: f64,
@@ -41,27 +46,118 @@ pub struct Sound {
     /// a keyed volume: [seconds from `at`, level] points, in place of `volume`
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub gain: Vec<(f64, f64)>,
+    /// at another speed: [seconds from `at`, its file's second] points, in place of `in + t`
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub map: Vec<(f64, f64)>,
+    /// `shift` when its pitch moves with its speed; kept when not written
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pitch: Option<String>,
 }
 
 fn is_zero(v: &f64) -> bool {
     *v == 0.0
 }
 
-/// The composition's sounds, and the `<Audio>` elements not heard (by id) because their clock runs at another speed.
+/// The composition's sounds.
 #[derive(Debug, Default, Serialize)]
 pub struct Track {
     pub sounds: Vec<Sound>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub unheard: Vec<String>,
 }
 
-/// A clock on the way down: an element's parent time τ is the film's `τ + zero`, and it plays only inside the film's
+/// How an element's parent time follows the film's.
+#[derive(Clone)]
+enum Time {
+    /// the film's less this many seconds: every clock above it runs at the film's pace
+    Shift(f64),
+    /// along these (film second, parent second) points, joined by straight lines and never going back: a clock above
+    /// it runs at another speed
+    Map(Vec<(f64, f64)>),
+}
+
+/// A clock on the way down: an element's parent time as the film's goes ([`Time`]), heard only inside the film's
 /// [lo, hi).
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Clock {
-    zero: f64,
+    time: Time,
     lo: f64,
     hi: f64,
+}
+
+impl Clock {
+    /// The parent's second at the film's `t`.
+    fn parent(&self, t: f64) -> f64 {
+        match &self.time {
+            Time::Shift(zero) => t - zero,
+            Time::Map(p) => along(p, t),
+        }
+    }
+
+    /// The first film second at which the parent's clock reaches `tau`: infinite when it never does.
+    fn film(&self, tau: f64) -> f64 {
+        match &self.time {
+            Time::Shift(zero) => zero + tau,
+            Time::Map(p) => {
+                let k = p.partition_point(|q| q.1 < tau);
+                match k {
+                    0 => f64::NEG_INFINITY,
+                    k if k == p.len() => f64::INFINITY,
+                    k => {
+                        let ((a, pa), (b, pb)) = (p[k - 1], p[k]);
+                        a + (b - a) * (tau - pa) / (pb - pa)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The clock of what a group holds, or none when nothing of it is heard.
+    fn inside(&self, g: &Node) -> Option<Clock> {
+        let start = g.num("start", 0.0, 0.0);
+        let duration = g.num("duration", 0.0, f64::INFINITY);
+        let begin = self.film(start);
+        let end = match self.time {
+            Time::Shift(_) => begin + duration,
+            Time::Map(_) => self.film(start + duration),
+        };
+        let (lo, hi) = (self.lo.max(begin), self.hi.min(end));
+        if lo >= hi {
+            return None;
+        }
+        let offset = g.num("offset", 0.0, 0.0);
+        let time = match &self.time {
+            Time::Shift(_) if g.same_speed() => Time::Shift(begin - offset),
+            Time::Map(p) if g.same_speed() => {
+                Time::Map(p.iter().map(|&(t, q)| (t, q - start + offset)).collect())
+            }
+            _ if !hi.is_finite() => return None,
+            _ => Time::Map(samples(lo, hi, |t| {
+                g.own_time(At::from(self.parent(t)), start)
+            })),
+        };
+        Some(Clock { time, lo, hi })
+    }
+}
+
+/// The value at `t` along points joined by straight lines, flat before the first and after the last.
+fn along(p: &[(f64, f64)], t: f64) -> f64 {
+    let k = p.partition_point(|q| q.0 <= t);
+    match k {
+        0 => p.first().map_or(0.0, |q| q.1),
+        k if k == p.len() => p[k - 1].1,
+        k => {
+            let ((a, va), (b, vb)) = (p[k - 1], p[k]);
+            va + (vb - va) * (t - a) / (b - a)
+        }
+    }
+}
+
+/// `f` from `lo` to `hi` (film seconds), [`GAIN_RATE`] points a second with both ends.
+fn samples(lo: f64, hi: f64, f: impl Fn(f64) -> f64) -> Vec<(f64, f64)> {
+    let n = ((hi - lo) * GAIN_RATE).ceil().max(1.0) as usize;
+    (0..=n)
+        .map(|k| (lo + k as f64 / GAIN_RATE).min(hi))
+        .map(|t| (t, f(t)))
+        .collect()
 }
 
 /// The composition's sound track.
@@ -69,12 +165,11 @@ pub fn track(c: &Comp) -> Track {
     let mut out = Track::default();
     walk(
         &c.nodes,
-        Clock {
-            zero: 0.0,
+        &Clock {
+            time: Time::Shift(0.0),
             lo: 0.0,
             hi: c.duration,
         },
-        true,
         &mut out,
     );
     out
@@ -85,49 +180,50 @@ fn off(n: &Node) -> bool {
     matches!(n.props.get("when"), Some(Param::Fixed(Value::Num(v))) if *v == 0.0)
 }
 
-fn walk(nodes: &[Node], clock: Clock, heard: bool, out: &mut Track) {
+fn walk(nodes: &[Node], clock: &Clock, out: &mut Track) {
     for n in nodes {
         if off(n) {
             continue;
         }
         match n.kind {
-            Kind::Audio if !heard => out.unheard.push(n.id.clone()),
-            Kind::Audio => out.sounds.extend(sound(n, clock)),
+            Kind::Audio | Kind::Video => out.sounds.extend(sound(n, clock)),
             Kind::Group => {
-                let start = n.num("start", 0.0, 0.0);
-                let duration = n.num("duration", 0.0, f64::INFINITY);
-                let begin = clock.zero + start;
-                let inner = Clock {
-                    zero: begin - n.num("offset", 0.0, 0.0),
-                    lo: clock.lo.max(begin),
-                    hi: clock.hi.min(begin + duration),
-                };
-                if inner.lo >= inner.hi {
-                    continue;
+                if let Some(inner) = clock.inside(n) {
+                    walk(&n.children, &inner, out);
                 }
-                let same_speed = !n.props.contains_key("time") && n.num("speed", 0.0, 1.0) == 1.0;
-                walk(&n.children, inner, heard && same_speed, out);
             }
-            _ => walk(&n.children, clock, heard, out),
+            _ => walk(&n.children, clock, out),
         }
     }
 }
 
-/// An `<Audio>`'s sound on the film's clock, none when it plays outside it, has no file or is silent throughout.
-fn sound(n: &Node, clock: Clock) -> Option<Sound> {
+/// An element's sound on the film's clock, none when it plays outside it, has no file or is silent throughout.
+fn sound(n: &Node, clock: &Clock) -> Option<Sound> {
     let src = n.str("src").filter(|s| !s.is_empty())?;
-    let begin = clock.zero + n.num("start", 0.0, 0.0);
+    let start = n.num("start", 0.0, 0.0);
+    let begin = clock.film(start);
     let at = begin.max(clock.lo);
-    if at >= clock.hi {
+    // it plays for its own `duration` (on its parent's clock), or to the end of what it is in
+    let duration = n.num("duration", 0.0, f64::INFINITY);
+    let end = match clock.time {
+        Time::Shift(_) => begin + duration,
+        Time::Map(_) => clock.film(start + duration),
+    };
+    let hi = clock.hi.min(end);
+    if at >= hi {
         return None;
     }
-    let cut = at - begin;
-    let dur = clock.hi - at;
+    let cut = match clock.time {
+        Time::Shift(_) => at - begin,
+        Time::Map(_) => clock.parent(at) - start,
+    };
+    let dur = hi - at;
     let positive = |k: &str| Some(n.num(k, 0.0, 0.0)).filter(|v| *v > 0.0);
     let (fade_in, fade_out) = (positive("fadeIn"), positive("fadeOut"));
     let mut s = Sound {
         id: n.id.clone(),
         src,
+        video: n.kind == Kind::Video,
         at,
         skip: n.num("offset", 0.0, 0.0).max(0.0) + cut,
         dur,
@@ -135,7 +231,14 @@ fn sound(n: &Node, clock: Clock) -> Option<Sound> {
         fade_in: fade_in.filter(|_| cut == 0.0),
         fade_out,
         gain: vec![],
+        map: vec![],
+        pitch: None,
     };
+    if !n.same_speed() || matches!(clock.time, Time::Map(_)) {
+        s.map = time_map(n, clock, at, dur);
+        s.skip = s.map.first()?.1;
+        s.pitch = n.str("pitch").filter(|p| p == "shift");
+    }
     // a fade in that a cut at the front leaves part of is part of the curve, as is a volume that changes
     let partial_fade = fade_in.filter(|f| cut > 0.0 && cut < *f);
     let still = match n.props.get("volume") {
@@ -152,7 +255,9 @@ fn sound(n: &Node, clock: Clock) -> Option<Sound> {
         }
         _ => {
             let level = |t: f64| {
-                let v = n.num("volume", At::from(at + t - clock.zero), 1.0).max(0.0);
+                let v = n
+                    .num("volume", At::from(clock.parent(at + t)), 1.0)
+                    .max(0.0);
                 v * partial_fade.map_or(1.0, |f| ((cut + t) / f).min(1.0))
             };
             s.gain = curve(level, dur);
@@ -166,14 +271,44 @@ fn sound(n: &Node, clock: Clock) -> Option<Sound> {
 
 /// `level` from 0 to `dur`, [`GAIN_RATE`] points a second, without the points that lie on the line of their neighbours.
 fn curve(level: impl Fn(f64) -> f64, dur: f64) -> Vec<(f64, f64)> {
-    let n = (dur * GAIN_RATE).ceil().max(1.0) as usize;
-    let at = |k: usize| (k as f64 / GAIN_RATE).min(dur);
-    let vs: Vec<f64> = (0..=n).map(|k| level(at(k))).collect();
+    thin(samples(0.0, dur, level))
+}
+
+/// The points, without those that lie on the line of their neighbours, rounded to a ten-thousandth.
+fn thin(p: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
+    let n = p.len().saturating_sub(1);
     let round = |v: f64| (v * 1e4).round() / 1e4;
     (0..=n)
-        .filter(|&k| k == 0 || k == n || (vs[k] - (vs[k - 1] + vs[k + 1]) / 2.0).abs() >= 1e-4)
-        .map(|k| (round(at(k)), round(vs[k])))
+        .filter(|&k| k == 0 || k == n || (p[k].1 - (p[k - 1].1 + p[k + 1].1) / 2.0).abs() >= 1e-4)
+        .map(|k| (round(p[k].0), round(p[k].1)))
         .collect()
+}
+
+/// An element's file second from `at` (on the film's clock) for `dur` seconds: its own time (`Node::own_time`) on its
+/// parent's clock [`GAIN_RATE`] times a second, a keyed speed on the film's pace integrated from one point to the next
+/// rather than from its start each time. Empty when it lasts forever (nothing ends it).
+fn time_map(n: &Node, clock: &Clock, at: f64, dur: f64) -> Vec<(f64, f64)> {
+    if !dur.is_finite() {
+        return vec![];
+    }
+    let parent = |t: f64| clock.parent(at + t);
+    let start = n.num("start", 0.0, 0.0);
+    match (n.props.get("speed"), &clock.time) {
+        (Some(Param::Keys(keys)), Time::Shift(_))
+            if !n.props.contains_key("time") && keys.iter().all(|k| k.live.is_none()) =>
+        {
+            let times = samples(0.0, dur, |t| t);
+            let mut s =
+                n.num("offset", 0.0, 0.0) + crate::eval::keys::integral(keys, start, parent(0.0));
+            let mut points = vec![(0.0, s)];
+            for w in times.windows(2) {
+                s += crate::eval::keys::integral(keys, parent(w[0].0), parent(w[1].0));
+                points.push((w[1].0, s));
+            }
+            thin(points)
+        }
+        _ => curve(|t| n.own_time(At::from(parent(t)), start), dur),
+    }
 }
 
 #[cfg(test)]
@@ -211,7 +346,10 @@ mod tests {
                 volume: Some(0.5),
                 fade_in: Some(1.0),
                 fade_out: Some(2.0),
+                video: false,
                 gain: vec![],
+                map: vec![],
+                pitch: None,
             }]
         );
         let json = serde_json::to_value(&t).unwrap();
@@ -219,6 +357,13 @@ mod tests {
             json["sounds"][0],
             serde_json::json!({ "id": "song", "src": "song.mp3", "at": 2.0, "in": 1.5, "dur": 8.0, "volume": 0.5, "fadeIn": 1.0, "fadeOut": 2.0 })
         );
+    }
+
+    #[test]
+    fn a_sound_plays_for_its_own_duration() {
+        let t = track_of(r#"<Audio id="a" src="a.wav" start={1} duration={3} />"#);
+        let s = &t.sounds[0];
+        assert_eq!((s.at, s.skip, s.dur), (1.0, 0.0, 3.0));
     }
 
     #[test]
@@ -261,12 +406,142 @@ mod tests {
     }
 
     #[test]
-    fn a_sound_on_a_faster_clock_is_named_not_heard() {
+    fn while_one_is_solo_only_what_is_in_it_is_heard_each_at_its_own_speed() {
         let t = track_of(
-            r#"<Group id="g" speed={2}><Audio id="fast" src="a.wav" /></Group>
-<Audio id="plain" src="a.wav" />"#,
+            r#"<Group id="g" start={2} duration={4} solo>
+  <Audio id="song" src="media/old.wav" start={1} offset={2} volume={0.4} fadeOut={0.2} />
+  <Video id="footage" src="media/old.mp4" w={10} h={10} start={0.5} />
+  <Audio id="mute" src="media/no.wav" muted />
+  <Video id="fast" src="media/fast.mp4" w={10} h={10} speed={2} />
+  <Audio id="held" src="media/held.wav" speed={0} />
+</Group>
+<Audio id="outside" src="media/no.wav" />"#,
         );
-        assert_eq!(t.unheard, vec!["fast".to_string()]);
-        assert_eq!(t.sounds.len(), 1);
+        let ids: Vec<_> = t.sounds.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["song", "footage", "fast", "held"]);
+        let song = &t.sounds[0];
+        assert_eq!(
+            (song.at, song.dur, song.skip, song.volume),
+            (3.0, 3.0, 2.0, Some(0.4))
+        );
+        let footage = &t.sounds[1];
+        assert!(footage.video && footage.map.is_empty());
+        assert_eq!((footage.at, footage.dur), (2.5, 3.5));
+        // 4 s of the group at 2×: 8 s of its file
+        assert_eq!(t.sounds[2].map, vec![(0.0, 0.0), (4.0, 8.0)]);
+        // held: its file stands still, which the mixer leaves silent
+        assert_eq!(t.sounds[3].map, vec![(0.0, 0.0), (4.0, 0.0)]);
+    }
+
+    #[test]
+    fn a_track_s_clips_are_heard_and_a_muted_track_is_not() {
+        let out = crate::format::compile(
+            r#"export default (
+  <Composition id="c" timeline="tracks" width={100} height={100} duration={4}>
+    <Track id="main">
+      <Video id="clip" src="clip.mp4" w={100} h={100} start={0} duration={4} speed={2} />
+    </Track>
+    <Track id="music">
+      <Audio id="song" src="song.mp3" start={0} duration={4} />
+    </Track>
+    <Track id="quiet" muted>
+      <Audio id="hush" src="hush.mp3" start={0} duration={4} />
+    </Track>
+  </Composition>
+);"#,
+        );
+        let t = track(out.comp.as_ref().expect("compiles"));
+        let ids: Vec<_> = t.sounds.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["clip", "song"]);
+        assert_eq!(t.sounds[0].map, vec![(0.0, 0.0), (4.0, 8.0)]);
+        // a track switched off is not heard, and while one is solo only it is
+        let heard = |src: &str| {
+            let out = crate::format::compile(src);
+            let t = track(out.comp.as_ref().expect("compiles"));
+            t.sounds.into_iter().map(|s| s.id).collect::<Vec<_>>()
+        };
+        let film = |music: &str| {
+            format!(
+                "export default (\n  <Composition id=\"c\" timeline=\"tracks\" width={{100}} height={{100}} duration={{4}}>\n    <Track id=\"main\"><Audio id=\"a\" src=\"a.wav\" start={{0}} duration={{4}} /></Track>\n    <Track id=\"music\"{music}><Audio id=\"bgm\" src=\"b.wav\" start={{0}} duration={{4}} /></Track>\n  </Composition>\n);"
+            )
+        };
+        assert_eq!(heard(&film(" off")), ["a"]);
+        assert_eq!(heard(&film(" solo")), ["bgm"]);
+    }
+
+    #[test]
+    fn a_sound_on_a_faster_clock_plays_along_its_map() {
+        // the group runs at 2 from 1 s: its sound reads its file twice as fast, from where the group starts
+        let t = track_of(
+            r#"<Group id="g" start={1} duration={4} speed={2}><Audio id="fast" src="a.wav" offset={0.5} /></Group>
+<Group id="half" speed={0.5}><Group id="inner" start={2}><Audio id="slow" src="a.wav" /></Group></Group>"#,
+        );
+        let fast = &t.sounds[0];
+        assert_eq!((fast.at, fast.dur, fast.skip), (1.0, 4.0, 0.5));
+        assert_eq!(fast.map, vec![(0.0, 0.5), (4.0, 8.5)]);
+        // the inner group starts at 2 on a clock at half speed: 4 s into the film, its sound then at half speed
+        let slow = &t.sounds[1];
+        assert!((slow.at - 4.0).abs() < 1e-9, "{}", slow.at);
+        assert_eq!(slow.map.first(), Some(&(0.0, 0.0)));
+        assert_eq!(slow.map.last(), Some(&(6.0, 3.0)));
+    }
+
+    #[test]
+    fn a_video_s_own_sound_is_heard_unless_it_is_muted() {
+        let t = track_of(
+            r#"<Group id="g" duration={8}><Video id="clip" src="clip.mp4" w={100} h={100} offset={1} speed={0.5} pitch="shift" /></Group>
+<Video id="quiet" src="clip.mp4" w={100} h={100} muted />"#,
+        );
+        assert_eq!(t.sounds.len(), 1, "{:?}", t.sounds);
+        let s = &t.sounds[0];
+        assert!(s.video);
+        assert_eq!((s.id.as_str(), s.dur, s.skip), ("clip", 8.0, 1.0));
+        assert_eq!(s.map, vec![(0.0, 1.0), (8.0, 5.0)]);
+        assert_eq!(s.pitch.as_deref(), Some("shift"));
+        assert_eq!(
+            serde_json::to_value(s).unwrap()["video"],
+            serde_json::json!(true)
+        );
+    }
+
+    #[test]
+    fn a_video_s_own_sound_takes_its_volume_and_fades_as_a_sound_does() {
+        let t = track_of(
+            r#"<Video id="v" src="clip.mp4" w={100} h={100} duration={6} volume={0.4} fadeIn={1} fadeOut={2} />
+<Audio id="a" src="clip.mp4" duration={6} volume={0.4} fadeIn={1} fadeOut={2} />
+<Video id="k" src="clip.mp4" w={100} h={100} duration={6} volume={[{ at: 0, value: 0 }, { at: 2, value: 1, ease: "linear" }]} />
+<Audio id="j" src="clip.mp4" duration={6} volume={[{ at: 0, value: 0 }, { at: 2, value: 1, ease: "linear" }]} />"#,
+        );
+        assert_eq!(t.sounds.len(), 4, "{:?}", t.sounds);
+        let level = |s: &Sound| (s.volume, s.fade_in, s.fade_out, s.gain.clone());
+        assert_eq!(level(&t.sounds[0]), level(&t.sounds[1]));
+        assert_eq!(level(&t.sounds[2]), level(&t.sounds[3]));
+        assert!(!t.sounds[2].gain.is_empty());
+    }
+
+    #[test]
+    fn a_sound_at_a_speed_of_its_own_plays_along_its_time_map() {
+        let t = track_of(
+            r#"<Audio id="fast" src="a.wav" start={1} offset={0.5} speed={2} pitch="shift" />
+<Group id="g" duration={4}><Audio id="ramp" src="a.wav" speed={[{ at: 0, value: 1 }, { at: 2, value: 3, ease: "linear" }, { at: 3, value: 0, ease: "hold" }]} /></Group>"#,
+        );
+        let fast = &t.sounds[0];
+        assert_eq!(fast.map, vec![(0.0, 0.5), (9.0, 18.5)]);
+        assert_eq!((fast.skip, fast.pitch.as_deref()), (0.5, Some("shift")));
+        let ramp = &t.sounds[1];
+        // along the straight lines between its points
+        let at = |t: f64| {
+            let k = ramp
+                .map
+                .partition_point(|p| p.0 <= t)
+                .clamp(1, ramp.map.len() - 1);
+            let ((a, sa), (b, sb)) = (ramp.map[k - 1], ramp.map[k]);
+            sa + (sb - sa) * (t - a) / (b - a)
+        };
+        // 1 to 3 over 2 s: 4 s of file; then 3 for a second; then held at 0
+        assert!((at(2.0) - 4.0).abs() < 1e-3, "{}", at(2.0));
+        assert!((at(3.0) - 7.0).abs() < 1e-3, "{}", at(3.0));
+        assert_eq!(ramp.map.last(), Some(&(4.0, 7.0)));
+        assert_eq!(ramp.pitch, None);
     }
 }

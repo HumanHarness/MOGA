@@ -1,6 +1,6 @@
 # Camera layers
 
-Date: 2026-12-12 · Status: **accepted 2026-12-12 by VeReach; not built.** Each rule borrowed from After Effects
+Date: 2026-12-12 · Status: **accepted 2026-12-12 by VeReach; partly built (see [Progress](#progress)).** Each rule borrowed from After Effects
 still passes its A/B (below) before it is built as written.
 
 How a camera works in MOGA 1.0, modelled on After Effects' camera layer. This document takes stock of what exists,
@@ -111,6 +111,30 @@ As in After Effects and as render-graph.md proposed:
 - **Auto-orient along its path:** `orient="path"` turns a one-node camera along its position's motion path (After
   Effects' Orient Along Path). Lint refuses `orient="path"` together with `target`.
 
+#### Following the motion path (#1641)
+
+The engine samples the eye after the full parent transform, including depth scale.
+It looks from the current sample to the next frame, so a corner or reversal takes
+its outgoing direction. If that displacement vanishes it uses the arriving
+direction. On a keyed hold it searches earlier key boundaries for the last
+arrival, then later boundaries for the first departure. Without any such motion
+the base direction is world −Z. This rule never reads the previously displayed
+frame. Offsets rotateX and rotateY apply after orientation, with roll about the
+view axis. A change of camera has no bearing on either trajectory.
+
+The Camera's Transform row offers manual, target and path. Each switch writes
+both affected attributes together. Target starts at the composition centre at
+z = 0. Undo restores the previous attributes, including any target keys.
+For a path Camera edit its position or rotation offsets directly. Orbit, pan,
+dolly and look_at require switching to manual or target first. The camera
+layer uses the movie camera icon and red label unless the author chose a label.
+
+`get_composition {name, cameras:true, frame, element}` reads the selected layer
+even under another camera. `local.orient` is "path" or null, and `world.forward`
+is the final direction. `edit_elements` takes `props: {orient:"path",target:null}`
+to follow position, `{orient:null,target:[540,270,0]}` for a target and both null
+for manual rotation. A single undo takes back the switch.
+
 ### 3. Lens
 
 - **`lens` stays the one stored value**, in px: the distance from the eye to the plane drawn at life size. It is
@@ -193,6 +217,21 @@ means writing `linear(time, 3, 3.6, a, b)` by hand. MOGA keeps the expression an
   camera they keep their own perspective, as today.
 - **Planes that cut through each other** are not split (each plane is sorted whole, as in After Effects' Advanced 3D
   without intersections). Lint notes two planes in depth that intersect on screen for more than a few frames.
+
+### 5a. Scale on each axis
+
+<a id="scale-z"></a>
+
+Scale is X, Y and Z, as position and rotation are. `scale` scales evenly; `scaleX`, `scaleY` and `scaleZ` stretch one
+axis of the layer's own on top of it (the three multiply, and each has its own keyframes, so a bouncing `scale` and a
+held stretch live together; nothing is joined as After Effects' Separate Dimensions does). A flat layer has no depth,
+so `scaleZ` changes nothing on it. It stretches depth where a layer has some: what follows it (`parent`) stands at its
+z times the parent's `scale × scaleZ`; a group with no place of its own (no x, y, z, rotate, scale, scaleX or scaleY,
+so its camera still sees each child in depth) puts what it holds at their z times its `scaleZ`, groups in groups
+multiplying; a line in depth (`<Path points>`) spreads its points' z by it; a page drawn outside gets it as the
+parameter `scaleZ` ([html-pages](html-pages.md)). The value panel shows scale as percentages with a proportion lock
+(UI state only, never written): locked, an edit changes `scale`; unlocked, it changes the stretch of that axis
+([timeline §7.19](timeline.md#transform-box)).
 
 ### 6. Parents and nulls
 
@@ -311,10 +350,22 @@ three handle modes, named curves and springs as presets, and the source writes t
 
 ### 10. Camera tools on the preview
 
-- **Orbit, pan and dolly**, as After Effects' camera tools: orbit turns the active camera about its target (two-node)
-  or about the point under the cursor (one-node); pan moves it in its own x and y; dolly moves it along its view axis
-  towards the cursor. One key (C) cycles them; with the pointer, left drag orbits, middle drag pans, wheel or right
-  drag dollies.
+- **Orbit, pan and dolly**, as After Effects' camera tools: orbit turns the active camera about its target (two-node) or
+  about the point under the cursor (one-node; until that point is read from the stage, about the point on its view axis
+  at the plane drawn at life size); pan moves it in its own x and y; dolly moves it along its view axis towards the
+  cursor, by a share of its distance to what it frames (a drag across the whole frame quarters it), so a drag feels
+  the same near or far and never passes through (revised 2026-12-16, after a check on a real GPU: a fixed pixels per
+  point went through the scene on a small preview). One key cycles them (Shift+V; revised 2026-12-16: C stays 评论, the Studio's comment key); with the pointer,
+  left drag orbits, middle drag pans, wheel or right drag dollies. In the Studio (revised 2026-12-16), with any camera
+  tool on, a left drag does that tool; with Alt held, a middle drag pans and the wheel up or down dollies (its notches
+  are one move, written when it rests). Without Alt the wheel and the middle button stay the preview's canvas (scroll,
+  zoom, pan), which comes first; a right press keeps the preview's menu, so there is no right-drag dolly.
+- **One drag at a time, and none left on** (2026-12-17, #1801). The held value has one camera entry, so a drag still
+  on ends, written as drawn, before another begins (the middle button held while the left one presses). nsh tells
+  only the view under the pointer that a button was let go, so a middle-button pan ends as the pointer leaves the
+  frame, or on the next move over it without the button, rather than waiting for an up it may never hear. Checked by
+  `formal/camera-gesture/CameraGesture.tla` (`pnpm verify:camera-gesture`): with no button down and the wheel at rest
+  nothing is held, each drag writes once, and a write carries its own drag's camera and time.
 - **They edit the document.** Each drag is one operation (`move_camera { camera, at, orbit | pan | dolly }`), held and
   committed as the transform box (TB35) does through the held-value state machine; on a camera with keyframes it sets
   a keyframe at the playhead, as any value does.
@@ -373,6 +424,45 @@ depth (lint first, then `meta.render`).
 | 8   | Studio timeline: camera and null rows, dimmed bars where a camera is not filming, the in-depth, motion blur and parent columns, 变换 / 镜头 / 控件 groups                                    | timeline          | 7              |
 | 9   | Studio preview: orbit, pan and dolly through the held value (TB35), boxes from the camera active at t, the free view with the frustum and the 3D path (TB36), point controls as handles      | timeline          | 2, 4, 7        |
 | 10  | Shutter on the camera or the composition: the A/B (row 5), then the move if B wins                                                                                                           | wgpu engine       | 1              |
+
+## Progress
+
+As of 2026-12-16 (issues 1637 and 1639):
+
+- **Built.** Tasks 1, 3 (`<Null>`, `parent`, `lens="…mm"`, `focusDistance`), 4, 5 and 6 (PRs 1114, 1116, 1118, 1129,
+  1130); task 2's turned and aimed camera (PR 1122) and **any layer's own `rotateX` / `rotateY`** in depth (PLACE: under
+  a perspective camera, turned or not, it is laid down through the plane its turned axes span, `Cam::plane_through`).
+  Task 7's `add_camera`, `add_null` and `set_parent` (kept where it is, as After Effects' pick whip, when it and its
+  parents are plain numbers) in `ops/registry/tsx-camera.ts`; task 8's camera and null rows with their icons, the 3D
+  switch (writing `fixed`) and the parent picker (`studio/features/timeline-depth.tsx`); a layer's tab shows its
+  transform in 3D under a camera (x, y, z, rotation X, Y and Z) and a camera's lens values
+  (`studio/features/tsx-transform-3d.ts`). Task 7's `move_camera` (orbit about a point or the target, pan along the
+  frame's own axes with its roll, dolly short of a target) and `look_at` (issue 1639), in
+  `ops/registry/tsx-camera-moves.ts` with the geometry in `core/camera-moves.ts`, worked out through the parent chain
+  and keyed at the moment when a value has keyframes. Task 9's camera tools on the preview (`studio/features/camera-tool.tsx`):
+  选择 / 环绕 / 平移 / 推拉 in the preview's header on a composition with a camera, Shift+V stepping through them, a drag
+  drawn through the held value (`held-camera.ts`, the rig read once with `camera_rig`) and written as one
+  `move_camera`, and 摄像机对准所选 in the frame's menu; with a tool on and Alt held, a middle-button drag pans
+  and the wheel dollies, held and written once.
+- **Parent space (#1640).** Transform a local offset by uniform scale and additional Z stretch, then rotate
+  about Z, Y and X, then translate. Repeat from nearest parent outward. Rotate the layer plane and a free
+  camera's axes without stretching directions. An explicit target stays in container coordinates. For a
+  static reparent, apply the inverse chain in reverse order. A zero scale has no inverse. For animated
+  parents use `keep: false` to retain local keys or parent before adding keys. Studio and operations use
+  `core/parent-space.ts`. Its projection tests compare against the format engine.
+- **Camera cuts (#1746, #1642).** Use `get_composition {name, cameras: true, frame}` for the composition's
+  Camera layers, in source order. Add `element` to inspect one without changing which one films.
+  `start` and `duration` are seconds. The authored `span`, its `effective` intervals and the composition's
+  `gaps` are half-open frame ranges. `local` samples the layer at the requested frame, with lens in pixels.
+  `world` gives its eye, direction and roll after parenting. Read the element without `cameras` for authored keys.
+  The format engine's filming predicate selects the last enabled camera at each cut. The timeline uses those same
+  intervals for dimming and cut jumps. Select a dimmed clip to edit that layer in the preview tab. Moving it up
+  or down changes source order. The motion blur column preserves the authored shutter or blur angle with
+  `motionBlurOff`. An initial press with no angle sets 180 degrees. The preview tab groups transform and lens
+  properties. Alternate units edit literal values only, keeping expressions and animated tracks intact.
+- **Not yet.** Rotation about X or Y without a camera. Orbiting about the point under the
+  cursor needs the stage to report depth at the pointer. The free view with the frustum and the 3D path
+  (task 9) and the shutter A/B comparison (task 10) also remain open.
 
 ## Sources
 

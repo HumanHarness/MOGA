@@ -24,6 +24,53 @@ const where = {
   },
 } as const;
 
+/** What a message @-mentions (chat_send, prompt_preview). */
+const REFS = {
+  type: 'array',
+  items: {
+    type: 'object',
+    required: ['kind', 'id'],
+    properties: {
+      kind: { enum: CHAT_REF_KINDS },
+      id: { type: 'string' },
+      scene: { type: 'string' },
+      composition: { type: 'string', description: 'For a note: the composition it is on' },
+      label: { type: 'string' },
+      focus: { type: 'boolean', description: 'The tab the person had open when writing' },
+    },
+  },
+} as const;
+/** What a message quotes (chat_send, prompt_preview). */
+const QUOTES = {
+  type: 'array',
+  items: {
+    type: 'object',
+    required: ['kind'],
+    properties: {
+      kind: { enum: ['message', 'moment', 'example', 'note'] },
+      message: { type: 'string' },
+      excerpt: { type: 'string' },
+      composition: { type: 'string' },
+      on: { type: 'string', description: 'For a note on a library item: kind:name' },
+      t: timeFields.t,
+      to: timeFields.t,
+      region: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } } },
+      layers: { type: 'array', items: { type: 'string' } },
+      track: { type: 'string' },
+      keys: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['keys', 'value'],
+          properties: { keys: { type: 'string' }, value: { type: 'string' }, at: { type: 'array', items: { type: 'number' } } },
+        },
+        description: "A moment's keyframes, each by its element's path and value (feedback targets): the prompt shows them as <keys>",
+      },
+      id: { type: 'string' },
+    },
+  },
+} as const;
+
 export const chatTurnInputs = {
   chat_send: {
     type: 'object',
@@ -35,50 +82,8 @@ export const chatTurnInputs = {
       engine: ENGINE,
       model: MODEL,
       provider: PROVIDER,
-      refs: {
-        type: 'array',
-        items: {
-          type: 'object',
-          required: ['kind', 'id'],
-          properties: {
-            kind: { enum: CHAT_REF_KINDS },
-            id: { type: 'string' },
-            scene: { type: 'string' },
-            composition: { type: 'string', description: 'For a note: the composition it is on' },
-            label: { type: 'string' },
-            focus: { type: 'boolean', description: 'The tab the person had open when writing' },
-          },
-        },
-      },
-      quotes: {
-        type: 'array',
-        items: {
-          type: 'object',
-          required: ['kind'],
-          properties: {
-            kind: { enum: ['message', 'moment', 'example', 'note'] },
-            message: { type: 'string' },
-            excerpt: { type: 'string' },
-            composition: { type: 'string' },
-            on: { type: 'string', description: 'For a note on a library item: kind:name' },
-            t: timeFields.t,
-            to: timeFields.t,
-            region: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } } },
-            layers: { type: 'array', items: { type: 'string' } },
-            track: { type: 'string' },
-            keys: {
-              type: 'array',
-              items: {
-                type: 'object',
-                required: ['keys', 'value'],
-                properties: { keys: { type: 'string' }, value: { type: 'string' }, at: { type: 'array', items: { type: 'number' } } },
-              },
-              description: "A moment's keyframes, each by its element's path and value (feedback targets): the prompt shows them as <keys>",
-            },
-            id: { type: 'string' },
-          },
-        },
-      },
+      refs: REFS,
+      quotes: QUOTES,
       background: renderFields.background,
       queue: {
         type: 'boolean',
@@ -109,6 +114,15 @@ export const chatTurnInputs = {
     },
   },
   chat_context: { type: 'object', properties: { chat: { type: 'string' }, engine: ENGINE, model: MODEL, provider: PROVIDER } },
+  prompt_preview: {
+    type: 'object',
+    properties: {
+      chat: { type: 'string', description: 'The conversation the message goes to: a quoted message is read from it' },
+      composition: { type: 'string', description: 'The composition the message is about, when there is no chat yet' },
+      refs: REFS,
+      quotes: QUOTES,
+    },
+  },
   resolve_assignment: {
     type: 'object',
     required: ['chat'],
@@ -162,6 +176,7 @@ export type ChatTurnResults = {
   withdraw_message: { withdrawn: string };
   answer_agent: { answered: string; allow: boolean; answers?: Record<string, string> };
   chat_context: ContextUsage;
+  prompt_preview: { quotes: string[]; refs: string[] };
   resolve_assignment: AssignmentState;
   mark_read: { marked: number; unread: boolean };
   presence_set: Participant[];

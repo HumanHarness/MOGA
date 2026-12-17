@@ -49,3 +49,53 @@ test('a note on nothing picked points at what is on screen then', async () => {
   );
   assert.equal(where.elementT, undefined);
 });
+
+test('a stretch gives each element the part of it the element is in, on the film clock and its own', async () => {
+  const n = await run('add_note', { composition: 'teaser', t: 4, to: 6, element: 'cta', text: '进场太慢' });
+  const { where } = (await run('list_notes', { composition: 'teaser' })).find((x: any) => x.id === n.id);
+  const [cta] = where.elements;
+  assert.equal(cta.start, 5.333);
+  assert.ok(cta.end > 6);
+  assert.deepEqual(cta.inRange, { start: 5.333, end: 6 });
+  assert.deepEqual(cta.own, { start: 0, end: 0.667 });
+  // a moment: on the element's own clock alone
+  const m = await run('add_note', { composition: 'teaser', t: 6.2, element: 'cta', text: '按钮' });
+  const moment = (await run('list_notes', { composition: 'teaser' })).find((x: any) => x.id === m.id).where.elements[0];
+  assert.equal(moment.inRange, undefined);
+  assert.deepEqual(moment.own, { start: 0.867 });
+  // picked but not on screen in the stretch: neither
+  const off = await run('add_note', { composition: 'teaser', t: 0, to: 1, element: 'cta', text: '太早' });
+  const gone = (await run('list_notes', { composition: 'teaser' })).find((x: any) => x.id === off.id).where.elements[0];
+  assert.equal(gone.inRange, undefined);
+  assert.equal(gone.own, undefined);
+});
+
+test('in a composition written in TSX, a note points at its elements by file, lines and time', async () => {
+  const tsx = createContext(tmpProject());
+  await registry.run('convert_project', {}, tsx);
+  const go = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, tsx);
+  const n = await go('add_note', { composition: 'teaser', t: 1, to: 2, element: 'intro/intro-look/intro-frame/intro-world/sub', text: '副标题太淡' });
+  const where = (await go('list_notes', { composition: 'teaser' })).find((x: any) => x.id === n.id).where;
+  assert.equal(where.frame, 30);
+  assert.equal(where.toFrame, 60);
+  assert.equal(where.about, 'elements');
+  assert.deepEqual(where.elements, [
+    {
+      id: 'sub',
+      type: 'Text',
+      pointer: 'compositions/teaser.tsx#L47-57',
+      nesting: [],
+      start: 0,
+      end: 3.167,
+      inRange: { start: 1, end: 2 },
+      own: { start: 1, end: 2 },
+    },
+  ]);
+  // on nothing picked: what is on screen then, never a layer's wiring (its Draw and Output)
+  const all = await go('add_note', { composition: 'teaser', t: 6, text: '这一刻太空' });
+  const here = (await go('list_notes', { composition: 'teaser' })).find((x: any) => x.id === all.id).where;
+  assert.equal(here.about, 'frame');
+  const ids = here.elements.map((e: any) => e.id);
+  assert.ok(ids.includes('cta') && ids.includes('ask'), ids.join());
+  assert.ok(!ids.some((id: string) => /-(draw|out)$/.test(id)), ids.join());
+});

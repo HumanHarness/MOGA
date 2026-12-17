@@ -88,6 +88,10 @@ Before stepping to frame `t`, the renderer sets every declared parameter to its 
     names the page. This is how a canvas or three.js page draws exactly the
     frame asked for instead of running its own loop.
 
+An element with `scaleZ` (its stretch in depth, [camera](camera.md#scale-z)) gives it as one more parameter, `scaleZ`
+(`--scaleZ`, `moga.params.scaleZ`), unless the page declares a parameter of that name: a three.js page multiplies its
+model's depth by it, since the engine stretches only the picture's x and y.
+
 `window.moga` exists from the first line of the page's own scripts (the shim defines it), so a page can read
 `moga.params` while it sets itself up.
 
@@ -146,6 +150,18 @@ the JSON block; read it from `var(--name)` in CSS or from `moga.params` in JS; f
 A 0.x code layer (ADR 0010, `props.html`) converts to an `Html` element whose `src` is that page written into the
 project. Its `drive` needs nothing: `seek` pages keep `window.seek`, `adapter` and `clock` pages are stepped. Old
 code layers had no declared parameters, so none are added.
+
+## Standalone component previews
+
+A still, contact sheet, package cover and the preview audit all draw the same temporary TSX placement.
+For an installed 0.x component the converter reads the project and writes a scratch project under `out/tmp/`.
+An unchanged library component becomes a TSX import. A local edit or custom component becomes a live `Html` page.
+The TSX engine evaluates its attributes and requests the page at the frame it needs. The native still session
+gets those pixels from a scoped Chromium page using the engine clock. The web engine uses the owning project's
+page route. The scratch project is removed on both success and failure.
+
+Older clients still consume the Hub stage response and its bundled modules. That wire format is independent
+of how the current clients draw standalone previews.
 
 ## Rejected
 

@@ -72,7 +72,7 @@ An element that shows a still picture.
 _Avoid_: picture layer, bitmap
 
 **Code element**:
-An element drawn by code: one of the project's components, a sandboxed page, or a captured piece of a website.
+An element drawn by a sandboxed page or a captured piece of a website. In 0.x this also included a project component drawn in the DOM.
 _Avoid_: component layer, html layer, kit component, effect
 
 **Outside renderer** (外部渲染器):
@@ -116,7 +116,7 @@ An element that is a filled or stroked box or path.
 _Avoid_: rect, rectangle layer
 
 **Component**:
-A piece of code in the project that a code element draws, with props it can animate.
+A reusable definition with parameters. Each placement in a composition has its own values, timing and keyframes. In 1.0 the definition is TSX. In 0.x a project component paired a DOM class with a separate schema.
 _Avoid_: kit, widget, custom element
 
 **Package**:
@@ -267,6 +267,14 @@ _Avoid_: asset (for files), resource
 A lighter copy of a video for preview. A device can prepare local copies at several sizes or in different formats. The cloud copy stays 720p H.264 so another device can look, trim and keyframe before the original arrives. Stills and exports use the original.
 _Avoid_: preview file, low-res, thumbnail (a still)
 
+**Cover** (封面):
+The picture a card shows of a project, composition, asset or package: a frame drawn whole once, named by what it shows, and shrunk to the width the card asks for. A changed frame is a new cover; the old one is let go of with the rest of the cache. A package's cover is the one it carries.
+_Avoid_: thumbnail (for the cover itself; the shrunk file is its thumbnail), poster, preview image
+
+**One-frame composition** (一帧合成):
+A composition one frame long (`duration: "1f"`, exactly one frame at any rate), laid out as a picture: a video platform's title picture, a poster, a slide. `export_frame` writes it, or any one frame of a composition, as a PNG, JPEG or WebP, its background kept or left out; the Studio's Export dialog opens on 图片 for it.
+_Avoid_: cover (MOGA's cover is the card picture it draws itself), still (a still is a frame drawn to look at while working)
+
 **Only on A** (只在 A 上):
 A media file whose bytes are on one device only and named by the project everywhere, with the reason on its entry: still uploading, the device offline, the space full, or kept off the cloud on purpose. Every copy shows it so; it is never a missing file.
 _Avoid_: half-synced, partial sync, missing (for this)
@@ -308,7 +316,7 @@ The view a composition is seen through: where it looks, how far it is zoomed or 
 _Avoid_: viewport
 
 **Target**:
-The point a camera looks at, wherever it moves: a point in the world or an element it follows (After Effects' point of interest). A camera with a target is a two-node camera; one without looks where it is turned.
+The point a camera looks at, wherever it moves: a point in the world or an element it follows (After Effects' point of interest). A camera with a target is a two-node camera. A one-node camera uses manual rotation or follows its motion path (`orient="path"`).
 _Avoid_: point of interest, aim, look-at
 
 **Null**:
@@ -390,6 +398,14 @@ _Avoid_: layer colour, type colour
 The strip of times along the top of the timeline's lanes: a press puts the playhead at the frame under the pointer, and held it scrubs. Carries the playhead's head and the work area.
 _Avoid_: timebar, scrubber, time header
 
+**Work area** (工作区):
+The stretch of time picked on the timeline: by I and O, a drag on the range bar under the time ruler, or a box drawn on the lanes. It is the pick's stretch, the same value as the start and end feedback is about; playing loops it when loop is on, and export can take only it. It belongs to this device.
+_Avoid_: in/out range, loop region, selection range
+
+**Range bar** (范围条):
+The strip under the time ruler where a drag picks the work area, its ends dragged to move them.
+_Avoid_: work area bar, in/out bar
+
 **Cache bar** (缓存条):
 The strip under the timeline's time ruler that shows, frame by frame, whether a frame's picture is in memory, baked to disk, being baked, made before an edit that changed it (no longer valid), or not made, so a person sees what will play smoothly.
 _Avoid_: render bar, buffer, progress bar
@@ -412,6 +428,10 @@ _Avoid_: badge, keyframe count
 The one space every frame is drawn and blended in by the engine: linear light on sRGB's primaries, unbounded (a wider-gamut colour has a negative part, a highlight brighter than white is over 1), with 1.0 as the white of an ordinary screen. Pictures and clips come into it from their own colour tags; a frame leaves it for its output colour space (sRGB, Display P3, HDR as PQ or HLG) only at the end ([decision](docs/decisions/colour.md)).
 _Avoid_: colour profile, gamut (for the space itself), HDR mode
 
+**Colour interpretation** (色彩解读):
+What a media file was recorded in when its own colour tags do not say: one camera Log curve with one camera gamut (S-Log3 / S-Gamut3.Cine, LogC4 / ARRI Wide Gamut 4), saved by a stable id with the file, never per element. A clip is drawn as its interpretation, else its tags, else sRGB ([decision](docs/decisions/colour.md#camera-log)).
+_Avoid_: LUT (a look on top, not what the file is), input transform, IDT, colour profile, interpret footage
+
 **Motion preset**:
 A named move an element makes (rise, chars-in, press), with a role: enter, exit, emphasis, hold or progress.
 _Avoid_: animation preset, effect
@@ -423,6 +443,10 @@ _Avoid_: node editor, node (for an element), patch
 **Take** (录制片段):
 The timed input recorded during one stretch of a performance. A later take replaces only that stretch when making keyframes. Keep the original takes to try a different mapping or undo a retake.
 
+**Text animator** (逐字动画):
+A text's per-unit motion: how it splits into units (`split`: characters, words, either by script, or lines), how far apart they start (`stagger`) and the unit values keyframed as one unit moves (`unitY`, `unitOpacity`…), every other unit playing the same keyframes in turn. One per text; per-unit fonts, fills or several timings are `<Units>` nodes ([decision](docs/decisions/text-animators.md)).
+_Avoid_: range selector, text effect (for the animator)
+
 **Keyframe**:
 A value an element's prop moves to at a time, by hand rather than by a motion preset.
 _Avoid_: anim segment
@@ -430,6 +454,14 @@ _Avoid_: anim segment
 **Ease**:
 How a keyframe moves into its value: a spring, a speed curve, a named curve or linear. Every keyframe has its own, so each stretch between two keyframes can move differently, whatever the prop (a position, a code element's param, an audio element's volume).
 _Avoid_: timing function, interpolation
+
+**Clip speed**:
+How fast a video or a sound plays its file: 2 is twice as fast, 0 holds one frame (a freeze, silent). Keyed, the source time is the speed integrated over time, so a change of speed eases. `speed` on a `<Video>` or `<Audio>`; set_speed sets one constant speed; `pitch` says whether its sound keeps its pitch (`keep`, the default) or moves with its speed (`shift`). 速度 in the Studio.
+_Avoid_: rate, playback rate (the 0.x `rate`, migrated to `speed`)
+
+**Freeze frame**:
+One frame of a video held for a while: a clip of the same file at speed 0. freeze_frame cuts one into a clip (two seconds by default) and the rest of the clip comes on later; a clip's tail past the end of its file holds its last frame. 定格 in the Studio.
+_Avoid_: still (a still is any frame read out as a picture), frame hold
 
 **Speed curve**:
 An ease drawn as a cubic bezier `[x1, y1, x2, y2]`, as video editors draw one: time across, the value up, two handles. On a keyframe it spans the time from the keyframe before.
@@ -519,6 +551,14 @@ The side, person or agent, that did not write the last reply on a piece of feedb
 _Avoid_: assignee, owner, turn (a chat's)
 
 ### Working on a project
+
+**Canvas** (画布):
+The preview's upper part in the Studio, as After Effects' composition panel and Figma's canvas: a surface that zooms and moves, with the frame on it. Elements can be placed and dragged anywhere on it; outside the frame their content is not drawn, but a picked one keeps its outline and handles there, and picking it in the timeline or a tab shows them again ([decision](docs/decisions/studio.md), "The preview is a canvas").
+_Avoid_: viewport, pasteboard, 预览区域, 洞
+
+**Frame** (画面):
+The composition's own rectangle on the canvas (its `width` × `height`, 1920 × 1080 say): the only place its content is drawn, the hole the video is seen through.
+_Avoid_: 画面框, comp area, safe area (that is a guide inside it)
 
 **Operation**:
 One thing MOGA can do, reachable the same way from the command line, an agent and the Studio.

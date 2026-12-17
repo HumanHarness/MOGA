@@ -1,26 +1,57 @@
-// The preview drawn natively by MOGA's engine (#1499, prototype on macOS): a GPU view whose renderer (`moga/stage`,
-// ext/moga-native/src/stage.rs) draws on the Studio's own device, in place of the engine page in a web view. It takes
-// the stage's messages (preview-stage.ts `post`) through the same ref a web view gives, turned into the renderer's
-// props, and answers in the page's words (runtime/engine-stage.ts), so the rest of the preview does not know which
-// drew it. Picking and following are asked of the engine's protocol session the renderer holds (`asks`, answered with
-// `answer`), as the engine page asks its worker: `follow`, `pick`, `hit`, `drawn`, `near`, `values` and `solo`.
-// Not yet: `tune`, sound.
+// MOGA's engine drawn natively (#1499, #1500): a GPU view whose renderer (`moga/stage`, ext/moga-native/src/stage.rs)
+// draws on the Studio's own device, in place of the engine page in a web view. It takes a stage's messages (as
+// preview-stage.ts `post` sends them) through the same ref a web view gives, turned into the renderer's props, and
+// answers in the page's words (runtime/engine-stage.ts), so what speaks to it does not know which drew it: the preview
+// (stage-view.tsx), each version of a compare (compare.tsx) and a Hub item before it is imported (market-stage.tsx),
+// each with a renderer of its own. Picking and following are asked of the engine's protocol session the renderer holds
+// (`asks`, answered with `answer`), as the engine page asks its worker: `follow`, `pick`, `hit`, `drawn`, `near`,
+// `values` and `solo`. A tune is set in the source the renderer loaded, as the engine page sets it. The
+// composition's sound plays from the renderer too (ext/moga-native/src/sound.rs), at the listening volume (`volume`).
 import { cleanup, gpuView, signal, untracked, type WebViewRef } from 'nsh';
-import { groundsLast, nearestOver } from '../../core/near.ts';
-import { onFrame, picks, type Box, type Outline } from '../../runtime/region.ts';
+import { nearestOver } from '../../core/near.ts';
+import { pickAnswer, type Under } from '../../core/pick-under.ts';
+import type { PreviewBox } from '../../core/preview-boxes.ts';
+import { picks, type Box, type Outline } from '../../runtime/region.ts';
 import { base } from '../api';
 import { bind, here } from '../scope';
-import { attachStage, onMessage, releaseStage } from './preview-stage';
 
 type Rate = { num: number; den: number };
-type Loaded = { width: number; height: number; fps: number; rate: Rate; duration: number; pickable: Record<string, string>; tracks: boolean };
-/** core/preview-boxes.ts `PreviewBox`, as the engine answers it: the local box's corners in frame pixels. */
-type EngineBox = { id: string; quad: [number, number][]; visible: boolean };
+type Loaded = {
+  width: number;
+  height: number;
+  fps: number;
+  rate: Rate;
+  duration: number;
+  pickable: Record<string, string>;
+  tracks: boolean;
+};
+/** core/preview-boxes.ts `PreviewBox`, as the engine answers it (engine/format/src/boxes.rs). */
+type EngineBox = PreviewBox;
 type Ask = { id: number; ask: object };
 type Answer = { id: number; answer?: unknown; error?: string };
+/** Values tuned by hand and not yet written, by element and prop (preview-stage.ts `Tuned`). */
+type Tuned = Record<string, Record<string, unknown>>;
+/** A tune as the renderer takes it: the values, and the load's source fetched with them, for a tune it cannot set in
+ * the source it holds. */
+type Tune = { over: Tuned | null; url: string; asWritten: boolean };
+/** Where the whole frame is in the view, as shares of the view's width and height (a "view" message, the preview's
+ * canvas: preview-view.ts), or null to fit it whole. */
+type Placed = { x: number; y: number; width: number; height: number };
 const makeStage = () =>
   gpuView<
-    { load: string | null; t: number; plays: number; playing: boolean; request: number; follow: string[]; asks: Ask[]; realTime: boolean | null },
+    {
+      load: string | null;
+      t: number;
+      plays: number;
+      playing: boolean;
+      request: number;
+      follow: string[];
+      asks: Ask[];
+      realTime: boolean | null;
+      tune: Tune | null;
+      volume: number | null;
+      view: Placed | null;
+    },
     {
       loaded: Loaded;
       error: { message: string };
@@ -29,10 +60,11 @@ const makeStage = () =>
       shown: { request: number; t: number };
       answer: Answer;
       waiting: { waiting: boolean };
+      tuned: { error?: string };
     }
   >('moga/stage', {
-    props: ['load', 't', 'plays', 'playing', 'request', 'follow', 'asks', 'realTime'],
-    events: ['loaded', 'error', 'time', 'ended', 'shown', 'answer', 'waiting'],
+    props: ['load', 't', 'plays', 'playing', 'request', 'follow', 'asks', 'realTime', 'tune', 'volume', 'view'],
+    events: ['loaded', 'error', 'time', 'ended', 'shown', 'answer', 'waiting', 'tuned'],
   });
 /** Made the first time it is shown: only where the native preview runs (macOS), never on the web. */
 let made: ReturnType<typeof makeStage> | null = null;
@@ -43,12 +75,17 @@ type Msg = {
   type: string;
   /** a "pace" message's choice: real time, exact, or null for the composition's own */
   realTime?: boolean | null;
+  /** a reference video, drawn as a composition of its own (/api/engine-source?reference=) */
+  reference?: string;
   t?: number;
   to?: number;
   request?: number;
   seq?: number;
   composition?: string;
   tsx?: string;
+  /** a Hub package and one of its items (`component:<tag>`, `composition:<name>`), played before it is imported */
+  package?: string;
+  item?: string;
   theme?: string;
   version?: string;
   branch?: string;
@@ -59,18 +96,37 @@ type Msg = {
   region?: Box;
   path?: Outline;
   layers?: string[];
+  /** a `pick`'s: the elements the Studio has picked, whose groups it answers (core/pick-under.ts `clicked`) */
+  picked?: string[];
   layer?: string;
   hidden?: string[];
   max?: number;
   wants?: { id: string; attr: string }[];
+  /** a load's or a `tune` message's values tuned and not yet written */
+  tune?: Tuned | null;
+  volume?: number;
+  /** a "view" message's frame, in a viewport of the size given (runtime/protocol.ts `PreviewFrame`) */
+  width?: number;
+  height?: number;
+  viewportWidth?: number;
+  viewportHeight?: number;
 };
 
-/** What `/api/engine-source` is asked for a load, as the engine page asks it (runtime/engine-stage.ts `source`). */
+/** What `/api/engine-source` is asked for a load, as the engine page asks it (runtime/engine-stage.ts `source`): a
+ * composition (in TSX, or converted), a reference video, or a Hub package's item, each at a version or on a branch when named. */
 function sourceUrl(m: Msg): string {
+  const what: Record<string, string> = m.reference
+    ? { reference: m.reference }
+    : m.package
+      ? { package: m.package, item: m.item ?? '', ...(m.theme ? { theme: m.theme } : {}) }
+      : m.tsx
+        ? { tsx: m.tsx }
+        : { composition: m.composition ?? '', ...(m.theme ? { theme: m.theme } : {}) };
   const q = new URLSearchParams({
-    ...(m.tsx ? { tsx: m.tsx } : { composition: m.composition ?? '', ...(m.theme ? { theme: m.theme } : {}) }),
+    ...what,
     ...(m.version !== undefined ? { version: m.version } : {}),
     ...(m.branch !== undefined ? { branch: m.branch } : {}),
+    ...(m.tune ? { tune: JSON.stringify(m.tune) } : {}),
   });
   return `${base()}/api/engine-source?${q}`;
 }
@@ -82,16 +138,32 @@ const secondsOf = (f: number, r: Rate) => (f * r.den) / r.num;
 /** Boxes as the engine answers them, each as the box around its corners. */
 const toBoxes = (got: EngineBox[]) =>
   got
-    .filter((b) => b.visible)
+    // drawn, on the frame or on the canvas around it (preview-view.ts)
+    .filter((b) => b.drawn ?? b.visible)
     .map((b) => {
       const xs = b.quad.map((q) => q[0]),
         ys = b.quad.map((q) => q[1]);
       const x = Math.min(...xs),
         y = Math.min(...ys);
-      return { id: b.id, box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y } };
+      // the box as drawn (turned, through a camera) goes along: the transform box's edge and handles are drawn from it
+      return {
+        id: b.id,
+        box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y },
+        frame: b,
+        within: b.within ?? [],
+      };
     });
 
-export function NativeStageView() {
+/** One engine stage, spoken to as a stage page is: `attach` gets what takes its messages (as a web view's ref takes
+ * them, `postMessage` of a JSON string), `release` gets it back when the view goes, and each answer comes to `onMessage`
+ * as the page's would. The preview's stage is one; the compare's versions and the Hub's preview are others, each with
+ * a renderer of its own on the Studio's device. */
+export function EngineView(props: {
+  attach: (ref: WebViewRef) => void;
+  release?: (ref: WebViewRef) => void;
+  onMessage: (data: string) => void;
+  testID?: string;
+}) {
   const w = here();
   const load = signal<string | null>(null);
   const t = signal(0);
@@ -104,7 +176,17 @@ export function NativeStageView() {
   const asks = signal<Ask[]>([]);
   /** how it plays, as the person chose (preview-stage.ts `realTimeChoice`), or null for the composition's own */
   const realTime = signal<boolean | null>(null);
+  const tuned = signal<Tune | null>(null);
+  /** the listening volume (volume.tsx), as preview-stage.ts tells it to each stage */
+  const volume = signal<number | null>(null);
+  /** where the frame is in the view (the preview's canvas), or null to fit it whole */
+  const view = signal<Placed | null>(null);
+  /** the last load, which a tune redraws with its values */
+  let loaded: Msg | null = null;
   let seq: number | undefined;
+  /** the version and branch the last load named, said again when it has loaded (as the engine page says what the
+   * server answered: compare.tsx checks a version's side shows that version) */
+  let pinned: { version?: string; branch?: string } = {};
   /** the time shown: the paused time, or the film frame last drawn while playing (not the `t` prop, which would
    * start the renderer's clock again) */
   let now = 0;
@@ -114,7 +196,7 @@ export function NativeStageView() {
   let hidden: string[] = [];
   const shownHere = (id: string) => (!solo.length || solo.includes(id)) && !hidden.includes(id);
   // in the window's scope, after an await too
-  const say = (m: object) => w.run(() => onMessage(JSON.stringify(m)));
+  const say = (m: object) => w.run(() => props.onMessage(JSON.stringify(m)));
 
   // requests of the renderer's protocol session, each answered once by its id
   let nextAsk = 0;
@@ -138,12 +220,15 @@ export function NativeStageView() {
   }
 
   const rate = () => meta?.rate ?? { num: 30, den: 1 };
-  const at = (seconds: number) => ({ frame: frameOf(seconds, rate()), rate: rate() });
+  const at = (seconds: number) => ({
+    frame: frameOf(seconds, rate()),
+    rate: rate(),
+  });
   const owners = () => meta?.pickable ?? {};
-  const withScenes = (got: { id: string; box: Box }[]) =>
-    got.flatMap(({ id, box }) => {
+  const withScenes = (got: { id: string; box: Box; frame: PreviewBox }[]) =>
+    got.flatMap(({ id, box, frame }) => {
       const p = follow.find((f) => f.layer === id);
-      return p ? [{ scene: p.scene, layer: id, box }] : [];
+      return p ? [{ scene: p.scene, layer: id, box, frame }] : [];
     });
   /** Where the elements named are drawn at `seconds`, in drawing order (back to front). */
   const boxesAt = async (seconds: number, ids: string[]) => (meta && ids.length ? toBoxes(await ask<EngineBox[]>({ op: 'boxes', at: at(seconds), ids })) : []);
@@ -176,23 +261,22 @@ export function NativeStageView() {
       return;
     }
     if (m.type === 'pick' && typeof m.x === 'number' && typeof m.y === 'number') {
-      // the element under the point and the groups holding it, innermost first, as far as the Studio can pick them
-      const under = (await ask<string[]>({ op: 'hit', at: at(now), x: m.x, y: m.y })).filter((id) => id in owners() && shownHere(id));
-      const found = (await boxesAt(now, under)).sort((a, b) => under.indexOf(a.id) - under.indexOf(b.id));
-      const ordered = groundsLast(
-        found.map(({ id, box }) => ({ layer: id, box })),
-        { w: width, h: height },
+      // what is drawn under the point, each with the elements holding it, as far as the Studio can pick them
+      const hit = await ask<Under[]>({ op: 'hit', at: at(now), x: m.x, y: m.y });
+      const picked = await pickAnswer(
+        hit,
+        (id) => id in owners() && shownHere(id),
+        (ids) => boxesAt(now, ids),
+        owners(),
+        m.picked ?? [],
       );
-      return say({ type: 'pick', hover: !!m.hover, seq: m.seq, scene: owners()[ordered[0]?.layer ?? ''] ?? '', layers: ordered });
+      return say({ type: 'pick', hover: !!m.hover, seq: m.seq, ...picked });
     }
     if (m.type === 'hit' && m.region) {
       const r = m.region;
       const path = Array.isArray(m.path) ? m.path : null;
-      const inRegion = async (seconds: number) =>
-        (await drawnAt(seconds)).filter(({ box }) => {
-          const seen = onFrame(box, width, height);
-          return !!seen && picks(seen, r, path);
-        });
+      // the whole box, outside the frame too: a region drawn on the canvas around it picks what lies there
+      const inRegion = async (seconds: number) => (await drawnAt(seconds)).filter(({ box }) => picks(box, r, path));
       if (typeof m.t === 'number' && typeof m.to === 'number' && m.to > m.t) {
         // a stretch: every frame of it
         const seen = new Set<string>();
@@ -202,7 +286,13 @@ export function NativeStageView() {
             first ||= d.scene;
             seen.add(d.element);
           }
-        return say({ type: 'hit', seq: m.seq, scene: first, layers: [...seen], boxes: {} });
+        return say({
+          type: 'hit',
+          seq: m.seq,
+          scene: first,
+          layers: [...seen],
+          boxes: {},
+        });
       }
       const got = await inRegion(typeof m.t === 'number' ? m.t : now);
       return say({
@@ -215,10 +305,23 @@ export function NativeStageView() {
     }
     if (m.type === 'values') {
       const wants = m.wants ?? [];
-      const got = await ask<unknown[]>({ op: 'values', at: at(typeof m.t === 'number' ? m.t : now), wants });
-      return say({ type: 'values', seq: m.seq, values: Object.fromEntries(wants.map(({ id, attr }, i) => [`${id}/${attr}`, got[i] ?? null])) });
+      const got = await ask<unknown[]>({
+        op: 'values',
+        at: at(typeof m.t === 'number' ? m.t : now),
+        wants,
+      });
+      return say({
+        type: 'values',
+        seq: m.seq,
+        values: Object.fromEntries(wants.map(({ id, attr }, i) => [`${id}/${attr}`, got[i] ?? null])),
+      });
     }
-    if (m.type === 'drawn') return say({ type: 'drawn', seq: m.seq, drawn: await drawnAt(typeof m.t === 'number' ? m.t : now) });
+    if (m.type === 'drawn')
+      return say({
+        type: 'drawn',
+        seq: m.seq,
+        drawn: await drawnAt(typeof m.t === 'number' ? m.t : now),
+      });
     if (m.type === 'near') {
       const times = timesOf(m);
       const frames = await Promise.all(times.map(drawnAt));
@@ -246,6 +349,11 @@ export function NativeStageView() {
       }
       if (m.type === 'load') {
         seq = m.seq;
+        loaded = m;
+        pinned = {
+          ...(m.version !== undefined ? { version: m.version } : {}),
+          ...(m.branch !== undefined ? { branch: m.branch } : {}),
+        };
         playing.set(false);
         // its number first: each load is answered, the same source again too
         load.set(`${m.seq ?? 0} ${sourceUrl(m)}`);
@@ -259,6 +367,18 @@ export function NativeStageView() {
         t.set(now);
         plays.set(untracked(plays) + 1);
         playing.set(true);
+      } else if (m.type === 'tune') {
+        // a version is drawn as it was written, never tuned (as the engine page draws it)
+        if (!loaded || loaded.version !== undefined) return;
+        const over = m.tune ?? null;
+        loaded = { ...loaded, tune: over };
+        // a new object each time: the same values again are drawn again too
+        tuned.set({ over, url: sourceUrl(loaded), asWritten: !!loaded.tsx });
+      } else if (m.type === 'volume') {
+        if (typeof m.volume === 'number') volume.set(m.volume);
+      } else if (m.type === 'view') {
+        const { x = 0, y = 0, width = 0, height = 0, viewportWidth: vw = 0, viewportHeight: vh = 0 } = m;
+        view.set(width > 0 && height > 0 && vw > 0 && vh > 0 ? { x: x / vw, y: y / vh, width: width / vw, height: height / vh } : null);
       } else if (m.type === 'pace') {
         realTime.set(typeof m.realTime === 'boolean' ? m.realTime : null);
       } else if (m.type === 'pause') {
@@ -267,16 +387,21 @@ export function NativeStageView() {
         playing.set(false);
         say({ type: 'time', t: now });
       } else {
-        handle(m).catch((err: unknown) => say({ type: 'error', message: String((err as Error)?.message ?? err) }));
+        handle(m).catch((err: unknown) =>
+          say({
+            type: 'error',
+            message: String((err as Error)?.message ?? err),
+          }),
+        );
       }
     },
   } as unknown as WebViewRef;
-  attachStage(ref);
+  props.attach(ref);
   // a page says hello once it runs; the renderer is there as soon as the view is
   queueMicrotask(() => say({ type: 'hello', engine: true }));
   cleanup(() =>
     w.run(() => {
-      releaseStage(ref);
+      props.release?.(ref);
       for (const [, p] of waiting) p.fail(new Error('stage closed'));
       waiting.clear();
     }),
@@ -291,9 +416,27 @@ export function NativeStageView() {
       follow={followIds()}
       asks={asks()}
       realTime={realTime()}
-      onLoaded={bind((d: Loaded) => {
+      tune={tuned()}
+      volume={volume()}
+      view={view()}
+      onLoaded={bind(async (d: Loaded) => {
         meta = d;
-        say({ type: 'loaded', engine: true, seq, componentTags: [], width: d.width, height: d.height, fps: d.fps, duration: d.duration, tracks: d.tracks });
+        say({
+          type: 'loaded',
+          engine: true,
+          seq,
+          ...pinned,
+          componentTags: [],
+          width: d.width,
+          height: d.height,
+          fps: d.fps,
+          duration: d.duration,
+          tracks: d.tracks,
+        });
+        // loaded again (a change written: a drag let go, an edit): the followed elements' boxes as the new source draws
+        // them, so their outlines and the transform box move with them, onto the canvas around the frame too; a frame
+        // drawn after it asks no answer (`frame` without `request`), so nothing else would tell
+        if (follow.length) say({ type: 'boxes', t: now, boxes: await followed() });
       })}
       onError={bind((d: { message: string }) => say({ type: 'error', seq, message: d.message }))}
       onShown={bind(async (d: { request: number; t: number }) => {
@@ -305,6 +448,11 @@ export function NativeStageView() {
         say(d.boxes && follow.length ? { type: 'time', t: d.t, boxes: withScenes(toBoxes(d.boxes)) } : { type: 'time', t: d.t });
       })}
       onAnswer={bind(answered)}
+      onTuned={bind(async (d: { error?: string }) => {
+        if (d.error !== undefined) return say({ type: 'error', message: d.error });
+        // drawn with values held and not yet written (a drag): the followed elements' outlines move with them
+        if (follow.length) say({ type: 'boxes', t: now, boxes: await followed() });
+      })}
       onWaiting={bind((d: { waiting: boolean }) => say({ type: 'waiting', waiting: d.waiting }))}
       onEnded={bind(() => {
         playing.set(false);
@@ -313,7 +461,7 @@ export function NativeStageView() {
         say({ type: 'ended' });
       })}
       class="absolute inset-0"
-      testID="stage"
+      testID={props.testID}
     />
   );
 }

@@ -9,7 +9,7 @@
 //   components/<tag>/schema.json    { title, description, properties }: the props, as JSON Schema
 //                                   (title: the name a person sees in the Studio's params; x-m3e-animatable: may be
 //                                   keyframed as "attr:<prop>"; x-m3e-text: words to translate; core/params.ts reads them)
-// A layer uses one by its tag: "type": "component", props.tag = <tag>. list_components lists them,
+// A layer uses one by its tag: "type": "component", props.tag = <tag>. search kind component lists them,
 // lint checks props against its schema, and the stage loads the module from the stage doc (doc.components), so a
 // render, a pinned export and the browser trial all draw the same code.
 import crypto from 'node:crypto';
@@ -67,7 +67,7 @@ export function checkSchema(tag: string, raw: unknown): ComponentSchema {
 
 /**
  * The source is checked before it is kept: it must say renderAt and export its element by default, and it must build
- * (a plain module parse; anything else bundle). What it draws is only known on a stage (preview_component; a script
+ * (a plain module parse; anything else bundle). What it draws is only known on a stage (look; a script
  * error is a runtime/error in lint).
  */
 export function checkSource(tag: string, name: SourceName, code: string): void {
@@ -268,7 +268,7 @@ export function readProjectComponents(projectDir: string): { components: Project
   return { components, problems };
 }
 
-/** The project's component schemas, by tag, marked as the project's own (list_components, lint, translation). */
+/** The project's component schemas, by tag, marked as the project's own (search kind component, lint, translation). */
 export function projectSchemas(projectDir: string): Components {
   return Object.fromEntries(readProjectComponents(projectDir).components.map((c) => [c.tag, { ...c.schema, 'x-moga-source': 'project' as const }]));
 }
@@ -304,95 +304,4 @@ export function buildError(projectDir: string, tag: string): string | null {
   } catch (e) {
     return (e as Error).message;
   }
-}
-
-/**
- * Writes a component's source and/or schema, checked first: the source must build. A source in another language
- * than the one there replaces it (a folder keeps one). Anything that fails leaves the folder as it was.
- */
-/** Writes a component's source and/or schema, checked first; one that does not build leaves it as it was. `check` does
- * every check, the build included, and then leaves it as it was anyway. */
-export function writeComponent(projectDir: string, tag: string, w: { name?: SourceName; code?: string; schema?: unknown; check?: boolean }): void {
-  const f = componentFiles(projectDir, tag);
-  if (w.code === undefined && w.schema === undefined) throw new Error('give code, schema or both');
-  if (!fs.existsSync(f.dir) && (w.code === undefined || w.schema === undefined))
-    throw new Error(`component "${tag}" does not exist: give both code and schema, or start it with new_component`);
-  if (w.schema !== undefined) checkSchema(tag, w.schema);
-  const name = w.name ?? f.name ?? 'component.js';
-  if (w.code !== undefined) checkSource(tag, name, w.code);
-  // what is there now, to put back if the new source does not build
-  const before = new Map<string, string | null>();
-  const keep = (file: string) => before.set(file, fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
-  fs.mkdirSync(f.dir, { recursive: true });
-  try {
-    if (w.schema !== undefined) {
-      keep(f.schema);
-      fs.writeFileSync(f.schema, JSON.stringify(w.schema, null, 2) + '\n');
-    }
-    if (w.code !== undefined) {
-      for (const n of SOURCES) keep(path.join(f.dir, n));
-      for (const n of SOURCES) if (n !== name) fs.rmSync(path.join(f.dir, n), { force: true });
-      fs.writeFileSync(path.join(f.dir, name), w.code.endsWith('\n') ? w.code : w.code + '\n');
-      moduleCode(projectDir, tag);
-    }
-  } catch (e) {
-    putBack();
-    throw e;
-  }
-  if (w.check) putBack();
-  function putBack() {
-    for (const [file, text] of before) {
-      if (text === null) fs.rmSync(file, { force: true });
-      else fs.writeFileSync(file, text);
-    }
-    if (!fs.readdirSync(f.dir).length) fs.rmSync(f.dir, { recursive: true });
-  }
-}
-
-/** A new component to start from: a working, deterministic element and its schema (new_component). */
-export function scaffold(tag: string, description = ''): { code: string; schema: ComponentSchema } {
-  const cls = tag.replace(/(^|-)([a-z0-9])/g, (_, _d, c: string) => c.toUpperCase());
-  const code = `// <${tag}>: drawn by MOGA once per frame through renderAt(t, props, ctx).
-// Keep it deterministic: the same t and props must always draw the same picture (no Date, timers or
-// Math.random; use ctx.seed if you need noise). Colours come in props already resolved from tokens.
-export default class ${cls} extends HTMLElement {
-  connectedCallback() {
-    if (this.shadowRoot) return;
-    const root = this.attachShadow({ mode: 'open' });
-    root.innerHTML = \`<style>
-      :host { display: grid; place-items: center; width: 100%; height: 100%; }
-      .label { font: 600 64px/1.1 var(--md-sys-typeface-brand, sans-serif); }
-    </style><div class="label"></div>\`;
-    this.label = root.querySelector('.label');
-  }
-  // t: seconds since the layer's scene began; props: the schema's props with defaults filled in
-  renderAt(t, props, ctx) {
-    if (!this.label) this.connectedCallback();
-    this.label.textContent = props.label;
-    this.label.style.color = props.color;
-    this.label.style.opacity = String(props.progress);
-    this.label.style.transform = \`translateY(\${(1 - props.progress) * 40}px)\`;
-  }
-}
-`;
-  const schema: ComponentSchema = {
-    $id: `project:component/${tag}`,
-    title: tag,
-    description: description || `The project's own <${tag}>.`,
-    properties: {
-      label: { type: 'string', title: 'Label', description: 'Text it shows', default: 'Hello', 'x-m3e-text': true },
-      color: { type: 'string', title: 'Colour', description: 'Text colour (a colour token)', default: '{md.sys.color.primary}', 'x-m3e-token': 'color' },
-      progress: {
-        type: 'number',
-        title: 'Progress',
-        description: 'How far it has entered, 0 to 1',
-        default: 1,
-        minimum: 0,
-        maximum: 1,
-        multipleOf: 0.01,
-        'x-m3e-animatable': true,
-      },
-    },
-  };
-  return { code, schema };
 }

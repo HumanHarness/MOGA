@@ -9,3 +9,17 @@ export function tmpProject(example = 'tobs') {
   fs.cpSync(path.join(REPO, 'examples', example), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
   return dir;
 }
+
+/** A complete 0.x definition for exercising package metadata before conversion. */
+export const legacyComponent = {
+  code: 'export default class extends HTMLElement { renderAt(t, props) { this.textContent = props.label; } }',
+  schema: { properties: { label: { type: 'string', default: 'Hello' } } },
+};
+
+/** Seed a 0.x project on disk before exercising a reader or converter. */
+export function seedComponent(dir: string, { tag, code, schema, file = 'component.js' }: { tag: string; code: string; schema?: unknown; file?: string }) {
+  const folder = path.join(dir, 'components', tag);
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, file), code);
+  if (schema) fs.writeFileSync(path.join(folder, 'schema.json'), JSON.stringify(schema));
+}

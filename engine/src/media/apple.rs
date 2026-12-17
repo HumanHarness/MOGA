@@ -64,12 +64,12 @@ impl Backend for AvFoundation {
         "avfoundation"
     }
 
-    fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
-        match autoreleasepool(|_| open(path))? {
+    fn open_clip(&self, path: &Path, colour: Option<Source>) -> Result<Box<dyn Decoder>, Error> {
+        match autoreleasepool(|_| open(path, colour))? {
             Some(clip) => Ok(clip),
             // a file AVFoundation cannot read (WebM, VP9, Matroska) goes to ffmpeg, as on Windows; the phone has none
             #[cfg(not(target_os = "ios"))]
-            None => super::ffmpeg::Ffmpeg::default().open_clip(path),
+            None => super::ffmpeg::Ffmpeg::default().open_clip(path, colour),
             #[cfg(target_os = "ios")]
             None => Err(err(format!(
                 "{}: this kind of video does not play on iOS",
@@ -79,8 +79,9 @@ impl Backend for AvFoundation {
     }
 }
 
-/// The clip, or None when AVFoundation has no reader or decoder for it.
-fn open(path: &Path) -> Result<Option<Box<dyn Decoder>>, Error> {
+/// The clip, or None when AVFoundation has no reader or decoder for it. `interpretation`, when said, is its colour over
+/// its tags'.
+fn open(path: &Path, interpretation: Option<Source>) -> Result<Option<Box<dyn Decoder>>, Error> {
     let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
     let asset = unsafe { AVURLAsset::URLAssetWithURL_options(&url, None) };
     if !unsafe { asset.isReadable() } {
@@ -105,6 +106,13 @@ fn open(path: &Path) -> Result<Option<Box<dyn Decoder>>, Error> {
         return Err(err(format!("{} has no video frames", path.display())));
     }
     let (colour, matrix, cosited) = tags(&track);
+    let colour = interpretation.unwrap_or(colour);
+    // camera Log is read as its planes, which the renderer reads as code values, never as BGRA AVFoundation converted:
+    // a Log clip with no matrix tag is in BT.709's, as cameras record
+    let matrix = match matrix {
+        Matrix::Is(None) if colour.is_log() => Matrix::Is(Some(YuvMatrix::Bt709)),
+        m => m,
+    };
     let request = if matrix == Matrix::Is(None) {
         Some(kCVPixelFormatType_32BGRA)
     } else {
@@ -578,6 +586,7 @@ impl Decoder for Clip {
                         cosited: self.cosited,
                         filtered: sixteen || !srgb,
                     },
+                    codes: false,
                 },
             );
             let (layout, planes) = match planes {
@@ -790,9 +799,9 @@ mod tests {
         ];
         for (path, layout) in &clips {
             let name = path.file_name().unwrap().to_string_lossy();
-            let mut avf = AvFoundation.open_clip(path).unwrap();
+            let mut avf = AvFoundation.open_clip(path, None).unwrap();
             let mut ff = super::super::ffmpeg::Ffmpeg::default()
-                .open_clip(path)
+                .open_clip(path, None)
                 .unwrap();
             for i in [0, 5] {
                 let (a, f) = (avf.frame(i).unwrap(), ff.frame(i).unwrap());
@@ -881,9 +890,9 @@ mod tests {
         ];
         for (path, primaries, transfer, peak) in &clips {
             let name = path.file_name().unwrap().to_string_lossy();
-            let mut avf = AvFoundation.open_clip(path).unwrap();
+            let mut avf = AvFoundation.open_clip(path, None).unwrap();
             let mut ff = super::super::ffmpeg::Ffmpeg::default()
-                .open_clip(path)
+                .open_clip(path, None)
                 .unwrap();
             for i in [0, 5] {
                 let (a, f) = (avf.frame(i).unwrap(), ff.frame(i).unwrap());
@@ -914,7 +923,7 @@ mod tests {
     #[test]
     fn a_webm_clip_is_decoded_by_ffmpeg() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/sample/media/app.webm");
-        let mut clip = AvFoundation.open_clip(&path).unwrap();
+        let mut clip = AvFoundation.open_clip(&path, None).unwrap();
         assert_eq!(clip.backend(), Some("ffmpeg"));
         for i in [0, 1, 30] {
             let p = clip.frame(i).unwrap();

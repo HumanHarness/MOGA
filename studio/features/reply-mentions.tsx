@@ -7,7 +7,8 @@ import { context, signal, Text, untracked, View, type JSX } from 'nsh';
 import { TextView, type MarkdownExtension, type TextViewCustomNode } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { chats, media, openChat, versions } from '../store';
-import { openSide } from '../panels';
+import { mediaOf } from './media-of';
+import { showChat } from './hub-view';
 import { Chip } from '../ui/chip';
 import { KIND_ICON } from './assets-library';
 import { elementChip, itemChip, show, type Shown } from './call-chips';
@@ -58,8 +59,8 @@ function drawn(m: Mention): Drawn {
     case 'reference':
       return opened(itemChip({ kind: m.kind, name: m.id, change: 'read' }));
     case 'media': {
-      // a clip, a picture or a sound under media/, named as the person's own @ names it (its path) or by its name
-      const it = media().find((x) => x.path === m.id || x.name === m.id || x.path === `media/${m.id}`);
+      // a picture or a sound under media/, named as the person's own @ names it (its id; before ids, its path) or by its name
+      const it = mediaOf(m.id) ?? media().find((x) => x.name === m.id || x.path === `media/${m.id}`);
       return opened({
         name: it?.name ?? m.id.replace(/^.*\//, ''),
         icon: it?.kind === 'audio' ? 'audio-lines' : KIND_ICON.media,
@@ -74,7 +75,7 @@ function drawn(m: Mention): Drawn {
         icon: 'message-square',
         gone: !c,
         open: () => {
-          openSide('chat');
+          showChat();
           void openChat(m.id);
         },
       });
@@ -83,7 +84,7 @@ function drawn(m: Mention): Drawn {
 }
 
 /** One mention of a reply, as a chip in its line. */
-function MentionChip(props: { m: Mention }): JSX.Element {
+export function MentionChip(props: { m: Mention }): JSX.Element {
   // an element's name and kind come from its composition, read once per version of the project
   if (props.m.kind === 'element') {
     const c = props.m.composition;

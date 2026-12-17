@@ -1,34 +1,17 @@
 // The preview's bridge to its stage page: loading, playback, diagnostics and picking.
 import { proxyFeedback } from './proxy-demand';
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
-import type { PreviewCamera } from '../../runtime/protocol.ts';
+import type { PreviewFrame } from '../../runtime/protocol.ts';
 import { base, inAppStage, WEB, type Region } from '../api';
 import { answerAsk, handsDoc, referenceFiles, stageDocument } from './stage-asks';
-import {
-  activeTab,
-  asset,
-  composition,
-  lang,
-  reference,
-  mode,
-  playhead,
-  playing,
-  selection,
-  timeline,
-  duration,
-  previewRevision,
-  tell,
-  type ElementPick,
-  tellError,
-} from '../store';
+import { activeTab, asset, composition, lang, reference, mode, playhead, playing, timeline, duration, tell, tellError } from '../store';
 import { directElements, layerSpan, openGroup } from './layer-focus';
-import { bakeScale, previewMotion, previewScale } from './preview-quality';
+import { previewMotion, previewScale } from './preview-quality';
+import { previewMapping } from './held-mapping';
 import { loadRevision, loadWhat, nativeStageShown, refusedByEngine, stagePage, tsxShown, unplayable } from './stage-page';
 import { drawFrame, frameReset, shown } from './frame-owed';
-import { looking, picksOf, playFrom } from './feedback';
-import { othersPicks } from './presence';
-import { landedPicks } from './presence-changed';
-import { litPicks } from './feedback-lit';
+import { looking, playFrom, workArea } from './feedback';
+import { drawnId, followed, followList, onBoxes, picksKey, type FollowedBox } from './stage-follow';
 import { comparing } from './compare';
 import { compareClock } from './compare-clock';
 import { t as tr } from 'nsh/i18n';
@@ -39,8 +22,7 @@ import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
 import { heardVolume } from './volume';
 import { soundPlays } from './sound-frame';
 import { holdWhile } from '../background';
-import { showHover } from './element-hover';
-import { bakeFirst, bakePlayed, bakeView, previewCacheMessage } from './bake-status';
+import { hoverPick, pickedNow } from './frame-pick';
 import { geometryQueries, type GeometryReply, type Hit, type Picked } from './geometry-queries';
 import { frameGate } from './value-tune';
 
@@ -71,6 +53,8 @@ export const st = perScope(() => ({
   nowAt: -1,
   /** When the stage page last said hello (it is running and listening), ms since the app started; 0: not yet. */
   helloAt: 0,
+  /** The kind of page the preview last asked its web view for (`stagePage`): a hello counts only from that kind. */
+  page: '' as string,
   slowTimer: undefined as ReturnType<typeof setTimeout> | undefined,
   /** How many times in a row the stage page was started again for staying silent; back to 0 once it draws. */
   restarts: 0,
@@ -101,14 +85,15 @@ const HEAD_MS = 1000 / 15;
 export const post = (m: object) => {
   if (!untracked(comparing)) st().web?.postMessage(JSON.stringify(m));
 };
-/** Where the whole frame is in the stage's web view, which is only the part of it that shows (preview-zoom.tsx). */
-export const stageFrame = scoped<(() => { camera?: PreviewCamera }) | null>(null);
-/** Tells the stage page where the frame is (host.ts "view"): zoomed in, it costs no more pictures than the whole one. */
+/** Where the whole frame is in the stage, which is only the part of it inside the preview's canvas (preview-zoom.tsx). */
+export const stageFrame = scoped<(() => PreviewFrame) | null>(null);
+/** Tells the stage where the frame is (host.ts "view", native-stage.tsx): zoomed in, it costs no more pictures than the
+ * whole one. */
 function sendView() {
   const f = stageFrame()?.();
   const own = st();
   if (!f || !own.web || comparing()) return;
-  const view = JSON.stringify({ type: 'view', ...f, bakeScale: bakeScale() });
+  const view = JSON.stringify({ type: 'view', ...f });
   if (view === own.lastView) return;
   own.web.postMessage(view);
   own.lastView = view;
@@ -428,17 +413,7 @@ holdWhile(() => !!st().web && !comparing() && !!trace() && (!ready() || refreshi
  * (core/element-colors.ts): the dots after its name in the element list and the toolbar's chips. */
 export const colorsOf = scoped<Record<string, string[]>>({});
 
-/** Where each picked element is drawn on the frame shown, as the stage says after every frame: the outlines follow
- * them as the playhead moves, and one not on screen has none. `key` names the picks it answers for. */
-export type FollowedBox = { scene: string; layer: string; box: Region; frame?: import('../../core/preview-boxes.ts').PreviewBox };
-export const followed = scoped<{ key: string; boxes: FollowedBox[] } | null>(null);
-export const picksKey = (picks: ElementPick[]) => picks.map((k) => `${k.scene}/${k.layer}`).join('|');
-/** What the stage follows: this window's picks, then others' picks and changes (presence.tsx) and lit feedback, each once. */
-export const followList = (): ElementPick[] => {
-  const mine = picksOf(selection());
-  const more = [...othersPicks(), ...landedPicks(), ...litPicks()];
-  return [...mine, ...more.filter((o, i) => !mine.some((m) => m.layer === o.layer) && more.findIndex((x) => x.layer === o.layer) === i)];
-};
+// what the stage follows: the picked elements' boxes it answers after every frame (stage-follow.ts)
 scopeEffect(() => {
   const picks = followList();
   // a stage started again follows nothing: tell it once it is ready
@@ -446,11 +421,8 @@ scopeEffect(() => {
   const key = picksKey(picks);
   if (key === untracked(followed)?.key) return;
   followed.set(null);
-  post({ type: 'follow', picks });
+  post({ type: 'follow', picks: picks.map((p) => ({ ...p, layer: drawnId(p.layer) })) });
 });
-export function onBoxes(boxes: FollowedBox[]) {
-  followed.set({ key: picksKey(untracked(followList)), boxes });
-}
 
 // the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
 // only the answer for the server the window uses now counts: an older one (the server it started with, before the
@@ -458,6 +430,12 @@ export function onBoxes(boxes: FollowedBox[]) {
 scopeEffect(() => {
   const at = base();
   const current = base.of(here());
+  // a page of another kind is coming: the one there now no longer counts as listening (see `send` in load)
+  const page = stagePage();
+  if (page !== st().page) {
+    st().page = page;
+    st().helloAt = 0;
+  }
   const set = (html: string) => {
     if (untracked(current) !== at) return;
     // a new page starts with this HTML: the watchdog measures its silence from here
@@ -470,6 +448,11 @@ scopeEffect(() => {
     set('in-app');
     return;
   }
+  // a desktop draws natively (stage-view.tsx), with no page to fetch
+  if (nativeStageShown()) {
+    set('native');
+    return;
+  }
   fetch(`${at}/runtime/${stagePage()}.html`)
     .then((r) => r.text())
     .then((html) => w.run(() => set(html)))
@@ -477,7 +460,7 @@ scopeEffect(() => {
 });
 
 export function onMessage(data: string) {
-  let m: { type: string; componentTags?: string[]; duration?: number; scene?: string; layers?: unknown[]; seq?: number; message?: string };
+  let m: { type: string; engine?: boolean; componentTags?: string[]; duration?: number; scene?: string; layers?: unknown[]; seq?: number; message?: string };
   try {
     m = JSON.parse(data);
   } catch {
@@ -485,8 +468,11 @@ export function onMessage(data: string) {
   }
   st().heardAt = now();
   if (m.seq === undefined || m.seq === st().loadSeq) proxyFeedback(m);
-  if (previewCacheMessage(m) || unplayable(m)) return;
+  if (unplayable(m)) return;
   if (m.type === 'hello') {
+    // a page of the other kind is the one the web view is leaving (stage-view.tsx keeps it until the new page's HTML
+    // arrives): what it would be handed it cannot draw. The page that replaces it says hello in its turn.
+    if ((m.engine ? 'engine-stage' : 'stage') !== untracked(stagePage)) return;
     st().helloAt = now();
     // a new page has none of the files the one before was handed
     st().handed.clear();
@@ -519,8 +505,6 @@ export function onMessage(data: string) {
     if (untracked(trace)?.error) trace.set({ ...untracked(trace)!, error: undefined });
     ready.set(true);
     drawnRevision.set(st().loadSeq);
-    const parts = bakeView().frameParts;
-    post({ type: 'frame-parts', parts: parts ?? null, replace: true });
     if (playing()) post({ type: 'play', t: playhead() });
     else post({ type: 'frame', t: playhead() });
   } else if (m.type === 'shown') {
@@ -544,8 +528,8 @@ export function onMessage(data: string) {
     }
     const t = (m as unknown as { t: number }).t;
     if (own.record?.(t, false)) return;
-    // a layer's tab plays its element's stretch over and over
-    const span = layerSpan();
+    // a layer's tab plays its element's stretch over and over, and with loop on the work area (timeline.md §7.5)
+    const span = layerSpan() ?? (looping() ? workArea() : null);
     if (span && t >= span.to - 1e-6) {
       playhead.set(span.from);
       post({ type: 'play', t: span.from });
@@ -577,7 +561,7 @@ export function onMessage(data: string) {
   } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
   else if (m.type === 'ended') {
     if (st().record?.(duration(), true)) return;
-    const from = layerSpan()?.from ?? (looping() ? 0 : null);
+    const from = layerSpan()?.from ?? (looping() ? (workArea()?.from ?? 0) : null);
     if (from === null) {
       // it stops on the last frame, where the next play starts it again from the beginning
       playhead.set(lastFrame());
@@ -589,7 +573,7 @@ export function onMessage(data: string) {
   else if (m.type === 'colors') colorsOf.set((m as { colors?: Record<string, string[]> }).colors ?? {});
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
-    if (r.hover) showHover(m.seq, r.layers[0] ?? null);
+    if (r.hover) hoverPick(m.seq, r);
     else st().geometry.receive({ type: 'pick', seq: m.seq, picked: r });
   }
 }
@@ -617,8 +601,11 @@ export function load() {
   if (over) own.refreshTimer = setTimeout(() => w.run(() => seq === own.loadSeq && untracked(refreshing) && refreshSlow.set(true)), REFRESH_QUIET_MS);
   /** Hands the load to the stage's frame, once it is still the newest. */
   const send = (m: object) => {
-    if (seq !== own.loadSeq) return;
-    post({ ...m, bakeScale: untracked(bakeScale), tune: tuneForLoad(), group: untracked(openGroup) ?? '' });
+    // only a page that said hello is listening, and only one of the kind the preview shows now (`stagePage`): a load
+    // posted earlier would reach whatever page the web view still holds, such as the DOM stage on its way out while the
+    // engine's page for a TSX file is fetched. The page's hello loads again.
+    if (seq !== own.loadSeq || !own.helloAt) return;
+    post({ ...m, tune: (tsxShown() && untracked(previewMapping)) || tuneForLoad(), group: untracked(openGroup) ?? '' });
     own.sentSeq = seq;
     own.sentAt = now();
     mark(seq, 'sent');
@@ -641,7 +628,7 @@ export function load() {
   }
   const what = loadWhat();
   if (!what) return;
-  const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), previewScale: previewScale(), revision: previewRevision(), ...l, seq };
+  const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), previewScale: previewScale(), ...l, seq };
   if (!handsDoc()) return send(msg);
   // on the web (a frame of no origin) and in the phone app (no service worker) the stage cannot reach MOGA: the app hands
   // it the document, and its media as files (blob: URLs in the frame, read from the browser's storage as they play, never inlined in a message)
@@ -655,14 +642,17 @@ export function load() {
         if (seq !== own.loadSeq) return;
         handFiles(files);
         mark(seq, 'document');
-        send({ ...msg, doc: body.doc, bakeDoc: body.bakeDoc, tokens: body.tokens });
+        send({ ...msg, doc: body.doc, tokens: body.tokens });
       }),
     )
     .catch((e: Error) => w.run(() => fail(seq, 'document', String(e?.message ?? e))));
 }
 // keep the stage on the composition or asset, theme and time the app shows
 scopeEffect(() => {
-  const inputs = comparing() ? null : JSON.stringify([composition(), asset(), reference(), lang(), previewMotion(), previewScale(), mode(), loadRevision()]);
+  const overlay = tsxShown() && previewMapping();
+  const inputs = comparing()
+    ? null
+    : JSON.stringify([composition(), asset(), reference(), lang(), previewMotion(), previewScale(), mode(), loadRevision(), overlay]);
   const own = st();
   const tab = activeTab();
   const key = tab ? JSON.stringify([tab.kind, tab.name, !!tab.compare]) : '';
@@ -677,9 +667,7 @@ scopeEffect(() => {
   if (inputs !== null) untracked(reload);
 });
 scopeEffect(() => post({ type: 'theme', theme: mode() }));
-scopeEffect(() => {
-  if (ready()) sendView();
-});
+scopeEffect(() => (ready() ? sendView() : undefined));
 // how loud it is heard: the listening volume, told again to each new page once it has loaded
 scopeEffect(() => {
   if (ready()) post({ type: 'volume', volume: heardVolume() });
@@ -695,16 +683,13 @@ scopeEffect(() => {
 });
 // playing, the stage keeps the time; paused, it draws the playhead's frame, paced (frame-owed.ts) unless a video seeks
 scopeEffect(() => {
-  const wait = untracked(bakeFirst);
   if (playing()) {
-    if (wait) bakeFirst.set(null);
     frameReset();
     // the probe samples frames while a stage page plays (it shares the main thread on the web); the native stage draws
     // at the film's rate on its own thread, and a frame loop here would hold the display at its highest rate
     return untracked(nativeStageShown) ? undefined : watch();
   }
   const t = playhead();
-  if (wait && wait.at !== t) bakeFirst.set(null);
   if (!ready()) return frameReset();
   drawFrame(t, (t, request) => post({ type: 'frame', t, request }), !untracked(reference));
 });
@@ -728,8 +713,6 @@ scopeEffect(() => {
     }
     own.playAt = 0;
     own.playFrames = 0;
-    // what bake, then play baked is played once: pausing ends it, and baking alongside playing goes on next time
-    bakePlayed.set(false);
     // paused, the playhead lands on the frame the stage last showed, unless it was moved meanwhile
     if (own.lastT >= 0 && untracked(playhead) === own.headT) playhead.set(own.lastT);
     own.headT = own.lastT = -1;
@@ -776,7 +759,7 @@ export function measure(type: 'pick' | 'hit' | 'near' | 'drawn' | 'values', args
 
 /** A real click on empty space returns zero layers. An abandoned click leaves selection alone. */
 export async function pickAt(x: number, y: number) {
-  return (await measure('pick', { x, y }))?.picked ?? null;
+  return (await measure('pick', { x, y, picked: pickedNow() }))?.picked ?? null;
 }
 
 /** What the region picks on one frame, or over the stretch ending at to. A retired measurement cannot change the selection. */

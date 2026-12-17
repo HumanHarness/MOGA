@@ -55,7 +55,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       }
 
       // the angle's curve: drawn from its keyframes read once per pixel, no point per keyframe
-      await app.press('id:param-filter-angle');
+      await app.press('id:key-chip-angle');
       await app.wait(600);
       await app.press('id:curve-toggle');
       await app.waitFor('id:curve-plot', { timeout: 5000 });

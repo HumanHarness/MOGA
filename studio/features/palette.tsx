@@ -19,7 +19,7 @@ import { LOOK, kindLabel } from '../ui/labels';
 import { rpc, projectId, type Ref } from '../api';
 import { active, citing, composition, draftSkill, info, paletteOpen, playhead, sessionsOpen, tabs, tell, timeline, type Tab } from '../store';
 import { settingsOpen } from './settings-open';
-import { open as showPanel } from '../panels';
+import { showChat } from './hub-view';
 import { windowSize } from '../ui/panel';
 import { t as tr } from 'nsh/i18n';
 import { here, onScope, scoped, scopedComputed } from '../scope';
@@ -44,7 +44,8 @@ import { Button as Press } from 'nsh/base';
 // them all back (the highlighted one when none is checked); Escape gives nothing back. Each key is drawn on what it
 // works (the button, the field, the card), not said in a line of words. What is on screen at the playhead comes first,
 // and only what the asker can name is listed.
-export type PickRequest = { can: (e: Entry) => boolean; done: (picked: Entry[]) => void; cancel: () => void };
+/** `chips`: the kinds its chips offer, when it names something else than a note's @ does (a note's / names a skill). */
+export type PickRequest = { can: (e: Entry) => boolean; chips?: ChipKind[]; done: (picked: Entry[]) => void; cancel: () => void };
 export const picking = scoped<PickRequest | null>(null);
 const checked = scoped<Entry[]>([]);
 /** Picking: the keys are the cards' (the arrows took them from the field), so Space checks and / goes back. */
@@ -263,7 +264,7 @@ const items = scopedComputed<Item[]>(() => {
     picking() && (!on.length || on.includes('element'))
       ? onScreen()
           .map((el) => ({ ...ofElement(el), key: `now:${elementKey(el)}` }))
-          .filter((e) => !q || matchScore(e.fields, q) > 0)
+          .filter((e) => (!q || matchScore(e.fields, q) > 0) && picking()!.can(e))
           .map((entry) => ({ entry, group: 'now' as Group }))
       : [];
   const can = picking()?.can;
@@ -358,7 +359,7 @@ const tabbed = (e: Entry) => !!e.el || (!!e.row && opens(e.row));
 function cite(e: Entry) {
   settingsOpen.set(false);
   sessionsOpen.set(false);
-  showPanel('chat');
+  showChat();
   if (e.row?.kind === 'skill') draftSkill.set(e.row.name);
   else citing.set(refOfEntry(e));
   tell(tr('palette.cited', { title: e.title }));
@@ -616,7 +617,7 @@ export function Palette() {
       </View>
       {/* the library's kinds, several at once; with 素材 on, what kind of 素材 too */}
       <View class="flex-row flex-wrap gap-(--space-2)" accessibilityLabel={tr('palette.filter')} testID="palette-kinds">
-        {(picking() ? PICK_CHIPS : CHIPS).map((k) => (
+        {(picking() ? (picking()!.chips ?? PICK_CHIPS) : CHIPS).map((k) => (
           <Chip
             label={k === 'element' ? tr('palette.element') : k === 'feedback' ? tr('chat.g.feedback') : KIND_TITLE(k)}
             icon={k === 'element' ? 'box' : k === 'feedback' ? 'message-square' : KIND_ICON[k]}

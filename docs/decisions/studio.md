@@ -14,7 +14,7 @@ The Studio has no timeline panel. Its jobs moved onto the preview:
 - **Picking time.** The selection toolbar's time chips set when a comment or a judgement is about: a moment (its start) by default, since most feedback is about what is on screen now, and a stretch only once a person adds an end. The end stays a frame after the start and goes only by its ✕, so a drag never turns a stretch into a moment by accident. The stretch also shows on the play bar, where its ends are dragged against the film.
 - **Seeing what was said.** The play bar under the preview carries a tick over the moment of each comment and good/bad mark of the composition shown, coloured by kind (settled ones quiet); a press takes the playhead there and opens it in a card on the preview with its whole thread (_changed 2026-12-04, replacing "opens its row in 反馈与历史", whose comment list #379 removes_).
 - **Feedback on what the tab shows.** 批注, at the play bar's right end, needs no pick: it is about what the tab shows, as one whole, at the playhead ([comment on what is previewed](#comment-previewed); _changed 2026-12-05, replacing "the playhead's frame and every element shown on it, none left out"_).
-- **Moving time.** Besides the play bar and the wheel gestures over the frame, a held sideways drag on the empty space around the frame moves time (across the frame's width is the whole film; vertical travel ignored; a grab / grabbing cursor there), and a tap there (a press let go within 500 ms before it travels past a few points) plays or pauses as the play button does, leaving the selection alone, and a compare tab's frames take the same gestures around them through the same handler (presses on the frames themselves stay there); on the frame a press still picks and a drag still boxes or circles.
+- **Moving time.** Besides the play bar and Alt + wheel over the canvas (a frame a notch), a held sideways drag on the empty space of the preview's lower part (around the play bar), or around compare mode's frames, moves time (across the frame's width is the whole film; vertical travel ignored; a grab / grabbing cursor there), and a tap there (a press let go within 500 ms before it travels past a few points) plays or pauses as the play button does, leaving the selection alone, and a compare tab's frames take the same gestures around them through the same handler (presses on the frames themselves stay there); on the frame a press still picks and a drag still boxes or circles.
 - **Closing a panel.** Besides its menu's 关闭, a panel closes from a resize handle dragged to within 48 pt of the part's smallest size and held a moment (_changed 2026-12-05, replacing "held at the smallest size for 450 ms"_, which few drags hit, above all with a finger; the hold is now 200 ms), or by moving it onto the logo at the rail's top, which turns into a close target while a panel is moved. Both warn in the error colours (the error container over the part or on the target, the error colour for the label and while a panel is over the target) before letting go does anything, and both close it as 关闭 does: its rail switch brings it back where it was.
 - **Tabs.** The composition and asset tabs sit in a column down the preview's right side by default (or its left; a side saved before the person chose one reads as the default), each with its icon and name, under the tabs a person pinned (a grid that keeps them, as a browser's pinned tabs); the column is as wide as they drag it, and narrow it shows icons only. The column is the only place for them: a strip along the preview's header (tabs folded to their icons, a menu of three places) was dropped, since on an iPad its tabs could not be dragged without fighting the swipe that scrolled it, and two layouts doubled every tab feature; a person who wants the room narrows the column to icons. One button moves the column to the other side, without a menu. A tab is dragged as a rail switch is: pressed and moved a few points, at once, no long press; on a touch screen only up or down, so a sideways swipe stays a swipe. Resting on a tab shows a card with a picture of it. Under the open tabs, the column lists the elements of the composition in front, its own only: a press picks one as a click on the frame does, and a nested composition opens in its own tab rather than unfolding into a tree, so the list stays one level deep. The choices are kept on the device.
 
@@ -37,7 +37,9 @@ A button a click focused does not keep Space: after a header's menu closes (the 
 
 A press on the preview (the frame, the empty space around it, the play bar) moves the keyboard focus to the preview itself, off the field or the button Tab had reached, so Space plays there too.
 
-Over a zoomed-in preview, Space is the hand, as in Figma: held, a drag anywhere on the frame moves the picture and picks nothing; a tap that moved nothing still plays or pauses, when it is let go. At 1× there is nothing to move and Space plays at once. A second press puts down a hand whose release was not heard (the focus moved away). `spaceOverPreview` and `spaceUp` in `studio/features/preview-zoom.tsx`.
+**The preview is a canvas** (_added 2026-12-16_, #1760), as After Effects' composition panel and Figma's: the frame sits on it, and the canvas zooms (10 % to 800 %, about the pointer: Ctrl/⌘ + wheel, a pinch, the chip's steps, the header's zoom menu, which reads as After Effects' does, in the film's own pixels; 适合 or Shift + 1 goes back to the frame fitted, Shift + 0 to 100 %) and moves freely (the wheel up and down, Shift + wheel across, two fingers on a touchpad, Space + drag, a middle-button drag, the hand tool beside box and lasso; the pointer an open hand, closed while it moves the canvas), always keeping part of the frame in view. Only the frame's area draws the composition; around it the canvas shows no content but keeps outlines, the transform box and its handles, and takes presses, so an element placed outside the frame (a title that enters from above) is seen, picked, boxed and dragged there. Canvas gestures come first: a tap on the empty canvas lets go of what is picked and a drag there boxes, as in Figma (on the canvas they no longer play or move time, #1760: the empty space of the lower part, around the play bar, still does); over the canvas the wheel no longer scrubs time (the play bar does; Alt + wheel steps a frame), and the camera tools take the wheel and the middle button only with Alt. Why: elements are placed outside the frame for entrances and exits, and the native (wgpu) stage draws the canvas, so it costs nothing to show what lies around the frame. Rules in `studio/features/preview-view.ts`, the Studio's side in `preview-zoom.tsx`; the stage draws the frame where it is told (`view`, `studio/ext/moga-native/src/stage.rs`).
+
+Over the preview, Space is the hand, as in Figma and After Effects: held, a drag anywhere on the canvas moves it and picks nothing; a tap that moved nothing still plays or pauses, when it is let go. A second press puts down a hand whose release was not heard (the focus moved away). `spaceOverPreview` and `spaceUp` in `studio/features/preview-zoom.tsx`.
 
 Enforced by: the play action's `overClicked` in `studio/shortcuts.ts`, bound with NSH's `keymap.bind(…, { overFocused: 'pointer' })` (one rule for every button, not one per trigger); the preview's focusable body in `studio/features/preview.tsx`, focused by `takeKeys` from the frame's, the empty space's and the play bar's press. `studio/test/space-play.test.tsx` (web target) and `space-play-around.test.tsx` (headless, a click at a point) hold each case.
 
@@ -79,7 +81,7 @@ _Accepted 2026-12-05._
 There is one pick (what is selected), and every place that shows elements shows it and changes it the same way:
 
 - **Pick within the open composition.** The preview, element list and selection toolbar offer the direct elements of this composition. An inline or named composition is one target. Its row's open button and a double click enter it. A click selects one element, Shift selects the range from the last click in list order and Ctrl or Command toggles one. The preview retains its optional additive mode and the nearby cards toggle membership.
-- **A press on nothing clears.** A press on empty space in the frame lets everything go, as Esc and the toolbar's ✕ do. A tap on the empty space around the frame is play/pause and leaves the pick alone ([moving time](#no-timeline), #462). Option (Alt) on the frame still picks the one element alone, and again the one beneath it; a double click still opens the element, or, when the element lies in a composition nested in the one shown, that composition, one level in as a group is entered in Figma. A double click is two presses within 500 ms of each other, counted from press to press as the systems count one, and near each other (8 pt with a mouse, 32 pt with a finger, whose tap may also drift 12 pt before it is a marquee); a touch screen reports every tap as one click, so the library and the element list count their presses the same way, and a double tap on a library item opens it in its tab as the open button does (`studio/features/double-press.ts`).
+- **A press on nothing clears.** A press on empty space in the frame lets everything go, as Esc and the toolbar's ✕ do. A tap on the empty space around the frame is play/pause and leaves the pick alone ([moving time](#no-timeline), #462). Where elements overlap or sit in groups, a click, a double click, Ctrl/⌘ and the right-click menu's 选择图层 pick as After Effects and Figma do ([feedback](feedback.md#picking-on-the-frame)); a double click on an element holding nothing under the pointer opens it. A double click is two presses within 500 ms of each other, counted from press to press as the systems count one, and near each other (8 pt with a mouse, 32 pt with a finger, whose tap may also drift 12 pt before it is a marquee); a touch screen reports every tap as one click, so the library and the element list count their presses the same way, and a double tap on a library item opens it in its tab as the open button does (`studio/features/double-press.ts`).
 - **In sync both ways.** The element list lights every picked element, however it was picked (a click, a box, a card), and the frame outlines every element picked from the list or a card.
 - **One row of element cards, picked first.** Under the path the toolbar shows one row of cards that scrolls sideways: every picked element first, then the elements drawn nearest the pick and not in it. Each card is the same height and as wide as its element's shape (a small element is fitted, a very wide or tall one is cut to fit), with a still of the element at the note's start (its icon when it is drawn only later in the stretch), its name and what it holds (its words, a video's length, an image's size). A picked card has the selected tone behind it and a card that could join has the surface tone; nothing else marks the difference. A press adds or takes out the element and the card stays where it is, so the next press lands where the finger already is; a pick changed anywhere else, or the note's start or end moved, asks for the row again, keeping the picked cards first. The last picked element's card does not take it out, since that would close the toolbar with its words. The path no longer names the picked elements: the cards do, so it shows only where they are (the group, the composition) or a frame or a stretch. Cards carry no tooltip, so Esc still closes the toolbar after a hover. _Changed 2026-12-07, replacing "已选 over 附近: a chip moves between them" (two rows of text chips): a name alone did not say which element on the frame it was, and a chip jumping between rows moved under the finger._
 - **No path of levels.** The toolbar once had a breadcrumb over its cards (a frame or a stretch › the element › its asset › the nested composition › the film). It said again what the cards and the time chips already say, and its words (组件, 素材, 合成, 整段) are the document's, not a person's: someone giving feedback points at things and talks, and the agent widens the scope itself from what the note records. So there is none: when no element is picked (批注's subject, a frame, a nested composition, a track, the film) one chip in the icon the Studio draws it with says what it is about, and a pick that grows never resizes the toolbar.
@@ -119,180 +121,23 @@ _Accepted 2026-12-05._
 - **A layer's tab** (a nested composition, inline or named, or one element opened alone): that nested composition (合成 intro) or element (组件 demo-card).
 - **Any other library item's tab** (_added 2026-12-08_): the item itself, recorded as `add_note { on: "<kind>:<name>" }` (`ops/note-on.ts`) and listed, read in the inbox, answered and handled as a composition's notes are. A reference video or an asset plays on the stage, so its note is at the playhead (or a stretch, or a circled region in the video's own pixels) and sits on its play bar's row; a sound has a clock too, so its tab is the preview a video's is (Vain, 2026-12-09: no sound-only UI): a card with its icon and name where the frame would be (`studio/features/sound-frame.tsx`), the same play bar with the comment row above it, play, volume and loop, the sound played in the app on the playhead's clock, and its timeline (`timeline { media }`, `ops/registry/clip-timeline.ts`) carrying its notes, so they are taken at the playhead or over a stretch and sit on the bar's row as a video's do; a picture has no clock, so a note on it is on it whole or on a part a box dragged over it circles (its own pixels, `studio/features/picture-region.tsx`), and a rule, a skill or a code file is commented on whole. What each kind can point at follows what a composition offers for the same thing: time where it has time, a region where it has pixels (Vain, 2026-12-09). A tab with no play bar (a picture, a text) has a row of its own under it with only what a video's row starts with, 批注 and 交给 Agent (Vain, 2026-12-09: the same feel on every tab); its comments are listed and opened from 交给 Agent, where a press on a row opens the comment over the item (`studio/features/item-notes.tsx`). Good and bad marks stay on what keeps a frame of what they judge (a composition, an asset, a video): the toolbar shows no thumbs on a picture, a sound or a text. Before, only a composition's tab had 批注, which left videos, pictures and skills with nothing to point an agent at.
 
-It is its own thing beside the pick (`subject` in `studio/features/feedback.ts`): the selection toolbar opens on it, its path the moment (画面 1.20 s, or a stretch once its end is pulled) and the object; nothing is picked, what was picked stays picked and outlined, and Esc or ✕ close the toolbar back to that pick. A pick made while it is open takes the toolbar back. The note records the object alone (`add_note` with `element` for a layer's tab, none at the root) at that moment on the composition's clock, as every note does; the agent's message adds where it falls on the element's own clock (`time-in-element`), and at the root lists what is on screen as what is here (`elements-here`), not as what the note is about. _Changed 2026-12-05, replacing "the playhead's frame with every element on it, none left out, which the note records": a comment on the whole film had picked eleven elements and named them all, which read as eleven things to fix._
+It is its own thing beside the pick (`subject` in `studio/features/feedback.ts`): the selection toolbar opens on it, its path the moment (画面 1.20 s, or a stretch once its end is pulled) and the object; nothing is picked, what was picked stays picked and outlined, and Esc or ✕ close the toolbar back to that pick. A pick made while it is open takes the toolbar back. The note records the object alone (`add_note` with `element` for a layer's tab, none at the root) at that moment on the composition's clock, as every note does; the agent's message adds where it falls on the element's own clock (`time-in-element`), and at the root lists what is on screen as what is here (`elements-here`), not as what the note is about. Each element the message brings carries its time in the film (`time`) and, where it is on screen then, the moment or its part of the stretch on its own clock (`own`, where its keyframes are); over a stretch also that part on the film's clock (`in-range`), so an element that shows for only part of the stretch is not read as being in all of it (`elementTimeAttrs` in `ops/where.ts`, the same fields `list_notes` gives over MCP). _Changed 2026-12-05, replacing "the playhead's frame with every element on it, none left out, which the note records": a comment on the whole film had picked eleven elements and named them all, which read as eleven things to fix._
 
 Costs: a comment meant for two elements on the frame is made by picking them first (a click each); 批注 no longer gathers them.
 
-Enforced by: `studio/test/comment-previewed.test.tsx` (web target, light and dark: the root with a pick kept, a nested composition's tab, an element's tab; each note's moment and object), `comment-frame.test.tsx`, `frame-keys.test.tsx`; `test/chat.test.ts` (`time-in-element`, and no element at the root); `studio/test/item-notes.test.tsx` (a video at the playhead and over a stretch in a circled region, a picture whole and in a circled part, a sound at a moment and over a stretch) and `test/note-on.test.ts` (a note on any item: listed, in the inbox, answered, refused when the item is not there).
+Enforced by: `studio/test/comment-previewed.test.tsx` (web target, light and dark: the root with a pick kept, a nested composition's tab, an element's tab; each note's moment and object), `comment-frame.test.tsx`, `frame-keys.test.tsx`; `test/chat.test.ts` (`time-in-element`, `in-range` and `own`, and no element at the root), `test/note-where.test.ts`; `studio/test/item-notes.test.tsx` (a video at the playhead and over a stretch in a circled region, a picture whole and in a circled part, a sound at a moment and over a stretch) and `test/note-on.test.ts` (a note on any item: listed, in the inbox, answered, refused when the item is not there).
 
-## 8. Baked frames: the whole film, made ahead on the device, heaviest and nearest first
+## 8. Baked frames: removed with the DOM stage
 
 <a id="baked-frames"></a>
-_Proposed 2026-12-06; supersedes #490's draft (lossless zstd frames). Measured on a MacBook Air M3 and in the cloud
-(no GPU), on `moga-promo` 42–46 s (240 frames, 1080p60) and five stress stretches (`scripts/stress-project.ts`)._
-
-**Need.** The preview plays a film at its own frame rate (60 for a 1080p60 film), on the device, after the first time
-everywhere, without the Studio's own UI ever waiting. Baking is never shipped in a project: each device makes its own,
-in its own cache, when it is quiet (`studio/background.ts`), and drops it when an edit changes a frame's key.
-
-### Preview transitions observed at a800903f
-
-```mermaid
-stateDiagram-v2
-    [*] --> Checking: composition, revision or settings change
-    Checking --> Available: matching file in bake_status
-    Checking --> Queued: absent
-    Queued --> Baking: scheduler starts one second
-    Baking --> Queued: interrupted
-    Baking --> Available: published or kept
-    Baking --> LiveOnly: failed or skipped
-    Available --> LiveOnly: evicted
-    Available --> PlayingVideo: play and decoder returns a picture
-    PlayingVideo --> PlayingVideo: late picture or brief hold
-    PlayingVideo --> LivePaint: miss or hold times out
-    Available --> LivePaint: pause or scrub (decoder only warmed)
-    LiveOnly --> LivePaint: play or scrub
-```
-
-The wait counted both Available and LiveOnly. Its track drew Available plus the in-flight fraction, clipped to the visible
-time range ahead of the handle. With four published seconds and eight skipped in a sixteen-second wait, the words
-therefore read 12 / 16 s while four seconds of the track were filled. The screenshot alone does not identify which
-individual attempts failed. A stage that stayed paused also had no notification when its requested frame became decodable.
-
-### Frame selection and coverage
-
-```mermaid
-stateDiagram-v2
-    [*] --> Live: play, pause or seek
-    Live --> Decoding: current variant has a published segment
-    Decoding --> Baked: exact requested frame arrives
-    Decoding --> Live: missing file, decoder failure or new request
-    Baked --> Baked: another exact hit, including a repeated request
-    Baked --> Live: seek miss, edit, view change or eviction
-    Live --> Decoding: segment published, retried or selected again
-```
-
-For each second, the editor checks the current variant's published files, queues what is missing, and associates each
-attempt with a request ID. An interrupted attempt can run again. A completed, kept file adds coverage. A skipped or
-failed attempt releases the wait to play that second live. Decoder failures and recoveries name the segment file so
-a reply from another variant cannot change the current track. A missing or incomplete byte range removes that file
-from usable coverage. A publication notification retries it under a stationary playhead, even with the same filename.
-
-The wait's numerator is the duration covered by usable files **within the requested stretch**, including fractional
-first and last seconds. The denominator is that stretch's duration. The same intervals draw the buffered track in
-its visible time window. The current capture alone has an accent fill. Its frames enter the numerator after publication.
-
-The opened inline composition has its own segment key and camera view. A solo, a hidden element, or a value being
-tuned needs the live view. A view with a transparent ground also stays live because the segment codecs have no alpha.
-A transparent overlay on an opaque composition is captured together with what shows through it. A paused decoder
-redraws only the latest request. Inspection measures live layer geometry at the requested time, including over a
-baked picture.
-
-**Live or baked** (_proposed 2026-12-12, being built on `feature/live-or-bake`_). Only a second this device was seen
-dropping frames on while playing it live is baked unasked: on a Mac mini every second of the five window-size scenarios
-played live in time (95th percentile frame 3–10 ms, at most 19 ms), and baking them all filled 12.6 GiB
-([numbers](../../bench/live-or-bake/README.md)). While the stage plays, it counts the frames it paints itself and those its clock skipped between them
-(`runtime/frame-pace.ts`); a second that skipped more than a tenth is heavy and is baked at once, after what bake, then
-play waits for. Not the gaps between frames: on a 144 Hz display a 60 fps film that keeps up still shows frames two
-refreshes apart, so every second of the promo measured 28–32 ms at the 95th percentile, while the two that dropped
-frames skipped 8–14 of 60 and the rest at most 3. A heavy second counts as light again only after two plays in a
-row keep up (`studio/features/pace-book.ts`). A second not played yet plays live; bake, then play still bakes every
-second it waits for. A trial paint in the bake helper cannot tell them apart (36–400 ms a frame, mostly reading the
-picture back: 2.5–466× the live cost). Past the disk budget, the frames of a second seen playing live in time go
-first, before any farther from the playhead (`frameRank`, `ops/bake-frames.ts`). Reading a baked frame back is decoded
-on worker threads (`ops/frame-decode.ts`: one thread read 4K at 22 fps); the stage reads six at once and, while
-playing, starts only reads that arrive before their frame is due. A frame is written as MOG2
-(`ops/preview-rgba.ts`): eight chunks of rows, each its own Zstandard frame, so one frame decodes on eight threads at
-once, behind an XXH3-128 instead of a SHA-256. Of the encodings tried on real bakes (bench/live-or-bake section F),
-these two won: 6.4 ms instead of 34 for one 4K frame on free threads at 0.3 % more bytes, and 0.4 ms instead of 6.25
-for its checksum, which only has to find a damaged file in a cache. Other zstd levels, the Paeth predictor and LZ4
-lost on size or time. Frames written before stay readable.
-
-**Order.** What goes first:
-
-1. frames just ahead of the playhead that this device cannot paint live at the film's rate (a frame that took longer
-   than 1000 / fps ms when it was last painted here);
-2. the other stretches it cannot paint live, nearest the playhead first;
-3. everything else, outward from the playhead, until the film is done.
-
-**Store: hardware video segments.** One HEVC (H.264 where HEVC is missing) segment per second of film, 4:2:0, one GOP,
-about 10–20 Mbit/s, encoded and decoded by the platform (VideoToolbox, Media Foundation, WebCodecs). Measured:
-
-| per 1080p frame, worst frame against the captured one | size     | worst PSNR | encode  | decode   |
-| ----------------------------------------------------- | -------- | ---------- | ------- | -------- |
-| zstd-1 bands, lossless (WeftCut's L2)                 | 37–1956K | lossless   | 4–25 ms | 11–17 ms |
-| JPEG q97 4:2:0 (#531's)                               | 58–581K  | 31.6 dB    |         | 10–47 ms |
-| HEVC 4:2:0 20 Mbit/s, VideoToolbox (M3)               | 26K      | 47.3 dB    | 170 fps | 240 fps  |
-| HEVC 4:2:0 10 Mbit/s, VideoToolbox (M3)               | 15K      | 45.3 dB    | 162 fps | 240 fps  |
-
-- A frame's picture is "visually lossless" (decided 2026-12-06 on side-by-side crops): 4:2:0 is accepted, though
-  saturated edges measure 41–42 dB and a 4K test pattern 31 dB. VideoToolbox on the M3 cannot encode 4:4:4 (its rext
-  profile gives 4:2:2 10-bit, no better here).
-- The whole 94 s film is about 85–150 MB, against 550–600 MB as JPEG or zstd.
-- Jumping to any frame in the app's process (AVFoundation, a fresh decode from the keyframe): 20 ms p50, 27 ms p95.
-  A player that keeps its decoder steps on without decoding again; to be measured in the real component.
-- JPEG 4:2:0 at q97 misses 45 dB on colourful detail (41.4 dB on a depth-of-field wall); #531's frames move to the
-  segments.
-
-**Capture (desktop): WKWebView, one per helper process, no waiting for the screen.** Each frame is painted with
-`renderFrameIndex(n)`, proved by a marker row and read back with `takeSnapshot` at full size (no screenshot):
-
-| capture on a MacBook Air M3 | waiting 2 animation frames | not waiting |
-| --------------------------- | -------------------------- | ----------- |
-| 1 view                      | 28 fps                     | 62 fps      |
-| 4 views in one process      | 59 fps                     | 98 fps      |
-| 4 processes, one view each  | 104 fps                    | **119 fps** |
-| 8 processes                 | 109 fps                    | 105 fps     |
-
-Not waiting gives the same pixels (240 of 240 frames identical, largest channel difference 0). Views in one process
-share its main thread (held up to 210 ms with four), so each view gets a process of its own; four is the M3's best.
-The pipeline is about 2× real time end to end (the capture is the bottleneck): the sample's 94 s in under a minute.
-The views must stay on screen (WebKit stops painting a covered view): small windows now, an occlusion switch to come.
-Windows (WebView2 with Windows.Graphics.Capture) is not measured yet.
-
-**The iPad (web).** No capture runs in the page (it would hold the UI), and WebKit has no HTML-in-Canvas yet, so the
-iPad paints live (decision of 2026-12-05: drop frames, never crash) and plays baked segments only where a desktop made
-them. Its WebKit plays 1080p60 HEVC and H.264 segments at 60 fps in Playwright's iPad profile (0 dropped frames).
-
-**Key.** A frame's key is `bakeFrameKeyer` (`core/bake-key.ts`, the render cache's `frameKeyer`); a segment is valid
-while every frame in it keeps its key. The segment also records its encoded scale and motion blur. Frames that draw
-a code element include its drawing-buffer scale. Switching back to a preview setting can therefore reuse its completed
-seconds. The Studio confirms each variant against the files on disk with `bake_status` before showing its coverage or queuing missing seconds.
-
-The preview header shows the encoded dimensions. They follow the whole frame fitted in device pixels, capped at the
-composition's size, multiplied by the chosen resolution and rounded up to a supported bake scale. Panel drags apply
-the new scale on release. Zooming the time axis changes which part of the baked ranges is visible.
-
-The stage fills the panel throughout a panel drag. Letting go leaves its displayed geometry in place. A zoomed
-preview sends the zoom, centre and film aspect ratio. The stage fits the picture against both dimensions of its
-actual viewport, so either axis can start limiting the fit between messages. The integer viewport includes the
-fitted whole frame on both axes. This keeps a fractional pixel at its edge from becoming several pixels at 8×.
-
-`pnpm verify:panel-resize` checks inner sizing, the presentation of the child surface and zoomed framing with TLC.
-The zoom model compares image width, height and both offsets against the Studio's layout for landscape and portrait
-films. The surface model checks that a settled final width survives release, and reproduces the former outer-scale
-handoff. If a platform still has intermediate layouts queued during a fast reversal, they can arrive after release.
-
-**Cache.** Files in the project's cache directory, beside the render cache; least recently used out, down to 90 % of a
-budget (10 % of the disk, 4–64 GiB); the open composition's current segments go last.
-Frame preview's lossless frames (_changed 2026-12-11_): past the budget (16 GiB on a computer) the frames folder drops
-to 80 % at once, frames no current revision names first, then this revision's farthest from the playhead the Studio
-sends with each bake. It never drops a frame nearer than the second being baked: when only those are left, the bake
-stops and that second plays live. Such a second is baked again once the playhead arrives in it or within two seconds
-before it (`retryNear` in `studio/features/bake-preview.ts`), once per arrival, since the frames the budget drops are
-then the ones farther from the new playhead; a second that failed or that the bake skips is not.
-Frame preview is on by default on macOS (_decided 2026-12-11_): at the window's bake size, 4K at 0.5 and the 1080p,
-code and 60 s scenarios played as much from the cache as segments did, scrubbed 2–12× faster and showed an edited
-frame baked 4–15× sooner, for up to 30 % longer cold bakes and 10–40× the disk
-([numbers](../../bench/preview-frames/README.md#at-the-windows-bake-size-default-on)). 4K baked whole still plays
-mostly live (the read-ahead cannot keep up with 33 MiB frames); the switch in Settings › General turns it off.
-
-**The module.** One owner per platform runs the queue (current > ahead > background): `want(range, priority)`,
-`show(n)`, `pause()`. On the desktop it is a helper process the app starts (the capture processes, the encoder, the
-files), and a native component laid over the stage shows the decoded frame (nsh native components, no JavaScript on the
-way). The stage only asks `show(n)` before it paints and hides the picture on any live draw.
-
-Benches: `bench/bake-mac/run.ts` (capture modes, encode, PSNR, decode, seek; macOS), `scripts/stress-project.ts`.
+_Proposed 2026-12-06; removed 2026-12-17._ The Studio's DOM stage baked seconds of the film ahead on the device
+(`bake` and `bake_status`, the Studio's bake, then play button, the play bar's buffered stretches and the timeline's
+cache bar), so a heavy stretch played at the film's rate after the first time. On every desktop the preview is now
+drawn natively by MOGA's engine with wgpu, on its own thread at the film's rate (`studio/features/native-stage.tsx`,
+1.0 has no web view and no fallback), so nothing on the desktop bakes, and the Studio no longer asks for it. The web
+version's engine preview keeps its own bake of the frames it cannot draw in time (`runtime/engine-bake.ts`,
+`ops/engine-baked.ts`, [web §7](web.md#baked-frames)). The design and its measurements are in this file's history before the
+removal; `bench/live-or-bake/` keeps the numbers MOG2 was chosen on.
 
 ## 9. No effects to sync state
 
@@ -399,6 +244,8 @@ Why: the colour picker reported every pointer move (nsh's `ColorPicker` `onChang
 
 One module and one table (`studio/features/held-value.ts`, `HELD`): a held value is `idle`, `holding` (drawn, nothing written), `writing` (its one write on its way) or `settling` (written, the stage still drawing it until it has loaded the write), and every move is checked against the table. A kind of value plugs in with an adapter, the one place that knows how it is drawn and written (`held-param.ts` for the params panel); a new tunable value writes an adapter and gets the rest. The rules the module keeps, model-checked with TLC (`formal/held/Held.tla`, `pnpm verify:held`, with a config per rule taken out that must fail): one write per press (`OneWritePerRelease`); from the first move on, the row and the stage never show a value older than the hand's, or one another device set after it (`NoFlashBack`: the stage keeps the tune until it has loaded the write; a write coming back forgets the row's draft only while it is still that value; holding a value again over its write and cancelling goes back to that write); one value held at a time, holding another lets the first go (`AtMostOneHeld`); and once the hand and other devices stop, the row and the stage show the document (`Settles`). Letting go at what the document has now writes nothing, even when another device set it meanwhile. Every held value goes through it: the params panel (`held-param.ts`), a keyframe dragged along the play bar or its value open over it (`held-keys.ts`), a design token (`held-token.ts`) and a clip's head or tail dragged on the timeline panel, a value tuned in a keyframe row's number field (`held-timing.ts`, [held edits](timeline.md#held)). When the project may no longer change while a value is held (this copy became a reader: past its plan's device limit, or its organization unpaid; `live_sync_status` says `read`), every held value is let go as Escape would, writing nothing (`cancelHeld`); a write already on its way goes on, and the server takes or refuses it.
 
+How the native stage draws a tune (`studio/ext/moga-native/src/stage.rs`, #1833): it sets the values in the composition it already has compiled (`Comp::tune` in `engine/format`), with nothing compiled again, and draws them on the next frame; the tune before is taken off first (`Comp::untune` gives each element its own params back). A value set this way is a number in its param's range, true or false, a plain colour or a point, for a param the engine reads again every frame (one that can be keyed, or a colour); it is set as a still value, as the source would read with it written there. The transform box's move, turn and scale, a panel's slider and colour, a keyframe's value and a camera move all take this path, so each move costs microseconds whatever the composition's size (2 µs for one element of the 500 KB `moga-promo.tsx`, where compiling it again took 37 ms). Only a tune that cannot be set so (a gradient, a colour token, a keyed mapping, a name the element does not take) is compiled by the loader, and a tune is never set in place over a composition compiled with values tuned in its source, so taking one off always gives the written source back. Why: the stage used to write each tune into the source text and compile it whole, and when a tuned prop was not written on the element, fetch it from the server to convert first: tens to hundreds of milliseconds a move, so the picture lagged the hand or, when the compile failed, did not move at all until the write.
+
 Enforced by: the design lint's `held/write` (`scripts/held-writes.ts`, `test/held-writes-lint.test.ts`). An `onChange` of a control that reports while it is held (`Slider`, `NumberField`, `ColorPicker`, `ColorArea`, `ColorSlider`, `ScrollBar`, `TextField`), a move handler (`onMove`, `onResponderMove`, `onPointerMove`, `onDragMove`, `onScrub`), and a component's prop that one of its own held handlers calls (`ColorValue`'s `onMove`, through any number of wrappers) may not reach an operation that `mutates`, through its own code, the file's functions or the Studio's exported ones. A call into the held-value module (`studio/features/held-*.ts`) is the way in and is not followed: it draws while held and writes once, as the hold ends. And `held/stage`: only those files call the stage's `tune` and `untune`, so what the stage draws and when it lets go stay with the table.
 
 ### The stage content has a separate lifetime
@@ -421,6 +268,7 @@ Built first for one computer (the person and their agents); a project in [live s
 - **One table.** A participant's state moves only through `PRESENCE` (`ops/presence.ts`, on `core/machine.ts`): here, looking, editing, away; leaving is allowed from any state. Model-checked with TLC (`formal/presence/Presence.tla`): states move only by the table (`TableOnly`), one that is alive and beating is never shown away (`LiveShown`, which fails without heartbeats), one with a change in flight is shown editing even while its other calls run beside it (`EditShown`, which fails unless the changes in flight are counted), editing ends once no change is in flight (`EditingEnds`, which fails if a call never answers), and one that is gone is cleared (`Cleared`); `pnpm verify:presence`.
 - **Agents say it as they call.** Every operation runs through `registry.run`, which reports the caller (`ops/presence-agent.ts`): editing at the composition and elements the call names while a change runs, looking otherwise, back to looking when it answers, and a heartbeat every 15 s between calls. A person's own calls from the Studio report nothing; the window says where it is itself (`presence_set`: the composition in front and the elements picked, said once a second at most when it changed; a heartbeat every 15 s that says its name and where again, so a server that started again has it all; gone when it closes, and said again on coming back from the page cache).
 - **Memory, never the project.** The list is the serving process's memory (`moga serve`, or the web version's worker). An agent in another process writes one small file under the project's `out/presence/` (written whole, then moved in), outside history and live sync as `out/show.json` is; the server's watcher reads it and sends the whole list on `/api/events` whenever it changes. Nothing of it is versioned or synced.
+- **What agents can see.** The existing `presence` operation shows an agent the other participants' roles, current states and selected composition, elements and time. It omits names, chats, client and device details. In Studio the answer comes from memory. Desktop chat and stdio MCP request the same view through a short-lived file pair under this project's `out/presence/`. One directory watcher serves all open windows of a project until its last event stream closes. When Studio does not answer, `scope: local-agents` limits the result to agents reporting on this computer. An empty list gives no exclusive access. Use `history` on the project copy for edits and `trail` for feedback. No device sends its private history to another.
 - **Timeouts are the server's.** Silent 30 s: away (mid-edit too: a crashed agent). Away a minute more: gone, and a file left by a killed process is removed. Looking at nothing new for 30 s: here. A state counts only when said after the last one (`stateAt`, a clock that never repeats in a process), and a file read again unchanged is no news: it does not bring one back from away.
 - **Other devices, through the room.** A live copy tells the others who is on the project on this computer (`ops/presence-live.ts`): its whole list as a `presence` message, when it changes (once a second at most), every 15 s while anyone is here, and as it joins or joins again (fresh: each other copy answers with its own, as it does for a list from a copy it did not know). The room passes lists on and keeps none (`hub/room.ts`); a reader's editing is passed on as looking, and as a copy's socket closes the room tells the others an empty list for it, unless the copy is back already on a new one. Another device's participants show on the list with its name (Desk · 在 Main), their ids after the copy's (`copy:window-…`); a list not heard again for 45 s goes, and a copy that leaves live (offline, stopped) drops them all. A viewer through a link tells nothing. Model-checked (`formal/presence/Remote.tla`): once nothing is on its way each device shows who is on the other (`Agree`, which fails without fresh, or when a late close is not checked), a copy gone is cleared, and a reader is never shown editing.
 - **Where, on the work itself.** On the frame, each other's picked or changing elements are outlined in their colour under one name tab (小林 · 5; past 20 elements, one frame round them all), and their playhead stops are lines with their face on the play bar (`presence-stage.tsx`). In the lists, small faces end the row of an element they are on (a group's row when it is inside one), with 在改 while one edits, and the tab of a composition they have in front (`presence-rows.tsx`). Away participants are left out of all of these.
@@ -446,9 +294,9 @@ _Accepted 2026-12-09 (#807)._
 
 A person reviewing a film leaves many notes and wants them read together, as a code review's comments go together when it is sent. So every note the selection toolbar keeps is held (`held`): no agent sees it, in `inbox`, `wait_feedback`, `timeline` or `trail`. The toolbar has one way to keep a note, 批注, with the chat on the rail or not; there is no quote or send beside it, since handing the batch covers both.
 
-交给 Agent · n, by 批注 under the play bar, counts what is held and opens the batch (it sends nothing by itself): each note can be sent alone or deleted, and the notes handed before are listed with whether an agent has read them. The built-in agent and agents outside MOGA are kept apart, each with its own button, never chosen for the person:
+交给 Agent · n, by 批注 under the play bar and at the foot of 反馈's 批注 side ([feedback §15](feedback.md#feedback-panel)), counts what is held and opens the batch (it sends nothing by itself): each note can be sent alone or deleted, and the notes handed before are listed with whether an agent has read them. The built-in agent and agents outside MOGA are kept apart, each with its own button, never chosen for the person:
 
-- 内置 Agent (the chat's icon), to the built-in agent, only with the chat on the rail: the notes go into its composer as quotes, to add a line to. They are marked `toChat`, and no agent outside MOGA sees them.
+- 内置 Agent (the chat's icon), to the built-in agent, only for a person who works with it ([agent mode](feedback.md#agent-mode)) and keeps 反馈 on the rail: the notes go into its composer as quotes, to add a line to. They are marked `toChat`, and no agent outside MOGA sees them.
 - 外部 Agent, to agents outside MOGA (over MCP or the CLI): one waiting in `wait_feedback` gets the batch at once (a green dot on the button says one waits; `wait_feedback` writes `library/waiting.json`, local to the computer, as `moga mcp` runs in a process of its own), else it waits for the next agent that reads its inbox. Neither button carries a count (交给 Agent · n does) or a line of words: each names its recipient directly and describes delivery on hover. 内置 Agent uses the chat icon with a paper plane, 外部 Agent a bot with a note (`Button` `iconBadge`).
 
 ## 18. Setting up a model service says what it still needs, as the service named it
@@ -484,8 +332,8 @@ The canvas picture matches the SVG one but for antialiased edges: 0.009 % of the
 half) and, in JS, the geometry and the key.
 
 **How After Effects does it.** A layer is rasterized into a buffer and the comp is composited from buffers, never one
-live node per layer; a layer whose inputs did not change keeps its buffer; RAM preview keeps whole frames (our baked
-frames, [8](#baked-frames)).
+live node per layer; a layer whose inputs did not change keeps its buffer; RAM preview keeps whole frames (the web preview's
+baked frames, [8](#baked-frames)).
 
 **The decision.**
 
@@ -527,26 +375,20 @@ guard taken out must fail: a key without the theme (`NoTheme`), a key of every e
 **Next.** A run redraws only the boxes of its dirty elements (dirty rectangles) when few of them changed; the stage
 measured on the Mac's GPU; other components that draw many of themselves (texts, simple boxes) learn `paint`.
 
-## 20. Only a composition opens
+## 20. Previewing a source and editing an element
 
 <a id="only-compositions-open"></a>
-_Accepted 2026-12-09._
+_Revised 2026-12-16._
 
-As in After Effects, where a shape, text or solid layer cannot be opened and a precomp opens as a composition, only a
-composition opens in a preview tab of its own: a composition of the project, a composition element nested in the one in
-front (it opens the composition it shows), or an inline one. A shape, a text, a picture, a video or a component element
-does not: a double press on its row in the tab column's element list does nothing, and the preview's right-click menu
-has no 打开 for it (`opensLayer` in `studio/features/feedback.ts`). It is looked at where it plays, in its composition,
-and its values and keyframes are tuned there with 调整 ([21](#adjust-in-composition)). Animation made once to be used in
-several places lives in a composition, nested where it is used; elements already placed move into one with 预合成
-(`nest_elements`, [document model §8](document-model.md#nest-elements)). A library component does not open a tab of its
-own either: it is seen in a composition.
+A media tab previews the source. Its list of direct uses (`source_uses`) leads to a particular element or node in
+its composition. Two uses of the same file can have different keyframes. This list follows literal sources in TSX,
+not expressions, and skips files that cannot be read.
 
-- **Why.** An element's own tab showed one element on its own clock, so the same thing had two places to be tuned, and
-  a component's tab had a timeline it does not own. With only compositions opening, every tab is a composition, every
-  element has its time range in one, and what is reused is a composition.
-- **Tabs already open.** An element's tab kept from before still shows (its values list stays at the column's foot);
-  nothing opens a new one.
+The default is to adjust values in the composition ([21](#adjust-in-composition)). Double pressing a nested
+composition still opens it. Double pressing another element in the list isolates it, as does **单独查看** on its expanded row. Its tab plays the
+same element on its parent's clock, with a flat list of values and just one set of property chips above the
+play bar. The count filters the list to animated values. This view owns no document or keyframes. The TSX node
+tree edits values in place. To reuse an animation, nest the composition that owns it.
 
 ## 21. An element's values and keyframes are tuned in its composition (调整)
 

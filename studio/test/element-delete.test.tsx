@@ -2,7 +2,7 @@
 // frame) picks it and offers 删除 last, in the error colour; it takes the element out of the composition in one change,
 // and the snack bar's 撤回 brings it back. Delete (Backspace) does the same to what is picked, and ⌘Z undoes it. A
 // double click on a nested composition's row opens it in a tab of its own, as the menu's 打开 does; on any other
-// element's, nothing (only a composition opens). Desktop and iPad sizes,
+// element, it isolates the placement. Desktop and iPad sizes,
 // light and dark; pictures land in out/studio-nsh/element-delete-*.png.
 // Against a running `moga serve` on its default port: nsh test --target web test/element-delete.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -49,7 +49,7 @@ for (const size of SIZES)
         // a right click on a row picks it and offers the preview's menu, 删除 last
         await app.rightClick('id:element-row-demo-card');
         await app.waitFor('id:menu-delete', { timeout: 3000 });
-        // a shape does not open: only a composition does (docs/decisions/studio.md#only-compositions-open)
+        // the composition menu action is distinct from isolating an element
         expect(app.shows('id:menu-open')).toBe(false);
         expect(app.shows('id:menu-copy-id')).toBe(true);
         await openWords(app);
@@ -95,13 +95,6 @@ for (const size of SIZES)
         await app.wait(300);
         await app.keyboard.press('Escape');
 
-        // a double click on a text's row opens nothing (only a composition opens); on a nested composition's, it opens
-        // that composition in a tab of its own
-        // (a slow headless page can take longer than a double click between two presses: then it tries again)
-        await app.press('id:element-row-demo-caption');
-        await app.press('id:element-row-demo-caption');
-        await app.wait(1000);
-        expect(app.shows('id:tab-doc-layer:list-demo##demo-caption')).toBe(false);
         const opened = 'id:tab-doc-layer:list-demo##demo-inner';
         for (let i = 0; i < 3 && !app.shows(opened); i++) {
           await app.wait(600);
@@ -117,3 +110,41 @@ for (const size of SIZES)
         await app.wait(1500);
       }
     }, 150000);
+
+test('double press isolates a text placement and returning restores the composition', async () => {
+  const app = await open('./elements-entry.tsx', {
+    locale: 'zh-CN',
+    width: 1440,
+    height: 900,
+    network: 'live',
+    storage: {
+      'moga.server': process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790',
+      'moga.ask-analytics': 'off',
+      'moga.settings': ZH,
+      'moga.launcher': 'off',
+      'moga.tabs': JSON.stringify({ width: 240 }),
+    },
+  });
+  await app.waitFor('id:stage-ready', { timeout: 30000 });
+  await app.keyboard.press('f6');
+  try {
+    await app.waitFor('id:element-row-demo-caption', { timeout: 15000 });
+    // A text element opens on its parent's clock. Its own tab keeps the parent available.
+    const caption = 'id:tab-doc-layer:list-demo##demo-caption';
+    for (let i = 0; i < 3 && !app.shows(caption); i++) {
+      await app.wait(600);
+      await app.press('id:element-row-demo-caption');
+      await app.press('id:element-row-demo-caption');
+      await app.wait(1000);
+    }
+    await app.waitFor(caption, { timeout: 5000 });
+    await app.waitFor('id:param-list', { timeout: 5000 });
+    await app.press('id:tab-handle-composition-list-demo');
+    await app.waitFor('id:element-row-demo-inner', { timeout: 5000 });
+
+    expect(app.shows('id:param-list')).toBe(false);
+  } finally {
+    await app.keyboard.press('f7');
+    await app.wait(1000);
+  }
+}, 90000);

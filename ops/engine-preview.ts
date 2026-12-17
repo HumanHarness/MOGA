@@ -1,14 +1,16 @@
 // What the Studio's preview through the engine loads (docs/decisions/gpu-engine.md, "The Studio's preview through the
 // engine"): a composition converted to the engine's source, as an engine export converts it (ops/engine-render.ts), with
 // every file it imports, by path, as the Wasm engine's `loadFiles` reads them.
+import { mapSource, type Mapping } from '../core/mapping-input.ts';
 import { findElement } from '../core/tsx-attr.ts';
 import { projectSheet } from './project-fonts.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isTsxPath, printTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
-import { tsxSounds } from '../core/tsx-sounds.ts';
-import type { Compiled, Sound } from '../core/types.ts';
+import type { Compiled } from '../core/types.ts';
 import { engineSource, type Tune } from './engine-render.ts';
+import { probeMedia } from './media-read.ts';
+import { referenceFile } from './references.ts';
 import type { Target } from './project.ts';
 
 export type EngineFiles = { entry: string; files: Record<string, string> } | { skipped: string };
@@ -40,9 +42,9 @@ export function sourceFiles(file: string, at?: { root: string; read: (rel: strin
 }
 
 /** A composition's engine source, or why the engine cannot draw it exactly (the preview then keeps the DOM stage). */
-export function enginePreview(dir: string, composition: string, compiled: Compiled, theme?: string, tune?: Tune | null): EngineFiles {
+export function enginePreview(dir: string, composition: string, compiled: Compiled, theme?: string, tune?: Tune | null, files?: string): EngineFiles {
   const target: Target = { composition };
-  const made = engineSource({ dir, target, compiled, theme, tune });
+  const made = engineSource({ dir, target, compiled, theme, tune, files });
   return 'skipped' in made ? made : sourceFiles(made.file);
 }
 
@@ -57,7 +59,7 @@ export function tsxPreview(
   parse: (text: string) => TsxTree,
   tune?: Tune | null,
   read?: (rel: string) => string,
-): EngineFiles & { pickable?: Record<string, string>; sounds?: Sound[] } {
+): EngineFiles & { pickable?: Record<string, string> } {
   const file = path.resolve(dir, rel);
   if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || (!read && !fs.existsSync(file))) throw new Error(`no TSX composition ${rel}`);
   const got = sourceFiles(file, read ? { root: dir, read } : undefined);
@@ -67,7 +69,11 @@ export function tsxPreview(
       const found = id.includes('/') ? findElement(tree, id) : null;
       const el = found ? ('why' in found ? null : found.el) : findEl(tree.root, id);
       if (!el) continue;
-      for (const [prop, value] of Object.entries(props)) if (value !== undefined) el.attrs[prop] = attrSource(value);
+      for (const [prop, value] of Object.entries(props)) {
+        if (value && typeof value === 'object' && '$mapping' in value && 'expected' in value) {
+          if ((el.attrs[prop] ?? null) === value.expected) el.attrs[prop] = mapSource(value.$mapping as Mapping);
+        } else if (value !== undefined) el.attrs[prop] = attrSource(value);
+      }
     }
     got.files[got.entry] = printTree(tree);
   }
@@ -80,7 +86,7 @@ export function tsxPreview(
     }
   };
   if (root) walk([root]);
-  return { ...got, pickable, sounds: tsxSounds(tree) };
+  return { ...got, pickable };
 }
 
 const findEl = (els: TsxEl[], id: string): TsxEl | undefined => {
@@ -98,6 +104,37 @@ export const attrSource = (v: unknown) => (typeof v === 'string' ? JSON.stringif
  * `pick`, `hit` and `follow` (the engine's marks carry every id it drew, its own groups' too). */
 export function pickable(compiled: Compiled): Record<string, string> {
   return Object.fromEntries(compiled.groups.flatMap((g) => g.layers.map((l) => [l.id, g.id])));
+}
+
+/** A reference video as the engine's source (studio/features/native-stage.tsx, #1499): a composition of the video's own
+ * size, rate and length that draws it whole, so the native preview plays a reference on the same stage, frame by frame,
+ * as it plays a composition, with its sound when it is under media/. `ref` is a path in the project, or the absolute
+ * path of a linked reference (`linked`: the project's `references`); anything else throws, as `/reference` refuses it. */
+export function referencePreview(
+  dir: string,
+  ref: string,
+  linked: string[],
+): { entry: string; files: Record<string, string>; pickable: Record<string, string> } {
+  if (path.isAbsolute(ref) && !linked.map((r) => path.resolve(dir, r)).includes(path.resolve(ref))) throw new Error(`reference "${ref}" is not linked`);
+  const file = referenceFile(dir, ref);
+  const probe = probeMedia(file);
+  const v = probe.video;
+  if (!v || !probe.duration) throw new Error(`reference "${ref}" has no video to play`);
+  const fps = v.fps ?? 30;
+  // named from the project when it is in it, as the engine's sound track then names it, and the stage server reads a
+  // sound only from there (studio/ext/moga-native/src/sound.rs)
+  const rel = path.relative(dir, file).split(path.sep).join('/');
+  const src = rel.startsWith('../') || path.isAbsolute(rel) ? file.split(path.sep).join('/') : rel;
+  const entry = path.join(path.resolve(dir), 'out', 'engine', 'reference.tsx');
+  const text = [
+    'export default (',
+    `  <Composition id="reference" width={${v.width}} height={${v.height}} fps={${fps}} duration={${probe.duration}}>`,
+    `    <Video id="reference-video" src={${JSON.stringify(src)}} x={${v.width / 2}} y={${v.height / 2}} w={${v.width}} h={${v.height}} />`,
+    '  </Composition>',
+    ');',
+    '',
+  ].join('\n');
+  return { entry, files: { [entry]: text }, pickable: {} };
 }
 
 /** The folders the Studio's native preview reads itself (studio/ext/moga-native/src/stage.rs, #1499): the runtime

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseTsx } from '../ops/tsx-parse.ts';
-import { keyEdit, keyCounts, tsxParams, type KeyAsk } from '../studio/features/tsx-keys.ts';
+import { keyEdit, keyCounts, propertyControl, tsxParams, type KeyAsk } from '../studio/features/tsx-keys.ts';
 import { sourceOf, valueAt, valueOf, type Stop } from '../core/tsx-values.ts';
 
 const FILE = `export default (
@@ -190,6 +190,15 @@ test('layer transforms and numeric node values share one keyframe row', () => {
   assert.ok(p.params.some((x) => x.name === 'card/bar/w'));
 });
 
+test("a value's label names its attribute as the Studio's words do, by its node's tag", () => {
+  const tree = parseTsx(FILE.replace('<Layer id="card">', '<Layer id="card" scale={[{ at: 0.5, value: 1.25 }]}>'));
+  const p = tsxParams('compositions/keys.tsx', tree, true, (tag, attr) => `${tag}:${attr}`);
+  assert.equal(p.params.find((x) => x.name === 'card/scale')?.label, 'card · Layer:scale');
+  assert.equal(p.params.find((x) => x.name === 'card/bar/w')?.label, 'card · bar · Rect:w');
+  // unnamed, an attribute reads as written
+  assert.equal(tsxParams('compositions/keys.tsx', tree, true).params.find((x) => x.name === 'card/bar/w')?.label, 'card · bar · w');
+});
+
 test('focus addresses the layer clock and keeps identically named nodes apart', () => {
   const tree = parseTsx(
     FILE.replace('<Layer id="card">', '<Layer id="card" start={1}>').replace(
@@ -212,4 +221,60 @@ test('focus addresses the layer clock and keeps identically named nodes apart', 
       ['second/bar', 1],
     ],
   );
+});
+
+import { sampler } from '../studio/features/param-now.ts';
+
+test('typed holds keep the preceding value through the last frame, including a backwards seek', () => {
+  for (const [a, b] of [
+    [true, false],
+    ['left', 'center'],
+    ["don't, go: now", 'line\n"two"'],
+    ['#ff0000', '#0000ff'],
+  ] as const) {
+    const stops = [
+      { at: 0, value: a },
+      { at: 1, value: b, ease: 'hold' },
+    ];
+    const v = valueOf(sourceOf({ kind: 'keys', numeric: false, stops }));
+    assert.ok(v.kind === 'keys');
+    assert.deepEqual(v.stops, stops);
+    const read = sampler(
+      stops.map((s) => ({ t: s.at, v: s.value, ease: s.ease })),
+      {},
+      'light',
+    );
+    assert.deepEqual([1, 0, 0.5, 29 / 30, 1].map(read), [b, a, a, a, b]);
+  }
+});
+
+test('the Studio samples plain TSX keys linearly without a document spring', () => {
+  const tree = parseTsx(FILE.replace("ease: 'out'", "ease: 'linear'"));
+  const row = tsxParams('keys.tsx', tree);
+  const sample = (prop: string, t: number) => sampler(row.params.find((p) => p.name === prop)!.stops!, {}, 'light')(t);
+  assert.equal(sample('card/bar/w', 0.5), 120);
+  assert.equal(sample('card/dot/fill', 1), '#fad292');
+});
+
+test('TSX fields keep numeric entry alongside declared and inferred sliders', () => {
+  const override = { min: 0.2, max: 0.9, step: 0.05 };
+  const tree = parseTsx(
+    'export const meta = ' + JSON.stringify({ controls: [{ type: 'slider', element: 'card/bar', attr: 'opacity', ...override }] }) + ';\n' + FILE,
+  );
+  const custom = propertyControl(tree, 'card/bar', 'Rect', 'opacity', valueOf('{0.4}'));
+  assert.deepEqual(custom.slider, override);
+  assert.deepEqual(custom.declared, override);
+  const editor = (attr: string, source: string, tag = 'Layer') => propertyControl(tree, 'card', tag, attr, valueOf(source));
+  const opacity = editor('opacity', '{[{ at: 0, value: 0 }, { at: 1, value: 1 }]}');
+  assert.deepEqual(opacity.slider, { min: 0, max: 1, step: 0.01 });
+  assert.equal(opacity.field, 'wide');
+  assert.equal(editor('rotate', '{720}').declared, null);
+  assert.equal(editor('rotate', '{720}').slider?.max, 360);
+  assert.equal(editor('volume', '{1}', 'Audio').slider?.max, 2);
+  assert.equal(editor('volume', '{1}', 'Null').slider, null);
+  assert.equal(editor('scale', '{1}').slider?.max, 4);
+  assert.equal(editor('opacity', '{(t) => t}').slider, null);
+  assert.equal(editor('x', '{20}').field, 'number');
+  assert.equal(editor('fill', '"#222222"').field, 'color');
+  assert.equal(editor('muted', '{true}').field, 'boolean');
 });

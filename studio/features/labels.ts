@@ -1,6 +1,7 @@
 // The label and icon of a composition the Studio names (info's list), and the colour of a track or a library row
 // (ui/labels.ts holds the lists and how a label is drawn).
 import { info, timeline } from '../store';
+import { nodeIcon } from './node-look';
 import { DEFAULT_ICON, LOOK, iconOfComposition, kindLabel, labelOf, type Label } from '../ui/labels';
 import type { IconName } from '../ui/icons';
 import type { Tone } from '../ui/icon';
@@ -19,7 +20,7 @@ export const compositionIcon = (name: string | null | undefined): IconName => ic
 type TrackLook = { type?: string; composition?: string | null; group?: { label?: string; icon?: string } };
 /** A timeline track's colour: its element kind's, or the label of the composition a nested element shows. */
 export const trackLabel = (t: TrackLook): Label | undefined =>
-  t.group ? labelOf(t.group.label) : t.composition ? compositionLabel(t.composition) : t.type ? kindLabel(t.type) : undefined;
+  t.group ? labelOf(t.group.label) : t.composition ? compositionLabel(t.composition) : t.type ? kindLabel(t.type === 'Camera' ? 'camera' : t.type) : undefined;
 /** Every element type's icon: the one place an element is drawn from, wherever it shows (the element list, its tab,
  * an @ mention, a chip, the search, a tool call). A new type needs its icon here. */
 const TYPE_ICON: Record<LayerType, IconName> = {
@@ -36,24 +37,34 @@ const TYPE_ICON: Record<LayerType, IconName> = {
   video: 'video',
   audio: 'music',
 };
+/** A TSX layer no JSON type names (a camera, a null; docs/decisions/camera.md) by its tag, with the icon its node has
+ * in the layer list and the properties panel, so it is the same mark in every place it is shown. */
+const tagIcon = (type: string | undefined): IconName => (type ? nodeIcon({ tag: type.charAt(0).toUpperCase() + type.slice(1), attrs: {} }) : 'box');
 /** A timeline track's icon: a group's own, the icon of the composition a nested element shows, or its element kind's. */
 export const iconOfTrack = (t: TrackLook): IconName =>
-  t.group ? iconOfComposition(t.group.icon) : t.composition ? compositionIcon(t.composition) : (TYPE_ICON[t.type as LayerType] ?? 'box');
+  t.group ? iconOfComposition(t.group.icon) : t.composition ? compositionIcon(t.composition) : (TYPE_ICON[t.type as LayerType] ?? tagIcon(t.type));
 type Timeline = NonNullable<ReturnType<typeof timeline>>;
 /** Each timeline's tracks by the elements on them, built once per timeline: a poster with a thousand elements asks for
  * every one of them, and searching every track each time made that a million steps. */
-const tracksByLayer = new WeakMap<Timeline, Map<string, Timeline['tracks'][number]>>();
-function trackOf(layer: string) {
+type Track = Timeline['tracks'][number];
+const tracksByLayer = new WeakMap<Timeline, Map<string, { track: Track; part: Track['parts'][number] }>>();
+function onTimeline(layer: string) {
   const tl = timeline();
   if (!tl) return undefined;
   let m = tracksByLayer.get(tl);
   if (!m) {
     m = new Map();
-    for (const t of tl.tracks) for (const p of t.parts) if (!m.has(p.layer)) m.set(p.layer, t);
+    for (const track of tl.tracks) for (const part of track.parts) if (!m.has(part.layer)) m.set(part.layer, { track, part });
     tracksByLayer.set(tl, m);
   }
   return m.get(layer);
 }
+const trackOf = (layer: string) => onTimeline(layer)?.track;
+/** A layer as a person reads it: its own name, else its own id. The timeline names an element inside groups by its path
+ * of ids under the composition (`intro/intro-look/headline`, core/tsx-attr.ts findElement), the key it is picked and
+ * followed by; a composition is a TSX of its own that other compositions use, so where a layer is named it is by
+ * itself, never by the groups it sits in (#1690). The key stays where something is matched or kept by it. */
+export const layerName = (layer: string): string => onTimeline(layer)?.part.name ?? layer.slice(layer.lastIndexOf('/') + 1);
 export type ElementLook = { icon: IconName; label: Label };
 /** What an element is drawn as when it is not (yet) known: a box in the default colour. */
 const UNKNOWN: ElementLook = { icon: 'box', label: labelOf(undefined) };
@@ -86,6 +97,11 @@ export function elementLook(id: string, composition?: string | null): ElementLoo
 export const elementLabel = (layer: string): Label => elementLook(layer).label;
 export const elementIcon = (layer: string): IconName => elementLook(layer).icon;
 const SOUND = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i;
+/** A file MOGA shows or plays itself (a picture, sound, subtitles, a look); any other under media/ is kept as a file. */
+const SHOWN = /\.(png|jpe?g|gif|webp|svg|avif|mp3|wav|m4a|aac|ogg|flac|opus|srt|vtt|ass|ssa|cube|mp4|mov|webm|m4v|mkv)$/i;
+const MODEL = /\.(glb|gltf|vrm|pmx|pmd|fbx|obj|usdz|stl|ply)$/i;
+/** A kept file's icon: a cube for a 3D model, else a file. */
+export const fileIcon = (name: string): IconName => (MODEL.test(name) ? 'box' : 'file');
 /** What a reference (a chip in the composer or a message) names, in its colour: a composition or an element with its
  * own icon, a nested composition, a video, a picture or a sound in its kind's colour. Nothing for the rest. */
 export function refLook(r: Pick<Ref, 'kind' | 'id' | 'composition'>): { icon?: IconName; ink?: Tone } {
@@ -96,6 +112,6 @@ export function refLook(r: Pick<Ref, 'kind' | 'id' | 'composition'>): { icon?: I
   }
   if (r.kind === 'layer') return ((l) => ({ icon: l.icon, ink: LOOK[l.label].ink }))(elementLook(r.id, r.composition));
   if (r.kind === 'reference') return { ink: LOOK.clay.ink };
-  if (r.kind === 'media') return { ink: LOOK[SOUND.test(r.id) ? 'pink' : 'green'].ink };
+  if (r.kind === 'media') return SHOWN.test(r.id) ? { ink: LOOK[SOUND.test(r.id) ? 'pink' : 'green'].ink } : { icon: fileIcon(r.id) };
   return {};
 }

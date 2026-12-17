@@ -11,7 +11,7 @@
 // The app that shows the stage sets how loud it is heard (its listening volume, host.ts "volume"): one gain every sound
 // goes through on its way out, so muting or turning it down changes nothing a render mixes.
 import { gainAt, type Sound } from '../core/types.ts';
-import { playStream, SoundStream } from './sound-stream.ts';
+import { playStream, SoundStream, type ReadFrames, type StreamMeta } from './sound-stream.ts';
 
 /** One sound on the play clock (seconds since it started at the playhead): from `start`, `skip` seconds into its file,
  * for `len` seconds (to the file's end when left out); its level is `fade` times `gain`, each [clock seconds, level]
@@ -20,6 +20,9 @@ export type Voice = {
   url: string;
   /** where its samples are read a window at a time (a desktop's stage server, ops/sound-conform.ts): played as read */
   stream?: string;
+  /** a sound at another speed, which the engine's mixer reads along its time map (engine/src/mix.rs `Stretch`), its
+   * pitch kept: played as mixed, a window at a time, its skip and len on the film's clock from its `at` */
+  mixed?: Sound;
   start: number;
   skip: number;
   len?: number;
@@ -61,6 +64,14 @@ export function handSoundTo(to: ((m: HandOff) => void) | null) {
   handTo = to;
 }
 
+/** A sound at another speed as its stage's engine mixes it on the film's clock from its `at`, at volume 1 (its voice
+ * fades and gains it): its frames and how to read them, or null when it cannot be heard. */
+export type Mixer = {
+  mix(s: Sound): Promise<{ meta: StreamMeta; read: ReadFrames } | null>;
+  /** Forgets what it read of the files. */
+  clear(): void;
+};
+
 /** The sounds heard from `from` on, as voices on the play clock. */
 export function voices(list: Sound[], from: number, url: (src: string) => string, streamOf?: (src: string) => string | null): Voice[] {
   const out: Voice[] = [];
@@ -76,8 +87,17 @@ export function voices(list: Sound[], from: number, url: (src: string) => string
     if (x.fadeOut && Number.isFinite(dur)) fade.push([start + Math.max(0, dur - x.fadeOut), vol], [start + dur, 0]);
     const gain: [number, number][] = [[start, x.gain ? gainAt(x, off) : 1]];
     for (const [t, v] of x.gain ?? []) if (t > off) gain.push([start + t - off, v]);
-    const stream = streamOf?.(x.src);
-    out.push({ url: url(x.src), ...(stream ? { stream } : {}), start, skip: (x.in ?? 0) + off, ...(Number.isFinite(dur) ? { len: dur } : {}), fade, gain });
+    const stream = x.map ? null : streamOf?.(x.src);
+    out.push({
+      url: url(x.src),
+      ...(stream ? { stream } : {}),
+      ...(x.map ? { mixed: x } : {}),
+      start,
+      skip: x.map ? off : (x.in ?? 0) + off,
+      ...(Number.isFinite(dur) ? { len: dur } : {}),
+      fade,
+      gain,
+    });
   }
   return out;
 }
@@ -140,9 +160,12 @@ export class Sounds {
   private readonly url: (src: string) => string;
   /** Where a sound's samples are read a window at a time (the stage server's /sound), or null: decoded whole. */
   private readonly streamOf?: (src: string) => string | null;
-  constructor(url: (src: string) => string, streamOf?: (src: string) => string | null) {
+  /** Mixes a sound at another speed (its stage's engine), or none: such a sound is not heard. */
+  private readonly mixer?: Mixer;
+  constructor(url: (src: string) => string, streamOf?: (src: string) => string | null, mixer?: Mixer) {
     this.url = url;
     this.streamOf = streamOf;
+    this.mixer = mixer;
   }
 
   stop() {
@@ -158,6 +181,7 @@ export class Sounds {
   /** Forgets the decoded files (one may have changed on disk; another composition's are not this one's). */
   clear() {
     this.buffers.clear();
+    this.mixer?.clear();
   }
 
   async start(list: Sound[], from: number, at?: number): Promise<(() => number) | null> {
@@ -181,6 +205,13 @@ export class Sounds {
     // cannot (the web version) is decoded whole
     const opened = await Promise.all(
       plan.map(async (v) => {
+        if (v.mixed) {
+          const m = await this.mixer?.mix(v.mixed);
+          if (!m) return null;
+          const s = SoundStream.of(ctx, m.meta, m.read);
+          await s.window(s.winOf(Math.round(v.skip * s.meta.rate)));
+          return s;
+        }
         const s = v.stream ? await SoundStream.open(ctx, v.stream) : null;
         if (s === 'silent') return null;
         if (s) {
@@ -204,7 +235,7 @@ export class Sounds {
     const t0 = at === undefined ? ctx.currentTime + 0.05 : ctx.currentTime - (Date.now() - at) / 1000 - late;
     plan.forEach((v, i) => {
       const o = opened[i];
-      if (o instanceof SoundStream) this.streams.push(playStream(ctx, o, v as Voice & { stream: string }, t0, levels(ctx, v, t0, out)));
+      if (o instanceof SoundStream) this.streams.push(playStream(ctx, o, v, t0, levels(ctx, v, t0, out)));
       else {
         const src = o && sing(ctx, v, o, t0, out);
         if (src) this.voices.push(src);
@@ -213,12 +244,18 @@ export class Sounds {
     return () => ctx.currentTime - t0 - late;
   }
 
-  /** Hands the sounds to the app (whole addresses: it fetches them from its own page); the page's own clock runs. */
+  /** Hands the sounds to the app (whole addresses: it fetches them from its own page); the page's own clock runs. A
+   * sound at another speed stays here: only this stage's engine mixes it. */
   private hand(list: Sound[], from: number): null {
     if (!handTo) return null;
     const whole = (u: string) => new URL(u, document.baseURI).href;
     handTo({
-      voices: voices(list, from, (src) => whole(this.url(src)), this.streamOf && ((src) => (this.streamOf!(src) ? whole(this.streamOf!(src)!) : null))),
+      voices: voices(
+        list.filter((s) => !s.map),
+        from,
+        (src) => whole(this.url(src)),
+        this.streamOf && ((src) => (this.streamOf!(src) ? whole(this.streamOf!(src)!) : null)),
+      ),
       at: Date.now(),
     });
     this.handed = true;

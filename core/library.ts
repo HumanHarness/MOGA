@@ -106,7 +106,8 @@ export type SiteCapture = {
 };
 export type Site = SiteCapture & { name: string; captured: string };
 
-export type MediaKind = 'video' | 'image' | 'audio' | 'subtitle' | 'lut';
+/** file: anything else kept as it is, such as a 3D model and its textures, which a code layer loads from /media/. */
+export type MediaKind = 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'file';
 
 /** Where a missing file is used: a composition (with the ids of its elements that show it) or an asset. */
 export type MissingUse = { composition: string; elements: string[] } | { asset: string };
@@ -177,7 +178,8 @@ export type Download = {
 export type PendingMedia = Pick<MediaState, 'path' | 'kind' | 'size'>;
 export type FetchedMedia = Pick<MediaState, 'path' | 'kind'> & { name: string };
 
-export type Media = { path: string; name: string; kind: Exclude<MediaKind, 'video'>; bytes: number };
+/** id: what a message, a note or an element names it by (media:<id>), which holds when the file moves (list_media). */
+export type Media = { path: string; name: string; kind: Exclude<MediaKind, 'video'>; bytes: number; id?: string };
 
 export type Reference = {
   /** media/ref.mov for a video in the project, an absolute path for a linked one: what marks and compare name it by. */
@@ -188,6 +190,8 @@ export type Reference = {
   width: number;
   height: number;
   bytes: number;
+  /** What a message or a note names it by (media:<id>), which holds when the file moves (list_references). */
+  id?: string;
 };
 
 export type Verdict = 'good' | 'bad';
@@ -230,8 +234,10 @@ export type Example = {
   /** Who wrote it, exactly (core/types.ts Who). */
   by?: Who;
   createdAt: string;
-  /** The judged frame, relative to the project. */
+  /** The judged frame, relative to the project; a note's frame as it was when written, its region boxed. */
   still?: string;
+  /** A note on a stretch: its last frame as it was, beside still (its first). */
+  stillEnd?: string;
   /**
    * A mark on a stretch (good or bad) keeps the stretch as it looked then: a small MP4 and a strip of frames, relative
    * to the project. They outlive fixes and deleted sources, so a bad case can still be watched as the draft it was.
@@ -295,6 +301,9 @@ export type Description = {
 };
 
 export type DescribeResult = { ref: string; description: Description } | { ref: string; removed: true };
+
+// Source definitions are previewed and cited by import. The 0.x package and folder operations expect tags.
+export const isSourceComponent = (r: { kind: string; name?: string }) => r.kind === 'component' && !!r.name?.endsWith('.tsx');
 
 export type LibraryRow = {
   label?: Label;

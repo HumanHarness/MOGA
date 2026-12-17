@@ -45,12 +45,12 @@ import { ModelMenu } from './model-menu';
 import { noteSent, sendWait } from './send-throttle';
 import { sayLimit } from './model-limit';
 import { ContextRing } from './context-ring';
-import { chipOf, chipsIn, draftEditor, recallKeys, wordsOf, keyOf, lookOf, syncChips, type Draft } from './draft';
-import { importPaste, importFiles, importPaths, importPicked, refOfImport, type Imported } from './imports';
+import { chipOf, chipsIn, draftEditor, IMAGE, recallKeys, wordsOf, keyOf, lookOf, syncChips, type Draft } from './draft';
+import { fileOf } from './media-of';
+import { importPaste, importFiles, importPaths, importPicked, refOfImport, toFeedback, type Imported } from './imports';
 import { imeGuard, sends } from '../ui/send-keys';
 import { sendKeyNow } from '../ui/keyboard';
 import { keyboardLift } from '../ui/keyboard-lift';
-import { ChatAgentChoice } from './agent-access';
 import { Starters } from './starters';
 import { frameOf } from './library-cover';
 import { AssignmentBar } from './assignments';
@@ -60,7 +60,8 @@ import { t as tr } from 'nsh/i18n';
 import { bind, here, perScope, scoped } from '../scope';
 import { phone } from './phone-mode';
 import { AddFilesButton, Header, Sessions } from './chat-sessions';
-import { FADE, fade, Messages, type Pane } from './chat-list';
+import { FADE, FADING_EDGES, Messages, type Pane } from './chat-list';
+import { PromptPeek } from './prompt-peek';
 import { codeHits, codebases, mentionRows, mentionOptions, rank, sites, tabTitle, type Option } from './chat-mentions';
 
 /** Below this composer width the model shows its maker's mark alone (Tobs' ICON_ONLY). */
@@ -515,7 +516,7 @@ function Composer() {
               icon="folder-open"
               variant="tonal"
               size="sm"
-              onPress={() => void bring(importPicked())}
+              onPress={() => void bring(importPicked(toFeedback()))}
               testID="drop-zone-pick"
             />
             <Button label={tr('chat.drop_zone_at')} icon="at-sign" variant="text" size="sm" onPress={() => insert('@')} testID="drop-zone-at" />
@@ -552,17 +553,19 @@ function Composer() {
         <Previews drafts={drafts()} />
         <View class={`flex-row flex-wrap gap-(--space-2) ${hasChips() ? 'px-(--space-2) pt-(--space-2)' : ''}`} testID="draft-chips">
           <If when={focusRef()}>
-            <Chip
-              label={
-                withTab()
-                  ? tr('chat.looking_at', { name: tabTitle(focusRef()!.kind, focusRef()!.id) })
-                  : tr('chat.not_including', { name: tabTitle(focusRef()!.kind, focusRef()!.id) })
-              }
-              icon="app-window"
-              selected={withTab()}
-              onPress={() => withTab.set(!withTab())}
-              testID="tab-context"
-            />
+            <PromptPeek mention={focusRef()!} chat={chat()?.id} composition={focusRef()!.kind === 'composition' ? focusRef()!.id : undefined} off={!withTab()}>
+              <Chip
+                label={
+                  withTab()
+                    ? tr('chat.looking_at', { name: tabTitle(focusRef()!.kind, focusRef()!.id) })
+                    : tr('chat.not_including', { name: tabTitle(focusRef()!.kind, focusRef()!.id) })
+                }
+                icon="app-window"
+                selected={withTab()}
+                onPress={() => withTab.set(!withTab())}
+                testID="tab-context"
+              />
+            </PromptPeek>
           </If>
           {skill() ? <Chip label={`/${skill()}`} icon="slash" tone="primary" onRemove={() => skill.set('')} /> : null}
         </View>
@@ -596,7 +599,7 @@ function Composer() {
               ime.change(e.composing);
               composing.set(e.composing);
             }}
-            onPasteFiles={(e) => void bring(importPaste(e.paste.files, e.paste.uris))}
+            onPasteFiles={(e) => void bring(importPaste(e.paste.files, e.paste.uris, toFeedback()))}
             class="max-h-60 min-h-10 px-(--space-2) pt-(--space-3) pb-(--space-1)"
             classes={{ content: 'text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground', placeholder: 'text-muted-foreground' }}
             testID="composer"
@@ -643,12 +646,12 @@ function stillOf(composition: string, t: number): string | undefined {
   const file = signal<string | undefined>(undefined);
   cache.set(k, file);
   // perf: once per still (by project, composition, time and theme)
-  void rpc('still', { composition, theme, t: [t] }, here())
+  // a chip's picture: kept as a cover (ops/covers.ts), at a card's width
+  void rpc('still', { composition, theme, t: [t], cover: true, width: 640 }, here())
     .then(([f]) => file.set(f?.file))
     .catch(() => undefined);
   return file();
 }
-const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
 /** What a draft looks like, when it is something to see (a picture's address, '' when it is not): a mark's frame, an
  * image, a frame of a reference video or of a composition. */
 function previewOf(d: Draft): string {
@@ -670,12 +673,12 @@ function previewOf(d: Draft): string {
   }
   const r = d.ref;
   if (r.kind === 'example') return still(r.id);
-  if (r.kind === 'media' && IMAGE.test(r.id)) return fileUrl(r.id);
+  if (r.kind === 'media' && IMAGE.test(fileOf(r.id))) return fileUrl(fileOf(r.id));
   // a frame of it, as the library shows it: the phone app's video view cannot load the video from the engine page
   // (http://moga.app is no address on the network), so the box stayed empty there
   if (r.kind === 'reference') {
-    const duration = references().find((x) => x.path === r.id)?.duration;
-    return frameOf({ kind: 'reference', name: r.id, title: '', detail: '', folder: '', tags: [], duration });
+    const v = references().find((x) => x.id === r.id || x.path === r.id);
+    return frameOf({ kind: 'reference', name: v?.path ?? r.id, title: '', detail: '', folder: '', tags: [], duration: v?.duration });
   }
   if (r.kind === 'composition' && comp(r.id)) {
     const f = stillOf(r.id, Math.min(2, (comp(r.id)?.duration ?? 4) / 2));
@@ -711,7 +714,6 @@ function Previews(props: { drafts: Draft[] }) {
 
 export function ChatPane() {
   const pane: Pane = { overlay: signal(0), away: signal(false), toEnd: () => {} };
-  const emptyHeight = signal(0);
   const keyboard = keyboardLift();
   return (
     <View
@@ -720,12 +722,11 @@ export function ChatPane() {
       onFileDragLeave={() => over.set(false)}
       onFileDrop={(e) => {
         over.set(false);
-        void bring(e.files.length ? importFiles(e.files) : importPaths(e.uris));
+        void bring(e.files.length ? importFiles(e.files, toFeedback()) : importPaths(e.uris, toFeedback()));
       }}
       testID="chat-pane"
     >
       <Header />
-      <ChatAgentChoice />
       <AssignmentBar />
       <If when={!sessionsOpen()} else={<Sessions />}>
         <View class="flex-1 overflow-hidden" ref={keyboard.ref} onLayout={bind(keyboard.onLayout)}>
@@ -734,10 +735,9 @@ export function ChatPane() {
             else={
               <Scroll
                 class="flex-1"
-                style={{ maskImage: fade(emptyHeight()) }}
+                fadingEdgeLength={FADING_EDGES}
                 contentClass="gap-(--space-5) px-(--space-5)"
                 contentStyle={{ paddingBottom: FADE + pane.overlay() }}
-                onLayout={bind((e) => emptyHeight.set(e.bounds.size.height))}
                 testID="chat-empty"
               >
                 <Empty icon="message-square" title={tr('chat.empty')} body={tr('chat.empty_body')} />

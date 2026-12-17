@@ -7,7 +7,7 @@ import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { normaliseTag, normaliseTags, packageTags, TAG_MAX } from '../ops/tags.ts';
-import { tmpProject } from './helpers.ts';
+import { seedComponent, legacyComponent, tmpProject } from './helpers.ts';
 
 const dir = tmpProject('components');
 const ctx = createContext(dir);
@@ -92,7 +92,8 @@ test("a package carries its items' tags, outside its hash, and import puts them 
   const from = createContext(tmpProject());
   const to = createContext(tmpProject());
   const on = (c: typeof from, name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, c);
-  await on(from, 'new_component', { tag: 'tag-ticker', tags: ['Ticker', 'Finance'] });
+  seedComponent(from.project.dir, { ...legacyComponent, tag: 'tag-ticker' });
+  await on(from, 'tag', { items: [{ kind: 'component', name: 'tag-ticker' }], add: ['Ticker', 'Finance'] });
   const plain = await on(from, 'pack_component', { tag: 'tag-ticker', version: '1.0.0', preview: false, tags: [] });
   const tagged = await on(from, 'pack_component', { tag: 'tag-ticker', version: '1.0.0', preview: false });
   assert.deepEqual(tagged.tags, ['ticker', 'finance'], "by default, the component's own");

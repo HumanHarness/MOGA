@@ -14,9 +14,20 @@ import type { Author, Change, Commit } from '../core/history.ts';
 export type { Author, Change, Commit } from '../core/history.ts';
 import type { Project } from './project.ts';
 import { fileMemo, kept } from './memo.ts';
-import { ChangedOnDisk, guarded } from './disk-guard.ts';
+import { guarded } from './disk-guard.ts';
+import { applyPlan, hasPending, recoverPlan, type Write } from './history-recovery.ts';
 import { migrate } from '../core/migrate.ts';
-import { applyAll, diff as changesBetween, formatFile, parseFile, same, valueAt, type Change as Patch } from '../core/sync-patch.ts';
+import {
+  applyAll,
+  diff as changesBetween,
+  formatFile,
+  independentCurves,
+  mergedCurve,
+  parseFile,
+  same,
+  valueAt,
+  type Change as Patch,
+} from '../core/sync-patch.ts';
 import { isTree, isTsxPath } from '../core/tsx-tree.ts';
 import { signalWrite } from './write-signal.ts';
 
@@ -280,6 +291,11 @@ export const lockTiming = { beatMs: 5_000, staleMs: 30_000, hardMs: 10 * 60_000 
 export function exclusive<T>(p: Project, fn: () => T | Promise<T>): Promise<T> {
   return exclusiveDir(p.dir, fn);
 }
+/** The first operation after a crash can be a read or save that otherwise takes no lock. */
+export async function recoverIfPending(dir: string) {
+  if (hasPending(dir)) await exclusiveDir(dir, () => undefined);
+}
+
 /** `exclusiveDir` for work that only follows changes (live sync): a timer or a callback set while a change ran carries
  * that change's hold on the lock, and would run inside it, seeing its files half written. This waits for the change to
  * end instead. */
@@ -316,6 +332,7 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
   // the tab's timers are numbers, with no unref
   beat.unref?.();
   try {
+    recoverPlan(projectDir, () => head({ dir: projectDir }));
     return await holding.run(projectDir, () => guarded(projectDir, fn));
   } finally {
     clearInterval(beat);
@@ -479,6 +496,11 @@ export function restore(p: Project, id: string, o: { before?: boolean; paths?: s
 type RemoteChange = Change | { path: string; field: NonNullable<Commit['superseded']>[number] };
 type Step = { original: Commit; latest: Commit; since: number };
 
+/** MOGA's own migrations of a project's files (JSON to TSX, inline compositions to files): a floor for undo, as the
+ * project's start is. Undoing one put the old format back, which the Studio migrated again, and a few quick undos took
+ * the project back to JSON (#1804). */
+const MIGRATIONS = new Set(['convert_project', 'separate_compositions']);
+
 function replay(p: Project) {
   const device = thisDevice().id;
   const done: Step[] = [];
@@ -498,6 +520,10 @@ function replay(p: Project) {
       to.push({ original: from[i].original, latest: c, since });
       // Entries passed over on the way to this one had nothing left to take back.
       from.length = i;
+    } else if (MIGRATIONS.has(c.op)) {
+      // the project's files are a new format from here on: nothing before can come back, nor the migration itself
+      done.length = 0;
+      undone.length = 0;
     } else if (c.op !== 'start' && c.changes.length) {
       done.push({ original: c, latest: c, since });
       undone.length = 0;
@@ -520,6 +546,7 @@ export function stacks(p: Project): { done: Commit[]; undone: Commit[] } {
 function overlaps(a: Patch, b: Patch | NonNullable<Commit['superseded']>[number]) {
   const [short, long] = a.path.length <= b.path.length ? [a, b] : [b, a];
   if (!short.path.every((k, i) => long.path[i] === k)) return false;
+  if ('curve' in b && independentCurves(a, b)) return false;
   return !('order' in short) || short.path.length === long.path.length;
 }
 
@@ -544,7 +571,7 @@ function inverse(p: Project, ch: Change, later: RemoteChange[]): string | Buffer
   let patches = changesBetween(file, after, before).filter((c) => {
     const actual = valueAt(here, c.path);
     const expected = valueAt(after, c.path);
-    return 'order' in c ? same(order(actual), order(expected)) : same(actual, expected);
+    return 'order' in c ? same(order(actual), order(expected)) : same(actual, expected) || mergedCurve(c, actual) !== undefined;
   });
   for (const other of later) {
     if ('field' in other) {
@@ -565,8 +592,6 @@ function inverse(p: Project, ch: Change, later: RemoteChange[]): string | Buffer
   if (same(parseFile(file, text), files[file])) return text;
 }
 
-type Write = { file: string; text: string | Buffer | null };
-
 /** Work out every file before writing any. The preview and the operation skip the same superseded steps. */
 function next(p: Project, stack: Step[], remote: RemoteChange[]) {
   for (let i = stack.length - 1; i >= 0; i--) {
@@ -582,53 +607,23 @@ function next(p: Project, stack: Step[], remote: RemoteChange[]) {
   }
 }
 
-// Stage all the new bytes first. Check each file against the checkpoint just before replacing it, and put
-// already replaced files back from history if a later rename fails.
-function applyPlan(p: Project, plan: Write[]) {
-  const tree = head(p)!.tree;
-  const writes = plan.map(({ file, text }) => {
-    const abs = path.join(p.dir, file);
-    return { abs, text, old: tree[file], tmp: `${abs}.${crypto.randomBytes(8).toString('hex')}.moga-tmp` };
-  });
-  let applied = 0;
-  try {
-    for (const { abs, text, tmp } of writes) {
-      if (text === null) continue;
-      fs.mkdirSync(path.dirname(abs), { recursive: true });
-      fs.writeFileSync(tmp, text, { flag: 'wx' });
-    }
-    for (const { abs, text, old, tmp } of writes) {
-      const now = fs.existsSync(abs) ? hash(fs.readFileSync(abs)) : undefined;
-      if (now !== old) throw new ChangedOnDisk(abs, p.dir);
-      if (text === null) fs.rmSync(abs);
-      else fs.renameSync(tmp, abs);
-      applied++;
-    }
-  } catch (error) {
-    for (const { abs, old, tmp } of writes.slice(0, applied).reverse()) {
-      if (!old) fs.rmSync(abs, { force: true });
-      else {
-        fs.copyFileSync(objFile(p, old), tmp);
-        fs.renameSync(tmp, abs);
-      }
-    }
-    throw error;
-  } finally {
-    for (const { tmp, text } of writes) if (text !== null && fs.existsSync(tmp)) fs.rmSync(tmp, { force: true });
-  }
-}
-
 function take(p: Project, author: Author, op: 'undo' | 'redo') {
   checkpoint(p);
   const { done, undone, remote } = replay(p);
   const step = next(p, op === 'undo' ? done : undone, remote);
   if (!step) throw new Error(`nothing to ${op}`);
   const { original, plan } = step;
-  applyPlan(p, plan);
   const action = op === 'undo' ? { message: `撤回：${original.message}`, undoes: original.id } : { message: `重做：${original.message}`, redoes: original.id };
-  const result = record(p, { author, op, ...action });
-  if (!result) throw new Error(`nothing to ${op}`);
-  return result;
+  return applyPlan(
+    p.dir,
+    () => head(p),
+    plan,
+    () => {
+      const result = record(p, { author, op, ...action });
+      if (!result) throw new Error(`nothing to ${op}`);
+      return result;
+    },
+  );
 }
 
 export const undo = (p: Project, author: Author): Commit => take(p, author, 'undo');

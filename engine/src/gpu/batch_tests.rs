@@ -11,7 +11,8 @@ fn compare(cases: &[(&str, Frame, usize)]) {
     gpu.observe(true);
     let mut painter = Painter::new(false);
     let mut draw = |gpu: &mut Renderer, frame: &Frame| {
-        let (_, _, pixels) = pollster::block_on(protocol::read(&mut painter, gpu, frame)).unwrap();
+        let (_, _, pixels) =
+            pollster::block_on(protocol::read(&mut painter, gpu, frame, None)).unwrap();
         (pixels, gpu.observation().unwrap().clone())
     };
     let batched: Vec<_> = cases

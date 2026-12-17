@@ -1,6 +1,6 @@
 // Live sync for one copy (docs/decisions/sync.md). Measure changes against the room's shadow under
 // the project lock. Until the room answers, keep unacknowledged edits on top (ops/live-link.ts).
-import crypto from 'node:crypto';
+import { LiveAsks, type Shown } from './live-asks.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -21,12 +21,14 @@ import {
   type RoomPresence,
   type ToRoom,
 } from '../core/sync-patch.ts';
+import { tsxIntent, followMove, projectMove, retryMove, type Retry } from '../core/tsx-refactor.ts';
 import { keepView, needsProjectFiles, syncedBytes, syncedNow } from './sync-kinds.ts';
 import { keepLegacy, skipLegacyWrite } from './sync-source-kinds.ts';
 import { TsxFiles } from './live-tsx.ts';
 import { hashFile, livePointer, type Cached } from './cloud.ts';
 import { trySealOf } from './seal.ts';
 import { dropLater } from './media-later.ts';
+import { namesWithCopies } from './media-ids.ts';
 import { flightOf, move, stateOf, unsureOf, type Link } from './live-link.ts';
 import { agreement, CopyKeep, resumeFiles, support } from './live-keep.ts';
 import { TurnStream } from './live-turn.ts';
@@ -40,9 +42,6 @@ import { checkedPath, publish } from './branch-migrate.ts';
 import { FileStamps } from './live-stamps.ts';
 
 export type { Agreed, CopyRecord, LiveSyncOptions, MediaMover, Socket, SyncState, SyncStatus } from './live-options.ts';
-
-/** A chat message as live sync shows it before the home device's turn is in the conversation. */
-type Shown = { id: string; role: 'user' | 'agent'; text: string; at: string; status?: 'running'; later?: 'queued'; [k: string]: unknown };
 
 export class LiveSync {
   readonly dir: string;
@@ -90,19 +89,12 @@ export class LiveSync {
   /** Bytes files left in the cloud (a lazy copy): the room's pointer for each, which reading the file answers. */
   private away = new Map<string, Bytes>();
   private undo: LiveUndo;
+  // Preserve the original send for acknowledgements. A peer may move its target several times meanwhile.
+  private overlays = new WeakMap<Change[], Change[]>();
   private full?: string;
   /** Why this copy only views (the room said so: 'read'), the plan's limit or taken over (moved); null when it edits. */
   private reading: { limit: number; moved?: true } | null = null;
-  /** Asks waiting for their home device, every copy's (and whether it is online); this copy's not yet sent. */
-  private asks = new Map<string, { ask: Ask; online: boolean }>();
-  private outbox = new Map<string, Ask>();
-  private sentHere = new Set<string>();
-  private cancels = new Set<string>();
-  /** Asks this copy runs, as their chat's home, one after another. */
-  private runs: Promise<void> = Promise.resolve();
-  private ran = new Set<string>();
-  /** Each chat's turn as it grows on the copy running it, heard from the room. */
-  private streams = new Map<string, unknown>();
+  private asks: LiveAsks;
   private turns = new TurnStream();
   error?: string;
 
@@ -114,6 +106,17 @@ export class LiveSync {
     this.dir = dir;
     this.room = room;
     this.o = o;
+    // the files this copy brings in get ids no other copy can give (media-ids.ts)
+    if (!o.share) namesWithCopies(dir);
+    this.asks = new LiveAsks(o, {
+      send: (m) => this.send(m),
+      live: () => this.state === 'live' && this.reading === null && !o.share,
+      pending: (file) => !!this.timer || this.dirty.has(file) || !!flightOf(this.link)?.changes.some((c) => c.file === file),
+      finished: (done) => {
+        this.poke();
+        this.queue(done);
+      },
+    });
     this.kept = new CopyKeep(o.copy, o.keep);
     this.undo = new LiveUndo(dir, o.agreed?.undo);
     if (!o.share) this.branches.migrate(dir);
@@ -197,68 +200,22 @@ export class LiveSync {
     if (chat && held()) this.turns.wrote(chat, abs, held, (messages) => this.send({ t: 'turn', chat, messages }));
   }
 
-  /** Sends a message to a chat whose home is another device (sync.md#chats): the room keeps it until that device ran
-   * it. Answers it. */
   ask(chat: string, home: Device, input: Record<string, unknown>): Ask {
-    const ask: Ask = { id: `ask-${crypto.randomUUID()}`, chat, home, input, at: new Date().toISOString() };
-    this.outbox.set(ask.id, ask);
-    this.sentHere.add(ask.id);
-    this.asks.set(ask.id, { ask, online: false });
-    if (this.state === 'live') this.send({ t: 'ask', ask });
+    const ask = this.asks.ask(chat, home, input);
     this.emit();
     return ask;
   }
 
-  /** Asks the copy running a chat's turn (its home device) to stop it. */
   stopTurn(chat: string) {
     this.send({ t: 'stop', chat });
   }
 
-  /** Takes back this copy's asks to a chat still waiting for its home device: answers their words, oldest first. */
-  takeBack(chat: string): string[] {
-    const mine = [...this.asks.values()].filter((x) => x.ask.chat === chat && this.sentHere.has(x.ask.id)).sort((a, b) => (a.ask.at < b.ask.at ? -1 : 1));
-    for (const { ask } of mine) {
-      this.asks.delete(ask.id);
-      // one the room never had needs no word; one it has is taken back now, or once this copy is back
-      if (this.outbox.delete(ask.id)) continue;
-      this.cancels.add(ask.id);
-      if (this.state === 'live') this.send({ t: 'done', id: ask.id });
-    }
-    return mine.map((x) => String(x.ask.input.text ?? ''));
+  takeBack(chat: string) {
+    return this.asks.takeBack(chat);
   }
 
-  /** A chat as this copy shows it: with the asks to it still waiting for their home device, and the turn running on
-   * another copy as it grows (until the turn, sent whole, is in the conversation). */
   show<C extends { id: string; messages: Shown[] }>(c: C): C {
-    const waiting = [...this.asks.values()].filter((x) => x.ask.chat === c.id).sort((a, b) => (a.ask.at < b.ask.at ? -1 : 1));
-    // the turn running on another copy, what of it is not in the conversation yet: the person's message, the reply
-    const live = ((this.streams.get(c.id) as Shown[] | undefined) ?? []).filter((m) => !c.messages.some((x) => x.id === m.id));
-    const replying = live.some((m) => m.role === 'agent');
-    if (!waiting.length && !live.length) return c;
-    const messages = [...c.messages];
-    // the ask that turn runs is its message now: shown once
-    for (const { ask } of live.some((m) => m.role === 'user') ? waiting.slice(1) : waiting)
-      messages.push({
-        id: ask.id,
-        role: 'user',
-        text: String(ask.input.text ?? ''),
-        at: ask.at,
-        later: 'queued',
-        ...(ask.input.refs ? { refs: ask.input.refs } : {}),
-      });
-    // the turn goes before the asks still waiting behind it
-    if (replying) messages.splice(c.messages.length, 0, ...live.map((m) => (m.role === 'agent' ? { ...m, status: 'running' as const } : m)));
-    else if (waiting.length) {
-      const first = waiting[0]!;
-      messages.push({
-        id: `${first.ask.id}-reply`,
-        role: 'agent',
-        text: first.online ? '' : `${first.ask.home.name}：电脑离线，上线后执行`,
-        at: first.ask.at,
-        status: 'running',
-      });
-    }
-    return { ...c, messages };
+    return this.asks.show(c);
   }
 
   /** The overwritten values to put back (the person asked), as changes to write here; said no more after. */
@@ -283,14 +240,17 @@ export class LiveSync {
   }
 
   private queue(fn: () => void | Promise<void>) {
-    this.chain = this.chain.then(fn).catch(() => {});
+    this.chain = this.chain
+      .then(fn)
+      .then(() => this.asks.advance())
+      .catch(() => {});
   }
   private lock<T>(fn: () => T): Promise<T> {
     return this.o.lock ? this.o.lock(fn) : Promise.resolve(fn());
   }
 
   /** Sends what changed here since the room last agreed: read under the project's lock, so only whole operations. */
-  private async flush() {
+  private async flush(retry?: Retry) {
     if (!this.shadow || this.link.s !== 'idle' || !this.dirty.size || this.o.share) return;
     const shadow = this.shadow;
     if (this.reading !== null) return; // a reader's changes wait until it edits again
@@ -301,11 +261,13 @@ export class LiveSync {
       const all = diffFiles(shadow, local, ready, { keys: this.keys });
       for (const f of ready) if (same(shadow[f], local[f])) this.dirty.delete(f);
       this.undo.observe(this.rev);
-      const { changes, from } = this.kept.batch(all, this.o, this.snapshot.pending);
-      return { changes, from, undo: this.undo.guard(changes, ready, all) };
+      const { changes, from: current } = this.kept.batch(all, this.o, this.snapshot.pending);
+      const from = current?.commits.length ? current : (retryMove(shadow, changes, retry)?.from ?? current);
+      return { changes, from, undo: this.undo.guard(changes, ready, all), tsx: tsxIntent(shadow, this.rev, changes, from) };
     });
     if (!out.changes.length || this.link.s !== 'idle') return;
-    const flight = await this.kept.next(out.changes);
+    const refactor = !out.undo && out.tsx?.into !== undefined ? { rev: out.tsx.rev, into: out.tsx.into, from: out.from } : undefined;
+    const flight = await this.kept.next(out.changes, refactor);
     // the socket dropped meanwhile: never sent (the kept record says so: the room never applied that number)
     if (this.link.s !== 'idle' || !this.socket) return;
     const send = () => {
@@ -417,7 +379,10 @@ export class LiveSync {
       this.reading = m.limit === null ? null : { limit: m.limit, ...(m.moved ? { moved: m.moved } : {}) };
       this.emit();
       // editing again: what waited goes now
-      if (m.limit === null) await this.flush();
+      if (m.limit === null) {
+        this.asks.flush();
+        await this.flush();
+      }
       return;
     }
     if (m.t === 'error' && m.code === 'retry') {
@@ -444,7 +409,8 @@ export class LiveSync {
       const flight = l.s === 'connecting' ? l.unsure : flightOf(l);
       const inState = !!flight && !m.refused && typeof m.last === 'number' && m.last >= flight.seq;
       const onWay = !!flight && !inState && !m.refused && typeof m.last === 'number' && (l.s === 'sending' || l.s === 'uploading');
-      const sent = flight && (inState || onWay) ? flight.changes : [];
+      const retry = !inState && !onWay ? flight : undefined;
+      const sent = flight && (inState || onWay) ? (this.overlays.get(flight.changes) ?? flight.changes) : [];
       if (inState) for (const c of sent) this.snapshot.pending.delete(c.file);
       let took = false;
       await this.lock(() => {
@@ -472,8 +438,10 @@ export class LiveSync {
           const local = this.read(here, true, (f) => base[f] === this.shadow?.[f] && m.files[f] !== base[f]);
           const theirs = diffFiles(this.shadow, m.files, files);
           this.shadow = m.files;
-          const next = pickFiles(this.shadow!, files, onWay ? sent : []);
-          const mine = this.tsx.measure(base, local, here, next, sent);
+          const overlay = onWay && flight.refactor ? projectMove(m.files, sent, flight.refactor).changes : sent;
+          if (flight && overlay !== sent) this.overlays.set(flight.changes, overlay);
+          const next = pickFiles(this.shadow!, files, onWay ? overlay : []);
+          const mine = this.restoreMove(base, m.files, this.tsx.measure(base, local, here, next, sent), retry);
           this.overs.note(overlap(this.undo.ordinary(mine), theirs, undefined));
           // a change of this copy's to what another copy removed meanwhile cannot stay: dropped, and counted
           this.dropped += mine.length - applyAll(next, mine).length;
@@ -487,32 +455,16 @@ export class LiveSync {
       this.kept.heard(m.last);
       await this.kept.settle(this.link);
       this.error = undefined;
+      if (l.s === 'connecting') this.asks.joined();
       this.emit();
       this.agreed();
-      await this.flush();
+      await this.flush(retry);
       return;
     }
-    if (m.t === 'ask') {
-      this.outbox.delete(m.ask.id);
-      this.asks.set(m.ask.id, { ask: m.ask, online: m.online });
-      if (this.o.device && this.o.run && m.ask.home.id === this.o.device.id && !this.ran.has(m.ask.id)) this.runAsk(m.ask);
-      this.emit();
-      this.o.onChat?.(m.ask.chat);
-      return;
-    }
-    if (m.t === 'done') {
-      this.cancels.delete(m.id);
-      const chat = this.asks.get(m.id)?.ask.chat;
-      this.asks.delete(m.id);
-      if (chat && ![...this.asks.values()].some((x) => x.ask.chat === chat)) this.streams.delete(chat);
-      this.emit();
-      if (chat) this.o.onChat?.(chat);
-      return;
-    }
-    if (m.t === 'turn') {
-      if (m.by === this.you) return;
-      if (Array.isArray(m.messages)) this.streams.set(m.chat, m.messages);
-      this.o.onChat?.(m.chat);
+    if (m.t === 'ask' || m.t === 'done' || m.t === 'turn') {
+      if (m.t === 'turn' && m.by === this.you) return;
+      this.asks.receive(m);
+      if (m.t !== 'turn') this.emit();
       return;
     }
     if (m.t === 'stop') {
@@ -542,7 +494,7 @@ export class LiveSync {
       this.kept.heard(m.last);
       await this.kept.settle(this.link);
       for (const a of m.applied) {
-        if (!(await this.applyRemote(a))) return;
+        if (!(await this.applyRemote(a, applied ? undefined : l.unsure))) return;
         await this.kept.settle(this.link);
       }
       if (this.link.s !== 'catching') return;
@@ -552,10 +504,10 @@ export class LiveSync {
       }
       this.link = move(this.link, { s: 'idle' });
       this.error = undefined;
+      this.asks.joined();
       this.emit();
       this.agreed();
-      this.sendAsks();
-      await this.flush();
+      await this.flush(applied ? undefined : l.unsure);
       return;
     }
     if (m.t === 'applied') {
@@ -568,30 +520,17 @@ export class LiveSync {
     }
   }
 
-  private sendAsks() {
-    for (const id of this.cancels) this.send({ t: 'done', id });
-    for (const ask of this.outbox.values()) this.send({ t: 'ask', ask });
-  }
-
-  /** Runs an ask, this device being its chat's home, after the ones before it; says it is done once the turn, sent
-   * whole, is in the room, so a copy that hears it is done already has the conversation. */
-  private runAsk(ask: Ask) {
-    this.ran.add(ask.id);
-    this.runs = this.runs.then(async () => {
-      try {
-        await this.o.run!(ask.chat, ask.input);
-      } catch {}
-      this.poke();
-      const file = `chats/${ask.chat}.json`;
-      for (let i = 0; i < 300 && (this.dirty.has(file) || flightOf(this.link) || this.timer); i++) await new Promise((r) => setTimeout(r, 50));
-      await this.chain;
-      this.send({ t: 'done', id: ask.id });
-    });
+  private restoreMove(base: Files, next: Files, edits: Change[], retry?: Retry) {
+    const intent = retryMove(base, edits, retry);
+    if (!intent || this.undo.ordinary(edits).length !== edits.length) return edits;
+    const projected = projectMove(next, edits, intent).changes;
+    this.dropped += edits.length - projected.length;
+    return projected;
   }
 
   /** Writes one change the room applied (from any copy) here, keeping this copy's own on top. False when it cannot
    * follow: a revision went missing, and the whole project is asked for again. */
-  private async applyRemote(m: Applied): Promise<boolean> {
+  private async applyRemote(m: Applied, retry?: Retry): Promise<boolean> {
     const l = this.link;
     // heard only while joined (a catchup's changes, or live)
     if (!this.shadow || !(l.s === 'catching' || l.s === 'idle' || l.s === 'uploading' || l.s === 'sending')) return false;
@@ -609,7 +548,7 @@ export class LiveSync {
     await this.lock(() => {
       if (this.link !== l) return;
       took = true;
-      const sent = flight?.changes ?? [];
+      const sent = (flight && this.overlays.get(flight.changes)) || flight?.changes || [];
       const reversed = this.undo.observe(this.rev, answered ? sent : []);
       for (const f of this.stamps.changed(this.byDesign)) this.dirty.add(f); // else a write no operation said it made is overwritten
       const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
@@ -625,10 +564,15 @@ export class LiveSync {
         for (const c of sent) this.snapshot.pending.delete(c.file);
         this.link = move(this.link, l.s === 'catching' ? { s: 'catching' } : { s: 'idle' });
         this.dropped += m.dropped ?? 0;
-      } else applyAll(next, sent);
-      const mine = this.tsx.measure(base, local, here, next, sent);
+      } else if (flight) {
+        let overlay = m.moved ? followMove(sent, m, this.undo.ordinary(sent)) : sent;
+        if (flight.refactor) overlay = projectMove(shadow, overlay, flight.refactor).changes;
+        if (overlay !== sent) this.overlays.set(flight.changes, overlay);
+        applyAll(next, overlay);
+      }
+      const localEdits = this.restoreMove(base, shadow, this.tsx.measure(base, local, here, next, sent), retry);
+      const mine = m.moved ? followMove(localEdits, m, this.undo.ordinary(localEdits)) : localEdits;
       if (m.by !== this.you) this.overs.note(overlap(this.undo.ordinary(mine), m.changes, m.from?.device));
-      // a change of this copy's to what another copy removed meanwhile cannot stay: dropped, and counted
       this.dropped += mine.length - applyAll(next, mine).length;
       // An answer dropping a reversal can restore a peer's value hidden by the pending write. Record it as remote.
       const peer = m.by !== this.you;

@@ -9,8 +9,10 @@
 import type { Sound } from '../core/types.ts';
 import { setVolume } from './sound.ts';
 import { comparisonSound } from './compare-sound.ts';
+import { engineMixer } from './engine-sound.ts';
 import { onFrame, picks, type Box, type Outline } from './region.ts';
-import { groundsLast, nearestOver } from '../core/near.ts';
+import { nearestOver } from '../core/near.ts';
+import { pickAnswer, type Under } from '../core/pick-under.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
 import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
 
@@ -35,6 +37,8 @@ type Msg = {
   region?: Box;
   path?: Outline;
   layers?: string[];
+  /** a `pick`'s: the elements the Studio has picked, whose groups it answers (core/pick-under.ts `clicked`) */
+  picked?: string[];
   layer?: string;
   hidden?: string[];
   max?: number;
@@ -43,7 +47,7 @@ type Msg = {
 };
 type Tune = Record<string, Record<string, unknown>>;
 /** core/preview-boxes.ts `PreviewBox`, as the engine answers it: the local box's corners in frame pixels. */
-type EngineBox = { id: string; quad: [number, number][]; visible: boolean };
+type EngineBox = { id: string; quad: [number, number][]; visible: boolean; within?: string[]; units?: [number, number][][] };
 type Face = {
   family: string;
   weight: number | null;
@@ -95,18 +99,21 @@ const toBoxes = (got: EngineBox[]) =>
       return {
         id: b.id,
         box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y },
+        within: b.within ?? [],
+        // a split text's units as drawn, for the Studio's overlay of them (studio/features/preview-units.tsx)
+        ...(b.units?.length ? { units: b.units } : {}),
       };
     });
 
 /** Where the elements named are drawn at `seconds`, in drawing order (back to front). */
-async function boxesAt(seconds: number, ids: string[]): Promise<{ id: string; box: Box }[]> {
+async function boxesAt(seconds: number, ids: string[]): Promise<{ id: string; box: Box; within: string[]; units?: [number, number][][] }[]> {
   if (!ready || !ids.length) return [];
   return toBoxes((await ready.ask<EngineBox[]>({ op: 'boxes', at: at(seconds), ids })).answer);
 }
-const withScenes = (got: { id: string; box: Box }[]) =>
-  got.flatMap(({ id, box }) => {
+const withScenes = (got: { id: string; box: Box; units?: [number, number][][] }[]) =>
+  got.flatMap(({ id, box, units }) => {
     const p = follow.find((f) => f.layer === id);
-    return p ? [{ scene: p.scene, layer: id, box }] : [];
+    return p ? [{ scene: p.scene, layer: id, box, ...(units ? { units } : {}) }] : [];
   });
 const followed = async () =>
   withScenes(
@@ -215,7 +222,7 @@ let untuned: {
 } | null = null;
 
 /** The engine's source for what `shown` names, loaded into the engine; false when a newer load or tune replaced it. */
-async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?: Record<string, string>; sounds?: Sound[] } | false> {
+async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?: Record<string, string> } | false> {
   const s = shown!;
   if (s.branch !== undefined && (!s.branch || !s.tsx || !s.version || s.version === 'now')) throw new Error('branch version required');
   const q = new URLSearchParams({
@@ -233,7 +240,6 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
     skipped?: string;
     error?: string;
     pickable?: Record<string, string>;
-    sounds?: Sound[];
   };
   if (!gen()) return false;
   if (!got.entry || !got.files) throw new Error(got.skipped ?? got.error ?? 'no engine source');
@@ -272,7 +278,13 @@ async function stop(e: EngineClient | null) {
   if (e) t = secondsOf(await e.pause(), rate);
 }
 
-const comparison = comparisonSound(reply);
+const comparison = comparisonSound(
+  reply,
+  engineMixer(
+    () => ready,
+    (src) => src.replace(/^\/?media\//, '../media/'),
+  ),
+);
 async function load(m: Msg) {
   comparison.load();
   const gen = ++loadGen;
@@ -290,6 +302,8 @@ async function load(m: Msg) {
   const got = await source(e, () => gen === loadGen);
   if (!got) return;
   const meta = (await e.ask<Meta>({ op: 'meta' })).answer;
+  // its sound track as the engine places it, what an export mixes (engine/format/src/sounds.rs)
+  const track = (await e.ask<{ sounds: Sound[] } | null>({ op: 'sounds' })).answer;
   if (gen !== loadGen) return;
   width = meta.width;
   height = meta.height;
@@ -302,7 +316,7 @@ async function load(m: Msg) {
   reply({
     type: 'loaded',
     engine: true,
-    hasSound: comparison.load(got.sounds),
+    hasSound: comparison.load(track?.sounds),
     version: m.version,
     branch: m.branch,
     duration,
@@ -371,20 +385,16 @@ async function handle(m: Msg) {
     return;
   }
   if (m.type === 'pick' && typeof m.x === 'number' && typeof m.y === 'number') {
-    // the element under the point and the groups holding it, innermost first, as far as the Studio can pick them
-    const under = (await e.ask<string[]>({ op: 'hit', at: at(t), x: m.x, y: m.y })).answer.filter((id) => id in owners && shownHere(id));
-    const found = (await boxesAt(t, under)).sort((a, b) => under.indexOf(a.id) - under.indexOf(b.id));
-    const ordered = groundsLast(
-      found.map(({ id, box }) => ({ layer: id, box })),
-      { w: width, h: height },
+    // what is drawn under the point, each with the elements holding it, as far as the Studio can pick them
+    const hit = (await e.ask<Under[]>({ op: 'hit', at: at(t), x: m.x, y: m.y })).answer;
+    const picked = await pickAnswer(
+      hit,
+      (id) => id in owners && shownHere(id),
+      (ids) => boxesAt(t, ids),
+      owners,
+      m.picked ?? [],
     );
-    return reply({
-      type: 'pick',
-      hover: !!m.hover,
-      seq: m.seq,
-      scene: owners[ordered[0]?.layer ?? ''] ?? '',
-      layers: ordered,
-    });
+    return reply({ type: 'pick', hover: !!m.hover, seq: m.seq, ...picked });
   }
   if (m.type === 'hit' && m.region) {
     const r = m.region;

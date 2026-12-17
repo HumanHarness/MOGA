@@ -1,7 +1,8 @@
 // A decoded video frame's two planes, Y′ at full size and Cb, Cr interleaved (NV12: half width and height, limited
-// range; from an Apple decoder also 4:2:2 or 4:4:4, 10 or 16 bits, either range), into R′G′B′: the matrix only (the
-// clip's own), the values staying encoded as the clip stores them, as Media Foundation's own conversion to RGB32 left
-// them. The reverse of encode/nv12.wgsl. `Planes::rgb` in yuv.rs does the same sums on the CPU.
+// range; also 4:2:2 or 4:4:4, 10 or 16 bits, either range), into R′G′B′: the matrix only (the clip's own), the values
+// staying encoded as the clip stores them, as Media Foundation's own conversion to RGB32 left them. A frame with an
+// alpha plane (ProRes 4444's) comes out multiplied by it, as every picture's texture holds its colour; one without has
+// a white texel bound there. The reverse of encode/nv12.wgsl. `Planes::rgb` in yuv.rs does the same sums on the CPU.
 
 @group(0) @binding(0) var y_plane: texture_2d<f32>;
 @group(0) @binding(1) var uv_plane: texture_2d<f32>;
@@ -12,11 +13,13 @@ struct Matrix {
   k: vec4f,
   // Y′'s offset and span, Cb and Cr's offset and span, in code values
   range: vec4f,
-  // how chroma is spread (0 linear, 1 held, 2 filtered: yuv.rs Chroma), how far past a sample a pair of pixels lies
+  // how chroma is spread (0 linear, 1 held, 2 filtered, 3 bicubic: yuv.rs Chroma), how far past a sample a pair of
+  // pixels lies
   spread: vec4f,
 };
 
 @group(0) @binding(3) var<uniform> m: Matrix;
+@group(0) @binding(4) var alpha_plane: texture_2d<f32>;
 
 @vertex
 fn full_vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -53,6 +56,10 @@ fn rgb_fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
             var f = vec2f(floor(p.x * s.x), p.y);
             if s.x < 1.0 {
                 f.x += m.spread.y;
+                // bicubic: at the pixel's own place along the row, not its pair's
+                if m.spread.x > 2.5 {
+                    f.x = at.x * s.x - 0.5;
+                }
             }
             if s.y < 1.0 {
                 f.y = at.y * s.y - 0.5;
@@ -78,5 +85,7 @@ fn rgb_fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let r = luma + 2.0 * (1.0 - kr) * cr;
     let b = luma + 2.0 * (1.0 - kb) * cb;
     let g = (luma - kr * r - kb * b) / (1.0 - kr - kb);
-    return vec4f(clamp(vec3f(r, g, b), vec3f(0.0), vec3f(1.0)), 1.0);
+    // at the pixel's own sample (full size), or the white texel standing for none
+    let a = textureSampleLevel(alpha_plane, linear, at.xy / size, 0.0).r;
+    return vec4f(clamp(vec3f(r, g, b), vec3f(0.0), vec3f(1.0)) * a, a);
 }

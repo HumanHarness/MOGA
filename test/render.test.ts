@@ -37,18 +37,22 @@ const probe = (f: string) => {
 after(() => ctx.renderer.close());
 
 test('MCP returns rendered frames as images', async () => {
+  const dir = tmpProject();
   const client = new Client({ name: 'moga-test', version: '0' });
   await client.connect(
     new StdioClientTransport({
       command: process.execPath,
-      args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', tmpProject()],
+      args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', dir],
       env: process.env as Record<string, string>,
     }),
   );
   try {
-    const still = await client.callTool({ name: 'still', arguments: { asset: 'ctaButton', t: [1] } });
+    const still = await client.callTool({ name: 'still', arguments: { composition: 'teaser', t: [1] } });
     const content = still.content as { type: string; text?: string }[];
     assert.equal(content[1]?.type, 'image', content[0].text);
+    assert.ok(fs.existsSync(path.join(dir, 'compositions/teaser.tsx')));
+    assert.ok(fs.existsSync(path.join(dir, 'archive/json/assets/ctaButton.json')));
+    assert.ok(!fs.existsSync(path.join(dir, 'assets/ctaButton.json')));
   } finally {
     await client.close();
   }

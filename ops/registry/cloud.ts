@@ -11,7 +11,8 @@ import { ORG_OPERATIONS } from './orgs.ts';
 import { SHARE_OPERATIONS } from './shares.ts';
 import { E2EE_OPERATIONS } from './e2ee.ts';
 import { listProjects, openProject } from '../projects.ts';
-import { placeLinks, WEB_APP, type Place } from '../../core/place-link.ts';
+import { comparison, checkProperty } from './presence.ts';
+import { attributeSchema, comparisonSchema, placeLinks, WEB_APP, type Place } from '../../core/place-link.ts';
 
 /** The account and the cloud projects it keeps run outside a project too: an agent signs the person in before it has one.
  * So does setting a person's plan (staff), which has nothing to do with a project. */
@@ -36,20 +37,30 @@ export const CLOUD_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'A link that opens this project in MOGA at a place in it, to hand the person when they should look at something (a change to check, a composition): desktop opens it in the MOGA app on this computer (moga://), web in the browser on any computer the person signs in on (only for a project saved to the cloud: cloud_save). composition, asset or reference: the tab in front; diff: a version (the commit an edit answered) shows that change before and after, or from..to two versions; t: where the playhead stands, in seconds. The project is remembered as opened, so the app finds it.',
+      'For a TSX mapping give composition, element and attr. For 2–4 saved versions give only compare and optional t. Pin each version for replay in chat. A link that opens this project in MOGA at a place in it, to hand the person when they should look at something (a change to check, a composition): desktop opens it in the MOGA app on this computer (moga://), web in the browser on any computer the person signs in on (only for a project saved to the cloud: cloud_save). composition, asset or reference: the tab in front; diff: a version (the commit an edit answered) shows that change before and after, or from..to two versions; t: where the playhead stands, in seconds. The project is remembered as opened, so the app finds it.',
     input: {
       type: 'object',
       properties: {
         composition: { type: 'string' },
         asset: { type: 'string' },
         reference: { type: 'string', description: 'A reference video, by its path' },
+        element: { type: 'string', minLength: 1, maxLength: 512, description: 'TSX element id or node path' },
+        attr: attributeSchema,
+        compare: comparisonSchema,
         diff: { type: 'string', description: 'A version (commit), or <from>..<to>' },
         t: { type: 'number', description: 'Seconds' },
       },
     },
     run: (ctx, i) => {
+      if (i.compare && Object.keys(i).some((k) => k !== 'compare' && k !== 't')) throw Error('Give compare with only an optional t');
+      checkProperty(ctx.project, i);
+      const compare = i.compare ? comparison(ctx.project, i.compare) : undefined;
+      if (compare?.some((v) => v.version === 'now')) throw Error('Save each version before sharing a comparison');
       const diff = typeof i.diff === 'string' && i.diff ? i.diff.split('..') : null;
       const place: Place = {
+        compare,
+        element: i.element,
+        attr: i.attr,
         project: cloud.bindingOf(ctx.project.dir)?.project,
         local: openProject(ctx.project.dir).id,
         tab: i.composition

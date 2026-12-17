@@ -214,3 +214,19 @@ test('a remote property change survives undo and redo of a local reorder', (t) =
   history.redo(p, person);
   assert.deepEqual(read(), [b, peer]);
 });
+
+test("undo stops at MOGA's own migration: the project is never taken back to JSON", async () => {
+  const c = createContext(tmpProject());
+  after(() => c.renderer.close());
+  const go = (name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, c);
+  await go('set_props', { composition: 'teaser', layer: 'logo', props: { fontSize: 210 } });
+  await go('separate_compositions');
+  await go('convert_project');
+  const tsx = () => fs.readdirSync(path.join(c.project.dir, 'compositions')).filter((f) => f.endsWith('.tsx'));
+  const converted = tsx();
+  assert.ok(converted.length);
+  // the change before it was made to the JSON, which is gone: nothing is left to undo, however fast undo is pressed
+  for (let k = 0; k < 3; k++) await assert.rejects(go('undo'), /nothing to undo/);
+  assert.deepEqual(tsx(), converted);
+  assert.equal((await go('undo_state')).undo, null);
+});

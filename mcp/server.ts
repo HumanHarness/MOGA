@@ -112,7 +112,12 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
     }
   })();
   const modeTools = mode
-    ? MODE_TOOLS.map((name) => ({ name, description: modeFunction(name, mode)!.description, inputSchema: modeFunction(name, mode)!.parameters }))
+    ? offered
+        .filter((o) => MODE_TOOLS.includes(o.name))
+        .map((o) => {
+          const f = modeFunction(o.name, mode);
+          return f ? { name: o.name, description: f.description, inputSchema: f.parameters, annotations: annotations(o) } : tool(o);
+        })
     : undefined;
   const rest = all ? [] : offered.filter((o) => !MCP_CORE.includes(o.name)).map((o) => o.name);
   const LOADER = {
@@ -289,7 +294,7 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
         for (const f of files)
           content.push({
             type: 'image',
-            mimeType: /\.jpe?g$/i.test(f) ? 'image/jpeg' : 'image/png',
+            mimeType: /\.jpe?g$/i.test(f) ? 'image/jpeg' : /\.webp$/i.test(f) ? 'image/webp' : 'image/png',
             data: fs.readFileSync(path.resolve(dir, f)).toString('base64'),
           });
       }
@@ -326,6 +331,10 @@ export function unwrap(v: unknown, op?: Operation): Record<string, unknown> | un
  * own system prompt (agent/chat.ts). */
 export const guide = (guides = guideNames()) => `How to work with MOGA, in few calls:
 - Plan the film first (shots with times, exact words, look), then build it in a few large calls, not many small ones. An empty project has nothing to search: do not list templates, tokens or examples there. Read a guide only for its details, all you need in one call: lookup { ref: ["skill:elements", "skill:explainer"] }. Guides: ${guides}.
+- For TSX cuts use get_composition {name, cameras:true, frame} for active id, gaps and effective [start,end) frames. Use element to inspect one Camera even while another films. Target its id with edit_elements. For a moving Camera key position with [{at,value:[x,y,z]}] and use props {orient:"path",target:null}. To aim set {orient:null,target:[x,y,z]}, or clear both with null for manual rotation. Inspect world.forward at turns.
+- To orbit a subject, add_null at its centre, add_camera, set_parent before keying rotateY on the Null. Check camera_rig at a few times and look at the frames. Link to the keyed property with link.
+- For shared TSX controls, add_null with controls (type and default), inspect element_params, then link_value with element, attr and source {element, attr}. For several inputs use expression e.g. prop("rig","turn") + prop("rig","bias"). Keep keys, pass expected when replacing a link. Use link to cite the edited attribute.
+- For TSX mappings, inspect element_params.drivers, then use edit_elements with mapping {attr, driver, driverAttr, curve}. Keep existing keys. Use link {composition, element, attr, t}, link {composition, diff} or link {compare, t} with 2–4 saved versions to return a desktop or web URL. Give explicit versions for chat replay.
 - Conventions every tool keeps: times are seconds (2.5), frames ("80f") or beats ("4b"), snapped to whole frames; an element's keyframes and a component's t count from the element's start. x, y are pixels of the parent from its top-left corner (y down), placing the element's centre; rotate is clockwise degrees, opacity 0 to 1. Colours are sRGB (#hex) or tokens ({md.sys.color.primary}) resolved for the theme shown, light or dark. Each edit is one version in the history: undo takes it back, and look { composition, t, against: "<its commit>^" } shows it before and after.
 - Two ways to build; mix them as the film needs:
   1. Elements: a composition is a TSX file (compositions/<name>.tsx): one put_composition { name, tsx } with every element (Text, Rect, Image, a component, a group or an imported composition per shot), motion written as keyframes on the attributes. Each stays selectable and editable in the Studio. skill:elements has the shape of a composition and what each element takes.
@@ -333,6 +342,7 @@ export const guide = (guides = guideNames()) => `How to work with MOGA, in few c
   Every project you make opens in the Studio later, where a person selects and changes elements, so either way: put words people may change or translate in text elements over a code element where you can; declare the values someone may want to tune (a colour, a speed, where the key object sits) as params, which become knobs in the Studio (suggested, not required); and when a part of a code scene is worth reusing (in another shot or another film), make it its own component or asset rather than copying its code, so films are built from parts like building blocks.
 - Batch: look at everything you want to check at once, then fix everything it showed before you look again. edit_elements takes every element you change (attributes, times, keyframes, order), edit_tsx adds, deletes, moves or renames one, and run { calls: [{ name, input }, …] } runs several operations in order in one call. Edits to a code element's file that do not depend on each other go out together in one step (parallel calls), then one add_code.
 - Check cheaply: lint once after building (overlap, overflow, small text, contrast); look { composition, t: [1, 3.5, 7, …] } shows the moments you choose in one contact sheet; render { composition, from, to, quality: "draft", scale: 0.5 } renders only a stretch.
+- For shared work, run presence {} to check where others are working. Use history { composition } for recent edits, history { commit } for changed fields, search { kind: "note" } and trail { composition } for discussions. Presence does not lock work.
 - A person may review while you work, leaving notes on the film. An edit whose answer says inbox: n has n notes with news for you: read them with inbox (it marks them read), answer each with note { id, text }, or note { id, text, resolve: true } once fixed, then go on. Before you finish, call inbox once more.
 - When the person should check something (a change you made, a composition), give them link { composition, diff: <the commit an edit answered> }: it opens that change before and after in MOGA, in the app on this computer (desktop) or in the browser (web, for a cloud project).
 - Know when to stop: build, one or two rounds of check and fix, then render. Fix what is wrong (overlaps, cut-off or unreadable words, a missing beat of the brief), not what could be a little nicer.

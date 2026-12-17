@@ -89,6 +89,9 @@ pub struct Comp {
     pub nodes: Vec<Node>,
     /// Component inputs retained for inspection, separate from the enclosing group's attributes.
     pub instance_inputs: HashMap<String, Props>,
+    /// the elements that place a composition this one imports (`<Intro id="intro" />`), with its file: what is inside
+    /// one is that composition's, picked on the frame only once it is opened (`crate::boxes::Under::nested`)
+    pub nested: HashMap<String, String>,
     /// standard library paths, keyed by their element and parameter values (not by any text), so a thousand stars of
     /// three sizes are built three times
     pub paths: PathCache,
@@ -308,6 +311,157 @@ pub fn trim(path: &BezPath, start: f64, end: f64) -> BezPath {
     out
 }
 
+/// A path flattened to lines, each with its length so far along it: where on it a particle is born and where a text
+/// running along it puts each glyph.
+pub struct Flat {
+    lines: Vec<kurbo::Line>,
+    along: Vec<f64>,
+    bounds: kurbo::Rect,
+    closed: bool,
+}
+
+impl Flat {
+    pub fn new(path: &BezPath) -> Self {
+        let mut lines = vec![];
+        let (mut start, mut last) = (kurbo::Point::ZERO, kurbo::Point::ZERO);
+        let mut closed = false;
+        kurbo::flatten(path.iter(), 0.25, |el| match el {
+            kurbo::PathEl::MoveTo(p) => (start, last) = (p, p),
+            kurbo::PathEl::LineTo(p) => {
+                lines.push(kurbo::Line::new(last, p));
+                last = p;
+            }
+            kurbo::PathEl::ClosePath => {
+                if last != start {
+                    lines.push(kurbo::Line::new(last, start));
+                }
+                last = start;
+                closed = true;
+            }
+            _ => {}
+        });
+        // one that ends where it starts goes round as a closed one does
+        closed |= !lines.is_empty() && last.distance(start) < 1e-6;
+        let mut total = 0.0;
+        let along = lines
+            .iter()
+            .map(|l| {
+                total += l.length();
+                total
+            })
+            .collect();
+        Self {
+            lines,
+            along,
+            bounds: kurbo::Shape::bounding_box(path),
+            closed,
+        }
+    }
+
+    pub fn length(&self) -> f64 {
+        self.along.last().copied().unwrap_or(0.0)
+    }
+
+    /// The point `d` along it and the way it runs there (radians); a closed path goes round again, an open one has
+    /// none before its start or past its end.
+    pub fn at_length(&self, d: f64) -> Option<(kurbo::Point, f64)> {
+        let total = self.length();
+        if total <= 0.0 {
+            return None;
+        }
+        let d = if self.closed {
+            d.rem_euclid(total)
+        } else if (0.0..=total).contains(&d) {
+            d
+        } else {
+            return None;
+        };
+        let k = self
+            .along
+            .partition_point(|&a| a < d)
+            .min(self.lines.len() - 1);
+        let before = if k == 0 { 0.0 } else { self.along[k - 1] };
+        let l = self.lines[k];
+        let p = kurbo::ParamCurve::eval(&l, ((d - before) / l.length().max(1e-12)).clamp(0.0, 1.0));
+        let v = l.p1 - l.p0;
+        Some((p, v.y.atan2(v.x)))
+    }
+
+    fn winding(&self, p: kurbo::Point) -> i32 {
+        self.lines
+            .iter()
+            .map(|l| {
+                let (a, b) = (l.p0, l.p1);
+                let side = (b.x - a.x) * (p.y - a.y) - (p.x - a.x) * (b.y - a.y);
+                match (a.y <= p.y, b.y <= p.y) {
+                    (true, false) if side > 0.0 => 1,
+                    (false, true) if side < 0.0 => -1,
+                    _ => 0,
+                }
+            })
+            .sum()
+    }
+
+    /// Where a particle is born, from its own random numbers: a point of the area drawn from the box until one falls
+    /// inside (the nonzero rule, as it is filled), or of the edge by length. A path with no area, a line, gives birth
+    /// along itself.
+    fn birth(&self, on_edge: bool, pick: impl Fn(u64) -> f64) -> [f64; 2] {
+        if self.lines.is_empty() {
+            return [self.bounds.center().x, self.bounds.center().y];
+        }
+        if !on_edge {
+            for j in 0..64 {
+                let p = kurbo::Point::new(
+                    self.bounds.x0 + pick(2 * j) * self.bounds.width(),
+                    self.bounds.y0 + pick(2 * j + 1) * self.bounds.height(),
+                );
+                if self.winding(p) != 0 {
+                    return [p.x, p.y];
+                }
+            }
+        }
+        let d = pick(128) * self.length();
+        let (p, _) = self
+            .at_length(d.min(self.length()))
+            .unwrap_or((self.bounds.center(), 0.0));
+        [p.x, p.y]
+    }
+}
+
+/// `trim` with After Effects' offset, which turns the trimmed span round the path and wraps
+/// past its end; with `each`, every subpath (each contour of a glyph) is trimmed by the same
+/// fractions at once instead of the whole path along its length.
+fn trim_by(path: &BezPath, start: f64, end: f64, offset: f64, each: bool) -> BezPath {
+    if !each {
+        return trim_wrapped(path, start, end, offset);
+    }
+    let mut out = BezPath::new();
+    let mut sub = BezPath::new();
+    for el in path.elements() {
+        if matches!(el, kurbo::PathEl::MoveTo(_)) && !sub.elements().is_empty() {
+            out.extend(trim_wrapped(&sub, start, end, offset));
+            sub = BezPath::new();
+        }
+        sub.push(*el);
+    }
+    out.extend(trim_wrapped(&sub, start, end, offset));
+    out
+}
+
+fn trim_wrapped(path: &BezPath, start: f64, end: f64, offset: f64) -> BezPath {
+    if end - start >= 1.0 {
+        return path.clone();
+    }
+    let from = (start + offset).rem_euclid(1.0);
+    let to = from + (end - start).max(0.0);
+    if to <= 1.0 {
+        return trim(path, from, to);
+    }
+    let mut out = trim(path, from, 1.0);
+    out.extend(trim(path, 0.0, to - 1.0));
+    out
+}
+
 /// The standard library's path makers, each centred on (0, 0).
 fn build(kind: Kind, [a, b, c, d]: [f64; 4]) -> BezPath {
     use kurbo::Shape as _;
@@ -363,6 +517,15 @@ pub enum Kind {
     Subtract,
     Xor,
     Repeat,
+    /// a text split into units, its other nodes drawn once for each: its first child (or the text its `of` names) is the
+    /// text, laid out and not drawn itself; each of the rest is placed at a unit's centre and reads that unit as `p`
+    Units,
+    /// a text's glyphs as a Path (its first child, or the text its `in` names): laid out as the text is drawn, centred
+    /// where the text is placed, each glyph's contours in reading order, so path operations, trims and morphs take it
+    Outline,
+    /// a Path drawn from `start` to `end` of its length (0 to 1), moved along it by `offset`; with `each`, every subpath
+    /// (a glyph's strokes) trimmed one after another in turn, as a hand writes them
+    Trim,
     Image,
     Video,
     Text,
@@ -408,6 +571,10 @@ pub struct Node {
     /// its outline, kept when nothing under it moves (see `still`)
     pub memo: Memo,
 }
+
+mod camera_path;
+mod cameras;
+mod controls;
 
 impl Compiler<'_, '_> {
     /// A `<Draw>` or `<Output>`: its id and the nodes its `in` names, `ref("id")` each.
@@ -1137,7 +1304,7 @@ impl Compiler<'_, '_> {
         let taken: std::collections::HashSet<String> = self
             .read
             .iter()
-            .filter(|n| takes_in(n.kind))
+            .filter(|n| takes_in(n.kind) || matches!(n.kind, Kind::Emitter | Kind::Text))
             .flat_map(|n| n.children.iter().map(|c| c.id.clone()))
             .chain(
                 effects
@@ -1251,7 +1418,10 @@ fn drop_broken(nodes: &mut Vec<Node>, broken: &std::collections::HashSet<String>
 fn takes_in(kind: Kind) -> bool {
     matches!(
         kind,
-        Kind::Union
+        Kind::Units
+            | Kind::Outline
+            | Kind::Trim
+            | Kind::Union
             | Kind::Intersect
             | Kind::Subtract
             | Kind::Xor
@@ -1398,7 +1568,7 @@ fn is_effect(kind: Kind, el: &JSXElement) -> bool {
 
 /// Whether a node of this kind takes what is drawn (a copy or a layout of it), not Paths.
 fn takes_drawn(kind: Kind) -> bool {
-    matches!(kind, Kind::Repeat | Kind::Row | Kind::Column)
+    matches!(kind, Kind::Repeat | Kind::Units | Kind::Row | Kind::Column)
 }
 
 /// Where line `n` (from 1) of a `<Shader>`'s `frag` is written, its indent left out.
@@ -1432,6 +1602,14 @@ fn frag_line(e: &JSXElement, n: usize) -> Option<Span> {
         at += line.len() + 1;
     }
     None
+}
+
+/// Where the attribute `name` of an element is written.
+fn attr_span(e: &JSXElement, name: &str) -> Option<Span> {
+    e.opening_element.attributes.iter().find_map(|a| match a {
+        JSXAttributeItem::Attribute(a) if attr_name(a) == name => Some(a.span),
+        _ => None,
+    })
 }
 
 fn has_attr(e: &JSXElement, name: &str) -> bool {
@@ -1497,6 +1675,15 @@ impl Compiler<'_, '_> {
                     Some("in"),
                     None,
                 ),
+                Some(n) if kind == Kind::Outline && n.kind != Kind::Text => self.error(
+                    "node-type",
+                    &format!("<Outline> `{id}` takes a <Text>; `{r}` is not one"),
+                    *span,
+                    Some(id),
+                    Some("in"),
+                    None,
+                ),
+                Some(n) if kind == Kind::Outline => taken.push(n.clone()),
                 Some(n) if !takes_drawn(kind) && !particles && !n.is_path() => self.error(
                     "node-type",
                     &format!("<{tag}> `{id}` takes Paths; `{r}` is not one"),
@@ -1521,12 +1708,19 @@ impl Compiler<'_, '_> {
                 usize::MAX,
                 "one or more nodes: what each copy draws, in order",
             ),
+            Kind::Units => (
+                1,
+                usize::MAX,
+                "one or more nodes: what each unit draws, in order",
+            ),
             Kind::Row | Kind::Column => (
                 1,
                 usize::MAX,
                 "one or more nodes: what it lays out, in order",
             ),
             Kind::Solver | Kind::Instances => (1, 1, "exactly one set of particles"),
+            Kind::Outline => (1, 1, "exactly one <Text>"),
+            Kind::Trim => (1, 1, "exactly one Path"),
             _ => (1, usize::MAX, "one or more Paths"),
         };
         if n < least || n > most {
@@ -1543,6 +1737,112 @@ impl Compiler<'_, '_> {
             taken.extend(self.instanced(el, id, &layer));
         }
         Some(taken)
+    }
+
+    /// A `<Units>`'s text, first among its children: the `<Text>` its `of` names (in a `<Layer>`), or the first it holds.
+    fn unit_source(&mut self, el: &JSXElement, id: &str, children: &mut Vec<Node>) {
+        let is_text = |n: &Node| n.kind == Kind::Text;
+        if !self.named_source(
+            el,
+            id,
+            children,
+            ("Units", "of", "splits a text", "a <Text>"),
+            is_text,
+        ) && children.first().is_none_or(|c| !is_text(c))
+        {
+            self.error(
+                "node-arity",
+                &format!("<Units> `{id}` splits a text: name it in `of`, or write the <Text> as its first child"),
+                el.opening_element.span,
+                Some(id),
+                Some("of"),
+                None,
+            );
+        }
+    }
+
+    /// The path an `<Emitter>` gives birth on, its only child: the one its `from` names (in a `<Layer>`), or the one it
+    /// holds. With none it emits from its point.
+    fn emitter_source(&mut self, el: &JSXElement, id: &str, children: &mut Vec<Node>) {
+        let named = self.named_source(
+            el,
+            id,
+            children,
+            ("Emitter", "from", "emits from a path", "a Path"),
+            Node::is_path,
+        );
+        if !named && (children.len() > 1 || children.first().is_some_and(|c| !c.is_path())) {
+            self.error(
+                "node-type",
+                &format!(
+                    "<Emitter> `{id}` emits from one path: hold one shape, or name it in `from`"
+                ),
+                el.opening_element.span,
+                Some(id),
+                Some("from"),
+                None,
+            );
+        }
+    }
+
+    /// A node a `<Units>` or an `<Emitter>` reads by `attr` in a `<Layer>`, put first among its children. False when it
+    /// names none.
+    fn named_source(
+        &mut self,
+        el: &JSXElement,
+        id: &str,
+        children: &mut Vec<Node>,
+        (tag, attr, does, kind): (&str, &str, &str, &str),
+        fits: impl Fn(&Node) -> bool,
+    ) -> bool {
+        let Some(value) = el.opening_element.attributes.iter().find_map(|a| match a {
+            JSXAttributeItem::Attribute(a) if attr_name(a) == attr => Some(a),
+            _ => None,
+        }) else {
+            return false;
+        };
+        let Some(layer) = self.layer.clone() else {
+            self.error(
+                "bad-ref",
+                &format!("<{tag}> `{id}` names what it reads in `{attr}`, which only a node in a <Layer> does"),
+                value.span,
+                Some(id),
+                Some(attr),
+                Some(format!("write {kind} as its first child")),
+            );
+            return true;
+        };
+        let refs = match &value.value {
+            Some(JSXAttributeValue::ExpressionContainer(c)) => match c.expression.as_expression() {
+                Some(x) => self.refs(unparen(x), tag, &layer, true),
+                None => vec![],
+            },
+            _ => vec![],
+        };
+        let [(r, span)] = refs.as_slice() else {
+            self.error(
+                "node-arity",
+                &format!("<{tag}> `{id}` {does}: name exactly one in `{attr}`"),
+                value.span,
+                Some(id),
+                Some(attr),
+                Some(format!("{attr}={{ref(\"name\")}}")),
+            );
+            return true;
+        };
+        match self.read.iter().find(|n| n.id == *r) {
+            Some(n) if fits(n) => children.insert(0, n.clone()),
+            Some(_) => self.error(
+                "node-type",
+                &format!("<{tag}> `{id}` {does}; `{r}` is not {kind}"),
+                *span,
+                Some(id),
+                Some(attr),
+                None,
+            ),
+            None => self.pending.push((id.to_owned(), r.clone(), *span)),
+        }
+        true
     }
 
     /// What an `<Instances>` draws at each particle: the one node its `of` names, written above it.
@@ -1673,11 +1973,32 @@ pub enum Param {
     /// inside a component: a string or colour parameter, by its index, filled in by each instance
     Arg(usize),
     /// colour keyframes: (time, premultiplied sRGB), blended in a straight line between them
-    Colors(Vec<(f64, KeyColor)>),
+    Colors(Vec<(f64, KeyColor, Ease, String)>),
+    Steps(Vec<(f64, Value)>),
     /// path data with numbers worked out in it: `` d={`M${ax},${ay} Q${cx},${cy} ${bx},${by}`} ``
     PathOf(Arc<PathOf>),
+    /// outline keyframes, `d={[{ at: 0, value: "M…" }, …]}`: each anchor and handle moves from key to key
+    Outlines(Arc<Vec<OutlineKey>>),
     /// `side === "right" ? "#e53935" : accent`: one of two colours (each may be another choice), by a number not 0
     ColorIf(Arc<(Program, Param, Param)>),
+    /// `(t, p) => mix("#f06", "#0af", p.u)`, `t => hsl(t * 90, 0.8, 0.6)`: a colour worked out each frame, copy or unit
+    ColorFn(Arc<ColorExpr>),
+    /// `(t, p) => pick(rand(p.i) * 3, "Serif", "Mono", "Black")`: one of some words (a font), by a number worked out
+    Pick(Arc<(Program, Vec<String>)>),
+}
+
+/// A colour computed from numbers: a colour written as itself (or a token, a parameter, a choice), built from its
+/// channels, two mixed, or one of two.
+#[derive(Debug, Clone)]
+pub enum ColorExpr {
+    Of(Param),
+    /// `hsl(h, s, l)` (h in degrees, s and l 0 to 1), `oklch(l, c, h)`, `rgb(r, g, b)` (0 to 255); an alpha 0 to 1 last
+    Hsl([Program; 4]),
+    Oklch([Program; 4]),
+    Rgb([Program; 4]),
+    /// `mix(a, b, k)`: k of the way from a to b, in OKLab (as a person sees the in-between)
+    Mix(Box<ColorExpr>, Box<ColorExpr>, Program),
+    If(Program, Box<ColorExpr>, Box<ColorExpr>),
 }
 
 /// A template of path data: the text between the numbers, and each number's expression (one fewer).
@@ -1832,6 +2153,8 @@ pub struct Component {
     /// a shader file: its one element is a `<Shader>` that reads `uIn`, so each instance is a filter of its layer
     /// (`<Vignette id="v" in={ref("draw")} amount={0.4} />`), the shader's node itself rather than a group around it
     pub filter: bool,
+    /// a composition file placed as one (`Comp::as_component`): its path; none for a component's
+    pub composition: Option<String>,
 }
 
 /// A name that lives as long as the program: parameter names are keys of a node's props, as built-in names are.
@@ -1877,9 +2200,12 @@ pub enum Expr {
     T,
     /// the index of the copy being drawn, inside `<Repeat>`; 0 elsewhere
     I,
-    /// in a split text's unit look (`unitY` …): the unit's index, and how many units there are
+    /// in a split text's unit look (`unitY` …): the unit's index, and how many units there are; `Units` is also how
+    /// many copies a `<Repeat>` makes (`p.n`)
     U,
     Units,
+    /// inside a `<Units>`: what the unit being drawn is (`UNIT_FIELDS`): its box, its word and line, what it is
+    UnitInfo(usize),
     /// a component's declared parameter, by its index; replaced by the value an instance gives it
     Arg(usize),
     /// A layout measurement in the calling scope. Resolve the target before prefixing local ids.
@@ -1972,6 +2298,21 @@ fn numbers_in(s: &str) -> impl Iterator<Item = f64> + '_ {
     })
 }
 
+/// Retain time-varying nonnumeric arguments until they reach the node that samples them.
+#[derive(Clone, Default)]
+struct TextArg {
+    base: String,
+    track: Option<Param>,
+}
+
+fn step_at(keys: &[(f64, Value)], t: f64) -> Option<&Value> {
+    keys.iter()
+        .rev()
+        .find(|(at, _)| *at <= t)
+        .or_else(|| keys.first())
+        .map(|k| &k.1)
+}
+
 /// A list parameter's items, as an instance holds them: joined by the unit separator.
 const LIST_SEP: char = '\u{1f}';
 
@@ -1987,21 +2328,170 @@ fn list_items(s: &str) -> Vec<&str> {
 /// index.
 fn with_item(
     args: &[Expr],
-    texts: &[String],
+    texts: &[TextArg],
     slot: usize,
     item: &str,
     n: usize,
-) -> (Vec<Expr>, Vec<String>) {
+) -> (Vec<Expr>, Vec<TextArg>) {
     let mut args = args.to_vec();
     let mut texts = texts.to_vec();
     let at = slot.min(args.len().saturating_sub(2));
     args.splice(at..at, [Expr::Num(0.0), Expr::Num(n as f64)]);
     let at = slot.min(texts.len());
-    texts.splice(at..at, [item.to_owned(), n.to_string()]);
+    texts.splice(
+        at..at,
+        [item.to_owned(), n.to_string()].map(|base| TextArg { base, track: None }),
+    );
     (args, texts)
 }
 
+/// One unit of a text as a `<Units>` splits it: its bytes, its box from the text box's top left, the word and line it
+/// is in, and what it is.
+struct UnitRun {
+    range: [usize; 2],
+    at: [f64; 4],
+    word: usize,
+    line: usize,
+    punct: bool,
+    cjk: bool,
+}
+
+/// A text's units, split by character (`chars`), by word (`words`), Chinese, Japanese and Korean by character and the
+/// rest by word (`auto`), or by laid-out line (`lines`), white space in none; `span` measures a run's box.
+fn unit_runs(text: &str, split: &str, span: impl Fn([usize; 2]) -> [f64; 4]) -> Vec<UnitRun> {
+    let mut runs: Vec<[usize; 2]> = vec![];
+    let mut words: Vec<usize> = vec![];
+    let (mut word, mut in_word, mut start) = (0usize, false, 0usize);
+    let by_char = split == "chars" || split == "lines";
+    for (i, c) in text.char_indices() {
+        let end = i + c.len_utf8();
+        if c.is_whitespace() {
+            if in_word {
+                if !by_char {
+                    runs.push([start, i]);
+                    words.push(word);
+                }
+                word += 1;
+            }
+            in_word = false;
+            continue;
+        }
+        let alone = by_char || (split == "auto" && is_cjk(c));
+        if alone {
+            if in_word && !by_char {
+                runs.push([start, i]);
+                words.push(word);
+                word += 1;
+                in_word = false;
+            }
+            runs.push([i, end]);
+            words.push(word);
+            if split == "auto" {
+                word += 1;
+            } else {
+                in_word = true;
+            }
+        } else if !in_word {
+            in_word = true;
+            start = i;
+        }
+    }
+    if in_word && !by_char {
+        runs.push([start, text.len()]);
+        words.push(word);
+    }
+    let boxes: Vec<[f64; 4]> = runs.iter().map(|r| span(*r)).collect();
+    // lines by where each run's box sits: a new line wherever one starts below the last
+    let mut lines = Vec::with_capacity(runs.len());
+    let (mut line, mut top) = (0usize, None::<f64>);
+    for b in &boxes {
+        match top {
+            Some(y) if b[1] > y + b[3].max(1.0) * 0.5 => {
+                line += 1;
+                top = Some(b[1]);
+            }
+            None => top = Some(b[1]),
+            _ => {}
+        }
+        lines.push(line);
+    }
+    let mut out: Vec<UnitRun> = runs
+        .iter()
+        .zip(&boxes)
+        .zip(words.iter().zip(&lines))
+        .map(|((r, b), (w, l))| {
+            let s = &text[r[0]..r[1]];
+            UnitRun {
+                range: *r,
+                at: *b,
+                word: *w,
+                line: *l,
+                punct: s.chars().all(|c| {
+                    c.is_ascii_punctuation()
+                        || matches!(
+                            c,
+                            '，' | '。'
+                                | '、'
+                                | '！'
+                                | '？'
+                                | '：'
+                                | '；'
+                                | '“'
+                                | '”'
+                                | '‘'
+                                | '’'
+                                | '（'
+                                | '）'
+                                | '《'
+                                | '》'
+                                | '…'
+                                | '—'
+                        )
+                }),
+                cjk: s.chars().any(is_cjk),
+            }
+        })
+        .collect();
+    if split == "lines" {
+        // one unit a line: from its first run to its last, its box around theirs
+        let mut merged: Vec<UnitRun> = vec![];
+        for u in out {
+            match merged.last_mut() {
+                Some(m) if m.line == u.line => {
+                    let (x0, y0) = (m.at[0].min(u.at[0]), m.at[1].min(u.at[1]));
+                    let (x1, y1) = (
+                        (m.at[0] + m.at[2]).max(u.at[0] + u.at[2]),
+                        (m.at[1] + m.at[3]).max(u.at[1] + u.at[3]),
+                    );
+                    m.at = [x0, y0, x1 - x0, y1 - y0];
+                    m.range[1] = u.range[1];
+                    m.punct &= u.punct;
+                    m.cjk |= u.cjk;
+                }
+                _ => merged.push(UnitRun { word: u.line, ..u }),
+            }
+        }
+        out = merged;
+    }
+    out
+}
+
+/// What `p` reads of the unit a `<Units>` is drawing, by name: its box's centre from the text's place and its size,
+/// the word and line it is in (from 0), and 1 when it is a punctuation mark or a Chinese, Japanese or Korean character.
+const UNIT_FIELDS: [&str; 8] = ["x", "y", "w", "h", "word", "line", "punct", "cjk"];
+
+/// The unit a `<Units>` is drawing: its own text, what `p` reads of it (`UNIT_FIELDS`), and the text it is a unit of,
+/// whose look a `<Text>` in it with no `text` of its own takes.
+pub(crate) struct UnitNow {
+    text: String,
+    info: [f64; 8],
+    /// the text it is a unit of; none for a particle, whose `p.x`, `p.y` are where it was born
+    source: Option<std::rc::Rc<Item>>,
+}
+
 thread_local! {
+    /// inside a `<Units>`: the unit being drawn
+    static UNIT: std::cell::RefCell<Option<UnitNow>> = const { std::cell::RefCell::new(None) };
     /// the scheme and theme of the composition being drawn: what its colour tokens read as
     static LOOK: std::cell::Cell<(Scheme, Theme)> = const { std::cell::Cell::new((Scheme { seed: 0, variant: 0 }, Theme::Light)) };
     /// what rows and columns laid out so far this frame: id → x, y (from its row's centre), w, h
@@ -2017,6 +2507,10 @@ thread_local! {
     static PIECE: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
     /// how the frame being drawn measures text (its `Cx`), while it is drawn (see `Drawing`)
     static CX: std::cell::Cell<*const ()> = const { std::cell::Cell::new(std::ptr::null()) };
+    /// a text split by line is being laid out to count its lines
+    static PROBING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// while `Comp::frame_lay` draws a frame: what turns a text into its glyphs' outline
+    static OUTLINER: std::cell::Cell<Option<*const (dyn Fn(&Item) -> BezPath + 'static)>> = const { std::cell::Cell::new(None) };
 }
 
 /// An element's place and size as laid out this frame (`size("id")`). One not laid out yet (drawn after what reads
@@ -2173,6 +2667,89 @@ fn live_index(id: &Arc<str>, field: usize) -> u32 {
 }
 
 /// Keyframes at `t`, their live keys read on this frame.
+/// An element's values written in its own time, read on its container's clock from here on: what the engine draws
+/// asks for a value at its container's time, and only what it holds is drawn at its own (`Node::group_time`).
+fn own_time(props: &mut Props) {
+    let Some(&Param::Fixed(Value::Num(s))) = props.get("start") else {
+        return;
+    };
+    if s == 0.0 {
+        return;
+    }
+    for (k, v) in props.iter_mut() {
+        if !matches!(*k, "start" | "duration") {
+            *v = retimed(v, s);
+        }
+    }
+}
+
+/// Keys each `s` seconds later.
+fn later(keys: &[Key], s: f64) -> Vec<Key> {
+    keys.iter()
+        .map(|k| Key {
+            at: k.at + s,
+            ..k.clone()
+        })
+        .collect()
+}
+
+/// A value written in an element's own time, read on its container's clock: the element starts `s` seconds in, so its
+/// keys are `s` later and its expressions read `t − s` (tsx-format.md, an element's own time).
+fn retimed(p: &Param, s: f64) -> Param {
+    let program = |q: &Program| {
+        q.written()
+            .map_or_else(|| q.clone(), |e| Program::new(&e.retimed(s)))
+    };
+    fn colour(c: &ColorExpr, s: f64, program: &dyn Fn(&Program) -> Program) -> ColorExpr {
+        match c {
+            ColorExpr::Of(p) => ColorExpr::Of(retimed(p, s)),
+            ColorExpr::Hsl(p) => ColorExpr::Hsl(p.each_ref().map(program)),
+            ColorExpr::Oklch(p) => ColorExpr::Oklch(p.each_ref().map(program)),
+            ColorExpr::Rgb(p) => ColorExpr::Rgb(p.each_ref().map(program)),
+            ColorExpr::Mix(a, b, w) => ColorExpr::Mix(
+                Box::new(colour(a, s, program)),
+                Box::new(colour(b, s, program)),
+                program(w),
+            ),
+            ColorExpr::If(test, a, b) => ColorExpr::If(
+                program(test),
+                Box::new(colour(a, s, program)),
+                Box::new(colour(b, s, program)),
+            ),
+        }
+    }
+    match p {
+        Param::Keys(k) => Param::Keys(later(k, s)),
+        Param::Path(m) => Param::Path(Arc::new(Motion {
+            keys: m
+                .keys
+                .iter()
+                .map(|k| PathKey {
+                    at: k.at + s,
+                    ..k.clone()
+                })
+                .collect(),
+            dims: m.dims,
+        })),
+        Param::Expr(q) => Param::Expr(program(q)),
+        Param::Colors(v) => Param::Colors(
+            v.iter()
+                .map(|(at, c, e, w)| (at + s, c.clone(), e.clone(), w.clone()))
+                .collect(),
+        ),
+        Param::Steps(v) => Param::Steps(v.iter().map(|(at, x)| (at + s, x.clone())).collect()),
+        Param::PathOf(f) => f.map(program),
+        Param::ColorIf(c) => Param::ColorIf(Arc::new((
+            program(&c.0),
+            retimed(&c.1, s),
+            retimed(&c.2, s),
+        ))),
+        Param::ColorFn(c) => Param::ColorFn(Arc::new(colour(c, s, &program))),
+        Param::Pick(c) => Param::Pick(Arc::new((program(&c.0), c.1.clone()))),
+        p => p.clone(),
+    }
+}
+
 fn sample_keys(keys: &[Key], t: f64) -> f64 {
     crate::eval::keys::sample_live(keys, t, &|i, _| {
         let m = LIVE
@@ -2423,6 +3000,7 @@ enum Inst {
     I,
     U,
     Units,
+    UnitInfo(usize),
     /// a keyframe list from the program's table
     Keys(usize),
     Neg,
@@ -2504,6 +3082,7 @@ impl Program {
                 Expr::I => code.push(Inst::I),
                 Expr::U => code.push(Inst::U),
                 Expr::Units => code.push(Inst::Units),
+                Expr::UnitInfo(f) => code.push(Inst::UnitInfo(*f)),
                 // unfilled: the parameter's place holds nothing
                 Expr::Arg(_)
                 | Expr::LayoutArg(..)
@@ -2577,7 +3156,9 @@ impl Program {
                     )
                 }),
             uses_i: code.contains(&Inst::I),
-            uses_u: code.iter().any(|c| matches!(c, Inst::U | Inst::Units)),
+            uses_u: code
+                .iter()
+                .any(|c| matches!(c, Inst::U | Inst::Units | Inst::UnitInfo(_))),
             code,
         }
     }
@@ -2602,7 +3183,7 @@ impl Program {
     }
 
     /// Filled in for an instance, or itself when nothing in it is the instance's.
-    fn filled(&self, nums: &[Expr], texts: &[String], prefix: &str) -> Program {
+    fn filled(&self, nums: &[Expr], texts: &[TextArg], prefix: &str) -> Program {
         match self.written() {
             Some(e) if self.open() => Program::new(&e.fill(nums, texts, prefix)).settled(),
             _ => self.clone(),
@@ -2631,6 +3212,9 @@ impl Program {
                 Inst::I => st.push(i),
                 Inst::U => st.push(unit[0]),
                 Inst::Units => st.push(unit[1]),
+                Inst::UnitInfo(f) => {
+                    st.push(UNIT.with(|u| u.borrow().as_ref().map_or(0.0, |u| u.info[f])))
+                }
                 Inst::Keys(k) => st.push(sample_keys(&self.keys[k], t)),
                 Inst::Size(k, f) => st.push(laid_of(&self.names[k], f)),
                 Inst::Measure(k, f) => st.push(measure_of(&self.names[k], f)),
@@ -2818,7 +3402,7 @@ impl Expr {
     }
 
     /// with each parameter replaced by the value an instance gave it
-    fn fill(&self, args: &[Expr], texts: &[String], prefix: &str) -> Expr {
+    fn fill(&self, args: &[Expr], texts: &[TextArg], prefix: &str) -> Expr {
         match self {
             Expr::Arg(ARG_DURATION) => args
                 .len()
@@ -2833,7 +3417,7 @@ impl Expr {
             Expr::Arg(k) => args.get(*k).cloned().unwrap_or(Expr::Num(0.0)),
             // unrolled: each item's body, its sizes read from that item's copy of what a `map` made
             Expr::Sum(k, slot, body) => {
-                let list = texts.get(*k).cloned().unwrap_or_default();
+                let list = texts.get(*k).map(|a| a.base.clone()).unwrap_or_default();
                 list_items(&list)
                     .iter()
                     .enumerate()
@@ -2844,9 +3428,25 @@ impl Expr {
                     .reduce(|a, b| Expr::Bin(Op::Add, Box::new(a), Box::new(b)))
                     .unwrap_or(Expr::Num(0.0))
             }
-            Expr::Text(f, k) => Expr::Num(f.of(texts.get(*k).map_or("", String::as_str))),
+            Expr::Text(f, k) => match texts.get(*k).and_then(|a| a.track.as_ref()) {
+                Some(Param::Steps(keys)) => Expr::Keys(Arc::new(
+                    keys.iter()
+                        .map(|(at, v)| {
+                            Key::new(
+                                *at,
+                                f.of(match v {
+                                    Value::Str(s) => s,
+                                    _ => "",
+                                }),
+                                Ease::Hold,
+                            )
+                        })
+                        .collect(),
+                )),
+                _ => Expr::Num(f.of(texts.get(*k).map_or("", |a| a.base.as_str()))),
+            },
             Expr::TextAt(f, k, at) => {
-                let list = texts.get(*k).map_or("", String::as_str);
+                let list = texts.get(*k).map_or("", |a| a.base.as_str());
                 let item = match at.fill(args, texts, prefix).fold() {
                     Expr::Num(n) if n >= 0.0 => {
                         list_items(list).get(n as usize).copied().unwrap_or("")
@@ -2876,11 +3476,12 @@ impl Expr {
             Expr::Measure(id, f) => Expr::Measure(Arc::from(format!("{prefix}/{id}")), *f),
             Expr::Span(id, run, f) => {
                 let run = match run {
-                    SpanText::Arg(k) => {
-                        SpanText::Found(Arc::from([texts.get(*k).cloned().unwrap_or_default()]))
-                    }
+                    SpanText::Arg(k) => SpanText::Found(Arc::from([texts
+                        .get(*k)
+                        .map(|a| a.base.clone())
+                        .unwrap_or_default()])),
                     SpanText::Item(k, at) => {
-                        let list = list_items(texts.get(*k).map_or("", String::as_str));
+                        let list = list_items(texts.get(*k).map_or("", |a| a.base.as_str()));
                         match at.fill(args, texts, prefix).fold() {
                             Expr::Num(n) if n >= 0.0 && (n as usize) < list.len() => {
                                 SpanText::Found(
@@ -2930,6 +3531,29 @@ impl Expr {
         }
     }
 
+    /// The same value read by an element whose own time starts `s` seconds into its container's: `t` (its own time)
+    /// is the container's less `s`, and keys looped at `t` are `s` later. A key read at another time (`valueAt`)
+    /// keeps its own time, as its argument does.
+    fn retimed(&self, s: f64) -> Expr {
+        let go = |a: &Expr| Box::new(a.retimed(s));
+        match self {
+            Expr::T => Expr::Bin(Op::Sub, Box::new(Expr::T), Box::new(Expr::Num(s))),
+            Expr::Loop(k, how, out, n) => Expr::Loop(Arc::new(later(k, s)), *how, *out, *n),
+            Expr::Neg(a) => Expr::Neg(go(a)),
+            Expr::Bin(op, a, b) => Expr::Bin(*op, go(a), go(b)),
+            Expr::Call(f, xs) => Expr::Call(*f, xs.iter().map(|a| a.retimed(s)).collect()),
+            Expr::Cond(c, a, b) => Expr::Cond(go(c), go(a), go(b)),
+            Expr::KeysAt(k, a) => Expr::KeysAt(k.clone(), go(a)),
+            Expr::Ease(e, a) => Expr::Ease(e.clone(), go(a)),
+            Expr::Sum(k, slot, a) => Expr::Sum(*k, *slot, go(a)),
+            Expr::TextAt(f, k, a) => Expr::TextAt(f.clone(), *k, go(a)),
+            Expr::Span(id, SpanText::Item(k, a), f) => {
+                Expr::Span(id.clone(), SpanText::Item(*k, go(a)), *f)
+            }
+            e => e.clone(),
+        }
+    }
+
     /// constant parts worked out once, at compile time
     fn fold(&self) -> Expr {
         let e = match self {
@@ -2964,6 +3588,7 @@ impl Expr {
             Expr::I
             | Expr::U
             | Expr::Units
+            | Expr::UnitInfo(_)
             | Expr::Arg(_)
             | Expr::LayoutArg(..)
             | Expr::Text(..)
@@ -3005,6 +3630,7 @@ use crate::eval::expr::{Loop, ease, loop_in, loop_out, value_at};
 /// Keys and how a segment eases into its key are the engine's one key model (`crate::eval::keys`): what the source
 /// writes compiles to it, and the timeline edits it.
 pub use crate::eval::keys::{Ease, Handle, HandleMode, Key};
+use crate::eval::outline_keys::{self, OutlineKey};
 pub use crate::eval::path::{PathKey, sample_path};
 
 /// A position key's point and its spatial tangents (in, out), parsed beside its timing.
@@ -3038,10 +3664,20 @@ pub enum Type {
     PathData,
     Points,
     Split,
+    /// which of a split text's units goes first: one of `ORDERS`
+    Order,
+    /// a curve from 0 to 1, as a key's ease writes it (a named curve, cubic-bezier or an easing token), not a hold,
+    /// spring or handles
+    Curve,
+    /// where an `<Emitter>` with a path gives birth: `area` or `edge`
+    On,
+    Orient,
     Align,
     Blend,
     Mask,
     Fit,
+    /// how a sound at another speed sounds: `keep` its pitch (time stretched) or `shift` it with its speed
+    Pitch,
     /// light or dark
     Theme,
     /// a scheme's seed colour, one of `eval::tokens::SEEDS`
@@ -3077,10 +3713,18 @@ const PLACE: &[Spec] = &[
     // x and y together, moving along a path with its own tangents (keys only; a still position is x and y)
     p("position", Type::Motion, true, None),
     p("rotate", Type::Number, true, None),
+    // turned in depth about its centre (degrees, as CSS rotateX / rotateY; After Effects' X and Y Rotation), seen at an
+    // angle by its container's camera; a group's turn, the camera's tilt and pan (docs/decisions/camera.md, point 5)
+    p("rotateX", Type::Number, true, None),
+    p("rotateY", Type::Number, true, None),
     p("scale", Type::Number, true, Some((0.0, 100.0))),
     // a stretch along its own x or y, on top of scale
     p("scaleX", Type::Number, true, Some((-1e4, 1e4))),
     p("scaleY", Type::Number, true, Some((-1e4, 1e4))),
+    // a stretch in depth, on top of scale: what follows it (`parent`) or is in it (a group seen through its container's
+    // camera) stands at its z times this, a line's points in depth spread by it, a page drawn outside reads it as
+    // `scaleZ`; a flat layer looks the same
+    p("scaleZ", Type::Number, true, Some((-1e4, 1e4))),
     p("opacity", Type::Number, true, Some((0.0, 1.0))),
     // depth, for a container's camera: nearer is larger, and drawn over what is farther
     p("z", Type::Number, true, None),
@@ -3093,6 +3737,7 @@ const PLACE: &[Spec] = &[
     p("when", Type::Number, true, None),
     // motion blur: smeared along its move while a shutter is open this many degrees of a frame (180: half a frame)
     p("motionBlur", Type::Number, false, Some((0.0, 720.0))),
+    p("motionBlurOff", Type::Bool, false, None),
     // Gaussian blur, its standard deviation in its own units (CSS `filter: blur()`)
     p("blur", Type::Number, true, Some((0.0, 1e3))),
     // follows another layer of its container (by id), as After Effects' parenting: placed in its space, turned and
@@ -3115,7 +3760,7 @@ fn holds_solo(n: &Node) -> bool {
 
 /// The layer switches read once the composition is: an element off, or (while any is solo, `solo`) neither solo, in a
 /// solo one, nor holding one, is not drawn (`when` 0) nor heard; one muted, or in a muted one, is not heard (an
-/// `<Audio>`'s `volume` 0). `locked` and `label` are for people and the operations, and change nothing drawn.
+/// `<Audio>`'s or a `<Video>`'s sound, `volume` 0). `locked` and `label` are for people and the operations, and change nothing drawn.
 fn switch(nodes: &mut [Node], solo: bool, in_solo: bool, muted: bool) {
     for n in nodes {
         let own = n.bool("solo");
@@ -3125,7 +3770,7 @@ fn switch(nodes: &mut [Node], solo: bool, in_solo: bool, muted: bool) {
             n.props.insert("when", Param::Fixed(Value::Num(0.0)));
         }
         let quiet = muted || hidden || n.bool("muted");
-        if quiet && n.kind == Kind::Audio {
+        if quiet && matches!(n.kind, Kind::Audio | Kind::Video) {
             n.props.insert("volume", Param::Fixed(Value::Num(0.0)));
         }
         if hidden || quiet {
@@ -3136,12 +3781,33 @@ fn switch(nodes: &mut [Node], solo: bool, in_solo: bool, muted: bool) {
     }
 }
 
+/// A track composition's clips in the order they draw, once `switch` has read each track's switches onto them: track 1
+/// first, each track's clips as written. A track draws nothing itself, so its clips stand in its place; one switched off
+/// (or not solo while another is) passes that on, as its clips are what is not drawn.
+fn unfold_tracks(tracks: Vec<Node>) -> Vec<Node> {
+    let mut out = vec![];
+    for track in tracks {
+        let hidden =
+            matches!(track.props.get("when"), Some(Param::Fixed(Value::Num(v))) if *v == 0.0);
+        for mut clip in track.children {
+            if hidden {
+                clip.props.insert("when", Param::Fixed(Value::Num(0.0)));
+                clip.memo = Memo::default();
+            }
+            out.push(clip);
+        }
+    }
+    out
+}
+
 /// The layer switches (PLACE's last five), which a layer's node does not take.
 const SWITCHES: [&str; 5] = ["off", "solo", "muted", "locked", "label"];
 /// The label colours a `label` names (studio/ui/labels.ts LABELS).
 const LABELS: [&str; 8] = [
     "amber", "blue", "clay", "green", "pink", "purple", "red", "teal",
 ];
+/// how a drawn element's picture mixes with what is under it (a group's `blend`, on one element)
+const BLEND: Spec = p("blend", Type::Blend, true, None);
 const BOOLEAN: &[Spec] = &[DRAW[0], DRAW[1], DRAW[2], DRAW[3], DRAW[4], DRAW[5]];
 const DRAW: [Spec; 6] = [
     p("fill", Type::Color, false, None),
@@ -3208,7 +3874,7 @@ const STAR: &[Spec] = &[
 /// seen through a container's perspective camera each point is projected, and the stroke is as thick as its distance
 /// draws it
 const PATH: &[Spec] = &[
-    p("d", Type::PathData, false, None),
+    p("d", Type::PathData, true, None),
     p("points", Type::Points, false, None),
     DRAW[0],
     DRAW[1],
@@ -3229,18 +3895,22 @@ const MORPH: &[Spec] = &[
 ];
 /// a page or component drawn by an outside renderer: what it is (`src`), its box, and where its baked frames are
 /// (`frames`, a path with `{n}` for the frame number, five digits)
+/// a page, drawn at its own time, `offset` seconds in
 const HTML: &[Spec] = &[
     p("src", Type::String, false, None),
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("frames", Type::String, false, None),
+    p("offset", Type::Number, false, None),
 ];
 const FITS: &[&str] = &["cover", "contain", "fill", "none", "scale-down"];
+/// how a sound at another speed sounds (engine/src/mix.rs `Pitch`)
+const PITCHES: &[&str] = &["keep", "shift"];
 const IMAGE: &[Spec] = &[
     p("src", Type::String, false, None),
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
-    p("fit", Type::Fit, false, None),
+    p("fit", Type::Fit, true, None),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
     p("fill", Type::Color, false, None),
     p("stroke", Type::Color, false, None),
@@ -3255,20 +3925,29 @@ const SHADER: &[Spec] = &[
     p("frag", Type::String, false, None),
     p("resolution", Type::Number, false, Some((0.05, 1.0))),
 ];
-/// a video is an image whose picture follows time: from `start` (composition seconds), `offset` seconds into the
-/// clip, at `speed`
+/// a video is an image whose picture follows time: from its `start`, `offset` seconds into the clip, at `speed` (keyed,
+/// integrated over time; 0 holds a frame), or showing `time` seconds of it (a time remap)
 const VIDEO: &[Spec] = &[
     p("src", Type::String, false, None),
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
-    p("fit", Type::Fit, false, None),
+    p("fit", Type::Fit, true, None),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
     p("fill", Type::Color, false, None),
     p("stroke", Type::Color, false, None),
     p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
     p("start", Type::Number, false, None),
     p("offset", Type::Number, false, Some((0.0, 1e6))),
-    p("speed", Type::Number, false, Some((0.0, 100.0))),
+    // keyed, its source time is its integral (`Node::own_time`); 0 holds a frame
+    p("speed", Type::Number, true, Some((0.0, 100.0))),
+    // the source time it shows, as a value of its own (a time remap), in place of speed and offset
+    p("time", Type::Number, true, Some((0.0, 1e6))),
+    // its own sound at another speed: its pitch kept (the default) or moved with its speed
+    p("pitch", Type::Pitch, false, None),
+    // its own sound's level and fades, as an `<Audio>`'s (sounds.rs reads them on any element it hears)
+    p("volume", Type::Number, true, Some((0.0, 10.0))),
+    p("fadeIn", Type::Number, false, Some((0.0, 1e4))),
+    p("fadeOut", Type::Number, false, Some((0.0, 1e4))),
     // the track composition's track it is on: what a real-time preview holds while it is not decoded yet
     p("track", Type::String, false, None),
 ];
@@ -3278,13 +3957,25 @@ const REPEAT: &[Spec] = &[
     p("gap", Type::Number, true, None),
     p("gapY", Type::Number, true, None),
 ];
+/// a text's units, each drawing what the node holds: split by character, word, `auto` (Chinese, Japanese and Korean by
+/// character, the rest by word) or line
+const UNITS: &[Spec] = &[p("split", Type::Split, false, None)];
+const TRIM: &[Spec] = &[
+    p("start", Type::Number, true, Some((0.0, 1.0))),
+    p("end", Type::Number, true, Some((0.0, 1.0))),
+    p("offset", Type::Number, true, None),
+    p("each", Type::Bool, false, None),
+    DRAW[0],
+    DRAW[1],
+    DRAW[2],
+];
 const TEXT: &[Spec] = &[
-    p("text", Type::String, false, None),
+    p("text", Type::String, true, None),
     p("font", Type::String, false, None),
     p("size", Type::Number, true, Some((1.0, 2000.0))),
     p("weight", Type::Number, false, Some((1.0, 1000.0))),
     p("color", Type::Color, false, None),
-    p("align", Type::Align, false, None),
+    p("align", Type::Align, true, None),
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("wrap", Type::Bool, false, None),
     p("letterSpacing", Type::Number, true, Some((-1.0, 1.0))),
@@ -3300,6 +3991,11 @@ const TEXT: &[Spec] = &[
     // seconds after the one before
     p("split", Type::Split, false, None),
     p("stagger", Type::Number, false, Some((-60.0, 60.0))),
+    // which unit goes first (start, end, center, edges, random by staggerSeed), and how the delays spread over the
+    // units: a curve from the first unit's delay to the last's (linear unless set)
+    p("staggerFrom", Type::Order, false, None),
+    p("staggerSeed", Type::Number, false, None),
+    p("staggerEase", Type::Curve, false, None),
     p("unitY", Type::Number, true, None),
     p("unitScale", Type::Number, true, Some((0.0, 100.0))),
     p("unitOpacity", Type::Number, true, Some((0.0, 1.0))),
@@ -3342,6 +4038,7 @@ const TEXT: &[Spec] = &[
     p("unitRotateX", Type::Number, true, None),
     // where each unit scales and turns about, down its line's box: 0 its top, 1 its foot
     p("unitOriginY", Type::Number, false, Some((-2.0, 3.0))),
+    p("pathOffset", Type::Number, true, None),
 ];
 const COMP: &[Spec] = &[
     p("width", Type::Number, false, Some((1.0, 16384.0))),
@@ -3352,20 +4049,33 @@ const COMP: &[Spec] = &[
     p("theme", Type::Theme, false, None),
     p("seed", Type::Seed, false, None),
     p("variant", Type::Variant, false, None),
+    // "tracks": an editing composition whose clips sit on `<Track>`s (timeline.md, two kinds of composition)
+    p("timeline", Type::String, false, None),
+];
+/// a track of a track composition: a folder of clips with the track's switches, and nothing drawn or timed of its own
+/// (timeline.md, state); `sync` says whether a ripple moves it, for the operations only
+const TRACK: &[Spec] = &[
+    p("off", Type::Bool, false, None),
+    p("solo", Type::Bool, false, None),
+    p("muted", Type::Bool, false, None),
+    p("locked", Type::Bool, false, None),
+    p("sync", Type::Bool, false, None),
+    p("label", Type::String, false, None),
 ];
 const EASES: &[&str] = &["hold", "linear", "smooth", "bezier", "in", "out", "inOut"];
 const ALIGNS: &[&str] = &["left", "center", "right"];
+const ORDERS: &[&str] = &["start", "end", "center", "edges", "random"];
 const BLENDS: &[&str] = &["normal", "multiply", "screen", "add"];
 const MASKS: &[&str] = &["alpha", "luma", "inverse"];
-const SPLITS: &[&str] = &["chars", "words", "auto"];
+const SPLITS: &[&str] = &["chars", "words", "auto", "lines"];
 /// a group is a container: its own time (from `start`, for `duration`, at `speed`, from `offset` into its children's
 /// time), a blend mode, and a mask (its first child)
 const GROUP: &[Spec] = &[
     p("start", Type::Number, false, None),
     p("duration", Type::Number, false, Some((0.0, 86400.0))),
-    p("speed", Type::Number, false, Some((-100.0, 100.0))),
+    p("speed", Type::Number, true, Some((-100.0, 100.0))),
     p("offset", Type::Number, false, None),
-    p("blend", Type::Blend, false, None),
+    p("blend", Type::Blend, true, None),
     p("mask", Type::Mask, false, None),
     // its children's time as a value of its own (a time remap), in place of speed and offset
     p("time", Type::Number, true, None),
@@ -3375,11 +4085,8 @@ const GROUP: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("clip", Type::Bool, false, None),
-    // turned in depth about its origin (degrees, as CSS rotateX / rotateY), the pivot `originZ` in front of (+) or
-    // behind (−) the plane, seen from `perspective` away (0: no perspective); the group is drawn flat, then laid down
-    // turned
-    p("rotateX", Type::Number, true, None),
-    p("rotateY", Type::Number, true, None),
+    // turned in depth (PLACE's `rotateX`, `rotateY`) about its origin, the pivot `originZ` in front of (+) or behind
+    // (−) the plane, seen from `perspective` away (0: no perspective); the group is drawn flat, then laid down turned
     p("perspective", Type::Number, true, Some((0.0, 1e6))),
     p("originZ", Type::Number, true, None),
 ];
@@ -3422,9 +4129,9 @@ const ROW: &[Spec] = &[
 const CAMERA: &[Spec] = &[
     // the point it looks at (After Effects' point of interest), moving along its own path like a position
     p("target", Type::Motion, true, None),
-    // turned about its eye: pan (right is positive) and tilt (up is positive), degrees, after `target` aims it
-    p("rotateX", Type::Number, true, None),
-    p("rotateY", Type::Number, true, None),
+    p("orient", Type::Orient, false, None),
+    // (PLACE's `rotateX` and `rotateY` turn it about its eye: tilt, up is positive, and pan, right is positive,
+    // degrees, after `target` aims it)
     p("start", Type::Number, false, None),
     p("duration", Type::Number, false, Some((0.0, 86400.0))),
     p("lens", Type::Number, true, Some((0.0, 1e6))),
@@ -3477,6 +4184,7 @@ const EMITTER: &[Spec] = &[
     p("spread", Type::Number, true, Some((0.0, 360.0))),
     p("speed", Type::Number, true, None),
     p("life", Type::Number, true, Some((0.0, 3600.0))),
+    p("on", Type::On, false, None),
 ];
 /// particles moved
 const SOLVER: &[Spec] = &[
@@ -3510,6 +4218,9 @@ const AUDIO: &[Spec] = &[
     p("offset", Type::Number, false, Some((0.0, 1e6))),
     p("fadeIn", Type::Number, false, Some((0.0, 1e4))),
     p("fadeOut", Type::Number, false, Some((0.0, 1e4))),
+    // keyed, the file's second it plays is its integral (`Node::own_time`); 0 holds still, silent
+    p("speed", Type::Number, true, Some((0.0, 100.0))),
+    p("pitch", Type::Pitch, false, None),
 ];
 
 fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
@@ -3525,6 +4236,9 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Null) => NULL,
         Some(Kind::Audio) => AUDIO,
         Some(Kind::Repeat) => REPEAT,
+        Some(Kind::Units) => UNITS,
+        Some(Kind::Outline) => BOOLEAN,
+        Some(Kind::Trim) => TRIM,
         Some(Kind::Image) => IMAGE,
         Some(Kind::Shader) => SHADER,
         Some(Kind::Video) => VIDEO,
@@ -3543,7 +4257,56 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Shadow) => SHADOW,
     };
     let place: &[Spec] = if kind.is_some() { PLACE } else { &[] };
-    place.iter().chain(own.iter()).collect()
+    // what draws a picture of its own blends it with what is under it, as a group does (a group has its own `blend`)
+    let blend: &[Spec] = match kind {
+        Some(
+            Kind::Rect
+            | Kind::Ellipse
+            | Kind::Polygon
+            | Kind::Star
+            | Kind::Path
+            | Kind::Morph
+            | Kind::Union
+            | Kind::Intersect
+            | Kind::Subtract
+            | Kind::Xor
+            | Kind::Text
+            | Kind::Image
+            | Kind::Video
+            | Kind::Shader
+            | Kind::Html
+            | Kind::Repeat
+            | Kind::Row
+            | Kind::Column,
+        ) => &[BLEND],
+        _ => &[],
+    };
+    // every layer has a time of its own (a trim's `start` is a share of its path, and it is never a layer)
+    let time: &[Spec] = match kind {
+        None | Some(Kind::Trim) => &[],
+        Some(_) => &TIME,
+    };
+    place
+        .iter()
+        .chain(own.iter())
+        .chain(blend.iter())
+        .chain(
+            time.iter()
+                .filter(|s| !own.iter().any(|o| o.name == s.name)),
+        )
+        .collect()
+}
+
+/// An element's own time: from `start` (seconds of its container's time) for `duration` (to its container's end when
+/// not written). Its values, and what it holds, count from its own start (tsx-format.md, an element's own time).
+const TIME: [Spec; 2] = [
+    p("start", Type::Number, false, None),
+    p("duration", Type::Number, false, Some((0.0, 86400.0))),
+];
+
+/// Whether `start` and `duration` are its own time (a trim's `start` is a share of its path).
+fn timed_kind(kind: Kind) -> bool {
+    kind != Kind::Trim
 }
 
 fn tag_kind(tag: &str) -> Option<Kind> {
@@ -3558,6 +4321,9 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Null" => Some(Kind::Null),
         "Audio" => Some(Kind::Audio),
         "Repeat" => Some(Kind::Repeat),
+        "Units" => Some(Kind::Units),
+        "Outline" => Some(Kind::Outline),
+        "Trim" => Some(Kind::Trim),
         "Image" => Some(Kind::Image),
         "Shader" => Some(Kind::Shader),
         "Video" => Some(Kind::Video),
@@ -3607,6 +4373,7 @@ const TAGS: &[&str] = &[
     "Text",
     "Group",
     "Layer",
+    "Track",
     "Row",
     "Column",
     "Note",
@@ -3887,8 +4654,10 @@ fn compile_file(
         filter_instance: false,
         locals: vec![],
         controls: HashMap::new(),
+        typed: HashMap::new(),
         reading: None,
         own: None,
+        per: false,
         clip: vec![],
         layer: None,
         wires: vec![],
@@ -3900,10 +4669,13 @@ fn compile_file(
         broken: Default::default(),
         notes: Default::default(),
         top: String::new(),
+        tracks: None,
+        tracks_read: 0,
         abouts: vec![],
         parents: HashMap::new(),
         measures: vec![],
         instance_inputs: HashMap::new(),
+        nested: Default::default(),
     };
     for d in parsed.diagnostics.errors() {
         let at = d.labels.first().map(|l| l.offset() as u32).unwrap_or(0);
@@ -4053,8 +4825,11 @@ struct Compiler<'s, 'r> {
     /// the keyframes under the expression being compiled (`{ keys, expr: (value, t) => … }`): `value`, and what
     /// `loopOut`, `loopIn` and `valueAt` read
     own: Option<Arc<Vec<Key>>>,
-    /// Earlier literal controls on the composition clock. Sharing their keys keeps each read constant in size.
-    controls: HashMap<String, Expr>,
+    /// the expression being compiled is `(t, p) => …`: `p.i`, `p.n` and `p.u` read the copy or unit it runs for
+    per: bool,
+    /// Numeric inputs already compiled on this composition clock, indexed by element and attribute.
+    typed: HashMap<String, HashMap<String, (Type, Param)>>,
+    controls: HashMap<String, HashMap<&'static str, Expr>>,
     /// Only numeric arrows may read controls. Remember the source even when the expression folds to a constant.
     reading: Option<Vec<String>>,
     /// the clips elements are in, innermost last: (start, duration) in seconds, which an expression reads as `start`
@@ -4065,6 +4840,7 @@ struct Compiler<'s, 'r> {
     /// every `depthOf` and `positionOf` written, checked once the composition's ids are all known (`check_measures`)
     measures: Vec<Measured>,
     instance_inputs: HashMap<String, Props>,
+    nested: HashMap<String, String>,
     /// the `<Layer>` being read, when inside one: what a layer may hold is checked against it (`layer-holds`)
     layer: Option<String>,
     /// the `<Draw>` and `<Output>` read in the layer being read, in source order
@@ -4085,6 +4861,10 @@ struct Compiler<'s, 'r> {
     notes: std::collections::HashSet<String>,
     /// the composition's id: what a `<Marker>` is written straight in
     top: String,
+    /// a track composition (`timeline="tracks"`) is being read: its frame rate, which overlaps and gaps are counted in
+    tracks: Option<f64>,
+    /// the `<Track>`s read so far: the first is track 1, the main track
+    tracks_read: usize,
     /// each name a `<Note>`'s `about` or a `<Section>`'s `of` gives, with the layer it is in (None: straight in the
     /// composition) and whether it is a section's,
     /// checked once the composition is read (`check_abouts`): a layer's note is about its nodes, the composition's
@@ -4422,7 +5202,10 @@ impl Compiler<'_, '_> {
                     // a composition placed in another is a component of no parameters: a group the composition's size,
                     // its ground and its elements kept inside it
                     let c = match out.comp {
-                        Some(comp) => Some(Arc::new(comp.as_component())),
+                        Some(comp) => Some(Arc::new(Component {
+                            composition: Some(path.clone()),
+                            ..comp.as_component()
+                        })),
                         None => out.component.map(Arc::new),
                     };
                     self.out.diagnostics.extend(out.diagnostics);
@@ -4490,6 +5273,7 @@ impl Compiler<'_, '_> {
             params: self.scope.clone(),
             body,
             filter,
+            composition: None,
         });
     }
 
@@ -4768,7 +5552,7 @@ impl Compiler<'_, '_> {
             .map(|d| Spec {
                 name: d.name,
                 ty: d.ty,
-                keys: d.ty == Type::Number,
+                keys: matches!(d.ty, Type::Number | Type::Bool | Type::String | Type::Color),
                 range: match (d.min, d.max) {
                     (None, None) => None,
                     (lo, hi) => Some((lo.unwrap_or(f64::MIN), hi.unwrap_or(f64::MAX))),
@@ -4808,6 +5592,23 @@ impl Compiler<'_, '_> {
         let scheme = Scheme::named(word("seed"), word("variant")).unwrap_or_default();
         let theme = word("theme").and_then(Theme::named).unwrap_or_default();
         self.top = id.clone().unwrap_or_else(|| "composition".into());
+        self.tracks_read = 0;
+        self.tracks = match word("timeline") {
+            None => None,
+            Some("tracks") => Some(num("fps", 30.0)),
+            Some(other) => {
+                let span = attr_span(e, "timeline").unwrap_or(e.opening_element.span);
+                self.error(
+                    "bad-value",
+                    &format!("`timeline` is \"tracks\" or left out (a layer composition), not \"{other}\""),
+                    span,
+                    Some(&self.top.clone()),
+                    Some("timeline"),
+                    Some("timeline=\"tracks\"".into()),
+                );
+                None
+            }
+        };
         let mut nodes = self.children(e, id.as_deref().unwrap_or("composition"));
         self.check_abouts(e);
         self.settle(&mut nodes, num("width", 1920.0));
@@ -4815,6 +5616,9 @@ impl Compiler<'_, '_> {
         drop_broken(&mut nodes, &self.broken);
         let solo = nodes.iter().any(holds_solo);
         switch(&mut nodes, solo, false, false);
+        if self.tracks.is_some() {
+            nodes = unfold_tracks(nodes);
+        }
         Some(Comp {
             id: id.unwrap_or_default(),
             width: num("width", 1920.0),
@@ -4827,6 +5631,7 @@ impl Compiler<'_, '_> {
             theme,
             nodes,
             instance_inputs: std::mem::take(&mut self.instance_inputs),
+            nested: std::mem::take(&mut self.nested),
             paths: PathCache::default(),
         })
     }
@@ -5140,6 +5945,166 @@ impl Compiler<'_, '_> {
         })
     }
 
+    /// A `<Track>` of a track composition: a folder of clips with the track's switches, which `switch` reads onto what it
+    /// holds; tracks draw bottom first, so in the order written, and a track's clips in time order (timeline.md §2, §3).
+    /// One clip at a time on a track (`track/overlap`, I5), written in time order (`track/order`, fixed by sorting them),
+    /// and no stretch of track 1 that shows the ground (`film/gap`).
+    fn track(&mut self, el: &JSXElement, parent: &str) -> Option<Node> {
+        let Some(fps) = self
+            .tracks
+            .filter(|_| parent == self.top && !self.in_component)
+        else {
+            let fix = if parent == self.top && !self.in_component {
+                "write timeline=\"tracks\" on the <Composition>"
+            } else {
+                "move it straight into a <Composition timeline=\"tracks\">"
+            };
+            self.error(
+                "track/place",
+                "<Track> goes straight in a <Composition timeline=\"tracks\">",
+                el.opening_element.name.span(),
+                Some(parent),
+                None,
+                Some(fix.into()),
+            );
+            return None;
+        };
+        self.tracks_read += 1;
+        let number = self.tracks_read;
+        let (id, mut props) = self.read_attrs(el, None, &[], TRACK.iter().collect());
+        props.remove("sync");
+        let id = id.unwrap_or_default();
+        let mut clips: Vec<(Span, Node)> = vec![];
+        let mut only_clips = true;
+        for ch in &el.children {
+            match ch {
+                JSXChild::Text(t) if t.value.trim().is_empty() => {}
+                JSXChild::Element(e) => match self.element(e, &id) {
+                    Some(n) => clips.push((e.span, n)),
+                    None => only_clips = false,
+                },
+                JSXChild::ExpressionContainer(c)
+                    if matches!(c.expression, JSXExpression::EmptyExpression(_)) =>
+                {
+                    only_clips = false
+                }
+                other => {
+                    only_clips = false;
+                    self.error(
+                        "not-literal",
+                        "a track holds its clips, each an element",
+                        other.span(),
+                        Some(&id),
+                        None,
+                        None,
+                    )
+                }
+            }
+        }
+        let end = self.clip.first().map_or(5.0, |c| c.1);
+        let frame = |t: f64| (t * fps).round() as i64;
+        let fixed = |n: &Node, k: &str| match n.props.get(k) {
+            Some(Param::Fixed(Value::Num(v))) => Some(*v),
+            _ => None,
+        };
+        // each clip's frames, from its start to its end (its container's when it has no duration)
+        let times: Vec<(i64, i64)> = clips
+            .iter()
+            .map(|(_, n)| {
+                let start = fixed(n, "start").unwrap_or(0.0);
+                let stop = fixed(n, "duration").map_or(end, |d| start + d);
+                (frame(start), frame(stop))
+            })
+            .collect();
+        let mut order: Vec<usize> = (0..clips.len()).collect();
+        order.sort_by_key(|&k| times[k].0);
+        if let Some(k) = (1..clips.len()).find(|&k| times[k].0 < times[k - 1].0) {
+            let (span, n) = &clips[k];
+            let mut d = self.diag(
+                Severity::Warning,
+                "track/order",
+                format!("`{}` starts before the clip written above it on track {number}: a track's clips are written in time order", n.id),
+                *span,
+            );
+            d.element = Some(n.id.clone());
+            d.suggestion = Some("write the track's clips in the order they play".into());
+            // the clips sorted, each keeping the space written after its place; only when nothing else is between them
+            if only_clips {
+                let src = |sp: Span| self.src[sp.start as usize..sp.end as usize].to_owned();
+                let mut text = String::new();
+                for (i, &k) in order.iter().enumerate() {
+                    text += &src(clips[k].0);
+                    if let Some((next, _)) = clips.get(i + 1) {
+                        text += &self.src[clips[i].0.end as usize..next.start as usize];
+                    }
+                }
+                let fix = Splice {
+                    start: clips[0].0.start,
+                    end: clips[clips.len() - 1].0.end,
+                    text,
+                };
+                d.fix = Some(fix.clone());
+                self.fixes.push(fix);
+            }
+            self.out.diagnostics.push(d);
+        }
+        let mut reach: Option<usize> = None;
+        let mut shown = 0;
+        for &k in &order {
+            let (from, to) = times[k];
+            if let Some(j) = reach
+                && from < times[j].1
+            {
+                let (span, n) = &clips[k];
+                let mut d = self.diag(
+                    Severity::Error,
+                    "track/overlap",
+                    format!(
+                        "`{}` overlaps `{}` on track {number} (`{id}`): a track plays one clip at a time",
+                        n.id, clips[j].1.id
+                    ),
+                    *span,
+                );
+                d.element = Some(n.id.clone());
+                d.suggestion = Some("trim one of them, or move it to another track".into());
+                self.out.diagnostics.push(d);
+            }
+            if number == 1 && from > shown {
+                self.film_gap(&clips[k].1.id, clips[k].0, shown, from, fps);
+            }
+            shown = shown.max(to);
+            if reach.is_none_or(|j| to > times[j].1) {
+                reach = Some(k);
+            }
+        }
+        if number == 1 && shown < frame(end) {
+            self.film_gap(&id, el.opening_element.span, shown, frame(end), fps);
+        }
+        Some(Node {
+            id,
+            kind: Kind::Group,
+            props,
+            children: clips.into_iter().map(|(_, n)| n).collect(),
+            parent: None,
+            memo: Memo::default(),
+        })
+    }
+
+    /// A stretch of the main track with no clip, where the film shows its ground (`film/gap`): a warning, as a gap may be
+    /// meant.
+    fn film_gap(&mut self, element: &str, span: Span, from: i64, to: i64, fps: f64) {
+        let s = |f: i64| fmt_num(f as f64 / fps);
+        let mut d = self.diag(
+            Severity::Warning,
+            "film/gap",
+            format!("track 1 shows nothing from {} s to {} s", s(from), s(to)),
+            span,
+        );
+        d.element = Some(element.to_owned());
+        d.suggestion = Some("close the gap, or fill it with a clip".into());
+        self.out.diagnostics.push(d);
+    }
+
     /// One element and what it holds.
     fn element(&mut self, el: &JSXElement, parent: &str) -> Option<Node> {
         let tag = tag_name(el);
@@ -5164,6 +6129,24 @@ impl Compiler<'_, '_> {
                 return None;
             }
         }
+        if tag == "Track" && !self.components.contains_key(&tag) {
+            return self.track(el, parent);
+        }
+        if self.tracks.is_some()
+            && parent == self.top
+            && !self.in_component
+            && !matches!(tag.as_str(), "Note" | "Section" | "Marker")
+        {
+            self.error(
+                "track/place",
+                &format!("<{tag}> is straight in a track composition, which holds only <Track>s"),
+                el.opening_element.name.span(),
+                Some(parent),
+                None,
+                Some("put it in a <Track>".into()),
+            );
+            return None;
+        }
         if let Some(c) = self.components.get(&tag).cloned() {
             return self.instance(el, &tag, &c);
         }
@@ -5186,25 +6169,27 @@ impl Compiler<'_, '_> {
             );
             return None;
         };
-        let (id, mut props) = self.attrs(el, Some(kind), &[]);
+        let (rig, defaults) = if kind == Kind::Null {
+            self.rig(el)
+        } else {
+            Default::default()
+        };
+        let (id, mut props) = self.attrs(el, Some(kind), &rig);
+        for (key, value) in defaults {
+            props.entry(key).or_insert(value);
+        }
+        if timed_kind(kind) {
+            own_time(&mut props);
+        }
         let id = id.unwrap_or_default();
-        if kind == Kind::Null
-            && !self.in_component
-            && self.clip.len() == 1
-            && !props.contains_key("start")
-            && !props.contains_key("duration")
-            && let Some(param) = props.get("value")
-        {
-            let value = match param {
-                Param::Fixed(Value::Num(n)) => Some(Expr::Num(*n)),
-                Param::Keys(keys) if keys.iter().all(|k| k.live.is_none()) => {
-                    Some(Expr::Keys(Arc::new(keys.clone())))
-                }
-                _ => None,
-            };
-            if let Some(value) = value {
-                self.controls.insert(id.clone(), value);
-            }
+        self.remember_inputs(&id, &props, None);
+        if !rig.is_empty() && self.controls.contains_key(&id) {
+            self.typed.insert(
+                id.clone(),
+                rig.iter()
+                    .filter_map(|s| Some((s.name.to_owned(), (s.ty, props.get(s.name)?.clone()))))
+                    .collect(),
+            );
         }
         if kind == Kind::Html {
             self.page_check(el, &id);
@@ -5214,17 +6199,21 @@ impl Compiler<'_, '_> {
         }
         let boolean = matches!(
             kind,
-            Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor | Kind::Morph
+            Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor | Kind::Morph | Kind::Trim
         );
         let children = if matches!(
             kind,
             Kind::Group
                 | Kind::Repeat
+                | Kind::Units
+                | Kind::Outline
+                | Kind::Trim
                 | Kind::Row
                 | Kind::Column
                 | Kind::Grade
                 | Kind::Solver
                 | Kind::Instances
+                | Kind::Emitter
         ) || boolean
         {
             // a group is a clip: what is in it reads its start and duration
@@ -5277,6 +6266,25 @@ impl Compiler<'_, '_> {
                 }
                 None => written,
             };
+            if kind == Kind::Units {
+                self.unit_source(el, &id, &mut children);
+            }
+            if kind == Kind::Emitter {
+                self.emitter_source(el, &id, &mut children);
+            }
+            if matches!(kind, Kind::Row | Kind::Column) {
+                for ch in children.iter().filter(|c| !c.has_extent()) {
+                    let mut d = self.diag(
+                        Severity::Warning,
+                        "no-size",
+                        format!("<{tag}> `{id}` lays out `{}`, which has no size: it takes no room and sits on the next one", ch.id),
+                        el.opening_element.span,
+                    );
+                    d.element = Some(ch.id.clone());
+                    d.suggestion = Some("give it a w and h, or put a shape or text in it".into());
+                    self.out.diagnostics.push(d);
+                }
+            }
             if tag == "Layer" {
                 children = self.drawn(el, &id, children);
                 // an error in a layer stops that layer, and only that layer, from drawing (nodes.md, lint)
@@ -5298,13 +6306,25 @@ impl Compiler<'_, '_> {
             if timed {
                 self.clip.pop();
             }
+            if kind == Kind::Outline && !has_attr(el, "in") {
+                for ch in children.iter().filter(|c| c.kind != Kind::Text) {
+                    self.error(
+                        "node-type",
+                        &format!("<Outline> `{id}` takes a <Text>; `{}` is not one", ch.id),
+                        el.opening_element.span,
+                        Some(&id),
+                        None,
+                        None,
+                    );
+                }
+            }
             if boolean && !has_attr(el, "in") {
                 for ch in &children {
                     if !ch.is_path() {
                         self.error(
                                 "not-a-path",
                                 &format!(
-                                    "<{tag}> combines paths; `{}` is not one (Rect, Ellipse, Polygon, Star, Path, Morph, Union, Intersect, Subtract, Xor, and groups or components of them are)",
+                                    "<{tag}> combines paths; `{}` is not one (Rect, Ellipse, Polygon, Star, Path, Morph, Union, Intersect, Subtract, Xor, Outline, Trim, and groups or components of them are)",
                                     ch.id
                                 ),
                                 el.opening_element.span,
@@ -5335,7 +6355,17 @@ impl Compiler<'_, '_> {
                         }),
                     );
             }
-            vec![]
+            let mut children = vec![];
+            if kind == Kind::Text {
+                self.named_source(
+                    el,
+                    &id,
+                    &mut children,
+                    ("Text", "path", "runs along a path", "a Path"),
+                    Node::is_path,
+                );
+            }
+            children
         };
         if kind == Kind::Shader
             && let Some(Param::Fixed(Value::Str(frag))) = props.get("frag")
@@ -5384,7 +6414,26 @@ impl Compiler<'_, '_> {
         // a page reads its own length (`moga.duration`): the clip it is in
         if kind == Kind::Html && !props.contains_key("duration") {
             let clip = self.clip.last().copied().unwrap_or((0.0, 0.0));
-            props.insert("duration", Param::Fixed(Value::Num(clip.1)));
+            let start = match props.get("start") {
+                Some(Param::Fixed(Value::Num(s))) => *s,
+                _ => 0.0,
+            };
+            props.insert(
+                "duration",
+                Param::Fixed(Value::Num((clip.1 - start).max(0.0))),
+            );
+        }
+        // what it holds counts from its own start too: a group reads it in its own time, anything else on its
+        // container's clock
+        let mut children = children;
+        if kind != Kind::Group
+            && timed_kind(kind)
+            && let Some(&Param::Fixed(Value::Num(s))) = props.get("start")
+            && s != 0.0
+        {
+            for c in &mut children {
+                c.later(s);
+            }
         }
         Some(Node {
             id,
@@ -5407,7 +6456,7 @@ impl Compiler<'_, '_> {
         own: Props,
         c: &Component,
         nums: &[Expr],
-        texts: &[String],
+        texts: &[TextArg],
     ) -> Option<Node> {
         if has_attr(el, "in") {
             self.effect_in(el, tag, &id);
@@ -5522,6 +6571,58 @@ impl Compiler<'_, '_> {
         }
     }
 
+    // Called only after every argument was checked. A forward or self reference
+    // cannot resolve. Keep layout, per-copy values and retimed sources local.
+    fn remember_inputs(&mut self, id: &str, props: &Props, component: Option<&Component>) {
+        if self.in_component
+            || self.clip.len() != 1
+            || self.layer.is_some()
+            || [
+                "start", "duration", "time", "speed", "offset", "loop", "inPoint",
+            ]
+            .iter()
+            .any(|k| props.contains_key(k))
+        {
+            return;
+        }
+        let mut inputs = HashMap::new();
+        for (&name, param) in props {
+            let expr = match param {
+                Param::Fixed(Value::Num(n)) => Expr::Num(*n),
+                Param::Keys(keys) if keys.iter().all(|k| k.live.is_none()) => {
+                    Expr::Keys(Arc::new(keys.clone()))
+                }
+                // Bound substitution while allowing chains of simple numeric mappings.
+                Param::Expr(p)
+                    if !p.uses_arg
+                        && !p.uses_i
+                        && !p.uses_u
+                        && !p.reads_layout
+                        && p.code.len() <= 256
+                        && p.keys
+                            .iter()
+                            .flat_map(|keys| keys.iter())
+                            .all(|k| k.live.is_none()) =>
+                {
+                    let Some(expr) = p.written() else { continue };
+                    expr.clone()
+                }
+                _ => continue,
+            };
+            inputs.insert(name, expr);
+        }
+        if let Some(c) = component {
+            for d in &c.params {
+                if d.ty == Type::Number && !props.contains_key(d.name) {
+                    inputs.insert(d.name, Expr::Num(d.default.unwrap_or(0.)));
+                }
+            }
+        }
+        {
+            self.controls.insert(id.to_owned(), inputs);
+        }
+    }
+
     /// A component placed: a group (with a group's own attributes) holding the component's elements, each value that
     /// names a parameter filled in with what this instance gives it.
     fn instance(&mut self, el: &JSXElement, tag: &str, c: &Component) -> Option<Node> {
@@ -5530,6 +6631,10 @@ impl Compiler<'_, '_> {
         let (id, props) = self.attrs(el, Some(Kind::Group), &extra);
         self.filter_instance = false;
         let id = id.unwrap_or_default();
+        self.remember_inputs(&id, &props, Some(c));
+        if let Some(path) = c.composition.as_ref().filter(|_| !self.in_component) {
+            self.nested.insert(id.clone(), path.clone());
+        }
         if el
             .children
             .iter()
@@ -5561,6 +6666,7 @@ impl Compiler<'_, '_> {
             }
             nums.push(match props.get(d.name) {
                 Some(Param::Fixed(Value::Bool(b))) => Expr::Num(if *b { 1.0 } else { 0.0 }),
+                Some(Param::Steps(keys)) if d.ty==Type::Bool => Expr::Keys(Arc::new(keys.iter().map(|(at,v)| Key::new(*at, if matches!(v,Value::Bool(true)){1.}else{0.}, Ease::Hold)).collect())),
                 None if d.ty == Type::Bool => Expr::Num(if d.default_bool.unwrap_or(false) {
                     1.0
                 } else {
@@ -5574,15 +6680,31 @@ impl Compiler<'_, '_> {
                     .expect("a call's values are parsed from it here; only what an instance fills in is settled"),
                 _ => Expr::Num(d.default.unwrap_or(0.0)),
             });
-            texts.push(match props.get(d.name) {
-                Some(Param::Fixed(Value::Str(s))) => s.clone(),
-                _ => d.default_text.clone().unwrap_or_default(),
+            texts.push(TextArg {
+                track: props
+                    .get(d.name)
+                    .filter(|p| {
+                        matches!(
+                            p,
+                            Param::Steps(_)
+                                | Param::Colors(_)
+                                | Param::Arg(_)
+                                | Param::ColorIf(_)
+                                | Param::ColorFn(_)
+                        )
+                    })
+                    .cloned(),
+                base: match props.get(d.name) {
+                    Some(Param::Fixed(Value::Str(s))) => s.clone(),
+                    _ => d.default_text.clone().unwrap_or_default(),
+                },
             });
         }
-        let own: Props = props
+        let mut own: Props = props
             .into_iter()
             .filter(|(k, _)| !c.params.iter().any(|d| d.name == *k))
             .collect();
+        own_time(&mut own);
         // its own time: from its `start` for its `duration`, or to the end of the clip it is in
         let fixed = |k: &str| match own.get(k) {
             Some(Param::Fixed(Value::Num(v))) => Some(*v),
@@ -5621,9 +6743,19 @@ impl Compiler<'_, '_> {
         extra: &[Spec],
     ) -> (Option<String>, Props) {
         // a component's own parameters first: one named as a layer switch (`label`) is the parameter on its instance
-        let own = specs(kind);
-        let mut specs: Vec<&Spec> = extra.iter().collect();
-        specs.extend(own);
+        let mut all: Vec<&Spec> = extra.iter().collect();
+        all.extend(specs(kind));
+        self.read_attrs(e, kind, extra, all)
+    }
+
+    /// The attributes of an element that takes `specs`, read and checked.
+    fn read_attrs(
+        &mut self,
+        e: &JSXElement,
+        kind: Option<Kind>,
+        extra: &[Spec],
+        specs: Vec<&Spec>,
+    ) -> (Option<String>, Props) {
         let mut id = None;
         let mut props = Props::default();
         // the element's id first, so every other finding can name it
@@ -5680,9 +6812,14 @@ impl Compiler<'_, '_> {
             let name = attr_name(a);
             // a path operation's inputs are references, read by the element itself (`inputs`)
             if name == "id"
+                || (kind == Some(Kind::Null)
+                    && (name == "controls"
+                        || extra.iter().any(|s| s.ty == Type::Points && s.name == name)))
                 || (name == "in" && self.filter_instance)
                 || (name == "map" && kind == Some(Kind::Displace))
-                || (name == "of" && kind == Some(Kind::Instances))
+                || (name == "of" && matches!(kind, Some(Kind::Instances | Kind::Units)))
+                || (name == "from" && kind == Some(Kind::Emitter))
+                || (name == "path" && kind == Some(Kind::Text))
                 || (name == "in"
                     && kind.is_some_and(|k| {
                         takes_in(k)
@@ -5704,6 +6841,7 @@ impl Compiler<'_, '_> {
                 // a string, a colour parameter, or a choice (`c ? a : b`, `t => …`) between them
                 fn colour_like(c: &Compiler, x: &Expression) -> bool {
                     match unparen(x) {
+                        Expression::ArrayExpression(a)=>a.elements.first().and_then(|it|it.as_expression()).is_some_and(|it| matches!(unparen(it),Expression::ObjectExpression(o) if o.properties.iter().any(|p|matches!(p,ObjectPropertyKind::ObjectProperty(k) if key_name(&k.key)=="value" && matches!(unparen(&k.value),Expression::StringLiteral(_)))))) ,
                         Expression::StringLiteral(_) => true,
                         Expression::Identifier(i) => c
                             .scope
@@ -5851,6 +6989,24 @@ impl Compiler<'_, '_> {
                 );
                 continue;
             }
+            // what has a time of its own is a layer: a node is drawn in its layer's time
+            if matches!(name.as_str(), "start" | "duration")
+                && !param
+                && kind.is_some_and(timed_kind)
+                && let Some(layer) = self.layer.clone()
+            {
+                self.error(
+                    "time-on-node",
+                    &format!(
+                        "a layer's node has no time of its own: `{name}` goes on its layer `{layer}`"
+                    ),
+                    a.name.span(),
+                    Some(&el),
+                    Some(&name),
+                    Some(format!("write `{name}` on <Layer> `{layer}`")),
+                );
+                continue;
+            }
             if name == "label"
                 && !param
                 && let Some(JSXAttributeValue::StringLiteral(v)) = &a.value
@@ -5939,6 +7095,12 @@ impl Compiler<'_, '_> {
             if let Some(param) = param {
                 props.insert(spec.name, param);
             }
+        }
+        if kind == Some(Kind::Camera)
+            && props.contains_key("orient")
+            && props.contains_key("target")
+        {
+            self.error("camera-orient-target", "a Camera cannot follow its path and aim at a target together; remove target for orient=\"path\", or remove orient to aim at the target", e.opening_element.span, id.as_deref(), Some("orient"), None);
         }
         // a position and its own x or y would say two things about one place
         if let Some(Param::Path(m)) = props.get("position") {
@@ -6093,6 +7255,25 @@ impl Compiler<'_, '_> {
                 self.error("bad-color", &format!("`{v}` is not a colour"), span, Some(el), Some(spec.name), Some("a CSS colour: #b0bff4, rgb(176 191 244), oklch(…), or a name such as white".into()));
                 None
             }
+            Type::Curve => match Ease::token(v).or_else(|| Ease::named(v)) {
+                Some(Ease::Linear | Ease::Curve(_) | Ease::CubicBezier(_)) => {
+                    Some(Param::Fixed(Value::Str(v.to_owned())))
+                }
+                _ => {
+                    let suggestion = closest(v, &["linear", "in", "out", "inOut"])
+                        .map(|n| format!("did you mean \"{n}\"?"))
+                        .or_else(|| Some("linear, in, out, inOut, a curve such as \"out(3)\", cubic-bezier(x1, y1, x2, y2) or an easing token".into()));
+                    self.error(
+                        "bad-value",
+                        &format!("{} is a curve from 0 to 1, not \"{v}\"", spec.name),
+                        span,
+                        Some(el),
+                        Some(spec.name),
+                        suggestion,
+                    );
+                    None
+                }
+            },
             Type::PathData => match BezPath::from_svg(v) {
                 Ok(p) => Some(Param::Fixed(Value::Path(Arc::new(p), path_key(v)))),
                 Err(e) => {
@@ -6110,7 +7291,11 @@ impl Compiler<'_, '_> {
             Type::Blend
             | Type::Mask
             | Type::Fit
+            | Type::Pitch
             | Type::Split
+            | Type::Order
+            | Type::Orient
+            | Type::On
             | Type::Theme
             | Type::Seed
             | Type::Variant => {
@@ -6126,7 +7311,11 @@ impl Compiler<'_, '_> {
                         "variant is tonal-spot, vibrant, expressive or fidelity",
                     ),
                     Type::Mask => (MASKS, "mask is alpha, luma or inverse"),
-                    Type::Split => (SPLITS, "split is chars or words"),
+                    Type::Split => (SPLITS, "split is chars, words, auto or lines"),
+                    Type::Order => (ORDERS, "staggerFrom is start, end, center, edges or random"),
+                    Type::Orient => (&["path"], "orient is path"),
+                    Type::Pitch => (PITCHES, "pitch is keep or shift"),
+                    Type::On => (&["area", "edge"], "on is area or edge"),
                     _ => (FITS, "fit is cover, contain, fill, none or scale-down"),
                 };
                 if names.contains(&v) {
@@ -6223,6 +7412,22 @@ impl Compiler<'_, '_> {
     }
 
     fn expr(&mut self, x: &Expression, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        if let Expression::CallExpression(call) = x
+            && let Some((id, attr)) = controls::read(call)
+            && self.on_control_clock()
+            && let Some((ty, param)) = self.typed.get(id).and_then(|r| r.get(attr))
+            && (*ty == spec.ty
+                || (*ty == Type::String
+                    && matches!(spec.ty, Type::Fit | Type::Align | Type::Blend)))
+            && (spec.keys || matches!(param, Param::Fixed(_)))
+        {
+            if let Param::Fixed(Value::Str(v)) = param
+                && spec.ty != Type::Color
+            {
+                return self.string(&v.clone(), x.span(), spec, el, path);
+            }
+            return Some(param.clone());
+        }
         if let Some(n) = number(x) {
             if spec.ty != Type::Number {
                 self.type_error(x.span(), spec, el, &format!("the number {}", fmt_num(n)));
@@ -6252,6 +7457,83 @@ impl Compiler<'_, '_> {
                     ) =>
             {
                 self.expr(unparen(f.body.as_expression()?), spec, el, path)
+            }
+            // a font picked each frame, copy or unit: `(t, p) => pick(rand(p.i) * 3, "Serif", "Mono", "Black")`
+            Expression::ArrowFunctionExpression(f)
+                if spec.ty == Type::String && spec.name == "font" =>
+            {
+                let params = &f.params.items;
+                let named = |k: usize, n: &str| matches!(&params[k].pattern, BindingPattern::BindingIdentifier(b) if b.name == n);
+                let ok = f.params.rest.is_none()
+                    && match params.len() {
+                        1 => named(0, "t"),
+                        2 => named(0, "t") && (named(1, "p") || named(1, "i")),
+                        _ => false,
+                    };
+                let Some(body) = f.body.as_expression().filter(|_| ok) else {
+                    self.error(
+                        "bad-expression",
+                        "`font` takes `t => …` or `(t, p) => …` picking a font: `pick(k, \"A\", \"B\", …)` (the k-th, from 0) or `c ? \"A\" : \"B\"`",
+                        f.params.span,
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    return None;
+                };
+                let was = std::mem::replace(&mut self.per, params.len() == 2 && named(1, "p"));
+                let mut words = vec![];
+                let index = self.pick_expr(unparen(body), spec, el, &mut words);
+                self.per = was;
+                let index = index?;
+                self.out.editable.push(Editable {
+                    path: path.into(),
+                    start: f.span.start,
+                    end: f.span.end,
+                    computed: true,
+                });
+                Some(Param::Pick(Arc::new((Program::new(&index), words))))
+            }
+            // a colour worked out: `t => hsl(t * 90, 0.8, 0.6)`, `(t, p) => mix(a, b, p.u)`
+            Expression::ArrowFunctionExpression(f) if spec.ty == Type::Color => {
+                let params = &f.params.items;
+                let named = |k: usize, n: &str| matches!(&params[k].pattern, BindingPattern::BindingIdentifier(b) if b.name == n);
+                let ok = f.params.rest.is_none()
+                    && match params.len() {
+                        1 => named(0, "t"),
+                        2 => named(0, "t") && (named(1, "p") || named(1, "i")),
+                        _ => false,
+                    };
+                let Some(body) = f.body.as_expression().filter(|_| ok) else {
+                    self.error(
+                        "bad-expression",
+                        &format!(
+                            "`{}` takes `t => …` or `(t, p) => …` giving a colour: a colour or token, `hsl(h, s, l)`, `oklch(l, c, h)`, `rgb(r, g, b)` (each with an alpha last if wanted), `mix(a, b, k)` or `c ? a : b`",
+                            spec.name
+                        ),
+                        f.params.span,
+                        Some(el),
+                        Some(spec.name),
+                        Some("t => mix(\"#f06\", \"#0af\", t)".into()),
+                    );
+                    return None;
+                };
+                let was = std::mem::replace(&mut self.per, params.len() == 2 && named(1, "p"));
+                let before = self.out.editable.len();
+                let c = self.color_expr(unparen(body), spec, el, path);
+                self.per = was;
+                self.out.editable.truncate(before);
+                let c = c?;
+                self.out.editable.push(Editable {
+                    path: path.into(),
+                    start: f.span.start,
+                    end: f.span.end,
+                    computed: true,
+                });
+                Some(match c {
+                    ColorExpr::Of(p) => p,
+                    c => Param::ColorFn(Arc::new(c)),
+                })
             }
             // one of two colours, by a condition
             Expression::ConditionalExpression(c) if spec.ty == Type::Color => {
@@ -6355,8 +7637,22 @@ impl Compiler<'_, '_> {
             Expression::BooleanLiteral(b) if spec.ty == Type::Bool => {
                 Some(Param::Fixed(Value::Bool(b.value)))
             }
-            Expression::ArrayExpression(arr) if spec.ty == Type::Color => {
-                self.color_keys(arr, spec, el)
+            Expression::ArrayExpression(arr)
+                if spec.keys
+                    && matches!(
+                        spec.ty,
+                        Type::Bool | Type::String | Type::Align | Type::Fit | Type::Blend
+                    ) =>
+            {
+                self.step_keys(arr, spec, el, path)
+            }
+            Expression::ArrayExpression(arr)
+                if spec.ty == Type::Color && spec.name != "background" =>
+            {
+                self.color_keys(arr, spec, el, path)
+            }
+            Expression::ArrayExpression(arr) if spec.ty == Type::PathData => {
+                self.outline_keys(arr, spec, el, path)
             }
             Expression::ArrayExpression(arr) if spec.ty == Type::List => self
                 .list(arr, el)
@@ -6518,6 +7814,151 @@ impl Compiler<'_, '_> {
         }
     }
 
+    /// A picked word's body: the index of the word it picks, its words added to `words` as they are found.
+    fn pick_expr(
+        &mut self,
+        x: &Expression,
+        spec: &Spec,
+        el: &str,
+        words: &mut Vec<String>,
+    ) -> Option<Expr> {
+        match x {
+            Expression::StringLiteral(s) => {
+                words.push(s.value.as_str().unwrap_or("").to_owned());
+                Some(Expr::Num((words.len() - 1) as f64))
+            }
+            Expression::ConditionalExpression(c) => {
+                let test = self.lower(unparen(&c.test), spec, el)?;
+                let a = self.pick_expr(unparen(&c.consequent), spec, el, words)?;
+                let b = self.pick_expr(unparen(&c.alternate), spec, el, words)?;
+                Some(Expr::Cond(Box::new(test), Box::new(a), Box::new(b)))
+            }
+            Expression::CallExpression(call)
+                if matches!(&call.callee, Expression::Identifier(f) if f.name == "pick")
+                    && call.arguments.len() >= 2 =>
+            {
+                let k = self.lower(unparen(call.arguments[0].as_expression()?), spec, el)?;
+                let first = words.len();
+                for a in &call.arguments[1..] {
+                    match a.as_expression().map(unparen) {
+                        Some(Expression::StringLiteral(s)) => {
+                            words.push(s.value.as_str().unwrap_or("").to_owned())
+                        }
+                        _ => {
+                            self.error(
+                                "bad-expression",
+                                "`pick(k, …)` picks among words written as they are: `pick(k, \"Serif\", \"Mono\")`",
+                                a.span(),
+                                Some(el),
+                                Some(spec.name),
+                                None,
+                            );
+                            return None;
+                        }
+                    }
+                }
+                let n = (words.len() - first) as f64;
+                // the k-th of its words, from 0, k clamped into them
+                Some(Expr::Bin(
+                    Op::Add,
+                    Box::new(Expr::Num(first as f64)),
+                    Box::new(Expr::Call(
+                        Func::Clamp,
+                        vec![
+                            Expr::Call(Func::Floor, vec![k]),
+                            Expr::Num(0.0),
+                            Expr::Num(n - 1.0),
+                        ],
+                    )),
+                ))
+            }
+            _ => {
+                self.error(
+                    "bad-expression",
+                    "a picked font is a word written as it is, `pick(k, \"A\", \"B\", …)` or `c ? \"A\" : \"B\"`",
+                    x.span(),
+                    Some(el),
+                    Some(spec.name),
+                    None,
+                );
+                None
+            }
+        }
+    }
+
+    /// A colour expression's body: what it is built from, each number compiled as any expression is.
+    fn color_expr(
+        &mut self,
+        x: &Expression,
+        spec: &Spec,
+        el: &str,
+        path: &str,
+    ) -> Option<ColorExpr> {
+        let num = |me: &mut Self, a: &oxc_ast::ast::Argument| -> Option<Program> {
+            let e = a.as_expression()?;
+            Some(Program::new(&me.lower(unparen(e), spec, el)?))
+        };
+        match x {
+            Expression::CallExpression(call) if matches!(&call.callee, Expression::Identifier(f) if matches!(f.name.as_str(), "hsl" | "oklch" | "rgb")) =>
+            {
+                let Expression::Identifier(f) = &call.callee else {
+                    unreachable!()
+                };
+                if !(3..=4).contains(&call.arguments.len()) {
+                    self.error(
+                        "bad-expression",
+                        &format!("`{}` takes three numbers and an alpha if wanted", f.name),
+                        call.span,
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    return None;
+                }
+                let mut ps = Vec::with_capacity(4);
+                for a in &call.arguments {
+                    ps.push(num(self, a)?);
+                }
+                if ps.len() == 3 {
+                    ps.push(Program::new(&Expr::Num(1.0)));
+                }
+                let ps: [Program; 4] = ps.try_into().ok()?;
+                Some(match f.name.as_str() {
+                    "hsl" => ColorExpr::Hsl(ps),
+                    "oklch" => ColorExpr::Oklch(ps),
+                    _ => ColorExpr::Rgb(ps),
+                })
+            }
+            Expression::CallExpression(call) if matches!(&call.callee, Expression::Identifier(f) if f.name == "mix") =>
+            {
+                if call.arguments.len() != 3 {
+                    self.error(
+                        "bad-expression",
+                        "`mix(a, b, k)` takes two colours and how far from the first to the second",
+                        call.span,
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    return None;
+                }
+                let a =
+                    self.color_expr(unparen(call.arguments[0].as_expression()?), spec, el, path)?;
+                let b =
+                    self.color_expr(unparen(call.arguments[1].as_expression()?), spec, el, path)?;
+                let k = num(self, &call.arguments[2])?;
+                Some(ColorExpr::Mix(Box::new(a), Box::new(b), k))
+            }
+            Expression::ConditionalExpression(c) => {
+                let test = Program::new(&self.lower(unparen(&c.test), spec, el)?);
+                let a = self.color_expr(unparen(&c.consequent), spec, el, path)?;
+                let b = self.color_expr(unparen(&c.alternate), spec, el, path)?;
+                Some(ColorExpr::If(test, Box::new(a), Box::new(b)))
+            }
+            _ => self.expr(x, spec, el, path).map(ColorExpr::Of),
+        }
+    }
+
     /// `t => expr`, with one parameter named `t` and an expression body
     fn arrow(
         &mut self,
@@ -6535,7 +7976,12 @@ impl Compiler<'_, '_> {
         let ok = (!keyed || (!params.is_empty() && named(0, "value")))
             && match params.len() - lead.min(params.len()) {
                 1 => named(lead, "t"),
-                2 => named(lead, "t") && (named(lead + 1, "i") || (unit && named(lead + 1, "u"))),
+                2 => {
+                    named(lead, "t")
+                        && (named(lead + 1, "i")
+                            || named(lead + 1, "p")
+                            || (unit && named(lead + 1, "u")))
+                }
                 3 => unit && named(lead, "t") && named(lead + 1, "u") && named(lead + 2, "units"),
                 _ => false,
             };
@@ -6543,7 +7989,7 @@ impl Compiler<'_, '_> {
             self.error(
                 "bad-expression",
                 &format!(
-                    "`{}` takes {}`t => …` (`t` in seconds), or `(t, i) => …` inside `<Repeat>` (`i` the copy's index){}",
+                    "`{}` takes {}`t => …` (`t` in seconds), or `(t, p) => …` once per copy or unit (`p.i` its index, `p.n` how many, `p.u` 0 to 1 along them), or `(t, i) => …` inside `<Repeat>`{}",
                     spec.name,
                     if keyed { "`value` first, then " } else { "" },
                     if unit {
@@ -6562,10 +8008,13 @@ impl Compiler<'_, '_> {
         if spec.ty == Type::Number && !keyed && path == format!("{el}/{}", spec.name) {
             self.reading = Some(vec![]);
         }
+        let per = params.len() == lead + 2 && named(lead + 1, "p");
+        let was = std::mem::replace(&mut self.per, per);
         let lowered = match f.body.as_expression() {
             Some(x) => self.lower(x, spec, el),
             None => self.block(f.body.as_function_body()?, spec, el),
         };
+        self.per = was;
         let sources = self.reading.take().unwrap_or_default();
         let program = Program::new(&lowered?);
         let linked = !sources.is_empty();
@@ -6760,6 +8209,30 @@ impl Compiler<'_, '_> {
             );
         }
         if name == "ease" {
+            if let [Expression::ArrayExpression(a), progress] = args.as_slice() {
+                let mut points = [0.; 4];
+                let valid = a.elements.len() == 4
+                    && a.elements.iter().enumerate().all(|(i, item)| {
+                        let Some(n) = item.as_expression().and_then(number) else {
+                            return false;
+                        };
+                        points[i] = n;
+                        n.is_finite() && (i % 2 == 1 || (0.0..=1.0).contains(&n))
+                    });
+                if !valid {
+                    return bad(
+                        self,
+                        "ease([x1,y1,x2,y2], progress) needs four finite numbers with x in 0..1"
+                            .into(),
+                        c.span,
+                        None,
+                    );
+                }
+                return Some(Expr::Ease(
+                    Arc::new(Ease::CubicBezier(points)),
+                    Box::new(self.lower(progress, spec, el)?),
+                ));
+            }
             let (Some(Expression::StringLiteral(n)), Some(s), 2 | 3) =
                 (args.first(), args.get(1), args.len())
             else {
@@ -6981,6 +8454,44 @@ impl Compiler<'_, '_> {
                     );
                 }
                 Some(Expr::Arg(k))
+            }
+            // p.i, p.n, p.u in `(t, p) => …`: the unit's (in a split text's unit look) or the copy's index, how many
+            // there are, and 0 to 1 along them
+            Expression::StaticMemberExpression(m)
+                if self.per && matches!(&m.object, Expression::Identifier(o) if o.name == "p") =>
+            {
+                let unit = spec.name.starts_with("unit");
+                let (i, n) = if unit {
+                    (Expr::U, Expr::Units)
+                } else {
+                    (Expr::I, Expr::Units)
+                };
+                match m.property.name.as_str() {
+                    "i" => Some(i),
+                    "n" => Some(n),
+                    f if UNIT_FIELDS.contains(&f) => Some(Expr::UnitInfo(
+                        UNIT_FIELDS.iter().position(|k| *k == f).unwrap(),
+                    )),
+                    "u" => Some(Expr::Bin(
+                        Op::Div,
+                        Box::new(i),
+                        Box::new(Expr::Call(
+                            Func::Max,
+                            vec![
+                                Expr::Bin(Op::Sub, Box::new(n), Box::new(Expr::Num(1.0))),
+                                Expr::Num(1.0),
+                            ],
+                        )),
+                    )),
+                    other => bad(
+                        self,
+                        &format!(
+                            "`p` has no `{other}`: it has `i` (the index), `n` (how many) and `u` (0 to 1 along them), and in a <Units> `x`, `y`, `w`, `h`, `word`, `line`, `punct` and `cjk`"
+                        ),
+                        m.property.span,
+                        Some("p.i".into()),
+                    ),
+                }
             }
             // items.length: how many items a list parameter has
             Expression::StaticMemberExpression(m)
@@ -7270,21 +8781,25 @@ impl Compiler<'_, '_> {
                         _ => None,
                     };
                     if c.arguments.len() == 2
-                        && literal(1) == Some("value")
+                        && let Some(attr) = literal(1)
                         && let Some(id) = literal(0)
-                        && let Some(value) = self.controls.get(id)
+                            .map(str::to_owned)
+                            .or_else(|| self.selected_element(c))
+                        && self.on_control_clock()
+                        && let Some(value) =
+                            self.controls.get(&id).and_then(|props| props.get(attr))
                         && let Some(reads) = self.reading.as_mut()
-                        && (self.clip.len() == 1
-                            || (self.clip.len() == 2
-                                && self.layer.is_some()
-                                && self.clip[1].0 == 0.0))
                     {
-                        reads.push(id.to_owned());
+                        reads.push(if attr == "value" {
+                            id.to_owned()
+                        } else {
+                            format!("{id}.{attr}")
+                        });
                         return Some(value.clone());
                     }
                     return bad(
                         self,
-                        "prop needs an earlier top-level Null with a numeric value or keys, in a numeric expression on the composition clock",
+                        "prop needs an earlier top-level numeric attribute on the composition clock, without layout, retiming or a cycle",
                         c.span,
                         Some(r#"t => prop("wind", "value")"#.into()),
                     );
@@ -7563,9 +9078,216 @@ impl Compiler<'_, '_> {
 
     /// `[{ at: 0, value: 0 }, { at: 0.6, value: 1, ease: "out" }, { at: 2, value: 3, spring: { bounce: 0.3, duration: 0.8 } }]`
     /// `[{ at: 0, value: "#fff" }, { at: 1, value: "{md.sys.color.primary}" }]`
-    fn color_keys(&mut self, arr: &ArrayExpression, spec: &Spec, el: &str) -> Option<Param> {
+    fn step_keys(
+        &mut self,
+        arr: &ArrayExpression,
+        spec: &Spec,
+        el: &str,
+        path: &str,
+    ) -> Option<Param> {
+        let mut keys = vec![];
+        for item in &arr.elements {
+            let (mut at, mut value) = (None, None);
+            let mut ok = true;
+            if let Some(Expression::ObjectExpression(obj)) = item.as_expression().map(unparen) {
+                for field in &obj.properties {
+                    let ObjectPropertyKind::ObjectProperty(p) = field else {
+                        ok = false;
+                        continue;
+                    };
+                    let v = unparen(&p.value);
+                    match (key_name(&p.key).as_str(), v) {
+                        ("at", _) if at.is_none() => at = number(v),
+                        ("value", Expression::BooleanLiteral(b))
+                            if spec.ty == Type::Bool && value.is_none() =>
+                        {
+                            value = Some(Value::Bool(b.value))
+                        }
+                        ("value", Expression::StringLiteral(s))
+                            if spec.ty != Type::Bool && value.is_none() =>
+                        {
+                            if let Some(Param::Fixed(x)) =
+                                self.string(s.value.as_str().unwrap_or(""), s.span, spec, el, path)
+                            {
+                                value = Some(x)
+                            }
+                        }
+                        ("ease", Expression::StringLiteral(s))
+                            if s.value.as_str() == Some("hold") => {}
+                        _ => ok = false,
+                    }
+                }
+            }
+            if let (true, Some(a), Some(v)) = (ok, at, value) {
+                keys.push((a, v));
+            } else {
+                self.error("bad-keyframe","a discrete key needs at and a value of the declared type; only hold is allowed",item.span(),Some(el),Some(spec.name),None);
+                return None;
+            }
+        }
+        keys.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if keys.is_empty() || keys.windows(2).any(|p| p[0].0 == p[1].0) {
+            self.error(
+                "bad-keyframe",
+                "give at least one key and distinct times",
+                arr.span,
+                Some(el),
+                Some(spec.name),
+                None,
+            );
+            return None;
+        }
+        Some(Param::Steps(keys))
+    }
+
+    /// `d={[{ at: 0, value: "M0 0 L100 0" }, { at: 1, value: "M0 0 C40 -60 60 -60 100 0", ease: "out" }]}`: every
+    /// key's outline lifted to cubics and checked to have the first key's structure (eval/outline_keys.rs).
+    fn outline_keys(
+        &mut self,
+        arr: &ArrayExpression,
+        spec: &Spec,
+        el: &str,
+        path: &str,
+    ) -> Option<Param> {
+        let mut out: Vec<OutlineKey> = vec![];
+        for item in &arr.elements {
+            let mut ease = Ease::Linear;
+            let (mut at, mut value) = (None, None);
+            let Some(Expression::ObjectExpression(o)) = item.as_expression().map(unparen) else {
+                self.error(
+                    "bad-keyframe",
+                    "an outline keyframe is { at: 0.5, value: \"M0 0 L100 0\" }",
+                    item.span(),
+                    Some(el),
+                    Some(spec.name),
+                    None,
+                );
+                return None;
+            };
+            for prop in &o.properties {
+                let ObjectPropertyKind::ObjectProperty(prop) = prop else {
+                    continue;
+                };
+                let v = unparen(&prop.value);
+                match (key_name(&prop.key).as_str(), v) {
+                    ("at", _) => at = number(v),
+                    ("value", Expression::StringLiteral(s)) => {
+                        let d = s.value.as_str().unwrap_or("");
+                        match BezPath::from_svg(d) {
+                            Ok(p) => value = Some((p, d.to_string(), s.span)),
+                            Err(e) => {
+                                self.error(
+                                    "bad-path",
+                                    &format!("`{}` is not SVG path data: {e}", spec.name),
+                                    s.span,
+                                    Some(el),
+                                    Some(spec.name),
+                                    Some(
+                                        "write it as an SVG <path d>: M 0 0 L 100 0 C 120 0 … Z"
+                                            .into(),
+                                    ),
+                                );
+                                return None;
+                            }
+                        }
+                    }
+                    ("ease", _) => {
+                        ease = self.ease(v, el, spec, path)?;
+                        if ease == Ease::Bezier {
+                            self.error(
+                                "bad-keyframe",
+                                "an outline's key eases by a name or [x1, y1, x2, y2]; it has no handles",
+                                v.span(),
+                                Some(el),
+                                Some(spec.name),
+                                None,
+                            );
+                            return None;
+                        }
+                    }
+                    _ => {
+                        self.error(
+                            "bad-keyframe",
+                            "an outline key takes at, value (path data) and ease",
+                            prop.span,
+                            Some(el),
+                            Some(spec.name),
+                            None,
+                        );
+                        return None;
+                    }
+                }
+            }
+            let (Some(at), Some((p, raw, span))) = (at, value) else {
+                self.error(
+                    "bad-keyframe",
+                    "an outline keyframe is { at: 0.5, value: \"M0 0 L100 0\" }",
+                    item.span(),
+                    Some(el),
+                    Some(spec.name),
+                    None,
+                );
+                return None;
+            };
+            let cubic = outline_keys::lift(&p);
+            if let Some(first) = out.first() {
+                let (want, got) = (
+                    outline_keys::structure(&first.cubic),
+                    outline_keys::structure(&cubic),
+                );
+                if want != got {
+                    self.error(
+                        "outline-keys",
+                        &format!(
+                            "the key at {}s has {}, the key at {}s has {}: an outline's keys move the same anchors",
+                            fmt_num(at),
+                            outline_keys::describe(&got),
+                            fmt_num(first.at),
+                            outline_keys::describe(&want)
+                        ),
+                        span,
+                        Some(el),
+                        Some(spec.name),
+                        Some("give every key the same anchors, or turn one outline into another with <Morph>".into()),
+                    );
+                    return None;
+                }
+            }
+            out.push(OutlineKey {
+                at,
+                key: path_key(&raw),
+                path: Arc::new(p),
+                cubic: Arc::new(cubic),
+                ease,
+                raw,
+            });
+        }
+        out.sort_by(|a, b| a.at.total_cmp(&b.at));
+        if out.is_empty() || out.windows(2).any(|k| k[0].at == k[1].at) {
+            self.error(
+                "bad-keyframe",
+                "give at least one outline key and distinct times",
+                arr.span,
+                Some(el),
+                Some(spec.name),
+                None,
+            );
+            return None;
+        }
+        Some(Param::Outlines(Arc::new(out)))
+    }
+
+    fn color_keys(
+        &mut self,
+        arr: &ArrayExpression,
+        spec: &Spec,
+        el: &str,
+        path: &str,
+    ) -> Option<Param> {
         let mut out = vec![];
         for item in &arr.elements {
+            let mut raw = String::new();
+            let mut curve = Ease::Linear;
             let (mut at, mut value) = (None, None);
             if let Some(Expression::ObjectExpression(o)) = item.as_expression().map(unparen) {
                 for prop in &o.properties {
@@ -7578,6 +9300,7 @@ impl Compiler<'_, '_> {
                         "value" => {
                             if let Expression::StringLiteral(s) = v {
                                 let css = s.value.as_str().unwrap_or("");
+                                raw = css.to_string();
                                 if tokens::reference(css).is_some() {
                                     value = self
                                         .color_token(css, s.span, spec, el)
@@ -7600,12 +9323,36 @@ impl Compiler<'_, '_> {
                                 }
                             }
                         }
-                        _ => {}
+                        "ease" => {
+                            curve = self.ease(v, el, spec, path)?;
+                            if curve == Ease::Bezier {
+                                self.error(
+                                    "bad-keyframe",
+                                    "use a cubic bezier array for colour",
+                                    v.span(),
+                                    Some(el),
+                                    Some(spec.name),
+                                    None,
+                                );
+                                return None;
+                            }
+                        }
+                        _ => {
+                            self.error(
+                                "bad-keyframe",
+                                "a colour key takes at, value and ease",
+                                v.span(),
+                                Some(el),
+                                Some(spec.name),
+                                None,
+                            );
+                            return None;
+                        }
                     }
                 }
             }
             match (at, value) {
-                (Some(a), Some(v)) => out.push((a, v)),
+                (Some(a), Some(v)) => out.push((a, v, curve, raw)),
                 _ => {
                     self.error(
                         "bad-keyframe",
@@ -7620,6 +9367,17 @@ impl Compiler<'_, '_> {
             }
         }
         out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if out.is_empty() || out.windows(2).any(|k| k[0].0 == k[1].0) {
+            self.error(
+                "bad-keyframe",
+                "give at least one colour key and distinct times",
+                arr.span,
+                Some(el),
+                Some(spec.name),
+                None,
+            );
+            return None;
+        }
         Some(Param::Colors(out))
     }
 
@@ -8294,7 +10052,12 @@ fn type_name(t: Type) -> &'static str {
         Type::Blend => "blend mode",
         Type::Mask => "mask mode",
         Type::Fit => "fit",
+        Type::Pitch => "keep or shift",
         Type::Split => "split",
+        Type::Order => "unit order",
+        Type::Curve => "curve",
+        Type::Orient => "path",
+        Type::On => "area or edge",
         Type::Theme => "theme",
         Type::Seed => "seed colour",
         Type::Variant => "scheme variant",
@@ -8403,13 +10166,11 @@ impl Comp {
     }
 
     /// The frame at time `t` (seconds): every value sampled, a pure function of `t`. Texts are measured by an estimate;
-    /// [`Comp::frame_with`] measures them as they are laid out.
+    /// [`Comp::frame_lay`] measures them as they are laid out.
     pub fn frame(&self, t: f64) -> Frame {
         self.sampled(t, None)
     }
 
-    /// The frame at time `t`, a text's size (for a `<Row>` and `size()`) measured by `measure`: the painter that will
-    /// draw it, so the layout is the one drawn ([`crate::Painter::measure`]).
     /// Whether any element is a video clip: a film with none has nothing to read ahead.
     pub fn has_clips(&self) -> bool {
         fn any(nodes: &[Node]) -> bool {
@@ -8420,15 +10181,26 @@ impl Comp {
         any(&self.nodes)
     }
 
-    pub fn frame_with(
-        &self,
-        t: f64,
-        measure: &mut dyn FnMut(&Item, Option<[usize; 2]>) -> [f64; 4],
-    ) -> Frame {
-        let cell = std::cell::RefCell::new(measure);
+    /// The frame at `t`, a text's size (for a `<Row>` and `size()`) and its glyphs (for an `<Outline>`) by `lay`: the
+    /// painter that will draw it, so the layout is the one drawn.
+    pub fn frame_lay(&self, t: f64, lay: &mut dyn Lay) -> Frame {
+        let cell = std::cell::RefCell::new(lay);
+        let outline = |item: &Item| cell.borrow_mut().outline(item);
+        let outline: &(dyn Fn(&Item) -> BezPath + '_) = &outline;
+        // SAFETY: the lifetime is erased only for the thread-local, which is cleared before `outline` goes out of scope
+        let erased: *const (dyn Fn(&Item) -> BezPath + 'static) =
+            unsafe { std::mem::transmute(outline as *const (dyn Fn(&Item) -> BezPath + '_)) };
+        // put back on the way out, an unwind included, so the pointer never outlives `outline`
+        struct Restore(Option<*const (dyn Fn(&Item) -> BezPath + 'static)>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                OUTLINER.with(|o| o.set(self.0));
+            }
+        }
+        let _restore = Restore(OUTLINER.with(|o| o.replace(Some(erased))));
         self.sampled(
             t,
-            Some(&|item: &Item, run: Option<[usize; 2]>| (cell.borrow_mut())(item, run)),
+            Some(&|item: &Item, run: Option<[usize; 2]>| cell.borrow_mut().laid(item, run)),
         )
     }
 
@@ -8456,17 +10228,45 @@ impl Comp {
             paths: &self.paths,
             measure,
         };
-        crate::boxes::boxes(&frame, &marks, ids, &|i: &Item| cx.text_size(i))
+        let units = |i: &Item| match i {
+            Item::Text {
+                text,
+                split: Some(split),
+                ..
+            } => unit_runs(text, split, |r| cx.span_box(i, r))
+                .into_iter()
+                .map(|u| u.at)
+                .collect(),
+            _ => vec![],
+        };
+        crate::boxes::boxes(&frame, &marks, ids, &|i: &Item| cx.text_size(i), &units)
     }
 
-    /// The elements under a frame point at `t`, front to back (core/preview-boxes.ts `hit`).
-    pub fn hit(&self, t: f64, x: f64, y: f64, measure: Option<&Measure>) -> Vec<String> {
+    /// What is drawn under a frame point at `t`, front to back, as solo and hide show it ([`crate::boxes::hit`]).
+    pub fn hit(
+        &self,
+        t: f64,
+        x: f64,
+        y: f64,
+        solo: &[&str],
+        hidden: &[&str],
+        measure: Option<&Measure>,
+    ) -> Vec<crate::boxes::Under> {
         let (frame, marks) = self.marked(t, measure);
         let cx = Cx {
             paths: &self.paths,
             measure,
         };
-        crate::boxes::hit(&frame, &marks, x, y, &|i: &Item| cx.text_size(i))
+        crate::boxes::hit(
+            &frame,
+            &marks,
+            x,
+            y,
+            solo,
+            hidden,
+            &self.nested,
+            &|i: &Item| cx.text_size(i),
+        )
     }
 
     /// The frame at `t` and the run of items each element drew in it.
@@ -8510,6 +10310,68 @@ impl Comp {
 /// With a run of its text (bytes from, to): that run's box on the line it starts on, [x, y, w, h] from the text box's
 /// top left; without, [w, h, 0, 0].
 pub type Measure<'a> = dyn Fn(&Item, Option<[usize; 2]>) -> [f64; 4] + 'a;
+
+/// What lays out a frame's texts as they will be drawn: their sizes and runs ([`Measure`]), and their glyphs as one
+/// outline, centred on the text's place (what an `<Outline>` of it is).
+pub trait Lay {
+    fn laid(&mut self, item: &Item, run: Option<[usize; 2]>) -> [f64; 4];
+    fn outline(&mut self, item: &Item) -> BezPath;
+}
+
+/// A text's glyphs as one outline, by the painter drawing this frame; without one (a check, a test) each character as
+/// its box, as `Cx::text_size` estimates it.
+fn text_outline(item: &Item) -> BezPath {
+    if let Some(f) = OUTLINER.with(|o| o.get()) {
+        // SAFETY: set only by `Comp::frame_lay` for as long as the closure it points at is borrowed by that call
+        let f = unsafe { &*f };
+        return f(item);
+    }
+    let Item::Text {
+        text,
+        size,
+        path,
+        path_offset,
+        ..
+    } = item
+    else {
+        return BezPath::new();
+    };
+    let lines: Vec<&str> = text.split('\n').collect();
+    let h = size * 1.15;
+    // on a path: each character's middle along it from the offset, the first line's foot on it
+    let along = path.as_deref().map(|p| {
+        let flat = Flat::new(p);
+        (path_offset * flat.length(), flat)
+    });
+    let foot = lines.len() as f64 * h / 2.0 - h * 0.9;
+    let mut out = BezPath::new();
+    for (row, line) in lines.iter().enumerate() {
+        let em = |c: char| if (c as u32) >= 0x2e80 { 1.0 } else { 0.55 } * size;
+        let width: f64 = line.chars().map(em).sum();
+        let mut x = -width / 2.0;
+        let y = row as f64 * h - lines.len() as f64 * h / 2.0;
+        for c in line.chars() {
+            let rect = kurbo::Rect::new(x, y + h * 0.2, x + em(c) * 0.9, y + h * 0.9);
+            x += em(c);
+            if c.is_whitespace() {
+                continue;
+            }
+            let at = match &along {
+                Some((from, flat)) => match flat.at_length(from + rect.center().x) {
+                    Some((p, turn)) => {
+                        kurbo::Affine::translate(p.to_vec2())
+                            * kurbo::Affine::rotate(turn)
+                            * kurbo::Affine::translate((-rect.center().x, foot))
+                    }
+                    None => continue,
+                },
+                None => kurbo::Affine::IDENTITY,
+            };
+            out.extend(at * kurbo::Shape::to_path(&rect, 0.1));
+        }
+    }
+    out
+}
 
 /// What sampling a frame reads besides time: the path cache, and how a text is measured.
 struct Cx<'a> {
@@ -8571,7 +10433,8 @@ impl Cx<'_> {
 pub struct At {
     pub t: f64,
     pub i: f64,
-    /// in a split text's unit look: the unit's index and how many there are
+    /// in a split text's unit look: the unit's index and how many there are; in a `<Repeat>`'s copy, the copy's index
+    /// and how many copies
     pub unit: [f64; 2],
     pub dx: f64,
     pub dy: f64,
@@ -8583,6 +10446,15 @@ pub struct At {
     pub cam: Option<Cam>,
     /// and where that camera was when its shutter opened, for motion blur (None: no shutter)
     pub cam_prev: Option<Cam>,
+    /// how far the groups it is in stretch depth (`scaleZ` of each, multiplied; None: 1): its z is read times this
+    pub depth: Option<f64>,
+}
+
+impl At {
+    /// a z read here, stretched by the groups it is in
+    fn deep(&self, z: f64) -> f64 {
+        z * self.depth.unwrap_or(1.0)
+    }
 }
 
 /// A container's camera, as core/depth.ts has it.
@@ -8628,8 +10500,22 @@ thread_local! {
     pub static FACING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Right, down and forward of a camera looking along `forward` (no roll: right stays level), then panned by `pan` and
-/// tilted by `tilt` degrees.
+fn spin([x, y, z]: [f64; 3], degrees: f64) -> [f64; 3] {
+    let (s, c) = degrees.to_radians().sin_cos();
+    [x * c - y * s, x * s + y * c, z]
+}
+
+fn tilt_plane([x, y, z]: [f64; 3], rx: f64, ry: f64) -> [f64; 3] {
+    if rx == 0. && ry == 0. {
+        return [x, y, z];
+    }
+    let (sy, cy) = ry.to_radians().sin_cos();
+    let (sx, cx) = rx.to_radians().sin_cos();
+    let (x, z) = (x * cy + z * sy, z * cy - x * sy);
+    [x, y * cx - z * sx, y * sx + z * cx]
+}
+
+/// Right, down and forward of a camera looking along forward, then panned and tilted.
 fn aim(forward: [f64; 3], pan: f64, tilt: f64) -> [[f64; 3]; 3] {
     let n = (forward[0].powi(2) + forward[1].powi(2) + forward[2].powi(2)).sqrt();
     let f = if n > 1e-9 {
@@ -8671,9 +10557,23 @@ impl Cam {
     }
 
     /// The plane at depth z, as a projective map (row by row) from its (x, y) to the frame.
-    fn plane(&self, z: f64, [w, h]: [f64; 2]) -> [f64; 9] {
-        let [r, d, f] = self.axes;
-        let o = self.view(0.0, 0.0, z);
+    fn plane(&self, z: f64, size: [f64; 2]) -> [f64; 9] {
+        self.plane_through([0.0, 0.0, z], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], size)
+    }
+
+    /// The plane through `origin` whose x and y run along `u` and `v` (unit vectors in its container), as a projective
+    /// map (row by row) from its (x, y) to the frame: a point (x, y) of it is `origin + x·u + y·v`.
+    fn plane_through(
+        &self,
+        origin: [f64; 3],
+        u: [f64; 3],
+        v: [f64; 3],
+        [w, h]: [f64; 2],
+    ) -> [f64; 9] {
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        // the view axes read along the plane's own: how far right, down and ahead one step along u and along v goes
+        let [r, d, f] = self.axes.map(|a| [dot(a, u), dot(a, v)]);
+        let o = self.view(origin[0], origin[1], origin[2]);
         let k = self.lens * self.zoom;
         let (sn, cs) = (-self.roll).to_radians().sin_cos();
         // screen right and down, rolled: the rows a point's view is read through
@@ -8769,16 +10669,26 @@ impl Comp {
         };
         let (n, at) = find(&self.nodes, id, at)?;
         let number = |v: f64| serde_json::Number::from_f64(v).map(serde_json::Value::Number);
-        match self
-            .instance_inputs
-            .get(id)
-            .and_then(|s| s.get(attr))
-            .or_else(|| n.prop(attr))
-        {
+        // what an instance gives a parameter is read in its own time, as what it holds reads it
+        let given = self.instance_inputs.get(id).and_then(|s| s.get(attr));
+        let at = if given.is_some() {
+            n.group_time(at)
+        } else {
+            at
+        };
+        match given.or_else(|| n.prop(attr)) {
             Some(Param::Fixed(Value::Str(s))) => Some(serde_json::Value::String(s.clone())),
             Some(Param::Fixed(Value::Bool(b))) => Some(serde_json::Value::Bool(*b)),
             Some(Param::Fixed(Value::Num(v))) => number(*v),
             Some(Param::Keys(keys)) => number(sample_keys(keys, at.t)),
+            Some(Param::Steps(keys)) => match step_at(keys, at.t)? {
+                Value::Str(s) => Some(s.clone().into()),
+                Value::Bool(b) => Some((*b).into()),
+                _ => None,
+            },
+            Some(p @ (Param::Colors(_) | Param::ColorIf(_) | Param::ColorFn(_))) => {
+                n.color_of(Some(p), at).map(Into::into)
+            }
             Some(Param::Expr(p)) => number(p.run_unit(at.t, at.i, at.unit)),
             None if matches!(attr, "x" | "y" | "z")
                 && matches!(n.prop("position"), Some(Param::Path(_))) =>
@@ -8788,6 +10698,149 @@ impl Comp {
             _ => None,
         }
     }
+}
+
+/// What `Comp::tune` replaced on an element: its own params, given back by `Comp::untune`.
+#[derive(Debug)]
+pub struct Tuned {
+    id: String,
+    was: Vec<(&'static str, Option<Param>)>,
+}
+
+impl Comp {
+    /// Sets params of element `id` to still values in the compiled composition, as written in the source they would
+    /// read: a held drag on the frame or a value dragged in a panel is drawn on the next frame with nothing compiled
+    /// again. A value is a number (in the param's range), true or false, a plain colour or a point, for a param that can be
+    /// keyed or a colour, so that every frame reads it again. What it replaced comes back for `untune`. None, with nothing
+    /// changed, when there is no such element or one value is not of that kind: the host then sets the values in the
+    /// source and compiles it.
+    pub fn tune(&mut self, id: &str, values: &[(&str, &serde_json::Value)]) -> Option<Tuned> {
+        let n = find_node(&self.nodes, id)?;
+        let specs = specs(Some(n.kind));
+        let inputs = self.instance_inputs.get(id);
+        let mut params: Vec<(&'static str, Param)> = values
+            .iter()
+            .map(|&(k, v)| {
+                // a param that can be keyed, or a colour, is read again every frame; the others (timing, layout, a
+                // seed) are worked out once when the composition is read
+                let spec = specs
+                    .iter()
+                    .find(|s| s.name == k && (s.keys || s.ty == Type::Color))?;
+                // a component's input is read inside it, not off the element
+                if inputs.is_some_and(|i| i.contains_key(k)) {
+                    return None;
+                }
+                let param = match (spec.ty, v) {
+                    (Type::Number, serde_json::Value::Number(n)) => {
+                        let n = n.as_f64().filter(|n| n.is_finite())?;
+                        if spec.range.is_some_and(|(lo, hi)| n < lo || n > hi) {
+                            return None;
+                        }
+                        Param::Fixed(Value::Num(n))
+                    }
+                    (Type::Bool, serde_json::Value::Bool(b)) => Param::Fixed(Value::Bool(*b)),
+                    (Type::Color, serde_json::Value::String(c))
+                        if crate::paint::Gradient::is_gradient(c)
+                            || tokens::reference(c).is_some()
+                            || light_dark(c).is_some() =>
+                    {
+                        return None;
+                    }
+                    (Type::Color, serde_json::Value::String(c))
+                        if c == "none"
+                            || crate::color(c).is_some()
+                            || ::color::parse_color(c.trim()).is_ok() =>
+                    {
+                        Param::Fixed(Value::Str(c.trim().to_owned()))
+                    }
+                    // a point, as a camera's target: still, one key with nothing to travel
+                    (Type::Motion, serde_json::Value::Array(a)) if (2..=3).contains(&a.len()) => {
+                        let mut p = [0.0; 3];
+                        for (i, v) in a.iter().enumerate() {
+                            p[i] = v.as_f64().filter(|n| n.is_finite())?;
+                        }
+                        Param::Path(Arc::new(Motion {
+                            keys: vec![PathKey::new(0.0, p, Ease::Linear)],
+                            dims: a.len(),
+                        }))
+                    }
+                    _ => return None,
+                };
+                Some((spec.name, param))
+            })
+            .collect::<Option<_>>()?;
+        let mut was = vec![];
+        set_in(&mut self.nodes, id, &mut |n| {
+            for (k, p) in params.drain(..) {
+                was.push((k, n.props.insert(k, p)));
+            }
+        });
+        Some(Tuned {
+            id: id.to_string(),
+            was,
+        })
+    }
+
+    /// Gives an element back the params `tune` replaced (untune them in the reverse order they were tuned).
+    pub fn untune(&mut self, tuned: Tuned) {
+        let Tuned { id, mut was } = tuned;
+        set_in(&mut self.nodes, &id, &mut |n| {
+            for (k, p) in was.drain(..).rev() {
+                match p {
+                    Some(p) => n.props.insert(k, p),
+                    None => n.props.remove(k),
+                };
+            }
+        });
+    }
+}
+
+/// The element `id` among `nodes`, at any depth.
+fn find_node<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Node> {
+    nodes.iter().find_map(|n| {
+        if n.id == id {
+            Some(n)
+        } else {
+            find_node(&n.children, id)
+        }
+    })
+}
+
+/// Runs `set` on the element `id` among `nodes` (at any depth), then refreshes what was worked out from it: its own
+/// and its containers' memos (an outline is its own and everything under it), and the copies of it that the layers
+/// following it (`parent`) hold. Whether there was one.
+fn set_in(nodes: &mut [Node], id: &str, set: &mut dyn FnMut(&mut Node)) -> bool {
+    let Some(at) = nodes.iter().position(|n| n.id == id) else {
+        return nodes.iter_mut().any(|n| {
+            let found = set_in(&mut n.children, id, set);
+            if found {
+                n.memo = Memo::default();
+            }
+            found
+        });
+    };
+    set(&mut nodes[at]);
+    nodes[at].memo = Memo::default();
+    // a layer follows a copy of its parent (chain), made when the composition was read: made again from the siblings
+    fn again(up: &Arc<Node>, nodes: &[Node]) -> Arc<Node> {
+        let Some(n) = nodes.iter().find(|n| n.id == up.id) else {
+            return up.clone();
+        };
+        let mut copy = n.clone();
+        copy.children.clear();
+        copy.parent = up.parent.as_ref().map(|p| again(p, nodes));
+        Arc::new(copy)
+    }
+    if nodes.iter().any(|n| n.parent.is_some()) {
+        let fresh: Vec<Option<Arc<Node>>> = nodes
+            .iter()
+            .map(|n| n.parent.as_ref().map(|p| again(p, nodes)))
+            .collect();
+        for (n, p) in nodes.iter_mut().zip(fresh) {
+            n.parent = p;
+        }
+    }
+    true
 }
 
 impl Comp {
@@ -8831,6 +10884,7 @@ impl Comp {
         Component {
             params: vec![],
             filter: false,
+            composition: None,
             body: vec![Node {
                 parent: None,
                 memo: Memo::default(),
@@ -8851,7 +10905,7 @@ impl Comp {
 
 impl Node {
     /// This element in an instance: its id under the instance's, each parameter it names given the instance's value.
-    fn filled(&self, prefix: &str, nums: &[Expr], texts: &[String]) -> Node {
+    fn filled(&self, prefix: &str, nums: &[Expr], texts: &[TextArg]) -> Node {
         Node {
             parent: None,
             memo: Memo::default(),
@@ -8873,7 +10927,7 @@ impl Node {
         v: &Param,
         prefix: &str,
         nums: &[Expr],
-        texts: &[String],
+        texts: &[TextArg],
     ) -> Param {
         match v {
             Param::Expr(p)
@@ -8888,8 +10942,43 @@ impl Node {
             }
             Param::Expr(p) => Param::Expr(p.filled(nums, texts, prefix)),
             Param::PathOf(f) => f.map(|p| p.filled(nums, texts, prefix)),
+            Param::Pick(p) => Param::Pick(Arc::new((p.0.filled(nums, texts, prefix), p.1.clone()))),
+            Param::ColorFn(c) => {
+                fn fill(
+                    n: &Node,
+                    k: &str,
+                    c: &ColorExpr,
+                    prefix: &str,
+                    nums: &[Expr],
+                    texts: &[TextArg],
+                ) -> ColorExpr {
+                    let f = |p: &Program| p.filled(nums, texts, prefix);
+                    match c {
+                        ColorExpr::Of(p) => {
+                            ColorExpr::Of(n.filled_param(k, p, prefix, nums, texts))
+                        }
+                        ColorExpr::Hsl(p) => ColorExpr::Hsl(p.each_ref().map(f)),
+                        ColorExpr::Oklch(p) => ColorExpr::Oklch(p.each_ref().map(f)),
+                        ColorExpr::Rgb(p) => ColorExpr::Rgb(p.each_ref().map(f)),
+                        ColorExpr::Mix(a, b, w) => ColorExpr::Mix(
+                            Box::new(fill(n, k, a, prefix, nums, texts)),
+                            Box::new(fill(n, k, b, prefix, nums, texts)),
+                            f(w),
+                        ),
+                        ColorExpr::If(test, a, b) => ColorExpr::If(
+                            f(test),
+                            Box::new(fill(n, k, a, prefix, nums, texts)),
+                            Box::new(fill(n, k, b, prefix, nums, texts)),
+                        ),
+                    }
+                }
+                Param::ColorFn(Arc::new(fill(self, k, c, prefix, nums, texts)))
+            }
             Param::Arg(i) => {
-                let v = texts.get(*i).cloned().unwrap_or_default();
+                if let Some(track) = texts.get(*i).and_then(|a| a.track.as_ref()) {
+                    return track.clone();
+                }
+                let v = texts.get(*i).map(|a| a.base.clone()).unwrap_or_default();
                 let path = specs(Some(self.kind))
                     .iter()
                     .any(|s| s.name == k && s.ty == Type::PathData);
@@ -8923,7 +11012,7 @@ impl Node {
     }
 
     /// Elements in an instance, each `map` drawn once for each item of its list.
-    fn filled_all(nodes: &[Node], prefix: &str, nums: &[Expr], texts: &[String]) -> Vec<Node> {
+    fn filled_all(nodes: &[Node], prefix: &str, nums: &[Expr], texts: &[TextArg]) -> Vec<Node> {
         let mut out = vec![];
         for n in nodes {
             if n.id != EACH {
@@ -8940,7 +11029,7 @@ impl Node {
             };
             let mut own = HashSet::new();
             template.ids(&mut own);
-            let items = texts.get(list).cloned().unwrap_or_default();
+            let items = texts.get(list).map(|a| a.base.clone()).unwrap_or_default();
             for (k, item) in list_items(&items).into_iter().enumerate() {
                 let (nums, texts) = with_item(nums, texts, slot, item, k);
                 out.push(template.copied(&own, k).filled(prefix, &nums, &texts));
@@ -8997,6 +11086,69 @@ impl Node {
         })
     }
 
+    /// How many lines a text split by line is laid out in: by the painter while a frame is drawn, otherwise by its
+    /// written line breaks.
+    fn line_count(&self, t: At, text: &str) -> usize {
+        let cx = CX.get();
+        if cx.is_null() || PROBING.get() {
+            return text.split('\n').count();
+        }
+        // laid out without its units (which this counts), as the painter lays it out to find them
+        PROBING.set(true);
+        let probe = self.own_text_item(self.place(t), t);
+        PROBING.set(false);
+        // SAFETY: as in `laid_of`: the pointer is set only while the `Cx` it points at is borrowed by the frame
+        let cx = unsafe { &*(cx as *const Cx) };
+        unit_runs(text, "lines", |r| cx.span_box(&probe, r)).len()
+    }
+
+    /// When each of a split text's `n` units starts after the first, in seconds: `stagger` a step, the steps counted
+    /// from where `staggerFrom` starts (the middle out for `center`, the ends in for `edges`, a shuffle by
+    /// `staggerSeed` for `random`), spread over the steps by `staggerEase`.
+    fn unit_delays(&self, t: At, n: usize) -> Vec<f64> {
+        let each = self.num("stagger", t, 1.0 / 30.0);
+        let from = self.str("staggerFrom");
+        let last = n.saturating_sub(1);
+        // how many steps out from the middle: the two middle units of an even count both go first
+        let out = |i: usize| (2 * i).abs_diff(last) / 2;
+        let (steps, rank): (usize, Box<dyn Fn(usize) -> usize>) = match from.as_deref() {
+            Some("end") => (last, Box::new(move |i| last - i)),
+            Some("center") => (last / 2, Box::new(out)),
+            Some("edges") => (last / 2, Box::new(move |i| last / 2 - out(i))),
+            Some("random") => {
+                let seed = self.num("staggerSeed", t, 0.0).round() as i64 as u64;
+                let mut order: Vec<usize> = (0..n).collect();
+                order.sort_by(|&a, &b| {
+                    let key = |i: usize| mix64(seed.wrapping_mul(0x1000_0001) ^ ((i as u64) << 3));
+                    key(a).total_cmp(&key(b)).then(a.cmp(&b))
+                });
+                let mut rank = vec![0; n];
+                for (r, &i) in order.iter().enumerate() {
+                    rank[i] = r;
+                }
+                (last, Box::new(move |i| rank[i]))
+            }
+            _ => (last, Box::new(|i| i)),
+        };
+        let ease = self
+            .str("staggerEase")
+            .and_then(|e| Ease::token(&e).or_else(|| Ease::named(&e)));
+        let spread = |u: f64| match &ease {
+            Some(Ease::Curve(c)) => c.at(u),
+            Some(Ease::CubicBezier(b)) => crate::eval::ease::bezier(u, *b),
+            _ => u,
+        };
+        let even = !matches!(ease, Some(Ease::Curve(_) | Ease::CubicBezier(_)));
+        (0..n)
+            .map(|i| match steps {
+                0 => 0.0,
+                // evenly: whole steps, exactly as a stagger always timed them
+                _ if even => each * rank(i) as f64,
+                _ => each * steps as f64 * spread(rank(i) as f64 / steps as f64),
+            })
+            .collect()
+    }
+
     fn units(&self, t: At) -> Vec<crate::scene::UnitLook> {
         let Some(split) = self.split(t) else {
             return vec![];
@@ -9004,12 +11156,14 @@ impl Node {
         let text = self.text(t);
         let n = if split == "words" {
             text.split_whitespace().count()
+        } else if split == "lines" {
+            self.line_count(t, &text)
         } else if split == "auto" {
             TextFn::Units.of(&text) as usize
         } else {
             text.chars().filter(|c| !c.is_whitespace()).count()
         };
-        let each = self.num("stagger", t, 1.0 / 30.0);
+        let delays = self.unit_delays(t, n);
         // a look written `(t, u, units) => …` times each unit itself; otherwise unit u is the look `stagger` later
         let own = [
             "unitY",
@@ -9025,7 +11179,7 @@ impl Node {
         (0..n)
             .map(|i| {
                 let at = At {
-                    t: if own { t.t } else { t.t - i as f64 * each },
+                    t: if own { t.t } else { t.t - delays[i] },
                     unit: [i as f64, n as f64],
                     ..t
                 };
@@ -9065,6 +11219,9 @@ impl Node {
                 | Kind::Shadow
                 | Kind::Displace
         ) {
+            return None;
+        }
+        if self.bool("motionBlurOff") {
             return None;
         }
         let own = self.num("motionBlur", t, 0.0);
@@ -9154,8 +11311,9 @@ impl Node {
     /// with the depth-of-field blur of its own distance.
     fn line_in_depth(&self, t: At, cam: Cam) -> Vec<(BezPath, f64)> {
         let pts = self.points().unwrap();
-        let (k, o) = (
+        let (k, kz, o) = (
             self.num("scale", t, 1.0),
+            self.num("scale", t, 1.0) * self.num("scaleZ", t, 1.0),
             [
                 self.num("x", t, 0.0) + t.dx,
                 self.num("y", t, 0.0) + t.dy,
@@ -9164,7 +11322,7 @@ impl Node {
         );
         let world: Vec<[f64; 3]> = pts
             .iter()
-            .map(|q| [o[0] + q[0] * k, o[1] + q[1] * k, o[2] + q[2] * k])
+            .map(|q| [o[0] + q[0] * k, o[1] + q[1] * k, t.deep(o[2] + q[2] * kz)])
             .collect();
         if world.len() < 2 {
             return vec![];
@@ -9238,19 +11396,88 @@ impl Node {
         out
     }
 
+    /// Read on a clock `s` seconds earlier than the one it was written on (it is in something that starts `s` into
+    /// its container's time): its values, its own start, and what it holds; a group's own time takes what it holds
+    /// along with it.
+    fn later(&mut self, s: f64) {
+        let timed = timed_kind(self.kind);
+        for (k, v) in self.props.iter_mut() {
+            match (*k, &*v) {
+                ("start", Param::Fixed(Value::Num(at))) if timed => {
+                    *v = Param::Fixed(Value::Num(at + s));
+                }
+                ("start" | "duration", _) if timed => {}
+                _ => *v = retimed(v, s),
+            }
+        }
+        if self.kind == Kind::Group {
+            if !self.props.contains_key("start") {
+                self.props.insert("start", Param::Fixed(Value::Num(s)));
+            }
+        } else {
+            for c in &mut self.children {
+                c.later(s);
+            }
+        }
+        self.memo = Memo::default();
+    }
+
     /// whether it is drawn and laid out now: `when` true (not 0), or no `when`
     fn drawn(&self, t: At) -> bool {
+        // nothing of it outside its own time, from `start` for `duration` (a trim's `start` is a share of its path)
+        if self.kind != Kind::Trim
+            && let Some(start) = self.window_start()
+            && (t.t < start || t.t >= start + self.num("duration", t, f64::INFINITY))
+        {
+            return false;
+        }
         !self.props.contains_key("when") || truthy(self.num("when", t, 1.0))
+    }
+
+    /// Where its own time starts on its container's clock, when it has a time of its own written.
+    #[inline(always)]
+    fn window_start(&self) -> Option<f64> {
+        match (self.prop("start"), self.prop("duration")) {
+            (None, None) => None,
+            (Some(Param::Fixed(Value::Num(s))), _) => Some(*s),
+            _ => Some(0.0),
+        }
+    }
+
+    /// The time it shows at `t` (on its parent's clock) when it starts at `start`: its `time` as written (a time
+    /// remap), else `offset` plus its `speed` integrated from `start` to `t`, so a keyed speed ramps the source
+    /// rather than jumping it, and a speed of 0 holds a frame (docs/decisions/media.md#speed). A speed worked out by
+    /// an expression or read live is taken as it is now over the whole stretch, as before.
+    pub(crate) fn own_time(&self, t: At, start: f64) -> f64 {
+        if self.props.contains_key("time") {
+            return self.num("time", t, 0.0);
+        }
+        let ran = match self.prop("speed") {
+            None => t.t - start,
+            Some(Param::Keys(keys)) if keys.iter().all(|k| k.live.is_none()) => {
+                crate::eval::keys::integral(keys, start, t.t)
+            }
+            Some(_) => (t.t - start) * self.num("speed", t, 1.0),
+        };
+        self.num("offset", t, 0.0) + ran
+    }
+
+    /// Whether what it holds plays at its own pace: no time remap, and a speed of 1 throughout.
+    pub(crate) fn same_speed(&self) -> bool {
+        !self.props.contains_key("time")
+            && match self.prop("speed") {
+                None => true,
+                Some(Param::Fixed(Value::Num(v))) => *v == 1.0,
+                Some(Param::Keys(keys)) => keys.iter().all(|k| k.live.is_none() && k.value == 1.0),
+                Some(_) => false,
+            }
     }
 
     /// a group's time for its children, as it draws them
     fn group_time(&self, t: At) -> At {
+        let t = self.stretched(t);
         let start = self.num("start", t, 0.0);
-        let inner_t = if self.props.contains_key("time") {
-            self.num("time", t, 0.0)
-        } else {
-            (t.t - start) * self.num("speed", t, 1.0) + self.num("offset", t, 0.0)
-        };
+        let inner_t = self.own_time(t, start);
         let fps = self.num("fps", t, 0.0);
         if fps > 0.0 {
             let rate = Rate::from_f64(fps);
@@ -9261,6 +11488,17 @@ impl Node {
             }
         } else {
             At { t: inner_t, ..t }
+        }
+    }
+
+    /// What a group not placed itself holds is read stretched in depth by its `scaleZ` (a placed group is drawn flat).
+    fn stretched(&self, t: At) -> At {
+        if self.kind != Kind::Group || self.placed() || !self.props.contains_key("scaleZ") {
+            return t;
+        }
+        At {
+            depth: Some(t.deep(self.num("scaleZ", t, 1.0))),
+            ..t
         }
     }
 
@@ -9295,13 +11533,14 @@ impl Node {
     fn piece_depths(&self, t: At) -> Vec<f64> {
         let pts = self.points().unwrap();
         let (k, z) = (self.num("scale", t, 1.0), self.num("z", t, 0.0));
+        let kz = k * self.num("scaleZ", t, 1.0);
+        // its length along it as `line_in_depth` measures it, in its container (depth stretched by scaleZ)
         let at: Vec<f64> = std::iter::once(0.0)
             .chain(pts.windows(2).scan(0.0, |acc, w| {
-                *acc += k
-                    * ((w[1][0] - w[0][0]).powi(2)
-                        + (w[1][1] - w[0][1]).powi(2)
-                        + (w[1][2] - w[0][2]).powi(2))
-                    .sqrt();
+                *acc += ((k * (w[1][0] - w[0][0])).powi(2)
+                    + (k * (w[1][1] - w[0][1])).powi(2)
+                    + (kz * (w[1][2] - w[0][2])).powi(2))
+                .sqrt();
                 Some(*acc)
             }))
             .collect();
@@ -9315,7 +11554,7 @@ impl Node {
             } else {
                 0.0
             };
-            z + k * (pts[i - 1][2] + (pts[i][2] - pts[i - 1][2]) * u)
+            t.deep(z + kz * (pts[i - 1][2] + (pts[i][2] - pts[i - 1][2]) * u))
         };
         (0..n)
             .map(|p| {
@@ -9328,7 +11567,7 @@ impl Node {
                     at.iter()
                         .zip(pts.iter())
                         .filter(|(x, _)| **x > s0 && **x < s1)
-                        .map(|(_, q)| z + k * q[2]),
+                        .map(|(_, q)| t.deep(z + kz * q[2])),
                 );
                 zs.push(z_at(s1));
                 zs.iter().sum::<f64>() / zs.len() as f64
@@ -9338,6 +11577,10 @@ impl Node {
 
     /// whether it has a place of its own, rather than its container's
     fn placed(&self) -> bool {
+        if self.parent.is_some() {
+            return true;
+        }
+        // scaleZ alone leaves a group seen through: it stretches the depth of what it holds (`stretched`)
         ["x", "y", "z", "rotate", "scale", "scaleX", "scaleY"]
             .iter()
             .any(|k| self.props.contains_key(k))
@@ -9348,9 +11591,9 @@ impl Node {
     fn depth(&self, t: At) -> Option<f64> {
         if let Some(pts) = self.points().filter(|p| !p.is_empty()) {
             // a line in depth stands where its points do, on average
-            let k = self.num("scale", t, 1.0);
+            let k = self.num("scale", t, 1.0) * self.num("scaleZ", t, 1.0);
             let mean = pts.iter().map(|q| q[2]).sum::<f64>() / pts.len() as f64;
-            return Some(self.num("z", t, 0.0) + mean * k);
+            return Some(t.deep(self.num("z", t, 0.0) + mean * k));
         }
         // under a turned camera every placed element has a depth along the view axis
         if let Some(cam) = t.cam.filter(|c| c.turned())
@@ -9381,7 +11624,9 @@ impl Node {
             | Kind::Union
             | Kind::Intersect
             | Kind::Subtract
-            | Kind::Xor => true,
+            | Kind::Xor
+            | Kind::Outline
+            | Kind::Trim => true,
             Kind::Group => !self.children.is_empty() && self.children.iter().all(Node::is_path),
             _ => false,
         }
@@ -9468,7 +11713,7 @@ impl Node {
                 self.color_of(Some(if pick { a } else { b }), t)
             }
             Some(Param::Colors(keys)) => {
-                let i = keys.iter().rposition(|(at, _)| *at <= t.t);
+                let i = keys.iter().rposition(|k| k.0 <= t.t);
                 let c = match i {
                     None => keys.first()?.1.rgba(),
                     Some(i) => match keys.get(i + 1) {
@@ -9476,7 +11721,8 @@ impl Node {
                         Some(b) => {
                             let a = &keys[i];
                             let (ca, cb) = (a.1.rgba(), b.1.rgba());
-                            let u = ((t.t - a.0) / (b.0 - a.0).max(1e-9)).clamp(0.0, 1.0) as f32;
+                            let u = ease(&b.2, (t.t - a.0) / (b.0 - a.0).max(1e-9))?.clamp(0., 1.)
+                                as f32;
                             std::array::from_fn(|n| ca[n] + (cb[n] - ca[n]) * u)
                         }
                     },
@@ -9494,14 +11740,124 @@ impl Node {
                 ))
             }
             Some(Param::Fixed(Value::Str(s))) => Some(shown(s)),
+            Some(Param::ColorFn(c)) => {
+                let [r, g, b, a] = self.color_fn(c, t)?;
+                if a <= 0.0 {
+                    return Some("transparent".into());
+                }
+                let un = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round();
+                Some(format!(
+                    "rgba({}, {}, {}, {})",
+                    un(r),
+                    un(g),
+                    un(b),
+                    a.clamp(0.0, 1.0)
+                ))
+            }
             _ => None,
         }
+    }
+
+    /// A computed colour at `t`: straight sRGB, 0 to 1, with its alpha.
+    fn color_fn(&self, c: &ColorExpr, t: At) -> Option<[f32; 4]> {
+        use color::{AlphaColor, Hsl, Oklab, Oklch, Srgb};
+        let run = |p: &Program| p.run_unit(t.t, t.i, t.unit) as f32;
+        let alpha = |p: &Program| run(p).clamp(0.0, 1.0);
+        Some(match c {
+            ColorExpr::Of(p) => {
+                let [r, g, b, a] = crate::color(&self.color_of(Some(p), t)?)?;
+                if a <= 0.0 {
+                    [0.0; 4]
+                } else {
+                    [r / a, g / a, b / a, a]
+                }
+            }
+            ColorExpr::Hsl([h, s, l, a]) => {
+                let c = AlphaColor::<Hsl>::new([
+                    run(h).rem_euclid(360.0),
+                    run(s).clamp(0.0, 1.0) * 100.0,
+                    run(l).clamp(0.0, 1.0) * 100.0,
+                    alpha(a),
+                ]);
+                c.convert::<Srgb>().components
+            }
+            ColorExpr::Oklch([l, ch, h, a]) => {
+                let c = AlphaColor::<Oklch>::new([
+                    run(l).clamp(0.0, 1.0),
+                    run(ch).max(0.0),
+                    run(h).rem_euclid(360.0),
+                    alpha(a),
+                ]);
+                c.convert::<Srgb>().components
+            }
+            ColorExpr::Rgb([r, g, b, a]) => [
+                run(r).clamp(0.0, 255.0) / 255.0,
+                run(g).clamp(0.0, 255.0) / 255.0,
+                run(b).clamp(0.0, 255.0) / 255.0,
+                alpha(a),
+            ],
+            ColorExpr::Mix(a, b, k) => {
+                let (ca, cb) = (self.color_fn(a, t)?, self.color_fn(b, t)?);
+                let k = run(k).clamp(0.0, 1.0);
+                let la = AlphaColor::<Srgb>::new(ca).convert::<Oklab>().premultiply();
+                let lb = AlphaColor::<Srgb>::new(cb).convert::<Oklab>().premultiply();
+                let m: [f32; 4] = std::array::from_fn(|n| {
+                    la.components[n] + (lb.components[n] - la.components[n]) * k
+                });
+                color::PremulColor::<Oklab>::new(m)
+                    .un_premultiply()
+                    .convert::<Srgb>()
+                    .components
+            }
+            ColorExpr::If(test, a, b) => {
+                if test.run_unit(t.t, t.i, t.unit) != 0.0 {
+                    self.color_fn(a, t)?
+                } else {
+                    self.color_fn(b, t)?
+                }
+            }
+        })
+        .map(|[r, g, b, a]| {
+            [
+                r.clamp(0.0, 1.0),
+                g.clamp(0.0, 1.0),
+                b.clamp(0.0, 1.0),
+                a.clamp(0.0, 1.0),
+            ]
+        })
+    }
+
+    fn str_at(&self, k: &str, t: f64) -> Option<String> {
+        if let Some(Param::Steps(keys)) = self.prop(k) {
+            return match step_at(keys, t) {
+                Some(Value::Str(s)) => Some(s.clone()),
+                _ => None,
+            };
+        }
+        self.str(k)
     }
 
     pub(crate) fn str(&self, k: &str) -> Option<String> {
         match self.prop(k) {
             Some(Param::Fixed(Value::Str(s))) => Some(s.clone()),
             _ => None,
+        }
+    }
+
+    /// As `str`, for a word that may be picked each frame, copy or unit (`pick(…)`, `c ? "a" : "b"`).
+    fn str_in(&self, k: &str, t: At) -> Option<String> {
+        match self.prop(k) {
+            Some(Param::Pick(p)) => {
+                let (index, words) = &**p;
+                let i = index.run_unit(t.t, t.i, t.unit);
+                let i = if i.is_finite() {
+                    i.floor().clamp(0.0, (words.len().max(1) - 1) as f64)
+                } else {
+                    0.0
+                };
+                words.get(i as usize).cloned()
+            }
+            _ => self.str(k),
         }
     }
 
@@ -9522,7 +11878,7 @@ impl Node {
                             None => ParamValue::String(s.clone()),
                         }
                     }
-                    Param::Colors(_) | Param::ColorIf(_) => ParamValue::Color(
+                    Param::Colors(_) | Param::ColorIf(_) | Param::ColorFn(_) => ParamValue::Color(
                         self.color_of(Some(p), t)
                             .and_then(|c| crate::color(&c))
                             .map(straight)
@@ -9533,6 +11889,14 @@ impl Node {
                 Some((name.to_owned(), v))
             })
             .collect();
+        // its depth stretch, for a page that draws in depth (three.js): `moga.params.scaleZ`, unless it names a
+        // parameter so itself
+        if self.props.contains_key("scaleZ") && !out.iter().any(|(n, _)| n == "scaleZ") {
+            out.push((
+                "scaleZ".into(),
+                ParamValue::Number(self.num("scaleZ", t, 1.0)),
+            ));
+        }
         out.sort_by(|a, b| a.0.cmp(&b.0));
         out
     }
@@ -9541,8 +11905,42 @@ impl Node {
         matches!(self.prop(k), Some(Param::Fixed(Value::Bool(true))))
     }
 
-    /// A place in this layer's space (x, y, z, its turn and scale) carried into its container's, through each layer it
-    /// follows in turn.
+    /// Rotate directions without stretching them. Parent space uses the same Rx · Ry · Rz as a plane.
+    fn turn_vector(&self, t: At, v: [f64; 3]) -> [f64; 3] {
+        let v = spin(v, self.num("rotate", t, 0.0));
+        tilt_plane(v, self.num("rotateX", t, 0.0), self.num("rotateY", t, 0.0))
+    }
+
+    fn parent_vector(&self, t: At, mut v: [f64; 3]) -> [f64; 3] {
+        let mut parent = self.parent.as_deref();
+        while let Some(up) = parent {
+            v = up.turn_vector(t, v);
+            parent = up.parent.as_deref();
+        }
+        v
+    }
+
+    fn inherit_axes(&self, t: At) -> bool {
+        self.parent.is_some()
+            && !self.props.contains_key("target")
+            && !self.follows_path()
+            && (self.parent_turn(t).1
+                || self.num("rotateY", t, 0.) != 0.
+                || self.num("rotateX", t, 0.) != 0.)
+    }
+
+    fn parent_turn(&self, t: At) -> (f64, bool) {
+        let (mut roll, mut tilted) = (0., false);
+        let mut parent = self.parent.as_deref();
+        while let Some(up) = parent {
+            roll += up.num("rotate", t, 0.);
+            tilted |= up.num("rotateX", t, 0.) != 0. || up.num("rotateY", t, 0.) != 0.;
+            parent = up.parent.as_deref();
+        }
+        (roll, tilted)
+    }
+
+    /// Depth stretch acts on the local offset before rotation, never on a camera's axes.
     fn carry(
         &self,
         t: At,
@@ -9553,12 +11951,11 @@ impl Node {
         scale: f64,
     ) -> (f64, f64, f64, f64, f64) {
         let (r, s) = (self.num("rotate", t, 0.0), self.num("scale", t, 1.0));
-        let (sn, cs) = r.to_radians().sin_cos();
-        let (x, y) = (x * s, y * s);
+        let [x, y, z] = self.turn_vector(t, [x * s, y * s, z * s * self.num("scaleZ", t, 1.0)]);
         let out = (
-            self.num("x", t, 0.0) + x * cs - y * sn,
-            self.num("y", t, 0.0) + x * sn + y * cs,
-            self.num("z", t, 0.0) + z * s,
+            self.num("x", t, 0.0) + x,
+            self.num("y", t, 0.0) + y,
+            t.deep(self.num("z", t, 0.0)) + z,
             rotate + r,
             scale * s,
         );
@@ -9573,7 +11970,7 @@ impl Node {
         let (x, y, z) = (
             self.num("x", t, 0.0) + t.dx,
             self.num("y", t, 0.0) + t.dy,
-            self.num("z", t, 0.0),
+            t.deep(self.num("z", t, 0.0)),
         );
         match &self.parent {
             Some(up) => {
@@ -9586,10 +11983,10 @@ impl Node {
 
     /// Its depth in its container: its own z, carried by the layers it follows.
     fn world_z(&self, t: At) -> f64 {
-        let z = self.num("z", t, 0.0);
-        match &self.parent {
-            Some(up) => up.carry(t, 0.0, 0.0, z, 0.0, 1.0).2,
-            None => z,
+        if self.parent.is_some() {
+            self.world(t)[2]
+        } else {
+            t.deep(self.num("z", t, 0.))
         }
     }
 
@@ -9605,7 +12002,7 @@ impl Node {
             anchor_y: None,
             opacity: self.num("opacity", t, 1.0).clamp(0.0, 1.0),
         };
-        let mut z = self.num("z", t, 0.0);
+        let mut z = t.deep(self.num("z", t, 0.0));
         if let Some(up) = &self.parent {
             (p.x, p.y, z, p.rotate, p.scale) = up.carry(t, p.x, p.y, z, p.rotate, p.scale);
         }
@@ -9642,8 +12039,12 @@ impl Node {
                 Param::Fixed(_) | Param::Colors(_) => true,
                 Param::Expr(p) => !p.uses_t && !p.uses_i && !p.uses_arg && !p.uses_u,
                 Param::PathOf(f) => f.still(),
-                Param::ColorIf(_) => true,
-                Param::Keys(_) | Param::Path(_) | Param::Arg(_) => false,
+                Param::ColorIf(_) | Param::ColorFn(_) => true,
+                // a picked font changes an outline of the text
+                Param::Pick(p) => !p.0.uses_t && !p.0.uses_i && !p.0.uses_arg && !p.0.uses_u,
+                // one key is one outline
+                Param::Outlines(k) => k.len() == 1,
+                Param::Keys(_) | Param::Steps(_) | Param::Path(_) | Param::Arg(_) => false,
             }
         }
         *self.memo.0.get_or_init(|| {
@@ -9661,6 +12062,19 @@ impl Node {
         let base = match self.kind {
             Kind::Path => match self.prop("d") {
                 Some(Param::Fixed(Value::Path(p, k))) => (p.clone(), *k),
+                Some(Param::Outlines(keys)) => {
+                    let (i, u) = outline_keys::at(keys, t.t);
+                    if u == 0.0 {
+                        (keys[i].path.clone(), keys[i].key)
+                    } else {
+                        let (a, b) = (&keys[i], &keys[i + 1]);
+                        let k = key_of(&[a.key, b.key, u.to_bits()]);
+                        (
+                            paths.get(k, || outline_keys::blend(&a.cubic, &b.cubic, u)),
+                            k,
+                        )
+                    }
+                }
                 Some(Param::PathOf(f)) => {
                     let d = f.text(&t);
                     let k = path_key(&d);
@@ -9699,9 +12113,9 @@ impl Node {
                 }
                 _ => (Arc::new(BezPath::new()), 0),
             },
-            // a group's outlines together, each where the group places it
+            // a group's outlines together, each where the group places it, at the group's time
             Kind::Group => {
-                let (parts, key) = self.placed_children(t, paths);
+                let (parts, key) = self.placed_children(self.group_time(t), paths);
                 let key = key_of(&key);
                 (
                     paths.get(key, || {
@@ -9725,6 +12139,86 @@ impl Node {
                 let key = key_of(&[key, progress.to_bits()]);
                 // a morph held at one progress (most of a poster's) is blended once
                 (paths.get(key, || (*prepared.at(progress)).clone()), key)
+            }
+            Kind::Outline => {
+                let Some(src) = self.children.first().filter(|c| c.kind == Kind::Text) else {
+                    return (Arc::new(BezPath::new()), 0);
+                };
+                let place = src.place(At {
+                    dx: 0.0,
+                    dy: 0.0,
+                    cam: None,
+                    ..t
+                });
+                let mut item = src.text_item(place, t);
+                // on a path its glyphs are placed by the path, not by the text's own place
+                let on = src.text_path(t, paths);
+                if let Item::Text { path, .. } = &mut item {
+                    *path = on.as_ref().map(|(p, _)| p.clone());
+                }
+                let Item::Text {
+                    text,
+                    family,
+                    size,
+                    weight,
+                    w,
+                    letter_spacing,
+                    stretch,
+                    align,
+                    path_offset,
+                    ..
+                } = &item
+                else {
+                    unreachable!()
+                };
+                let m = match on {
+                    Some(_) => kurbo::Affine::IDENTITY,
+                    None => crate::placed(&place, 0.0, 0.0),
+                };
+                let mut key = vec![
+                    Kind::Outline as u64,
+                    path_key(text),
+                    path_key(family),
+                    size.to_bits(),
+                    weight.to_bits(),
+                    w.unwrap_or(-1.0).to_bits(),
+                    letter_spacing.unwrap_or(0.0).to_bits(),
+                    stretch.unwrap_or(100.0).to_bits(),
+                    // the painter's glyphs and the estimate without one are different outlines
+                    OUTLINER.with(|o| o.get().is_some()) as u64,
+                    path_key(align.as_deref().unwrap_or("")),
+                    on.as_ref().map_or(0, |(_, k)| *k),
+                    path_offset.to_bits(),
+                ];
+                key.extend(m.as_coeffs().map(f64::to_bits));
+                let key = key_of(&key);
+                (paths.get(key, || m * text_outline(&item)), key)
+            }
+            Kind::Trim => {
+                let (parts, key) = self.placed_children(t, paths);
+                let (start, end, offset) = (
+                    self.num("start", t, 0.0).clamp(0.0, 1.0),
+                    self.num("end", t, 1.0).clamp(0.0, 1.0),
+                    self.num("offset", t, 0.0),
+                );
+                let each = self.bool("each");
+                let key = key_of(&[
+                    key_of(&key),
+                    start.to_bits(),
+                    end.to_bits(),
+                    offset.to_bits(),
+                    each as u64,
+                ]);
+                (
+                    paths.get(key, || {
+                        let mut whole = BezPath::new();
+                        for (p, m) in &parts {
+                            whole.extend(*m * (**p).clone());
+                        }
+                        trim_by(&whole, start, end, offset, each)
+                    }),
+                    key,
+                )
             }
             Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor => {
                 let (parts, key) = self.placed_children(t, paths);
@@ -9838,7 +12332,10 @@ impl Node {
                 .map(|k| {
                     let v = match self.props.get(*k) {
                         Some(
-                            Param::Fixed(Value::Str(_)) | Param::Colors(_) | Param::ColorIf(_),
+                            Param::Fixed(Value::Str(_))
+                            | Param::Colors(_)
+                            | Param::ColorIf(_)
+                            | Param::ColorFn(_),
                         )
                         | Some(Param::Arg(_)) => self
                             .color(k, t)
@@ -9872,7 +12369,7 @@ impl Node {
 
     /// A text's words at `t`: its `value` (rounded to `digits` places) written where it says `{}`, as a counter.
     fn text(&self, t: At) -> String {
-        let text = collapse_spaces(&self.str("text").unwrap_or_default());
+        let text = collapse_spaces(&self.str_at("text", t.t).unwrap_or_default());
         let text = if self.bool("upper") {
             text.to_uppercase()
         } else {
@@ -9890,14 +12387,100 @@ impl Node {
 
     /// A text as drawn at `t`, at `place`.
     fn text_item(&self, place: Place, t: At) -> Item {
+        let item = self.own_text_item(place, t);
+        if self.prop("text").is_some() {
+            return item;
+        }
+        // a <Text> with no words of its own in a <Units> draws the unit, in its text's look where it sets none
+        UNIT.with(|u| {
+            let u = u.borrow();
+            let Some((u, source)) = u.as_ref().and_then(|u| Some((u, u.source.as_deref()?))) else {
+                return item;
+            };
+            let (
+                Item::Text {
+                    place,
+                    family,
+                    size,
+                    weight,
+                    color,
+                    letter_spacing,
+                    stretch,
+                    stroke,
+                    stroke_width,
+                    ..
+                },
+                Item::Text {
+                    family: f0,
+                    size: s0,
+                    weight: w0,
+                    color: c0,
+                    letter_spacing: l0,
+                    stretch: st0,
+                    stroke: k0,
+                    stroke_width: kw0,
+                    ..
+                },
+            ) = (item, source)
+            else {
+                unreachable!()
+            };
+            let own = |k: &str| self.props.contains_key(k);
+            Item::Text {
+                place,
+                text: u.text.clone(),
+                family: if own("font") { family } else { f0.clone() },
+                size: if own("size") { size } else { *s0 },
+                weight: if own("weight") { weight } else { *w0 },
+                color: if own("color") { color } else { c0.clone() },
+                align: None,
+                w: None,
+                wrap: false,
+                letter_spacing: if own("letterSpacing") {
+                    letter_spacing
+                } else {
+                    *l0
+                },
+                units: vec![],
+                split: None,
+                typed: None,
+                hold: false,
+                caret: 0.0,
+                line_height: None,
+                unit_mask: false,
+                balance: false,
+                hug: false,
+                mark: None,
+                mark_color: None,
+                mark_progress: 1.0,
+                stretch: if own("stretch") { stretch } else { *st0 },
+                tabular: false,
+                stroke: if own("stroke") { stroke } else { k0.clone() },
+                stroke_width: if own("strokeWidth") {
+                    stroke_width
+                } else {
+                    *kw0
+                },
+                glyphs: None,
+                mark_line: None,
+                unit_origin_y: None,
+                mark_fill: false,
+                mark_text: None,
+                path: None,
+                path_offset: 0.0,
+            }
+        })
+    }
+
+    fn own_text_item(&self, place: Place, t: At) -> Item {
         Item::Text {
             place,
             text: self.text(t),
-            family: family(&self.str("font").unwrap_or_else(|| "sans".into())),
+            family: family(&self.str_in("font", t).unwrap_or_else(|| "sans".into())),
             size: self.num("size", t, 48.0),
             weight: self.num("weight", t, 700.0),
             color: self.color("color", t).unwrap_or_else(|| "#000".into()),
-            align: self.str("align"),
+            align: self.str_at("align", t.t),
             w: self.prop("w").map(|_| self.num("w", t, 0.0)),
             wrap: self.bool("wrap"),
             letter_spacing: self
@@ -9934,7 +12517,49 @@ impl Node {
                 .map(|_| self.num("unitOriginY", t, 0.5)),
             mark_fill: self.str("markStyle").as_deref() == Some("fill"),
             mark_text: self.color("markText", t),
+            path: None,
+            path_offset: self.num("pathOffset", t, 0.0),
         }
+    }
+
+    /// Whether a `<Row>` or `<Column>` can measure it (`extent`): a shape, a text, a picture, a laid-out row, or a group
+    /// with a size or something sized in it.
+    fn has_extent(&self) -> bool {
+        match self.kind {
+            Kind::Rect
+            | Kind::Ellipse
+            | Kind::Image
+            | Kind::Video
+            | Kind::Shader
+            | Kind::Html
+            | Kind::Text
+            | Kind::Row
+            | Kind::Column => true,
+            Kind::Units => self.children.first().is_some_and(|c| c.kind == Kind::Text),
+            Kind::Group => {
+                self.props.contains_key("w")
+                    || self.props.contains_key("h")
+                    || self.children.iter().any(Node::has_extent)
+            }
+            _ => self.is_path(),
+        }
+    }
+
+    /// The path a `<Text>` runs along (its child, from its `path` in a `<Layer>`), where the text's parent places it.
+    fn text_path(&self, t: At, paths: &PathCache) -> Option<(Arc<BezPath>, u64)> {
+        let shape = self.children.first()?;
+        let t = At {
+            dx: 0.0,
+            dy: 0.0,
+            cam: None,
+            ..t
+        };
+        let (path, key) = shape.geometry(t, paths);
+        let m = crate::placed(&shape.place(t), 0.0, 0.0);
+        let mut k = vec![key];
+        k.extend(m.as_coeffs().map(f64::to_bits));
+        let key = key_of(&k);
+        Some((paths.get(key, || m * (*path).clone()), key))
     }
 
     /// How large it is laid out in a `<Row>` or `<Column>` (its box, before its own scale and turn, as CSS lays out
@@ -9948,10 +12573,20 @@ impl Node {
             }
             Kind::Text => (cx.text_size(&self.text_item(self.place(t), t)), [0.0, 0.0]),
             Kind::Row | Kind::Column => (self.laid(t, cx).1, [0.0, 0.0]),
-            Kind::Group => {
+            // a text's units take the room the text does
+            Kind::Units => match self.children.first().filter(|c| c.kind == Kind::Text) {
+                Some(src) => (
+                    cx.text_size(&src.text_item(src.place(t), t)),
+                    [src.num("x", t, 0.0), src.num("y", t, 0.0)],
+                ),
+                None => ([0.0, 0.0], [0.0, 0.0]),
+            },
+            // a group with a size of its own is that box from its origin; one without is as big as what it draws
+            Kind::Group if self.props.contains_key("w") || self.props.contains_key("h") => {
                 let [w, h] = wh(0.0);
                 ([w, h], [w / 2.0, h / 2.0])
             }
+            Kind::Group => self.contents_extent(self.group_time(t), cx),
             Kind::Polygon
             | Kind::Star
             | Kind::Path
@@ -9959,7 +12594,9 @@ impl Node {
             | Kind::Union
             | Kind::Intersect
             | Kind::Subtract
-            | Kind::Xor => {
+            | Kind::Xor
+            | Kind::Outline
+            | Kind::Trim => {
                 let b = kurbo::Shape::bounding_box(&*self.geometry(t, cx.paths).0);
                 if b.area() <= 0.0 && b.width() <= 0.0 && b.height() <= 0.0 {
                     return ([0.0, 0.0], [0.0, 0.0]);
@@ -9968,6 +12605,52 @@ impl Node {
             }
             _ => ([0.0, 0.0], [0.0, 0.0]),
         }
+    }
+
+    /// What a group draws, as one box around its children each placed, scaled and turned in it: its size, and its
+    /// centre from the group's origin. A row lays a group of a letter on its slip by this.
+    fn contents_extent(&self, t: At, cx: &Cx) -> ([f64; 2], [f64; 2]) {
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for c in &self.children {
+            if matches!(
+                c.kind,
+                Kind::Camera
+                    | Kind::Null
+                    | Kind::Audio
+                    | Kind::Grade
+                    | Kind::Blur
+                    | Kind::Glow
+                    | Kind::Shadow
+                    | Kind::Displace
+            ) || c.adjusts()
+                || !c.drawn(t)
+            {
+                continue;
+            }
+            let ([w, h], [ox, oy]) = c.extent(t, cx);
+            if w <= 0.0 && h <= 0.0 {
+                continue;
+            }
+            let (x, y) = (c.num("x", t, 0.0), c.num("y", t, 0.0));
+            let k = c.num("scale", t, 1.0);
+            let (kx, ky) = (k * c.num("scaleX", t, 1.0), k * c.num("scaleY", t, 1.0));
+            let (sn, cs) = c.num("rotate", t, 0.0).to_radians().sin_cos();
+            for (px, py) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+                let (bx, by) = ((ox + px * w) * kx, (oy + py * h) * ky);
+                let p = [x + bx * cs - by * sn, y + bx * sn + by * cs];
+                for a in 0..2 {
+                    lo[a] = lo[a].min(p[a]);
+                    hi[a] = hi[a].max(p[a]);
+                }
+            }
+        }
+        if lo[0] > hi[0] {
+            return ([0.0, 0.0], [0.0, 0.0]);
+        }
+        (
+            [hi[0] - lo[0], hi[1] - lo[1]],
+            [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0],
+        )
     }
 
     /// A row's or column's children where they are laid (the offset each is placed by, from the row's centre), and
@@ -10083,8 +12766,47 @@ impl Node {
     }
 
     fn paint(&self, t: At, cx: &Cx, items: &mut Vec<Item>) {
+        self.paint_plane(t, cx, items, false);
+    }
+
+    fn paint_plane(&self, t: At, cx: &Cx, items: &mut Vec<Item>, projected: bool) {
         let start = items.len();
-        self.draw(t, cx, items);
+        // an element blended on its own is drawn in a layer of its own with that blend, as a group of one is
+        let blend = match self.kind {
+            Kind::Group => LayerBlend::Normal,
+            _ => match self.str_at("blend", t.t).as_deref() {
+                Some("multiply") => LayerBlend::Multiply,
+                Some("screen") => LayerBlend::Screen,
+                Some("add") => LayerBlend::Add,
+                _ => LayerBlend::Normal,
+            },
+        };
+        let own = blend != LayerBlend::Normal;
+        if own {
+            items.push(Item::Push {
+                matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+                opacity: 1.0,
+                clip: None,
+                corners: None,
+                grade: None,
+                blend,
+                mask: None,
+                streak: None,
+                blur: 0.0,
+                warp: None,
+                filter: None,
+                displace: None,
+            });
+        }
+        let inner = items.len();
+        self.draw(t, cx, items, projected);
+        if own {
+            if items.len() == inner {
+                items.truncate(start);
+            } else {
+                items.push(Item::Pop);
+            }
+        }
         if items.len() > start && !self.id.is_empty() {
             MARKS.with(|m| {
                 if let Some(m) = m.borrow_mut().as_mut() {
@@ -10100,6 +12822,10 @@ impl Node {
                                     | Kind::Subtract
                                     | Kind::Xor
                                     | Kind::Morph
+                                    | Kind::Outline
+                                    | Kind::Trim
+                                    | Kind::Text
+                                    | Kind::Emitter
                             ),
                     })
                 }
@@ -10107,7 +12833,7 @@ impl Node {
         }
     }
 
-    fn draw(&self, t: At, cx: &Cx, items: &mut Vec<Item>) {
+    fn draw(&self, t: At, cx: &Cx, items: &mut Vec<Item>, projected: bool) {
         let place = self.place(t);
         match self.kind {
             // a plain rounded rectangle is drawn by its distance field, not as a path
@@ -10183,7 +12909,9 @@ impl Node {
             | Kind::Union
             | Kind::Intersect
             | Kind::Subtract
-            | Kind::Xor => {
+            | Kind::Xor
+            | Kind::Outline
+            | Kind::Trim => {
                 items.push(Item::Geometry {
                     place,
                     path: self.geometry(t, cx.paths).0,
@@ -10197,7 +12925,7 @@ impl Node {
                 w: self.num("w", t, 100.0),
                 h: self.num("h", t, 100.0),
                 src: self.str("src").unwrap_or_default(),
-                fit: self.str("fit"),
+                fit: self.str_at("fit", t.t),
                 radius: self.num("radius", t, 0.0),
                 fill: self.color("fill", t),
                 stroke: self.color("stroke", t),
@@ -10205,8 +12933,13 @@ impl Node {
             }),
             Kind::Video => {
                 let start = self.num("start", t, 0.0);
-                let local =
-                    self.num("offset", t, 0.0) + (t.t - start).max(0.0) * self.num("speed", t, 1.0);
+                let local = self.own_time(
+                    At {
+                        t: t.t.max(start),
+                        ..t
+                    },
+                    start,
+                );
                 items.push(Item::Video {
                     id: self.id.clone(),
                     track: self.str("track").unwrap_or_default(),
@@ -10216,7 +12949,7 @@ impl Node {
                     src: self.str("src").unwrap_or_default(),
                     still: (local * t.fps + 1e-9).floor() as i64,
                     fps: t.fps,
-                    fit: self.str("fit"),
+                    fit: self.str_at("fit", t.t),
                     radius: self.num("radius", t, 0.0),
                     fill: self.color("fill", t),
                     stroke: self.color("stroke", t),
@@ -10230,19 +12963,21 @@ impl Node {
                 let page = src.starts_with("http://")
                     || src.starts_with("https://")
                     || src.to_ascii_lowercase().ends_with(".html");
+                // a page plays in its own time, from its start
+                let local = t.t - self.num("start", t, 0.0) + self.num("offset", t, 0.0);
                 if self.str("frames").is_none() && page {
                     items.push(Item::Outside {
                         place,
                         w: self.num("w", t, 100.0),
                         h: self.num("h", t, 100.0),
                         src,
-                        t: t.t,
+                        t: local,
                         fps: t.fps,
                         params: self.page_params(t),
                         duration: self.num("duration", t, 0.0),
                     });
                 } else if let Some(frames) = self.str("frames") {
-                    let n = (t.t * t.fps + 1e-6).floor().max(0.0) as i64;
+                    let n = (local * t.fps + 1e-6).floor().max(0.0) as i64;
                     items.push(Item::Image {
                         place,
                         w: self.num("w", t, 100.0),
@@ -10267,7 +13002,13 @@ impl Node {
             | Kind::Displace
             | Kind::Emitter
             | Kind::Solver => {}
-            Kind::Text => items.push(self.text_item(place, t)),
+            Kind::Text => {
+                let mut item = self.text_item(place, t);
+                if let Item::Text { path, .. } = &mut item {
+                    *path = self.text_path(t, cx.paths).map(|(p, _)| p);
+                }
+                items.push(item)
+            }
             Kind::Shader => items.push(Item::Shader {
                 place,
                 w: self.num("w", t, 100.0),
@@ -10352,11 +13093,7 @@ impl Node {
                 if t.t < start || t.t >= start + self.num("duration", t, f64::INFINITY) {
                     return;
                 }
-                let inner_t = if self.props.contains_key("time") {
-                    self.num("time", t, 0.0)
-                } else {
-                    (t.t - start) * self.num("speed", t, 1.0) + self.num("offset", t, 0.0)
-                };
+                let inner_t = self.own_time(t, start);
                 let fps = self.num("fps", t, 0.0);
                 let (inner_t, inner_fps) = if fps > 0.0 {
                     let rate = Rate::from_f64(fps);
@@ -10367,7 +13104,7 @@ impl Node {
                 // a group places its children: T(x, y) · R · S, its opacity over all of them as one
                 let (s, c) = place.rotate.to_radians().sin_cos();
                 let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
-                let blend = match self.str("blend").as_deref() {
+                let blend = match self.str_at("blend", t.t).as_deref() {
                     Some("multiply") => LayerBlend::Multiply,
                     Some("screen") => LayerBlend::Screen,
                     Some("add") => LayerBlend::Add,
@@ -10391,12 +13128,16 @@ impl Node {
                 } else {
                     [c * kx, s * kx, -s * ky, c * ky, place.x, place.y]
                 };
-                let warp = turned(
-                    self.num("rotateX", t, 0.0),
-                    self.num("rotateY", t, 0.0),
-                    self.num("perspective", t, 0.0),
-                    self.num("originZ", t, 0.0),
-                );
+                let warp = if projected {
+                    None
+                } else {
+                    turned(
+                        self.num("rotateX", t, 0.0),
+                        self.num("rotateY", t, 0.0),
+                        self.num("perspective", t, 0.0),
+                        self.num("originZ", t, 0.0),
+                    )
+                };
                 items.push(Item::Push {
                     matrix,
                     opacity: if through.is_some() {
@@ -10423,6 +13164,8 @@ impl Node {
                     dy: 0.0,
                     cam: through,
                     cam_prev: through.and(t.cam_prev),
+                    // seen through, its scaleZ stretches the depth of what it holds; placed, they are drawn flat
+                    depth: through.and(self.stretched(t).depth),
                     ..t
                 };
                 contents(&self.children, inner, mask.is_some(), cx, items);
@@ -10451,7 +13194,7 @@ impl Node {
                 });
                 let scale = self.num("scale", t, 1.0);
                 let shrink = self.bool("shrink");
-                for p in particles(points, t) {
+                for p in particles(points, t, cx.paths) {
                     let k = scale * if shrink { 1.0 - p.age / p.life } else { 1.0 };
                     items.push(Item::Push {
                         matrix: [k, 0.0, 0.0, k, p.x, p.y],
@@ -10467,6 +13210,14 @@ impl Node {
                         filter: None,
                         displace: None,
                     });
+                    // its copy reads where the particle was born as `p.x`, `p.y`
+                    let was = UNIT.with(|c| {
+                        c.replace(Some(UnitNow {
+                            text: String::new(),
+                            info: [p.born[0], p.born[1], 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                            source: None,
+                        }))
+                    });
                     of.paint(
                         At {
                             i: p.index as f64,
@@ -10478,7 +13229,133 @@ impl Node {
                         cx,
                         items,
                     );
+                    UNIT.with(|c| *c.borrow_mut() = was);
                     items.push(Item::Pop);
+                }
+                items.push(Item::Pop);
+            }
+            Kind::Units => {
+                // its text laid out where it is placed, not drawn; the rest of its children once at each unit's centre
+                let Some((src, rest)) = self
+                    .children
+                    .split_first()
+                    .filter(|(s, _)| s.kind == Kind::Text)
+                else {
+                    return;
+                };
+                let (s0, c0) = place.rotate.to_radians().sin_cos();
+                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
+                items.push(Item::Push {
+                    matrix: [c0 * kx, s0 * kx, -s0 * ky, c0 * ky, place.x, place.y],
+                    opacity: place.opacity,
+                    clip: None,
+                    corners: None,
+                    grade: None,
+                    blend: Default::default(),
+                    mask: None,
+                    streak: None,
+                    blur: 0.0,
+                    warp: None,
+                    filter: None,
+                    displace: None,
+                });
+                let inner = At {
+                    dx: 0.0,
+                    dy: 0.0,
+                    cam: None,
+                    ..t
+                };
+                let item = std::rc::Rc::new(src.text_item(src.place(inner), inner));
+                let Item::Text {
+                    text,
+                    place: tp,
+                    align,
+                    size,
+                    path_offset,
+                    ..
+                } = &*item
+                else {
+                    unreachable!()
+                };
+                let [bw, bh] = cx.text_size(&item);
+                // the text box's top left, where its runs are measured from (a text is placed by its box's centre)
+                let (ox, oy) = (
+                    tp.x - tp.anchor_x.unwrap_or(bw / 2.0),
+                    tp.y - tp.anchor_y.unwrap_or(bh / 2.0),
+                );
+                let split = self.str("split").unwrap_or_else(|| "auto".into());
+                let runs = unit_runs(text, &split, |r| cx.span_box(&item, r));
+                let n = runs.len();
+                // a text on a path: each unit's middle at its distance along the line, turned to the path, as the
+                // painter puts its glyphs (a unit's middle about 0.35 em above the baseline the path carries)
+                let along = src.text_path(inner, cx.paths).map(|(p, _)| {
+                    let flat = Flat::new(&p);
+                    let anchor = match align.as_deref() {
+                        Some("left" | "start") => 0.0,
+                        Some("right" | "end") => bw,
+                        _ => bw / 2.0,
+                    };
+                    let first = runs.first().map_or(0.0, |u| u.at[1] + u.at[3] / 2.0);
+                    (path_offset * flat.length() - anchor, first, flat)
+                });
+                for (k, u) in runs.into_iter().enumerate() {
+                    let [x, y, w, h] = u.at;
+                    let unit_at = match &along {
+                        Some((from, first, flat)) => {
+                            let Some((p, turn)) = flat.at_length(from + x + w / 2.0) else {
+                                continue;
+                            };
+                            kurbo::Affine::translate(p.to_vec2())
+                                * kurbo::Affine::rotate(turn)
+                                * kurbo::Affine::translate((0.0, y + h / 2.0 - first - 0.35 * size))
+                        }
+                        None => kurbo::Affine::translate((ox + x + w / 2.0, oy + y + h / 2.0)),
+                    };
+                    let centre = unit_at * kurbo::Point::ZERO;
+                    let info = [
+                        centre.x,
+                        centre.y,
+                        w,
+                        h,
+                        u.word as f64,
+                        u.line as f64,
+                        u.punct as u8 as f64,
+                        u.cjk as u8 as f64,
+                    ];
+                    let was = UNIT.with(|c| {
+                        c.replace(Some(UnitNow {
+                            text: text[u.range[0]..u.range[1]].to_owned(),
+                            info,
+                            source: Some(item.clone()),
+                        }))
+                    });
+                    let at = At {
+                        i: k as f64,
+                        unit: [k as f64, n as f64],
+                        dx: 0.0,
+                        dy: 0.0,
+                        cam: None,
+                        ..t
+                    };
+                    items.push(Item::Push {
+                        matrix: unit_at.as_coeffs(),
+                        opacity: 1.0,
+                        clip: None,
+                        corners: None,
+                        grade: None,
+                        blend: Default::default(),
+                        mask: None,
+                        streak: None,
+                        blur: 0.0,
+                        warp: None,
+                        filter: None,
+                        displace: None,
+                    });
+                    for ch in rest {
+                        ch.paint(at, cx, items);
+                    }
+                    items.push(Item::Pop);
+                    UNIT.with(|c| *c.borrow_mut() = was);
                 }
                 items.push(Item::Pop);
             }
@@ -10511,6 +13388,8 @@ impl Node {
                     let at = At {
                         t: t.t,
                         i: n as f64,
+                        // what `p.n` reads in a copy's `(t, p) => …` (a split text inside sets its own)
+                        unit: [n as f64, count as f64],
                         dx: (col - (cols as f64 - 1.0) / 2.0) * gx,
                         dy: (row - (rows as f64 - 1.0) / 2.0) * gy,
                         cam: None,
@@ -10533,6 +13412,8 @@ pub struct Particle {
     pub index: usize,
     pub x: f64,
     pub y: f64,
+    /// where it was born, which a copy of an `<Instances>` reads as `p.x`, `p.y`
+    pub born: [f64; 2],
     pub age: f64,
     pub life: f64,
 }
@@ -10543,7 +13424,7 @@ const PARTICLES: usize = 10_000;
 /// The particles an `<Emitter>`, or a `<Solver>` over one, has living at `t`, oldest first. Each is born at
 /// n / rate and sent from the emitter's place at its birth; a solver's gravity and drag are worked out exactly
 /// (v' = g − k v), so any time is drawn on its own and comes out the same whichever way the playhead arrived.
-pub fn particles(points: &Node, t: At) -> Vec<Particle> {
+pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
     let (emitter, gravity, drag) = match points.kind {
         Kind::Solver => match points.children.first() {
             Some(e) if e.kind == Kind::Emitter => (
@@ -10563,6 +13444,12 @@ pub fn particles(points: &Node, t: At) -> Vec<Particle> {
     }
     let seed = emitter.num("seed", start, 0.0).round() as i64 as u64;
     let rand = |n: usize, k: u64| mix64(seed.wrapping_mul(0x1000_0001) ^ ((n as u64) << 3 | k));
+    // with a path, each is born on its area or its edge as the path is at that birth
+    let from = emitter.children.first().map(|shape| {
+        let on_edge = emitter.str("on").as_deref() == Some("edge");
+        (shape, on_edge, HashMap::<u64, Flat>::new())
+    });
+    let mut from = from;
     let newest = (t.t * rate).floor() as usize;
     // a particle lives `life` seconds from its birth, read then; none older than the longest life is looked at
     let longest = emitter
@@ -10579,6 +13466,36 @@ pub fn particles(points: &Node, t: At) -> Vec<Particle> {
         if age < 0.0 || age >= life {
             continue;
         }
+        let [bx, by] = {
+            let (ex, ey) = (emitter.num("x", at, 0.0), emitter.num("y", at, 0.0));
+            match &mut from {
+                Some((shape, on_edge, births)) => {
+                    let shape_at = At {
+                        dx: 0.0,
+                        dy: 0.0,
+                        cam: None,
+                        ..at
+                    };
+                    let (path, key) = shape.geometry(shape_at, paths);
+                    let m = crate::placed(&shape.place(shape_at), 0.0, 0.0);
+                    let mut k = vec![key];
+                    k.extend(m.as_coeffs().map(f64::to_bits));
+                    let births = births
+                        .entry(key_of(&k))
+                        .or_insert_with(|| Flat::new(&(m * (*path).clone())));
+                    let pick = |j: u64| {
+                        mix64(
+                            seed.wrapping_mul(0x1000_0001)
+                                ^ ((n as u64) << 3 | 2)
+                                ^ j.wrapping_mul(0x9e37_79b9_7f4a_7c15),
+                        )
+                    };
+                    let [x, y] = births.birth(*on_edge, pick);
+                    [ex + x, ey + y]
+                }
+                None => [ex, ey],
+            }
+        };
         let angle =
             emitter.num("angle", at, -90.0) + (rand(n, 0) - 0.5) * emitter.num("spread", at, 30.0);
         let speed = emitter.num("speed", at, 200.0) * (0.5 + 0.5 * rand(n, 1));
@@ -10593,8 +13510,9 @@ pub fn particles(points: &Node, t: At) -> Vec<Particle> {
         };
         out.push(Particle {
             index: n,
-            x: emitter.num("x", at, 0.0) + vx * carry,
-            y: emitter.num("y", at, 0.0) + vy * carry + gravity * fall,
+            x: bx + vx * carry,
+            y: by + vy * carry + gravity * fall,
+            born: [bx, by],
             age,
             life,
         });
@@ -10986,8 +13904,20 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
         }
         // under a turned camera an element is a plane at its depth, seen at an angle: drawn flat around its centre and
         // laid down through the plane's projective map (camera.md, point 5)
+        // A group with a custom perspective/pivot still supplies its own local warp.
+        let own_plane = ch.kind != Kind::Group
+            || (ch.placed()
+                && !ch.props.contains_key("perspective")
+                && !ch.props.contains_key("originZ"));
+        let (rx, ry) = if own_plane && inner.cam.is_some() {
+            (ch.num("rotateX", inner, 0.), ch.num("rotateY", inner, 0.))
+        } else {
+            (0., 0.)
+        };
+        let (roll, tilted) = ch.parent_turn(inner);
+        let angled = tilted || rx != 0. || ry != 0.;
         let plane = inner.cam.filter(|c| {
-            c.turned()
+            (c.turned() || angled)
                 && !FACING.with(|f| f.get())
                 && piece.is_none()
                 && !ch.bool("fixed")
@@ -11004,7 +13934,16 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                     let m = kurbo::Affine::translate((sx, sy))
                         * kurbo::Affine::scale(s)
                         * kurbo::Affine::translate((-x, -y));
-                    let h = cam.plane(z, inner.size);
+                    let h = if angled {
+                        // place() already applies the parents' in-plane turns. Remove those
+                        // before applying the actual (noncommuting) chain to the two axes.
+                        let axis = |v| ch.parent_vector(inner, tilt_plane(spin(v, -roll), rx, ry));
+                        let (u, v) = (axis([1., 0., 0.]), axis([0., 1., 0.]));
+                        let origin = [0, 1, 2].map(|i| [x, y, z][i] - x * u[i] - y * v[i]);
+                        cam.plane_through(origin, u, v, inner.size)
+                    } else {
+                        cam.plane(z, inner.size)
+                    };
                     let mi = m.inverse().as_coeffs();
                     let mi = [mi[0], mi[2], mi[4], mi[1], mi[3], mi[5], 0.0, 0.0, 1.0];
                     let mut warp = [0.0; 9];
@@ -11032,7 +13971,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                         cam_prev: None,
                         ..inner
                     };
-                    ch.paint(flat, cx, items);
+                    ch.paint_plane(flat, cx, items, own_plane);
                     items.push(Item::Pop);
                 }
             }
@@ -11145,20 +14084,27 @@ fn stroke_outline(seen: &[(f64, f64, f64)]) -> BezPath {
 fn filming(children: &[Node], t: At) -> Option<&Node> {
     children.iter().rev().find(|c| {
         let start = c.num("start", t, 0.0);
-        c.kind == Kind::Camera && t.t >= start && t.t < start + c.num("duration", t, f64::INFINITY)
+        c.kind == Kind::Camera
+            && c.drawn(t)
+            && t.t + 1e-9 >= start
+            && t.t + 1e-9 < start + c.num("duration", t, f64::INFINITY)
     })
 }
 
 /// The centre of the element `"@id"` names among `siblings`, in their container, carried by what it follows.
 /// Where a camera is at `t` (its container's own time): its eye, carried by the layers it follows (`z` defaults to
 /// `lens`, life size at z 0), and where it looks (right, down, forward), aimed at its target and turned by rotateX/Y.
-fn pose(c: &Node, _siblings: &[Node], t: At) -> ([f64; 3], [[f64; 3]; 3]) {
+fn eye_at(c: &Node, t: At) -> [f64; 3] {
     let lens = c.num("lens", t, 0.0);
     let (mut x, mut y, mut z) = (c.num("x", t, 0.0), c.num("y", t, 0.0), c.num("z", t, lens));
     if let Some(up) = &c.parent {
         (x, y, z, _, _) = up.carry(t, x, y, z, 0.0, 1.0);
     }
-    let eye = [x, y, z];
+    [x, y, z]
+}
+
+fn pose(c: &Node, siblings: &[Node], t: At) -> ([f64; 3], [[f64; 3]; 3]) {
+    let eye = eye_at(c, t);
     let target = match c.props.get("target") {
         Some(Param::Path(m)) => Some(sample_path(&m.keys, t.t)),
         _ => None,
@@ -11166,8 +14112,16 @@ fn pose(c: &Node, _siblings: &[Node], t: At) -> ([f64; 3], [[f64; 3]; 3]) {
     let (pan, tilt) = (c.num("rotateY", t, 0.0), c.num("rotateX", t, 0.0));
     let axes = match target {
         Some(p) => aim([p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]], pan, tilt),
+        None if c.follows_path() => aim(c.path_direction(siblings, t, eye), pan, tilt),
         None if pan == 0.0 && tilt == 0.0 => AHEAD,
         None => aim([0.0, 0.0, -1.0], pan, tilt),
+    };
+    // A two-node camera aims at a container-space target after its eye moves.
+    // For a free camera carry the full basis. Keep a pure roll on the flat fast path.
+    let axes = if c.inherit_axes(t) {
+        axes.map(|v| c.parent_vector(t, v))
+    } else {
+        axes
     };
     (eye, axes)
 }
@@ -11176,8 +14130,8 @@ fn pose(c: &Node, _siblings: &[Node], t: At) -> ([f64; 3], [[f64; 3]; 3]) {
 fn camera(c: &Node, siblings: &[Node], t: At) -> Cam {
     let (eye, axes) = pose(c, siblings, t);
     let mut roll = c.num("roll", t, 0.0);
-    if let Some(up) = &c.parent {
-        roll = up.carry(t, 0.0, 0.0, 0.0, roll, 1.0).3;
+    if !c.inherit_axes(t) {
+        roll += c.parent_turn(t).0;
     }
     let lens = c.num("lens", t, 0.0);
     Cam {
@@ -11188,7 +14142,11 @@ fn camera(c: &Node, siblings: &[Node], t: At) -> Cam {
         lens,
         zoom: c.num("zoom", t, 1.0),
         roll,
-        shutter: c.num("shutter", t, 0.0),
+        shutter: if c.bool("motionBlurOff") {
+            0.
+        } else {
+            c.num("shutter", t, 0.0)
+        },
         aperture: c.num("aperture", t, 0.0),
         // in focus: `focusDistance` ahead of the eye along its view axis (default `lens`: life size), as a depth
         focus: eye[2] - c.num("focusDistance", t, lens),
@@ -11803,7 +14761,13 @@ export default () => (<Group id="g"><Plate id="p" /></Group>);"##;
         let drops = find(&comp.nodes, "drops").unwrap_or_else(|| panic!("{:#?}", comp.nodes));
         let kids: Vec<&str> = drops.children.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(kids, ["fall", "drop"]);
-        let at = |t: f64| particles(&drops.children[0], At { t, ..At::default() });
+        let at = |t: f64| {
+            particles(
+                &drops.children[0],
+                At { t, ..At::default() },
+                &PathCache::default(),
+            )
+        };
         // 60 a second, each living 2.4 s: at 2 s the 121 born so far; at 4 s those of the last 2.4 s
         assert_eq!(at(2.0).len(), 121);
         assert_eq!(at(4.0).len(), 144);
@@ -11818,6 +14782,7 @@ export default () => (<Group id="g"><Plate id="p" /></Group>);"##;
                 t: 2.0,
                 ..At::default()
             },
+            &PathCache::default(),
         )[30];
         assert!(p.y > straight.y, "{p:?} {straight:?}");
         let items = comp.frame(2.0).items;
@@ -12571,6 +15536,29 @@ export default (
     }
 
     #[test]
+    fn numeric_input_chain_uses_the_same_clock_and_rejects_forward_reads() {
+        let src = r#"export default (
+          <Composition id="chain" width={100} height={100} fps={4} duration={2}>
+            <Rect id="one" w={[{at:0,value:0},{at:1,value:1}]} h={12} fill="red" />
+            <Rect id="two" w={t => 32 * ease([0,0,1,1], prop("one","w"))} h={12} fill="red" />
+            <Rect id="three" w={t => prop("two","w") / 2} h={12} fill="red" />
+          </Composition>
+        );"#;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let w = comp.value_at("three", "w", 0.5).unwrap().as_f64().unwrap();
+        assert!((w - 8.0).abs() < 1e-8);
+        for bad in [
+            src.replace("prop(\"one\"", "prop(\"three\""),
+            src.replace("[0,0,1,1]", "[-1,0,1,1]"),
+            src.replace("id=\"one\"", "id=\"one\" start={1}"),
+        ] {
+            assert!(compile(&bad).errors() > 0);
+        }
+    }
+
+    #[test]
     fn compiles_and_draws_a_frame() {
         let out = compile(FILM);
         assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
@@ -13175,6 +16163,61 @@ export default (
     }
 
     #[test]
+    fn an_outline_moves_its_anchors_from_key_to_key() {
+        let src = r##"export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={3}>
+    <Path id="p" d={[{ at: 0, value: "M0 0 L100 0 L100 100 Z" }, { at: 2, value: "M0 0 Q150 50 100 200 L0 100 Z", ease: "smooth" }]} fill="#000" />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let at = |t: f64| {
+            let f = comp.frame(t);
+            let Item::Geometry { path, .. } = &f.items[0] else {
+                panic!("{:?}", f.items)
+            };
+            path.clone()
+        };
+        // on a key, the outline as written: its line stays a line
+        assert_eq!(
+            *at(0.0),
+            BezPath::from_svg("M0 0 L100 0 L100 100 Z").unwrap()
+        );
+        assert_eq!(
+            *at(2.5),
+            BezPath::from_svg("M0 0 Q150 50 100 200 L0 100 Z").unwrap()
+        );
+        // halfway in time is halfway on a smooth ease: each anchor halfway between its places in the two keys,
+        // (100, 0) → (100, 200) and (100, 100) → (0, 100)
+        use kurbo::ParamCurve;
+        let mid = at(1.0);
+        let ends: Vec<_> = mid.segments().map(|s| s.end()).collect();
+        assert_eq!(ends[0], kurbo::Point::new(100.0, 100.0));
+        assert_eq!(ends[1], kurbo::Point::new(50.0, 100.0));
+        // the frames between share nothing with each other, and the keys are drawn from their own paths
+        assert_eq!(comp.paths.len(), 1);
+    }
+
+    #[test]
+    fn outline_keys_of_other_anchors_are_refused_toward_morph() {
+        let src = r##"export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={3}>
+    <Path id="p" d={[{ at: 0, value: "M0 0 L100 0 L100 100 Z" }, { at: 1, value: "M0 0 L100 0 L100 100 L0 100 Z" }]} fill="#000" />
+  </Composition>
+);"##;
+        let out = compile(src);
+        let d = out
+            .diagnostics
+            .iter()
+            .find(|d| d.code == "outline-keys")
+            .expect("refused");
+        assert!(d.message.contains("3 anchors, closed"), "{}", d.message);
+        assert!(d.message.contains("4 anchors, closed"), "{}", d.message);
+        assert!(d.suggestion.as_deref().unwrap_or("").contains("<Morph>"));
+    }
+
+    #[test]
     fn trim_keeps_the_fraction_of_the_length() {
         use kurbo::{ParamCurveArclen, Shape as _};
         let len = |p: &BezPath| p.segments().map(|s| s.arclen(1e-6)).sum::<f64>();
@@ -13182,6 +16225,222 @@ export default (
         let part = trim(&ring, 0.25, 0.75);
         assert!((len(&part) / len(&ring) - 0.5).abs() < 1e-3);
         assert!(trim(&ring, 0.5, 0.5).is_empty());
+    }
+
+    #[test]
+    fn an_emitter_gives_birth_on_a_path_s_area_or_edge() {
+        let src = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../fixture/source/text-paths.tsx"
+        ))
+        .unwrap();
+        let out = compile(&src);
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        fn find<'a>(ns: &'a [Node], id: &str) -> Option<&'a Node> {
+            ns.iter().find_map(|n| {
+                if n.id == id {
+                    Some(n)
+                } else {
+                    find(&n.children, id)
+                }
+            })
+        }
+        let paths = PathCache::default();
+        for (emitter, word, edge) in [
+            ("dust-from", "dust-word", false),
+            ("gather-from", "gather-word", true),
+        ] {
+            let e = find(&comp.nodes, emitter).unwrap();
+            let shape = find(&comp.nodes, word).unwrap();
+            let at = At {
+                t: 0.5,
+                ..At::default()
+            };
+            let (path, _) = shape.geometry(at, &paths);
+            let births = Flat::new(&(crate::placed(&shape.place(at), 0.0, 0.0) * (*path).clone()));
+            let living = particles(e, at, &paths);
+            assert!(living.len() > 500, "{}", living.len());
+            for p in &living {
+                let b = kurbo::Point::new(p.born[0], p.born[1]);
+                if edge {
+                    let near = births
+                        .lines
+                        .iter()
+                        .any(|l| kurbo::ParamCurveNearest::nearest(l, b, 1e-6).distance_sq < 1e-6);
+                    assert!(near, "{p:?} is not on the edge");
+                } else {
+                    assert_ne!(births.winding(b), 0, "{p:?} is not inside");
+                }
+            }
+            // born where it was, however the playhead got there
+            assert_eq!(living[100], particles(e, at, &PathCache::default())[100]);
+        }
+        // a copy reads where its particle was born as p.x
+        let fills: std::collections::HashSet<String> = comp
+            .frame(0.5)
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Geometry { fill, .. } | Item::Path { fill, .. } => fill.clone(),
+                _ => None,
+            })
+            .collect();
+        assert!(fills.len() > 20, "{fills:?}");
+    }
+
+    #[test]
+    fn a_text_runs_along_a_path_and_its_units_follow_it() {
+        let src = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../fixture/source/text-on-path.tsx"
+        ))
+        .unwrap();
+        let out = compile(&src);
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let items = comp.frame(1.0).items;
+        // the ring's text carries the ring, where its layer places it
+        let ring = items
+            .iter()
+            .find_map(|i| match i {
+                Item::Text {
+                    text,
+                    path: Some(p),
+                    ..
+                } if text.starts_with("AROUND") => Some(p.clone()),
+                _ => None,
+            })
+            .expect("the ring's text and its path");
+        let b = kurbo::Shape::bounding_box(&*ring);
+        assert!(
+            (b.center().x - 330.0).abs() < 1.0 && (b.width() - 420.0).abs() < 1.0,
+            "{b:?}"
+        );
+        // each character of the arc's units is turned to the arc and sits on it
+        let turns: Vec<[f64; 6]> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Push { matrix, .. } if matrix[1].abs() > 1e-3 => Some(*matrix),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(turns.len(), "onebyone".len(), "{turns:?}");
+        let arc = Flat::new(&BezPath::from_svg("M 700 600 Q 930 380 1160 600").unwrap());
+        for m in &turns {
+            let near = arc
+                .lines
+                .iter()
+                .map(|l| {
+                    kurbo::ParamCurveNearest::nearest(l, kurbo::Point::new(m[4], m[5]), 1e-6)
+                        .distance_sq
+                        .sqrt()
+                })
+                .fold(f64::MAX, f64::min);
+            assert!(near < 0.5 * 56.0, "{m:?} is {near} from the arc");
+        }
+        // the first is turned up the arc's rising side, the last down its falling side
+        assert!(
+            turns[0][1] < 0.0 && turns[turns.len() - 1][1] > 0.0,
+            "{turns:?}"
+        );
+        // an open path has nothing past its ends; a closed one goes round
+        assert!(arc.at_length(-1.0).is_none() && arc.at_length(arc.length() + 1.0).is_none());
+        let circle = Flat::new(&kurbo::Shape::to_path(
+            &kurbo::Circle::new((0.0, 0.0), 10.0),
+            1e-3,
+        ));
+        assert!(
+            circle.at_length(-1.0).is_some() && circle.at_length(circle.length() * 3.5).is_some()
+        );
+    }
+
+    #[test]
+    fn trim_by_wraps_its_offset_and_trims_each_subpath_at_once() {
+        use kurbo::{ParamCurveArclen, Shape as _};
+        let len = |p: &BezPath| p.segments().map(|s| s.arclen(1e-6)).sum::<f64>();
+        let ring = kurbo::Circle::new((0.0, 0.0), 10.0).to_path(1e-3);
+        // 0.8..1.2 is 0.8..1 and 0..0.2: two pieces, 40% of the length
+        let wrapped = trim_by(&ring, 0.0, 0.4, 0.8, false);
+        assert!((len(&wrapped) / len(&ring) - 0.4).abs() < 1e-3);
+        assert_eq!(
+            wrapped
+                .elements()
+                .iter()
+                .filter(|e| matches!(e, kurbo::PathEl::MoveTo(_)))
+                .count(),
+            2
+        );
+        // a small ring and a big one: along the length the half ends inside the big one; each takes half of both
+        let mut two = kurbo::Circle::new((0.0, 0.0), 1.0).to_path(1e-3);
+        two.extend(kurbo::Circle::new((50.0, 0.0), 10.0).to_path(1e-3));
+        let along = trim_by(&two, 0.0, 0.5, 0.0, false);
+        let each = trim_by(&two, 0.0, 0.5, 0.0, true);
+        assert!((len(&along) / len(&two) - 0.5).abs() < 1e-3);
+        assert!((len(&each) / len(&two) - 0.5).abs() < 1e-3);
+        let starts = |p: &BezPath| {
+            p.elements()
+                .iter()
+                .filter(|e| matches!(e, kurbo::PathEl::MoveTo(_)))
+                .count()
+        };
+        assert_eq!((starts(&along), starts(&each)), (2, 2));
+        let small = |p: &BezPath| {
+            p.segments()
+                .filter(|s| s.bounding_box().max_x() < 2.0)
+                .map(|s| s.arclen(1e-6))
+                .sum::<f64>()
+        };
+        assert!(
+            (small(&along) - len(&kurbo::Circle::new((0.0, 0.0), 1.0).to_path(1e-3))).abs() < 1e-3
+        );
+        assert!(
+            (small(&each) * 2.0 - len(&kurbo::Circle::new((0.0, 0.0), 1.0).to_path(1e-3))).abs()
+                < 1e-3
+        );
+    }
+
+    #[test]
+    fn a_text_outline_is_a_path_that_trims_and_combines() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Subtract id="cut" fill="#fff">
+      <Outline id="o"><Text id="w" text="AB" x={200} y={200} size={40} /></Outline>
+      <Rect id="r" x={200} y={200} w={400} h={4} />
+    </Subtract>
+    <Trim id="tr" end={0.5} each={true} stroke="#fff" strokeWidth={2}>
+      <Outline id="o2"><Text id="w2" text="AB" x={200} y={300} size={40} /></Outline>
+    </Trim>
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let items = out.comp.unwrap().frame(0.0).items;
+        let paths: Vec<_> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Geometry { path, .. } => Some(kurbo::Shape::bounding_box(&**path)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(paths.len(), 2, "{items:#?}");
+        // the text's glyphs sit where it is drawn: about its centre
+        assert!(
+            (paths[0].center().x - 200.0).abs() < 10.0
+                && (paths[0].center().y - 200.0).abs() < 10.0,
+            "{:?}",
+            paths[0]
+        );
+        assert!((paths[1].center().y - 300.0).abs() < 25.0, "{:?}", paths[1]);
+        let bad = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Outline id="o"><Rect id="r" w={4} h={4} /></Outline>
+  </Composition>
+);"##,
+        );
+        assert!(bad.errors() > 0, "{:#?}", bad.diagnostics);
     }
 
     #[test]
@@ -13405,6 +16664,92 @@ export default (
     }
 
     #[test]
+    fn scale_z_stretches_the_depth_of_what_follows_a_layer_or_is_in_a_group_seen_through() {
+        let frame = compile_items;
+        let nearer =
+            frame(r##"<Rect id="r" x={400} y={200} z={200} w={10} h={10} fill="#000" />"##);
+        assert_ne!(
+            nearer,
+            frame(r##"<Rect id="r" x={400} y={200} z={100} w={10} h={10} fill="#000" />"##)
+        );
+        // through a null it follows: its z times the null's scaleZ
+        assert_eq!(
+            frame(
+                r##"<Null id="rig" scaleZ={2} />
+    <Rect id="r" parent="rig" x={400} y={200} z={100} w={10} h={10} fill="#000" />"##
+            ),
+            nearer
+        );
+        // in a group with no place of its own (scaleZ alone leaves it seen through by the camera)
+        let grouped = compile_items(
+            r##"<Group id="g" scaleZ={2}>
+      <Rect id="r" x={400} y={200} z={100} w={10} h={10} fill="#000" />
+    </Group>"##,
+        );
+        let alone = compile_items(
+            r##"<Group id="g">
+      <Rect id="r" x={400} y={200} z={200} w={10} h={10} fill="#000" />
+    </Group>"##,
+        );
+        assert_eq!(grouped, alone);
+        // a flat layer looks the same
+        assert_eq!(
+            frame(
+                r##"<Rect id="r" x={400} y={200} z={100} scaleZ={3} w={10} h={10} fill="#000" />"##
+            ),
+            frame(r##"<Rect id="r" x={400} y={200} z={100} w={10} h={10} fill="#000" />"##)
+        );
+    }
+
+    /// The items a camera at the centre, 800 px lens, draws of `body` at 0 s.
+    fn compile_items(body: &str) -> String {
+        let src = format!(
+            r##"export default (
+  <Composition id="c" width={{720}} height={{400}} fps={{30}} duration={{1}}>
+    <Camera id="cam" x={{360}} y={{200}} lens={{800}} />
+    {body}
+  </Composition>
+);"##
+        );
+        let out = compile(&src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        format!("{:?}", out.comp.unwrap().frame(0.0).items)
+    }
+
+    #[test]
+    fn a_page_reads_its_scale_z_as_a_parameter() {
+        let params = |attrs: &str| {
+            let src = format!(
+                r##"export default (
+  <Composition id="c" width={{400}} height={{400}} fps={{30}} duration={{1}}>
+    <Html id="p" src="scene.html" w={{100}} h={{100}} {attrs} />
+  </Composition>
+);"##
+            );
+            let comp = compile(&src).comp.unwrap();
+            match comp
+                .frame(0.0)
+                .items
+                .into_iter()
+                .find(|i| matches!(i, Item::Outside { .. }))
+            {
+                Some(Item::Outside { params, .. }) => params,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(params(""), vec![]);
+        assert_eq!(
+            params("scaleZ={2.5}"),
+            vec![("scaleZ".to_owned(), crate::outside::ParamValue::Number(2.5))]
+        );
+        // a parameter of its own of that name wins
+        assert_eq!(
+            params("scaleZ={2} param:scaleZ={7}"),
+            vec![("scaleZ".to_owned(), crate::outside::ParamValue::Number(7.0))]
+        );
+    }
+
+    #[test]
     fn a_camera_on_a_rig_orbits_with_it_and_reads_its_lens_in_mm() {
         let src = r##"export default (
   <Composition id="c" width={720} height={400} fps={30} duration={4}>
@@ -13426,6 +16771,41 @@ export default (
         // 50 mm on 36 mm film over 720 px is 1000 px; in focus 1000 px from the eye is the plane at z 0
         assert_eq!(cam.focus, 0.0);
         assert_eq!(cam.lens_blur(0.0), 0.0);
+    }
+
+    #[test]
+    fn a_parent_turns_the_eye_and_the_view_after_scaling_the_local_depth() {
+        let out = compile(
+            r##"export default (
+  <Composition id="c" width={720} height={400} fps={30} duration={4}>
+    <Null id="pivot" x={360} y={200} rotateY={t => t * 90} scaleZ={2} />
+    <Camera id="cam" parent="pivot" z={300} lens={600} />
+    <Rect id="child" parent="pivot" x={40} z={15} w={40} h={40} fill="#abc" />
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        for t in [1., 0., 0.5, 1.] {
+            let at = At {
+                fps: 30.,
+                size: [720., 400.],
+                ..t.into()
+            };
+            let (eye, axes) = super::pose(&comp.nodes[1], &comp.nodes, at);
+            let (s, c) = (t * std::f64::consts::FRAC_PI_2).sin_cos();
+            let child = comp.nodes[2].world(at);
+            for (got, want) in [
+                (eye, [360. + 600. * s, 200., 600. * c]),
+                (axes[2], [-s, 0., -c]),
+                (child, [360. + 40. * c + 30. * s, 200., 30. * c - 40. * s]),
+            ] {
+                assert!(
+                    got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-8),
+                    "{got:?} vs {want:?}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -13595,6 +16975,70 @@ export default (
                 .iter()
                 .any(|i| matches!(i, Item::Push { warp: Some(_), .. }))
         );
+    }
+
+    #[test]
+    fn an_element_turned_in_depth_is_a_plane_seen_at_an_angle() {
+        let src = |turn: &str| {
+            format!(
+                r##"export default (
+  <Composition id="c" width={{1280}} height={{720}} fps={{30}} duration={{4}}>
+    <Camera id="cam" x={{640}} y={{360}} lens={{1000}} />
+    <Rect id="card" x={{640}} y={{360}} w={{400}} h={{200}} fill="#e33" {turn} />
+  </Composition>
+);"##
+            )
+        };
+        // where a point (x, y) of the card is seen: through the plane it is laid down on (matrix · warp)
+        let seen = |turn: &str, p: [f64; 2]| -> [f64; 2] {
+            let out = compile(&src(turn));
+            assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+            let items = out.comp.unwrap().frame(0.0).items;
+            let (m, w) = items
+                .iter()
+                .find_map(|i| match i {
+                    Item::Push {
+                        matrix,
+                        warp: Some(w),
+                        ..
+                    } => Some((*matrix, *w)),
+                    _ => None,
+                })
+                .expect("a turned card is laid down through a warp");
+            let q = [0, 1, 2].map(|r| w[r * 3] * p[0] + w[r * 3 + 1] * p[1] + w[r * 3 + 2]);
+            let (x, y) = (q[0] / q[2], q[1] / q[2]);
+            [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]
+        };
+        let close =
+            |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6;
+        // not turned, the camera draws it as before, with no warp
+        assert_eq!(
+            format!("{:?}", compile(&src("")).comp.unwrap().frame(0.0).items),
+            format!(
+                "{:?}",
+                compile(&src("rotateY={0}")).comp.unwrap().frame(0.0).items
+            )
+        );
+        // its centre stays where it is seen
+        assert!(close(seen("rotateY={30}", [640.0, 360.0]), [640.0, 360.0]));
+        // turned 90° about its vertical axis it is seen edge on: its right edge lands on its centre line
+        assert!((seen("rotateY={90}", [840.0, 360.0])[0] - 640.0).abs() < 1e-6);
+        // turned 60°, its right edge goes away (smaller than half its width from the centre) and its left edge comes
+        // nearer (larger), seen in perspective
+        let (right, left) = (
+            seen("rotateY={60}", [840.0, 360.0])[0] - 640.0,
+            640.0 - seen("rotateY={60}", [440.0, 360.0])[0],
+        );
+        assert!(
+            right < 100.0 && left > 100.0 && right > 0.0,
+            "{right} {left}"
+        );
+        // rotateX tips its top away (CSS's rotateX): the top edge is seen nearer the centre than the bottom edge
+        let (top, bottom) = (
+            360.0 - seen("rotateX={45}", [640.0, 260.0])[1],
+            seen("rotateX={45}", [640.0, 460.0])[1] - 360.0,
+        );
+        assert!(top < bottom, "{top} {bottom}");
     }
 
     #[test]
@@ -14346,6 +17790,324 @@ void main() { gl_FragColor = vec4(uTint * uSpeed + uDeep + uC[1] + uOrigin.x, 1.
     }
 
     #[test]
+    fn units_draw_their_nodes_once_for_each_unit_of_a_text() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Units id="u" x={200} y={100} split="chars">
+      <Text id="src" text="ab c" size={20} font="A" color="#f00" />
+      <Rect id="slip" w={(t, p) => p.w} h={(t, p) => 10 + p.word} fill={(t, p) => (p.i > 1 ? "#00f" : "#0f0")} />
+      <Text id="glyph" font={(t, p) => pick(p.i, "A", "B")} />
+    </Units>
+    <Units id="w" split="words">
+      <Text id="src2" text="one two 三四" size={20} />
+      <Rect id="dot" w={1} h={1} fill="#000" />
+    </Units>
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let items = out.comp.unwrap().frame(0.0).items;
+        let boxes: Vec<(f64, f64, String)> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Box { w, h, fill, .. } => Some((*w, *h, fill.clone().unwrap_or_default())),
+                _ => None,
+            })
+            .collect();
+        // three units (the space is none), each its own width; then the words: "one", "two", and 三四 as one word
+        assert_eq!(boxes.len(), 3 + 3, "{boxes:?}");
+        assert_eq!(boxes[0].0, 11.0);
+        assert_eq!(boxes[2].1, 11.0, "c is in the second word");
+        assert!(boxes[2].2.contains("0, 0, 255"), "{:?}", boxes[2]);
+        let texts: Vec<(String, String, String)> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Text {
+                    text,
+                    family,
+                    color,
+                    ..
+                } => Some((text.clone(), family.clone(), color.clone())),
+                _ => None,
+            })
+            .collect();
+        // the source is not drawn; each unit's text in the source's look, its font picked
+        assert_eq!(texts.len(), 3, "{texts:?}");
+        assert_eq!(
+            texts.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(),
+            ["a", "b", "c"]
+        );
+        assert!(
+            texts[0].1.contains('A') && texts[1].1.contains('B') && texts[2].1.contains('B'),
+            "{texts:?}"
+        );
+        assert!(
+            texts
+                .iter()
+                .all(|t| t.2.contains("255, 0, 0") || t.2 == "#f00"),
+            "{texts:?}"
+        );
+    }
+
+    #[test]
+    fn a_colour_is_worked_out_each_frame_and_copy() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400} duration={2}>
+    <Rect id="a" w={10} h={10} fill={(t) => mix("#ff0000", "#0000ff", t)} />
+    <Rect id="b" w={10} h={10} fill={(t) => hsl(120, 1, 0.5)} />
+    <Repeat id="r" count={3}>
+      <Rect id="c" w={10} h={10} fill={(t, p) => (p.i > 0 ? rgb(0, 0, 255) : "#ff0000")} />
+    </Repeat>
+    <Text id="d" text="x" color={(t) => oklch(0.7, 0.1, t * 90, 0.5)} />
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let at = |t: f64, i: f64| At {
+            t,
+            i,
+            unit: [i, 3.0],
+            ..Default::default()
+        };
+        let c = |n: &Node, k: &str, a: At| n.color(k, a).unwrap();
+        assert_eq!(
+            c(&comp.nodes[0], "fill", at(0.0, 0.0)),
+            "rgba(255, 0, 0, 1)"
+        );
+        assert_eq!(
+            c(&comp.nodes[0], "fill", at(1.0, 0.0)),
+            "rgba(0, 0, 255, 1)"
+        );
+        // half way in OKLab: a purple, not the dark sRGB midpoint
+        let mid = crate::color(&c(&comp.nodes[0], "fill", at(0.5, 0.0))).unwrap();
+        assert!(mid[0] > 0.45 && mid[2] > 0.45, "{mid:?}");
+        assert_eq!(
+            c(&comp.nodes[1], "fill", at(0.0, 0.0)),
+            "rgba(0, 255, 0, 1)"
+        );
+        let copy = &comp.nodes[2].children[0];
+        assert_eq!(c(copy, "fill", at(0.0, 0.0)), "rgba(255, 0, 0, 1)");
+        assert_eq!(c(copy, "fill", at(0.0, 2.0)), "rgba(0, 0, 255, 1)");
+        assert!(c(&comp.nodes[3], "color", at(0.0, 0.0)).ends_with(", 0.5)"));
+        let bad = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Rect id="a" w={10} h={10} fill={(t, q) => "#fff"} />
+  </Composition>
+);"##,
+        );
+        assert_eq!(bad.errors(), 1, "{:#?}", bad.diagnostics);
+    }
+
+    #[test]
+    fn a_row_lays_groups_by_what_they_draw() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Row id="r" x={200} y={200} gap={0}>
+      <Group id="a" rotate={5}><Rect id="ap" w={100} h={40} fill="#000" /></Group>
+      <Group id="b"><Rect id="bp" w={60} h={40} fill="#000" x={10} /></Group>
+    </Row>
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let items = out.comp.unwrap().frame(0.0).items;
+        let xs: Vec<f64> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Push { matrix, .. } if matrix[0] != 1.0 || matrix[4] != 0.0 => {
+                    Some(matrix[4])
+                }
+                _ => None,
+            })
+            .collect();
+        // 160 wide in all: the first group's box centred 50 from the row's left, the second's (its slip 10 right of
+        // its origin) 130, so its origin at 120
+        // the row's own push, then the two groups'
+        assert_eq!(xs.len(), 3, "{xs:?}");
+        assert!(
+            (xs[1] - 50.0).abs() < 1e-6 && (xs[2] - 120.0).abs() < 1e-6,
+            "{xs:?}"
+        );
+        assert!(out.diagnostics.is_empty(), "{:#?}", out.diagnostics);
+        // what has no size to lay out is warned of
+        let no_size = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Row id="r" x={200} y={200}>
+      <Group id="empty" />
+      <Repeat id="copies" count={3}><Rect id="c" w={10} h={10} fill="#000" /></Repeat>
+      <Group id="sized" w={40} h={40} />
+    </Row>
+  </Composition>
+);"##,
+        );
+        let warned: Vec<_> = no_size
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "no-size")
+            .map(|d| d.element.clone().unwrap_or_default())
+            .collect();
+        assert_eq!(warned, ["empty", "copies"], "{:#?}", no_size.diagnostics);
+    }
+
+    #[test]
+    fn a_drawn_element_blends_on_its_own() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Text id="a" text="add" blend="add" color="#f00" />
+    <Rect id="b" w={10} h={10} fill="#0f0" blend="screen" />
+    <Rect id="c" w={10} h={10} fill="#00f" />
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let items = out.comp.unwrap().frame(0.0).items;
+        let blends: Vec<LayerBlend> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Push { blend, .. } => Some(*blend),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(blends, [LayerBlend::Add, LayerBlend::Screen]);
+        assert_eq!(items.iter().filter(|i| matches!(i, Item::Pop)).count(), 2);
+    }
+
+    #[test]
+    fn a_per_element_expression_reads_p() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={1}>
+    <Text id="a" text="one two three" split="words" unitY={(t, p) => p.i * 10 + p.n * 100 + p.u} />
+    <Repeat id="r" count={3}>
+      <Rect id="b" w={(t, p) => p.i + p.n * 10 + p.u} h={10} fill="#000" />
+    </Repeat>
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let at = |i: f64, unit: [f64; 2]| At {
+            i,
+            unit,
+            ..Default::default()
+        };
+        // unit 2 of 5: its index, how many, and 0 to 1 along them
+        assert_eq!(
+            comp.nodes[0].num("unitY", at(0.0, [2.0, 5.0]), 0.0),
+            20.0 + 500.0 + 0.5
+        );
+        // copy 1 of 3, as the Repeat passes it
+        assert_eq!(
+            comp.nodes[1].children[0].num("w", at(1.0, [1.0, 3.0]), 0.0),
+            1.0 + 30.0 + 0.5
+        );
+        let bad = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Text id="a" text="one two" split="words" unitY={(t, p) => p.q} />
+  </Composition>
+);"##,
+        );
+        assert!(
+            bad.diagnostics
+                .iter()
+                .any(|d| d.message.contains("`p` has no `q`")),
+            "{:#?}",
+            bad.diagnostics
+        );
+    }
+
+    #[test]
+    fn a_split_text_orders_and_spreads_its_units_delays() {
+        let delays = |attrs: &str, text: &str| {
+            let out = compile(&format!(
+                r##"export default (
+  <Composition id="t" width={{400}} height={{400}} fps={{10}} duration={{1}}>
+    <Text id="a" text="{text}" split="chars" stagger={{0.1}} {attrs} />
+  </Composition>
+);"##
+            ));
+            assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+            let comp = out.comp.unwrap();
+            let n = text.chars().filter(|c| !c.is_whitespace()).count();
+            comp.nodes[0]
+                .unit_delays(At::default(), n)
+                .iter()
+                .map(|d| (d * 1000.0).round() / 1000.0)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(delays("", "abcde"), [0.0, 0.1, 0.2, 0.3, 0.4]);
+        assert_eq!(
+            delays(r#"staggerFrom="end""#, "abcde"),
+            [0.4, 0.3, 0.2, 0.1, 0.0]
+        );
+        // the middle out: an odd count's middle first, an even count's two middles together
+        assert_eq!(
+            delays(r#"staggerFrom="center""#, "abcde"),
+            [0.2, 0.1, 0.0, 0.1, 0.2]
+        );
+        assert_eq!(
+            delays(r#"staggerFrom="center""#, "abcd"),
+            [0.1, 0.0, 0.0, 0.1]
+        );
+        assert_eq!(
+            delays(r#"staggerFrom="edges""#, "abcde"),
+            [0.0, 0.1, 0.2, 0.1, 0.0]
+        );
+        // a shuffle: each step once, the same for the same seed, another for another
+        let shuffled = delays(r#"staggerFrom="random" staggerSeed={3}"#, "abcdefgh");
+        let mut steps = shuffled.clone();
+        steps.sort_by(f64::total_cmp);
+        assert_eq!(steps, [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7]);
+        // the Studio's cascade ticks (core/text-animator.ts unitDelays) expect this very order
+        assert_eq!(shuffled, [0.3, 0.4, 0.5, 0.7, 0.1, 0.2, 0.6, 0.0]);
+        assert_eq!(
+            shuffled,
+            delays(r#"staggerFrom="random" staggerSeed={3}"#, "abcdefgh")
+        );
+        assert_ne!(
+            shuffled,
+            delays(r#"staggerFrom="random" staggerSeed={4}"#, "abcdefgh")
+        );
+        assert_ne!(shuffled, delays("", "abcdefgh"));
+        // eased: the first and last where they were, the early units bunched together by "in"
+        let eased = delays(r#"staggerEase="in""#, "abcde");
+        assert_eq!((eased[0], eased[4]), (0.0, 0.4));
+        assert!(
+            eased[1] < 0.1 && eased[2] < 0.2 && eased[3] < 0.3,
+            "{eased:?}"
+        );
+        // a single unit has nothing to wait for
+        assert_eq!(delays(r#"staggerFrom="center""#, "a"), [0.0]);
+
+        let bad = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Text id="a" text="ab" split="chars" staggerFrom="middle" staggerEase="spring" />
+  </Composition>
+);"##,
+        );
+        let said: Vec<&str> = bad.diagnostics.iter().map(|d| d.message.as_str()).collect();
+        assert!(
+            said.iter()
+                .any(|m| m.contains("staggerFrom is start, end, center, edges or random")),
+            "{said:#?}"
+        );
+        assert!(
+            said.iter()
+                .any(|m| m.contains("staggerEase is a curve from 0 to 1")),
+            "{said:#?}"
+        );
+    }
+
+    #[test]
     fn a_text_takes_capitals_figures_of_one_width_a_stretch_and_an_outline() {
         let out = compile(
             r##"export default (
@@ -14976,6 +18738,90 @@ export default (
     }
 
     #[test]
+    fn every_layer_has_its_own_time_and_counts_its_values_from_its_start() {
+        let src = r##"export default (
+  <Composition id="c" width={200} height={200} fps={10} duration={4}>
+    <Rect id="r" start={1} duration={2} w={[{ at: 0, value: 10 }, { at: 1, value: 30 }]} h={10} fill="#fff" />
+    <Ellipse id="e" start={2} w={(t) => 10 + t * 10} h={10} fill="#fff" />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let comp = &comp;
+        let boxes = |t: f64| -> Vec<f64> {
+            comp.frame(t)
+                .items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Box { w, .. } => Some(*w),
+                    _ => None,
+                })
+                .collect()
+        };
+        // before its start and from its end it is not drawn; its keys count from its own start
+        assert!(boxes(0.5).is_empty());
+        assert_eq!(boxes(1.0), [10.0]);
+        assert_eq!(boxes(2.0), [30.0]);
+        assert!(boxes(3.0).is_empty());
+        // an expression's `t` is its own time too
+        assert_eq!(comp.value_at("e", "w", 2.5), Some(serde_json::json!(15.0)));
+        assert_eq!(comp.value_at("r", "w", 1.5), Some(serde_json::json!(20.0)));
+        // what a layer holds counts from its start too
+        let row = compile(
+            r##"export default (
+  <Composition id="c" width={200} height={200} fps={10} duration={4}>
+    <Row id="row" start={1}>
+      <Rect id="a" w={[{ at: 0, value: 10 }, { at: 1, value: 30 }]} h={10} fill="#fff" />
+    </Row>
+  </Composition>
+);"##,
+        )
+        .comp
+        .unwrap();
+        assert_eq!(row.value_at("a", "w", 1.5), Some(serde_json::json!(20.0)));
+        // a node in a layer has none: its layer's
+        let node = compile(
+            r##"export default (
+  <Composition id="c" width={200} height={200} fps={10} duration={4}>
+    <Layer id="l">
+      <Rect id="r" start={1} w={10} h={10} fill="#fff" />
+      <Draw id="draw" in={[ref("r")]} />
+      <Output id="out" in={ref("draw")} />
+    </Layer>
+  </Composition>
+);"##,
+        );
+        assert!(
+            node.diagnostics.iter().any(|d| d.code == "time-on-node"),
+            "{:#?}",
+            node.diagnostics
+        );
+    }
+
+    #[test]
+    fn a_group_in_an_outline_gives_its_shapes_its_own_time() {
+        let at = |body: &str| {
+            let src = format!(
+                r##"export default (
+  <Composition id="c" width={{200}} height={{200}} fps={{10}} duration={{4}}>
+    <Union id="u" fill="#fff">{body}</Union>
+  </Composition>
+);"##
+            );
+            let out = compile(&src);
+            assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+            format!("{:?}", out.comp.unwrap().frame(1.5).items)
+        };
+        assert_eq!(
+            at(
+                r#"<Group id="g" start={1}><Rect id="r" w={[{ at: 0, value: 10 }, { at: 1, value: 30 }]} h={10} /></Group>"#
+            ),
+            at(r#"<Rect id="r" w={20} h={10} />"#)
+        );
+    }
+
+    #[test]
     fn a_video_picks_its_still_from_time() {
         let src = r##"export default (
   <Composition id="c" width={200} height={200} fps={25}>
@@ -14990,8 +18836,9 @@ export default (
             Item::Video { still, fps, .. } => (*still, *fps),
             other => panic!("{other:?}"),
         };
-        // before it starts it holds `offset`; then (offset + (t − start) · speed) · fps
-        assert_eq!(still(0.0), (25, 25.0));
+        // before it starts it is not there (its own time); then (offset + (t − start) · speed) · fps
+        assert!(matches!(&comp.frame(0.0).items[0], Item::Image { .. }));
+        assert_eq!(still(0.5), (25, 25.0));
         assert_eq!(still(1.5), (75, 25.0));
         let typo = compile(&src.replace("fit=\"cover\"", "fit=\"cuver\""));
         assert!(
@@ -14999,6 +18846,48 @@ export default (
                 .iter()
                 .any(|d| d.suggestion.as_deref() == Some("did you mean \"cover\"?"))
         );
+    }
+
+    #[test]
+    fn a_keyed_speed_ramps_and_holds_the_source_rather_than_jumping() {
+        // 1× until 1 s, ramping linearly to 3× at 2 s, held at 0 (a freeze) from 3 s to 4 s, then 1×
+        let src = r##"export default (
+  <Composition id="c" width={200} height={200} fps={10} duration={6}>
+    <Video id="v" src="clip.mp4" w={100} h={100} speed={[{ at: 1, value: 1 }, { at: 2, value: 3, ease: "linear" }, { at: 3, value: 0, ease: "hold" }, { at: 4, value: 1, ease: "hold" }]} />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let still = |t: f64| match &comp.frame(t).items[0] {
+            Item::Video { still, .. } => *still,
+            other => panic!("{other:?}"),
+        };
+        // source seconds: 1 at 1 s; 1.75 at 1.5 s (half the ramp, from 1× to 2×); 3 at 2 s; 3× to 6 at 3 s; held
+        // at 6 until 4 s; then 1× on
+        let want = [
+            (1.0, 10),
+            (1.5, 17),
+            (2.0, 30),
+            (2.5, 45),
+            (3.0, 60),
+            (3.5, 60),
+            (3.9, 60),
+            (5.0, 70),
+        ];
+        for (t, n) in want {
+            assert_eq!(still(t), n, "at {t} s");
+        }
+        // a time remap shows the time it is given, whatever its speed
+        let speed = &src[src.find("speed={").unwrap()..src.find("]}").unwrap() + 2];
+        let remap =
+            compile(&src.replace(speed, "time={[{ at: 0, value: 2 }, { at: 2, value: 2 }]}"));
+        assert_eq!(remap.errors(), 0, "{:#?}", remap.diagnostics);
+        let comp = remap.comp.unwrap();
+        assert!(matches!(
+            comp.frame(1.0).items[0],
+            Item::Video { still: 20, .. }
+        ));
     }
 
     #[test]
@@ -15111,5 +19000,197 @@ export default (
         assert!(codes.contains(&"switch-on-node"), "{codes:?}");
         assert!(codes.contains(&"switch-value"), "{codes:?}");
         assert_eq!(codes.len(), 2, "{:#?}", out.diagnostics);
+    }
+
+    /// Track compositions (timeline.md §1 to §3): `<Track>` is a folder of clips with its switches.
+    const TRACKS: &str = r##"export default (
+  <Composition id="c" timeline="tracks" width={100} height={100} duration={4}>
+    <Track id="main">
+      <Rect id="a" w={40} h={40} fill="#f00" start={0} duration={2} />
+      <Rect id="b" w={30} h={30} fill="#0f0" start={2} duration={2} />
+    </Track>
+    <Track id="over" label="teal">
+      <Ellipse id="e" w={20} h={20} fill="#00f" start={1} duration={2} />
+    </Track>
+    <Track id="music">
+      <Audio id="song" src="song.mp3" start={0} duration={4} />
+    </Track>
+  </Composition>
+);"##;
+
+    fn found<'a>(ns: &'a [Node], id: &str) -> Option<&'a Node> {
+        ns.iter().find_map(|n| {
+            if n.id == id {
+                Some(n)
+            } else {
+                found(&n.children, id)
+            }
+        })
+    }
+
+    #[test]
+    fn a_track_composition_draws_what_its_clips_written_flat_draw() {
+        let tracks = compile(TRACKS);
+        assert_eq!(tracks.errors(), 0, "{:#?}", tracks.diagnostics);
+        assert!(tracks.diagnostics.is_empty(), "{:#?}", tracks.diagnostics);
+        let flat = compile(
+            &TRACKS
+                .replace(r#" timeline="tracks""#, "")
+                .lines()
+                .filter(|l| !l.contains("Track"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        );
+        assert_eq!(flat.errors(), 0, "{:#?}", flat.diagnostics);
+        let (tracks, flat) = (tracks.comp.unwrap(), flat.comp.unwrap());
+        for t in [0.0, 0.5, 1.5, 2.5, 3.5] {
+            assert_eq!(
+                format!("{:?}", tracks.frame(t).items),
+                format!("{:?}", flat.frame(t).items),
+                "at {t} s"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tracks_switches_leave_its_clips_out_and_silence_them() {
+        let with = |track: &str, extra: &str| {
+            let src = TRACKS.replace(
+                &format!(r#"<Track id="{track}""#),
+                &format!(r#"<Track id="{track}" {extra}"#),
+            );
+            let out = compile(&src);
+            assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+            out.comp.unwrap()
+        };
+        // each clip at a time inside it
+        let drawn = |c: &Comp| {
+            [("a", 1.0), ("b", 3.0), ("e", 2.0)]
+                .into_iter()
+                .filter(|(id, t)| {
+                    found(&c.nodes, id).unwrap().drawn(At {
+                        t: *t,
+                        ..At::default()
+                    })
+                })
+                .map(|(id, _)| id)
+                .collect::<Vec<_>>()
+        };
+        let silent = |c: &Comp| {
+            matches!(found(&c.nodes, "song").unwrap().props.get("volume"),
+                Some(Param::Fixed(Value::Num(v))) if *v == 0.0)
+        };
+        let all = with("main", "");
+        assert_eq!(drawn(&all), ["a", "b", "e"]);
+        assert!(!silent(&all));
+        let off = with("over", "off={true}");
+        assert_eq!(drawn(&off), ["a", "b"]);
+        assert!(!silent(&off));
+        assert!(silent(&with("music", "off={true}")));
+        // while a track is solo, only the solo tracks are drawn and heard
+        let solo = with("main", "solo={true}");
+        assert_eq!(drawn(&solo), ["a", "b"]);
+        assert!(silent(&solo));
+        let muted = with("music", "muted={true}");
+        assert_eq!(drawn(&muted), ["a", "b", "e"]);
+        assert!(silent(&muted));
+        // lock and sync are for the operations: nothing drawn changes
+        let kept = with("over", "locked={true} sync={false}");
+        assert_eq!(drawn(&kept), ["a", "b", "e"]);
+        assert!(!silent(&kept));
+    }
+
+    #[test]
+    fn a_track_plays_one_clip_at_a_time_in_the_order_written() {
+        let codes = |src: &str| {
+            compile(src)
+                .diagnostics
+                .iter()
+                .map(|d| (d.code, d.element.clone().unwrap_or_default()))
+                .collect::<Vec<_>>()
+        };
+        let overlap = TRACKS.replace(
+            r##"fill="#0f0" start={2} duration={2}"##,
+            r##"fill="#0f0" start={1.5} duration={2.5}"##,
+        );
+        assert_eq!(codes(&overlap), [("track/overlap", "b".to_string())]);
+        // a clip that starts on the frame the one before ends does not overlap it
+        let touching = TRACKS.replace("start={2} duration={2}", "start={1.99} duration={2.01}");
+        assert!(codes(&touching).is_empty(), "{:?}", codes(&touching));
+        // written out of order: said, and the fix writes them in order
+        let swapped = TRACKS.replace(
+            r##"      <Rect id="a" w={40} h={40} fill="#f00" start={0} duration={2} />
+      <Rect id="b" w={30} h={30} fill="#0f0" start={2} duration={2} />"##,
+            r##"      <Rect id="b" w={30} h={30} fill="#0f0" start={2} duration={2} />
+      <Rect id="a" w={40} h={40} fill="#f00" start={0} duration={2} />"##,
+        );
+        let out = compile(&swapped);
+        assert_eq!(codes(&swapped), [("track/order", "a".to_string())]);
+        assert_eq!(out.fixed.as_deref(), Some(TRACKS));
+    }
+
+    #[test]
+    fn the_main_track_says_where_it_shows_the_ground() {
+        let gap = TRACKS.replace(
+            r##"fill="#0f0" start={2} duration={2}"##,
+            r##"fill="#0f0" start={2.5} duration={1}"##,
+        );
+        let said: Vec<_> = compile(&gap)
+            .diagnostics
+            .into_iter()
+            .map(|d| (d.code, d.severity == Severity::Warning, d.message))
+            .collect();
+        assert_eq!(said.len(), 2, "{said:#?}");
+        assert!(
+            said.iter()
+                .all(|(code, warning, _)| *code == "film/gap" && *warning)
+        );
+        assert!(
+            said[0].2.contains("2 s to 2.5 s") && said[1].2.contains("3.5 s to 4 s"),
+            "{said:#?}"
+        );
+        // a gap on another track shows what is under it: nothing to say
+        let above = TRACKS.replace(r#"start={1} duration={2}"#, r#"start={2} duration={1}"#);
+        assert!(compile(&above).diagnostics.is_empty());
+    }
+
+    #[test]
+    fn tracks_are_only_straight_in_a_track_composition_and_hold_its_clips() {
+        let code = |src: &str| {
+            let out = compile(src);
+            out.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>()
+        };
+        // a track in a layer composition
+        assert_eq!(
+            code(&TRACKS.replace(r#" timeline="tracks""#, "")),
+            ["track/place"; 3]
+        );
+        // a clip straight in a track composition
+        let loose = TRACKS.replace(
+            r#"    <Track id="over" label="teal">"#,
+            "    <Rect id=\"loose\" w={10} h={10} />\n    <Track id=\"over\" label=\"teal\">",
+        );
+        assert_eq!(code(&loose), ["track/place"]);
+        // a track in a track
+        let nested = TRACKS.replace(
+            r#"      <Audio id="song""#,
+            "      <Track id=\"inner\" />\n      <Audio id=\"song\"",
+        );
+        assert_eq!(code(&nested), ["track/place"]);
+        assert_eq!(
+            code(&TRACKS.replace(r#"timeline="tracks""#, r#"timeline="edit""#))[0],
+            "bad-value"
+        );
+        // a track has no place, time or effect of its own
+        assert_eq!(
+            code(&TRACKS.replace(r#"<Track id="main">"#, r#"<Track id="main" x={10}>"#)),
+            ["unknown-prop"]
+        );
+        // notes and markers sit beside the tracks
+        let noted = TRACKS.replace(
+            r#"    <Track id="main">"#,
+            "    <Marker id=\"m\" at={1} />\n    <Track id=\"main\">",
+        );
+        assert!(code(&noted).is_empty(), "{:?}", code(&noted));
     }
 }

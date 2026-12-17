@@ -10,17 +10,15 @@
 //                            inspect(t) once injected
 import type { Compiled, Doc, Issue, TokenTree } from '../core/types.ts';
 
-/** A zoom about a composition point, resolved against the stage's visible viewport as it resizes. */
-export type PreviewCamera = { zoom: number; centre: { x: number; y: number }; aspect: number };
+/** Where the whole frame is in a stage that draws only part of it (the Studio's canvas, studio/features/preview-view.ts):
+ * its top left and size in the stage's viewport, whose size the Studio measured them in. */
+export type PreviewFrame = { x: number; y: number; width: number; height: number; viewportWidth: number; viewportHeight: number };
 
 /** How a load goes: `progress` hears each of its LOAD_STEPS steps done (compiled, components and colour looks, the
  * elements built, fonts, pictures decoded); the first frame painted after them ends it. */
 export type LoadOptions = {
   wait?: number;
   live?: boolean;
-  /** A flat capture always paints live. A handed preview uses the original media paths for segment keys. */
-  cache?: boolean;
-  bakeDoc?: Doc;
   previewScale?: number;
   at?: number;
   /** Which live composition and preview settings the host is loading. Different targets never reuse a view. */
@@ -32,19 +30,14 @@ export type LoadOptions = {
 export const LOAD_STEPS = 5;
 
 export type Stage = {
-  /** A resized preview plays the seconds baked for its new size. */
-  setBakeScale(scale: unknown): void;
   /**
    * Loads a document and paints its first frame; `wait` caps how long that waits for video clips. `live` (the
    * preview) paints it from frames decoded in the page, as scrub does, instead of waiting for stills. `at` is the
    * time painted (default: the time painted last).
    */
   load(doc: Doc, tokens: TokenTree, opts?: LoadOptions): Promise<void>;
-  /** Reads the baked index again; with keys (bake_status's, runtime/baked.ts) takes them, null drops them. */
   refreshProxy(): void;
-  refreshBake(keys?: import('./baked.ts').HandedKeys | null): void;
-  frameParts(parts: import('../core/preview-frames.ts').PreviewFrames[] | null, replace?: boolean): void;
-  /** Updates layer geometry for a pick on a frame the preview showed from a baked segment. */
+  /** Paints the frame shown again if the page last painted another, so a pick reads the geometry it shows. */
   inspectFrame(t?: number): void;
   setTheme(theme: 'light' | 'dark'): void;
   /** Elements whose nodes the host reads while playing (the followed ones' boxes): they are never drawn into a run's
@@ -54,9 +47,8 @@ export type Stage = {
   readonly tally: { frames: number; painted: number; still: number };
   /** What each element cost since costs(true) (runtime/diag.ts costs); costs(false) stops counting. */
   costs(on?: boolean): Record<string, ElementCost>;
-  /** Plays from t on the stage's own clock, frame-exact; onFrame hears each frame's time (and whether the page painted
-   * it itself, not from a baked picture), then null at the end. */
-  play(t: number, onFrame?: (t: number | null, live?: boolean) => void): Promise<void>;
+  /** Plays from t on the stage's own clock, frame-exact; onFrame hears each frame's time, then null at the end. */
+  play(t: number, onFrame?: (t: number | null) => void): Promise<void>;
   /** Stops playing and returns the time of the frame on screen. */
   pause(): number;
   /**

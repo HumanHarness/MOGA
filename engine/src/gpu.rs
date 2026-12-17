@@ -191,8 +191,16 @@ struct FilterJob {
 }
 
 /// A picture's texture on the GPU, kept while frames draw it.
-/// Spare picture textures kept for reuse ([`Renderer::uploaded`]).
+/// Spare picture textures kept for reuse ([`Renderer::uploaded`]), at the least.
 const SPARE: usize = 4;
+
+/// Lets a texture the renderer made go now. wgpu frees a dropped texture's memory natively, but its WebGPU backend does
+/// nothing on drop: the browser holds the memory until its garbage collector finds the texture, and with four 1080p
+/// clips the preview let go of about 37 MiB a frame, so the GPU process climbed to several GB between collections
+/// (#1495's follow-up, measured in WebView2). The work already submitted that reads it still completes.
+fn discard(texture: wgpu::Texture) {
+    texture.destroy();
+}
 
 struct Texture {
     texture: wgpu::Texture,
@@ -234,6 +242,13 @@ impl Pass {
     }
 }
 
+/// A frame Media Foundation shared, and its planes opened on the renderer's device (`windows_surface`).
+#[cfg(windows)]
+type Opened = (
+    std::sync::Weak<crate::media::windows::Shared>,
+    [wgpu::Texture; 2],
+);
+
 pub struct Renderer {
     layer_batching: bool,
     pub device: wgpu::Device,
@@ -258,6 +273,8 @@ pub struct Renderer {
     mip_pipes: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     /// the pass that turns NV12 frames into RGB, made when the first comes
     yuv: Option<crate::yuv::Yuv>,
+    /// the buffers decoders stage frames in for this device (`media::staging`)
+    staging: std::sync::Arc<crate::media::staging::Ring>,
     frame: u64,
     observation: Option<Box<Observation>>,
     layout_budget_percent: u32,
@@ -270,15 +287,7 @@ pub struct Renderer {
     /// decoded frames shared by Media Foundation, opened on this device, by their key; None when this device cannot
     /// open them (`windows_surface::enable`)
     #[cfg(windows)]
-    opened: Option<
-        HashMap<
-            u64,
-            (
-                std::sync::Weak<crate::media::windows::Shared>,
-                wgpu::Texture,
-            ),
-        >,
-    >,
+    opened: Option<HashMap<u64, Opened>>,
     shader: wgpu::ShaderModule,
     with_layer: wgpu::PipelineLayout,
     /// the colour space frames leave in (`crate::colour`); 8-bit sRGB unless set. [`Renderer::target`] makes
@@ -514,7 +523,9 @@ impl Renderer {
         let opened = crate::windows_surface::enable(&device).then(HashMap::new);
         #[cfg(all(feature = "libav", target_os = "linux"))]
         let cuda = crate::linux_surface::Link::new(&device);
+        let staging = crate::media::staging::share(&device, &queue);
         Self {
+            staging,
             device,
             queue,
             group0,
@@ -1316,14 +1327,25 @@ impl Renderer {
     /// last two frames did not draw (a video's earlier frames).
     fn upload(&mut self, prims: &Prims) {
         let frame = self.frame;
+        // hands back the buffers of frames staged for this device that the GPU has read (`media::staging`)
+        let _ = self.device.poll(wgpu::PollType::Poll);
+        // every picture's copies and conversions, in one submission
+        let mut enc = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("moga-gpu pictures"),
+            });
         for pic in &prims.pictures {
             if let Some(t) = self.textures.get_mut(&pic.id) {
                 t.used = frame;
                 continue;
             }
-            let (texture, copied) = match self.shared_texture(pic) {
+            let (texture, copied) = match self.shared_texture(&mut enc, pic) {
                 Some(t) => t,
-                None => (self.uploaded(pic), true),
+                None => {
+                    let taken = crate::media::staging::take(pic, &self.staging);
+                    (self.uploaded(&mut enc, pic, taken.as_ref()), true)
+                }
             };
             let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
@@ -1353,6 +1375,10 @@ impl Renderer {
                 },
             );
         }
+        self.queue.submit([enc.finish()]);
+        if let Some(yuv) = self.yuv.as_mut() {
+            yuv.submitted();
+        }
         for id in small_pictures(prims) {
             if self.textures.get(&id).is_some_and(|t| t.mips.is_none()) {
                 let mips = self.mipped(id);
@@ -1381,17 +1407,29 @@ impl Renderer {
         let spare = &mut self.spare;
         self.textures.retain(|_, t| {
             let keep = t.used + 2 > frame;
-            if !keep && let Some((m, _)) = &t.mips {
-                spare.push(m.clone());
-            }
-            if !keep && t.copied {
-                spare.push(t.texture.clone());
+            if !keep {
+                if let Some((m, _)) = &t.mips {
+                    spare.push(m.clone());
+                }
+                if t.copied {
+                    spare.push(t.texture.clone());
+                } else if t._source.is_none() {
+                    // a shader's or a page's own texture (not one on a decoder's buffer, which the decoder owns)
+                    t.texture.destroy();
+                }
             }
             keep
         });
-        // a few, the newest: sizes not seen again soon are let go
-        let over = self.spare.len().saturating_sub(SPARE);
-        self.spare.drain(..over);
+        // As many as the pictures copied this frame give back when they are let go, a copy and its mip chain each (at
+        // least SPARE), so a video's next frames are copied into them rather than into new textures: with four clips,
+        // eight a frame. The rest, the oldest, sizes not seen again soon, are destroyed at once (`discard`).
+        let copied = self
+            .textures
+            .values()
+            .filter(|t| t.copied && t.used == frame)
+            .count();
+        let over = self.spare.len().saturating_sub(SPARE.max(2 * copied));
+        self.spare.drain(..over).for_each(discard);
     }
 
     /// Asks the outside renderer for each `<Html>` page of the frame, into its texture (kept from the frame before when
@@ -1660,7 +1698,11 @@ impl Renderer {
     /// BGRA buffer is sampled as it is (false: the texture is the buffer's); a Y′CbCr one's planes are turned into a
     /// texture of the picture's layout on the GPU (true: a texture of the renderer's, kept for the next).
     #[cfg(target_vendor = "apple")]
-    fn shared_texture(&mut self, pic: &crate::media::Picture) -> Option<(wgpu::Texture, bool)> {
+    fn shared_texture(
+        &mut self,
+        enc: &mut wgpu::CommandEncoder,
+        pic: &crate::media::Picture,
+    ) -> Option<(wgpu::Texture, bool)> {
         use crate::apple_surface::texture_from_pixel_buffer;
         let s = pic.surface.as_ref()?;
         let Some(planes) = s.1 else {
@@ -1680,8 +1722,80 @@ impl Renderer {
         let yuv = self
             .yuv
             .get_or_insert_with(|| crate::yuv::Yuv::new(&self.device));
-        yuv.convert_planes(&self.device, &self.queue, &y, &uv, planes, &target);
+        yuv.convert_planes(
+            &self.device,
+            &self.queue,
+            enc,
+            &y,
+            &uv,
+            planes.reading(pic.colour),
+            &target,
+        );
         Some((target, true))
+    }
+
+    /// `src` (a [`Renderer::target`]) shrunk to `width` × `height` on `enc`, each texel the mean of the area of `src`
+    /// it covers (mips.wgsl): what a read back asked at a smaller width (a cover, ops/covers.ts) copies, so only its
+    /// pixels cross to the CPU. An sRGB target is averaged in linear light, as its format reads and writes it.
+    pub fn shrunk(
+        &mut self,
+        enc: &mut wgpu::CommandEncoder,
+        src: &wgpu::Texture,
+        width: u32,
+        height: u32,
+    ) -> wgpu::Texture {
+        let format = src.format();
+        let to = self.texture(width, height, format);
+        let device = &self.device;
+        let pipeline = self
+            .mip_pipes
+            .entry(format)
+            .or_insert_with(|| mip_pipeline(device, format));
+        let size = wgpu::util::DeviceExt::create_buffer_init(
+            device,
+            &wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents: bytemuck::cast_slice(&[width as f32, height as f32]),
+                usage: wgpu::BufferUsages::UNIFORM,
+            },
+        );
+        let from = src.create_view(&Default::default());
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&from),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: size.as_entire_binding(),
+                },
+            ],
+        });
+        let view = to.create_view(&Default::default());
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("moga-gpu shrunk"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
+        drop(pass);
+        to
     }
 
     /// Picture `id`'s mip chain, drawn from its texture: a spare one of its size, or a new one.
@@ -1724,33 +1838,10 @@ impl Renderer {
             }),
         };
         let device = &self.device;
-        let pipeline = self.mip_pipes.entry(format).or_insert_with(|| {
-            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("moga-gpu mips"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("mips.wgsl").into()),
-            });
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("moga-gpu mips"),
-                layout: None,
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("full_vs"),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("mip_fs"),
-                    targets: &[Some(format.into())],
-                    compilation_options: Default::default(),
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        });
+        let pipeline = self
+            .mip_pipes
+            .entry(format)
+            .or_insert_with(|| mip_pipeline(device, format));
         let level = |t: &wgpu::Texture, l: u32| {
             t.create_view(&wgpu::TextureViewDescriptor {
                 base_mip_level: l,
@@ -1829,11 +1920,15 @@ impl Renderer {
         (mips, group)
     }
 
-    /// A frame Media Foundation left on the GPU (`windows_surface`): its shared NV12 texture opened once, its planes
+    /// A frame Media Foundation left on the GPU (`windows_surface`): its shared planes opened once, and
     /// turned into RGB in a spare texture of its size. None for any other picture, or when this device cannot open
     /// it (then it is copied back and uploaded as before; one refusal stops trying).
     #[cfg(windows)]
-    fn shared_texture(&mut self, pic: &crate::media::Picture) -> Option<(wgpu::Texture, bool)> {
+    fn shared_texture(
+        &mut self,
+        enc: &mut wgpu::CommandEncoder,
+        pic: &crate::media::Picture,
+    ) -> Option<(wgpu::Texture, bool)> {
         let s = pic.shared.as_ref()?;
         let crate::media::Layout::Nv12(matrix) = pic.layout else {
             return None;
@@ -1841,7 +1936,7 @@ impl Renderer {
         let opened = self.opened.as_mut()?;
         // a clip closed lets go of its textures: so are their imports
         opened.retain(|_, (keep, _)| keep.strong_count() > 0);
-        let texture = match opened.get(&s.key) {
+        let textures = match opened.get(&s.key) {
             Some((_, t)) => t.clone(),
             None => match crate::windows_surface::import(&self.device, s) {
                 Some(t) => {
@@ -1854,7 +1949,7 @@ impl Renderer {
                 }
             },
         };
-        let (y, uv) = crate::windows_surface::planes(&texture);
+        let (y, uv) = crate::windows_surface::planes(&textures);
         let target = self.yuv_target(pic);
         let yuv = self
             .yuv
@@ -1862,9 +1957,11 @@ impl Renderer {
         yuv.convert_views(
             &self.device,
             &self.queue,
+            enc,
             &y,
             &uv,
-            crate::yuv::Planes::nv12(matrix),
+            None,
+            crate::yuv::Planes::nv12(matrix).reading(pic.colour),
             &target,
         );
         Some((target, true))
@@ -1874,7 +1971,11 @@ impl Renderer {
     /// turned into RGB in a spare texture of its size. None for any other picture, or when this device cannot take it
     /// (then it is downloaded and uploaded as before; one failure stops trying).
     #[cfg(all(feature = "libav", target_os = "linux"))]
-    fn shared_texture(&mut self, pic: &crate::media::Picture) -> Option<(wgpu::Texture, bool)> {
+    fn shared_texture(
+        &mut self,
+        enc: &mut wgpu::CommandEncoder,
+        pic: &crate::media::Picture,
+    ) -> Option<(wgpu::Texture, bool)> {
         let frame = pic.cuda.as_ref()?;
         let crate::media::Layout::Nv12(matrix) = pic.layout else {
             return None;
@@ -1894,10 +1995,11 @@ impl Renderer {
         let read = yuv.convert_buffer(
             &self.device,
             &self.queue,
+            enc,
             &buffer,
             rows,
             (pic.width, pic.height),
-            matrix,
+            crate::yuv::Planes::nv12(matrix).reading(pic.colour),
             &target,
         );
         if let Some(link) = self.cuda.as_mut() {
@@ -1911,27 +2013,42 @@ impl Renderer {
         windows,
         all(feature = "libav", target_os = "linux")
     )))]
-    fn shared_texture(&mut self, _: &crate::media::Picture) -> Option<(wgpu::Texture, bool)> {
+    fn shared_texture(
+        &mut self,
+        _: &mut wgpu::CommandEncoder,
+        _: &crate::media::Picture,
+    ) -> Option<(wgpu::Texture, bool)> {
         None
     }
 
-    /// A texture holding a copy of the picture's pixels: a spare one of its size and format, or a new one.
-    fn uploaded(&mut self, pic: &crate::media::Picture) -> wgpu::Texture {
+    /// A texture holding a copy of the picture's pixels: a spare one of its size and format, or a new one. Copied from
+    /// `staged`, the buffer its decoder staged them in, on `enc`, else from its pixels.
+    fn uploaded(
+        &mut self,
+        enc: &mut wgpu::CommandEncoder,
+        pic: &crate::media::Picture,
+        staged: Option<&crate::media::staging::Taken>,
+    ) -> wgpu::Texture {
         let norm16 = self
             .device
             .features()
             .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM);
         // Y′CbCr is turned into RGB on the GPU, where it has textures for its planes; else here, by the same sums
         let mut converted = None;
-        if let Some(planes) = pic.layout.yuv() {
-            if !planes.sixteen || norm16 {
-                return self.yuv_texture(pic, planes);
+        if let Some(packed) = pic.yuv() {
+            if !packed.planes.sixteen || norm16 {
+                return self.yuv_texture(enc, pic, packed, staged);
             }
-            converted = Some(crate::yuv::rgba16(
-                planes,
+            let mut rgba = crate::yuv::rgba16(
+                packed,
                 (pic.width as usize, pic.height as usize),
                 &pic.packed(),
-            ));
+            );
+            // multiplied by its alpha, as the GPU writes it
+            if packed.alpha {
+                crate::media::premultiply16(&mut rgba);
+            }
+            converted = Some(rgba);
         }
         let layout = if converted.is_some() {
             crate::media::Layout::Rgba16
@@ -1944,7 +2061,7 @@ impl Renderer {
             // 16 bits a channel where the GPU has them (every desktop GPU), else half floats, which keep 11
             crate::media::Layout::Rgba16 if norm16 => wgpu::TextureFormat::Rgba16Unorm,
             crate::media::Layout::Rgba16 => wgpu::TextureFormat::Rgba16Float,
-            crate::media::Layout::Nv12(_) | crate::media::Layout::Yuv420 { .. } => {
+            crate::media::Layout::Nv12(_) | crate::media::Layout::Yuv(_) => {
                 unreachable!("converted above")
             }
         };
@@ -1974,8 +2091,10 @@ impl Renderer {
                 texture_binding_view_dimension: None,
             }),
         };
-        if pic.width > 0 && pic.height > 0 {
-            // from Y′CbCr, which has no alpha: opaque, nothing to premultiply
+        if let Some(staged) = staged {
+            staged.copy(enc, 0, &texture);
+        } else if pic.width > 0 && pic.height > 0 {
+            // from Y′CbCr: premultiplied above where it has alpha
             let packed = match converted {
                 Some(rgba) => std::borrow::Cow::Owned(rgba),
                 None => pic.premultiplied(),
@@ -2008,19 +2127,29 @@ impl Renderer {
     /// A Y′CbCr frame, turned into RGB on the GPU (`crate::yuv`), in a spare texture of its size or a new one.
     fn yuv_texture(
         &mut self,
+        enc: &mut wgpu::CommandEncoder,
         pic: &crate::media::Picture,
-        planes: crate::yuv::Planes,
+        packed: crate::yuv::Packed,
+        staged: Option<&crate::media::staging::Taken>,
     ) -> wgpu::Texture {
         let texture = self.yuv_target(pic);
         let yuv = self
             .yuv
             .get_or_insert_with(|| crate::yuv::Yuv::new(&self.device));
-        yuv.convert(&self.device, &self.queue, pic, planes, &texture);
+        yuv.convert(
+            &self.device,
+            &self.queue,
+            enc,
+            pic,
+            packed,
+            staged,
+            &texture,
+        );
         texture
     }
 
     /// A texture a Y′CbCr picture is turned into on the GPU, a spare one of its size or a new one: 8 bits a channel,
-    /// or 16 for `Layout::Rgba16` and `Layout::Yuv420` (half floats where the GPU has no 16-bit norm textures, as
+    /// or 16 for `Layout::Rgba16` and `Layout::Yuv` (half floats where the GPU has no 16-bit norm textures, as
     /// [`Renderer::uploaded`]).
     fn yuv_target(&mut self, pic: &crate::media::Picture) -> wgpu::Texture {
         use crate::yuv::Yuv;
@@ -2030,7 +2159,7 @@ impl Renderer {
             depth_or_array_layers: 1,
         };
         let format = match pic.layout {
-            crate::media::Layout::Rgba16 | crate::media::Layout::Yuv420 { .. }
+            crate::media::Layout::Rgba16 | crate::media::Layout::Yuv(_)
                 if self
                     .device
                     .features()
@@ -2038,7 +2167,7 @@ impl Renderer {
             {
                 wgpu::TextureFormat::Rgba16Unorm
             }
-            crate::media::Layout::Rgba16 | crate::media::Layout::Yuv420 { .. } => {
+            crate::media::Layout::Rgba16 | crate::media::Layout::Yuv(_) => {
                 wgpu::TextureFormat::Rgba16Float
             }
             _ => wgpu::TextureFormat::Rgba8Unorm,
@@ -2243,7 +2372,7 @@ mod tests {
         crate::media::Picture::new(n, n, crate::media::Layout::Rgba8, pixels, 0)
     }
 
-    /// A decoder's own P010 (`Layout::Yuv420`, Media Foundation's for a 10-bit or wide-gamut clip) is turned into RGB on
+    /// A decoder's own P010 (`Layout::Yuv`, Media Foundation's for a 10-bit or wide-gamut clip) is turned into RGB on
     /// the GPU as the CPU turns it (`yuv::rgba16`): drawn either way, the frames agree, in its own colour too.
     #[test]
     fn p010_planes_draw_as_their_cpu_conversion() {
@@ -2265,11 +2394,7 @@ mod tests {
                 packed.extend_from_slice(&(cr << 6).to_le_bytes());
             }
         }
-        let layout = crate::media::Layout::Yuv420 {
-            matrix: crate::media::YuvMatrix::Bt2020,
-            sixteen: true,
-            full_range: false,
-        };
+        let layout = crate::media::Layout::yuv420(crate::media::YuvMatrix::Bt2020, true, false);
         assert_eq!(packed.len(), layout.bytes(w as u32, h as u32));
         let rgba = crate::yuv::rgba16(layout.yuv().unwrap(), (w, h), &packed);
         let colour = crate::colour::Source {
@@ -2302,6 +2427,242 @@ mod tests {
             gpu[..rows].chunks(4).any(|p| p[0] != p[1]),
             "a colour, not grey"
         );
+    }
+
+    /// Footage read in every camera Log interpretation is drawn as the CPU converts it (`colour::to_working_in`): the
+    /// shader's curves and gamuts are the ones `colour::camera` states and checks against OpenColorIO. A ramp of codes
+    /// from under black to over white, the three channels apart so the gamut shows, drawn into an sRGB frame.
+    #[test]
+    fn camera_log_draws_as_the_cpu_converts_it() {
+        use crate::colour::{Output, Source, camera::INTERPRETATIONS};
+        let (w, h) = (64usize, 4usize);
+        let code = |x: usize, y: usize, c: usize| -> f64 {
+            // channels a few steps apart, rows apart, from code 0 to 1023
+            ((x * 1023 / (w - 1)) as f64 + ((y * 3 + c) * 23) as f64).min(1023.0) / 1023.0
+        };
+        let packed: Vec<u8> = (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .flat_map(|(x, y)| {
+                let v = |c| ((code(x, y, c) * 65535.0).round() as u16).to_le_bytes();
+                [v(0), v(1), v(2), 65535u16.to_le_bytes()].concat()
+            })
+            .collect();
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let mut r = Renderer::new(device, queue);
+        for i in INTERPRETATIONS {
+            let colour = Source::interpret(i.id).unwrap();
+            let mut p = crate::media::Picture::new(
+                w as u32,
+                h as u32,
+                crate::media::Layout::Rgba16,
+                packed.clone(),
+                0,
+            );
+            p.opaque = true;
+            p.colour = colour;
+            let gpu = drawn_by(&mut r, p, 1.0, w as u32, [0.0, 0.0, 0.0, 1.0]);
+            let mut worst = 0.0f64;
+            for y in 0..h {
+                for x in 0..w {
+                    let rgb = std::array::from_fn(|c| code(x, y, c));
+                    let want = crate::colour::from_working(
+                        crate::colour::to_working_in(rgb, colour, Output::Srgb),
+                        Output::Srgb,
+                    );
+                    for c in 0..3 {
+                        let got = gpu[(y * w + x) * 4 + c] as f64;
+                        worst = worst.max((got - want[c] * 255.0).abs());
+                    }
+                }
+            }
+            assert!(
+                worst <= 1.5,
+                "{}: the GPU differs from the CPU by {worst:.2} of 255",
+                i.id
+            );
+        }
+    }
+
+    /// ProRes 4444's planes (`media::craft`): 4:4:4 would hide the spread, so 4:2:2 with an alpha plane and chroma that
+    /// jumps between columns, spread bicubic. Turned into RGB on the GPU as the CPU turns it (`yuv::rgba16`), alpha
+    /// and all, the frames drawn over black agree.
+    #[test]
+    fn planes_of_422_with_alpha_draw_as_their_cpu_conversion() {
+        let (w, h) = (64usize, 32usize);
+        let cw = w / 2;
+        let mut packed = Vec::new();
+        let mut push = |v: u16| packed.extend_from_slice(&v.to_le_bytes());
+        for y in 0..h {
+            for x in 0..w {
+                push((64 + (x * 876 / (w - 1)) as u16 + (y as u16 & 1)) << 6);
+            }
+        }
+        for y in 0..h {
+            for x in 0..cw {
+                // a hard edge every fourth sample, where the bicubic filter rings
+                let cb = if (x / 4) % 2 == 0 { 200 } else { 820 };
+                let cr = 160 + (y * 700 / (h - 1)) as u16;
+                push(cb << 6);
+                push(cr << 6);
+            }
+        }
+        for _ in 0..h {
+            for x in 0..w {
+                push((x * 65535 / (w - 1)) as u16);
+            }
+        }
+        let layout = crate::media::Layout::Yuv(crate::yuv::Packed {
+            planes: crate::yuv::Planes {
+                matrix: crate::media::YuvMatrix::Bt709,
+                sixteen: true,
+                full_range: false,
+                chroma: crate::yuv::Chroma::Bicubic,
+                codes: false,
+            },
+            sampling: crate::yuv::Sampling::S422,
+            alpha: true,
+        });
+        assert_eq!(packed.len(), layout.bytes(w as u32, h as u32));
+        let rgba = crate::yuv::rgba16(layout.yuv().unwrap(), (w, h), &packed);
+        let pictures = [(layout, packed), (crate::media::Layout::Rgba16, rgba)]
+            .map(|(l, px)| crate::media::Picture::new(w as u32, h as u32, l, px, 0));
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let mut r = Renderer::new(device, queue);
+        let [gpu, cpu] = pictures.map(|p| drawn_by(&mut r, p, 1.0, w as u32, [0.0, 0.0, 0.0, 1.0]));
+        let rows = w * h * 4;
+        let worst = gpu[..rows]
+            .iter()
+            .zip(&cpu[..rows])
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap();
+        assert!(
+            worst <= 1,
+            "the GPU's planes differ from the CPU's by {worst}"
+        );
+        // transparent at the left, so black there; colour at the right
+        assert!(gpu[..4].iter().take(3).all(|&c| c == 0), "{:?}", &gpu[..4]);
+        assert!(gpu[(w - 1) * 4..w * 4].iter().take(3).any(|&c| c > 20));
+    }
+
+    /// A picture packed row by row is the bytes its rows were packed with, whether they went straight into a buffer
+    /// of the shared device (an NV12 one always does) or into its pool's.
+    #[test]
+    fn a_picture_packed_row_by_row_holds_its_rows() {
+        use crate::media::{Layout, Pool, YuvMatrix, staging};
+        use crate::yuv::{Chroma, Packed, Planes, Sampling};
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let _ring = staging::share(&device, &queue);
+        let yuv16 = Layout::Yuv(Packed {
+            planes: Planes {
+                matrix: YuvMatrix::Bt709,
+                sixteen: true,
+                full_range: false,
+                chroma: Chroma::Bicubic,
+                codes: false,
+            },
+            sampling: Sampling::S422,
+            alpha: true,
+        });
+        // odd sizes: rows no multiple of the 256 bytes a copy's rows start at, chroma rounded up
+        for (layout, opaque, (w, h)) in [
+            (Layout::Nv12(YuvMatrix::Bt709), true, (101u32, 31u32)),
+            (yuv16, false, (99, 30)),
+        ] {
+            let byte = |plane: usize, y: usize, x: usize| (plane * 71 + y * 13 + x * 7) as u8;
+            let mut want = Vec::new();
+            let p = staging::pack(w, h, layout, opaque, &Pool::default(), |plane, y, row| {
+                for (x, b) in row.iter_mut().enumerate() {
+                    *b = byte(plane, y, x);
+                }
+                want.extend_from_slice(row);
+            });
+            assert_eq!(want.len(), layout.bytes(w, h), "{layout:?}");
+            if matches!(layout, Layout::Nv12(_)) {
+                assert!(p.staged.is_some() && p.pixels.is_empty());
+            }
+            assert!(p.packed() == want, "{layout:?}");
+        }
+    }
+
+    /// A frame its decoder staged (`media::staging`), its rows padded in the buffer, gives its pixels back to its pool
+    /// and draws as the same frame uploaded from them, again once its texture was let go; the CPU reads its pixels
+    /// from the buffer, before and after the GPU took it; once it is dropped its buffer comes back, and the next frame
+    /// is staged in it rather than in a new one.
+    #[test]
+    fn a_staged_frame_draws_as_its_pixels_and_its_buffer_comes_back() {
+        use crate::media::{Layout, Picture, Pool, YuvMatrix};
+        use std::sync::Arc;
+        // 100 wide: no row is a multiple of the 256 bytes a copy's rows start at
+        let (w, h) = (100u32, 30u32);
+        let nv12: Vec<u8> = (0..Layout::Nv12(YuvMatrix::Bt709).bytes(w, h))
+            .map(|i| (16 + (i * 7) % 220) as u8)
+            .collect();
+        let rgba: Vec<u8> = (0..w * h * 4)
+            .map(|i| if i % 4 == 3 { 255 } else { (i * 5 % 256) as u8 })
+            .collect();
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let mut r = Renderer::new(device, queue);
+        let ground = [0.0, 0.0, 0.0, 1.0];
+        for (layout, px) in [
+            (Layout::Nv12(YuvMatrix::Bt709), nv12),
+            (Layout::Rgba8, rgba),
+        ] {
+            let picture = || {
+                let mut p = Picture::new(w, h, layout, px.clone(), 0);
+                p.opaque = true;
+                p
+            };
+            let plain = drawn_by(&mut r, picture(), 1.0, w, ground);
+            let pool = Pool::default();
+            let mut staged = picture();
+            staged.pool = Some(pool.clone());
+            r.staging.stage(&mut staged);
+            assert!(staged.staged.is_some(), "{layout:?} was not staged");
+            assert!(staged.pixels.is_empty(), "{layout:?} kept its pixels");
+            assert_eq!(pool.kept(), 1, "{layout:?}'s pixels went back");
+            assert_eq!(*staged.packed(), px[..], "{layout:?} read while mapped");
+            // the buffers the frames before were staged in, free
+            let (before, bytes) = r.staging.kept();
+            let staged = Arc::new(staged);
+            assert_eq!(
+                drawn_by(&mut r, staged.clone(), 1.0, w, ground),
+                plain,
+                "{layout:?}"
+            );
+            assert_eq!(*staged.packed(), px[..], "{layout:?} read back");
+            // two frames without it let go of its texture: it is copied from its buffer again
+            for _ in 0..2 {
+                drawn_by(&mut r, picture(), 1.0, w, ground);
+            }
+            assert_eq!(
+                drawn_by(&mut r, staged.clone(), 1.0, w, ground),
+                plain,
+                "{layout:?} again"
+            );
+            for _ in 0..2 {
+                drawn_by(&mut r, picture(), 1.0, w, ground);
+            }
+            drop(staged);
+            r.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            assert_eq!(
+                r.staging.kept().0,
+                before + 1,
+                "{layout:?}'s buffer came back"
+            );
+            let mut next = picture();
+            r.staging.stage(&mut next);
+            assert_eq!(
+                r.staging.kept().0,
+                before,
+                "{layout:?} staged in the same buffer"
+            );
+            assert_eq!(r.staging.kept().1, bytes, "{layout:?} made no new buffer");
+        }
     }
 
     #[test]
@@ -2415,79 +2776,87 @@ mod tests {
     }
 
     /// A frame Media Foundation decoded on the GPU and handed over where it lies draws exactly as its planes copied
-    /// back into memory and uploaded: the shared texture is opened, and its two planes read, as the bytes say.
+    /// back into memory and uploaded, on Vulkan (Windows' default) and on D3D12: the shared planes are opened, and
+    /// read, as the bytes say. 4K too: Vulkan's import of the whole NV12 texture came out blank there (#1403).
     #[cfg(windows)]
     #[test]
     fn a_shared_frame_draws_as_its_copy_back() {
         use crate::media::Backend;
-        // D3D12, the backend that opens them (windows_surface::enable)
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::DX12,
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
-        let mut r = Renderer::new(device, queue);
-        if r.opened.is_none() {
-            eprintln!(
-                "skipped: this GPU cannot open the decoder's shared frames (no hardware decoder, or another GPU)"
-            );
-            return;
-        }
         let dir = std::env::temp_dir().join(format!("moga-shared-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("bars.mp4");
-        // colour everywhere, moving: a plane read at the wrong place or size shows
-        let made =
-            std::process::Command::new(std::env::var("FFMPEG").unwrap_or_else(|_| "ffmpeg".into()))
-                .args([
-                    "-v",
-                    "error",
-                    "-y",
-                    "-f",
-                    "lavfi",
-                    "-i",
-                    "testsrc2=s=640x360:r=30:d=1",
-                ])
-                .args([
-                    "-c:v",
-                    "libx264",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-colorspace",
-                    "bt709",
-                ])
-                .arg(&path)
-                .status()
-                .expect("ffmpeg makes the test clip");
-        assert!(made.success());
-        let mut clip = crate::media::windows::MediaFoundation
-            .open_clip(&path)
-            .unwrap();
-        let shared = clip.frame(10).unwrap();
-        assert!(
-            shared.shared.is_some(),
-            "frame 10 was copied back, not shared"
-        );
-        let copied = crate::media::Picture::new(
-            shared.width,
-            shared.height,
-            shared.layout,
-            shared.packed().into_owned(),
-            0,
-        );
-        let black = [0.0, 0.0, 0.0, 1.0];
-        let a = drawn_by(&mut r, shared, 1.0, 640, black);
-        assert!(
-            r.opened.as_ref().is_some_and(|o| !o.is_empty()),
-            "the frame was not opened"
-        );
-        let b = drawn_by(&mut r, copied, 1.0, 640, black);
-        let worst = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y)).max().unwrap();
-        assert!(
-            worst <= 1,
-            "the shared frame differs from its copy by {worst}"
-        );
-        drop(clip);
+        for (w, h) in [(640, 360), (3840, 2160)] {
+            let path = dir.join(format!("bars-{w}.mp4"));
+            // colour everywhere, moving: a plane read at the wrong place or size shows
+            let made = std::process::Command::new(
+                std::env::var("FFMPEG").unwrap_or_else(|_| "ffmpeg".into()),
+            )
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg(format!("testsrc2=s={w}x{h}:r=30:d=1"))
+            .args([
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .args(["-colorspace", "bt709"])
+            .arg(&path)
+            .status()
+            .expect("ffmpeg makes the test clip");
+            assert!(made.success());
+            for backends in [wgpu::Backends::VULKAN, wgpu::Backends::DX12] {
+                let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+                    backends,
+                    ..wgpu::InstanceDescriptor::new_without_display_handle()
+                });
+                let Ok((_, device, queue)) = pollster::block_on(device(&instance, None)) else {
+                    eprintln!("skipped {backends:?}: no device");
+                    continue;
+                };
+                let mut r = Renderer::new(device, queue);
+                if r.opened.is_none() {
+                    eprintln!(
+                        "skipped {backends:?}: this GPU cannot open the decoder's shared frames (no hardware \
+                         decoder, or another GPU)"
+                    );
+                    continue;
+                }
+                let mut clip = crate::media::windows::MediaFoundation
+                    .open_clip(&path, None)
+                    .unwrap();
+                for i in [10, 11, 25] {
+                    let shared = clip.frame(i).unwrap();
+                    assert!(
+                        shared.shared.is_some(),
+                        "{backends:?} {w}x{h}: frame {i} was copied back, not shared"
+                    );
+                    let copied = crate::media::Picture::new(
+                        shared.width,
+                        shared.height,
+                        shared.layout,
+                        shared.packed().into_owned(),
+                        0,
+                    );
+                    let black = [0.0, 0.0, 0.0, 1.0];
+                    let a = drawn_by(&mut r, shared, 1.0, 640, black);
+                    assert!(
+                        r.opened.as_ref().is_some_and(|o| !o.is_empty()),
+                        "{backends:?} {w}x{h}: the frame was not opened"
+                    );
+                    let b = drawn_by(&mut r, copied, 1.0, 640, black);
+                    assert!(
+                        b.iter().any(|&v| v > 32),
+                        "{w}x{h}: frame {i} came back blank"
+                    );
+                    let worst = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y)).max().unwrap();
+                    assert!(
+                        worst <= 1,
+                        "{backends:?} {w}x{h}: shared frame {i} differs from its copy by {worst}"
+                    );
+                }
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2536,7 +2905,7 @@ mod tests {
         let mut clip = crate::media::libav::Libav {
             hardware: crate::media::libav::Hardware::Auto,
         }
-        .open_clip(&path)
+        .open_clip(&path, None)
         .unwrap();
         let black = [0.0, 0.0, 0.0, 1.0];
         for i in 3..8 {
@@ -2561,6 +2930,79 @@ mod tests {
         }
         drop(clip);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Four clips playing, each a new picture every frame drawn at a quarter size (a copy and its mip chain each): once
+    /// playing, every frame's textures come from the spare ones the frame two before let go, so no new texture is made
+    /// and none waits for a collector to be freed (on WebGPU a dropped one held its memory until then).
+    #[test]
+    fn four_clips_playing_copy_into_the_textures_they_let_go() {
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let mut r = Renderer::new(device, queue);
+        let size = 64;
+        let target = r.target(size, size);
+        let view = target.create_view(&Default::default());
+        let mut seen: Vec<wgpu::Texture> = Vec::new();
+        for frame in 0..16 {
+            let pictures: Vec<std::sync::Arc<crate::media::Picture>> = (0..4)
+                .map(|clip| {
+                    let px = vec![(frame * 16 + clip) as u8; 128 * 128 * 4];
+                    crate::media::Picture::new(128, 128, crate::media::Layout::Rgba8, px, 0).into()
+                })
+                .collect();
+            let ops = (0..4)
+                .map(|i| {
+                    Op::Picture(PicturePrim {
+                        transform: Affine::translate((16.0 * i as f64, 0.0)) * Affine::scale(0.125),
+                        size: [128.0, 128.0],
+                        radius: 0.0,
+                        border: 0.0,
+                        fill: [0.0; 4],
+                        stroke: [0.0; 4],
+                        opacity: 1.0,
+                        picture: i,
+                        uv: [1.0 / 128.0, 0.0, 0.0, 1.0 / 128.0, 0.0, 0.0],
+                        dest: [0.0, 0.0, 128.0, 128.0],
+                    })
+                })
+                .collect();
+            let prims = Prims {
+                width: size,
+                height: size,
+                ground: [0.0, 0.0, 0.0, 1.0],
+                ops,
+                pictures,
+                ..Default::default()
+            };
+            r.draw_target(&prims, &view);
+            let live = r.textures.values().flat_map(|t| {
+                [
+                    Some(t.texture.clone()),
+                    t.mips.as_ref().map(|m| m.0.clone()),
+                ]
+            });
+            let all: Vec<_> = live.flatten().chain(r.spare.iter().cloned()).collect();
+            assert!(
+                all.iter()
+                    .all(|t| t.mip_level_count() > 1 || t.width() == 128),
+                "frame {frame}: another texture"
+            );
+            if frame >= 4 {
+                assert!(r.spare.len() <= 8, "frame {frame}: {} spare", r.spare.len());
+                for t in all {
+                    if !seen.contains(&t) {
+                        seen.push(t);
+                    }
+                }
+            }
+        }
+        // two frames of four pictures live, a copy and a mip chain each, and the eight let go two frames before
+        assert!(
+            seen.len() <= 24,
+            "{} textures made while playing",
+            seen.len()
+        );
     }
 
     #[test]
@@ -2643,4 +3085,34 @@ pub async fn device(
         .await
         .map_err(|e| format!("no GPU device: {e}"))?;
     Ok((adapter, device, queue))
+}
+
+/// The pass that draws one texture into a smaller one in `format`, each texel the mean of the area it covers
+/// (mips.wgsl): a picture's mip levels ([`Renderer::mipped`]) and a frame read back shrunk ([`Renderer::shrunk`]).
+fn mip_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("moga-gpu mips"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("mips.wgsl").into()),
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("moga-gpu mips"),
+        layout: None,
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("full_vs"),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("mip_fs"),
+            targets: &[Some(format.into())],
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
 }

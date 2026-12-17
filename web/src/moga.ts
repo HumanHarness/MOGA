@@ -2,8 +2,10 @@
 // over the in-memory file system. Every operation goes through op(), which mirrors what it wrote to OPFS.
 import path from 'node:path';
 import fs from './node/fs.ts';
+import { useComponentHost } from '../../engine/convert-host.ts';
 import { Project, REPO } from '../../ops/project.ts';
 // web/src/engine-draw.ts in the bundle (vite.config.ts tabModules)
+import { stageCss } from './engine-draw.ts';
 import { EngineRenderer } from '../../ops/engine-draw.ts';
 import { Chats } from '../../agent/chat.ts';
 import { registry } from '../../ops/registry.ts';
@@ -11,13 +13,13 @@ import { idOf, listProjects, onClosed, openProject } from '../../ops/projects.ts
 import type { Context } from '../../ops/context.ts';
 // the tab's engine module (agent/engines.ts is swapped for it in the bundle, so this is the same instance)
 import { bindEngine } from './engines.ts';
-import { boot, ensureProject, flush, HOME, keepThrough, loadLibrary, PROJECT, unloadedProjects } from './store.ts';
+import { boot, ensureProject, flush, HOME, hubSession, keepThrough, loadLibrary, PROJECT, resumeMirror, unloadedProjects } from './store.ts';
 import { HOME_OPS } from './home-ops.ts';
 import { ready } from './media.ts';
 import { runFlightInWorker } from './flight.ts';
 import { written } from './node/fs.ts';
 import { formatReady, loadFormat } from './node/format-load.ts';
-import { host, resumeLiveSync, setLiveSync, writes } from '../../ops/live-sync.ts';
+import { host, resumeLiveSync, setLiveSync, syncAccountChanged, writes } from '../../ops/live-sync.ts';
 import { setHubUrl } from '../../ops/hub-session.ts';
 import { configureWebHub, isUatRuntime } from './hub-config.ts';
 import { disableAnalytics } from '../../ops/analytics.ts';
@@ -27,6 +29,9 @@ import { setStageBase } from './stage-doc.ts';
 // the tab keeps its projects in sync, hearing every write in its file system (ops/live-sync.ts)
 host.on = true;
 host.media = 'lazy';
+written.add((file) => {
+  if (hubSession(file)) syncAccountChanged();
+});
 writes.watch = (_dir, f) => {
   written.add(f);
   return () => written.delete(f);
@@ -58,6 +63,10 @@ export async function start(step: (s: 'worker' | 'project') => void = () => {}, 
   const r = await boot();
   // writes that no operation reports (a conversation's turn as it streams) reach browser storage within a second
   setInterval(() => void flush(), 1000);
+  if (typeof document !== 'undefined')
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) resumeMirror();
+    });
   ctx = contextOf(PROJECT);
   // listed with the others the person makes, so the Studio's project list switches back to it (as `moga serve` does);
   // once only: marked opened on every load, it went to the top of 最近 over the project the person was really in
@@ -88,7 +97,11 @@ export function contextOf(dir: string): Context {
       surface: 'http',
       // a project still in JSON is converted to TSX before its first operation, as moga serve converts it
       opened: true,
-      convertReady: loadLibrary,
+      previewStyles: async () => (await stageCss()).map((s) => s.href),
+      convertReady: async () => {
+        const [, { host, examples }] = await Promise.all([loadLibrary(), import('virtual:moga-prebuilt')]);
+        useComponentHost(host, examples);
+      },
       htmlDeckStage: () => import('virtual:moga-deck-stage').then((m) => m.default),
       onChange: () => changed(),
     };

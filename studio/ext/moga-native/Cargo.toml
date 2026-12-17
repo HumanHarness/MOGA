@@ -11,20 +11,18 @@ description = "The Studio's own native code: the app icon in the Dock and the ta
 # NSH's crates as an nshm asks for them, by version: the nsh CLI that builds the Studio (built from the project's fork
 # at the revision patched in below, scripts/setup-nsh.ts) sends them to its own checkout, so the Studio's hosts and
 # this crate share one core.
-nsh-core = "0.9"
+nsh-core = "0.10"
 
-# GPU views (nsh-gpu) on the Studio's own device: the camera panel's picture (src/camera, #1503) on macOS and Windows,
-# Linux too so the cloud can check it.
-[target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))'.dependencies]
-nsh-gpu = "0.9"
-serde_json = "1"
-
-# The preview drawn natively by MOGA's engine in a GPU view on the Studio's own device (src/stage.rs, #1499). macOS for
-# now; Linux too so the cloud can check it (the app links this crate on macOS and Windows only).
-[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
+# The preview drawn natively by MOGA's engine in a GPU view on the Studio's own device (src/stage.rs, #1499), and the
+# camera panel's picture (src/camera, #1503), on every desktop the app links this crate on.
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
+nsh-gpu = "0.10"
 moga-gpu = { path = "../../../engine" }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 ureq = { version = "3", default-features = false, features = ["json"] }
+cpal = "0.18"
+log = "0.4"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
@@ -83,5 +81,5 @@ naga = { version = "31", features = ["wgsl-in"] }
 # alone (`cargo check` here, the cloud, editors); the nsh CLI's workspace patches these to its own checkout instead.
 # scripts/setup-nsh.ts builds the CLI from this revision: the one place it is written.
 [patch.crates-io]
-nsh-core = { git = "https://github.com/HumanHarness/nsh", rev = "3c27f81853c668006dddc8b7116c9c273aa03fcf" }
-nsh-gpu = { git = "https://github.com/HumanHarness/nsh", rev = "3c27f81853c668006dddc8b7116c9c273aa03fcf" }
+nsh-core = { git = "https://github.com/HumanHarness/nsh", rev = "fb1e84e27573abb2e08b7a2cae8c9e83f4f688b8" }
+nsh-gpu = { git = "https://github.com/HumanHarness/nsh", rev = "fb1e84e27573abb2e08b7a2cae8c9e83f4f688b8" }

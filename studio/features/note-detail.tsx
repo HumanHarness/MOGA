@@ -1,168 +1,179 @@
 // A note opened in its row of 反馈与历史: its thread, what changed for it, and the person's answer (fixed, not yet with
 // why, or one more thing).
-import { computed, Scroll, Text, View } from 'nsh';
-import { Button, IconButton } from '../ui/button';
-import { Icon } from '../ui/icon';
-import { TextField } from '../ui/field';
-import { type Note, type Who } from '../api';
-import { account } from './account';
+import { Scroll, Text, View } from 'nsh';
+import { Button, SplitButton } from '../ui/button';
+import { type Note } from '../api';
 import { noteComposition, quote, send, shownNotes, versions } from '../store';
 import { replyNote, reviewNote, settleNote } from '../notes';
-import { openSide } from '../panels';
+import { showChat } from './hub-view';
 import { showVersion } from './history';
 import { Chip } from '../ui/chip';
 import { FeedbackTags } from './feedback-tags';
 import { noteFocused } from './feedback';
 import { t as tr } from 'nsh/i18n';
-import { here, scoped, scopeEffect } from '../scope';
-
-/** Who wrote a reply, as the thread names them: the agent's program, or the person (我 when it is the one signed in
- * here, else their name), and the device it was written on. */
-export function whoSays(side: 'person' | 'agent', by?: Who): string {
-  const name = side === 'agent' ? (by?.client ?? 'Agent') : by?.user && by.user.id !== account()?.id ? by.user.name : tr('history.me');
-  return [name, by?.device?.name].filter(Boolean).join(' · ');
-}
+import { here, scoped, scopedComputed, scopeEffect } from '../scope';
+import { NoteField } from './note-field';
+import { ThreadMessage } from './thread-message';
+import { NoteFrames } from './note-frames';
 
 /** A note still waiting for an answer. */
 export const waiting = (n: Note) => n.status === 'open';
 
+/** The note open now (反馈's thread, or its card over the frame). */
+export const focusedNote = scopedComputed(() => shownNotes().find((n) => n.id === noteFocused()) ?? null);
+
+const small = 'text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground';
+type Reply = NonNullable<Note['thread']>[number];
+
 /**
- * A picked note opened in its row of the feedback panel (the row already says who, when and what): its thread, the
- * person's verdict on a fix, a follow-up.
+ * A picked note opened in its card over the frame (the card already says who, when and what): its tags, its thread, the
+ * person's verdict on a fix, a follow-up. 反馈's panel lays the same pieces out as a thread of its own
+ * (feedback-thread.tsx).
  */
 export function NoteDetail() {
-  const note = computed(() => shownNotes().find((n) => n.id === noteFocused()) ?? null);
-  const small = 'text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground';
   return (
-    <If when={note()}>
+    <If when={focusedNote()}>
       <View class="gap-(--space-2)" testID="note-focus">
-        <FeedbackTags note={note()!} />
-        <If when={note()!.changed}>
-          <Text class={small} testID="note-changed">
-            {tr('timeline.note_changed', { n: note()!.changed! })}
-          </Text>
-        </If>
-        <If when={note()!.resolution && !note()!.thread?.length}>
-          <Text class={small}>{tr('timeline.resolution', { text: note()!.resolution! })}</Text>
-        </If>
+        <NoteFacts />
         {/* the thread: each fix with the change it made, each follow-up */}
-        <If when={note()!.thread?.length}>
+        <If when={focusedNote()!.thread?.length}>
           <Scroll
             class="rounded-(--radius) bg-surface-container"
-            style={{ maxHeight: 64 }}
-            contentClass="gap-(--space-2) px-(--space-3) py-(--space-2)"
+            style={{ maxHeight: 160 }}
+            contentClass="gap-(--space-3) px-(--space-3) py-(--space-2)"
             testID="note-thread"
           >
-            {(note()!.thread ?? []).map((r) => (
-              <View class="gap-(--space-1)">
-                <View class="flex-row items-center gap-(--space-2)">
-                  <Icon name={r.author === 'agent' ? 'bot' : 'user'} size={16} tone="muted-foreground" />
-                  <Text class={`flex-1 ${small}`} testID="note-thread-who">
-                    {whoSays(r.author, r.by)}
-                  </Text>
-                </View>
-                {/* what it did to the note, when it did more than speak: fixed, opened again, accepted */}
-                <If when={r.status && !r.text}>
-                  <Text class={small}>{r.closeReason === 'not_planned' ? tr('feedback.not_planned') : tr(`timeline.thread_${r.status!}`)}</Text>
-                </If>
-                <If when={r.text}>
-                  <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">{r.text}</Text>
-                </If>
-                {r.commit ? (
-                  <Chip
-                    label={tr('timeline.see_change', { what: versions().find((c) => c.id === r.commit)?.message ?? tr('timeline.this_change') })}
-                    icon="git-compare"
-                    onPress={() => showVersion(r.commit!)}
-                    testID={`note-change-${r.commit}`}
-                  />
-                ) : null}
-              </View>
+            {(focusedNote()!.thread ?? []).map((r) => (
+              <ReplyRow r={r} />
             ))}
           </Scroll>
         </If>
-        {/* the person's verdict on a fix, or close as not planned (the agent's reply above says it fixed it): 好了 settles
-            the note and keeps the fix, 还不行 opens it again with what is still wrong */}
-        <If when={note()!.review === 'waiting' && !following()}>
+        <NoteActions />
+        <NoteFollow />
+      </View>
+    </If>
+  );
+}
+
+/** What is known of the opened note besides its words: the frame it was written on, its tags, how many changes moved it, how it was closed. */
+export function NoteFacts(props: { note?: Note | null }) {
+  const n = () => (props.note === undefined ? focusedNote() : props.note);
+  return (
+    <If when={n()}>
+      <View class="gap-(--space-2)">
+        <NoteFrames note={n()!} />
+        <FeedbackTags note={n()!} />
+        <If when={n()!.changed}>
+          <Text class={small} testID="note-changed">
+            {tr('timeline.note_changed', { n: n()!.changed! })}
+          </Text>
+        </If>
+        <If when={n()!.resolution && !n()!.thread?.length}>
+          <Text class={small}>{tr('timeline.resolution', { text: n()!.resolution! })}</Text>
+        </If>
+      </View>
+    </If>
+  );
+}
+
+/** One message of a note's thread: who said it (an agent's program, or a person) and when, what they said or did to
+ * the note, what they point at, and the change a fix made. */
+export function ReplyRow(props: { r: Reply }) {
+  const r = () => props.r;
+  // what it did to the note, when it did more than speak: fixed, opened again, accepted
+  const did = () =>
+    r().status && !r().text ? (r().closeReason === 'not_planned' ? tr('feedback.not_planned') : tr(`timeline.thread_${r().status!}`)) : undefined;
+  return (
+    <ThreadMessage side={r().author} by={r().by} at={r().at} text={r().text} mentions={r().mentions} did={did()} testID="note-reply">
+      <If when={r().commit}>
+        <View class="flex-row">
+          <Chip
+            label={tr('timeline.see_change', { what: versions().find((c) => c.id === r().commit)?.message ?? tr('timeline.this_change') })}
+            icon="git-compare"
+            onPress={() => showVersion(r().commit!)}
+            testID={`note-change-${r().commit}`}
+          />
+        </View>
+      </If>
+    </ThreadMessage>
+  );
+}
+
+/** What the person does with the opened note: their verdict on a fix (好了 settles it and keeps the fix, 还不行 opens
+ * it again with what is still wrong), or, on their own feedback, say it is handled or not planned; once settled, take
+ * that back. */
+export function NoteActions(props: { note?: Note | null; settle?: boolean }) {
+  const n = () => (props.note === undefined ? focusedNote() : props.note);
+  const settle = () => props.settle !== false;
+  return (
+    <If when={n()}>
+      <View class="gap-(--space-2)">
+        <If when={n()!.review === 'waiting' && !following()}>
           <View class="flex-row flex-wrap items-center justify-end gap-(--space-2)" testID="review-verdict">
-            <NotPlanned id={note()!.id} />
+            <NotPlanned id={n()!.id} />
             <Button
               label={tr('timeline.fixed')}
               icon="check"
               variant="tonal"
               size="sm"
-              onPress={() => reviewNote(note()!.id, 'accepted')}
+              onPress={() => reviewNote(n()!.id, 'accepted')}
               testID="review-accept"
             />
             <Button label={tr('timeline.not_yet')} icon="x" variant="tonal" size="sm" onPress={() => following.set(true)} testID="review-reject" />
           </View>
         </If>
-        <If when={note()!.review === 'accepted'}>
+        <If when={n()!.review === 'accepted'}>
           <Text class={`tabular-nums ${small}`} testID="review-accepted">
-            {note()!.keep?.length ? tr('timeline.accepted_kept', { n: note()!.keep!.length }) : tr('timeline.accepted')}
+            {n()!.keep?.length ? tr('timeline.accepted_kept', { n: n()!.keep!.length }) : tr('timeline.accepted')}
           </Text>
         </If>
-        <If when={following() || note()!.status === 'open'}>
-          <View class="flex-row items-center gap-(--space-2)">
-            <View class="flex-1">
-              <TextField
-                value={followUp()}
-                onChange={followUp.set}
-                onSubmit={() => void follow(note())}
-                label={following() ? tr('timeline.still_wrong') : tr('timeline.follow_up')}
-                placeholder={following() ? tr('timeline.still_wrong_placeholder') : tr('timeline.follow_up_placeholder')}
-                testID="note-follow"
-              />
-            </View>
-            <IconButton icon="send" label={tr('common.send')} size="sm" onPress={() => void follow(note())} testID="note-follow-send" />
-          </View>
-          {/* not sure how to say it: ask the agent for a few ways to try */}
-          <If when={following()}>
-            <View class="flex-row flex-wrap items-center gap-(--space-2)">
-              <Button
-                label={tr('timeline.ask_options')}
-                icon="sparkles"
-                variant="text"
-                size="sm"
-                onPress={() => void askOptions(note())}
-                testID="ask-options"
-              />
-            </View>
-          </If>
-        </If>
-        {/* a person's own feedback: they say when it is handled, and can take that back. A fix waiting for their look
-            is handled by 好了 */}
-        <If when={note()!.status === 'open' && note()!.review !== 'waiting'}>
-          <View class="flex-row flex-wrap justify-end gap-(--space-2)">
-            <NotPlanned id={note()!.id} />
-            <Button
-              label={tr('comments.resolve')}
-              icon="check-check"
-              variant="text"
-              size="sm"
-              onPress={() => void settleNote(note()!.id, 'resolved')}
-              testID="resolve-note"
-            />
+        <If when={settle() && n()!.status === 'open' && n()!.review !== 'waiting'}>
+          <View class="flex-row justify-end">
+            <Settle id={n()!.id} open ids={{ resolve: 'resolve-note', notPlanned: 'not-planned-note', reopen: 'reopen-note' }} />
           </View>
         </If>
-        {/* settled by the person (好了, or 标记已解决): they can take that back. A fix still waiting for their verdict
-            offers 还不行 instead */}
-        <If when={note()!.status === 'resolved' && note()!.review !== 'waiting'}>
+        {/* settled (好了, or 标记已解决): the field is gone until it is opened again */}
+        <If when={settle() && n()!.status === 'resolved' && n()!.review !== 'waiting'}>
           <View class="flex-row items-center justify-between">
             <Text class={small} testID="feedback-closed">
-              {tr(note()!.closeReason === 'not_planned' ? 'feedback.not_planned' : 'feedback.state_resolved')}
+              {tr(n()!.closeReason === 'not_planned' ? 'feedback.not_planned' : 'feedback.state_resolved')}
             </Text>
-            <Button
-              label={tr('comments.reopen')}
-              icon="rotate-ccw-clock"
-              variant="text"
-              size="sm"
-              onPress={() => void settleNote(note()!.id, 'open')}
-              testID="reopen-note"
-            />
+            <Settle id={n()!.id} open={false} ids={{ resolve: 'resolve-note', notPlanned: 'not-planned-note', reopen: 'reopen-note' }} />
           </View>
         </If>
       </View>
     </If>
+  );
+}
+
+/** Settling a piece in one press, in its row and in its thread alike: an M3 split button of icons, 标记为解决 and, on
+ * its other half, 暂不处理 (more ways to close it would go to a ⋯ menu there); once settled, 重新打开 alone. */
+export function Settle(props: { id: string; open: boolean; ids: { resolve: string; notPlanned: string; reopen: string } }) {
+  return (
+    <SplitButton
+      items={
+        props.open
+          ? [
+              { icon: 'check', label: tr('comments.resolve'), tone: 'tonal', onPress: () => void settleNote(props.id, 'resolved'), testID: props.ids.resolve },
+              {
+                icon: 'minus',
+                label: tr('feedback.not_planned'),
+                tone: 'tonal',
+                onPress: () => void settleNote(props.id, 'resolved', 'not_planned'),
+                testID: props.ids.notPlanned,
+              },
+            ]
+          : [
+              {
+                icon: 'rotate-ccw-clock',
+                label: tr('comments.reopen'),
+                tone: 'tonal',
+                onPress: () => void settleNote(props.id, 'open'),
+                testID: props.ids.reopen,
+              },
+            ]
+      }
+    />
   );
 }
 
@@ -178,11 +189,46 @@ function NotPlanned(props: { id: string }) {
   );
 }
 
+/** The follow-up on the opened note, while it is open or a fix is said to be still wrong: the same field a new note is
+ * written in (note-field.tsx), so it names, picks a skill and brings a picture the same way; and, not sure how to
+ * say what is wrong, a few ways for the agent to try. */
+export function NoteFollow(props: { note?: Note | null }) {
+  const n = () => (props.note === undefined ? focusedNote() : props.note);
+  return (
+    <If when={n() && (following() || n()!.status === 'open')}>
+      <View class="gap-(--space-1)">
+        {/* a field of its own for each note, and again after each ask for ways to try: it starts empty */}
+        <Each of={[`${n()!.id}#${asked()}`]} key={(k) => k}>
+          {() => (
+            <NoteField
+              placeholder={following() ? tr('timeline.still_wrong_placeholder') : tr('timeline.follow_up_placeholder')}
+              sendLabel={tr('common.send')}
+              text={followUp}
+              onSend={(text, mentions) => follow(n(), text, mentions)}
+              testID="note-follow"
+            />
+          )}
+        </Each>
+        <If when={following()}>
+          <View class="flex-row flex-wrap items-center gap-(--space-2)">
+            <Button label={tr('timeline.ask_options')} icon="sparkles" variant="text" size="sm" onPress={() => void askOptions(n())} testID="ask-options" />
+          </View>
+        </If>
+      </View>
+    </If>
+  );
+}
+
 // ---- following up on a note: not fixed yet (with why), or one more thing
 const following = scoped(false);
 const followUp = scoped('');
+/** Counts the asks for ways to try, each of which empties the field. */
+const asked = scoped(0);
+/** The piece opened in its row of 反馈's list (feedback-panel.tsx), its latest messages and a field under it. */
+export const noteExpanded = scoped<string | null>(null);
 scopeEffect(() => {
   noteFocused();
+  noteExpanded();
   following.set(false);
   followUp.set('');
 });
@@ -195,18 +241,17 @@ async function askOptions(n: Note | null) {
   await w.run(() => {
     following.set(false);
     followUp.set('');
+    asked.set(asked() + 1);
     quote(n.on ? { kind: 'note', composition: '', on: n.on, id: n.id } : { kind: 'note', composition: noteComposition(), id: n.id });
-    openSide('chat');
+    showChat();
     return send(said ? tr('timeline.options_prompt_said', { said }) : tr('timeline.options_prompt'));
   });
 }
-async function follow(n: Note | null) {
-  if (!n || !followUp().trim()) return;
+async function follow(n: Note | null, text: string, mentions: string[]): Promise<boolean> {
+  if (!n || !text) return false;
   const w = here();
-  if (following() || n.review === 'waiting') await reviewNote(n.id, 'not_fixed', followUp());
-  else await replyNote(n.id, followUp());
-  w.run(() => {
-    following.set(false);
-    followUp.set('');
-  });
+  if (following() || n.review === 'waiting') await reviewNote(n.id, 'not_fixed', text, mentions);
+  else await replyNote(n.id, text, mentions);
+  w.run(() => following.set(false));
+  return true;
 }

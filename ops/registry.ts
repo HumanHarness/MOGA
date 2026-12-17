@@ -34,12 +34,12 @@ import { FILE_OPERATIONS, takeUpload, tsxRows } from './registry/files.ts';
 import { MISSING_OPERATIONS } from './registry/missing.ts';
 import { missingMedia, missingRow } from './media-missing.ts';
 import { MATERIAL_OPERATIONS } from './registry/material.ts';
-import { aboutImported, DESCRIBE_OPERATION, TAGS_INPUT, FILING_OPERATIONS, tagCounts, tagMade, withTags } from './registry/library-filing.ts';
+import { aboutImported, DESCRIBE_OPERATION, FILING_OPERATIONS, filingImports, tagCounts, withTags } from './registry/library-filing.ts';
 import { normaliseTag } from './tags.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
+import { codebaseOf, importFolder, isCodebase } from './registry/import-folder.ts';
 import { LOOK, referenceStill } from './registry/look.ts';
 import { clipTimeline } from './registry/clip-timeline.ts';
-import { coverStill, stillsDir } from './registry/cover-still.ts';
 import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
 export { unquoteJson };
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
@@ -71,22 +71,14 @@ import {
 import { notesOf, placeNotes } from './feedback.ts';
 import { opening } from './registry/feedback-recall.ts';
 import { notesFor, notesOnFor, unreadOn, whoOf, withUnread } from './inbox.ts';
-import {
-  componentFiles,
-  componentsDir,
-  checkTag,
-  readProjectComponents,
-  scaffold as scaffoldComponent,
-  componentPaths,
-  writeComponent,
-  SOURCES as COMPONENT_SOURCES,
-} from './components.ts';
+import { tsxComponents, tsxDefinition } from './tsx-components.ts';
+import { componentFiles, componentsDir, checkTag, readProjectComponents, componentPaths } from './components.ts';
 import { listSites } from './sites.ts';
 import { prepareProxy } from './proxy.ts';
 import { listMedia, listReferences, mediaKind, probeReference, referenceFile } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, renamed, tagged as taggedItems } from './organize.ts';
-import { layerMoves, RULES, schemaReview } from '../core/lint.ts';
+import { layerMoves, RULES } from '../core/lint.ts';
 import { boundOf, listStyles, checkRule, writeRule, CODE_RULE_ID } from './taste.ts';
 import { casesOf, checkRules, DESIGN_FEATURES, distill, features, regressions, suggestFeatures, type Case } from '../core/taste-rules.ts';
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
@@ -123,7 +115,8 @@ import { describedLine, describedWords, descriptionOf, readDescriptions } from '
 import { elementsAt } from './registry/elements-at.ts';
 import { placeFrame } from './registry/place.ts';
 import { tsxRouted } from './registry/tsx-ops.ts';
-import { PREVIEW_COMPONENT } from './registry/preview-component.ts';
+import { PICTURES } from './registry/still.ts';
+import { previewHint } from './component-build.ts';
 import { PROFILE } from './registry/profile.ts';
 
 export type { In, Operation } from './operation.ts';
@@ -137,7 +130,6 @@ const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'document', 
 const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any) => unknown[] }> = {
   token: { op: () => 'list_tokens' },
   preset: { op: () => 'list_motion' },
-  component: { op: () => 'list_components' },
   package: { op: (i) => (i.filter?.outdated ? 'hub_outdated' : 'list_packages') },
   skill: { op: () => 'list_skills' },
   project: { op: () => 'list_projects' },
@@ -154,7 +146,7 @@ const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any)
   reference: { op: (i) => (i.filter?.missing ? 'missing_references' : 'list_references') },
 };
 /** Every kind search takes: what its index holds and what it lists through LISTS. */
-const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', 'element', ...Object.keys(LISTS)])];
+const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', 'element', 'component', ...Object.keys(LISTS)])];
 
 /** One kind of search, listed by the operation that lists it: words go to its own query when it has one, else every
  * word must match somewhere in an item; filter is checked against that operation's input. */
@@ -184,16 +176,51 @@ async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
     ...(q && asks ? { [asks]: q } : {}),
   };
   const r = await registry.run(name, input, ctx);
-  let rows = (l.rows ? l.rows(r) : Array.isArray(r) ? r : (Object.values(r as object).find(Array.isArray) ?? [r])) as Record<string, unknown>[];
+  const rows = (l.rows ? l.rows(r) : Array.isArray(r) ? r : (Object.values(r as object).find(Array.isArray) ?? [r])) as Record<string, unknown>[];
+  return filterRows(ctx, kind, i, rows, q, !!asks);
+}
+
+function searchComponents(ctx: Context, i: In) {
+  const invalid = Object.keys(i.filter ?? {}).filter((k) => k !== 'tag');
+  if (invalid.length) throw new Error(`search kind component: filter takes tag, not ${invalid.join(', ')}`);
+  const p = ctx.project;
+  const { components, problems } = readProjectComponents(p.dir);
+  const pkgs = new Map(packages.packageStatus(p).map(({ tag, name, version, modified }) => [tag, { name, version, modified }]));
+  const rows = [
+    ...tsxComponents(p.dir).map((c) => ({ ...c, name: c.from, ref: 'component:' + c.from, source: 'tsx' })),
+    ...components.map(({ tag, schema }) => ({
+      tag,
+      name: tag,
+      ref: 'component:' + tag,
+      source: 'project',
+      ...(pkgs.has(tag) ? { package: pkgs.get(tag) } : {}),
+      title: schema.title,
+      description: schema.description,
+      animatable: Object.entries(schema.properties)
+        .filter(([, prop]) => prop['x-m3e-animatable'])
+        .map(([name]) => name),
+    })),
+    ...problems.map(({ tag, error }) => ({ tag, name: tag, source: 'project', error })),
+  ];
+  return filterRows(
+    ctx,
+    'component',
+    i,
+    rows.filter((row) => !i.filter?.tag || row.tag === i.filter.tag),
+    String(i.q ?? '').trim(),
+  );
+}
+
+function filterRows(ctx: Context, kind: string, i: In, rows: Record<string, unknown>[], q: string, queried = false) {
   // a component or preset someone described is found by those words too
   if (kind === 'component' || kind === 'preset') {
     const all = readDescriptions(ctx.project);
     rows = rows.map((row) => {
-      const ref = `${kind}:${String(row.tag ?? row.name ?? '')}`;
+      const ref = String(row.ref ?? `${kind}:${String(row.tag ?? row.name ?? '')}`);
       return all[ref] ? { ...row, described: describedLine(descriptionOf(ctx.project, ref, all)) } : row;
     });
   }
-  if (q && !asks) {
+  if (q && !queried) {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     rows = rows.filter((row) => {
       const text = JSON.stringify(row);
@@ -211,9 +238,8 @@ function allCases(ctx: Context): Case[] {
 }
 
 // ---- a mark on a stretch keeps the stretch as a clip: rendered after the mark is saved, so marking stays instant
-const clipping = new Set<Promise<void>>();
-/** Resolves when every clip being kept has been written (tests, and a CLI run that should not exit early). */
-export const clipsSettled = () => Promise.allSettled(clipping).then(() => undefined);
+export { clipsSettled } from './registry/background.ts';
+import { keeping } from './registry/background.ts';
 
 /** The seconds a mark covers on its own clock, or undefined for a single frame. */
 async function stretchOf(ctx: Context, e: Example): Promise<{ from: number; to: number } | undefined> {
@@ -260,7 +286,7 @@ async function renderClip(ctx: Context, tg: Target, at: { from: number; to: numb
 
 /** Keeps how a fix looked: the stretch its elements are in, as the files hold them now (the change just kept). */
 function keepFixClip(ctx: Context, id: string, span: { composition: string; from: number; to: number }) {
-  const job = (async () => {
+  keeping(`keeping the fix clip of ${id}`, async () => {
     const lib = new Library(ctx.project);
     const n = lib.example(id).attempts?.length ?? 0;
     if (!n) return;
@@ -280,14 +306,12 @@ function keepFixClip(ctx: Context, id: string, span: { composition: string; from
     a.clip = rel(ctx, clip);
     lib.save(now);
     ctx.onChange?.({ op: 'review_change', input: { id, clip: true } });
-  })().catch((err) => console.error(`keeping the fix clip of ${id} failed: ${err instanceof Error ? err.message : err}`));
-  clipping.add(job);
-  void job.finally(() => clipping.delete(job));
+  });
 }
 
 /** Renders (or cuts, for a reference) the mark's stretch and keeps it next to the example; no-op for a single frame. */
 function keepClip(ctx: Context, e: Example) {
-  const job = (async () => {
+  keeping(`keeping the clip of ${e.id}`, async () => {
     const at = await stretchOf(ctx, e);
     if (!at) return;
     const lib = new Library(ctx.project);
@@ -334,9 +358,7 @@ function keepClip(ctx: Context, e: Example) {
     }
     lib.save({ ...now, clip: rel(ctx, clip), ...(strip ? { strip: rel(ctx, strip) } : {}) });
     ctx.onChange?.({ op: 'mark_example', input: { id: e.id, clip: true } });
-  })().catch((err) => console.error(`keeping the clip of ${e.id} failed: ${err instanceof Error ? err.message : err}`));
-  clipping.add(job);
-  void job.finally(() => clipping.delete(job));
+  });
 }
 
 function readElement(ctx: Context, name: string, id: string) {
@@ -461,10 +483,10 @@ export const OPERATIONS: Operation[] = tsxRouted([
   },
   rpcOperation('get_composition', {
     fr: 'FR1',
-    description:
-      'Read one composition document (its elements, the compositions nested in it, keyframes), or only one element of it (with its JSON Patch path).',
+    description: 'Read a composition or one element. TSX cameras with frame gives active id, cuts and local and world pose.',
     positional: ['name'],
     run: (ctx, i) => {
+      if (i.cameras || i.frame !== undefined) throw new Error('Camera layers require a TSX composition');
       return i.element ? readElement(ctx, i.name, i.element) : ctx.project.get('compositions', i.name);
     },
   }),
@@ -542,110 +564,6 @@ export const OPERATIONS: Operation[] = tsxRouted([
     positional: ['project'],
     run: (ctx, i) => tokens.importTokens(ctx.project, new ProjectDir(projects.projectById(i.project).dir), { refs: i.refs, conflicts: i.conflicts }),
   }),
-  rpcOperation('list_components', {
-    fr: 'FR1',
-    description:
-      'List the components a "component" element can use (props.tag): the project\'s own (components/<tag>/), M3 Expressive\'s (m3e-button, m3e-shape…) among them once imported as packages, with their animatable props. Give a tag for its full prop schema (and a project component\'s source and files); set props through attrs{} or "attr:<prop>" and keyframe "attr:<prop>". A project component that does not load is listed with its error.',
-    positional: ['tag'],
-    run: (ctx, i) => {
-      const all = ctx.project.components();
-      const { problems } = readProjectComponents(ctx.project.dir);
-      if (i.tag) {
-        const broken = problems.find((p) => p.tag === i.tag);
-        if (broken) throw new Error(broken.error);
-        if (!all[i.tag]) throw new Error(`unknown component "${i.tag}"`);
-        const f = componentFiles(ctx.project.dir, i.tag);
-        const pkg = packages.packageStatus(ctx.project).find((x) => x.tag === i.tag);
-        return {
-          tag: i.tag,
-          ...all[i.tag],
-          source: 'project' as const,
-          ...(pkg ? { package: { name: pkg.name, version: pkg.version, modified: pkg.modified } } : {}),
-          files: componentPaths(ctx.project.dir, i.tag),
-          code: fs.readFileSync(f.source!, 'utf8'),
-        };
-      }
-      const pkgs = new Map(packages.packageStatus(ctx.project).map((x) => [x.tag, { name: x.name, version: x.version, modified: x.modified }]));
-      return [
-        ...Object.entries(all).map(([tag, s]) => ({
-          tag,
-          source: 'project' as const,
-          ...(pkgs.has(tag) ? { package: pkgs.get(tag) } : {}),
-          title: s.title,
-          description: s.description,
-          animatable: Object.entries(s.properties)
-            .filter(([, p]) => p['x-m3e-animatable'])
-            .map(([k]) => k),
-        })),
-        ...problems.map((p) => ({ tag: p.tag, source: 'project' as const, error: p.error })),
-      ];
-    },
-  }),
-  {
-    name: 'new_component',
-    fr: 'FR1',
-    description:
-      'Start a project component (components/<tag>/): a custom element the project owns, used like a kit component by a "component" element (props.tag). Writes a working component.js (default export: a class extending HTMLElement with renderAt(t, props, ctx), drawn once per frame, deterministically) and its schema.json (props as JSON Schema; x-m3e-animatable marks numbers that can be keyframed as "attr:<prop>", x-m3e-text words to translate). Edit both with put_component (in TypeScript or JSX if you like), then look at it with preview_component.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['tag'],
-      properties: {
-        tag: { type: 'string', description: 'Custom element name: lowercase, with a hyphen, e.g. price-ticker' },
-        description: { type: 'string' },
-        tags: TAGS_INPUT,
-      },
-    },
-    positional: ['tag'],
-    run: (ctx, i) => {
-      const f = componentFiles(ctx.project.dir, i.tag);
-      if (fs.existsSync(f.dir) && fs.readdirSync(f.dir).length) throw new Error(`component "${i.tag}" exists already (put_component changes it)`);
-      const { code, schema } = scaffoldComponent(i.tag, i.description);
-      const { $id: _id, ...plain } = schema;
-      writeComponent(ctx.project.dir, i.tag, { name: 'component.js', code, schema: plain });
-      tagMade(ctx.project, 'component', i.tag, i.tags);
-      return { tag: i.tag, files: componentPaths(ctx.project.dir, i.tag), props: schema.properties, code };
-    },
-  },
-  {
-    name: 'put_component',
-    idempotent: true,
-    fr: 'FR1',
-    description:
-      "Create or replace a project component's source and/or props schema (components/<tag>/component.<file>, schema.json). code: an ES module whose default export is the element class, in JavaScript, TypeScript or JSX (file: component.js, .ts, .tsx, .jsx; default: the one there, else .js). Anything but a plain component.js is bundled into one module by MOGA (esbuild): it may import its own files in the folder and packages from the project's node_modules; JSX makes real DOM elements (SVG inside <svg>) unless the file asks for React (/** @jsxRuntime automatic */ /** @jsxImportSource react */). MOGA defines the tag and calls renderAt(t, props, ctx) every frame with t in seconds from the element's start, props typed and filled from the schema's defaults (colour tokens resolved for the theme), ctx { fps, frame, width, height, theme, seed, colors }. Draw only from t and props (no timers, Date or Math.random), so any frame renders the same in any order. schema: { title, description, properties }; with more than 6 params, give each its x-moga-group (the visible part of the picture it changes), else the answer's review lists the ones without. Both are checked first, and the source must build: a failure leaves the component as it was, with the file, line and column at fault. check: true only checks (the build included) and changes nothing. Look at it with preview_component.",
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['tag'],
-      properties: {
-        tag: { type: 'string' },
-        code: { type: 'string', description: 'The whole source file' },
-        file: { enum: [...COMPONENT_SOURCES], description: 'Which source file code is (its language); a different one replaces the one there' },
-        schema: {
-          type: 'object',
-          description:
-            '{ title, description, properties: { <prop>: { type, default, title, description, enum?, minimum?, maximum?, x-moga-group?, x-m3e-animatable?, x-m3e-text? } } }',
-        },
-        tags: TAGS_INPUT,
-        check: { type: 'boolean', default: false, description: 'Only check the schema and that the source builds; write nothing' },
-      },
-    },
-    positional: ['tag'],
-    run: (ctx, i) => {
-      if (i.check) {
-        writeComponent(ctx.project.dir, i.tag, { name: i.file, code: i.code, schema: i.schema, check: true });
-        return { tag: i.tag, checked: true, ...(i.schema ? schemaReview(i.tag, i.schema) : {}) };
-      }
-      writeComponent(ctx.project.dir, i.tag, { name: i.file, code: i.code, schema: i.schema });
-      tagMade(ctx.project, 'component', i.tag, i.tags);
-      const used = ctx.project
-        .list('compositions')
-        .filter((n) => JSON.stringify(ctx.project.get('compositions', n)).includes(`"${i.tag}"`))
-        .concat(Object.entries(ctx.project.assets()).flatMap(([n, a]) => (JSON.stringify(a).includes(`"${i.tag}"`) ? [`asset:${n}`] : [])));
-      return { tag: i.tag, files: componentPaths(ctx.project.dir, i.tag), usedBy: used, ...schemaReview(i.tag, ctx.project.components()[i.tag]) };
-    },
-  },
-  PREVIEW_COMPONENT,
   // ------------------------------------------------------------------ write
   ...PACKAGE_OPERATIONS,
   {
@@ -848,7 +766,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('read_item', {
     fr: 'FR1',
     description:
-      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB), a project component\'s source (component by its tag), a composition as JSON (composition by its name from browse), or one element of a composition as written (element by id "<composition>#<element>": a code element\'s page as HTML, an element showing a project component as that component\'s source, any other element as its JSON). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
+      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB), a project component\'s source (component by name from search, the exact TSX import or a 0.x tag), a composition as JSON (composition by its name from browse), or one element of a composition as written (element by id "<composition>#<element>": a code element\'s page as HTML, an element showing a project component as that component\'s source, any other element as its JSON). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
     positional: ['kind', 'name'],
     run: async (ctx, i): Promise<ItemText> => {
       const LANG: Record<string, string> = {
@@ -911,16 +829,33 @@ export const OPERATIONS: Operation[] = tsxRouted([
         };
       }
       if (i.kind === 'component') {
+        const def = tsxDefinition(ctx.project.dir, i.name);
+        if (def)
+          return {
+            kind: i.kind,
+            name: i.name,
+            title: def.tag,
+            format: 'code',
+            language: 'tsx',
+            text: fs.readFileSync(def.file, 'utf8'),
+            path: rel(ctx, def.file),
+          };
+        const { components, problems } = readProjectComponents(ctx.project.dir);
+        const schema = components.find((c) => c.tag === i.name)?.schema;
+        if (!schema) throw new Error(problems.find((p) => p.tag === i.name)?.error ?? `unknown component "${i.name}"`);
         const f = componentFiles(ctx.project.dir, i.name);
-        if (!f.source) throw new Error(`no project component "${i.name}" (search kind component)`);
+        const pkg = packages.packageStatus(ctx.project).find((x) => x.tag === i.name);
         return {
           kind: 'component',
           name: i.name,
           title: `<${i.name}>`,
           format: 'code',
-          language: langOf(f.source),
-          text: fs.readFileSync(f.source, 'utf8'),
-          path: rel(ctx, f.source),
+          language: langOf(f.source!),
+          text: fs.readFileSync(f.source!, 'utf8'),
+          path: rel(ctx, f.source!),
+          schema,
+          files: componentPaths(ctx.project.dir, i.name),
+          ...(pkg ? { package: { name: pkg.name, version: pkg.version, modified: pkg.modified } } : {}),
         };
       }
       if (i.kind === 'code') {
@@ -1098,7 +1033,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     name: 'search',
     fr: 'FR1',
     description:
-      'Find or list anything in brief, each hit with a ref to open with lookup. Without kind, q looks through everything in the library: compositions (title, description, element ids, names and text), assets, reference videos and media (with what describe said of them), feedback, templates, tokens (id, name, type and value), components, skills, websites, documents (by every word in them) and codebases, each also by the library folder it is filed in; rules and commits only for words. Where something is used: kind element finds every element (and composition meta) with q in any field, its own or its asset\'s, as grep does (q is the text, any case, or /pattern/flags), each with its composition, JSON Patch path, the nested composition it is in, when it shows, its text and the fields that matched (no read needed after): a token (q primary), a preset (q pop), an asset, a word. q: words in any language, all must match (full-text; Chinese also by pinyin, 卡片 as "kapian"; ids like brand.primary too); without q, every item of kind. kind narrows, and token, component, skill, site and codebase asked for by kind come in full from their own list (token with resolved values). kind: composition, asset, reference (videos), media, document (PDF, Word, notes: read_document), feedback (comments, findings, good/bad marks), note (a composition\'s review notes), template, rule, commit (history), token (resolved values), preset (motion presets), component, package, skill, style, feature, codebase, code (files in linked codebases), site, project, computer_file (on this computer, to import), hub_package (MOGA Hub). filter: that kind\'s options, e.g. {verdict: "bad", open: true} for feedback, {status: "open"} for note, {role: "enter"} for preset, {type: "color"} for token, {missing: true} for reference, {outdated: true} for package. folder: what is filed in a library folder. #tag in q keeps tagged hits.',
+      'For reusable definitions use kind component. Each TSX result includes from (the exact import), tag, params and a ref for lookup. Find or list anything in brief, each hit with a ref to open with lookup. Without kind, q looks through everything in the library: compositions (title, description, element ids, names and text), assets, reference videos and media (with what describe said of them), feedback, templates, tokens (id, name, type and value), components, skills, websites, documents (by every word in them) and codebases, each also by the library folder it is filed in; rules and commits only for words. Where something is used: kind element finds every element (and composition meta) with q in any field, its own or its asset\'s, as grep does (q is the text, any case, or /pattern/flags), each with its composition, JSON Patch path, the nested composition it is in, when it shows, its text and the fields that matched (no read needed after): a token (q primary), a preset (q pop), an asset, a word. q: words in any language, all must match (full-text; Chinese also by pinyin, 卡片 as "kapian"; ids like brand.primary too); without q, every item of kind. kind narrows, and token, component, skill, site and codebase asked for by kind come in full from their own list (token with resolved values). kind: composition, asset, reference (videos), media, document (PDF, Word, notes: read_document), feedback (comments, findings, good/bad marks), note (a composition\'s review notes), template, rule, commit (history), token (resolved values), preset (motion presets), component, package, skill, style, feature, codebase, code (files in linked codebases), site, project, computer_file (on this computer, to import), hub_package (MOGA Hub). filter: that kind\'s options, e.g. {verdict: "bad", open: true} for feedback, {status: "open"} for note, {role: "enter"} for preset, {type: "color"} for token, {missing: true} for reference, {outdated: true} for package. folder: what is filed in a library folder. #tag in q keeps tagged hits.',
     input: {
       type: 'object',
       properties: {
@@ -1131,8 +1066,9 @@ export const OPERATIONS: Operation[] = tsxRouted([
       const listed = asked.filter((k) => LISTS[k] && (!indexed.has(k) || (i.filter && Object.keys(i.filter).length)));
       const out: unknown[] = [];
       for (const k of listed) out.push(...(await listKind(ctx, k, i)));
+      if (asked.includes('component')) out.push(...searchComponents(ctx, i));
       if (asked.includes('element')) out.push(...searchElements(ctx.project, String(i.q ?? ''), { composition: i.composition, limit: i.limit }));
-      const rest = asked.filter((k) => !listed.includes(k) && k !== 'element');
+      const rest = asked.filter((k) => !listed.includes(k) && k !== 'element' && k !== 'component');
       if (asked.length && !rest.length) return out;
       if (asked.length) i.kind = rest;
       i.q = i.q ?? '';
@@ -1273,11 +1209,12 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('list_references', {
     fr: 'FR1',
     description:
-      'Reference videos under media/: path, duration, fps and size, with the ids of the marks made on them (good: worth copying; bad: avoid). A mark says which seconds and which part of the frame; read it with get_example, look with reference_frame.',
+      'Reference videos under media/: path, id (media:<id> names it through a move), duration, fps and size, with the ids of the marks made on them (good: worth copying; bad: avoid). A mark says which seconds and which part of the frame; read it with get_example, look with reference_frame.',
     run: (ctx) => {
       const marks = new Library(ctx.project).examples().filter((e) => e.reference);
       return listReferences(ctx.project.dir, ctx.project.config.references).map((r) => ({
         ...r,
+        id: idOf(ctx.project.dir, r.path),
         good: marks.filter((e) => e.reference === r.path && e.verdict === 'good').map((e) => e.id),
         bad: marks.filter((e) => e.reference === r.path && e.verdict === 'bad').map((e) => e.id),
       }));
@@ -1371,33 +1308,27 @@ export const OPERATIONS: Operation[] = tsxRouted([
       return { height: clipHeight(ctx), heights: CLIP_HEIGHTS };
     },
   },
-  rpcOperation('list_media', {
-    fr: 'FR1',
-    description:
-      "Pictures, sounds and subtitle files under media/ (videos are search kind reference): path in the project (media/…; an image element's src is it with a leading /), name, kind and size in bytes. These are what a person @-mentions by name in the Studio.",
-    run: (ctx) => listMedia(ctx.project.dir),
-  }),
   ...FILE_OPERATIONS,
   ...MISSING_OPERATIONS,
   rpcOperation('import_file', {
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path, id, src } for a media file: an element names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk).',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it; anything else (a 3D model such as .glb, .gltf, .fbx, .obj, .pmx, a texture, a font file, data) is kept as it is under media/ with kind file, and a folder that is not code (a model with its textures) is copied whole under media/, keeping its layout, for a code layer to load from /media/<path>. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path, id, src } for a media file (a folder: its main file, with folder and files: the folder and how many files it holds): an element names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk). folder files what came in in that library folder (made when new) unless the library had it already: the Studio files what a person adds to a message or a note in its 反馈 (Feedback) folder.',
     mutates: true,
-    run: async (ctx, i) => {
+    run: filingImports(async (ctx, i) => {
       if (!i.data && !i.upload && !i.path) throw new Error('give the bytes (data or upload) or where the file is (path)');
       const sent = i.upload ? takeUpload(i.upload, i.name) : undefined;
       if (i.path && !path.isAbsolute(i.path)) throw new Error('path must be absolute');
-      // a folder dropped on the library is a codebase: linked where it is, never copied
-      if (i.path && !i.data && fs.statSync(i.path, { throwIfNoEntry: false })?.isDirectory()) {
-        const c = (await registry.run('link_codebase', { path: i.path }, ctx)) as { name: string; path: string };
-        return { kind: 'codebase', name: c.name, path: c.path };
-      }
+      // a folder of code is a codebase, linked where it is; any other (a model and its textures) is copied whole under media/
+      if (i.path && !i.data && fs.statSync(i.path, { throwIfNoEntry: false })?.isDirectory())
+        return isCodebase(i.path) ? codebaseOf(await registry.run('link_codebase', { path: i.path }, ctx)) : importFolder(ctx.project.dir, i.path, i.replace);
       const base = path.basename(i.name ?? i.path!);
       if (!/^[^/\\\0]{1,128}$/.test(base) || base.startsWith('.')) throw new Error(`not a file name: ${i.name}`);
       const stem = base.replace(/\.[^.]+$/, '');
       const ext = path.extname(base).toLowerCase();
-      const media = mediaKind(base);
+      // what MOGA reads itself is taken in by kind below; anything else is kept as it is, a file a code layer loads
+      const read = ext === '.json' || DOCUMENT_EXTS.includes(ext) || ext === '.mogapkg' || base.toLowerCase().endsWith('.moga.zip');
+      const media = mediaKind(base) ?? (read ? null : 'file');
       const named = (kind: MediaKind, p: string) => {
         if (kind === 'video' && !path.isAbsolute(p)) prepareProxy(ctx.project.dir, p);
         const id = idOf(ctx.project.dir, p)!;
@@ -1485,10 +1416,8 @@ export const OPERATIONS: Operation[] = tsxRouted([
           if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
         }
       }
-      throw new Error(
-        `MOGA does not know ${ext || 'this kind of file'}: a video, image, sound, subtitle, asset (.json), skill (.md), document (.pdf, .docx, .txt), an exported composition or asset (.moga.zip) or a component package (.mogapkg)`,
-      );
-    },
+      throw new Error(`MOGA cannot take in ${base}`);
+    }),
   }),
   {
     name: 'remove',
@@ -1526,7 +1455,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       if (kind === 'component') {
         checkTag(to);
         const dir = path.join(componentsDir(p.dir), from);
-        if (!fs.existsSync(dir)) throw new Error(`component "${from}" not found (list_components lists them)`);
+        if (!fs.existsSync(dir)) throw new Error(`component "${from}" not found (search kind component lists them)`);
         if (fs.existsSync(path.join(componentsDir(p.dir), to))) throw new Error(`there is already a component "${to}"`);
         fs.renameSync(dir, path.join(componentsDir(p.dir), to));
         const f = path.join(p.dir, 'moga.json');
@@ -1781,6 +1710,17 @@ export const OPERATIONS: Operation[] = tsxRouted([
           good: a.good.length,
           bad: a.bad.length,
         });
+      for (const c of tsxComponents(ctx.project.dir))
+        rows.push({
+          kind: 'component',
+          name: c.from,
+          title: c.tag,
+          detail: `素材 · 组件 · ${c.from}`,
+          media: 'motion',
+          folder: folderOf('component', c.from),
+          tags: [],
+          duration: 2,
+        });
       // the project's own components (components/<tag>/): 素材 that move, which can be published to MOGA Hub
       const pkgs = packages.records(ctx.project);
       for (const [tag, c] of Object.entries(ctx.project.components()))
@@ -1789,6 +1729,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
             kind: 'component',
             name: tag,
             title: c.title || tag,
+            duration: previewHint(c).dur ?? 2,
             detail: `素材 · 组件${c.description ? ' · ' + c.description : ''}`,
             media: 'motion',
             folder: folderOf('component', tag),
@@ -2297,19 +2238,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     positional: ['composition', 't'],
     run: elementsAt,
   }),
-  rpcOperation('still', {
-    fr: 'FR4',
-    description: 'Render PNG frames of a composition or asset at the given times (headless). Times snap to whole frames; t: [2.5, "80f", "4b"].',
-    positional: ['composition', 't'],
-    image: true,
-    run: async (ctx, i) => {
-      needTarget(i);
-      const frames = i.t.map((t: number | string) => toFrame(ctx, i, t));
-      const draw = (outDir: string, requested = frames) => ctx.renderer.stills(target(i), requested, { theme: i.theme, outDir });
-      const files = i.cover ? await coverStill(ctx.project, ctx.outDir, target(i), frames, i.theme, draw) : await draw(stillsDir(ctx, i));
-      return files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file) }));
-    },
-  }),
+  ...PICTURES,
   LOOK,
   PROFILE,
   {
@@ -2880,7 +2809,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('undo', {
     fr: 'FR1',
     description:
-      'Take back the last change to the project made here, whoever made it (the person, an agent, an edit outside MOGA): its files go back to just before it. With live sync, a change from another device is never undone here, and one changed since on another device goes back property by property, keeping their change. Recorded as a commit, so redo puts it back. Undo again takes back the one before.',
+      'Take back the last change to the project made here, whoever made it (the person, an agent, an edit outside MOGA): its files go back to just before it. With live sync, a change from another device is never undone here, and one changed since on another device goes back property by property, keeping their change. Recorded as a commit, so redo puts it back. Undo again takes back the one before. It stops at a migration MOGA made of the project files (convert_project, separate_compositions): restore with before goes back over one.',
     mutates: true,
     keepsHistory: true,
     run: (ctx) => {
@@ -3110,6 +3039,7 @@ export const registry = {
       // an agent says where it is while it calls (ops/presence-agent.ts); a call never fails for it
       const ended = parent ? () => {} : callStarts(ctx, name, input, mutates);
       try {
+        if (ctx.project?.dir) await history.recoverIfPending(ctx.project.dir);
         await convertOnOpen(
           ctx,
           (n, i, c) => registry.runOp(n, i, c),

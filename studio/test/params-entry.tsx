@@ -11,6 +11,7 @@
 // the frames between (a baked path's density, 1799 moments), opened in its tab (dense-keys.test.tsx); F7 deletes it too.
 // Shift+F6 writes it under an adjustment element and opens it (params.test.tsx: the note under its colour), Shift+F3
 // then opens the adjustment element's own tab (its grade as values); F7 deletes it.
+// Shift+F2 opens the source video so a placement can be chosen in the tab column.
 // Shift+F10 writes a video element and opens its tab: its own sound's volume and mute as values; F7 deletes it.
 // Shift+F9 writes a star shape and opens its tab: its kind, points, inner radius, rounding and paint as values (params.test.tsx);
 // F7 deletes it.
@@ -250,6 +251,10 @@ const VIDEO_TRACK = {
 
 keymap.bind(
   {
+    'shift+f2': () =>
+      void rpc('put_composition', { name: 'params-video', composition: VIDEO })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'reference', name: 'media/talk.mp4' })),
     'shift+f5': () =>
       void rpc('put_composition', { name: 'params-video-track', composition: VIDEO_TRACK })
         .then(() => loadProject())

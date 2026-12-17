@@ -1,3 +1,6 @@
+import { rigControls } from '../../core/tsx-inputs.ts';
+import { isAnimatorAttr, UNIT_VALUES } from '../../core/text-animator.ts';
+import { reads } from '../../core/tsx-dependencies.ts';
 // The read operations on a TSX composition (compositions/<name>.tsx): what `timeline`, `elements_at` and `lint`
 // answer for one, from the engine's compiler (ops/tsx-compile.ts) instead of the JSON document's renderer. Same
 // shapes where the JSON answer has them: each element on a frame with its box, center, corners, place and margins.
@@ -10,15 +13,21 @@ import { findElement } from '../../core/tsx-attr.ts';
 import type { Context } from '../context.ts';
 import * as history from '../history.ts';
 import { isTsxPath, printTree, type TsxEl } from '../../core/tsx-tree.ts';
-import { valueOf } from '../../core/tsx-values.ts';
-import { isClock } from '../../core/tsx-time.ts';
+import { readTsx } from '../tsx-nodes.ts';
+import { instanceAttrs, trackKind, resting } from '../../core/tsx-inputs.ts';
+import { dependencies } from '../../core/tsx-dependencies.ts';
+import type { MappingInput } from '../../core/mapping-input.ts';
+import { drivers, earlier, planMapping, readMap } from '../../core/tsx-mapping.ts';
+import { layerRef, valueOf } from '../../core/tsx-values.ts';
+import { numberOf } from '../../core/tsx-time.ts';
+import { probeMedia } from '../media-read.ts';
 import { videoPath } from '../media-ids.ts';
-import { compileTsx, tsxBoxesAt, tsxProps, type TsxProp, type TsxBox, type TsxDiagnostic, type TsxElement } from '../tsx-compile.ts';
+import { tsxCameras, compileTsx, tsxBoxesAt, tsxProps, type TsxProp, type TsxBox, type TsxDiagnostic, type TsxElement } from '../tsx-compile.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { geometry } from './place.ts';
 import type { Lint } from '../../core/chat-rpc.ts';
 import type { ItemText } from '../../core/edit-rpc.ts';
-import type { TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
+import type { LayerSwitches, TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
 import type { ElementParams, ParamType } from '../../core/params.ts';
 import type { CompositionUse, PlacedFrame, PlacedStretch, TimelineOverview, TimelineResult, TsxElementInfo } from '../../core/timeline-rpc.ts';
 
@@ -54,12 +63,18 @@ async function compiled(ctx: Context, rel: string) {
 /** Each element by id with its kind, parent, and start and end on the composition's clock where written as numbers;
  * one with no length of its own ends with its parent. */
 function index(els: TsxElement[], duration: number) {
-  const by = new Map<string, { kind: string; in?: string; start?: number; end?: number }>();
+  const by = new Map<string, { kind: string; in?: string; start?: number; end?: number; composition?: string }>();
   const walk = (list: TsxElement[], parent: string | undefined, at: number | undefined, until: number | undefined) => {
     for (const e of list) {
       const start = at === undefined ? undefined : at + (e.start ?? 0);
       const end = start !== undefined && e.duration !== undefined ? start + e.duration : e.start === undefined ? until : undefined;
-      by.set(e.id, { kind: e.kind, ...(parent ? { in: parent } : {}), ...(start !== undefined ? { start } : {}), ...(end !== undefined ? { end } : {}) });
+      by.set(e.id, {
+        kind: e.kind,
+        ...(parent ? { in: parent } : {}),
+        ...(start !== undefined ? { start } : {}),
+        ...(end !== undefined ? { end } : {}),
+        ...(e.composition ? { composition: e.composition } : {}),
+      });
       walk(e.children ?? [], e.id, start, end);
     }
   };
@@ -155,7 +170,8 @@ export async function tsxTimeline(ctx: Context, rel: string, i: TsxReadInput): P
   const by = index(c.elements, c.duration);
   let whole: { path: string; tsx: TsxElementInfo } | undefined;
   if (i.element) {
-    const found = findElement(parseTsx(fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8')), i.element);
+    const tree = readTsx(ctx.project.dir, rel).tree;
+    const found = findElement(tree, i.element);
     if ('why' in found) throw new Error(found.why);
     whole = { path: found.path.join('/'), tsx: { id: found.el.id, tag: found.el.tag, attrs: found.el.attrs, ...by.get(found.el.id) } };
   }
@@ -182,6 +198,9 @@ export async function tsxLint(ctx: Context, rel: string): Promise<Lint> {
   return { errors: issues.filter((x) => x.severity === 'error').length, warnings: issues.filter((x) => x.severity === 'warn').length, issues };
 }
 
+/** A nested composition's name, from its file (`compositions/intro.tsx` → `intro`); null for any other element. */
+const nestedName = (file?: string) => /(?:^|\/)compositions\/([^/]+)\.tsx$/.exec(file ?? '')?.[1] ?? null;
+
 /** `timeline` without a time: the composition's format, and a track for each element with when it is on screen. */
 function overview(rel: string, c: { width: number; height: number; fps: number; duration: number }, by: ReturnType<typeof index>): TimelineOverview {
   return {
@@ -195,7 +214,8 @@ function overview(rel: string, c: { width: number; height: number; fps: number; 
     tracks: [...by].map(([id, e]) => ({
       track: id,
       asset: null,
-      composition: null,
+      // a nested composition's track names it, so a double click on it on the frame opens it (studio feedback.ts openLayer)
+      composition: nestedName(e.composition),
       type: e.kind,
       parts: [{ in: e.in ?? '', element: id, start: e.start ?? 0, end: e.end ?? c.duration }],
     })),
@@ -225,13 +245,24 @@ function paramType(p: TsxProp | undefined): { type: ParamType; keyable: boolean 
   }
 }
 
+/** A text animator's unit value's step and unit, as the group's rows show them. */
+const unitLook = (name: string) => {
+  const u = UNIT_VALUES.find((x) => x.attr === name);
+  return u ? { step: u.step, ...(u.unit ? { unit: u.unit } : {}) } : {};
+};
+
 /** `element_params` for a TSX composition: each attribute written on the element, in the order written, with its type,
  * its value where it rests (as the compiler works it out; its source when it is not one value), and its numeric
  * keyframes ({ t, v }, as the file writes their times). With t (seconds from the element's start), now: each value
  * then. */
-export async function tsxElementParams(ctx: Context, rel: string, i: { element: string; t?: number; stops?: boolean }): Promise<ElementParams> {
+export async function tsxElementParams(
+  ctx: Context,
+  rel: string,
+  i: { element: string; t?: number; stops?: boolean; proposeMapping?: MappingInput },
+): Promise<ElementParams> {
   const c = (await compiled(ctx, rel)).composition;
-  const found = findElement(parseTsx(fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8')), i.element);
+  const tree = readTsx(ctx.project.dir, rel).tree;
+  const found = findElement(tree, i.element);
   if ('why' in found) throw new Error(found.why);
   const el = found.el;
   const known = index(c.elements, c.duration).get(el.id);
@@ -242,12 +273,53 @@ export async function tsxElementParams(ctx: Context, rel: string, i: { element: 
     return new Map((got ?? []).map((p) => [p.name, p]));
   };
   const rest = await read(start);
-  const params = Object.entries(el.attrs)
+  const path = found.path.slice(1).join('/');
+  const available = drivers(tree).filter((d) => earlier(tree, d.element, path));
+  const edges = dependencies(tree).edges.filter((e) => e.from.path === found.path.join('/') && e.kind === 'prop');
+  const proposal = i.proposeMapping ? planMapping(tree, path, i.proposeMapping) : undefined;
+  const rig = rigControls(el);
+  const params = Object.entries(instanceAttrs(el, tree))
     .filter(([name]) => name !== 'id')
     .map(([name, src]) => {
+      const control = rig[name];
       const p = rest.get(name);
-      const stops = i.stops !== false && p?.keys?.length ? { stops: p.keys.map(([t, v]) => ({ t, v })) } : {};
-      return { name, prop: name, label: name, ...paramType(p), value: p?.value ?? src, ...stops };
+      const v = valueOf(src);
+      const type = trackKind(tree, el, name, src);
+      const keys = p?.stops ?? p?.keys;
+      const stops =
+        i.stops === false
+          ? {}
+          : v.kind === 'keys'
+            ? { stops: v.stops.map((s) => ({ t: s.at, v: s.value, ...(s.ease !== undefined ? { ease: s.ease } : {}) })) }
+            : keys?.length
+              ? { stops: keys.map(([t, v]) => ({ t, v })) }
+              : {};
+      const mapping = v.kind === 'source' ? readMap(src, tree) : null;
+      const drives = edges.filter((e) => e.from.attr === name).map((e) => ({ element: e.to.path.split('/').slice(1).join('/'), attr: e.to.attr }));
+      return {
+        name,
+        prop: name,
+        label: name,
+        ...(mapping ? { mapping, expected: src } : type === 'number' && available.length && v.kind === 'number' ? { expected: el.attrs[name] ?? null } : {}),
+        ...(control ? { control, group: control.group, min: control.min, max: control.max, options: control.options } : {}),
+        // a text's animator is one group (docs/decisions/text-animators.md), its unit values with their steps and units
+        ...(!control && el.tag === 'Text' && isAnimatorAttr(name) ? { group: 'units', ...unitLook(name) } : {}),
+        ...(reads(src).some((r) => r.call === 'prop')
+          ? {
+              expected: src,
+              sources: reads(src)
+                .filter((r) => r.call === 'prop')
+                .map((r) => ({ element: r.id, attr: r.attr })),
+            }
+          : {}),
+        ...(drives.length ? { drives } : {}),
+        type: control?.type === 'choice' || control?.type === 'element' ? ('choice' as const) : (type ?? paramType(p).type),
+        keyable: !!type,
+        value: control?.type.startsWith('point')
+          ? ['x', 'y', 'z'].slice(0, control.type === 'point2' ? 2 : 3).map((axis) => rest.get(name + '.' + axis)?.value)
+          : (p?.value ?? resting(v) ?? src),
+        ...stops,
+      };
     });
   const now = i.t === undefined ? undefined : await read(start + i.t);
   return {
@@ -258,6 +330,8 @@ export async function tsxElementParams(ctx: Context, rel: string, i: { element: 
     end: known?.end ?? c.duration,
     fps: c.fps,
     params,
+    ...(available.length ? { drivers: available } : {}),
+    ...(proposal ? { proposal } : {}),
     ...(now ? { now: Object.fromEntries(params.map((p) => [p.name, now.get(p.name)?.value ?? p.value])) } : {}),
   };
 }
@@ -337,44 +411,132 @@ export async function tsxUsedIn(ctx: Context, rel: string): Promise<CompositionU
 
 /** Tags written in a composition that are not drawn, so not rows of its timeline. */
 const UNDRAWN = new Set(['Note', 'Section', 'Marker']);
+/** The layer row switches written as attributes, only when on. */
+const SWITCHES = ['off', 'solo', 'muted', 'locked'] as const;
+/** Tags that play sound. */
+const HEARD = new Set(['Audio', 'Video']);
+/** Layers a camera does not see as planes: cameras, nulls and sounds have no 3D switch. */
+const UNFILMED = new Set(['Camera', 'Null', 'Audio']);
 
 /** `timeline_rows` for a TSX composition: one row per element, top first (the last drawn on top), each by its path of
  * ids from the composition (`film/card/plate`: ids are only unique among siblings), its tag, its children's ids in the
  * order written and whether any of its attributes has keyframes. An element with children is a group, and its
  * children's rows name it (layer.group) and follow it. A clip's start and end are on the composition's clock; one whose
  * time is not written as a number runs from its parent's start to its end. */
+/** A video file's length in seconds, read once per change of the file; undefined when it cannot be read here (no
+ * ffprobe on the desktop, not read yet in a browser tab), so its clip is drawn without its held stretch. */
+const lengths = new Map<string, { mtime: number; d: number | undefined }>();
+function fileLength(file: string): number | undefined {
+  let mtime: number;
+  try {
+    mtime = fs.statSync(file).mtimeMs;
+  } catch {
+    return undefined;
+  }
+  const hit = lengths.get(file);
+  if (hit?.mtime === mtime) return hit.d;
+  let d: number | undefined;
+  try {
+    d = probeMedia(file).duration;
+  } catch {
+    d = undefined;
+  }
+  lengths.set(file, { mtime, d });
+  return d;
+}
+
+/** Where a video clip holds a frame on the composition's clock (docs/decisions/media.md#freeze): all of it at speed 0,
+ * and past the end of its file, where the engine keeps its last frame. A keyed speed or a remapped time is not worked
+ * out here. */
+function holdsOf(el: TsxEl, at: number, clip: { start: number; end: number }, length: () => number | undefined): { start: number; end: number }[] {
+  if (el.tag !== 'Video' || el.attrs.time !== undefined) return [];
+  const speed = numberOf(el, 'speed') ?? 1;
+  const offset = numberOf(el, 'offset') ?? 0;
+  if (speed === null || offset === null) return [];
+  if (speed === 0) return [{ start: clip.start, end: clip.end }];
+  const d = length();
+  if (d === undefined) return [];
+  const from = Math.max(clip.start, at + (d - offset) / speed);
+  return from < clip.end - 1e-6 ? [{ start: +from.toFixed(6), end: clip.end }] : [];
+}
+
 export async function tsxTimelineRows(ctx: Context, rel: string): Promise<TimelineRows> {
   const c = (await compiled(ctx, rel)).composition;
   const root = parseTsx(fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8')).root[0]!;
+  const plan = root.children.some((el) => el.tag === 'Camera') ? await tsxCameras(ctx.project.dir, rel) : null;
   const rows: TimelineRow[] = [];
   const groups: NonNullable<TimelineRows['groups']> = [];
   const keyed = (el: TsxEl) => Object.values(el.attrs).some((src) => valueOf(src).kind === 'keys');
+  // the layer row switches and label, as set_layers writes them (docs/decisions/tsx-format.md#switches)
+  const switches = (el: TsxEl): LayerSwitches => {
+    const out: LayerSwitches = {};
+    for (const k of SWITCHES) {
+      const v = el.attrs[k] === undefined ? null : valueOf(el.attrs[k]);
+      if (v?.kind === 'switch' && v.on) out[k] = true;
+    }
+    const label = el.attrs.label === undefined ? null : valueOf(el.attrs.label);
+    if (label?.kind === 'text') out.label = label.text;
+    return out;
+  };
+  // whether it plays sound, so its row has a mute switch: a video or sound, a composition it places, or one it holds
+  const heard = (el: TsxEl, e: TsxElement | undefined): boolean =>
+    HEARD.has(el.tag) ||
+    !!e?.composition ||
+    el.children.some((k) =>
+      heard(
+        k,
+        e?.children?.find((x) => x.id === k.id),
+      ),
+    );
   const walk = (written: TsxEl[], timed: TsxElement[], up: string[], from: number, until: number) => {
     const drawn = written.filter((el) => !UNDRAWN.has(el.tag));
-    for (const clockOrEl of [...drawn].reverse()) {
-      // a clock group (core/tsx-time.ts) is its element's row: its time, the element's name, tag and path
-      const clock = isClock(clockOrEl);
-      const el = clock ? clockOrEl.children[0]! : clockOrEl;
-      const e = timed.find((x) => x.id === clockOrEl.id);
-      const at = clock ? [...up, clockOrEl.id, el.id] : [...up, el.id];
+    for (const el of [...drawn].reverse()) {
+      const e = timed.find((x) => x.id === el.id);
+      const at = [...up, el.id];
       const id = at.slice(1).join('/');
       const parent = up.length > 1 ? up.slice(1).join('/') : undefined;
-      const type = clock ? (e?.children?.[0]?.kind ?? el.tag) : (e?.kind ?? el.tag);
+      const type = e?.kind ?? el.tag;
       const start = from + (e?.start ?? 0);
       const end = e?.duration !== undefined ? start + e.duration : until;
       const src = el.tag === 'Video' && el.attrs.src ? valueOf(el.attrs.src) : null;
-      const clip = { element: id, ...(src?.kind === 'text' ? { src: videoPath(ctx.project.dir, src.text) } : {}), type, start, end: Math.max(start, end) };
+      const file = src?.kind === 'text' ? videoPath(ctx.project.dir, src.text) : undefined;
+      const span = { start, end: Math.max(start, end) };
+      // a video has a time of its own (format 2.0): its file starts where its row does
+      const holds = holdsOf(el, start, span, () => (file ? fileLength(path.resolve(ctx.project.dir, file)) : undefined));
+      const clip = { element: id, ...(file ? { src: file } : {}), type, ...span, ...(holds.length ? { holds } : {}) };
       const kids = el.children.filter((k) => !UNDRAWN.has(k.tag));
+      const filmed = written.some((x) => x.tag === 'Camera') && !UNFILMED.has(el.tag);
+      const fixed = el.attrs.fixed === undefined ? null : valueOf(el.attrs.fixed);
+      const follows = layerRef(el.attrs.parent);
+      const camera = up.length === 1 && el.tag === 'Camera' ? plan?.cameras.find((c) => c.id === el.id) : undefined;
+      const angle = el.attrs[el.tag === 'Camera' ? 'shutter' : 'motionBlur'];
+      const blurOff = valueOf(el.attrs.motionBlurOff ?? '{false}');
+      const blur =
+        angle !== undefined || el.attrs.motionBlurOff !== undefined
+          ? {
+              off: blurOff.kind === 'switch' && blurOff.on,
+              own: camera ? camera.local.shutter > 0 : !!angle && Number(angle.slice(1, -1)) !== 0,
+            }
+          : null;
       rows.push({
         id,
         label: el.id,
-        layer: { type: clip.type, ...(parent ? { group: parent } : {}) },
-        tsx: { path: at.join('/'), tag: el.tag, children: kids.map((k) => k.id), keyed: keyed(el) },
+        layer: { type: clip.type, ...(parent ? { group: parent } : {}), ...switches(el), ...(heard(el, e) ? { sound: true } : {}) },
+        tsx: {
+          path: at.join('/'),
+          tag: el.tag,
+          children: kids.map((k) => k.id),
+          keyed: keyed(el),
+          ...(camera ? { filming: camera.effective } : {}),
+          ...(blur ? { blur } : {}),
+          ...(filmed ? { depth: fixed?.kind === 'switch' && fixed.on ? ('flat' as const) : ('in' as const) } : {}),
+          ...(follows ? { parent: follows } : {}),
+        },
         clips: [clip],
       });
       if (kids.length) {
         groups.push({ id, name: el.id });
-        walk(kids, (clock ? e?.children?.[0]?.children : e?.children) ?? [], at, start, clip.end);
+        walk(kids, e?.children ?? [], at, start, clip.end);
       }
     }
   };

@@ -36,7 +36,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 30000 });
-    await app.press('id:rail-feedback');
+    await app.press('id:rail-chat');
+    await app.press('id:hub-feedback');
     await app.waitFor('id:feedback-panel', { timeout: 10000 });
     await app.waitUntil(() => listed(app, OPEN), { timeout: 5000 });
     expect(app.shows(`id:playbar-ticks >> label:${OPEN}`)).toBe(true);

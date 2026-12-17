@@ -15,6 +15,7 @@ import path from 'node:path';
 import { parseFile } from '../core/sync-patch.ts';
 import { isTree, type TsxTree } from '../core/tsx-tree.ts';
 import { tsxWorld } from '../core/tsx-world.ts';
+import { tsxLive, tsxWhere } from './tsx-where.ts';
 
 /** A TSX composition as feedback finds its elements in it, or undefined when `composition` is not one. */
 function tsxIn(p: Project, composition: string) {
@@ -53,6 +54,7 @@ export function asNote(e: Example, look?: Look): Note & { mark?: boolean } {
     ...(e.layers?.length ? { layers: e.layers } : {}),
     ...(e.track ? { track: e.track } : {}),
     ...(e.region ? { region: e.region } : {}),
+    ...(e.still ? { frames: [e.still, ...(e.stillEnd ? [e.stillEnd] : [])] } : {}),
     ...(e.verdict ? { verdict: e.verdict } : {}),
     ...(e.mentions?.length ? { mentions: e.mentions } : {}),
     ...(e.refines ? { refines: e.refines } : {}),
@@ -249,9 +251,12 @@ export function elementsAbout(
 ): { ids: string[]; picked: boolean } {
   const named = [...new Set([...(at.layer ? [at.layer] : []), ...(at.layers ?? []), ...(at.track ? trackElements(p, composition, at.track) : [])])];
   if (named.length) return { ids: named, picked: true };
+  const to = at.to !== undefined && at.to > at.t ? at.to : undefined;
+  // a composition written in TSX, read from its file (ops/tsx-where.ts)
+  const tsx = tsxWhere(p, composition);
+  if (tsx) return { ids: tsxLive(tsx, at.t, to).map((e) => e.name), picked: false };
   const c = p.compiled({ composition });
   const fps = c.meta.fps ?? 30;
-  const to = at.to !== undefined && at.to > at.t ? at.to : undefined;
   const ids = layersOf(c)
     .filter((l) => {
       if (to === undefined) return layerLive(l, groupOf(c, l.group)!, at.t);

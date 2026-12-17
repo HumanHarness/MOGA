@@ -91,8 +91,8 @@ export class CopyKeep {
   }
 
   /** The next change, numbered and kept before it goes. */
-  async next(changes: Change[]): Promise<Flight> {
-    const flight: Flight = { seq: ++this.seq, changes };
+  async next(changes: Change[], refactor?: Flight['refactor']): Promise<Flight> {
+    const flight: Flight = { seq: ++this.seq, changes, ...(refactor ? { refactor } : {}) };
     if (await this.put({ id: this.id, seq: flight.seq, unsure: flight })) this.unsure = true;
     return flight;
   }

@@ -1,13 +1,14 @@
 // The timeline operations on a TSX composition (compositions/<name>.tsx): move_elements, trim_elements, split_element,
 // delete_elements, move_keyframes, delete_keyframes and ease_keyframes, as tree edits of the file (core/tsx-time.ts,
-// core/tsx-edits.ts) printed back canonically. Same inputs and answers as on a JSON composition; what only a track
-// composition has (tracks, overwrite, insert, ripple) is refused, as a TSX composition is a layer composition. Part of
-// the operation registry (DP6).
+// core/tsx-edits.ts) printed back canonically. Same inputs and answers as on a JSON composition. On a track composition
+// (`timeline="tracks"`) ops/registry/tsx-tracks.ts takes them instead, with track, overwrite, insert and ripple; here, on
+// a layer composition, those are refused. Part of the operation
+// registry (DP6).
 import { toFrames } from '../../core/core.ts';
 import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { findElement } from '../../core/tsx-attr.ts';
-import { isClock, timeEdit, windowOf, type TimeEdit } from '../../core/tsx-time.ts';
+import { timeEdit, windowOf, type TimeEdit } from '../../core/tsx-time.ts';
 import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
@@ -41,17 +42,14 @@ function apply(ctx: Context, rel: string, edits: (tree: TsxTree) => TimeEdit[] |
 }
 
 /** Each element's window now, on the composition's clock. */
-function windows(tree: TsxTree, names: string[]): TimedElement[] {
+export function windows(tree: TsxTree, names: string[]): TimedElement[] {
   return names.map((n) => {
-    // a path to an element now held by a clock group for its time goes through it
-    const parts = n.split('/');
-    const clocked = [...parts.slice(0, -1), `${parts.at(-1)}@time`, parts.at(-1)!].join('/');
-    const f = parts.length > 1 && 'why' in findElement(tree, n) ? findElement(tree, clocked) : findElement(tree, n);
+    const f = findElement(tree, n);
     if ('why' in f) throw new Error(f.why);
     const w = windowOf(tree, f.path);
     if ('why' in w) throw new Error(w.why);
     // where its source shows from: a video's or a sound's offset into its file
-    const from = valueOf(f.el.attrs.in ?? (f.el.tag === 'Video' || f.el.tag === 'Audio' ? (f.el.attrs.offset ?? '') : ''));
+    const from = valueOf(f.el.tag === 'Video' || f.el.tag === 'Audio' ? (f.el.attrs.offset ?? '') : '');
     return { element: f.el.id, start: +w.start.toFixed(6), end: +w.end.toFixed(6), ...(from.kind === 'number' ? { in: from.n } : {}) };
   });
 }
@@ -133,17 +131,13 @@ export function tsxSplitElement(ctx: Context, rel: string, i: { element: string;
     if ('why' in f) throw new Error(f.why);
     return [{ edit: 'split', element: f.path.join('/'), at: seconds(i.at, fpsOf(t)) }];
   });
-  // the new element comes right after the one cut; one timed by a clock group is the copy's element
+  // the new element comes right after the one cut
   const f = findElement(tree, i.element);
   if ('why' in f) throw new Error(f.why);
-  const up = f.path.slice(0, -1);
-  const holder = up.length > 1 ? findElement(tree, up.join('/')) : null;
-  const clock = holder && !('why' in holder) && isClock(holder.el);
-  const cut = clock ? up : f.path;
-  const parent = cut.slice(0, -1);
+  const parent = f.path.slice(0, -1);
   const siblings = parent.length > 1 ? (findElement(tree, parent.join('/')) as { el: TsxEl }).el.children : tree.root[0]!.children;
-  const next = siblings[siblings.findIndex((c) => c.id === cut.at(-1)) + 1]!;
-  const added = clock ? [...parent, next.id, next.children[0]!.id] : [...parent, next.id];
+  const next = siblings[siblings.findIndex((c) => c.id === f.path.at(-1)) + 1]!;
+  const added = [...parent, next.id];
   return { elements: windows(tree, [f.path.join('/'), added.join('/')]), added: added.at(-1)! };
 }
 
@@ -156,10 +150,7 @@ export function tsxDeleteElements(ctx: Context, rel: string, i: { elements: stri
       const f = findElement(t, n);
       if ('why' in f) throw new Error(f.why);
       ids.push(f.el.id);
-      // an element held by a clock group for its time goes with it
-      const up = f.path.slice(0, -1);
-      const holder = up.length > 1 ? findElement(t, up.join('/')) : null;
-      paths.push((holder && !('why' in holder) && isClock(holder.el) ? up : f.path).join('/'));
+      paths.push(f.path.join('/'));
     }
     return editTree(t, { edit: 'delete', elements: paths });
   });

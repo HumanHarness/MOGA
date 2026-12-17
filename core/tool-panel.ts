@@ -48,13 +48,14 @@ export function target(path: string, tree: TsxTree, element: string, mapping: To
     return null;
   const span = windowOf(tree, found.path);
   if ('why' in span || span.start < 0 || span.end <= span.start) return null;
-  const start = camera ? span.start : 0;
+  // a take starts where the element does, and its keys count from there, on the element's own clock
+  const start = span.start;
   const recordMs = Math.min(MAX_RECORD_MS, Math.floor(1000 * (span.end - span.start) + 1e-6));
   const maxMs = Math.min(3000, recordMs);
   if (maxMs < 1) return null;
-  const axes = mappedAxes(found.el, mapping, format.width, format.height, start);
+  const axes = mappedAxes(found.el, mapping, format.width, format.height, 0);
   if (!axes) return null;
-  const orbit = mapping === 'orbit' ? orbitOf(found.el, start) : null;
+  const orbit = mapping === 'orbit' ? orbitOf(found.el, 0) : null;
   if (mapping === 'orbit' && !orbit) return null;
   const { attrs } = found.el;
   const cameras = camera ? tree.root[0]!.children.filter((c) => c.tag === 'Camera').map((c) => [c.id, c.attrs.start, c.attrs.duration]) : null;
@@ -196,7 +197,7 @@ export function gestureSets(at: PadTarget, g: Gesture) {
   const sets = [];
   for (const key of Object.keys(poses[0]!)) {
     const track = at.binding?.tracks.get(key);
-    const start = track?.start ?? at.start;
+    const start = track?.start ?? 0;
     const attr = track?.attr ?? key,
       element = track?.element ?? g.element;
     const values = poses.map((v) => v[key]!);
@@ -300,7 +301,9 @@ export function inlineControls(path: string, tree: TsxTree) {
     if (typeof element !== 'string') return [];
     const at = resolve(path, tree, element, index, c);
     if (!at) return [];
-    const title = typeof c.title === 'string' && c.title.trim() && c.title.length <= 48 && !/[\p{Cc}\p{Cf}]/u.test(c.title) ? c.title.trim() : undefined;
+    const title = [at.binding?.owner !== undefined ? c.label : undefined, c.title]
+      .find((s): s is string => typeof s === 'string' && !!s.trim() && s.length <= 48 && !/[\p{Cc}\p{Cf}]/u.test(s))
+      ?.trim();
     return [{ element, at, index, path, title, panel: { revision: 'inline' } }];
   });
 }

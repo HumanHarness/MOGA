@@ -29,6 +29,15 @@ export type PreviewBox = {
   flat: boolean;
   /** Whether anything of it shows at this time (on screen, not fully transparent). */
   visible: boolean;
+  /** Whether it is drawn at all (not fully transparent), on the frame or off it: the Studio's canvas outlines and picks
+   * what lies outside the frame. The engine says it; the DOM stage does not. */
+  drawn?: boolean;
+  /** The elements holding it (its groups, the components placing it), innermost first: the engine says them
+   * (core/pick-under.ts `clicked`); the DOM stage does not. */
+  within?: string[];
+  /** A split text's units as drawn at t (moved and scaled by their looks), in the text's unit order; the engine says
+   * them, the DOM stage does not. */
+  units?: Quad[];
 };
 
 /** What a preview renderer answers. Times are composition seconds; points are frame pixels. */

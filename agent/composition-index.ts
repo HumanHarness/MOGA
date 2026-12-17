@@ -7,28 +7,75 @@ import { describedLine, descriptionOf, readDescriptions } from '../ops/descripti
 import { docLayers, flattenTokens, isGroup, layersOf, migrate, toFrames } from '../core/core.ts';
 import type { Layer, Time } from '../core/types.ts';
 import { tsxSource, tsxSummary } from '../ops/tsx-list.ts';
+import { labelOf, POINT_STYLE } from './tsx-pointed.ts';
+import { tsxWhere } from '../ops/tsx-where.ts';
 
 /** How much of a TSX composition's source its index carries; past it, read_tsx reads the rest. */
-const TSX_SHOWN = 12_000;
+export const TSX_SHOWN = 12_000;
+
+/** How many of a TSX composition's lines its index carries whole: 0 when it is not TSX, or when a POINT_STYLE that
+ * repeats them (dedupe off) has what points into it give its lines anyway (agent/tsx-pointed.ts). */
+export function tsxShownLines(project: Project, name: string, pointed = false): number {
+  const src = tsxSource(project, name);
+  if (src === null || !POINT_STYLE.dedupe || indexFor(pointed) !== 'whole') return 0;
+  return src.length <= TSX_SHOWN ? src.split('\n').length : src.slice(0, TSX_SHOWN).split('\n').length - 1;
+}
+
+/** A TSX composition's elements one line each, indented as they nest: the name edit_tsx takes, its tag and label, the
+ * lines that write it and its stretch; read_tsx or the lines give the rest. */
+function tsxOutline(project: Project, name: string): string {
+  try {
+    const w = tsxWhere(project, name)!;
+    return w.elements
+      .map(
+        (e) =>
+          `${'  '.repeat(e.ref.split('/').length - 1)}${e.name} ${e.tag}${labelOf(w, e) ? ` "${labelOf(w, e)}"` : ''} ${e.to > e.from ? `${e.from}-${e.to}` : e.from} ${e.start}–${e.end}s`,
+      )
+      .join('\n');
+  } catch (err) {
+    return `(does not read: ${(err as Error).message})`;
+  }
+}
 
 /** A TSX composition as it is now: its format, then its source, which is short enough to be its own index. */
-function tsxNow(project: Project, name: string, src: string): string {
-  const s = tsxSummary(project, name);
-  const cut = src.length > TSX_SHOWN;
-  return [
-    `<composition-now name="${name}" format="tsx" file="compositions/${name}.tsx" size="${s.width}x${s.height}" fps="${s.fps}" duration="${s.duration}"${s.openNotes ? ` open-feedback="${s.openNotes}"` : ''}>`,
-    cut ? `${src.slice(0, TSX_SHOWN)}\n… (cut: read_tsx { path: "compositions/${name}.tsx" } reads it whole)` : src.trimEnd(),
-    '</composition-now>',
-  ].join('\n');
+/** What <composition-now> carries of a TSX composition for a message: auto gives the source when the message points at
+ * nothing (a film from scratch, an edit said in words) and only the format when it quotes or mentions something. */
+export const indexFor = (pointed: boolean): 'whole' | 'outline' | 'none' => (POINT_STYLE.index === 'auto' ? (pointed ? 'none' : 'whole') : POINT_STYLE.index);
+
+/** A TSX composition's source as the prompt carries it: whole, or cut at TSX_SHOWN with how to read the rest. */
+export function tsxShownSource(name: string, src: string): string {
+  return src.length > TSX_SHOWN ? `${src.slice(0, TSX_SHOWN)}\n… (cut: read_tsx { path: "compositions/${name}.tsx" } reads it whole)` : src.trimEnd();
 }
+
+/** An @-mentioned TSX composition: its header and, when the person pointed at it (not the one they are on, which
+ * comes as composition-now), its source, as an open tab's comes (POINT_STYLE.mention). null when it is not TSX. */
+export function tsxMention(project: Project, name: string, tag: string, pointed: boolean): string | null {
+  const src = tsxSource(project, name);
+  if (src === null) return null;
+  const s = tsxSummary(project, name);
+  const head = `<${tag} kind="composition" name="${name}" file="compositions/${name}.tsx" title="${s.title.replace(/"/g, "'")}" size="${s.width}x${s.height}" duration="${s.duration}" elements="${s.elements}" open-notes="${s.openNotes}"`;
+  return pointed && POINT_STYLE.mention === 'source' ? `${head}>\n${tsxShownSource(name, src)}\n</${tag}>` : `${head}/>`;
+}
+
+function tsxNow(project: Project, name: string, src: string, pointed: boolean): string {
+  const index = indexFor(pointed);
+  const s = tsxSummary(project, name);
+  const head = `<composition-now name="${name}" format="tsx" file="compositions/${name}.tsx" size="${s.width}x${s.height}" fps="${s.fps}" duration="${s.duration}" lines="${src.split('\n').length}"${s.openNotes ? ` open-feedback="${s.openNotes}"` : ''}`;
+  if (index === 'none') return `${head}/>`;
+  if (index === 'outline') return [`${head} outline="each element: id, label, lines, time">`, tsxOutline(project, name), '</composition-now>'].join('\n');
+  return [`${head}>`, tsxShownSource(name, src), '</composition-now>'].join('\n');
+}
+
+/** Whether a message quotes or mentions something beyond the composition the person is on (indexFor). */
+export const isPointed = (m: { quotes?: unknown[]; refs?: { focus?: boolean }[] }) => !!(m.quotes?.length || m.refs?.some((r) => !r.focus));
 
 /** The composition the person is on, as it is at this message: an index, not the document. Each nested
  * composition with its time and transition, and each element on one line (id, what it uses, its JSON Patch path, its text, its own props
  * in brief, motion presets, keyed props, open feedback); then the assets they use and the values of the tokens they
  * name. A pointed layer comes in full with its tag; get_composition { name, element } reads any part in full. */
-export function compositionNow(project: Project, name: string): string {
+export function compositionNow(project: Project, name: string, pointed = false): string {
   const tsx = tsxSource(project, name);
-  if (tsx !== null) return tsxNow(project, name, tsx);
+  if (tsx !== null) return tsxNow(project, name, tsx, pointed);
   try {
     const doc = migrate(project.get('compositions', name));
     const fps = doc.meta?.fps ?? 30;

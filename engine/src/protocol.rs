@@ -7,28 +7,38 @@
 //!   { op: "faces", css }                       → [CssFace, …]: the faces a stylesheet declares (fonts::faces_in)
 //!   { op: "load", entry, files: { path: text } } → the compile's output: { diagnostics, editable, params? }
 //!   { op: "meta" }                             → { width, height, rate: { num, den }, frames, duration } or null
-//!   { op: "sounds" }                           → { sounds: [Sound, …], unheard?: [id, …] }: what the loaded
+//!   { op: "sounds" }                           → { sounds: [Sound, …] }: what the loaded
 //!                                              composition plays, on the film's clock (moga_format::sounds), as
 //!                                              `mix` takes it; null when none is loaded
 //!   { op: "shown", solo: [id], hidden: [id] }  → {}: what later frames draw, as the Studio's solo and hide ask
 //!   { op: "draw", at }                         → { items, glyphs }: drawn and shown on the host's surface
-//!   { op: "pixels", at }                       → { width, height } + RGBA bytes, premultiplied, row by row
+//!   { op: "pixels", at, width?, ground? }      → { width, height } + RGBA bytes, premultiplied, row by row; with
+//!                                              `width` (less than the frame's), shrunk on the GPU to that width and
+//!                                              its height in proportion before it is read (a cover, ops/covers.ts);
+//!                                              `ground: false` leaves the composition's background out (transparent)
 //!   { op: "planes", at }                       → { width, height, layout: "nv12" } + the frame as an export encodes it:
 //!                                              BT.709 Y′CbCr, limited range, Y then CbCr interleaved at half size, rows
 //!                                              packed (crate::encode::Convert); what the browser's export hands WebCodecs
 //!   { op: "drawList", frame } / { op: "pixelsList", frame }: the same for a display list (engine/display-list.ts)
 //!   { op: "boxes", at, ids: [id] }             → core/preview-boxes.ts `PreviewBox[]`
-//!   { op: "hit", at, x, y }                    → [id, …], front to back
+//!   { op: "hit", at, x, y }                    → [{ ids: [id, …], alpha }, …]: what is drawn under the point, front
+//!                                              to back, as `shown` leaves it, each with the elements holding it
+//!                                              (innermost first) and how opaque it is there (moga_format::boxes::hit)
 //!   { op: "values", at, wants: [{ id, attr }] } → [value or null, …], in the order asked
 //!   { op: "clip", src, times: [s, …], end }  → {}: a video clip the host decodes itself (the web's WebCodecs driver),
 //!                                              with each frame's time in presentation order (media::Media::feed)
-//!   { op: "frame", src, index, width, height, nv12? } + bytes → {}: frame `index` of such a clip, decoded: RGBA, or
-//!                                              with `nv12: "bt709" | "bt601"` the decoder's own Y′CbCr planes in that
-//!                                              matrix (limited range), turned into RGB by the engine as natively
+//!   { op: "frame", src, index, width, height, ycbcr? } + bytes → {}: frame `index` of such a clip, decoded: RGBA,
+//!                                              or with `ycbcr: { matrix: "bt709" | "bt601" | "bt2020", sixteen?,
+//!                                              fullRange?, sampling?: "420" | "422" | "444" }` the decoder's own
+//!                                              Y′CbCr planes as media::Layout lays them out (NV12 when 8-bit, limited
+//!                                              range and 4:2:0), turned into RGB by the engine as natively
 //!   { op: "picture", src, width, height, colour? } + RGBA bytes → {}: a picture file the host decoded, its values as
 //!                                              stored (no colour conversion), in `colour` (sRGB when none)
 //!   { op: "colour" } + a picture file's bytes → { primaries, transfer }: the colour its ICC profile says
 //!                                              (media::picture_colour), which `picture` then takes
+//!   { op: "interpret", src, colour } → {}: what the file was recorded in when its tags do not say, a colour
+//!                                              interpretation's id (colour::camera, such as "slog3-sgamut3cine"), or
+//!                                              null to go by its tags again; its frames are asked for again
 //!   { op: "sound", src } + samples → {}: a sound file the host decoded, stereo 32-bit floats at 48 kHz, interleaved,
 //!                                              little-endian (none for a video with no sound of its own)
 //!   { op: "mix", sounds: [Sound, …], from, len } → { frames } + the mix of those sounds over the film's seconds
@@ -82,6 +92,11 @@ use crate::{FaceInfo, Painter, Tally};
 const BAKED_SRC: &str = "moga:baked";
 
 /// Whether any element under `nodes` is an `<Html>` page.
+/// serde's default for a flag that is on unless it is sent off.
+const fn yes() -> bool {
+    true
+}
+
 fn has_pages(nodes: &[moga_format::format::Node]) -> bool {
     nodes
         .iter()
@@ -169,6 +184,11 @@ pub enum Request {
     },
     Pixels {
         at: At,
+        #[serde(default)]
+        width: Option<u32>,
+        /// false: the composition's background left out, transparent there (an exported picture that keeps alpha)
+        #[serde(default = "yes")]
+        ground: bool,
     },
     Planes {
         at: At,
@@ -206,7 +226,7 @@ pub enum Request {
         index: usize,
         width: u32,
         height: u32,
-        nv12: Option<String>,
+        ycbcr: Option<Ycbcr>,
         /// quarter turns clockwise it is shown with (a phone video stored on its side)
         #[serde(default)]
         turn: u8,
@@ -219,6 +239,12 @@ pub enum Request {
         colour: crate::colour::Source,
     },
     Colour,
+    /// What a file was recorded in when its tags do not say: a colour interpretation's id (`colour::camera`, such as
+    /// `slog3-sgamut3cine`), or none to go by its tags again. `src` as the film names the file.
+    Interpret {
+        src: String,
+        colour: Option<String>,
+    },
     /// A file the engine reads as it is, not decoded by the host, in the bytes: an SVG picture (drawn as shapes) or a
     /// grade's `.cube` table. The web's way in for what the files seam reads natively (crate::files).
     File {
@@ -294,7 +320,8 @@ pub enum Step {
     /// answered, with bytes beside the answer (a mix's samples)
     Data(Value, Vec<u8>),
     Show(Frame),
-    Read(Frame),
+    /// read back, at the width asked when it is smaller than the frame's
+    Read(Frame, Option<u32>),
     Planes(Frame),
 }
 
@@ -313,6 +340,54 @@ pub struct Session {
 }
 
 /// Pixels handed in, rows packed, as a picture.
+/// How a frame the host decoded lays out its Y′CbCr planes ([`Request::Frame`]).
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Ycbcr {
+    matrix: String,
+    /// 16 bits a sample, little-endian, the value in the top bits; 8 when not
+    #[serde(default)]
+    sixteen: bool,
+    #[serde(default)]
+    full_range: bool,
+    /// "420" (the default), "422" or "444"
+    #[serde(default)]
+    sampling: Option<String>,
+}
+
+impl Ycbcr {
+    fn layout(self) -> Result<crate::media::Layout, String> {
+        use crate::media::{Layout, YuvMatrix};
+        use crate::yuv::{Chroma, Packed, Planes, Sampling};
+        let matrix = match self.matrix.as_str() {
+            "bt709" => YuvMatrix::Bt709,
+            "bt601" => YuvMatrix::Bt601,
+            "bt2020" => YuvMatrix::Bt2020,
+            m => return Err(format!("no Y′CbCr matrix {m}: bt709, bt601 or bt2020")),
+        };
+        let sampling = match self.sampling.as_deref() {
+            None | Some("420") => Sampling::S420,
+            Some("422") => Sampling::S422,
+            Some("444") => Sampling::S444,
+            Some(s) => return Err(format!("no chroma sampling {s}: 420, 422 or 444")),
+        };
+        if !self.sixteen && !self.full_range && sampling == Sampling::S420 {
+            return Ok(Layout::Nv12(matrix));
+        }
+        Ok(Layout::Yuv(Packed {
+            planes: Planes {
+                matrix,
+                sixteen: self.sixteen,
+                full_range: self.full_range,
+                chroma: Chroma::Linear,
+                codes: false,
+            },
+            sampling,
+            alpha: false,
+        }))
+    }
+}
+
 fn pixels(
     bytes: Option<&[u8]>,
     width: u32,
@@ -417,10 +492,16 @@ impl Session {
                 json!({})
             }
             Request::Draw { at, .. } => return Ok(Step::Show(self.frame_at(at)?)),
-            Request::Pixels { at } => return Ok(Step::Read(self.frame_at(at)?)),
+            Request::Pixels { at, width, ground } => {
+                let mut frame = self.frame_at(at)?;
+                if !ground {
+                    frame.ground = None;
+                }
+                return Ok(Step::Read(frame, width));
+            }
             Request::Planes { at } => return Ok(Step::Planes(self.frame_at(at)?)),
             Request::DrawList { frame } => return Ok(Step::Show(frame)),
-            Request::PixelsList { frame } => return Ok(Step::Read(frame)),
+            Request::PixelsList { frame } => return Ok(Step::Read(frame, None)),
             Request::Boxes { at, ids } => {
                 let t = at.seconds()?;
                 let comp = self.comp.as_ref().ok_or("no source loaded")?;
@@ -436,7 +517,9 @@ impl Session {
                 let painter = std::cell::RefCell::new(&mut self.painter);
                 let measure =
                     |item: &crate::scene::Item, span| painter.borrow_mut().laid(item, span, None);
-                json!(comp.hit(t, x, y, Some(&measure)))
+                let solo: Vec<&str> = self.solo.iter().map(String::as_str).collect();
+                let hidden: Vec<&str> = self.hidden.iter().map(String::as_str).collect();
+                json!(comp.hit(t, x, y, &solo, &hidden, Some(&measure)))
             }
             Request::Clip {
                 src,
@@ -454,15 +537,12 @@ impl Session {
                 index,
                 width,
                 height,
-                nv12,
+                ycbcr,
                 turn,
             } => {
-                use crate::media::{Layout, YuvMatrix};
-                let layout = match nv12.as_deref() {
-                    None => Layout::Rgba8,
-                    Some("bt709") => Layout::Nv12(YuvMatrix::Bt709),
-                    Some("bt601") => Layout::Nv12(YuvMatrix::Bt601),
-                    Some(m) => return Err(format!("no NV12 matrix {m}: bt709 or bt601")),
+                let layout = match ycbcr {
+                    None => crate::media::Layout::Rgba8,
+                    Some(y) => y.layout()?,
                 };
                 let picture = pixels(bytes, width, height, layout, turn)?;
                 self.media()
@@ -474,6 +554,16 @@ impl Session {
                 let bytes = bytes.ok_or("a picture's colour comes from its file's bytes")?;
                 serde_json::to_value(crate::media::picture_colour(bytes))
                     .map_err(|e| e.to_string())?
+            }
+            Request::Interpret { src, colour } => {
+                let colour = colour
+                    .map(|id| {
+                        crate::colour::Source::interpret(&id)
+                            .ok_or_else(|| format!("no colour interpretation {id}"))
+                    })
+                    .transpose()?;
+                self.media().interpret(&src, colour);
+                json!({})
             }
             Request::Picture {
                 src,
@@ -696,6 +786,9 @@ impl Session {
     /// What a drawn frame answers: its tally, the frames it wanted, and the pages it wanted from the host.
     pub fn drawn(&mut self, t: Tally) -> Value {
         let mut v = json!({ "items": t.items, "glyphs": t.glyphs });
+        if !self.painter.no_glyph().is_empty() {
+            v["noGlyph"] = self.painter.no_glyph().into();
+        }
         if let Some(w) = self.wants() {
             v["wants"] = w;
         }
@@ -709,6 +802,9 @@ impl Session {
     /// What a frame read back answers: its size, and the frames it wanted.
     pub fn read_back(&mut self, w: u32, h: u32) -> Value {
         let mut v = json!({ "width": w, "height": h });
+        if !self.painter.no_glyph().is_empty() {
+            v["noGlyph"] = self.painter.no_glyph().into();
+        }
         if let Some(wants) = self.wants() {
             v["wants"] = wants;
         }
@@ -726,7 +822,7 @@ impl Session {
         let comp = self.comp.as_ref().ok_or("no source loaded")?;
         if self.solo.is_empty() && self.hidden.is_empty() {
             let painter = &mut self.painter;
-            return Ok(comp.frame_with(t, &mut |item, span| painter.laid(item, span, None)));
+            return Ok(comp.frame_lay(t, &mut *painter));
         }
         let solo: Vec<&str> = self.solo.iter().map(String::as_str).collect();
         let hidden: Vec<&str> = self.hidden.iter().map(String::as_str).collect();
@@ -737,11 +833,14 @@ impl Session {
 }
 
 /// Draws `frame` into a texture of its own and reads its pixels back: RGBA, premultiplied, row by row, at the
-/// frame's size. Natively the device is polled until the copy lands; on the web the browser maps the buffer later.
+/// frame's size, or shrunk on the GPU to `width` (its height in proportion, at least 1) when that is smaller, so a
+/// cover reads a ninth of a 1080p frame's bytes. Natively the device is polled until the copy lands; on the web the
+/// browser maps the buffer later.
 pub async fn read(
     painter: &mut Painter,
     gpu: &mut Renderer,
     frame: &Frame,
+    width: Option<u32>,
 ) -> Result<(u32, u32, Vec<u8>), String> {
     let (prims, _) = painter.paint(frame);
     let (w, h) = (prims.width, prims.height);
@@ -753,7 +852,15 @@ pub async fn read(
     let mut enc = gpu
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    let copy = Copy::new(&gpu.device, &mut enc, &[(&target, 4)]);
+    let (w, h, read) = match width.filter(|&to| to > 0 && to < w) {
+        Some(to) => {
+            let th =
+                ((u64::from(h) * u64::from(to) + u64::from(w) / 2) / u64::from(w)).max(1) as u32;
+            (to, th, gpu.shrunk(&mut enc, &target, to, th))
+        }
+        None => (w, h, target),
+    };
+    let copy = Copy::new(&gpu.device, &mut enc, &[(&read, 4)]);
     gpu.queue.submit([enc.finish()]);
     Ok((w, h, copy.take(&gpu.device).await?))
 }
@@ -922,6 +1029,34 @@ mod tests {
 );"##;
 
     #[test]
+    fn pixels_leave_the_ground_out_when_asked() {
+        let mut s = Session::new(false);
+        let src = FILM.replace(
+            "duration={2}>",
+            r##"duration={0.0333} background="#102030">"##,
+        );
+        done(ask(
+            &mut s,
+            json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": src } }),
+        ));
+        let at = json!({ "frame": 0, "rate": { "num": 30000, "den": 1001 } });
+        let ground = |s: &mut Session, req: Value| match ask(s, req) {
+            Ok(Step::Read(frame, _)) => frame.ground,
+            _ => panic!("pixels answer a frame to read"),
+        };
+        assert_eq!(
+            ground(&mut s, json!({ "op": "pixels", "at": at })).as_deref(),
+            Some("#102030")
+        );
+        assert_eq!(
+            ground(&mut s, json!({ "op": "pixels", "at": at, "ground": false })),
+            None
+        );
+        let meta = done(ask(&mut s, json!({ "op": "meta" })));
+        assert_eq!(meta["frames"], json!(1), "a one-frame composition");
+    }
+
+    #[test]
     fn a_frame_is_an_index_at_a_rate() {
         let at: At =
             serde_json::from_value(json!({ "frame": 1798, "rate": { "num": 30000, "den": 1001 } }))
@@ -960,7 +1095,7 @@ mod tests {
             &mut s,
             json!({ "op": "hit", "at": at, "x": 50, "y": 30 }),
         ));
-        assert_eq!(hit, json!(["box"]));
+        assert_eq!(hit, json!([{ "ids": ["box"], "alpha": 1.0 }]));
         let values = done(ask(
             &mut s,
             json!({ "op": "values", "at": at, "wants": [{ "id": "box", "attr": "w" }, { "id": "nobody", "attr": "w" }] }),
@@ -1023,6 +1158,28 @@ mod tests {
         assert!(again["items"].as_u64().unwrap() >= 1);
     }
 
+    /// A frame the host decoded comes as NV12 where it is 8-bit, limited range and 4:2:0, and otherwise as its planes
+    /// are, at their own depth, range and sampling: a camera Log clip's 10-bit full-range 4:2:2 kept code for code.
+    #[test]
+    fn a_frame_comes_as_its_planes_are() {
+        use crate::media::{Layout, YuvMatrix};
+        let layout = |y: Value| serde_json::from_value::<Ycbcr>(y).unwrap().layout();
+        assert_eq!(
+            layout(json!({ "matrix": "bt601" })),
+            Ok(Layout::Nv12(YuvMatrix::Bt601))
+        );
+        let Ok(Layout::Yuv(p)) = layout(
+            json!({ "matrix": "bt2020", "sixteen": true, "fullRange": true, "sampling": "422" }),
+        ) else {
+            panic!("its own planes")
+        };
+        assert_eq!(p.planes.matrix, YuvMatrix::Bt2020);
+        assert!(p.planes.sixteen && p.planes.full_range && !p.alpha);
+        assert_eq!(Layout::Yuv(p).bytes(4, 2), (8 + 4 * 2) * 2);
+        assert!(layout(json!({ "matrix": "bt709", "sampling": "411" })).is_err());
+        assert!(layout(json!({ "matrix": "smpte240m" })).is_err());
+    }
+
     /// A page bake lays out the frames ahead of the one a resting preview shows (runtime/engine-page-bake.ts). The
     /// clips that frame shows stay as the host handed them in: drawn again (a seek back while paused), it is drawn
     /// from them at once, its clip neither let go as out of view nor asked for again under another key (#1546).
@@ -1039,6 +1196,7 @@ mod tests {
             fn open_clip(
                 &self,
                 _: &std::path::Path,
+                _: Option<crate::colour::Source>,
             ) -> Result<Box<dyn crate::media::Decoder>, crate::media::Error> {
                 panic!("never opened here")
             }

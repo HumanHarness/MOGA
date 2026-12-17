@@ -4,3 +4,5 @@ test/return-key-ipad.test.ts
 test/studio-composition-source.test.ts
 test/studio-media-state.test.ts
 test/studio-missing-media.test.ts
+test/studio-stage-page-switch.test.ts
+test/tsx-migrate-frames.test.ts

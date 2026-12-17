@@ -2,9 +2,11 @@
 // elements, nesting them in a composition of their own, renaming an item, writing a copy back over its original and
 // reading a text item. The inputs the operation registry and the Studio's Hono client share for edit_elements,
 // nest_elements, rename, update_original and read_item, and what each answers.
+import { mappingInput } from './mapping-input.ts';
 import { timeFields } from './timeline-rpc.ts';
 import { formatFields } from './composition-rpc.ts';
-import type { Layer, Props } from './types.ts';
+import type { ComponentPackage } from './export-rpc.ts';
+import type { ComponentSchema, Layer, Props } from './types.ts';
 
 /** One element id, or a list of them that moves as one. */
 export const UNIT = { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1 }] } as const;
@@ -38,10 +40,15 @@ export const editInputs = {
             element: {
               type: 'string',
               description:
-                'Element id or name (timeline lists them); "@camera" is the composition\'s camera, "<nested composition>@camera" that one\'s (props and keyframes only)',
+                'TSX Camera layer id or element id (timeline lists them). For JSON, "@camera" is the composition\'s camera, "<nested composition>@camera" that one\'s (props and keyframes only)',
             },
             name: { type: ['string', 'null'], description: 'A new name for it, unique in the composition; null removes it' },
-            props: { type: 'object', description: 'Props to set, e.g. { x: 120, opacity: 0.8, text: "Hi" }' },
+            mapping: mappingInput,
+            props: {
+              type: 'object',
+              description:
+                'Props to set, e.g. { x: 120, opacity: 0.8, text: "Hi" }. TSX Camera: key position with [{at,value:[x,y,z]}]. Use {orient:"path",target:null} to follow motion, {orient:null,target:[x,y,z]} to aim, or both null for manual rotation.',
+            },
             start: time,
             end: time,
             dur: { ...time, description: 'In a sequence: how long this part lasts; later parts move with it' },
@@ -143,6 +150,9 @@ export type ItemText = {
   name: string;
   title: string;
   format: 'markdown' | 'code';
+  schema?: ComponentSchema;
+  package?: ComponentPackage;
+  files?: string[];
   language?: string;
   text: string;
   path?: string;

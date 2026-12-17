@@ -308,6 +308,9 @@ export type Note = {
   track?: string;
   /** A region drawn on the frame, in composition pixels. */
   region?: { x: number; y: number; w: number; h: number };
+  /** The frame as it was when the note was written, its region boxed (a stretch: its first and last), relative to the
+   * project; kept with the note, seen with look { example }. None until it is rendered, just after the note is saved. */
+  frames?: string[];
   verdict?: 'good' | 'bad';
   tags?: string[];
   /** What else it points at (@ in the Studio), each kind:id: element:<composition>/<id>, note:<id>, … */
@@ -345,13 +348,19 @@ export type WhereElement = {
   /** Its kind (text, image, video, component, composition…). */
   type: string;
   name?: string;
-  /** JSON Pointer to it in compositions/<composition>.json, what edit_elements and JSON Patch take. */
+  /** JSON Pointer to it in compositions/<composition>.json, what edit_elements and JSON Patch take; in a composition
+   * written in TSX, its file and the lines that write it (`compositions/<name>.tsx#L7-9`). */
   pointer: string;
   /** The nested compositions it sits in, outermost first ([] at the composition's top level). */
   nesting: string[];
   /** Its stretch on the film's clock (seconds). */
   start: number;
   end: number;
+  /** Feedback on a stretch: the part of the stretch the element is in, on the film's clock (none when it is not in it). */
+  inRange?: { start: number; end: number };
+  /** The moment, or that part of the stretch, on the element's own clock, where its keyframes are (none when it is not
+   * on screen then). */
+  own?: { start: number; end?: number };
 };
 
 export type Where = {
@@ -430,6 +439,8 @@ export type NoteReply = {
   /** Who exactly: whose account, which device, which program (ops/inbox.ts). */
   by?: Who;
   text: string;
+  /** What else it points at, as a note's mentions (skill:<name>, media:<path>, …). */
+  mentions?: string[];
   at: string;
   commit?: string;
   /** A person's decision about a version, separate from the change that fixed the feedback. */
@@ -524,6 +535,11 @@ export type Sound = {
   fadeOut?: number;
   /** A keyframed volume, in place of volume: [seconds from its start, level] points, joined by straight lines. */
   gain?: [number, number][];
+  /** At another speed: [seconds from its start, its file's second] points joined by straight lines, in place of
+   * `in + t` (engine/src/mix.rs `Sound::source`; docs/decisions/media.md#speed). */
+  map?: [number, number][];
+  /** At another speed, whether its pitch moves with it; kept when not said (engine/src/mix.rs `Pitch`). */
+  pitch?: 'keep' | 'shift';
 };
 /** A sound's level t seconds from its start, along its gain points (or its volume). */
 export function gainAt(s: Pick<Sound, 'gain' | 'volume'>, t: number): number {
@@ -733,7 +749,7 @@ export type ComponentSchema = {
   properties: Record<string, PropSchema>;
   /** project: one of the project's own (components/<tag>/). */
   'x-moga-source'?: 'project';
-  /** How it is shown on its own (preview_component, the Hub's live preview, its cover), in a 1920×1080 frame. */
+  /** How it is shown on its own (look, the Hub's live preview, its cover), in a 1920×1080 frame. */
   'x-moga-preview'?: PreviewHint;
   /** Its colour label (core/labels.ts LABELS): how the library and the Hub's chips colour it. Default teal. */
   'x-moga-label'?: Label;

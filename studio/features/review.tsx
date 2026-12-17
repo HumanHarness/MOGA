@@ -99,6 +99,8 @@ export const pending = (u: Unit) => !u.decision && u.now === 'after';
 
 // ---- compare mode: a change before and after, on the composition (or asset) an element is in
 export type CompareTarget = {
+  /** Explicit link time takes priority over the default landing on a change. */
+  at?: number;
   grid?: import('../api').CompareView['grid'];
   from: string;
   to: string;
@@ -215,13 +217,17 @@ export function openCompare(c: CompareTarget) {
   if (u?.at !== undefined) land(u);
   if (c.grid) return playing.set(false);
   if (u) return;
+  if (c.at !== undefined) {
+    playing.set(false);
+    playhead.set(c.at);
+  }
   const ready = changes()[keyOf(c.from, c.to)];
   const load = ready ? Promise.resolve(ready) : loadChanges(c.from, c.to);
   const w = here();
   // the whole step: stop where its first change has landed
   void load.then((all) =>
     w.run(() => {
-      if (activeTab()?.compare !== view || !whole() || focused()) return;
+      if (c.at !== undefined || activeTab()?.compare !== view || !whole() || focused()) return;
       const landed = (all?.units ?? []).filter(
         (x) => (!composition || x.composition === composition) && (!c.element || x.layer === c.element || x.scene === c.element),
       );

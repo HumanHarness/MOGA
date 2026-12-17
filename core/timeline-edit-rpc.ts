@@ -170,12 +170,20 @@ export const timelineEditInputs = {
       composition: editFields.composition,
       base: editFields.base,
       tracks: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'The tracks (ids) to set, as a drag down a switch column picks them' },
-      name: { type: 'string', description: 'One track: its name ("" takes it out, so it is called by its number)' },
+      name: {
+        type: 'string',
+        description:
+          'One track: its name ("" takes it out, so it is called by its number); a TSX track is called by its id, so this renames it (letters, digits, - or _)',
+      },
       off: { type: 'boolean', description: 'true: nothing on it is drawn or heard, in the preview, renders and exports alike' },
       solo: { type: 'boolean', description: 'true: while any track is solo, only what is on the solo tracks is drawn and heard' },
       muted: { type: 'boolean', description: 'true: nothing on it is heard (关闭原声)' },
       locked: { type: 'boolean', description: 'true: the timeline operations refuse to change what is on it' },
       sync: { type: 'boolean', description: 'false: ripples and inserts leave it alone (true, the default, takes the field out)' },
+      label: {
+        anyOf: [{ enum: [...LABELS] }, { type: 'null' }],
+        description: "A TSX track's label colour on the timeline, one of the eight labels; null: none",
+      },
     },
   },
   separate_audio: {
@@ -222,6 +230,11 @@ export const timelineEditInputs = {
         description:
           'Track compositions: a copy that lands on others of its track goes up to the nearest track free at its time, onto a new track on top when none is; nothing is covered (the Studio pastes so)',
       },
+      insert: {
+        type: 'boolean',
+        description:
+          'Track compositions (TSX), one element: the copy pushes what is at or after where it lands later by its length, on its track and the tracks that sync (cutting in two what it lands inside)',
+      },
     },
   },
   add_elements: {
@@ -246,7 +259,20 @@ export const timelineEditInputs = {
       start: { type: 'number', minimum: 0, description: 'Seconds where they start (the playhead, the drop time)' },
       end: { type: 'number', description: 'Seconds where a new element of a kind ends (default 3 s after start)' },
       text: { type: 'string', description: 'A new text says this (default "Text")' },
-      track: { type: 'string', description: 'Track compositions: the track they go on (default the top one); up to a free one when it is taken' },
+      track: {
+        type: 'string',
+        description: 'Track compositions: the track they go on (default the top unlocked one); up to a free one when it is taken, unless overwrite or insert',
+      },
+      overwrite: {
+        type: 'boolean',
+        description:
+          'Track compositions (TSX), layout after: each takes out what it lands on (trims what it covers in part, cuts in two what it covers in the middle)',
+      },
+      insert: {
+        type: 'boolean',
+        description:
+          'Track compositions (TSX), layout after: each pushes what is at or after where it lands later by its length, on its track and the tracks that sync (cutting in two what it lands inside)',
+      },
       row: { type: 'string', description: 'Layer compositions: the element they go just above (default on top)' },
     },
   },
@@ -260,6 +286,12 @@ export const timelineEditInputs = {
       at: { type: 'number', minimum: 0, description: 'Composition seconds: the moment changed (the playhead)' },
       move: point('Frame pixels to move by'),
       scale: { type: 'number', exclusiveMinimum: 0, description: 'A factor to scale by, around pivot' },
+      stretch: {
+        type: 'object',
+        properties: { x: { type: 'number', exclusiveMinimum: 0 }, y: { type: 'number', exclusiveMinimum: 0 } },
+        additionalProperties: false,
+        description: 'Factors to stretch each element by along its own x and y (its scaleX and scaleY), around pivot: a side handle of the transform box',
+      },
       rotate: { type: 'number', description: 'Degrees to turn by (clockwise), around pivot' },
       pivot: point('Frame pixels scale and rotate go around (default: each element’s own anchor)'),
       anchor: point('One element: its anchor’s new place in its own pixels; it does not move on the frame'),
@@ -401,6 +433,9 @@ export type RowClip = {
   /** A nested composition's whole length where it would play, in seconds of this one: the part it shows is start to
    * end, the rest is drawn paler (docs/decisions/timeline.md#clips). Not when it loops. */
   source?: { start: number; end: number };
+  /** Where a video holds one frame, in seconds of this composition: all of a clip at speed 0, and past the end of its
+   * file, where its last frame stays (docs/decisions/media.md#freeze). Drawn hatched and marked as a still frame. */
+  holds?: { start: number; end: number }[];
 };
 /** A nested composition's `source` (RowClip) when it starts at `at` s: where its own time 0 and its end fall. */
 export const sourceOf = (el: Layer, at: number, nested: Compiled['nested']): Pick<RowClip, 'source'> => {
@@ -439,8 +474,20 @@ export type TimelineRow = {
   /** A layer composition's row: its element's kind, switches and colour. */
   layer?: { type: string } & LayerSwitches;
   /** A TSX composition's row: its path of ids from the composition (what element_params takes), its tag, its
-   * children's ids in the order written, and whether any of its attributes has keyframes. */
-  tsx?: { path: string; tag: string; children: string[]; keyed: boolean };
+   * children's ids in the order written, and whether any of its attributes has keyframes. Under a camera (one in its
+   * container) a layer is in depth or flat (`fixed`), the timeline's 3D switch; `parent` is the layer beside it that it
+   * follows (docs/decisions/camera.md, points 5 and 6). */
+  tsx?: {
+    path: string;
+    tag: string;
+    children: string[];
+    keyed: boolean;
+    depth?: 'in' | 'flat';
+    parent?: string;
+    /** Composition frame ranges [start,end) during which this camera films. */
+    filming?: [number, number][];
+    blur?: { off: boolean; own: boolean };
+  };
   clips: RowClip[];
 };
 /** The timeline panel's view of a composition: the version it was read at (base for the operations it sends), how it
@@ -468,7 +515,7 @@ export type TimelineEditResults = {
   separate_audio: { elements: string[]; added: string[]; tracks?: string[] };
   slip_elements: { elements: { element: string; in: number }[] };
   paste_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };
-  add_elements: { elements: TimedElement[]; compositions?: string[]; tracks?: string[] };
+  add_elements: { elements: TimedElement[]; compositions?: string[]; tracks?: string[]; removed?: string[]; moved?: TimedElement[] };
   transform_elements: { elements: string[] };
   add_track: { track: string; tracks: string[] };
   move_track: { tracks: string[] };

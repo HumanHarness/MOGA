@@ -7,7 +7,7 @@
 // its card shows that job's line (how far, a dropped connection being retried) and a button that stops it.
 // Each card copies its package's page on trymoga.app (market-link.ts); in the Marketplace its cover and title open the
 // package's detail view (market-detail.tsx), which offers the same button.
-import { computed, effect, signal, Text, untracked, View, type Signal } from 'nsh';
+import { computed, effect, linkedSignal, signal, Text, untracked, View, type Signal } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -500,11 +500,14 @@ type OnlineProps = {
  * on Enter), in `sort` order, of the kind the filter shows, a page at a time (`loadMore`). It searches again when the
  * words or the filter change. `open` gives its cards a detail view to open. */
 export function useOnline(props: OnlineProps): Online {
+  // a sign-in or out, not every fresh copy of the account
+  const signedOut = computed(() => account() === null);
   const o: Online = {
     found: signal<HubCard[] | null>(null),
     failed: signal(''),
     importing: signal(''),
-    mine: signal(!!props.mine),
+    // 我的, until signing out leaves nobody's to list (and back to where it started on signing in)
+    mine: linkedSignal(() => !signedOut() && !!props.mine),
     space: signal(''),
     keep: !!props.mine,
     favs: () => props.favs?.() ?? false,
@@ -520,7 +523,7 @@ export function useOnline(props: OnlineProps): Online {
     q: props.q,
     asked: { n: 0 },
   };
-  const { found, mine } = o;
+  const { found } = o;
   effect(() => {
     const q = props.q();
     o.kind();
@@ -528,10 +531,6 @@ export function useOnline(props: OnlineProps): Online {
     o.sort();
     o.favs();
     void untracked(() => (found.set(null), searchOnline(o, q)));
-  });
-  // signed out (in Settings, or elsewhere): 我的 has nobody to list
-  effect(() => {
-    if (account() === null && mine()) mine.set(false);
   });
   if (account() === undefined) void loadAccount();
   return o;

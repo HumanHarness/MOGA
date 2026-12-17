@@ -4,9 +4,11 @@
 // order among its siblings, and name (its id: unique beside it), all in one change. What only a JSON element has (motion
 // presets, into, space, card, a sequence's dur) and a script are refused, writing nothing; align and distribute measure
 // the screen (ops/registry/tsx-align.ts). Part of the operation registry (DP6).
+import { planMapping, protectDriven } from '../../core/tsx-mapping.ts';
+import type { MappingInput } from '../../core/mapping-input.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
-import { clocked, windowOf } from '../../core/tsx-time.ts';
+import { windowOf } from '../../core/tsx-time.ts';
 import type { TsxTree } from '../../core/tsx-tree.ts';
 import { valueOf, type Stop } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
@@ -16,13 +18,14 @@ import { fpsOf, seconds } from './tsx-timeline.ts';
 import { arranged, type Arrange } from './tsx-align.ts';
 
 type Time = number | string;
-type Key = { t: number; v: number | string; ease?: string | number[] };
+type Key = { t: number; v: number | string | boolean; ease?: string | number[] };
 export type TsxEditInput = {
   element: string;
   name?: string | null;
   props?: Record<string, unknown>;
   start?: Time;
   end?: Time;
+  mapping?: MappingInput;
   keyframes?: Record<string, unknown>;
   order?: 'front' | 'forward' | 'backward' | 'back';
   [other: string]: unknown;
@@ -37,6 +40,14 @@ export function edit(tree: TsxTree, x: TsxEditInput): TsxTree {
   const f = findElement(tree, x.element);
   if ('why' in f) throw new Error(f.why);
   const at = f.path.join('/');
+  for (const attr of [...Object.keys(x.props ?? {}), ...Object.keys(x.keyframes ?? {})]) {
+    if (attr === x.mapping?.attr) throw Error('Set a mapping or its value in one edit, not both');
+    protectDriven(f.el.attrs[attr], attr);
+  }
+  if (x.mapping) {
+    const p = planMapping(tree, at, x.mapping);
+    tree = ok(editTree(tree, { edit: 'attr', element: at, attr: p.attr, value: p.value }));
+  }
   for (const [attr, v] of Object.entries(x.props ?? {})) {
     if (v === null && !(attr in f.el.attrs)) continue;
     tree = ok(editTree(tree, { edit: 'attr', element: at, attr, value: v === null ? null : attrSource(v) }));
@@ -53,20 +64,17 @@ export function edit(tree: TsxTree, x: TsxEditInput): TsxTree {
     tree = ok(editTree(tree, { edit: 'attr', element: at, attr, value: attrSource(stops) }));
   }
   if (x.start !== undefined || x.end !== undefined) {
-    // one with no time of its own is timed by the group that holds it for that (core/tsx-time.ts clocked)
-    const c = clocked(tree, [at]);
-    if ('why' in c) throw new Error(c.why);
-    tree = c.tree;
-    const timed = c.names[0]!;
-    const w = windowOf(tree, timed.split('/'));
+    const timed = f.path.join('/');
+    const w = windowOf(tree, f.path);
     if ('why' in w) throw new Error(w.why);
     const fps = fpsOf(tree);
     const start = x.start !== undefined ? seconds(x.start, fps) : w.start;
     const end = x.end !== undefined ? seconds(x.end, fps) : w.end;
     if (end <= start) throw new Error(`${x.element} would end (${end} s) before it starts (${start} s)`);
     if (start < w.parentStart) throw new Error(`${x.element} cannot start (${start} s) before its parent (${w.parentStart} s)`);
-    tree = ok(editTree(tree, { edit: 'attr', element: timed, attr: 'start', value: attrSource(round(start - w.parentStart)) }));
-    tree = ok(editTree(tree, { edit: 'attr', element: timed, attr: 'duration', value: attrSource(round(end - start)) }));
+    const secondsOf = (n: number) => (f.el.tag === 'Camera' ? n : round(n));
+    tree = ok(editTree(tree, { edit: 'attr', element: timed, attr: 'start', value: attrSource(secondsOf(start - w.parentStart)) }));
+    tree = ok(editTree(tree, { edit: 'attr', element: timed, attr: 'duration', value: attrSource(secondsOf(end - start)) }));
   }
   if (x.order) {
     const parent = f.path.slice(0, -1);

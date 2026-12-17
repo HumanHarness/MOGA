@@ -4,7 +4,7 @@
 // its type icon picks a label colour; its menu renames it, and a long name is cut in the middle; a press on the time
 // ruler moves the playhead, caught by whole seconds while the magnet is on; its chevron opens its keyframe rows, whose toggle puts a keyframe in and whose number field sets it, and the keyframe chip
 // then opens that value alone; its diamond dragged moves it, and Delete takes it out;
-// its name picks all its keyframes, and with two picked a toolbar floats over them. Pictures land in out/studio-nsh/timeline-panel-*.png.
+// its name picks all its keyframes, and the pick toolbar carries the picked keyframes' ease, curves, copy and delete. Pictures land in out/studio-nsh/timeline-panel-*.png.
 // Against a running `moga serve` on its default port with the seeded demo (node scripts/studio-seed.ts), whose `teaser`
 // is open (each test undoes its trim): nsh test --target web test/timeline-panel.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -19,7 +19,12 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 1000,
       colorScheme,
       network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: {
+        'moga.ask-analytics': 'off',
+        'moga.settings': ZH,
+        'moga.launcher': 'off',
+        'moga.timeline.columns': JSON.stringify({ off: true, solo: true, locked: true, muted: true, sync: true, depth: true, blur: true, parent: true }),
+      },
     });
     await app.waitFor('id:stage-ready', { timeout: 30000 });
     await app.press('id:rail-timeline');
@@ -118,7 +123,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(600);
     const line = app.layout('id:timeline-playhead')!;
     expect(Math.abs(line.x - (ruler.x + ruler.width / 2))).toBeLessThan(ruler.width / 50);
-    expect(app.layout('id:timeline-cache-bar')).not.toBeNull();
     // its head, a cap and a pentagon, centred on the line
     const head = app.layout('id:timeline-playhead-head')!;
     expect(Math.abs(head.x + head.width / 2 - line.x)).toBeLessThan(2);
@@ -170,15 +174,15 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('backspace');
     await app.wait(2000);
     expect(app.layout('id:timeline-key-intro-scale-0')).toBeNull();
-    // back, and a second keyframe at the playhead: the value's name picks both, the toolbar floats over them, and its
+    // back, and a second keyframe at the playhead: the value's name picks both, the pick toolbar carries their actions, and its
     // delete takes both out
     await app.keyboard.press('mod+z');
     await app.wait(1500);
     await app.press('id:timeline-key-toggle-intro-scale');
     await app.waitFor('id:timeline-key-intro-scale-1', { timeout: 10000 });
-    expect(app.layout('id:timeline-key-toolbar')).toBeNull();
+    expect(app.layout('id:timeline-key-delete')).toBeNull();
     await app.press('id:timeline-key-name-intro-scale');
-    await app.waitFor('id:timeline-key-toolbar', { timeout: 3000 });
+    await app.waitFor('id:timeline-key-delete', { timeout: 3000 });
     await app.wait(400);
     await app.screenshot(out(`timeline-panel-key-toolbar-${colorScheme}`));
     await app.press('id:timeline-key-delete');
@@ -187,14 +191,14 @@ for (const colorScheme of ['light', 'dark'] as const)
     // back again, nothing picked: a box drawn from the lane's empty middle across both keyframes picks them
     await app.keyboard.press('mod+z');
     await app.waitFor('id:timeline-key-intro-scale-1', { timeout: 10000 });
-    expect(app.layout('id:timeline-key-toolbar')).toBeNull();
+    expect(app.layout('id:timeline-key-delete')).toBeNull();
     const lane = app.layout('id:timeline-key-lane-intro-scale')!;
     const ks = [app.layout('id:timeline-key-intro-scale-0')!, app.layout('id:timeline-key-intro-scale-1')!].map((k) => k.x + k.width / 2);
     const mid = lane.x + lane.width / 2;
     expect(ks.every((k) => Math.abs(k - mid) > 16)).toBe(true);
     const far = ks.every((k) => k < mid) ? Math.min(...ks) - 12 : Math.max(...ks) + 12;
     await app.drag('id:timeline-key-lane-intro-scale', { x: far - mid, y: lane.height / 2 + 4 });
-    await app.waitFor('id:timeline-key-toolbar', { timeout: 3000 });
+    await app.waitFor('id:timeline-key-delete', { timeout: 3000 });
     expect(app.layout('id:timeline-key-box')).toBeNull();
     await app.wait(400);
     await app.screenshot(out(`timeline-panel-key-box-${colorScheme}`));

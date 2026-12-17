@@ -1,4 +1,4 @@
-// A test-only entry: the app, plus F8, which asks for a piece of background work at once (as a bake does, rushWhile)
+// A test-only entry: the app, plus F8, which asks for a piece of background work at once (rushWhile)
 // that says when it ran. drag-hold.test.tsx drags a panel's edge and checks it waits for the drag to end.
 import { keymap } from 'nsh';
 import { later, rushWhile } from '../background';

@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { PNG } from 'pngjs';
 import { evidenceObject, npxCall, publishEvidence, sha256 } from '../scripts/pr-evidence.ts';
+import { decodeWebp } from '../ops/webp.ts';
 import { field, problems, uiPaths } from '../scripts/check-pr-visual-evidence.ts';
 
 const SHA = 'a'.repeat(40);
@@ -22,9 +24,49 @@ test('evidence is keyed by source commit and content, and refused without a revi
   assert.throws(() => evidenceObject({ filename: 'a.svg', bytes, sourceSha: SHA, reviewed: true }), /Unsupported/);
 });
 
+/** A screenshot-like PNG: flat panels, a line of "text", a 1 px stroke. */
+function screenshot(): Buffer {
+  const p = new PNG({ width: 64, height: 40 });
+  for (let y = 0; y < 40; y++)
+    for (let x = 0; x < 64; x++) {
+      const i = (y * 64 + x) * 4;
+      const ink = (y === 20 && x > 4 && x < 60) || (y > 8 && y < 14 && x % 3 === 0 && x < 40);
+      p.data.set(ink ? [20, 30, 70, 255] : x < 16 ? [230, 233, 245, 255] : [255, 255, 255, 255], i);
+    }
+  return PNG.sync.write(p);
+}
+
+test('a PNG goes up as lossless WebP: smaller, and the same pixels', async () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-ev-')), 'after-light.png');
+  const png = screenshot();
+  fs.writeFileSync(file, png);
+  let sent: Uint8Array | undefined;
+  const r = await publishEvidence(
+    { filename: file, sourceSha: SHA, reviewed: true, removeLocal: true },
+    { upload: async (_, bytes) => void (sent = bytes), verify: async () => {} },
+  );
+  assert.equal(r.contentType, 'image/webp');
+  assert.match(r.key, /^pr\/aaaaaaaaaaaa\/[a-f0-9]{64}\.webp$/);
+  assert.equal(r.sha256, sha256(sent!));
+  assert.ok(sent!.length < png.length, `${sent!.length} < ${png.length}`);
+  const back = await decodeWebp(sent!);
+  assert.deepEqual(Buffer.from(back.data), PNG.sync.read(png).data);
+  // the receipt sits beside the PNG it was made from, which --remove-local removes
+  assert.equal(JSON.parse(fs.readFileSync(`${file}.r2.json`, 'utf8')).key, r.key);
+  assert.equal(fs.existsSync(file), false);
+});
+
+test('other pictures and recordings go up as they are', async () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-ev-')), 'shot.jpg');
+  fs.writeFileSync(file, 'picture');
+  const r = await publishEvidence({ filename: file, sourceSha: SHA, reviewed: true }, { upload: async () => {}, verify: async () => {} });
+  assert.equal(r.contentType, 'image/jpeg');
+  assert.equal(r.sha256, sha256(new TextEncoder().encode('picture')));
+});
+
 test('publishing writes a receipt only after the readback, and removes the local copy when asked', async () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-ev-')), 'shot.png');
-  fs.writeFileSync(file, 'picture');
+  fs.writeFileSync(file, screenshot());
   let verified = false;
   const r = await publishEvidence(
     { filename: file, sourceSha: SHA, reviewed: true, removeLocal: true },

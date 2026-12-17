@@ -1,5 +1,6 @@
 // Writes the desktop app's Lucide icons and the two matching MOGA track symbols.
 // The app tints them from theme tokens. Add a name here, run `node scripts/studio-icons.ts`, commit the SVGs.
+// studio/ui/icons.ts is written from these lists, so an icon drawn by hand is named here too (DRAWN), or it is lost.
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -33,6 +34,7 @@ export const ICONS = [
   'list',
   'list-filter',
   'file-code',
+  'file',
   'globe',
   'cloud',
   'cloud-upload',
@@ -56,6 +58,7 @@ export const ICONS = [
   'undo-2',
   'git-compare',
   'message-square-plus',
+  'message-square-text',
   'sticky-note',
   'eye',
   'eye-off',
@@ -228,6 +231,14 @@ export const ICONS = [
   'crown',
   'receipt',
   'lock',
+  // the preview's camera tools: select, orbit, pan (hand) and dolly (studio/features/camera-tool.tsx)
+  'mouse-pointer-2',
+  'rotate-3d',
+  'move-3d',
+  // a text's unit order and spread (studio/features/units-header.tsx)
+  'arrow-right-left',
+  'shuffle',
+  'chart-spline',
 ];
 /** Icons also drawn filled, as `<name>-filled`: a model's star in the model picker once it is a favorite
  * (studio/features/model-picker.tsx), and the keyframe the playhead is on (studio/features/params.tsx). */
@@ -261,7 +272,12 @@ const tracks = {
   'track-row': '<rect x="1.7" y="7" width="20.6" height="10" rx="2.1"/><path d="M14.5 7.4v9.2"/>',
 };
 for (const [name, nodes] of Object.entries(tracks)) fs.writeFileSync(path.join(out, name + '.svg'), svg(nodes, 'none'));
-const NAMES = [...ICONS, ...Object.keys(tracks), ...FILLED.map((n) => `${n}-filled`)];
+// Drawn by hand in studio/icons and kept as they are: a keyframe's two halves, how the value moves into it and out of
+// it (core/key-shape.ts), as the timeline's lanes draw them (studio/features/timeline-keys.tsx).
+const SIDES = ['linear', 'eased', 'hold', 'smooth'];
+const DRAWN = ['movie-camera', 'motion-blur', ...SIDES.flatMap((a) => SIDES.map((b) => `key-${a}-${b}`))];
+for (const name of DRAWN) if (!fs.existsSync(path.join(out, name + '.svg'))) throw new Error(`studio/icons/${name}.svg is missing`);
+const NAMES = [...ICONS, ...Object.keys(tracks), ...FILLED.map((n) => `${n}-filled`), ...DRAWN];
 // the app imports them by name
 const camel = (n: string) => n.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase());
 fs.writeFileSync(

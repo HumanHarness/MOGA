@@ -1,4 +1,4 @@
-// The column wraps every property. The play bar has a bounded shortlist and
+// The play bar has a bounded shortlist and
 // a searchable list, without narrowing the overview of all keyframes.
 import { Hint, IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
@@ -8,7 +8,7 @@ import { playing, playhead, composition } from '../store';
 import { colorOf, tokenTitle } from './choices';
 import { chipTitles, nearestProperties, readout } from './key-strip';
 import { revealParam } from './tsx-nodes';
-import { computed, List, Scroll, signal, Text, untracked, View, type InputRef, type JSX } from 'nsh';
+import { computed, List, Scroll, signal, Text, untracked, View, type InputRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Chip } from '../ui/chip';
 import { PARAM_LOOK } from '../ui/param-look';
@@ -35,50 +35,6 @@ export function focusValue(name: string, t: number) {
   focusParam(name);
   revealParam(focusedParam());
   pressKey(name, t);
-}
-
-export function KeyChips(props: { p: Params; pinned?: (name: string) => JSX.Element }) {
-  const chips = () => [
-    <View>
-      <Chip
-        label={tr('preview.params_all')}
-        count={String(props.p.keys.length)}
-        selected={!filtered()}
-        size="sm"
-        onPress={() => focusParam(null)}
-        testID="param-filter-all"
-      />
-    </View>,
-    ...keyed(props.p).map((x) => (
-      <View>
-        <Chip
-          label={x.label}
-          count={String(x.stops!.length)}
-          icon="diamond-filled"
-          ink={PARAM_LOOK[lookOf(props.p, x.name)].ink}
-          look={filtered() === x.name ? PARAM_LOOK[lookOf(props.p, x.name)] : undefined}
-          size="sm"
-          onPress={() => {
-            focusParam(filtered() === x.name ? null : x.name);
-            revealParam(focusedParam());
-          }}
-          testID={`param-filter-${x.name}`}
-        />
-      </View>
-    )),
-  ];
-  /** The chips, and in the column the picked value's control on its own line after its chip. */
-  const wrapped = () => {
-    const all = chips();
-    const at = props.pinned && filtered() ? keyed(props.p).findIndex((x) => x.name === filtered()) : -1;
-    if (at < 0) return all;
-    return [...all.slice(0, at + 2), <View class="w-full">{props.pinned!(filtered()!)}</View>, ...all.slice(at + 2)];
-  };
-  return (
-    <View class="flex-row flex-wrap gap-(--space-1) px-(--space-2)" testID="param-filters">
-      {wrapped()}
-    </View>
-  );
 }
 
 function pick(name: string) {
@@ -211,7 +167,7 @@ function Strip(props: { p: Params }) {
   const titles = computed(() => chipTitles(props.p.params.filter((x) => x.keyable)));
   // Drop the clock subscription while playing. Scrubbing only changes views
   // when the membership actually changes, never for a distance swap.
-  const visible = computed<Param[]>((previous) => {
+  const visible = computed<Param[]>((previous: Param[] | undefined) => {
     const selected = focusedParam();
     const limit = chipLimit();
     const t = count() <= limit ? 0 : (playing() ? untracked(playhead) : playhead()) - props.p.start;

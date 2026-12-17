@@ -9,23 +9,37 @@ import type { RpcInput } from '../../core/operation-rpc.ts';
 import type { NodeEdit } from '../../core/node-edits.ts';
 import type { GraphFile } from '../../core/node-places.ts';
 import type { TsxTree } from '../../core/tsx-tree.ts';
+import type { TextConversion } from '../../core/text-convert.ts';
 
 /** One edit of one layer's nodes, or (layer null) of the notes and sections written straight in the composition, as
  * write_tsx_nodes takes it. */
 export type LayerEdit = { layer: string | null; edit: NodeEdit };
 /** One attribute of any element (a `<Layer>`'s parent or matte), as set_tsx_attr takes it: its source, or null to take
  * it away. */
-export type AttrEdit = { set: { element: string; attr: string; value: string | null } };
+export type AttrEdit = {
+  set: {
+    guard?: 'layout' | 'mapping' | 'definition' | 'independent' | 'control';
+    expected?: string | null;
+    instance?: string;
+    element: string;
+    attr: string;
+    value: string | null;
+  };
+};
 /** Several attributes in one write, as set_tsx_attrs takes them: the same move of several picked layers. */
 export type AttrsEdit = { sets: AttrEdit['set'][] };
 export type TakeEdit = Pick<RpcInput<'apply_take'>, 'expected' | 'take' | 'targets'>;
 /** What the queue sends, in order: a node edit, an attribute, or several attributes. */
 export type TsxEdit =
+  | { parent: { element: string; parent: string | null } }
+  | { link: { element: string; attr: string; expected: string | null; source?: { element: string; attr: string }; expression?: string; detachAt?: number } }
   | TakeEdit
   | LayerEdit
   | AttrEdit
   | AttrsEdit
   | { bake: { element: string; control: number; before: string } }
+  /** A <Text> as a <Units> over it or an <Outline> around it (convert_text). */
+  | { convert: { element: string; to: TextConversion } }
   | { gesture: import('../../core/tool-panel.ts').Gesture }
   | { consoleTake: import('../../core/tool-console.ts').ConsoleEdit };
 

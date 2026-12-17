@@ -12,8 +12,6 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.MOGA_TEST_TMPROOT ??= os.tmpdir();
-// The Mac capture helper is compiled once per source and kept in the shared temp folder (ops/capture-mac.ts).
-process.env.MOGA_CAPTURE_BUILD ??= process.env.MOGA_TEST_TMPROOT;
 const tmp = fs.mkdtempSync(path.join(process.env.MOGA_TEST_TMPROOT, 'moga-t-'));
 process.env.TMPDIR = tmp;
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(tmp, 'home-'));

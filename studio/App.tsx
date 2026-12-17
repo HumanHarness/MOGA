@@ -7,7 +7,7 @@
 // Each project open is a window of its own (windows.ts), all drawn here from one engine: each window's components work
 // in its scope (scope.ts), so its project, tabs, conversation and layout are its own.
 import { SelectionToolbar } from './features/selection-toolbar';
-import { noteHand, PickToolbar } from './features/pick-toolbar';
+import { noteHand, notePress, PickToolbar } from './features/pick-toolbar';
 import { cleanup, computed, effect, mount, Storage, Text, untracked, View, type ViewRef } from 'nsh';
 import { ResizablePanel, ResizablePanelGroup, type ResizeHandleContext } from 'nsh/base';
 import { ClosingHint, handleState } from './ui/collapse';
@@ -19,13 +19,12 @@ import { Head } from 'nsh/web';
 import { besideMark, follow, H_HANDLE, nearPoint, Panel, PanelBody, PanelHeader, refs, V_HANDLE, windowSize } from './ui/panel';
 import { Icon } from './ui/icon';
 import { IconButton } from './ui/button';
-import { ChatPane } from './features/chat';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
 import { ProjectMenu } from './features/cloud';
 import { ProjectSettingsDialog } from './features/project-settings';
 import './features/inbox';
 import './features/timeline-panel';
-import './features/feedback-panel';
+import './features/feedback-hub';
 import { PreviewPane } from './features/preview';
 import { installAppIcon } from './features/app-icon';
 import { SettingsScreen } from './features/settings';
@@ -33,8 +32,7 @@ import { watchForUpdates } from './features/update';
 import { watchForNewBuild } from './features/web-update';
 import { Rail } from './features/rail';
 import { loadCamera } from './features/camera';
-import { BenchBar, PerfRecorder } from './features/perf-recorder';
-import { benchFromLink } from './features/bake-bench';
+import { PerfRecorder } from './features/perf-recorder';
 import {
   dockBack,
   dragAt,
@@ -57,7 +55,6 @@ import {
 } from './panels';
 import { failures, overall, railNote } from './features/imports';
 import { grow, startPerf, watch } from './perf';
-import { bakeAsShown } from './features/bake-preview';
 import { error, info, launching, loadChats, loadProject, uiLangTag } from './store';
 import { beforeProject } from './before-project';
 import { settingsOpen } from './features/settings-open';
@@ -86,7 +83,6 @@ import './features/panel-guides';
 // the Marketplace: its own panel and rail switch
 import './features/market';
 import { Palette } from './features/palette';
-import { FollowToggle } from './features/follow';
 import { Snackbar } from './features/snackbar';
 import { aiWorking, Launcher } from './features/launcher';
 import { noteActive } from './features/home';
@@ -104,18 +100,6 @@ import { t as tr } from 'nsh/i18n';
 
 // every window has MOGA's own panels
 onScope(() => {
-  registerPanel({
-    id: 'chat',
-    get title() {
-      return tr('panel.chat');
-    },
-    icon: 'message-square',
-    place: 'side',
-    order: 10,
-    render: () => <ChatPane />,
-    // the preview follows the agent while it works (follow.tsx)
-    actions: () => <FollowToggle />,
-  });
   registerPanel({
     id: 'library',
     get title() {
@@ -200,6 +184,7 @@ function Shown(props: { s: Stack; id: string }) {
     <InPanel.Provider value={p.id}>
       <Panel testID={`panel-${p.id}`}>
         <PanelHeader icon={p.icon} title={p.title} handle={p.id} stack={tabsOf(props.s)} front={p.id}>
+          {p.lead?.()}
           {p.actions ? (
             <>
               <View class="flex-1" />
@@ -511,6 +496,7 @@ function App() {
     <View
       class="flex-1 flex-row gap-(--panel-gap) bg-surface-container-highest p-(--panel-gap)"
       onLayout={bind((e) => windowSize.set({ width: e.bounds.size.width, height: e.bounds.size.height }))}
+      onTouchStartCapture={bind(() => notePress())}
       onTouchEndCapture={bind((e) => noteHand(unzoom({ x: e.pageX, y: e.pageY })))}
       onMouseMove={bind((e) => {
         noteActive();
@@ -593,7 +579,6 @@ function App() {
       </If>
       {/* 录制: a bar to find the stretch that stutters, then play and record it (Settings › Diagnostics) */}
       <PerfRecorder />
-      <BenchBar />
       {/* what a shortcut just did (撤回了…), for a moment, and an error until it is closed, over the bottom of the window */}
       {/* a phone shows it over its section, above the bar (features/phone.tsx) */}
       <If when={!phone()}>
@@ -647,6 +632,7 @@ function FloatingPanel(props: { id: string; s: Win }) {
           ) : (
             <Panel testID={`panel-${p.id}`}>
               <PanelHeader icon={p.icon} title={p.title} handle={p.id}>
+                {p.lead?.()}
                 <View class="flex-1" />
                 {p.actions?.()}
                 <IconButton icon="panels-top-left" label={tr('layout.dock_back')} size="sm" onPress={() => dockBack(props.id)} testID={`dock-${p.id}`} />
@@ -693,10 +679,6 @@ settle();
 void start(launchWindow);
 
 startPerf();
-// the preview's seconds baked on this computer while it is quiet (studio/features/bake-preview.ts)
-bakeAsShown();
-// 烘焙测试 started by `?bench=bake` in the web version's address (studio/features/bake-bench.ts)
-benchFromLink();
 // while files come in, the probe watches frames and the UI's redraws (the rail's ring among them)
 const coming = scopedComputed(() => overall() !== undefined);
 scopeEffect(() => (coming() ? watch() : undefined));

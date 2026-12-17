@@ -18,7 +18,7 @@ import {
   toFrames,
 } from './core.ts';
 import { COMPONENT_RULES, componentIssues } from './component-lint.ts';
-export { COMPONENT_ERRORS, schemaReview } from './component-lint.ts';
+export { COMPONENT_ERRORS } from './component-lint.ts';
 import { depthIssues } from './depth.ts';
 import { fpsLabel } from './rate.ts';
 import { cropOf } from './fit.ts';

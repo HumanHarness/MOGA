@@ -10,15 +10,18 @@ import { canonValue, type TsxEl } from './tsx-tree.ts';
 
 /** What a node of each kind takes in `in`: its least and most inputs, all Paths, (`any`) any node that is drawn, as a
  * copy or a layout takes it, or (`points`) particles, an `<Emitter>`'s or a `<Solver>`'s. */
-const TAKES: Record<string, { least: number; most: number; says: string; any?: true; points?: true }> = {
+const TAKES: Record<string, { least: number; most: number; says: string; any?: true; points?: true; text?: true }> = {
   Union: { least: 1, most: Infinity, says: 'one or more Paths' },
   Intersect: { least: 1, most: Infinity, says: 'one or more Paths' },
   Xor: { least: 1, most: Infinity, says: 'one or more Paths' },
   Subtract: { least: 2, most: Infinity, says: 'two or more Paths: the first minus the rest' },
   Morph: { least: 2, most: 2, says: 'exactly two Paths: from and to' },
+  Outline: { least: 1, most: 1, says: 'exactly one <Text>', text: true },
+  Trim: { least: 1, most: 1, says: 'exactly one Path' },
   Repeat: { least: 1, most: Infinity, says: 'one or more nodes: what each copy draws, in order', any: true },
   Row: { least: 1, most: Infinity, says: 'one or more nodes: what it lays out, in order', any: true },
   Column: { least: 1, most: Infinity, says: 'one or more nodes: what it lays out, in order', any: true },
+  Units: { least: 1, most: Infinity, says: 'one or more nodes: what each unit draws, in order', any: true },
   Solver: { least: 1, most: 1, says: 'exactly one set of particles', points: true },
   Instances: { least: 1, most: 1, says: 'exactly one set of particles', points: true },
 };
@@ -27,6 +30,10 @@ const POINTS = new Set(['Emitter', 'Solver']);
 export const isPoints = (kind: string) => POINTS.has(kind);
 /** The kinds whose output is a Path (what a path operation takes), as the engine's `is_path` has them. */
 const PATHS = new Set(['Rect', 'Ellipse', 'Polygon', 'Star', 'Path', ...Object.keys(TAKES).filter((k) => !TAKES[k]!.any && !TAKES[k]!.points)]);
+/** The side inputs a node names besides `in`, each one node: what an `<Instances>` draws and a `<Units>` splits (`of`),
+ * the path an `<Emitter>` gives birth on (`from`) and a `<Text>` runs along (`path`). */
+const SIDE = ['of', 'from', 'path'] as const;
+const sideOf = (n: TsxEl) => SIDE.flatMap((a) => (n.attrs[a] !== undefined && n.tag !== 'Section' ? (refsOf(n.attrs[a]) ?? []) : []));
 const WIRES = new Set(['Draw', 'Output']);
 /** What a file holds for people and agents to read, never drawn (tsx-format.md, notes and markers): a `<Note>` (in a
  * layer or straight in the composition, about the nodes or layers its `about` names), a `<Section>` (the graph view's
@@ -41,14 +48,17 @@ export const isNote = (e: TsxEl) => NOTES.has(e.tag);
  * written between Draw and Output. Any other tag with `in` is a path operation or a layout. */
 export const isEffect = (e: TsxEl) =>
   ['Blur', 'Glow', 'Shadow', 'Displace'].includes(e.tag) || (e.attrs.in !== undefined && !(e.tag in TAKES) && !WIRES.has(e.tag) && !NOTES.has(e.tag));
+/** The kinds a node added to a layer is an effect of (engine/format/src/format.rs `is_effect`): a `<Grade>` too, which is
+ * one once it takes `in`. */
+const EFFECTS = new Set(['Grade', 'Blur', 'Glow', 'Shadow', 'Displace']);
 
 export const takesIn = (kind: string) => kind in TAKES;
 /** Whether a node of this kind takes any node (a copy, a layout), not only Paths. */
 export const takesAny = (kind: string) => TAKES[kind]?.any === true;
 export const isPath = (kind: string) => PATHS.has(kind);
 /** Whether a node of kind `tag` fits what `k` takes, and what it takes when it does not. */
-const fits = (k: (typeof TAKES)[string], tag: string) => (k.points ? isPoints(tag) : k.any ? !isPoints(tag) : isPath(tag));
-const takesWhat = (k: (typeof TAKES)[string]) => (k.points ? 'particles' : k.any ? 'what is drawn' : 'Paths');
+const fits = (k: (typeof TAKES)[string], tag: string) => (k.text ? tag === 'Text' : k.points ? isPoints(tag) : k.any ? !isPoints(tag) : isPath(tag));
+const takesWhat = (k: (typeof TAKES)[string]) => (k.text ? 'a <Text>' : k.points ? 'particles' : k.any ? 'what is drawn' : 'Paths');
 
 /** The ids an `in` value names: `{ref("a")}` or `{[ref("a"), ref("b")]}`; null when it is written any other way. */
 export function refsOf(src: string | undefined): string[] | null {
@@ -84,16 +94,17 @@ export type Graph = {
 export function graphOf(layer: TsxEl): Graph {
   const nodes = layer.children.filter((c) => !WIRES.has(c.tag) && !isNote(c) && !isEffect(c));
   const takes = new Map<string, string[]>();
-  for (const n of nodes) if (takesIn(n.tag)) takes.set(n.id, refsOf(n.attrs.in) ?? []);
+  // one that holds its inputs as children (`<Outline><Text … /></Outline>`) takes nothing by wire
+  for (const n of nodes) if (takesIn(n.tag) && (n.attrs.in !== undefined || !n.children.length)) takes.set(n.id, refsOf(n.attrs.in) ?? []);
   const draw = layer.children.find((c) => c.tag === 'Draw');
   const output = layer.children.find((c) => c.tag === 'Output');
   const effects = layer.children.filter(isEffect);
   return { nodes, takes, draw, output, effects, drawn: (draw && refsOf(draw.attrs.in)) ?? [], notes: layer.children.filter(isNote) };
 }
-/** The nodes that take this one, by `in`, or as a side input: a `<Displace>`'s `map`, an `<Instances>`'s `of`. */
+/** The nodes that take this one, by `in`, or as a side input: a `<Displace>`'s `map`, an `<Instances>`'s `of` (`SIDE`). */
 export const takersOf = (g: Graph, id: string) => [
   ...[...g.takes].filter(([, ins]) => ins.includes(id)).map(([d]) => d),
-  ...g.nodes.filter((n) => n.attrs.of !== undefined && (refsOf(n.attrs.of) ?? []).includes(id)).map((n) => n.id),
+  ...g.nodes.filter((n) => sideOf(n).includes(id)).map((n) => n.id),
   ...g.effects.filter((e) => e.attrs.map !== undefined && (refsOf(e.attrs.map) ?? []).includes(id)).map((e) => e.id),
 ];
 
@@ -108,7 +119,7 @@ export function stateOf(g: Graph, id: string): NodeState {
 export function statesOf(g: Graph): Map<string, NodeState> {
   const taken = new Set<string>();
   for (const ins of g.takes.values()) for (const i of ins) taken.add(i);
-  for (const n of g.nodes) if (n.attrs.of !== undefined) for (const i of refsOf(n.attrs.of) ?? []) taken.add(i);
+  for (const n of g.nodes) for (const i of sideOf(n)) taken.add(i);
   for (const e of g.effects) if (e.attrs.map !== undefined) for (const i of refsOf(e.attrs.map) ?? []) taken.add(i);
   const drawn = new Set(g.drawn);
   return new Map(g.nodes.map((n) => [n.id, taken.has(n.id) ? 'taken' : drawn.has(n.id) ? 'drawn' : 'unused']));
@@ -235,6 +246,7 @@ export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: R
   if (layer.children.some((c) => c.id === node.id)) return refuse(`\`${node.id}\` is taken in layer \`${layer.id}\``);
   if (WIRES.has(node.tag)) return refuse(`a layer has one <${node.tag}>, written with it`);
   if (NOTES.has(node.tag)) return inputs.length ? refuse(`a <${node.tag}> takes no inputs; its \`about\` names what it is about`) : addNote(layer, node);
+  if (EFFECTS.has(node.tag)) return addEffect(layer, node, inputs);
   const takes = TAKES[node.tag];
   if (takes) {
     if (inputs.length < takes.least || inputs.length > takes.most) return refuse(`<${node.tag}> takes ${takes.says}; ${inputs.length} picked`);
@@ -247,6 +259,28 @@ export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: R
   const el: TsxEl = { id: node.id, tag: node.tag, attrs: { ...node.attrs, ...(takes ? { in: refList(inputs) } : {}) }, children: [] };
   const drawn = [...g.drawn.filter((d) => !inputs.includes(d)), node.id];
   return { ok: true, layer: rebuild(layer, [...g.nodes, el], drawn) };
+}
+
+/** An effect added to the chain from Draw to Output (nodes.md, writes): it takes the picture it is given (`inputs`, Draw
+ * or an effect), else the one Output shows, so it is put after the last picture; what took that picture, the next
+ * effect or Output, takes the new effect instead. */
+function addEffect(layer: TsxEl, node: { id: string; tag: string; attrs?: Record<string, string> }, inputs: string[]): Written {
+  const g = graphOf(layer);
+  if (!g.draw || !g.output) return refuse(`layer \`${layer.id}\` has no <Draw> and <Output> for <${node.tag}> to go between`);
+  const pictures = new Set([g.draw.id, ...g.effects.map((e) => e.id)]);
+  const shown = refsOf(g.output.attrs.in)?.[0] ?? g.draw.id;
+  const from = inputs.length ? inputs : [shown];
+  if (from.length !== 1 || !pictures.has(from[0]!))
+    return refuse(
+      `<${node.tag}> takes exactly one picture: \`${g.draw.id}\` (the <Draw>) or an effect (${[...pictures].join(', ')}); ${from.join(', ')} given`,
+    );
+  const after = from[0]!;
+  const el: TsxEl = { id: node.id, tag: node.tag, attrs: { ...node.attrs, in: refOne(after) }, children: [] };
+  const children = layer.children.map((c) =>
+    (c === g.output || g.effects.includes(c)) && refsOf(c.attrs.in)?.[0] === after ? { ...c, attrs: { ...c.attrs, in: refOne(node.id) } } : c,
+  );
+  children.splice(children.findIndex((c) => c.id === after) + 1, 0, el);
+  return { ok: true, layer: { ...layer, children } };
 }
 
 /** delete_nodes: the nodes and every reference to them. Refused when a port that takes one would be left short; a node

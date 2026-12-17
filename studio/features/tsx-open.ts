@@ -35,8 +35,15 @@ export const FLASH_MS = 1200;
  * same file, read or written again), cleared FLASH_MS later unless the text changed again since. */
 export const tsxFlash = scoped<{ revision: number; lines: number[] } | null>(null);
 
-/** Who waits for each edit made, in the order they were made: told true once it is written, false once refused. */
-const waiting = perScope(() => ({ edits: [] as ((written: boolean) => void)[] }));
+/** Reveal a placement when this file has loaded. Switching tabs or a failed read cancels the request. */
+export function whenTsxReady(path: string, run: () => void) {
+  const state = tsxState();
+  if (state.path !== path || state.phase === 'failed') return;
+  if (state.tree) return run();
+  waiting(here()).onRead = run;
+}
+
+const waiting = perScope(() => ({ onRead: undefined as (() => void) | undefined, edits: [] as ((written: boolean) => void)[] }));
 
 /** One event into the machine, and what it answers sent. */
 export function tsxEvent(e: TsxEvent, s: Win = here()) {
@@ -52,6 +59,12 @@ export function tsxEvent(e: TsxEvent, s: Win = here()) {
     // a file that could not be read refuses the edits still to send; another file opened drops the edits of this one
     if (e.type === 'unread' && after.phase === 'failed') answers(w.edits.length, false);
     if (before.path !== after.path) answers(w.edits.length, false);
+    if (before.path !== after.path || after.phase === 'failed') w.onRead = undefined;
+    if (after.tree && w.onRead) {
+      const run = w.onRead;
+      w.onRead = undefined;
+      run();
+    }
     for (const o of out) send(o, s);
   });
 }
@@ -77,33 +90,45 @@ function send(o: TsxSend, s: Win) {
     );
   else {
     const written =
-      'take' in o.edit
-        ? rpc('apply_take', { path: o.path, ...o.edit }, s)
-        : op<{ tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>(
-            'bake' in o.edit
-              ? 'bake_control'
-              : 'consoleTake' in o.edit
-                ? 'apply_tool_console'
-                : 'gesture' in o.edit
-                  ? 'apply_tool_gesture'
-                  : 'sets' in o.edit
-                    ? 'set_tsx_attrs'
-                    : 'set' in o.edit
-                      ? 'set_tsx_attr'
-                      : 'write_tsx_nodes',
-            'bake' in o.edit
-              ? { path: o.path, ...o.edit.bake }
-              : 'consoleTake' in o.edit
-                ? { path: o.path, ...o.edit.consoleTake }
-                : 'gesture' in o.edit
-                  ? { path: o.path, ...o.edit.gesture }
-                  : 'sets' in o.edit
-                    ? { path: o.path, sets: o.edit.sets }
-                    : 'set' in o.edit
-                      ? { path: o.path, ...o.edit.set }
-                      : { path: o.path, layer: o.edit.layer, edit: o.edit.edit },
-            s,
-          );
+      'parent' in o.edit
+        ? op('set_parent', { composition: o.path.slice('compositions/'.length, -4), ...o.edit.parent }, s).then(() =>
+            op<{ tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>('read_tsx', { path: o.path }, s),
+          )
+        : 'take' in o.edit
+          ? rpc('apply_take', { path: o.path, ...o.edit }, s)
+          : op<{ tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>(
+              'link' in o.edit
+                ? 'link_value'
+                : 'bake' in o.edit
+                  ? 'bake_control'
+                  : 'convert' in o.edit
+                    ? 'convert_text'
+                    : 'consoleTake' in o.edit
+                      ? 'apply_tool_console'
+                      : 'gesture' in o.edit
+                        ? 'apply_tool_gesture'
+                        : 'sets' in o.edit
+                          ? 'set_tsx_attrs'
+                          : 'set' in o.edit
+                            ? 'set_tsx_attr'
+                            : 'write_tsx_nodes',
+              'link' in o.edit
+                ? { composition: o.path.slice('compositions/'.length, -4), ...o.edit.link }
+                : 'bake' in o.edit
+                  ? { path: o.path, ...o.edit.bake }
+                  : 'convert' in o.edit
+                    ? { path: o.path, ...o.edit.convert }
+                    : 'consoleTake' in o.edit
+                      ? { path: o.path, ...o.edit.consoleTake }
+                      : 'gesture' in o.edit
+                        ? { path: o.path, ...o.edit.gesture }
+                        : 'sets' in o.edit
+                          ? { path: o.path, sets: o.edit.sets }
+                          : 'set' in o.edit
+                            ? { path: o.path, ...o.edit.set }
+                            : { path: o.path, layer: o.edit.layer, edit: o.edit.edit },
+              s,
+            );
     void written.then(
       (r) => (
         s.run(() => tsxLines.set({ text: r.text, lines: r.lines })),

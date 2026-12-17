@@ -3,48 +3,52 @@ import { nearbyRows, RangeHeader } from './tab-range-header';
 import { seek } from './feedback';
 import { onFrame, previewTime } from './time-source';
 import { TRANSFORM } from './tsx-layers';
-import { attributeOffset } from '../../core/tool-bindings.ts';
-import { ReferenceField } from './tsx-reference';
 import { Picker } from '../ui/select';
 import { findElement } from '../../core/tsx-attr.ts';
 import { windowOf } from '../../core/tsx-time.ts';
-import { sliderOf } from '../../core/tool-panel.ts';
+import { rows as timelineData, rowsOf } from './timeline-rows';
 import { cameraAt } from '../../core/tool-mapping.ts';
 import { controlSections } from '../../core/tool-console.ts';
 import { ConsoleControl } from './control-console';
 import { ParameterControl } from './camera-pad';
 import { viewOnlyNow } from './read-only';
-import { computed, List, Scroll, signal, Text, untracked, View } from 'nsh';
+import { cleanup, type ScrollRef, type ViewRef, computed, List, Scroll, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { activeTab, playhead } from '../store';
-import { here, scoped, scopedComputed } from '../scope';
+import { here, perScope, scoped, scopedComputed } from '../scope';
 import { op } from '../api';
 import { playing } from '../store';
 import { held } from './held-param';
 import { Button, IconButton } from '../ui/button';
-import { ColorValue } from '../ui/color';
-import { TextField } from '../ui/field';
-import { Branch, NODE_HEIGHT, TREE_SELECTION } from './preview-branch';
-import { Row, PropertyName } from './tsx-tree-row';
-import { nodeIcon, nodeLabel } from './node-look';
-import { NumberField, Slider } from '../ui/scrub';
-import { Switch } from '../ui/switch';
-import { holdTsx, setTsx, tsxDraft, type TsxValueAt } from './held-tsx';
+import { PropertyRow } from './param-rows';
+import { Branch, NODE_HEIGHT } from './preview-branch';
+import { Row } from './tsx-tree-row';
+import { cameraMark, nodeIcon, nodeLabel } from './node-look';
 import { iconsOnly } from './tab-layout';
 import { editTsx, tsxState, tsxOpen, tsxFormat } from './tsx-open';
-import { byName, filtered, focusParam, lookOf, params, shown, stopHere, toggleKey, type Param } from './params';
+import { DrivenField } from './graph-focus';
+import { TextValues, type RowProps } from './text-values';
+import { readMap } from '../../core/tsx-mapping.ts';
+import { rigControls } from '../../core/tsx-inputs.ts';
+import { RigField, showRig } from './rig-field';
+import { Field } from './tsx-field';
+import { valueOf } from '../../core/tsx-values.ts';
+import { byName, focusParam, lookOf, params, stopHere, toggleKey, type Param } from './params';
 import { PARAM_LOOK } from '../ui/param-look';
-import { attributes, keyCounts, layersOf } from './tsx-keys';
+import { attributes, keyCounts, layersOf, propertyControl } from './tsx-keys';
+import { CameraValues, showSection } from './camera-values';
+import { attrLabel } from './attr-labels';
+import { transformOf } from './tsx-transform-3d';
 import { shownPhase } from './tsx-phase';
 import { layersPick, pickedLayer, pickedLayers, pickedNode } from './tsx-pick';
 import { howOf, nextSel } from './graph-gesture';
 import { LayersHeader } from './tsx-layers-header';
 import { pickTsx, tsxPick } from './tsx-picked';
-import { valuesAt } from './stage-values';
-import { keyAt, sourceOf, valueAt, valueOf, type Value } from '../../core/tsx-values.ts';
+import { engineValueAt } from './tsx-engine-values';
+import { ScaleRow, scaleRowFits } from './scale-row';
+import { SCALE_ATTRS } from '../../core/scale-lock.ts';
 
-// Each file keeps its tree and its expanded property groups independently.
 const files = scoped<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
 const empty = new Set<string>();
 const path = () => tsxOpen()?.path ?? '';
@@ -61,10 +65,14 @@ function toggle(key: string) {
   if (!next.delete(key)) next.add(key);
   remember(next);
 }
-export function reveal(layer: string, node?: string) {
+export function revealAttribute(layer: string) {
+  remember(new Set([...opened(), groupKey(layer)]));
+}
+export function reveal(layer: string, node?: string, properties = false) {
   const next = new Set(opened());
   next.add(layer);
   if (node) next.add(layer + '/' + node);
+  else if (properties) next.add(groupKey(layer));
   remember(next);
 }
 
@@ -83,6 +91,7 @@ export function revealParam(x: Param | null) {
   const next = new Set(opened());
   const [layer, node] = x.name.split('/');
   const owner = x.owner ?? layer!;
+  if (owner) showSection(next, owner, x.name.split('/').at(-1)!);
   if (!owner) {
     next.delete('@layout/closed');
     next.add('@layout/global');
@@ -94,6 +103,39 @@ export function revealParam(x: Param | null) {
   remember(next);
 }
 
+const rows = perScope(() => ({ refs: new Map<string, ViewRef>(), view: undefined as ScrollRef | undefined, offset: 0, pending: '' }));
+function scrollToParam(key: string) {
+  const state = rows(),
+    row = state.refs.get(key),
+    view = state.view;
+  if (!row || !view || state.pending !== key) return;
+  void Promise.all([view.measure(), row.measure()])
+    .then(([box, at]) => {
+      if (!box || !at || state.pending !== key || state.refs.get(key) !== row) return;
+      state.pending = '';
+      view.scrollTo({ y: Math.max(0, state.offset + at.pagePosition.y - box.pagePosition.y - (key.endsWith('/lens') ? 116 : 28)), animated: false });
+    })
+    .catch(() => {});
+}
+export function revealMapping(path: string[], attr: string) {
+  const key = path.join('/') + '/' + attr,
+    x = byName().get(key);
+  const state = rows();
+  state.pending = key;
+  if (x?.owner === '') {
+    revealParam(x);
+    state.view?.scrollTo({ y: 0, animated: false });
+    state.pending = '';
+  } else {
+    if (path.length === 1) {
+      const next = new Set(opened());
+      next.add(groupKey(path[0]!));
+      showSection(next, path[0]!, attr);
+      remember(next);
+    } else reveal(path[0]!, path.at(-1)!);
+    scrollToParam(key);
+  }
+}
 function GlobalValues(props: { inset?: boolean }) {
   return (
     <View class="gap-(--space-2) px-(--space-2)" testID="tsx-global">
@@ -113,42 +155,8 @@ export const tsxShown = () => activeTab()?.kind === 'tsx' && !iconsOnly();
 
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 
-/** The engine's own values at a time of the open nodes' values written as keyframes or an expression, by node/attr
- * (stage-values.ts), as last answered, and the time and file revision they are for. A row reads the value at the
- * playhead from here when it is for that time and that file; until then (asked, on its way) or where the engine has
- * none (the DOM stage, a value it does not answer) it works out straight-line keyframes itself, or shows nothing. */
-const engineNow = scoped<{ t: number; revision: number; open: ReadonlySet<string>; values: Record<string, unknown> } | null>(null);
-/** The time, revision and open rows asked for last: a read asks once for them, as a list on screen asks for its rows. */
-let asked: { t: number; revision: number; open: ReadonlySet<string> } | null = null;
-
-function askEngine(t: number, revision: number, open: ReadonlySet<string>) {
-  if (asked && asked.t === t && asked.revision === revision && asked.open === open) return;
-  asked = { t, revision, open };
-  const wants: { id: string; attr: string }[] = [];
-  for (const l of layersOf(untracked(tsxState).tree?.root ?? []))
-    for (const n of l.children)
-      if (open.has(`${l.id}/${n.id}`))
-        for (const [attr, src] of Object.entries(n.attrs)) {
-          const k = valueOf(src).kind;
-          if (k === 'keys' || k === 'source') wants.push({ id: n.id, attr });
-        }
-  if (!wants.length) return;
-  const mine = asked;
-  void valuesAt(wants, t).then((v) => asked === mine && engineNow.set({ t, revision, open, values: v ?? {} }));
-}
-
-/** The engine's value of node/attr at the playhead, or null while there is none for this time and file. */
-function engineValue(node: string, attr: string): unknown {
-  const t = playhead();
-  const revision = tsxState().revision;
-  const open = inspected();
-  const e = engineNow();
-  if (!e || e.t !== t || e.revision !== revision || e.open !== open) {
-    queueMicrotask(() => askEngine(t, revision, open));
-    return null;
-  }
-  return e.values[`${node}/${attr}`] ?? null;
-}
+/** The engine's value of node/attr at the playhead for the rows open now (tsx-engine-values.ts). */
+const engineValue = (node: string, attr: string) => engineValueAt(node, attr, inspected());
 
 export function TsxNodes() {
   return (
@@ -162,9 +170,23 @@ const sections = scopedComputed(() => {
   const file = tsxOpen();
   return file && !viewOnlyNow() ? controlSections(file.path, file.tree) : null;
 });
+type InlineItem = NonNullable<ReturnType<typeof sections>>['independent'][number];
+const compactControl = (item: InlineItem) => item.at.binding?.owner !== undefined && !item.at.sources;
+function IndependentControl(props: { item: InlineItem; inset?: boolean }) {
+  const expanded = signal(false);
+  return (
+    <View class={props.inset ? 'gap-(--space-1)' : 'px-(--space-3) gap-(--space-1)'} testID="inline-parameters">
+      <ParameterControl read={() => props.item} options={{ expanded: expanded(), toggle: () => expanded.set(!expanded()) }} />
+      <If when={expanded()}>
+        <BakeControl item={props.item} />
+      </If>
+    </View>
+  );
+}
 function InlineControls(props: { layer?: string; inset?: boolean }) {
   const layer = () => props.layer ?? '';
   const controls = () => sections()?.groups.get(layer()) ?? [];
+  const rows = computed(() => controls().filter(compactControl));
   const consoleHere = () => sections()?.consoleLayer === layer();
   const key = () => JSON.stringify([tsxOpen()?.path, layer()]);
   return (
@@ -172,13 +194,26 @@ function InlineControls(props: { layer?: string; inset?: boolean }) {
       <Each of={[key()]} key={(k) => k}>
         {() => (
           <View class="gap-(--space-2) pb-(--space-2)">
-            <Each of={params()?.params.filter((x) => x.owner === layer()) ?? []} key={(x: Param) => x.name}>
+            <Each
+              of={params()?.params.filter((x) => x.owner === layer() && !rows().some((item) => item.element + '/value' === x.name)) ?? []}
+              key={(x: Param) => x.name}
+            >
               {(x: () => Param) => (
-                <View class="flex-row items-center gap-(--space-2)">
-                  <PropertyName x={x()} label={x().label} id={'control-' + x().name} />
+                <PropertyRow
+                  p={params() ?? undefined}
+                  x={x()}
+                  label={x().label}
+                  id={'control-' + x().name}
+                  focusId={'control-' + x().name + '-focus'}
+                  focus={() => focusParam(x().name)}
+                  field="wide"
+                >
                   <Text class={SMALL + ' truncate text-muted-foreground'}>{x().name}</Text>
-                </View>
+                </PropertyRow>
               )}
+            </Each>
+            <Each of={rows()} key={(it) => JSON.stringify([it.index, it.element])}>
+              {(it) => <IndependentControl item={it()} inset={props.inset} />}
             </Each>
             <If when={consoleHere()}>
               <>
@@ -188,7 +223,7 @@ function InlineControls(props: { layer?: string; inset?: boolean }) {
                 </Each>
               </>
             </If>
-            <If when={controls().length > 0}>
+            <If when={controls().length > rows().length}>
               <SingleControl inset={props.inset} layer={layer()} />
             </If>
           </View>
@@ -199,12 +234,15 @@ function InlineControls(props: { layer?: string; inset?: boolean }) {
 }
 function SingleControl(props: { layer: string; inset?: boolean }) {
   const selection = signal<{ path: string; index: number } | null>(null);
-  const all = () => sections()?.groups.get(props.layer) ?? [];
+  const all = () =>
+    sections()
+      ?.groups.get(props.layer)
+      ?.filter((it) => !compactControl(it)) ?? [];
   const options = computed(() => {
     const list = all(),
       file = tsxOpen();
     if (!file || !list.some((it) => it.at.camera)) return list;
-    const camera = cameraAt(file.tree, playhead());
+    const camera = cameraAt(file.tree, playhead(), file.path === rowsOf() || file.path === 'compositions/' + rowsOf() + '.tsx' ? timelineData() : null);
     return list.filter((it) => !it.at.camera || it.element === camera);
   });
   const pick = computed(() => {
@@ -349,7 +387,7 @@ function elements() {
   return [...new Set([...direct, ...layersOf(direct)])].filter((el) => el.tag !== 'Null' || !inputs.has(el.id));
 }
 
-function locate(id: string) {
+export function locate(id: string) {
   const tree = tsxOpen()?.tree;
   if (!tree) return;
   const at = findElement(tree, id);
@@ -359,6 +397,13 @@ function locate(id: string) {
 }
 
 function TsxRows() {
+  const state = rows();
+  cleanup(() => {
+    state.view = undefined;
+    state.offset = 0;
+    state.pending = '';
+    state.refs.clear();
+  });
   const all = computed(elements);
   const globalOpen = () =>
     opened().has('@layout/global') ||
@@ -431,7 +476,13 @@ function TsxRows() {
             }}
           />
         </If>
-        <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="tsx-rows">
+        <Scroll
+          ref={(r) => (state.view = r)}
+          onScroll={(e) => (state.offset = e.offset.y)}
+          class="min-h-0 flex-1"
+          contentClass="gap-(--space-1) pb-(--space-2)"
+          testID="tsx-rows"
+        >
           <If when={globalOpen()}>
             <GlobalValues />
           </If>
@@ -454,6 +505,26 @@ function LayerValues(props: { only?: boolean; layer: TsxEl; more: boolean }) {
           </View>
         </Branch>
       </If>
+      <If when={props.layer.tag === 'Null' && !props.only}>
+        <View class="ml-(--space-8)">
+          <Button
+            size="sm"
+            variant="text"
+            icon="workflow"
+            label={tr('graph.controls')}
+            testID={'rig-open-' + props.layer.id}
+            onPress={() => showRig(props.layer.id)}
+          />
+          <Each of={Object.entries(rigControls(props.layer))} key={(r) => r[0] + r[1].type}>
+            {(r) => (
+              <View class="flex-row h-10 items-center gap-(--space-1)">
+                <Text class={SMALL + ' text-foreground'}>{r()[0]}</Text>
+                <RigField el={props.layer} name={r()[0]} control={r()[1]} id={'control-' + props.layer.id + '-' + r()[0]} />
+              </View>
+            )}
+          </Each>
+        </View>
+      </If>
       <NodeValues only={props.only} layer="" node={props.layer} more={props.more} />
     </View>
   );
@@ -474,6 +545,7 @@ function LayerRow(props: { layer: TsxEl }) {
     <View>
       <Row
         icon={props.layer.tag === 'Layer' ? 'layers' : nodeIcon(props.layer)}
+        tone={props.layer.tag === 'Camera' ? cameraMark.tone : undefined}
         keys={count(props.layer.id)}
         only={keys()}
         onKeys={() => showKeys(props.layer.id)}
@@ -552,20 +624,28 @@ function LayerRow(props: { layer: TsxEl }) {
 }
 
 function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: boolean }) {
-  // Reserve 216 pt for label, field, key and gaps after one or two lanes.
-  const compact = signal(false);
+  const transform = computed(() => (props.layer ? [] : transformOf(tsxState().tree, props.node)));
+  // its transform shown at the defaults it is drawn with where it does not write them (tsx-transform-3d.ts)
+  const sources = computed(() => ({ ...Object.fromEntries(transform()), ...attributes(props.node, tsxState().tree ?? undefined) }));
   const visibleNames = () => {
-    const attrs = Object.keys(props.node.attrs).filter((a) => a !== 'id');
+    const attrs = Object.keys(sources()).filter((a) => a !== 'id' && (props.only || !Object.hasOwn(rigControls(props.node), a)));
     if (props.layer) return attrs;
-    if (props.node.tag === 'Layer') return [...new Set([...TRANSFORM, ...attrs.filter((a) => !['start', 'duration', 'end', 'fps', 'time'].includes(a))])];
-    return attrs.filter((a) => !['start', 'duration', 'end', 'fps', 'time', 'src', 'target'].includes(a));
+    if (props.node.tag === 'Layer') return [...new Set([...TRANSFORM, ...attrs.filter((a) => !['start', 'duration', 'end', 'fps'].includes(a))])];
+    // its transform first, 3D under a camera (tsx-transform-3d.ts), then what else it writes
+    const own = transform().map(([name]) => name);
+    return [...new Set([...own, ...attrs.filter((a) => !['start', 'duration', 'end', 'fps', 'src'].includes(a))])];
   };
-  const names = computed(() =>
-    visibleNames().filter((a) => !props.only || byName().get([props.layer, props.node.id, a].filter(Boolean).join('/'))?.stops?.length),
-  );
-  const sources = computed(() => attributes(props.node));
+  // scale, scaleX, scaleY and scaleZ as one row with a proportion lock (scale-row.tsx), where the first of them stands
+  const oneScale = computed(() => !props.layer && scaleRowFits(sources()));
+  const names = computed(() => {
+    const shown = visibleNames().filter((a) => !props.only || byName().get([props.layer, props.node.id, a].filter(Boolean).join('/'))?.stops?.length);
+    if (!oneScale()) return shown;
+    const first = shown.findIndex((a) => (SCALE_ATTRS as readonly string[]).includes(a));
+    return shown.filter((a, i) => i === first || !(SCALE_ATTRS as readonly string[]).includes(a)).map((a, i) => (i === first ? 'scale' : a));
+  });
+  const sourceOf = (name: string) => (name === 'scale' && oneScale() ? SCALE_ATTRS.map((a) => sources()[a] ?? '').join('|') : sources()[name]!);
   return (
-    <View onLayout={(e) => compact.set(e.bounds.size.width < 216 + (props.layer ? 56 : 32))} testID={`tsx-values-${props.node.id}`}>
+    <View testID={`tsx-values-${props.node.id}`}>
       <If
         when={names().length > 0}
         else={
@@ -576,36 +656,61 @@ function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: 
           </Branch>
         }
       >
-        {/* a row is made again when its source changes: its field is the kind the new source is */}
-        <Each of={names().map((name) => ({ name, src: sources()[name]! }))} key={(x: { name: string; src: string }) => `${x.name}=${x.src}`}>
-          {(x: () => { name: string; src: string }) => (
-            <ValueRow
-              last={!props.more && names().at(-1) === x().name}
-              compact={compact()}
-              layer={props.layer}
-              node={props.node.id}
-              name={x().name}
-              src={x().src}
-            />
-          )}
-        </Each>
+        <If
+          when={!props.layer && !props.only && props.node.tag === 'Camera'}
+          else={
+            <If
+              when={!props.layer && props.node.tag === 'Text'}
+              else={
+                <View>
+                  {/* a row is made again when its source changes: its field is the kind the new source is */}
+                  <Each of={names().map((name) => ({ name, src: sourceOf(name) }))} key={(x: { name: string; src: string }) => `${x.name}=${x.src}`}>
+                    {(x: () => { name: string; src: string }) => (
+                      <If
+                        when={x().name === 'scale' && oneScale()}
+                        else={
+                          <ValueRow
+                            last={!props.more && names().at(-1) === x().name}
+                            layer={props.layer}
+                            tag={props.node.tag}
+                            node={props.node.id}
+                            name={x().name}
+                            src={x().src}
+                          />
+                        }
+                      >
+                        <ScaleRow last={!props.more && names().at(-1) === x().name} node={props.node} sources={sources()} />
+                      </If>
+                    )}
+                  </Each>
+                </View>
+              }
+            >
+              <TextValues node={props.node} names={names()} sources={sources()} all={!props.only} more={props.more} row={ValueRow} />
+            </If>
+          }
+        >
+          <CameraValues node={props.node} names={names()} sources={sources()} opened={opened} toggle={toggle} row={ValueRow} />
+        </If>
       </If>
     </View>
   );
 }
 
-function ValueRow(props: { last: boolean; compact: boolean; layer: string; node: string; name: string; src: string }) {
-  const v = () => valueOf(props.src);
+function ValueRow(props: RowProps) {
+  const v = computed(() => (props.src === '' ? { kind: 'ref' as const, ids: [], list: false } : valueOf(props.src)));
   const id = () => `tsx-value-${props.node}-${props.name}`;
   const at = { layer: props.layer, node: props.node, attr: props.name };
-  const slider = computed(() => {
-    const tree = tsxState().tree,
-      value = v();
-    if (!tree || !(value.kind === 'number' || (value.kind === 'keys' && value.numeric))) return null;
-    return sliderOf(tree, props.layer ? props.layer + '/' + props.node : props.node, props.name);
+  const element = () => (props.layer ? props.layer + '/' + props.node : props.node);
+  const control = computed(() => propertyControl(tsxState().tree, element(), props.tag, props.name, v()));
+  const x = () => byName().get(element() + '/' + props.name);
+  const state = rows(),
+    key = [props.layer, props.node, props.name].filter(Boolean).join('/');
+  let ref: ViewRef | undefined;
+  cleanup(() => {
+    if (state.refs.get(key) === ref) state.refs.delete(key);
   });
-  const x = () => byName().get([props.layer, props.node, props.name].filter(Boolean).join('/'));
-  const stack = () => props.compact || !!slider();
+  const driven = readMap(props.src);
   /** Source written as typed (an expression, keyframes of text): no draft, nothing on the stage. */
   const source = (src: string) =>
     void editTsx(
@@ -614,183 +719,56 @@ function ValueRow(props: { last: boolean; compact: boolean; layer: string; node:
         : { layer: props.layer, edit: { edit: 'value', node: props.node, attr: props.name, value: src } },
     );
   return (
-    <Branch nested={!!props.layer} last={props.last} anchor={stack() ? 16 : 20}>
-      <View class="ml-(--space-8) py-(--space-1)">
-        <View
-          class={
-            TREE_SELECTION +
-            ' px-(--space-2) py-(--space-1) gap-(--space-1) ' +
-            (stack() ? '' : 'min-h-9 flex-row items-center ') +
-            (x() && filtered() === x()!.name ? PARAM_LOOK[lookOf(params()!, x()!.name)].fill : 'hover:bg-accent')
+    <Branch nested={!!props.layer} last={props.last}>
+      <View
+        class={(props.step ? 'ml-(--space-12)' : 'ml-(--space-8)') + ' py-(--space-1)'}
+        ref={(r) => {
+          ref = r;
+          state.refs.set(key, r);
+        }}
+        onLayout={() => {
+          if (state.pending === key) scrollToParam(key);
+        }}
+      >
+        <PropertyRow
+          p={params() ?? undefined}
+          x={x()}
+          label={
+            props.label ??
+            attrLabel(props.tag, props.name) +
+              (props.tag === 'Camera' && ((props.name === 'lens' && v().kind !== 'text') || props.name === 'aperture') ? ' px' : '')
           }
-          testID={id()}
+          source={props.name}
+          id={id()}
+          focusId={id() + '-focus'}
+          field={x()?.type === 'color' ? 'color' : x()?.type === 'boolean' ? 'boolean' : control().field}
+          focus={() => focusParam(x()!.name)}
         >
-          <View class={stack() ? 'h-6 flex-row' : 'min-w-0 flex-1 flex-row'}>
-            <PropertyName x={x()} label={props.name} id={id()} />
-          </View>
-          <View class={(stack() || x() ? '' : 'flex-1 ') + 'flex-row items-center justify-end gap-(--space-1)'}>
-            <Field param={x()} slider={slider} v={v()} at={at} id={id()} source={source} />
-          </View>
-        </View>
+          <If
+            when={driven}
+            else={
+              <>
+                <Field engineValue={engineValue} param={x()} control={control} v={v()} at={at} id={id()} source={source} />
+                <If when={x()?.keyable ? x() : null}>
+                  {(item) => (
+                    <IconButton
+                      size="sm"
+                      testID={id() + '-key'}
+                      icon={stopHere(params()!, item()) ? 'diamond-filled' : 'diamond-plus'}
+                      label={stopHere(params()!, item()) ? tr('preview.params_key_remove') : tr('preview.params_key_add')}
+                      tone={PARAM_LOOK[lookOf(params()!, item().name)].ink}
+                      disabled={playhead() < (item().node?.offset ?? 0)}
+                      onPress={() => void toggleKey(params()!, item())}
+                    />
+                  )}
+                </If>
+              </>
+            }
+          >
+            <DrivenField target={{ element: element(), attr: props.name }} id={id()} />
+          </If>
+        </PropertyRow>
       </View>
     </Branch>
-  );
-}
-
-/** A number's held value: written as the number, or as a keyframe at the playhead when it has keyframes. */
-function numberAt(at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>, v: Value, offset: number): TsxValueAt {
-  const keys = v.kind === 'keys' ? v.stops : null;
-  return {
-    ...at,
-    read: (src) => {
-      const now = src === undefined ? undefined : valueOf(src);
-      return now?.kind === 'number' ? now.n : now?.kind === 'keys' && now.numeric ? valueAt(now.stops, Math.max(0, untracked(playhead) - offset)) : undefined;
-    },
-    source: (n) =>
-      sourceOf(
-        keys ? { kind: 'keys', stops: keyAt(keys, Math.max(0, untracked(playhead) - offset), n as number), numeric: true } : { kind: 'number', n: n as number },
-      ),
-  };
-}
-const colorAt = (at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>): TsxValueAt => ({
-  ...at,
-  read: (src) => {
-    const now = src === undefined ? undefined : valueOf(src);
-    return now?.kind === 'color' ? now.color : undefined;
-  },
-  source: (c) => sourceOf({ kind: 'color', color: c as string }),
-});
-
-function Field(props: {
-  param?: Param;
-  slider: () => ReturnType<typeof sliderOf>;
-  v: Value;
-  at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>;
-  id: string;
-  source: (src: string) => void;
-}) {
-  const v = props.v;
-  const name = props.at.attr;
-  if (v.kind === 'number' || (v.kind === 'keys' && v.numeric)) {
-    const tree = untracked(tsxState).tree;
-    const offset = props.param?.node?.offset ?? (tree ? attributeOffset(tree, props.at.node, name) : 0);
-    const focus = () => {
-      if (props.param && filtered() !== props.param.name) focusParam(props.param.name);
-    };
-    const local = () => Math.max(0, playhead() - offset);
-    const held = numberAt(props.at, v, offset);
-    const keys = v.kind === 'keys' ? v.stops : null;
-    const sampled = () => (props.param && params() ? Number(shown(params()!, props.param)) : null);
-    const now = () => (tsxDraft(props.at) as number | undefined) ?? sampled() ?? (keys ? valueAt(keys, local()) : (v as { n: number }).n);
-    return (
-      <>
-        <If
-          when={props.slider()}
-          else={
-            <NumberField
-              value={now()}
-              min={-1e6}
-              max={1e6}
-              step={0.01}
-              onChange={(n) => {
-                focus();
-                holdTsx(held, n);
-              }}
-              onEnd={(n) => void setTsx(held, n)}
-              label={name}
-              testID={`${props.id}-field`}
-            />
-          }
-        >
-          {(range) => (
-            <View class="flex-1">
-              <Slider
-                label={name}
-                size="sm"
-                value={now()}
-                min={range().min}
-                max={range().max}
-                step={range().step}
-                onChange={(n) => {
-                  focus();
-                  holdTsx(held, n);
-                }}
-                onEnd={(n) => void setTsx(held, n)}
-                testID={props.id + '-slider'}
-              />
-            </View>
-          )}
-        </If>
-        <If when={props.param}>
-          {(x) => (
-            <IconButton
-              size="sm"
-              testID={props.id + '-key'}
-              icon={stopHere(params()!, x()) ? 'diamond-filled' : 'diamond-plus'}
-              label={stopHere(params()!, x()) ? tr('preview.params_key_remove') : tr('preview.params_key_add')}
-              tone={PARAM_LOOK[lookOf(params()!, x().name)].ink}
-              disabled={playhead() < offset}
-              onPress={() => void toggleKey(params()!, x())}
-            />
-          )}
-        </If>
-      </>
-    );
-  }
-  if (v.kind === 'color') {
-    const held = colorAt(props.at);
-    const now = () => (tsxDraft(props.at) as string | undefined) ?? v.color;
-    return (
-      <ColorValue
-        value={now()}
-        color={now()}
-        title={now()}
-        presets={[]}
-        onMove={(c) => holdTsx(held, c)}
-        onChange={(c) => void setTsx(held, c)}
-        label={name}
-        testID={`${props.id}-color`}
-      />
-    );
-  }
-  if (v.kind === 'switch')
-    return <Switch checked={v.on} onChange={(on) => props.source(sourceOf({ kind: 'switch', on }))} label={name} testID={`${props.id}-switch`} />;
-  if (v.kind === 'ref') return <ReferenceField at={props.at} id={props.id} v={v} source={props.source} />;
-  // text, and anything that is no kind of its own (an expression, keyframes of text): edited as written, with what the
-  // engine works it out to at the playhead beside it
-  const worked = () => {
-    const e = v.kind === 'text' ? null : engineValue(props.at.node, name);
-    return e === null || e === undefined ? '' : `= ${typeof e === 'number' ? +e.toFixed(2) : String(e)}`;
-  };
-  return (
-    <>
-      <View class="min-w-0 flex-1">
-        <Typed
-          initial={v.kind === 'text' ? v.text : sourceOf(v)}
-          name={name}
-          id={props.id}
-          done={(t) => props.source(v.kind === 'text' ? sourceOf({ kind: 'text', text: t }) : t)}
-        />
-      </View>
-      <If when={worked()}>
-        <Text class={`${SMALL} tabular-nums text-muted-foreground`} testID={`${props.id}-now`}>
-          {worked()}
-        </Text>
-      </If>
-    </>
-  );
-}
-
-/** A field typed in: written as it is left or submitted, when it changed. */
-function Typed(props: { initial: string; name: string; id: string; done: (t: string) => void }) {
-  // what is typed, until it is written; null shows the value as it is in the file
-  const draft = signal<string | null>(null);
-  const end = () => {
-    const t = draft();
-    if (t !== null && t !== props.initial) props.done(t);
-    draft.set(null);
-  };
-  return (
-    <TextField value={draft() ?? props.initial} onChange={(t) => draft.set(t)} onSubmit={end} onBlur={end} label={props.name} testID={`${props.id}-text`} />
   );
 }

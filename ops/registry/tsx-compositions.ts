@@ -12,22 +12,45 @@ import { forget, renamed } from '../organize.ts';
 import { readTsx, graphPath, writeTsxTree } from '../tsx-nodes.ts';
 import { dropMade, dropMarks } from './made.ts';
 import { evenSides, formatSize } from './editing.ts';
+import { durationSeconds } from '../../core/rate.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { IMPORT, tsxFiles, tsxOf, tsxUsedIn } from './tsx-read.ts';
 import { printTree } from '../../core/tsx-tree.ts';
-import { valueOf } from '../../core/tsx-values.ts';
+import { tsxCameras } from '../tsx-compile.ts';
+import { layerRef, valueOf } from '../../core/tsx-values.ts';
 
 const nameOf = (rel: string) => path.basename(rel, '.tsx');
 
-export function tsxGetComposition(ctx: Context, rel: string, i: { name: string; element?: string }) {
+export function tsxGetComposition(ctx: Context, rel: string, i: { name: string; element?: string; cameras?: boolean; frame?: number }) {
   const r = readTsx(ctx.project.dir, rel);
+  if (i.cameras)
+    return tsxCameras(ctx.project.dir, rel, i.frame).then((plan) => {
+      const layers = r.tree.root[0]!.children;
+      if (i.element) {
+        const id = i.element;
+        const chosen = plan.cameras.find((c) => c.id === id || r.tree.root[0]!.id + '/' + c.id === id);
+        if (!chosen)
+          throw new Error(`No Camera "${id}" in ${i.name}. Choose ${plan.cameras.map((c) => c.id).join(', ') || 'a camera after adding one with add_camera'}.`);
+        plan.cameras = [chosen];
+      }
+      for (const c of plan.cameras) {
+        const parent = layerRef(layers.find((x) => x.id === c.id)?.attrs.parent);
+        if (parent) c.parent = parent;
+      }
+      return plan;
+    });
+  if (i.frame !== undefined) throw new Error('Use frame with cameras: true');
   if (!i.element) return { path: r.path, text: r.text, tree: r.tree };
   const f = findElement(r.tree, i.element);
   if ('why' in f) throw new Error(f.why);
   return { path: f.path.join('/'), tsx: { id: f.el.id, tag: f.el.tag, attrs: f.el.attrs, children: f.el.children.map((c) => c.id) } };
 }
 
-export function tsxSetFormat(ctx: Context, rel: string, i: { format?: string; orientation?: string; width?: number; height?: number; fps?: number }) {
+export function tsxSetFormat(
+  ctx: Context,
+  rel: string,
+  i: { format?: string; orientation?: string; width?: number; height?: number; fps?: number; duration?: number | string },
+) {
   let tree = readTsx(ctx.project.dir, rel).tree;
   const root = tree.root[0]!;
   const num = (a: string, d: number) => {
@@ -36,10 +59,12 @@ export function tsxSetFormat(ctx: Context, rel: string, i: { format?: string; or
   };
   const size = formatSize(i, { width: num('width', 1920), height: num('height', 1080) });
   evenSides(size);
-  const meta = { width: size.width, height: size.height, fps: i.fps ?? num('fps', 30) };
+  const fps = i.fps ?? num('fps', 30);
+  // a duration in frames counts them at the new rate
+  const meta = { width: size.width, height: size.height, fps, ...(i.duration !== undefined ? { duration: durationSeconds(i.duration, fps) } : {}) };
   for (const [attr, v] of Object.entries(meta)) tree = ok(editTree(tree, { edit: 'attr', element: root.id, attr, value: attrSource(v) }));
   writeTsxTree(ctx.project.dir, rel, tree);
-  return { composition: nameOf(rel), meta: { ...meta, duration: num('duration', 0) } };
+  return { composition: nameOf(rel), meta: { duration: num('duration', 0), ...meta } };
 }
 
 export async function tsxDeleteComposition(ctx: Context, rel: string, i: { name: string; examples?: 'keep' | 'delete' }) {

@@ -11,7 +11,7 @@ import { t as tr } from 'nsh/i18n';
 import { apply, type Mat, type PreviewBox, type Pt } from '../../core/preview-boxes.ts';
 import { rpc } from '../api';
 import { here, scoped, scopedComputed } from '../scope';
-import { composition, playhead, refresh, selection, tell, timeline } from '../store';
+import { playhead, refresh, selection, tell, timeline, timelineComposition } from '../store';
 import type { Point } from '../ui/spot';
 import { DRAG_SLOP } from './double-press';
 import { picksOf } from './feedback';
@@ -20,7 +20,7 @@ import { valueAt } from './held-key';
 import { params } from './params';
 import { paramsVersion } from '../timeline-read';
 import type { ElementParams } from '../../core/params.ts';
-import { followed } from './preview-stage';
+import { followed } from './stage-follow';
 import { rows } from './timeline-rows';
 
 /** A keyframe's square (screen points). */
@@ -64,7 +64,7 @@ function valuesOf(c: string, id: string): ElementParams | null {
 /** The path of the picked element, or none (not one element, no keyframes on x or y, not flat on the frame). */
 function pathNow(): MotionPath | null {
   const box = pickedBox();
-  const c = composition();
+  const c = timelineComposition();
   const p = box && c ? valuesOf(c, box.id) : null;
   if (!p || !box || !box.flat || box.id !== p.element) return null;
   const xs = p.params.find((q) => q.name === 'x')?.stops ?? [];
@@ -128,7 +128,7 @@ export function pathRelease(): boolean {
   const d = untracked(dragging);
   dragging.set(null);
   if (!d) return false;
-  const name = untracked(composition);
+  const name = untracked(timelineComposition);
   if (!d.moved || !name) return true;
   const w = here();
   const version = untracked(rows)?.version;
@@ -152,7 +152,7 @@ export function pathRelease(): boolean {
 
 /** The path over the frame (width: the frame's on screen). While a square is dragged, the stretches either side of it
  * bend to its new place. */
-export function MotionPathView(props: { width: number }) {
+export function MotionPathView(props: { width: number; area?: { x: number; y: number; w: number; h: number } }) {
   const k = () => props.width / (timeline()?.width ?? 1920);
   // each keyframe's square also as a view, named for tests (the frame's press finds it: pathPress)
   // (not moved while dragged: a view drawn anew would lose the pointer; the canvas draws the square where it goes)
@@ -167,15 +167,22 @@ export function MotionPathView(props: { width: number }) {
           testID={`motion-key-${q.i}`}
         />
       ))}
+      {/* over the canvas around the frame too (`area`, in the frame's points): a path that leaves the frame is drawn there */}
       <Canvas
-        class="absolute inset-0"
-        style={{ pointerEvents: 'none' }}
+        class="absolute"
+        style={
+          props.area
+            ? { left: props.area.x, top: props.area.y, width: props.area.w, height: props.area.h, pointerEvents: 'none' }
+            : { left: 0, top: 0, right: 0, bottom: 0, pointerEvents: 'none' }
+        }
         testID="motion-path"
         accessibilityLabel={tr('preview.motion_path')}
         draw={(cx, size) => {
           cx.clearRect(0, 0, size.width, size.height);
           const path = motionPath();
           if (!path) return;
+          cx.save();
+          cx.translate(-(props.area?.x ?? 0), -(props.area?.y ?? 0));
           const s = k();
           const d = dragging();
           const moved = (q: Pt, t: number): Pt => {
@@ -216,6 +223,7 @@ export function MotionPathView(props: { width: number }) {
             cx.lineWidth = 1.5;
             cx.strokeRect(x - KEY / 2, y - KEY / 2, KEY, KEY);
           }
+          cx.restore();
         }}
       />
     </If>

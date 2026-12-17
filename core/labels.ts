@@ -50,8 +50,50 @@ export const KIND_LABEL: Record<string, Label> = {
   audio: 'pink',
   // a colour grade, as the Marketplace's 调色风格 (ITEM_LOOK lut)
   adjustment: 'clay',
+  camera: 'red',
   composition: DEFAULT_LABEL,
 };
+
+/**
+ * A composition in TSX names its elements' kinds by tag (timeline_rows' `tsx.tag`); the kind of KIND_LABEL each
+ * built-in tag takes its colour from. A tag not listed here or in NEUTRAL_TAGS is an imported composition or
+ * component, which is a composition.
+ */
+export const TAG_KIND: Record<string, string> = {
+  Text: 'text',
+  Layer: 'shape',
+  Rect: 'shape',
+  Ellipse: 'shape',
+  Polygon: 'shape',
+  Star: 'shape',
+  Path: 'shape',
+  Morph: 'shape',
+  Union: 'shape',
+  Intersect: 'shape',
+  Subtract: 'shape',
+  Xor: 'shape',
+  Repeat: 'shape',
+  Row: 'shape',
+  Column: 'shape',
+  Image: 'image',
+  Video: 'video',
+  Audio: 'audio',
+  Html: 'html',
+  Shader: 'code',
+  Emitter: 'motion',
+  Solver: 'motion',
+  Instances: 'motion',
+  Grade: 'adjustment',
+  Blur: 'adjustment',
+  Glow: 'adjustment',
+  Shadow: 'adjustment',
+  Displace: 'adjustment',
+  Composition: 'composition',
+};
+/** Tags with no colour of their own, drawn neutral: a group (a folder of rows that draws nothing), a camera and a null
+ * (helpers that are never drawn), and a layer's Draw and Output nodes. An element's own label
+ * still colours it. */
+export const NEUTRAL_TAGS = ['Group', 'Camera', 'Null', 'Draw', 'Output'] as const;
 
 /**
  * Where each label's colours come from in tokens/m3e.json: a seed and the role whose tones it takes. Its container
@@ -145,3 +187,7 @@ export function drawnMeta<M extends object>(meta: M): Omit<M, 'label' | 'icon' |
   } = meta as M & { label?: unknown; icon?: unknown; sounds?: unknown; from?: unknown };
   return rest;
 }
+
+/** The red a part circled for feedback is drawn in, over a frame or a picture: the same in both themes and every
+ * scheme, since it lies on footage, not on the window (the Studio's annotation colour, and the box an agent sees). */
+export const ANNOTATION = '#ff3b30';

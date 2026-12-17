@@ -45,14 +45,20 @@ export const CODE: Operation[] = [
     name: 'component-code',
     enabled: () => true,
     // The project component's source, put again: another version, or the same one.
-    make: (_, __, r) => ({ op: 'put_component', input: { tag: 'mk-chip', code: pick(r, fixture.CHIPS) } }),
+    make: (_, __, r) => ({ op: OUTSIDE, input: { write: 'components/mk-chip/component.js', data: Buffer.from(pick(r, fixture.CHIPS)).toString('base64') } }),
   },
   {
     category: 'code',
     name: 'component-schema',
     enabled: () => true,
     // Its props' defaults: what an element that sets no size draws.
-    make: (_, __, r) => ({ op: 'put_component', input: { tag: pick(r, ['mk-chip', 'mk-dot']), schema: pick(r, fixture.SCHEMAS) } }),
+    make: (_, __, r) => ({
+      op: OUTSIDE,
+      input: {
+        write: 'components/' + pick(r, ['mk-chip', 'mk-dot']) + '/schema.json',
+        data: Buffer.from(JSON.stringify(pick(r, fixture.SCHEMAS))).toString('base64'),
+      },
+    }),
   },
   {
     category: 'code',
@@ -69,8 +75,7 @@ export const CODE: Operation[] = [
     category: 'code',
     name: 'attr',
     on: ['component'],
-    // the chip's attrs (the one new_component starts has others of its own)
-    enabled: (_, e) => !!e && e.props?.tag !== 'mk-new',
+    enabled: (_, e) => !!e,
     // An attr at rest (or none: the schema's default), or keyframed as "attr:size".
     make: (s, e, r) => {
       const k = r();

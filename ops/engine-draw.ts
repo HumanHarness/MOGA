@@ -3,7 +3,8 @@
 // taken by the engine; any other target draws through Chromium as before. The engine draws the file as it is: no
 // theme. A video's sound is the composition's `<Audio>` elements as the engine places them (moga_format::sounds,
 // in `--summary`), mixed by the render's mixer (ops/sound-mix.ts) under the picture. Frames come out at the
-// composition's own size; a scale below 1 shrinks the video afterwards with ffmpeg.
+// composition's own size; a scale below 1 shrinks the video afterwards with ffmpeg. Stills are drawn by the project's
+// engine kept running (ops/engine-session.ts), but for a composition with `<Html>` layers, drawn here.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -13,9 +14,11 @@ import { engineCommand, engineEncodeArgs, hasPages } from './engine-render.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { heardFor, type PlacedSound } from '../core/sound-track.ts';
 import { RATE, conformSound } from './sound-conform.ts';
-import { mixSounds } from './sound-mix.ts';
+import { hasSound, mixSounds } from './sound-mix.ts';
 import type { Target } from './project.ts';
-import { RenderError, Renderer, type Still, type Theme, type VideoOptions, type VideoResult } from './render.ts';
+import { RenderError, Renderer, type Still, type StillOptions, type Theme, type VideoOptions, type VideoResult } from './render.ts';
+import { componentPixels } from './engine-page.ts';
+import { sessionStills } from './engine-session.ts';
 import type { Progress } from './render-jobs.ts';
 import { tsxTarget } from './tsx-target.ts';
 
@@ -35,7 +38,7 @@ const gpu = (args: string[], pages = false, project?: string): Promise<Ran> =>
   });
 const lastLine = (r: Ran) => (r.err || r.out).trim().split('\n').at(-1) ?? `exit ${r.code}`;
 
-type Format = { width: number; height: number; fps: number; frames: number; pages: boolean; sounds: PlacedSound[]; unheard: string[] };
+type Format = { width: number; height: number; fps: number; frames: number; pages: boolean; sounds: PlacedSound[] };
 
 /** The composition's format, as the engine compiles it; an error names what does not compile. */
 async function formatOf(file: string): Promise<Format> {
@@ -48,7 +51,6 @@ async function formatOf(file: string): Promise<Format> {
       duration: number;
       elements?: { kind?: string }[];
       sounds?: PlacedSound[];
-      unheard?: string[];
     } | null;
     diagnostics: { message: string }[];
   };
@@ -67,7 +69,6 @@ async function formatOf(file: string): Promise<Format> {
     frames: Math.round(c.duration * c.fps),
     pages: hasPages(c.elements),
     sounds: c.sounds ?? [],
-    unheard: c.unheard ?? [],
   };
 }
 
@@ -80,26 +81,43 @@ function runsOf(frames: number[]): { from: number; to: number; step: number }[] 
 }
 
 /** PNGs of these frames of a TSX composition, named as the renderer names stills (f00012.png). */
-export async function engineStills(dir: string, rel: string, frames: number[], o: { theme?: Theme; outDir: string }): Promise<Still[]> {
+export async function engineStills(dir: string, rel: string, frames: number[], o: { theme?: Theme; outDir: string; transparent?: boolean }): Promise<Still[]> {
   const file = path.join(dir, rel);
   const { fps, pages } = await formatOf(file);
   fs.mkdirSync(o.outDir, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(o.outDir, '.engine-'));
+  // the characters a run of frames drew as boxes, said once for the run
+  let noGlyph = '';
   try {
     for (const run of runsOf(frames)) {
       const r = await gpu(
-        ['--source', file, '--media', dir, '--from', String(run.from), '--to', String(run.to), '--step', String(run.step), '--out', tmp],
+        [
+          '--source',
+          file,
+          '--media',
+          dir,
+          '--from',
+          String(run.from),
+          '--to',
+          String(run.to),
+          '--step',
+          String(run.step),
+          '--out',
+          tmp,
+          ...(o.transparent ? ['--no-ground'] : []),
+        ],
         pages,
         dir,
       );
       if (r.code) throw new Error(`moga-gpu could not draw frames ${run.from}–${run.to}: ${lastLine(r)}`);
+      for (const ch of /^moga-gpu: no face has (.+): drawn as boxes$/m.exec(r.err)?.[1] ?? '') if (!noGlyph.includes(ch)) noGlyph += ch;
     }
     return frames.map((f) => {
       const drawn = path.join(tmp, `${String(f).padStart(5, '0')}.png`);
       if (!fs.existsSync(drawn)) throw new Error(`moga-gpu drew no frame ${f}`);
       const out = path.join(o.outDir, `f${String(f).padStart(5, '0')}${o.theme ? '-' + o.theme : ''}.png`);
       fs.copyFileSync(drawn, out);
-      return { frame: f, t: f / fps, file: out };
+      return { frame: f, t: f / fps, file: out, ...(noGlyph ? { noGlyph } : {}) };
     });
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -177,10 +195,11 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
       if (s) throw new Error(`ffmpeg could not scale the video (${s})`);
       fs.renameSync(small, partial);
     }
-    if (f.unheard.length) console.warn(`not heard in ${rel}, as its clock runs at another speed: ${f.unheard.join(', ')}`);
-    const sounds = await heardFor(f.sounds, async (src) => {
-      const file = path.resolve(dir, src.replace(/^\//, ''));
-      if (!fs.existsSync(file)) throw new Error(`sound ${src} not found`);
+    const sounds = await heardFor(f.sounds, async (s) => {
+      const file = path.resolve(dir, s.src.replace(/^\//, ''));
+      if (!fs.existsSync(file)) throw new Error(`sound ${s.src} not found`);
+      // a video's own sound: its file may have none
+      if (s.video && !hasSound(file)) return 0;
       return (await conformSound(dir, file)).frames / RATE;
     });
     if (sounds.length) await mixSounds(dir, partial, sounds, range.fromFrame / f.fps, total / f.fps, e.audio ?? d.audio);
@@ -207,9 +226,42 @@ const attempt = <A>(f: () => Promise<A>) => Effect.tryPromise({ try: f, catch: (
 
 /** The renderer, with a TSX composition's stills and videos drawn by the engine. */
 export class EngineRenderer extends Renderer {
-  override stillsE(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number }): Effect.Effect<Still[], RenderError> {
+  /** A TSX composition's stills drawn by the project's engine kept running (ops/engine-session.ts), at most `width`
+   * wide; one with `<Html>` layers by the command line, whose process draws its pages, at its own size. */
+  override stillsE(target: Target, frames: number[], o: StillOptions): Effect.Effect<Still[], RenderError> {
     const rel = tsxTarget(this.project.dir, target);
-    return rel ? attempt(() => engineStills(this.project.dir, rel, frames, o)) : super.stillsE(target, frames, o);
+    if (!rel) return super.stillsE(target, frames, o);
+    const dir = this.project.dir;
+    if (o.componentPage) {
+      const src = o.componentPage;
+      return Effect.scoped(
+        Effect.gen({ self: this }, function* () {
+          const browser = yield* attempt(() => this.browser());
+          const base = yield* attempt(() => this.stage());
+          // The engine picks the page's pixel density after applying the composition's transforms.
+          let draw: Awaited<ReturnType<typeof componentPixels>> | undefined;
+          const files = yield* sessionStills(dir, rel, frames, o, (w) =>
+            Effect.gen(function* () {
+              if (!draw) {
+                const page = yield* Effect.acquireRelease(
+                  attempt(() => browser.newPage({ deviceScaleFactor: w.scale })),
+                  (p) => Effect.promise(() => p.close().catch(() => {})),
+                );
+                draw = yield* attempt(() => componentPixels(page, base, dir, src));
+              }
+              const paint = draw;
+              return yield* attempt(() => paint(w));
+            }),
+          ).pipe(Effect.mapError((e) => new RenderError({ message: e.message })));
+          if (!files) return yield* Effect.fail(new RenderError({ message: 'could not draw component page' }));
+          return files;
+        }),
+      );
+    }
+    return sessionStills(dir, rel, frames, o).pipe(
+      Effect.mapError((e) => new RenderError({ message: e.message })),
+      Effect.flatMap((drawn) => (drawn ? Effect.succeed(drawn) : attempt(() => engineStills(dir, rel, frames, o)))),
+    );
   }
   override videoE(target: Target, o: VideoOptions): Effect.Effect<VideoResult, RenderError> {
     const rel = tsxTarget(this.project.dir, target);

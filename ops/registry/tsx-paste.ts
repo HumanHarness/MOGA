@@ -1,9 +1,12 @@
 // Copying on the timeline of a TSX composition (compositions/<name>.tsx): paste_elements (⌘D, ⌘C ⌘V: copies with ids of
 // their own, keeping their times to each other, from this composition or another TSX one), paste_keyframes (stops
 // copied, the earliest at the playhead, onto the elements they came from or others) and slip_elements (a video or a
-// sound shown from further in or earlier, its place on the timeline kept). Part of the operation registry (DP6).
-import { findElement } from '../../core/tsx-attr.ts';
-import { clocked, isClock, windowOf } from '../../core/tsx-time.ts';
+// sound shown from further in or earlier, its place on the timeline kept). Into a track composition each copy goes on a
+// track, and lands as core/tsx-tracks.ts says: refused over another, or up to a free track (free), over what lies there
+// (overwrite) or pushing it on (insert). Part of the operation registry (DP6).
+import { protectDriven } from '../../core/tsx-mapping.ts';
+import { findElement, swapAt } from '../../core/tsx-attr.ts';
+import { windowOf } from '../../core/tsx-time.ts';
 import { freeId, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import { valueOf, type Stop } from '../../core/tsx-values.ts';
@@ -13,62 +16,102 @@ import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { tsxOf } from './tsx-read.ts';
 import { fpsOf, nodeAttr } from './tsx-timeline.ts';
+import { freeClipId, inOrder, isTrackTree, land, lanes, laneOf, overlapIn, unlocked } from '../../core/tsx-tracks.ts';
 
 const round = (n: number) => +n.toFixed(4);
 const FROM_TSX = 'a TSX composition takes elements copied from another TSX composition';
 
-/** The top-level element a name stands for on the timeline: the element, or the clock group holding it. */
-function topOf(tree: TsxTree, name: string): { el: TsxEl; path: string[]; leaf: TsxEl } {
+/** The top-level element a name stands for on the timeline: in a track composition, a clip on a track. */
+function topOf(tree: TsxTree, name: string): { el: TsxEl; path: string[]; track?: string } {
   const f = findElement(tree, name);
   if ('why' in f) throw new Error(f.why);
-  if (f.path.length === 2) return { el: f.el, path: f.path, leaf: isClock(f.el) ? f.el.children[0]! : f.el };
-  const up = findElement(tree, f.path.slice(0, -1).join('/'));
-  if (f.path.length === 3 && !('why' in up) && isClock(up.el)) return { el: up.el, path: up.path, leaf: f.el };
+  if (f.path.length === 2) return { el: f.el, path: f.path };
+  if (f.path.length === 3 && f.parent === 'Track') return { el: f.el, path: f.path, track: f.path[1] };
   throw new Error(`"${name}" is inside ${f.path.slice(1, -1).join('/')}: copy the composition's own elements`);
 }
 
 export function tsxPasteElements(
   ctx: Context,
   rel: string,
-  i: { elements: string[]; from?: string; at?: number; track?: string; overwrite?: boolean; free?: boolean },
+  i: { elements: string[]; from?: string; at?: number; track?: string; overwrite?: boolean; free?: boolean; insert?: boolean },
 ) {
-  if (i.track !== undefined || i.overwrite || i.free) throw new Error('track, overwrite and free are for track compositions');
   const dir = ctx.project.dir;
   const fromRel = i.from === undefined ? rel : tsxOf(ctx, { composition: i.from });
   if (!fromRel) throw new Error(FROM_TSX);
   const source = readTsx(dir, fromRel).tree;
   let tree = fromRel === rel ? source : readTsx(dir, rel).tree;
+  const tracks = isTrackTree(tree);
+  if (!tracks && (i.track !== undefined || i.overwrite || i.free || i.insert))
+    throw new Error('track, overwrite, insert and free are for track compositions: in a layer composition elements may overlap');
+  if ([i.overwrite, i.free, i.insert].filter(Boolean).length > 1) throw new Error('overwrite, insert or free, one of them');
   const picked = i.elements.map((n) => {
     const t = topOf(source, n);
     const w = windowOf(source, t.path);
     if ('why' in w) throw new Error(w.why);
     return { ...t, w };
   });
+  if (i.insert && picked.length !== 1) throw new Error('insert pastes one element at a time');
   const first = Math.min(...picked.map((p) => p.w.start));
   const last = Math.max(...picked.map((p) => p.w.end));
   const at = i.at ?? last;
   const root = tree.root[0]!;
   const fps = fpsOf(tree);
+  // each copy's track: the one given, else the one it was on, where this composition has it
+  const ls = tracks ? lanes(tree) : [];
+  const trackFor = (p: (typeof picked)[number]) => {
+    const id = i.track ?? p.track;
+    if (id === undefined || !ls.some((l) => l.id === id))
+      throw new Error(`\`${p.el.id}\` has no track in this composition: give track (tracks: ${ls.map((l) => l.id).join(', ')})`);
+    unlocked(laneOf(ls, id));
+    return id;
+  };
+  const onto = tracks ? picked.map(trackFor) : [];
   // what the copies draw that the file imports
   if (fromRel !== rel) for (const top of source.tops) if (!tree.tops.some((t) => t.id === top.id)) tree = { ...tree, tops: [...tree.tops, top] };
+  const how = i.overwrite ? 'overwrite' : i.insert ? 'insert' : i.free ? 'free' : null;
   const answer: TimedElement[] = [];
-  for (const p of picked) {
-    const names = new Set(tree.root[0]!.children.flatMap((c) => [c.id, c.id.replace(/@time(-\d+)?$/, '')]));
-    const id = freeId(p.leaf.id, names);
-    const copy: TsxEl = structuredClone(p.el === p.leaf ? { ...p.el, id } : { ...p.el, id: `${id}@time`, children: [{ ...p.leaf, id }] });
-    tree = { ...tree, root: [{ ...tree.root[0]!, children: [...tree.root[0]!.children, copy] }] };
-    // its time: its own, or that of the group holding it for that
-    const c = clocked(tree, [`${root.id}/${copy.id}`]);
-    if ('why' in c) throw new Error(c.why);
-    tree = c.tree;
+  const removed: string[] = [];
+  const changed: string[] = [];
+  for (const [k, p] of picked.entries()) {
+    const parent = tracks ? `${root.id}/${onto[k]}` : root.id;
+    const id = tracks ? freeClipId(tree, p.el.id) : freeId(p.el.id, new Set(tree.root[0]!.children.map((c) => c.id)));
+    const copy: TsxEl = structuredClone({ ...p.el, id });
+    tree = { ...tree, root: swapAt(tree.root, parent.split('/'), (e) => ({ ...e, children: [...e.children, copy] })) };
+    const here = `${parent}/${copy.id}`;
     const start = Math.round((at + p.w.start - first) * fps) / fps;
-    tree = ok(editTree(tree, { edit: 'attr', element: c.names[0]!, attr: 'start', value: attrSource(round(start)) }));
+    tree = ok(editTree(tree, { edit: 'attr', element: here, attr: 'start', value: attrSource(round(start)) }));
     if (p.w.end - p.w.start !== Infinity)
-      tree = ok(editTree(tree, { edit: 'attr', element: c.names[0]!, attr: 'duration', value: attrSource(round(p.w.end - p.w.start)) }));
+      tree = ok(editTree(tree, { edit: 'attr', element: here, attr: 'duration', value: attrSource(round(p.w.end - p.w.start)) }));
+    if (tracks && how) {
+      const l = land(tree, id, onto[k]!, how);
+      tree = l.tree;
+      removed.push(...l.removed);
+      changed.push(...l.changed);
+    }
     answer.push({ element: id, start: round(start), end: round(start + p.w.end - p.w.start) });
   }
+  if (tracks) {
+    tree = inOrder(tree);
+    const overlap = overlapIn(tree);
+    if (overlap) throw new Error(`${overlap}: paste with free to go up to a free track, or overwrite or insert`);
+  }
   writeTsxTree(dir, rel, tree);
-  return { elements: answer };
+  const copies = new Set(answer.map((a) => a.element));
+  const moved = [...new Set(changed)].filter((id) => !copies.has(id) && !removed.includes(id));
+  return {
+    elements: answer,
+    ...(removed.length ? { removed } : {}),
+    ...(moved.length
+      ? {
+          moved: moved.map((element) => {
+            const c = lanes(tree)
+              .flatMap((l) => l.clips)
+              .find((x) => x.id === element)!;
+            return { element, start: round(c.from / fps), end: round(c.to / fps) };
+          }),
+        }
+      : {}),
+  };
 }
 
 type CopiedKey = { element: string; value: string; t: number; v: unknown; ease?: unknown };
@@ -96,6 +139,7 @@ export function tsxPasteKeyframes(ctx: Context, rel: string, i: { keys: CopiedKe
     const f = findElement(tree, l.element);
     if ('why' in f) throw new Error(f.why);
     const src = f.el.attrs[l.attr];
+    protectDriven(src, l.attr);
     const now = src === undefined ? null : valueOf(src);
     const kept = now?.kind === 'keys' ? now.stops.filter((s) => !l.stops.some((p) => Math.abs(p.at - s.at) < 1e-4)) : [];
     const stops = [...kept, ...l.stops].sort((a, b) => a.at - b.at);

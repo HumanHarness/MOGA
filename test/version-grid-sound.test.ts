@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { tsxSounds } from '../core/tsx-sounds.ts';
-import { parseTsx } from '../ops/tsx-parse.ts';
 import { comparisonSound } from '../runtime/compare-sound.ts';
 import { gridSoundRoute } from '../studio/features/version-grid-sound.ts';
 
@@ -64,26 +62,6 @@ test('a pinned stage hands over only its own timed mix, never a current nested f
   assert.equal(mix.load(), false);
   await mix.sync(start);
   assert.equal(replies.length, 1);
-});
-
-test('the engine source contributes literal audio elements and video at normal speed with the group clock and switches', () => {
-  const tree = parseTsx(`export default (
-    <Composition id="c" width={640} height={360} fps={30} duration={9}>
-      <Group id="g" start={2} duration={4} solo={true}>
-        <Audio id="song" src="media/old.wav" start={1} offset={2} volume={0.4} fadeOut={0.2} />
-        <Video id="footage" src="media/old.mp4" start={0.5} />
-        <Audio id="mute" src="media/no.wav" muted={true} />
-        <Video id="fast" src="media/no.mp4" speed={2} />
-        <Group id="remap" offset={1}><Audio id="skip" src="media/no.wav" /></Group>
-        <Audio id="expression" src="media/no.wav" volume={(t) => t} />
-      </Group>
-      <Audio id="outside" src="media/no.wav" />
-    </Composition>
-  );`);
-  assert.deepEqual(tsxSounds(tree), [
-    { id: 'song', src: 'media/old.wav', at: 3, dur: 3, in: 2, volume: 0.4, fadeIn: 0, fadeOut: 0.2 },
-    { id: 'footage', src: 'media/old.mp4', video: true, at: 2.5, dur: 3.5, in: 0, volume: 1, fadeIn: 0, fadeOut: 0 },
-  ]);
 });
 
 test('a paused stage cannot start late after decoding, and a fresh start skips the decode delay', async (t) => {

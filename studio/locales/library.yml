@@ -1701,3 +1701,13 @@ library.folder_removed:
   de: 'Ordner %{name} entfernt; sein Inhalt ist eine Ebene nach oben gerückt'
   fr: 'Dossier %{name} supprimé ; son contenu est remonté d’un niveau'
   pt: 'Pasta %{name} removida; o que ela tinha subiu um nível'
+library.feedback_folder:
+  en: 'Feedback'
+  zh: '反馈'
+  zh-Hant: '回饋'
+  ja: 'フィードバック'
+  ko: '피드백'
+  es: 'Comentarios'
+  de: 'Feedback'
+  fr: 'Retours'
+  pt: 'Feedback'

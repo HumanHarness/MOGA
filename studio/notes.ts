@@ -35,6 +35,8 @@ export async function addNote(
           ...(at.track ? { track: at.track } : {}),
           ...(at.region ? { region: at.region } : {}),
           ...(at.keys?.length ? { keys: at.keys } : {}),
+          // the frame as the person sees it now, kept with what they wrote
+          frame: true,
           text,
           ...extras(rating),
         }
@@ -78,14 +80,14 @@ export async function seenRebuilt(id: string) {
   await w.run(refresh);
 }
 /** The person's verdict on a fix: accepted keeps what it changed; not_fixed opens the note again with what is still wrong. */
-export async function reviewNote(id: string, verdict: 'accepted' | 'not_fixed', text = '') {
+export async function reviewNote(id: string, verdict: 'accepted' | 'not_fixed', text = '', mentions: string[] = []) {
   const w = here();
-  await rpc('review_note', { ...threadTarget(), id, verdict, ...(text.trim() ? { text: text.trim() } : {}) }, w);
+  await rpc('review_note', { ...threadTarget(), id, verdict, ...(text.trim() ? { text: text.trim() } : {}), ...(mentions.length ? { mentions } : {}) }, w);
   await w.run(refresh);
 }
-export async function replyNote(id: string, text: string) {
+export async function replyNote(id: string, text: string, mentions: string[] = []) {
   if (!text.trim()) return;
   const w = here();
-  await rpc('reply_note', { ...threadTarget(), id, text: text.trim() }, w);
+  await rpc('reply_note', { ...threadTarget(), id, text: text.trim(), ...(mentions.length ? { mentions } : {}) }, w);
   await w.run(refresh);
 }

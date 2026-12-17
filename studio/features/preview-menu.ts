@@ -13,6 +13,7 @@ import type { MenuEntries } from '../ui/menu';
 import { copy } from './copy';
 import { deletable, deletePicked } from './delete-elements';
 import { openLayerExport } from './export';
+import { hasCamera, lookAtPicked } from './camera-tool';
 import {
   isFocused,
   openLayer,
@@ -28,8 +29,10 @@ import {
   toggleFocus,
   toggleHide,
 } from './feedback';
-import { hovered } from './element-hover';
+import { hovered, underPointer } from './element-hover';
+import { elementIcon } from './labels';
 import { precomposable, precomposePicked } from './precompose';
+import { tsxShown } from './stage-page';
 
 /** As the menu opens: the element under the pointer joins nothing, it is picked alone, unless it is picked already. */
 export function pickUnderPointer() {
@@ -43,19 +46,44 @@ export function pickUnderPointer() {
   if (part || group) pickLayer(part?.scene ?? group?.parent ?? '', h.layer, h.box);
 }
 
+/** 选择图层: everything stacked under the pointer, top first (core/pick-under.ts `stacked`), each picked alone by its
+ * row, as Figma's Select layer menu does; the one picked now is checked. Only when more than one thing is there. */
+function selectLayerEntry(picks: { layer: string }[]): MenuEntries[number] {
+  const stack = underPointer();
+  if (!stack || stack.layers.length < 2) return false;
+  const names = new Map((timeline()?.tracks ?? []).flatMap((t) => t.parts.map((p) => [p.layer, p.name ?? p.layer] as const)));
+  return {
+    label: tr('menu.preview.select_layer'),
+    icon: 'layers',
+    testID: 'menu-select-layer',
+    submenu: stack.layers.map(({ layer, box }) => ({
+      label: names.get(layer) ?? layer,
+      icon: elementIcon(layer),
+      checked: picks.some((p) => p.layer === layer),
+      onSelect: () => pickLayer(stack.scene, layer, box),
+      testID: `menu-select-layer-${layer}`,
+    })),
+  };
+}
+
 /** What the menu offers for what is picked now (or the frame, with nothing picked). */
 export function previewMenu(): MenuEntries {
-  if (!composition()) return [];
+  // a TSX tab sets no JSON composition: its frame picks, hides and comments the same way, while deleting, precomposing,
+  // exporting and the cover go through the JSON composition and are left out there
+  const json = !!composition();
+  if (!json && !tsxShown()) return [];
   const s = selection();
   const picks = picksOf(s);
-  const remove = deletable(s).length > 0 && {
-    label: tr('menu.delete'),
-    icon: 'trash' as const,
-    shortcut: keysFor('delete'),
-    destructive: true,
-    onSelect: () => void deletePicked(),
-    testID: 'menu-delete',
-  };
+  const under = selectLayerEntry(picks);
+  const remove = json &&
+    deletable(s).length > 0 && {
+      label: tr('menu.delete'),
+      icon: 'trash' as const,
+      shortcut: keysFor('delete'),
+      destructive: true,
+      onSelect: () => void deletePicked(),
+      testID: 'menu-delete',
+    };
   // a nested composition picked as a whole: open it, or take it out
   if (!picks.length && s?.scope === 'scene' && s.scene) {
     const scene = s.scene;
@@ -68,6 +96,8 @@ export function previewMenu(): MenuEntries {
   }
   if (!picks.length)
     return [
+      under,
+      under && { type: 'separator' as const },
       {
         label: tr('menu.preview.comment_frame'),
         icon: 'message-square-plus',
@@ -82,13 +112,15 @@ export function previewMenu(): MenuEntries {
         onSelect: quotePreviewed,
         testID: 'menu-quote',
       },
-      { type: 'separator' },
+      json && { type: 'separator' as const },
       // the project's cover: this frame of this composition (a composition's own preview, not an element's)
-      frameCoverEntry(composition()!, info()?.compositions.find((c) => c.name === composition())?.title ?? composition()!, untracked(playhead)),
+      json && frameCoverEntry(composition()!, info()?.compositions.find((c) => c.name === composition())?.title ?? composition()!, untracked(playhead)),
     ];
   const one = picks.length === 1 ? picks[0]! : null;
   const tracks = pickedTracks().length > 0;
   return [
+    under,
+    under && { type: 'separator' as const },
     { label: tr('menu.preview.comment'), icon: 'message-square-plus', shortcut: keysFor('comment'), onSelect: sayAboutIt, testID: 'menu-comment' },
     { label: tr('menu.preview.quote'), icon: 'quote', shortcut: keysFor('cite'), onSelect: () => quoteSelection(selection()), testID: 'menu-quote' },
     { type: 'separator' },
@@ -99,12 +131,21 @@ export function previewMenu(): MenuEntries {
         onSelect: () => openLayer(one.scene, one.layer),
         testID: 'menu-open',
       },
-    precomposable().length > 0 && {
-      label: tr('menu.preview.precompose'),
-      icon: 'combine',
-      onSelect: () => void precomposePicked(),
-      testID: 'menu-precompose',
-    },
+    json &&
+      precomposable().length > 0 && {
+        label: tr('menu.preview.precompose'),
+        icon: 'combine',
+        onSelect: () => void precomposePicked(),
+        testID: 'menu-precompose',
+      },
+    // a composition with a camera: the camera filming here turns to them, as After Effects' Look at Selected Layers
+    hasCamera() &&
+      picks.length > 0 && {
+        label: tr('preview.camera_look_at'),
+        icon: 'scan-eye',
+        onSelect: () => void lookAtPicked(picks.map((p) => p.layer)),
+        testID: 'menu-camera-look-at',
+      },
     {
       label: isFocused() ? tr('menu.preview.show_all') : tr('menu.preview.solo'),
       icon: isFocused() ? 'eye' : 'focus',
@@ -120,7 +161,7 @@ export function previewMenu(): MenuEntries {
       testID: 'menu-hide',
     },
     { type: 'separator' },
-    one && { label: tr('menu.preview.export'), icon: 'download', onSelect: openLayerExport, testID: 'menu-export' },
+    json && one && { label: tr('menu.preview.export'), icon: 'download', onSelect: openLayerExport, testID: 'menu-export' },
     one && { label: tr('menu.copy_id'), icon: 'hash', onSelect: () => void copy(one.layer, one.layer), testID: 'menu-copy-id' },
     { type: 'separator' },
     { label: tr('menu.preview.clear'), icon: 'x', shortcut: keysFor('clear'), onSelect: () => selection.set(null), testID: 'menu-clear' },

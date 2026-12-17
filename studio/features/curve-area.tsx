@@ -191,7 +191,7 @@ export function CurvePanel(props: { src: CurveSource }) {
     return w && shownView() === 'value' ? sm().sample(w.from, w.to, reads()) : null;
   });
   /** The values the plot spans: from the reads above, the keyframes and handles in the window. */
-  const range = computed<[number, number]>(() => {
+  const range = computed<[number, number]>((): [number, number] => {
     const w = win();
     if (!w) return [0, 1];
     const z = valueZoom();

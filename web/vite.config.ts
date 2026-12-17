@@ -1,3 +1,5 @@
+import { folderFiles } from '../ops/packages.ts';
+import { exampleHash, nodeHost } from '../engine/convert-host.ts';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -71,7 +73,21 @@ function prebuiltComponents(): Plugin {
         if (!now) throw new Error(`web/component-upgrades.json: no sample component ${tag}`);
         for (const k of keys) builds[k] = now;
       }
-      return `export default ${JSON.stringify(builds)};`;
+      // Only hashes travel to the tab. A downloaded package cannot vouch for its own equivalence to an original.
+      const examples: Record<string, string> = {};
+      for (const pack of fs.readdirSync(path.join(repo, 'engine/library'))) {
+        const folder = path.join(repo, 'examples', pack, 'components');
+        if (!fs.existsSync(folder)) continue;
+        for (const tag of fs.readdirSync(folder)) {
+          const original = path.join(folder, tag);
+          if (!fs.statSync(original).isDirectory() || !fs.existsSync(path.join(repo, 'engine/library', pack, tag + '.tsx'))) continue;
+          const files = folderFiles(original);
+          for (const f of Object.keys(files)) this.addWatchFile(path.join(original, f));
+          examples[pack + '/' + tag] = exampleHash(files);
+        }
+      }
+      this.addWatchFile(path.join(repo, 'runtime/component-host.ts'));
+      return `export const examples = ${JSON.stringify(examples)}; export const host = ${JSON.stringify(nodeHost(repo, repo).hostJs())}; export default ${JSON.stringify(builds)};`;
     },
   };
 }
@@ -87,8 +103,8 @@ function prebuiltDeckStage(): Plugin {
 }
 
 // ops/render.ts, ops/chromium.ts, ops/ffmpeg.ts and agent/engines.ts start Chromium, ffmpeg and agent processes, ops/media-read.ts
-// runs ffprobe and ffmpeg, and ops/webp.ts
-// reads its WebAssembly from disk; the tab has its own versions
+// runs ffprobe and ffmpeg, ops/sheet.ts tiles stills with ffmpeg, and ops/webp.ts and ops/jpeg.ts
+// read their WebAssembly from disk; the tab has its own versions
 function tabModules(): Plugin {
   const swap: Record<string, string> = {
     [path.join(repo, 'ops/render.ts')]: path.join(web, 'src/render.ts'),
@@ -98,6 +114,8 @@ function tabModules(): Plugin {
     [path.join(repo, 'ops/ffmpeg.ts')]: path.join(web, 'src/ffmpeg.ts'),
     [path.join(repo, 'ops/media-read.ts')]: path.join(web, 'src/media-read.ts'),
     [path.join(repo, 'ops/webp.ts')]: path.join(web, 'src/webp.ts'),
+    [path.join(repo, 'ops/jpeg.ts')]: path.join(web, 'src/jpeg.ts'),
+    [path.join(repo, 'ops/sheet.ts')]: path.join(web, 'src/sheet.ts'),
   };
   return {
     name: 'moga-tab-modules',

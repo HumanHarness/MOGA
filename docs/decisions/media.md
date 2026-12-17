@@ -20,14 +20,14 @@ uses and `ops/references.ts` (framesOf) gives the stage, so every backend shows 
 `moga-media` (and `engine/media-check.ts` for the fixtures) holds a backend to ffmpeg's stills frame by frame, forward
 and shuffled.
 
-| platform   | decoder                                    | state                                                                                                                |
-| ---------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| macOS, iOS | AVFoundation, `AVAssetReader` (`apple.rs`) | exact on every fixture, colour as ffmpeg's; open 21 ms, next frame 0.1 ms, seek 5–13 ms (M2 Pro)                     |
-| Windows    | Media Foundation (`windows.rs`)            | exact; HEVC and ProRes fall back to ffmpeg when the system has no decoder; open 0.2–1 s, seek 40–100 ms (i5-12600KF) |
-| Linux      | FFmpeg's libraries in process (`libav.rs`) | exact (the ffmpeg process's frames bit for bit in software); built with the `libav` feature, else the ffmpeg process |
-| others     | an ffmpeg process per clip (`ffmpeg.rs`)   | exact                                                                                                                |
-| Android    | MediaCodec (`android.rs`)                  | stub; mobile is paused                                                                                               |
-| the web    | WebCodecs in the page (`web.rs`)           | the page hands frames in (`Media::insert`)                                                                           |
+| platform   | decoder                                    | state                                                                                                                                   |
+| ---------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS, iOS | AVFoundation, `AVAssetReader` (`apple.rs`) | exact on every fixture, colour as ffmpeg's; open 21 ms, next frame 0.1 ms, seek 5–13 ms (M2 Pro)                                        |
+| Windows    | Media Foundation (`windows.rs`)            | exact; ProRes and DNx in process (`craft.rs`), HEVC to ffmpeg when the system has no decoder; open 0.2–1 s, seek 40–100 ms (i5-12600KF) |
+| Linux      | FFmpeg's libraries in process (`libav.rs`) | exact (the ffmpeg process's frames bit for bit in software); built with the `libav` feature, else the ffmpeg process                    |
+| others     | an ffmpeg process per clip (`ffmpeg.rs`)   | exact; ProRes and DNx in process (`craft.rs`)                                                                                           |
+| Android    | MediaCodec (`android.rs`)                  | stub; mobile is paused                                                                                                                  |
+| the web    | WebCodecs in the page (`web.rs`)           | the page hands frames in (`Media::insert`)                                                                                              |
 
 Why not ffmpeg everywhere: a phone cannot start a process, and the platform's decoder writes into GPU-shareable memory
 that ffmpeg's pipe never can.
@@ -51,8 +51,84 @@ back, against copying each frame out and uploading it: 1080p 575 frames/s agains
 bit for bit, and every fixture still shows the right frame forward and shuffled. A seek still costs far more than the
 next frame (83 ms a frame for a 4K list that jumps, 0.1 ms in order), which is what decoding ahead (section 3) is for.
 
-Windows is next: Media Foundation's DXGI device manager already decodes into D3D11 textures (copied back to memory
-for now, backlog 7); sharing them into wgpu's D3D12 device, which serves the encoder too (section 4), is what is left.
+On Windows, Media Foundation's DXGI device manager decodes into D3D11 NV12 textures. Each frame is split there, by a
+compute shader, into a Y′ texture (R8) and a CbCr one (R8G8). Each plane is shared through an NT handle and opened once
+by the renderer's device, Vulkan (Windows' default; `VK_KHR_external_memory_win32`) or D3D12 (`OpenSharedHandle`), then
+turned into RGB by the same pass (`windows_surface`). The planes are shared as plain textures because Vulkan's import of
+a whole NV12 texture makes a two-plane image in the driver's own layout: on an RTX 3090 a 640×360 frame came out in
+shifted blocks with a green bottom third, a 4K frame came out blank, and multi-clip playback lost the device (#1403).
+Before this, Vulkan copied every frame back: in a 4K benchmark on BEAR-PC each copy waited 45–53 ms behind the
+decoders' queue and then took about 18 ms of row copies (#1587).
+
+**ProRes and DNx in process (#1669).** No hardware decoder takes ProRes or DNxHD/HR, and Media Foundation has no
+software decoder for them either, so every such clip on Windows and Linux was an ffmpeg process: an ffprobe scan to
+open it, a conversion to RGB on the CPU, and the frame through a pipe. They now decode in process (`media/craft.rs`)
+with storytold's pure-Rust decoders and MP4/QuickTime reader (`craft-video`, `craft-media`, MIT OR Apache-2.0, pinned
+to a commit), which the ffmpeg backend tries before it starts a process. Why these and not FFmpeg's libraries: an
+LGPL FFmpeg would have to be built, signed and shipped on three platforms, and these two codecs are intra-only, so a
+decoder of its own is small. Measured on BEAR-PC against ffmpeg 8 (300 frames, packets in memory): ProRes 422 HQ 4K
+45.8 frames/s on one core to ffmpeg's 13.5, within about 1 LSB of ffmpeg's output (75–78 dB). Its H.264 (bit exact,
+half ffmpeg's speed), VP9 (bit exact, 30 %) and HEVC (27.6 dB in the worst frame: wrong) are not used. Every frame
+decodes from its own sample, so there is no seeking; ProRes decodes its slices on the decoding pool (`media::cpu`) into
+the buffers of the frame before. The planes go to the GPU as they are (`Layout::Yuv`: 4:2:2 or 4:4:4, 16 bits a sample,
+ProRes 4444's alpha plane, which the conversion multiplies in), and chroma is spread bicubic at every pixel, centre
+sited (`yuv::Chroma::Bicubic`), the way the ffmpeg process's `full_chroma_int` conversion spread it: on ffmpeg's colour
+bars all but a few edge pixels land within one 8-bit step of what the process sent. A clip wider than 4096 is now shown
+at its own size, as Media Foundation shows one; the process scaled it down to 4096.
+
+**Decoding below the drawing, frames staged off it (#1780).** Every thread that decodes runs below the drawing
+thread's priority (`media::cpu`): the decode-ahead workers, the pool ProRes splits a frame over, and the ffmpeg
+process. At the drawing thread's own priority, four 4K ProRes HQ clips on BEAR-PC took it off the CPU for a time slice
+at each GPU call (10.7 frames/s, 248 ms at p95). Uploading with `Queue::write_texture` then still cost the drawing
+thread a copy of each frame into a staging buffer wgpu made for it, and the submit the allocation and release of that
+buffer (8–12 ms and 10–28 ms a frame at 4K). Now the worker that decoded a frame copies it into a buffer of the
+renderer's device that stays allocated (`media::staging`: mapped for writing, rows padded to 256 bytes), and the
+renderer only records a copy from it, with every picture's copies and conversions in one submission a frame. The
+buffer then holds the frame in place of its pixels, which go back to the decoder's pool at once, so a frame read ahead
+is held once (#1822: staged alongside its pixels, it had cost 300–600 MB more on BEAR-PC); a frame drawn again after its
+texture was let go is copied from it again, and the CPU, which never reads a preview frame, reads it back from the GPU.
+The buffer is mapped again once the picture is dropped and the GPU has read it. The buffers are bounded by the read-ahead
+budget (`AHEAD_BYTES`); a frame past it keeps its pixels and is uploaded from them as before. A decoder that packs its frames row by row
+(craft's ProRes and DNx, libav's NV12 and 4:2:0 frames) packs them straight into such a buffer (`staging::pack`), one
+pass over the frame instead of a pack and a copy: 4K ProRes HQ from 39.5 to 34.2 ms a frame decoded, packed and staged
+on a 4-core Linux container (#1822).
+
+**Below in priority, never on slower cores (#1822).** On a computer with performance and efficiency cores the system
+sends work it judges to be in the background to the efficiency cores: Windows 11 throttles (EcoQoS) a process with no
+window in front, Apple runs utility quality of service there. On BEAR-PC (i5-12600KF) a 4K ProRes HQ frame split over
+the decoding pool decoded 15.9 times a second throttled, all of it on the 4 efficiency cores whatever the pool's size,
+and 74.5 with the throttling off. Decoders are what the player and an export wait on, so each keeps its lower priority
+and opts out: Windows' execution speed throttling off for each decoding thread and the ffmpeg process, user-initiated
+quality of service on Apple (under the drawing thread's user-interactive, above utility).
+
+**Places on the hardware decoder (#1656).** How many clips decode on the GPU follows the machine, not a fixed count
+(`media::places`). Video memory bounds the places: a clip gets one only while the adapter's budget holds the dozen
+frames it keeps (`QueryVideoMemoryInfo`). The decode engine's busy share caps them: on Windows a thread samples the
+system's GPU engine counters once a second (`\GPU Engine(*engtype_VideoDecode)\Utilization Percentage`, summed over
+processes, as Task Manager shows), and while the engine is under 85 % busy and a clip was turned away the cap rises by
+one; two samples at 97 % or more lower it by one, never below six. On BEAR-PC six 4K clips keep NVDEC at 98–100 %
+between cuts, so 4K plays as before, while eight 720p proxies keep it at 18–21 %, so every proxy decodes on the GPU.
+On Linux libav's NVDEC sessions take the same places (they were six, `HW_SESSIONS`), sampled through NVML's
+`nvmlDeviceGetDecoderUtilization` for CUDA's device; VA-API reports no such share, so its places stay at six.
+Clips decoding in software take places too (`media::places::software`), one for each clip on the CPU (a Media
+Foundation software reader, a libav software decoder, an ffmpeg process), capped by the computer's CPU busy share the
+same way (`GetSystemTimes`, `/proc/stat`). They start with no cap, as one clip costs a hundred times another (a 4K
+H.264 clip against a 720p ProRes proxy) and a cap starting low held cheap clips back: eight ProRes proxies on BEAR-PC
+fell from 0.97 of frames on time to 0.90. Once the CPU is saturated they fall to the places held, so no new clip comes
+in, and on towards as many as the cores hold software decoders at once (cores over `software_threads`, two on
+BEAR-PC). A clip coming into view that has no place on either is turned away as the 16
+reader seats turn one away (`Backend::has_room`): in real time its track holds until a place frees. Before, a clip past
+the hardware's places always opened in software. When the busy share has room and clips were turned away, the cap rises
+by as many places as the room holds at what each held place costs now, so eight 720p clips in software do not take a
+second each to come in.
+Throughput is no measure of room: 720p clips ask for fewer frames than the decoder gives, so their frames a second stop
+rising long before it is full, and timing each `ReadSample` measures the source reader's queue (0.05 ms for a frame
+decoded ahead). Both were tried first and capped the places at 1–3, 4K falling from about 115 to 45–85 fps. A place is
+taken before the clip's reader opens, so clips opening together never build more hardware decoders than there are
+places. A clip that opened in software for want of a place moves onto the GPU at its next seek once one frees, where
+before it stayed in software for its life. Before, the count was six plus three for cuts read ahead (`GPU_CLIPS`),
+whatever the clip's size: even 720p proxies went to software for 10–44 % of reads on BEAR-PC (#1634).
+
 Android needs an `AHardwareBuffer` imported into Vulkan through wgpu-hal, which wgpu 29 has no API for.
 
 ## 3. Preview: the engine decodes ahead; the stage keeps its own policy
@@ -189,14 +265,68 @@ The proposal:
 - Compile snaps document times (`"80f"`, seconds, beats) to frames with the same fraction, so a key at `"48f"` lands on
   the frame's boundary.
 
+## 6. A clip's speed is integrated over time
+
+<a id="speed"></a>
+_Accepted (#1794). Built: keyed speed and time remap on `<Video>` and `<Group>` (`Node::own_time`,
+`eval::keys::integral`), set_speed (#1795), freeze frames (#1796), sound at another speed (#1797)._
+
+A `<Video>` shows source second `s(t) = offset + ∫ speed(τ) dτ` from its `start` to `t` (on its parent's clock), and a
+`<Group>` gives its children the same. Multiplying the elapsed time by the speed now, as before, made a keyed speed
+jump the picture (#632); the integral makes a ramp ease and a stretch at speed 0 hold a frame, so a freeze is not a
+model of its own. `time`, keyed, says the source second directly instead (After Effects' and EffectCraft's Time Remap).
+
+- **Integral.** Exact for hold and linear segments; any other ease is Simpson's rule with a fixed number of steps (64,
+  or 240 a second if more), so it is the same number on every machine. A spring into the last key settles for 10 s
+  before its value holds. A speed worked out by an expression or read live is taken as it is now over the whole
+  stretch, as before.
+- **Edits.** A clip has a time of its own (format 2.0, tsx-format.md#versions). A head trim or cut moves `offset` on by
+  the source seconds played: elapsed × speed, or a keyed speed integrated over what is cut, exactly where it is held or
+  ramps straight there; a cut or trim inside a ramp on another ease is refused with why (put a key there, or make that
+  ramp linear). A remapped time keeps its keys, which move with the clip. set_speed keeps the stretch of the file shown
+  by default: the clip's own duration changes and its keyframes are drawn together or apart (After Effects' and
+  EffectCraft's Time Stretch; FilmCraft's Speed/Duration). The Studio's speed field and its 0.5×–5× steps write it.
+- **Compared.** FilmCraft (Premiere's model) keeps a constant speed, reverse, maintain pitch and a whole-clip frame hold,
+  and stores time-remap speed keys without reading them when it picks a frame. EffectCraft (After Effects') has time
+  stretch, time remap and freeze frames as remaps.
+
+<a id="speed-sound"></a>
+**Sound at another speed.** A sound at another speed plays its file along a time map: [seconds from its start, its
+file's second] points joined by straight lines (`Sound.map`), in place of `in + t`. The compiler samples it 60 times a
+second from the same integral the picture uses (`engine/format` `sounds::time_map`, a keyed speed integrated point to
+point), so the two mixers (the export's `engine/src/mix.rs` and the Studio's native `sound.rs`) read no curve of
+their own and cannot disagree with the picture. Its pitch is kept by default (`pitch="keep"`, as Final Cut and CapCut
+default to; FilmCraft's `maintain_pitch` defaults off): `mix::Stretch` lays 30 ms grains along the map by WSOLA
+(storytold's `craft-audio-dsp`, MIT or Apache, pure Rust, so the web build mixes it too), each moved within 8 ms of
+where the map puts it to the place that best continues the grain before. Grains are laid afresh every 16 (240 ms)
+from where the map puts the one before, so a stretch mixed alone is the same as in the whole mix, and a player that
+jumps lays at most 16 grains to start again. `pitch="shift"` reads the file along the map instead, higher when faster.
+Where the map holds still (speed 0, a frozen frame) the sound is silent. A clock at another speed above a sound (a
+group's `speed` or `time`) is part of its map: each group's own time is applied on the way down, sampled 60 times a
+second where it does not run at the film's pace. That track (`sounds::track`, a video's own sound marked `video`) is
+the only one: an export mixes it, the native preview takes it from the composition it compiled, and the browser tab
+asks its engine (`sounds`) and has its engine mix each sound at another speed a window at a time
+(runtime/engine-sound.ts), so a keyed speed, a remap and a kept pitch sound the same while editing as exported. A
+`<Video>` takes `volume` (keyed too), `fadeIn` and `fadeOut` for its own sound, as an `<Audio>` does, and the converter
+writes a JSON video's there, never as an `<Audio>` beside it (#1897).
+
+<a id="freeze"></a>
+**Freeze frames.** freeze_frame holds the frame a video shows at a moment (two seconds by default, as Premiere's and
+FilmCraft's Insert Frame Hold Segment do): the clip is cut there, a clip of the same file at speed 0 starting at that
+source second comes in, and the rest of the clip comes on that much later. Held at its first frame, the whole clip comes
+later; held at its end, its last frame stays after it and nothing moves. Only that clip moves: a composition of layers
+has no ripple, so what is beside it keeps its time. The held clip is an ordinary clip, so it is trimmed, moved and
+deleted as one. A clip's tail dragged past the end of its file holds its last frame (the engine keeps it, as
+EffectCraft's Freeze On Last Frame does). The timeline hatches both, a clip at speed 0 and the stretch past its file's
+end, and marks them 定格. A video with a keyed speed or a remapped time holds a frame in its keyframes instead.
+
 ## Ownership
 
 - This work owns `engine/src/media`, `engine/src/encode`, `engine/src/apple_surface.rs`, `engine/src/pictures.wgsl`
   and the picture path in `gpu.rs` (`Kind::Picture`, its textures), `moga-media`, `media-check.ts`,
   `encode-compare.ts`, and `ops/render.ts`'s engine route.
 - The engine work owns everything else in `engine/` and how its window enters the Studio.
-- The live-or-bake work owns the stage's read-ahead and baked frames (`runtime/preview-frames.ts`,
-  `runtime/frame-budget.ts`, `ops/preview-rgba.ts`, `ops/registry/bake*`).
+- The live-or-bake work owns the baked frames' file (`ops/preview-rgba.ts`, MOG2).
 - Frame time (section 5) is this work's on both sides: `engine/format/src/time.rs`, `still_frames`, and in TypeScript
   `framesOf`, compile's `toFrames` and `fps` in the schema; the time evaluation work uses them. Its rule for read-ahead, which the engine
   mirrors: keep a running average of how long one read takes, and while playing start reads only for frames at least

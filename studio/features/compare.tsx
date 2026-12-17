@@ -2,11 +2,13 @@
 // In chat or on a phone the same pair can play inline, with a play bar of its own.
 import { ARROW } from '../ui/cursors';
 import { LOOK } from '../ui/labels';
-import { compositionIcon, compositionLabel, elementIcon, elementLabel } from './labels';
+import { compositionIcon, compositionLabel, elementIcon, elementLabel, layerName } from './labels';
 import { cleanup, computed, effect, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
 import { base, inAppStage, WEB, type Region } from '../api';
 import { tsxAt } from './history-list';
 import { handsDoc } from './stage-asks';
+import { EngineView } from './native-stage';
+import { supportsNativePreview } from './preview-quality';
 import { Box } from '../ui/pick-box';
 import { compareLength, duration, info, versions, lang, mode, playhead, playing, revision, selection, stamp, timeline } from '../store';
 import { Slider } from '../ui/scrub';
@@ -29,6 +31,10 @@ import { grid, gridAudible, gridHasSound, gridTime, gridLengths, gridDuration, g
 import { diffHovered } from './element-hover';
 
 export { comparing, target, units };
+/** Each version drawn by the engine natively, on a renderer of its own on the Studio's device (native-stage.tsx
+ * EngineView), as the preview draws: on the desktop. The web version and the phone app are handed their documents and
+ * draw on stage pages (the web's engine is its Wasm build in the page). */
+const native = () => supportsNativePreview && !handsDoc();
 const unit = () => (whole() ? null : (units().find((u) => u.id === focused()) ?? null));
 /** Where the step's changes lie, on each side: drawn on the timeline, and what "align the changes" lines up. */
 export const spans = () => ({ before: changedSpan(stepUnits(), 'before'), after: changedSpan(stepUnits(), 'after') });
@@ -40,7 +46,7 @@ const scope = scoped<'frame' | 'solo' | 'alone'>('frame');
 scopeEffect(() => {
   // a new element looked at: back to the whole frame, unless it is an asset seen alone
   focused();
-  if (scope() === 'alone' && !target()?.asset) scope.set('frame');
+  if (scope() === 'alone' && (!target()?.asset || native())) scope.set('frame');
 });
 
 /** A change that moved in time is played from each side's own entrance (element), or at the same clock time; a whole
@@ -146,11 +152,12 @@ function page(at: string, name: string, set: (page: string) => void) {
 }
 scopeEffect(() => {
   const at = base();
+  if (native()) return;
   if (inAppStage(at)) return html.set('in-app');
   return page(at, 'stage', html.set);
 });
 scopeEffect(() => {
-  if (comparing() && !handsDoc()) return page(base(), 'engine-stage', engineHtml.set);
+  if (comparing() && !handsDoc() && !native()) return page(base(), 'engine-stage', engineHtml.set);
 });
 
 /** The layers to solo: the element looked at, or every layer an asset is used by. */
@@ -212,6 +219,9 @@ function Stage(props: { composition?: string; branch?: string; version: string; 
     if (props.branch !== undefined && (!props.composition || !props.branch || !props.version || props.version === 'now')) return why.set('failed');
     if (tsx() && handsDoc()) return why.set('failed');
     const alone = (scope() === 'alone' && t.asset) || !name();
+    // the engine draws compositions: an asset's change is seen in the compositions that use it (an asset record is
+    // the old project format's, archived when a project is converted)
+    if (alone && native()) return why.set('missing');
     const what: Record<string, string> = alone ? { asset: t.asset! } : tsx() ? { tsx: `compositions/${name()}.tsx` } : { composition: name()! };
     why.set('loading');
     // the before side changes the element looked at alone: everything else as it is after
@@ -316,17 +326,24 @@ function Stage(props: { composition?: string; branch?: string; version: string; 
   };
   return (
     <View class="absolute inset-0 overflow-hidden bg-surface-container-lowest">
-      <If when={documentHtml()}>
-        <WebView
-          ref={(r) => (web = r)}
-          src={stageSrc() || undefined}
-          html={stageSrc() ? undefined : documentHtml()}
-          baseUrl={`${base()}/runtime/${tsx() ? 'engine-stage' : 'stage'}.html`}
-          scrollable={false}
-          onMessage={bind((e) => message(e.data))}
-          class="absolute inset-0"
-          testID={props.testID}
-        />
+      <If
+        when={native()}
+        else={
+          <If when={documentHtml()}>
+            <WebView
+              ref={(r) => (web = r)}
+              src={stageSrc() || undefined}
+              html={stageSrc() ? undefined : documentHtml()}
+              baseUrl={`${base()}/runtime/${tsx() ? 'engine-stage' : 'stage'}.html`}
+              scrollable={false}
+              onMessage={bind((e) => message(e.data))}
+              class="absolute inset-0"
+              testID={props.testID}
+            />
+          </If>
+        }
+      >
+        <EngineView attach={(r) => (web = r)} onMessage={bind(message)} testID={props.testID} />
       </If>
       <If when={!ready()}>
         <View class="absolute inset-0 items-center justify-center bg-surface-container-lowest" style={{ pointerEvents: 'none' }}>
@@ -398,7 +415,7 @@ function Marks(props: { side: 'before' | 'after'; width: number }) {
       {shown().map((b) => (
         <Box
           box={b.box}
-          name={b.layer}
+          name={layerName(b.layer)}
           icon={elementIcon(b.layer)}
           // one stressed from the list stands out; the rest stay strong while none is
           strong={!stressed().size || stressed().has(b.layer)}
@@ -411,7 +428,7 @@ function Marks(props: { side: 'before' | 'after'; width: number }) {
       {ghosts().map((b) => (
         <Box
           box={b.box}
-          name={b.layer}
+          name={layerName(b.layer)}
           icon={elementIcon(b.layer)}
           strong={!stressed().size || stressed().has(b.layer)}
           k={k()}
@@ -446,10 +463,11 @@ function Frame(props: { side: 'before' | 'after'; width: number; height: number 
 
 const SCOPE_ICON = { frame: 'rectangle-horizontal', solo: 'focus', alone: 'shapes' } as const;
 const SCOPE_WORDS = { frame: 'chat.whole_frame', solo: 'compare.solo', alone: 'compare.alone' } as const;
-/** What the frames can show of the change looked at: the whole frame, the element alone in its frame, an asset alone. */
+/** What the frames can show of the change looked at: the whole frame, the element alone in its frame, an asset alone
+ * (on a stage page only: the engine draws an asset's change in the compositions that use it). */
 const scopes = () =>
   (['frame', 'solo', 'alone'] as const).filter(
-    (s) => s === 'frame' || (s === 'solo' ? unit()?.kind === 'layer' || unit()?.kind === 'asset' : !!target()?.asset),
+    (s) => s === 'frame' || (s === 'solo' ? unit()?.kind === 'layer' || unit()?.kind === 'asset' : !!target()?.asset && !native()),
   );
 /** What the frames show, as icons in the preview's header where the pick tools sit outside compare mode: set now and
  * then, not every minute, so no words (said on hover). Only when there is more than the whole frame to choose. */

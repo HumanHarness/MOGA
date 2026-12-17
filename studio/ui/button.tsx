@@ -225,6 +225,33 @@ export function IconButton(props: {
 }
 
 /**
+ * A row's switch in a column of them (the timeline's visible, solo, lock, sound, 3D, motion blur and parent): a cell as
+ * wide as a small icon button, with a 22 px rounded square inset in it, so a column of them never touches above, below
+ * or beside. On, the square takes the secondary container and its ink; off, the icon alone in the muted colour. Quieter
+ * than a selected IconButton, which a whole column of would read as a solid bar (Vain, 2026-12-17).
+ */
+export function RowSwitch(props: { icon: IconName; label: string; on?: boolean; onPress?: () => void; testID?: string }) {
+  return (
+    <BaseButton
+      ref={spot(props.testID, () => props.onPress)}
+      onPress={props.onPress}
+      selected={props.on}
+      accessibilityLabel={props.label}
+      testID={props.testID}
+      class="h-8 w-8 items-center justify-center"
+      tooltip={<Hint>{props.label}</Hint>}
+    >
+      <View
+        class={`items-center justify-center rounded-(--radius-sm) ${props.on ? 'bg-secondary-container' : 'hover:bg-surface-container-high'}`}
+        style={{ width: 22, height: 22 }}
+      >
+        <Icon name={props.icon} size={14} tone={props.on ? 'on-secondary-container' : 'muted-foreground'} />
+      </View>
+    </BaseButton>
+  );
+}
+
+/**
  * An M3 Expressive floating toolbar: a pill of standard icon buttons on a raised surface, floating over what it acts on
  * (mounted on a list row while it is hovered or picked). Each button names itself on hover.
  */
@@ -286,11 +313,19 @@ export function VerdictSplit(props: {
   );
 }
 
+/** A split half's colours: a yes in green, a no in red, or the theme's tonal colour for actions that judge nothing
+ * (标记为解决 and 暂不处理). */
+const SPLIT: Record<'good' | 'bad' | 'tonal', { fill: string; ink: Tone }> = {
+  good: { fill: 'bg-good hover:bg-good/80', ink: 'good-foreground' },
+  bad: { fill: 'bg-bad hover:bg-bad/80', ink: 'bad-foreground' },
+  tonal: { fill: 'bg-secondary hover:bg-secondary/80', ink: 'secondary-foreground' },
+};
+
 /**
  * Two (or one) icon buttons joined into one pill, M3's split button: a yes in green and a no in red that read as one
  * choice. The halves are cut apart by a hair, their outer corners round and their inner ones nearly square.
  */
-export function SplitButton(props: { items: { icon: IconName; label: string; tone: 'good' | 'bad'; onPress: () => void; testID?: string }[] }) {
+export function SplitButton(props: { items: { icon: IconName; label: string; tone: 'good' | 'bad' | 'tonal'; onPress: () => void; testID?: string }[] }) {
   const shown = () => props.items;
   return (
     <View class="flex-row items-center gap-(--space-1)">
@@ -304,10 +339,10 @@ export function SplitButton(props: { items: { icon: IconName; label: string; ton
             accessibilityLabel={it.label}
             testID={it.testID}
             tooltip={<Hint>{it.label}</Hint>}
-            class={`h-8 w-9 items-center justify-center ${first ? 'rounded-l-(--radius-full)' : 'rounded-l-(--radius-xs)'} ${last ? 'rounded-r-(--radius-full)' : 'rounded-r-(--radius-xs)'} ${it.tone === 'good' ? 'bg-good hover:bg-good/80' : 'bg-bad hover:bg-bad/80'} active:opacity-80`}
+            class={`h-8 w-9 items-center justify-center ${first ? 'rounded-l-(--radius-full)' : 'rounded-l-(--radius-xs)'} ${last ? 'rounded-r-(--radius-full)' : 'rounded-r-(--radius-xs)'} ${SPLIT[it.tone].fill} active:opacity-80`}
           >
             <View>
-              <Icon name={it.icon} size={16} tone={it.tone === 'good' ? 'good-foreground' : 'bad-foreground'} />
+              <Icon name={it.icon} size={16} tone={SPLIT[it.tone].ink} />
             </View>
           </BaseButton>
         );

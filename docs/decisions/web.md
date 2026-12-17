@@ -163,7 +163,8 @@ packets give the times, `VideoSampleSink` decodes with `VideoDecoder`. The A/B o
 (VP9 testsrc2, 640×360, untagged) in Chromium against native ffmpeg: the browser's own conversion to RGB 31.0 dB, worst
 channel 146; the decoder's planes as NV12 into the engine's `yuv.wgsl` 64.0 dB, worst 3. So frames go in as NV12, their
 matrix as the file tags it (mediabunny's `getColorSpace`: Chrome fills an untagged frame's `colorSpace` with BT.709,
-where ffmpeg and the native backends take BT.601); anything not 8-bit 4:2:0 limited range goes in as the browser's RGBA.
+where ffmpeg and the native backends take BT.601); anything not 8-bit 4:2:0 limited range goes in as the browser's RGBA,
+except a clip in camera Log (colour.md section 5), whose planes go in at their own depth, range and sampling.
 CI's `engine` job decodes the same clip both ways (`--min-psnr 55`). Still to do: Safari and a real GPU, H.264 and HEVC
 clips (Playwright's Chromium has no H.264), `copyExternalImageToTexture` instead of copying planes through Wasm memory,
 the turn of a phone video, and a web runner for `moga-media`'s forward and shuffled check.
@@ -469,11 +470,12 @@ SwiftShader against moga-gpu over lavapipe, a picture, a VP9 clip, Latin and Chi
 ffmpeg's bicubic of the desktop's.
 
 Row 9, a TSX composition's sound: the engine reads it from the file (`engine/format/src/sounds.rs`, in `moga-gpu
---summary` and the protocol's `sounds`): each `<Audio>` placed on the film's clock through its groups' `start`,
-`duration` and `offset`, from its `start`, `offset` seconds into its file, until its group or the composition ends,
-cut at the front and heard from further in; a keyed or worked-out volume as its curve, 60 points a second, the
-straight stretches dropped. A sound under a group at another speed (`speed` other than 1, or `time`) is not heard, and
-is named (`unheard`), as core does not hear a video at another rate. The host shortens each to its file's end, so a
+--summary` and the protocol's `sounds`): each `<Audio>` and each `<Video>`'s own sound placed on the film's clock
+through its groups' `start`, `duration` and `offset`, from its `start`, `offset` seconds into its file, until it, its
+group or the composition ends, cut at the front and heard from further in; a keyed or worked-out volume as its curve,
+60 points a second, the straight stretches dropped. A sound that does not play at the film's pace, at a speed of its
+own or under a group at one, carries its time map (docs/decisions/media.md#speed-sound). The host shortens each to its
+file's end (along its map for one at another speed; a video whose file has no sound is left out), so a
 fade out ends where the sound stops, then mixes them as any render: `ops/engine-draw.ts` through `mixSounds`
 (conformed samples, `moga-gpu --mix`, AAC by ffmpeg), the tab through `exportFilm` (WebCodecs' decode, resampled to
 48 kHz, the engine's `mix`, AAC or Opus). `test/engine-draw.test.ts` and `test/web-engine-draw.test.ts`: a tone half as
@@ -533,7 +535,7 @@ and written into the section it decides:
 
 - **Safari's OPFS limits.** How much an origin may keep before Safari asks or clears it, and whether `persist()` is
   honoured; to measure on the Mac before baked frames are budgeted there.
-- **Hub previews.** The Hub draws package previews and covers with the stage (`/v1/stage/<hash>`); with the stage gone,
-  they are drawn by the engine in the browser or by a headless engine in the cloud. Not a web blocker, but the same
-  switch.
+- **Hub previews.** Web package imports use `/v1/builds/<hash>`. The web player still frames the chosen 0.x
+  module in a local document. Moving playback to the engine is separate from retiring the
+  [legacy Hub endpoint](hub.md#live-preview-the-hub-builds-each-packages-components-nothing-asked-of-the-publisher).
 - **AAC on Linux and Firefox.** WebCodecs leaves AAC optional; if a browser has none, MP4 with Opus or a WebM file.

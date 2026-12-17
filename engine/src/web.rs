@@ -170,9 +170,9 @@ impl WebEngine {
                 bytes: Some(bytes),
             }),
             Step::Show(frame) => self.show(&frame).map(answer),
-            Step::Read(frame) => {
+            Step::Read(frame, width) => {
                 let (w, h, px) =
-                    protocol::read(&mut self.session.painter, &mut self.gpu, &frame).await?;
+                    protocol::read(&mut self.session.painter, &mut self.gpu, &frame, width).await?;
                 Ok(Answer {
                     json: self.session.read_back(w, h).to_string(),
                     bytes: Some(px),

@@ -1,8 +1,10 @@
+import { isSourceComponent } from '../../core/library.ts';
 // The library's 导出: what goes out of the rows picked in it (assets.tsx), shown only while something that can go out is
 // picked. Compositions render as video (the export dialog); compositions, 素材 and components each save as a file.
 import { t as tr } from 'nsh/i18n';
 import { Picker } from '../ui/select';
-import { exportFiles, openExport } from './export';
+import { openExport } from './export';
+import { exportFiles } from './export-files';
 
 /** A picked row, as much of it as goes out. */
 type Picked = { kind: string; name: string; project?: unknown; inline?: unknown };
@@ -10,7 +12,7 @@ type Picked = { kind: string; name: string; project?: unknown; inline?: unknown 
 /** What of the picked rows can go out: compositions as video, and compositions, 素材 and components each as a file
  * (a component packed as a package). The project's own only; what another project has goes out from there. */
 export const outOf = (rows: Picked[]) => {
-  const own = rows.filter((r) => !r.project && !r.inline);
+  const own = rows.filter((r) => !r.project && !r.inline && !isSourceComponent(r));
   return {
     comps: own.filter((r) => r.kind === 'composition').map((r) => r.name),
     files: own.filter(

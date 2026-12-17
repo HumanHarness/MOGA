@@ -6,7 +6,7 @@
 
 /** A keyframe as the file writes it: its time, its value, and the curve into it (a name such as `'out'` or a token,
  * or a cubic bezier's four numbers). */
-export type Stop = { at: number; value: number | string; ease?: string | number[] };
+export type Stop = { at: number; value: number | string | boolean; ease?: string | number[] };
 
 const isEase = (e: unknown) => e === undefined || typeof e === 'string' || (Array.isArray(e) && e.length === 4 && e.every((n) => typeof n === 'number'));
 
@@ -27,9 +27,13 @@ const COLOR = /^(#[0-9a-f]{3,8}|rgba?\(.*\)|hsla?\(.*\))$/i;
 export function stopsOf(src: string): Stop[] | null {
   const inner = src.replace(/^\{\s*/, '').replace(/\s*\}$/, '');
   if (!inner.startsWith('[')) return null;
-  const json = inner
-    .replace(/'((?:[^'\\]|\\.)*)'/g, (_, s: string) => JSON.stringify(s.replace(/\\'/g, "'")))
-    .replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g, '$1"$2":');
+  const json = inner.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[A-Za-z_]\w*(?=\s*:)/g, (m) =>
+    m.startsWith('"')
+      ? m
+      : m.startsWith("'")
+        ? '"' + m.slice(1, -1).replace(/\\'|\\.|"/g, (ch) => (ch === "\\'" ? "'" : ch === '"' ? '\\"' : ch)) + '"'
+        : JSON.stringify(m),
+  );
   try {
     const v = JSON.parse(json) as unknown;
     if (!Array.isArray(v) || !v.length) return null;
@@ -38,7 +42,7 @@ export function stopsOf(src: string): Stop[] | null {
         s &&
         typeof s === 'object' &&
         typeof (s as Stop).at === 'number' &&
-        (typeof (s as Stop).value === 'number' || typeof (s as Stop).value === 'string') &&
+        (typeof (s as Stop).value === 'number' || typeof (s as Stop).value === 'string' || typeof (s as Stop).value === 'boolean') &&
         isEase((s as Stop).ease) &&
         Object.keys(s).every((k) => k === 'at' || k === 'value' || k === 'ease'),
     );
@@ -48,17 +52,14 @@ export function stopsOf(src: string): Stop[] | null {
   }
 }
 
+const textValue = (text: string): Value => (COLOR.test(text) ? { kind: 'color', color: text } : { kind: 'text', text });
+
 export function valueOf(src: string): Value {
-  if (src.startsWith('"')) {
-    let text: string;
-    try {
-      text = JSON.parse(src) as string;
-    } catch {
-      return { kind: 'source', src };
-    }
-    return COLOR.test(text) ? { kind: 'color', color: text } : { kind: 'text', text };
-  }
+  // a JSX string is read as written, without escapes (the engine's parser and every JSX compiler do the same)
+  if (src.startsWith('"')) return textValue(src.slice(1, -1));
   const inner = src.replace(/^\{/, '').replace(/\}$/, '').trim();
+  // a text JSX cannot hold as written ({"a \"b\""}, textSource)
+  if (/^"(?:[^"\\\n]|\\.)*"$/.test(inner)) return textValue(JSON.parse(inner) as string);
   if (/^-?(\d+\.?\d*|\.\d+)(e-?\d+)?$/i.test(inner)) return { kind: 'number', n: Number(inner) };
   if (inner === 'true' || inner === 'false') return { kind: 'switch', on: inner === 'true' };
   const refs = [...inner.matchAll(/ref\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]!);
@@ -68,8 +69,21 @@ export function valueOf(src: string): Value {
   return { kind: 'source', src };
 }
 
+// A layer id can be authored as a literal or drawn in the composition graph as ref("id").
+export function layerRef(src: string | undefined): string | undefined {
+  if (src === undefined) return;
+  const value = valueOf(src);
+  if (value.kind === 'text') return value.text;
+  if (value.kind === 'ref' && !value.list && value.ids.length === 1) return value.ids[0];
+}
+
+const quoteStop = (s: string) => "'" + JSON.stringify(s).slice(1, -1).replace(/'/g, "\\'") + "'";
 const easeSource = (e: Stop['ease']) =>
   e === undefined ? '' : Array.isArray(e) ? `, ease: [${e.map((n) => +n.toFixed(6)).join(', ')}]` : `, ease: '${e.replace(/'/g, "\\'")}'`;
+
+/** A text as an attribute's source: "words" when JSX reads it as written, else {"…"} as a JavaScript string. A JSX
+ * string has no escapes: it ends at the first quote, a backslash stays one, and a compiler reads &amp; as &. */
+export const textSource = (s: string) => (/["\\&\r\n]/.test(s) ? `{${JSON.stringify(s)}}` : `"${s}"`);
 
 /** A value of a kind written back as source text. */
 export function sourceOf(v: Value): string {
@@ -79,14 +93,14 @@ export function sourceOf(v: Value): string {
     case 'switch':
       return `{${v.on}}`;
     case 'color':
-      return JSON.stringify(v.color);
+      return textSource(v.color);
     case 'text':
-      return JSON.stringify(v.text);
+      return textSource(v.text);
     case 'keys':
       return `{[${v.stops
         .map(
           (s) =>
-            `{ at: ${+s.at.toFixed(6)}, value: ${typeof s.value === 'number' ? +s.value.toFixed(6) : `'${s.value.replace(/'/g, "\\'")}'`}${easeSource(s.ease)} }`,
+            `{ at: ${s.at}, value: ${typeof s.value === 'number' ? +s.value.toFixed(6) : typeof s.value === 'boolean' ? s.value : quoteStop(s.value)}${easeSource(s.ease)} }`,
         )
         .join(', ')}]}`;
     case 'ref':
@@ -113,8 +127,8 @@ export function valueAt(stops: Stop[], t: number): number {
 const SAME = 1 / 240;
 
 /** The keyframes with one at t set to value (made, or the one there changed), in time order. */
-export function keyAt(stops: Stop[], t: number, value: number): Stop[] {
-  const at = +t.toFixed(4);
+export function keyAt(stops: Stop[], t: number, value: Stop['value']): Stop[] {
+  const at = t;
   const i = stops.findIndex((s) => Math.abs(s.at - at) < SAME);
   const next = i >= 0 ? stops.map((s, j) => (j === i ? { ...s, value } : s)) : [...stops, { at, value }];
   return next.sort((a, b) => a.at - b.at);

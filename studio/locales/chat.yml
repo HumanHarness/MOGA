@@ -1,6 +1,26 @@
 # The Studio's words for chat, in every language the Studio speaks. Keys name what a text is for; edit both languages together.
 _version: 2
 
+chat.agent_reads:
+  en: 'What the agent reads'
+  zh: 'Agent 收到的内容'
+  zh-Hant: 'Agent 收到的內容'
+  ja: 'エージェントが受け取る内容'
+  ko: '에이전트가 받는 내용'
+  es: 'Lo que recibe el agente'
+  de: 'Was der Agent liest'
+  fr: 'Ce que l’agent reçoit'
+  pt: 'O que o agente recebe'
+chat.agent_reads_failed:
+  en: 'Could not get what the agent reads for this.'
+  zh: '没能取到 Agent 收到的内容。'
+  zh-Hant: '沒能取到 Agent 收到的內容。'
+  ja: 'エージェントが受け取る内容を取得できませんでした。'
+  ko: '에이전트가 받는 내용을 가져오지 못했습니다.'
+  es: 'No se pudo obtener lo que recibe el agente.'
+  de: 'Was der Agent liest, ließ sich nicht abrufen.'
+  fr: 'Impossible d’obtenir ce que l’agent reçoit.'
+  pt: 'Não foi possível obter o que o agente recebe.'
 chat.all:
   en: 'All chats'
   zh: '所有对话'
@@ -411,6 +431,16 @@ chat.media.image:
   de: 'Bild'
   fr: 'Image'
   pt: 'Imagem'
+chat.media.file:
+  en: 'File'
+  zh: '文件'
+  zh-Hant: '檔案'
+  ja: 'ファイル'
+  ko: '파일'
+  es: 'Archivo'
+  de: 'Datei'
+  fr: 'Fichier'
+  pt: 'Arquivo'
 chat.media.lut:
   en: 'Look'
   zh: '调色风格'

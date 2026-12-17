@@ -12,6 +12,7 @@ import { LICENSES, readAny } from '../package-format.ts';
 import { previewHint } from '../component-build.ts';
 import { coverOf, itemCovers } from '../item-covers.ts';
 import * as hub from '../hub.ts';
+import { openFile } from './open-package.ts';
 import { publishWithThumbs, setCover, setItemCovers } from '../hub-covers.ts';
 import { cancelDownload, listDownloads, reportTo } from '../download.ts';
 import { folders } from '../organize.ts';
@@ -40,7 +41,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     writes: true,
     fr: 'FR1',
     description:
-      "Pack a library folder (or the library items picked, items) into one bundle anyone can import with import_package: what is filed in it and every folder below that is this project's own, its compositions (each as export_item writes it, with the components, media and nested compositions it needs as items beside it: importing one copies it in as import_item does), components (components/<tag>/), skills (skills/<name>/), code rules (lint/<id>.ts), the rules written in TASTE.md and colour looks (.cube LUTs under media/luts/, which an adjustment element's lut names) and media (footage, sound and stills filed under media/: mp4, webm, mov, m4v, mp3, wav, m4a, aac, ogg, oga, flac, opus and pictures), at out/packages/<name>-<version>.mogapkg (or in `to`). Media files are at most 256 MB each and 1 GB together; everything else is code, text, data, fonts and pictures only (video and sound only as media), up to 32 MB and 500 files, and each component must build on its own. name defaults to the folder's name (give one when that is not lowercase letters, digits and -), title to the folder's name, license to MIT; the cover is the first component's (preview_component's last frame). Returns the file, the manifest (items) and skipped: what the folder holds that a bundle leaves out, with why.",
+      "Pack a library folder (or the library items picked, items) into one bundle anyone can import with import_package: what is filed in it and every folder below that is this project's own, its compositions (each as export_item writes it, with the components, media and nested compositions it needs as items beside it: importing one copies it in as import_item does), components (components/<tag>/), skills (skills/<name>/), code rules (lint/<id>.ts), the rules written in TASTE.md and colour looks (.cube LUTs under media/luts/, which an adjustment element's lut names) and media (footage, sound and stills filed under media/: mp4, webm, mov, m4v, mp3, wav, m4a, aac, ogg, oga, flac, opus and pictures), at out/packages/<name>-<version>.mogapkg (or in `to`). Media files are at most 256 MB each and 1 GB together; everything else is code, text, data, fonts and pictures only (video and sound only as media), up to 32 MB and 500 files, and each component must build on its own. name defaults to the folder's name (give one when that is not lowercase letters, digits and -), title to the folder's name, license to MIT; the cover is the first component's (the frame with most ink). Returns the file, the manifest (items) and skipped: what the folder holds that a bundle leaves out, with why.",
     input: {
       type: 'object',
       required: ['version'],
@@ -109,9 +110,10 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     writes: true,
     fr: 'FR1',
     description:
-      "Pack a project component (components/<tag>/) into one package file anyone can import into another project with import_package: out/packages/<name>-<version>.mogapkg, or in the folder `to`. It must build on its own (its own files only, nothing from this project's node_modules). name defaults to the tag (an optional @scope/: @acme/price-ticker), version is major.minor.patch, title and description default to the schema's, license to MIT. The same folder always packs to the same bytes and hash. Returns the file and the manifest (name, version, hash, files).",
+      "Pack a project component (components/<tag>/) into one package file anyone can import into another project with import_package: out/packages/<name>-<version>.mogapkg, or in the folder `to`. It must build on its own (its own files only, nothing from this project's node_modules). name defaults to the tag (an optional @scope/: @acme/price-ticker), version is major.minor.patch (defaults to 1.0.0 or the imported version, advancing the patch for local edits), title and description default to the schema's, license to MIT. The same folder always packs to the same bytes and hash. Returns the file and the manifest (name, version, hash, files).",
     positional: ['tag', 'version'],
     run: async (ctx, i) => {
+      const version = i.version ?? nextVersion(packages.packageStatus(ctx.project).find((pkg) => pkg.tag === i.tag));
       const warnings: string[] = [];
       framingWarnings(ctx, [i.tag], warnings);
       const previews = i.preview !== false ? await coverOf(ctx, i.tag, warnings) : undefined;
@@ -119,7 +121,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       const tags = i.tags ?? tagReader(ctx.project)({ kind: 'component', name: i.tag });
       // and what describe said of it, read on the Marketplace without downloading it
       const described = describedOf(ctx.project, { kind: 'component', name: i.tag });
-      const { bytes, manifest } = packages.packComponent(ctx.project.dir, i.tag, { ...(i as packages.PackOptions), tags, described, previews });
+      const { bytes, manifest } = packages.packComponent(ctx.project.dir, i.tag, { ...(i as packages.PackOptions), version, tags, described, previews });
       const dir = i.to ? path.resolve(ctx.project.dir, i.to) : path.join(ctx.outDir, 'packages');
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, packages.fileName(manifest));
@@ -143,7 +145,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Import a component package (a .mogapkg from pack_component) into this project, from a file (path), a web address (url, https) or its bytes (data, base64). It is checked whole first (every file's hash and the package hash), copied into components/<tag>/ (as: another tag) and recorded in moga.json packages { name, version, hash }: the copy is the project's own, renders never read the package again, and nothing changes when the package is updated or taken down. The same content already here is left as it is (already); another version of the same package replaces one not changed here (replaced); a component changed here, or another one under that tag, needs as or replace. A bundle's component whose tag this project already gives to another (its own, or another bundle's) comes in as <tag>-<bundle> instead (renamed), every file of the bundle saying the new tag. Use it like any project component afterwards (search kind component, preview_component). A source package (kind source) goes whole into packages/<name>/ instead, recorded under its name, and compositions import its components by name.",
+      "Import a component package (a .mogapkg from pack_component) into this project, from a file (path), a web address (url, https) or its bytes (data, base64). It is checked whole first (every file's hash and the package hash), copied into components/<tag>/ (as: another tag) and recorded in moga.json packages { name, version, hash }: the copy is the project's own, renders never read the package again, and nothing changes when the package is updated or taken down. The same content already here is left as it is (already); another version of the same package replaces one not changed here (replaced); a component changed here, or another one under that tag, needs as or replace. A bundle's component whose tag this project already gives to another (its own, or another bundle's) comes in as <tag>-<bundle> instead (renamed), every file of the bundle saying the new tag. Use it like any project component afterwards (search kind component, look with component). A source package (kind source) goes whole into packages/<name>/ instead, recorded under its name, and compositions import its components by name.",
     mutates: true,
     input: {
       type: 'object',
@@ -253,10 +255,10 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     writes: true,
     fr: 'FR1',
     description:
-      "Open a .moga project file (pack_project, from the desktop app or trymoga.app) as a new project in the MOGA home: data is its bytes in base64, path where it is, or url its web address. name names the copy (default: the name it was packed with; a taken name gets -2). From a url the project opens as soon as its documents are in: its large media files (video, sound, big pictures) come after it, listed by fetch_media and downloaded by it (later in the answer counts them). A package (.mogapkg: a component or a bundle, as trymoga.app/market opens one) opens as a new project named after it, imported as hub_import would (url: where it came from) with a composition per component showing it as its live preview does; builds are its components' modules by tag, for where esbuild is not. Returns the project; open it in the Studio by its id.",
+      'Open a .moga project file (pack_project, from the desktop app or trymoga.app) as a new project in the MOGA home: data is its bytes in base64, path where it is, or url its web address. name names the copy (default: the name it was packed with; a taken name gets -2). From a url the project opens as soon as its documents are in: its large media files (video, sound, big pictures) come after it, listed by fetch_media and downloaded by it (later in the answer counts them). A component, bundle or source package (.mogapkg) opens in a new project with an editable TSX composition per component. Source packages keep their pinned imports. A custom 0.x component becomes an HTML page. On the web, builds supplies the bundled 0.x modules by tag. Returns the project; open it in the Studio by its id.',
     openWorld: true,
     // its schema leaves a package's builds untyped, as before; each value is a module's source
-    run: (ctx, i) => hub.openFile({ ...i, builds: i.builds as Record<string, string> | undefined, signal: ctx.signal }),
+    run: (ctx, i) => openFile({ ...i, convertReady: ctx.convertReady, builds: i.builds as Record<string, string> | undefined, signal: ctx.signal }),
   }),
   rpcOperation('downloads', {
     writes: true,
@@ -508,3 +510,12 @@ function framingWarnings(ctx: Context, tags: string[], warnings: string[]) {
         `${tag} has no "x-moga-preview" in its schema.json: the Hub previews it over the whole 1920×1080 frame with its defaults. Add { w, h, attrs, anim, dur } as you would place it`,
       );
 }
+
+/** The next version to pack a component at: the one packed before when nothing changed since, the next patch when
+ * something did, 1.0.0 the first time. */
+const nextVersion = (pkg?: { version: string; modified: boolean }) => {
+  if (!pkg) return '1.0.0';
+  if (!pkg.modified) return pkg.version;
+  const [a, b, c] = pkg.version.split('.').map(Number);
+  return [a, b, (c || 0) + 1].join('.');
+};

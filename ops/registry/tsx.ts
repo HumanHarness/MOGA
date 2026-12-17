@@ -11,8 +11,10 @@ import type { LibraryRow } from '../../core/library.ts';
 import type { FrameEdit } from '../../core/node-places.ts';
 import { BRANCH_OPERATIONS } from './branches.ts';
 import { CONVERT_PROJECT } from './convert-project.ts';
+import { TRACK_CUT_OPERATIONS } from './tsx-cut.ts';
 import { applyPresetTo, listPresets, savePreset } from '../tsx-presets.ts';
-import { editTsx, placeTsxNodes, readTsx, tsxCompositions, writeTsxAttr, writeTsxAttrs, writeTsxNodes } from '../tsx-nodes.ts';
+import { editTsx, placeTsxNodes, readTsx, tsxCompositions, writeTsxAttr, writeTsxAttrs, writeTsxNodes, writeTsxTree } from '../tsx-nodes.ts';
+import { textToOutline, textToUnits, type TextConversion } from '../../core/text-convert.ts';
 
 const VALUE = {
   type: ['string', 'null'],
@@ -20,17 +22,33 @@ const VALUE = {
     'Source text: "text" or {expression}, e.g. {120}, "#f5a524", {(t) => t * 20}, a keyframe list {[{ at: 0, value: 0 }, …]}; null takes it away (the default then)',
 };
 
+/** convert_text: a <Text> as a <Units> over it or an <Outline> around it (core/text-convert.ts), written back. */
+function convertText(dir: string, rel: string, element: string, to: TextConversion) {
+  const tree = readTsx(dir, rel).tree;
+  const w = to === 'units' ? textToUnits(tree, element) : textToOutline(tree, element);
+  if (!w.ok) throw new Error(w.why);
+  const { ok: _, tree: now, ...made } = w;
+  return { ...writeTsxTree(dir, rel, now), ...made };
+}
+
+import { graphChange } from '../tsx-graph.ts';
+import { dependencies } from '../../core/tsx-dependencies.ts';
+function inspect(dir: string, file: string) {
+  const result = readTsx(dir, file);
+  return { ...result, dependencies: dependencies(result.tree) };
+}
 export const TSX_OPERATIONS: Operation[] = [
   CONVERT_PROJECT,
   ...BRANCH_OPERATIONS,
+  ...TRACK_CUT_OPERATIONS,
   {
     name: 'read_tsx',
     fr: 'FR4',
     description:
-      "A composition written in TSX (compositions/<name>.tsx) as its tree: each element by id with its tag, its attributes as source text and its children; a <Layer>'s children are its nodes, wired by in/of/map refs. With it, which lines write each element (lines) and where the graph view draws its nodes (places, from compositions/<name>.graph.json; null when it has none). With no path, the project's TSX compositions by path. Read-only.",
+      "A composition written in TSX (compositions/<name>.tsx) as its tree: each element by id with its tag, its attributes as source text and its children; a <Layer>'s children are its nodes, wired by in/of/map refs. Includes dependencies (exact paths, attributes and ambiguous references), imported definitions, which lines write each element (lines) and where the graph view draws its nodes (places, from compositions/<name>.graph.json; null when it has none). With no path, the project's TSX compositions by path. Read-only.",
     input: { type: 'object', properties: { path: { type: 'string', description: 'compositions/<name>.tsx' } } },
     positional: ['path'],
-    run: (ctx, i) => (i.path ? readTsx(ctx.project.dir, i.path) : { compositions: tsxCompositions(ctx.project.dir) }),
+    run: (ctx, i) => (i.path ? inspect(ctx.project.dir, i.path) : { compositions: tsxCompositions(ctx.project.dir) }),
   },
   {
     name: 'write_tsx_nodes',
@@ -73,7 +91,7 @@ export const TSX_OPERATIONS: Operation[] = [
     name: 'set_tsx_attr',
     fr: 'FR4',
     description:
-      'Set or take away one attribute of any element in a composition written in TSX, printed back to the file: what the parameter panel writes. element: its id, or where ids repeat, the ids from the root down joined with / (layers/badge/bar). value: source text, null takes the attribute away. Refused with why, and the file left as it was: no such element or more than one, id (rename it), a layer node\'s in, of or map (link or unlink), a value neither "text" nor {expression}. Answers the file\'s new tree and text, like read_tsx.',
+      'For graph edits pass guard (control for Null declarations or values, mapping, independent for equivalent keys, layout or definition), expected (previous attribute source, null for omitted, definition revision from read_tsx for shared edits), and instance for a shared component. Set or take away one attribute of any element in a composition written in TSX, printed back to the file: what the parameter panel writes. element: its id, or where ids repeat, the ids from the root down joined with / (layers/badge/bar). value: source text, null takes the attribute away. Refused with why, and the file left as it was: no such element or more than one, id (rename it), a layer node\'s in, of or map (link or unlink), a value neither "text" nor {expression}. Answers the file\'s new tree and text, like read_tsx.',
     mutates: true,
     input: {
       type: 'object',
@@ -81,12 +99,18 @@ export const TSX_OPERATIONS: Operation[] = [
       properties: {
         path: { type: 'string', description: 'compositions/<name>.tsx' },
         element: { type: 'string', description: 'The element: its id, or its path of ids from the root joined with /' },
+        guard: { type: 'string', enum: ['mapping', 'layout', 'definition', 'independent', 'control'] },
+        expected: { type: ['string', 'null'] },
+        instance: { type: 'string' },
         attr: { type: 'string', description: 'The attribute' },
         value: VALUE,
       },
     },
     positional: ['path', 'element', 'attr'],
-    run: (ctx, i) => writeTsxAttr(ctx.project.dir, i.path, i.element, i.attr, i.value as string | null),
+    run: (ctx, i) =>
+      i.guard
+        ? graphChange(ctx.project.dir, i as Parameters<typeof graphChange>[1])
+        : writeTsxAttr(ctx.project.dir, i.path, i.element, i.attr, i.value as string | null),
   },
   {
     name: 'set_tsx_attrs',
@@ -147,6 +171,24 @@ export const TSX_OPERATIONS: Operation[] = [
     },
     positional: ['path'],
     run: (ctx, i) => editTsx(ctx.project.dir, i.path, i.edit as TsxEdit),
+  },
+  {
+    name: 'convert_text',
+    fr: 'FR4',
+    description:
+      "A <Text> of a composition written in TSX turned into nodes, nothing on the frame moving (docs/decisions/text-animators.md §6). to units: the text becomes a <Units> over it, the text's place and time on the <Units>, and its animator's unit values (unitY, unitOpacity, unitScale, unitBlur, unitRotateX, unitWeight) a unit <Text>'s y, opacity, scale, blur, rotateX and weight, each keyed one played its unit's delay later ({ keys, expr: (value, t, p) => valueAt(t - delay) }), so each unit can then take a font, fill or turn of its own. to outline: the text wrapped in an <Outline> filled with its colour, its glyphs one path; its animator is taken away (dropped). Refused with why, the file left as it was: a text with no animator (units), a mask, a turn about the baseline or a scramble (unitMask, unitOriginY, unitGlyph), a unit value written as an expression, or lines shuffled or spread by a custom curve. Answers the file's new tree and text, like read_tsx, and the new elements' ids.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['path', 'element', 'to'],
+      properties: {
+        path: { type: 'string', description: 'compositions/<name>.tsx' },
+        element: { type: 'string', description: 'The <Text>: its id, or its path of ids from the root joined with /' },
+        to: { type: 'string', enum: ['units', 'outline'], description: 'units: a <Units> over it; outline: an <Outline> around it' },
+      },
+    },
+    positional: ['path', 'element', 'to'],
+    run: (ctx, i) => convertText(ctx.project.dir, i.path, i.element, i.to as TextConversion),
   },
   {
     name: 'list_presets',

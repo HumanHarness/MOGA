@@ -1,8 +1,5 @@
 # The render tests (Chromium and ffmpeg): `pnpm test:render`, in local `pnpm check` only. One file per line, kept sorted.
 test/anchor-render.test.ts
-test/bake-consumption.test.ts
-test/bake-resolution.test.ts
-test/bake-sparse.test.ts
 test/cloud-cover-render.test.ts
 test/code.test.ts
 test/component-render.test.ts
@@ -10,6 +7,7 @@ test/convert-bake-grow.test.ts
 test/crop-render.test.ts
 test/depth-render.test.ts
 test/descriptions.test.ts
+test/export-frame.test.ts
 test/follow-box.test.ts
 test/frame-key-render.test.ts
 test/golden.test.ts
@@ -21,6 +19,7 @@ test/media-pack.test.ts
 test/monkey-pixels.test.ts
 test/nest-elements.test.ts
 test/nested-pick.test.ts
+test/note-frames.test.ts
 test/open-package.test.ts
 test/playback.test.ts
 test/presentation-deck-components-render.test.ts
@@ -39,6 +38,8 @@ test/solo-grade.test.ts
 test/stage-batch.test.ts
 test/stage-load.test.ts
 test/stage-reuse.test.ts
+test/timeline-holds.test.ts
+test/tsx-silence.test.ts
 test/video-sound-render.test.ts
 test/web-engine-draw.test.ts
 test/web-ime.test.ts

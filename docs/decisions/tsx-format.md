@@ -215,6 +215,46 @@ composition is read: an element `off` is not drawn nor heard, with all it holds;
 is drawn and heard only when it is solo, is in a solo one, or holds one (so the solo one's containers still draw it);
 `muted` silences it and all it holds. `locked` (the operations refuse to change it) and `label` change nothing drawn.
 
+<a id="tracks"></a>
+
+**A track composition holds `<Track>`s (Vain, 2026-12-17; #1859).** An editing composition
+([timeline: two kinds](timeline.md#kinds)) says `timeline="tracks"` on its `<Composition>` and holds only `<Track>`
+elements, bottom track first, beside what is never drawn (notes, sections, markers). A `<Track>` holds its clips in the
+order they play; a clip is any element with its own `start` and `duration` (a video also takes `offset` and `speed`):
+
+```tsx
+<Composition id="vlog" timeline="tracks" width={1920} height={1080} fps={30}>
+  <Track id="main">
+    <Video id="a1" src="media/take1.mp4" start={0} duration={4.2} offset={0} />
+    <Video id="a2" src="media/take1.mp4" start={4.2} duration={6.8} offset={5.1} />
+  </Track>
+  <Track id="music">
+    <Audio id="bgm" src="media/music.mp3" start={0} volume={0.3} />
+  </Track>
+</Composition>
+```
+
+- A track takes `id` and the track's switches only: `off`, `solo`, `muted`, `locked`, `label`, and `sync={false}` for a
+  track a ripple leaves alone. It has no place, effect or time of its own (`unknown-prop`): it is a folder, as a group is
+  ([#1847](https://github.com/HumanHarness/MOGA/issues/1847)). Its number ("track 1") is its place in the file, never
+  written; the first is the main track.
+- The file order is the draw order: track 1 first, so a higher track draws on top, and on a track its clips as written.
+  The compiler reads a track's switches onto its clips as it does a group's ([switches](#switches)): an `off` track's
+  clips are neither drawn nor heard, while a track is `solo` only the solo tracks are, and a `muted` track's clips are
+  silent, a video's own sound too. `locked` and `sync` are for the operations and change nothing drawn.
+- Ripple, insert and overwrite are arguments of the operations; the file keeps only the times they give.
+- Checks: `track/overlap` (error: two clips of one track overlap, counted in whole frames, so a clip may start on the
+  frame the one before it ends), `track/order` (warning: clips not written in time order; its fix writes them in
+  order), `film/gap` (warning: a stretch of track 1 with no clip shows the ground; a gap may be meant), and
+  `track/place` (error: a `<Track>` anywhere but straight in a track composition, or anything drawn straight in one).
+  `timeline` other than `"tracks"` is `bad-value`; a layer composition leaves it out.
+- A JSON track composition converts to this form (`engine/convert-core.ts` `tracks`, #1845): a `<Track>` for each of its
+  tracks, bottom first, with the track's switches (`sync={false}` too) and its clips in time order, each with its own
+  switches; the converter compiles with every switch on and writes them as the document has them, in any composition.
+  A video's sound stays in its clip. What the document breaks is kept and reported, not dropped: clips that overlap on a
+  track go on a track of their own just above it, anything on no track on a track of its own under the others. A
+  track's `name` has no place (a track is named by its place) and is reported.
+
 <a id="presets"></a>
 
 **A layer's graph is saved and shared as a preset (VeReach, 2026-12-13; [graph view](graph-view.md)).** A preset is
@@ -280,8 +320,10 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and s
 
 ## Versions
 
-- **`moga.json` says which version of the format the project is written in**: `"format": "1.0"`. A package's
-  manifest says the same for what it carries.
+- **`moga.json` says which version of the format the project is written in**: `"format": "2.0"` (a project that says
+  none is in 1.0, written before the version was recorded). A package's manifest says the same for what it carries
+  (`engine`). A project, a bundle or a source package of an earlier major is written in today's as it comes in:
+  opened (`convert_project`, once, one change of the history), copied from (`import_item`) or imported.
 - **A minor version only adds** (an element, an attribute, a function). Every built-in in the engine's table carries
   the minor it came in. A file using something newer than its project's format is fixed by lint (the project's format
   is raised, and lint says so); an engine older than a project's format reads what it knows and names what it does not
@@ -291,7 +333,7 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and s
 - **Migrations are a chain, each step checked over its format's space, not over samples** (#1345). A project
   written in any earlier format reaches today's through every step after it, in order, as a project file of Adobe's
   2024 opens in 2026: JSON version 1 (scenes) → JSON version 2 (`core/migrate.ts`) → TSX 1.0 (`engine/convert.ts`) →
-  each later major. A step is accepted on what it does to the whole format it reads, so each comes with:
+  TSX 2.0 (`core/tsx-migrate.ts`: every layer has a time of its own, #1815) → each later major. A step is accepted on what it does to the whole format it reads, so each comes with:
   - **its space**: the dimensions of what its input format can hold, generated from that format's own table of
     props and kinds (for JSON, `core/props.ts`, `engine/space.ts`), so a prop the format gains is a dimension the
     check covers (a test fails until it has a value that shows);
@@ -350,10 +392,40 @@ writes (`engine/format/src/format.rs` `Diagnostic`):
 ## Only what checks may come in
 
 Every way a file enters a project compiles it first, and refuses the whole import with its diagnostics when anything
-is an error: `import_package`, `hub_import`, `open_pack`, `put_component`, a project package, and the converter. The
+is an error: `import_package`, `hub_import`, `open_pack`, a project package, and the converter. The
 Hub runs the same check on publish (the engine's Wasm in the Worker), so nothing that does not compile is ever listed,
 and its listing says the format version it needs. A component written for 0.x (a custom element drawing DOM) is not
 the 1.0 format: it comes in only through the converter, or as a code element of its own.
+
+## Retiring the 0.x component format
+
+A definition is shared. A placement owns its id, timing, parameter overrides and keyframes. Preview Tabs should
+show the same property controls for a placement regardless of how its picture is drawn. Editing one placement
+leaves the definition and every other placement alone.
+
+The 0.x starter generated a class with `renderAt` and a separate `schema.json`. We removed that operation and its
+template without an alias. A file named `component.tsx` can still contain this DOM class. Inspect the export when
+migrating it.
+
+1. **Convert a copy.** Run `convert_project` on the old project. The converter translates known elements directly
+   or imports a TSX definition such as `@moga/components/stat-tile.tsx`. For a local DOM component without a
+   translation it can generate a page under `pages/<tag>/` and place it with `<Html>`. Keep this page with the
+   project. A package name alone cannot identify a definition. Compare the component folder with the shipped
+   example, or check the original import hash when the example is unavailable. An edited copy uses its own
+   source and schema. If that source cannot build, stop the conversion and name the affected placement.
+   Check the conversion report for missing sources and unsupported behavior before accepting the result.
+2. **Verify each placement.** Compare ids, default and overridden values, timing, animated values and frames
+   before and after conversion. The original JSON is kept in `archive/json/`. If the result differs, go back to
+   before the conversion from the history (`restore` with `before`): undo stops at it, as at any migration MOGA makes
+   (`convert_project`, `separate_compositions`), so a few quick undos never take a project back to an older format.
+   Keep the original source and package files until the converted copy works on its own.
+3. **Move the remaining callers.** The 0.x DOM writer has been removed. Move listing, preview and parameter inspection to TSX
+   definitions and instances. Move package import, export, Hub previews and sample projects off the DOM folder
+   contract. Verify old packages can still be converted on import, including on a clean machine.
+4. **Delete the old path.** Once those callers have moved, remove the 0.x operations, schema reader, bundling
+   and stage code specific to project components from normal authoring and playback. Keep any required 0.x reader
+   in the migration tool only. Test opening a converted project with that tool absent. The `Html` element remains
+   available to authors who need a browser.
 
 <a id="outside"></a>
 

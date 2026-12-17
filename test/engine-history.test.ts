@@ -115,7 +115,9 @@ export default (<Composition id="main" width={1280} height={720} fps={30} durati
   assert.equal(c!.version, d!.version);
   await show([{ composition, branch: 'A' }, b, c, d]);
   assert.deepEqual(notice().compare, sources);
+  const links = (await registry.run('link', { compare: [{ composition, branch: 'A' }, b, c, d], t: 1.5 }, ctx)) as { desktop: string };
   await edit('A', a!.version, 55);
+  assert.deepEqual(JSON.parse(new URL(links.desktop).searchParams.get('compare')!), sources);
   await show(sources);
   assert.deepEqual(notice().compare, sources);
   for (const [i, { branch, version }] of sources.entries()) {
@@ -148,4 +150,46 @@ export default (<Composition id="main" width={1280} height={720} fps={30} durati
   await assert.rejects(show(mixed), /Missing branch object/);
   assert.equal((await request({ tsx, branch: 'A', version: a!.version })).status, 404);
   assert.deepEqual(notice(), saved);
+});
+
+test('a composition still in JSON at an older version is converted from that version, not from the files now', async (t) => {
+  const dir = tmpProject('depth');
+  const ctx = createContext(dir);
+  const server = await listen(createHandler(ctx.project, { ctx }));
+  t.after(async () => {
+    server.close();
+    await ctx.renderer.close();
+  });
+  const port = (server.address() as { port: number }).port;
+  const file = path.join(dir, 'compositions/depth.json');
+  // a picture from the project's media/, which history does not keep
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  fs.copyFileSync(path.join(REPO, 'studio/art/app-icon.png'), path.join(dir, 'media/logo.png'));
+  const json = JSON.parse(fs.readFileSync(file, 'utf8'));
+  json.elements.push({ id: 'logo', type: 'image', start: 0, end: 2, props: { src: '/media/logo.png', x: 960, y: 540, w: 200, h: 200 } });
+  fs.writeFileSync(file, JSON.stringify(json, null, 2));
+  const before = fs.readFileSync(file, 'utf8');
+  const old = checkpoint(ctx.project);
+  // the composition changes after the version: its title says something else now
+  fs.writeFileSync(file, before.replace('Depth, not layers', 'Depth, changed since'));
+  checkpoint(ctx.project);
+  const get = async (q: Record<string, string>) => {
+    const r = await fetch(`http://127.0.0.1:${port}/api/engine-source?${new URLSearchParams(q)}`);
+    return { status: r.status, ...((await r.json()) as { entry?: string; files?: Record<string, string>; version?: string; dir?: string; error?: string }) };
+  };
+  const then = await get({ composition: 'depth', version: old });
+  assert.equal(then.status, 200, then.error);
+  assert.equal(then.version, old);
+  assert.match(then.files![then.entry!]!, /text="Depth, not layers"/);
+  // clips and pictures open from the project itself, at the paths a conversion of it now names: not through the
+  // version's folder under out/, where the engine takes no preview copy of a clip
+  assert.equal(then.dir, path.resolve(dir));
+  const picture = /src="([^"]*logo\.png)"/.exec(then.files![then.entry!]!)?.[1];
+  assert.ok(picture, 'the picture is in the source');
+  // as the engine opens it (engine/src/media/mod.rs Media::path): a path that is absolute and there, else from `dir`
+  const at = path.isAbsolute(picture) && fs.existsSync(picture) ? picture : path.join(then.dir!, picture.replace(/^\//, ''));
+  assert.equal(path.resolve(at), path.join(path.resolve(dir), 'media', 'logo.png'));
+  const now = await get({ composition: 'depth' });
+  assert.match(now.files![now.entry!]!, /text="Depth, changed since"/);
+  assert.equal((await get({ composition: 'depth', version: 'not-a-commit' })).status, 404);
 });

@@ -7,7 +7,8 @@
 import { signal, Storage, untracked } from 'nsh';
 import { base, rpc } from '../api';
 import { here, perScope, scoped, scopedComputed } from '../scope';
-import { activeTab, composition, playhead, playing, tell, timeline, tsxOpen } from '../store';
+import { activeTab, composition, playhead, playing, tell, timeline, tsxOpen, uiLocale } from '../store';
+import { attrLabel, namedParams } from './attr-labels';
 import { t as tr } from 'nsh/i18n';
 import { paramWrites, paramsVersion } from '../timeline-read';
 import { LABELS, type Label } from '../ui/labels';
@@ -118,14 +119,19 @@ function settled(): Promise<void> {
 
 /** The element in front's values and keyframes: its tab's element, asked again when the document changes. The last
  * answer stays while the next one comes. */
-export const params = scopedComputed<Params | null>(() => tsxFront() ?? dataOf(paramsSync()) ?? null);
+export const params = scopedComputed<Params | null>(() => {
+  const tsx = tsxFront();
+  if (tsx) return tsx;
+  const p = dataOf(paramsSync());
+  return p ? namedParams(p, uiLocale()) : null;
+});
 
 /** A composition in TSX in front (its tab): its node values with keyframes, read from the file's tree as it was last
  * read or written (tsx-keys.ts), the values of the play bar's keyframe row; null in any other tab. Worked out as
  * `params` reads it, which keeps it until the tree changes. */
 const tsxFront = (): Params | null => {
   const o = activeTab()?.kind === 'tsx' ? tsxOpen() : null;
-  return o ? tsxParams(o.path, o.tree, true) : null;
+  return o ? tsxParams(o.path, o.tree, true, attrLabel) : null;
 };
 
 /** What the keyframe row's values belong to and its changes are made on: the element in front (valueFocus), or a
@@ -391,21 +397,28 @@ function changeTsx(path: string, input: KeyAsk & { name?: string }, name: string
   }
   const found = 'element' in at ? findElement(tree, at.element) : null;
   const item = 'layer' in at ? findNode(tree.root, at.layer, at.node) : found && 'el' in found ? found.el : undefined;
-  const src = item && attributes(item)[at.attr];
+  const src = item && attributes(item, tree)[at.attr];
   const done = (ok: boolean) => {
     undraftIf(name, v);
     return ok;
   };
   const offset = at.offset ?? 0;
-  // Start only a literal numeric track. Never replace an expression when the source has changed.
+  const x = p?.params.find((y) => y.name === (input.name ?? name));
+  if (input.ease && input.ease !== 'hold' && x && ['boolean', 'choice', 'text'].includes(x.type)) return Promise.resolve(done(false));
   const r =
     src !== undefined &&
-    valueOf(src).kind === 'number' &&
-    typeof input.value === 'number' &&
-    Number.isFinite(input.value) &&
+    x?.keyable &&
+    !['keys', 'source', 'ref'].includes(valueOf(src).kind) &&
+    (typeof input.value === 'string' || typeof input.value === 'boolean' || (typeof input.value === 'number' && Number.isFinite(input.value))) &&
     input.t !== undefined &&
     input.t >= offset
-      ? { src: sourceOf({ kind: 'keys', numeric: true, stops: [{ at: frameOf(input.t, p!.fps) / p!.fps - offset, value: input.value }] }) }
+      ? {
+          src: sourceOf({
+            kind: 'keys',
+            numeric: typeof input.value === 'number',
+            stops: [{ at: frameOf(input.t, p!.fps) / p!.fps - offset, value: input.value }],
+          }),
+        }
       : src !== undefined
         ? keyEdit(src, input, p!.fps, offset)
         : ({ refused: 'not_keyed' } as const);

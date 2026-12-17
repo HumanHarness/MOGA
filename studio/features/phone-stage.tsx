@@ -1,12 +1,12 @@
 // The stage at the top of a phone's window (features/phone.tsx), always there as in an editor: a 16:9 area that shows
 // what the open tab plays, whatever section or the conversation is under it. It has no play bar: a swipe sideways moves
 // through time (the area's width is the whole film), and a tap plays or pauses. While 批注 is open a tap picks the
-// element under it instead, outlined as on the desktop's preview, and the swipe still scrubs.
+// element under it instead, outlined as on the desktop's preview, and the swipe still scrubs. The picture is the
+// preview's own stage (stage-view.tsx): the engine drawn natively wherever the preview is.
 import { DEFAULT_ICON } from '../ui/labels';
-import { cleanup, computed, signal, Text, View, WebView, type JSX } from 'nsh';
+import { cleanup, computed, signal, Text, View, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { base } from '../api';
 import { bind, here } from '../scope';
 import { docItem, duration, mediaFile, playhead, playing, selection, stamp, timeline } from '../store';
 import { Icon } from '../ui/icon';
@@ -15,8 +15,9 @@ import { toggleLayer } from './feedback';
 import { openPhonePreview } from './phone-mode';
 import { Outlines, showing, StageSkeleton, still } from './preview';
 import { fileWaiting, MediaStage } from './preview-media';
-import { attachStage, onMessage, pickAt, ready, stageHtml, stageSrc } from './preview-stage';
-import { stagePage } from './stage-page';
+import { pickAt, ready, stageHtml } from './preview-stage';
+import { clickTarget } from './frame-pick';
+import { StageView } from './stage-view';
 import { docTitle } from './tabs';
 
 /** How far a finger moves before a press is a swipe through time, not a tap. */
@@ -72,8 +73,9 @@ export function PhoneStage(props: { picking: boolean; small?: boolean }) {
     const r = await pickAt((x - f.left) / k, (y - f.top) / k);
     if (!r || !mounted || !props.picking) return;
     w.run(() => {
-      if (!r.layers.length) return selection.set(null);
-      toggleLayer(r.scene, r.layers[0]!.layer, r.layers[0]!.box);
+      const target = clickTarget(r);
+      if (!target) return selection.set(null);
+      toggleLayer(r.scene, target.layer, target.box);
     });
   };
   const release = (e: { locationX: number; locationY: number }) => {
@@ -92,16 +94,7 @@ export function PhoneStage(props: { picking: boolean; small?: boolean }) {
       <If when={plays()} else={<Rest />}>
         <View class="absolute overflow-hidden" style={frame()} testID="phone-stage-frame">
           <If when={stageHtml()}>
-            <WebView
-              ref={bind(attachStage)}
-              src={stageSrc() || undefined}
-              html={stageSrc() ? undefined : stageHtml()}
-              baseUrl={`${base()}/runtime/${stagePage()}.html`}
-              scrollable={false}
-              onMessage={bind((e) => onMessage(e.data))}
-              class="absolute inset-0"
-              testID="stage"
-            />
+            <StageView />
           </If>
           <If when={ready()}>
             <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />

@@ -149,7 +149,7 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
         rule: 'component/build',
         severity: RULES['component/build'].sev,
         message: why,
-        fix: `Fix components/${tag}/ (put_component), then preview_component ${tag}.`,
+        fix: `Fix components/${tag}/, then look --component ${tag}.`,
         layer: l.id,
       });
   }

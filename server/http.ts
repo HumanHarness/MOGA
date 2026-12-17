@@ -1,7 +1,10 @@
 // The full HTTP surface (DP6): the stage server, the operation API and the Studio app.
 //   GET  /api/stage, /runtime, /core, fonts       → ops/stage-server.ts
-//   GET  /api/engine-source?composition=x       → ops/engine-preview.ts (the preview through the engine; &tune=<JSON>)
+//   GET  /api/engine-source?composition=x       → ops/engine-preview.ts (the preview through the engine; &tune=<JSON>, or
+//                                                 &version=<id> for one still in JSON at an older version)
+//   GET  /api/engine-source?package=<name>&item=<kind:name> → a Hub item as the engine's source (ops/market-preview.ts)
 //   GET  /api/engine-source?tsx=compositions/x.tsx → the same for a TSX composition, as written (&tune=<JSON> or &version=<id> with optional &branch=<name>)
+//   GET  /api/engine-source?reference=<path>      → a reference video as a composition that draws it (ops/engine-preview.ts)
 //   POST /api/pages  { pages, budget }            → server/pages.ts (the <Html> pages an engine preview wants, drawn by CEF)
 //   GET  /api/baked-stamp                         → { stamp }: the project's files as a baked frame's key takes them
 //   PUT  /baked/engine/<key>.rgba.z  body = MOG2  → kept in out/baked/engine/ (ops/engine-baked.ts); GET reads it back
@@ -13,24 +16,27 @@
 //   POST /api/ops/<name>   body = input JSON      → { ok, result } | { ok: false, error }
 //                                                  (chat_send with stream: an AI SDK UI message stream instead)
 //   GET  /files/*                                 → the project's out/ folder
-//   GET  /library/examples/<id>.png | .mp4 | -strip.png → the frame, clip and strip an example was judged on
+//   GET  /library/examples/<id>.png | .mp4 | -strip.png → the frame, clip and strip an example was judged on; <id>.webp, <id>-end.webp a note's kept frames
 //   GET  /*                                       → studio-web/ (the Studio, packaged for the browser: pnpm studio:web)
 import fs from 'node:fs';
 import path from 'node:path';
 import type { RequestListener, ServerResponse } from 'node:http';
-import { REPO, type Project } from '../ops/project.ts';
+import { Project, REPO } from '../ops/project.ts';
 import type { Context } from '../ops/context.ts';
 import { UIStream, type registry as Registry } from '../ops/registry.ts';
 import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
-import { enginePreview, nativeFolders, packSheets, pickable, tsxPreview } from '../ops/engine-preview.ts';
+import { enginePreview, nativeFolders, packSheets, pickable, referencePreview, tsxPreview } from '../ops/engine-preview.ts';
 import { branchSource } from '../ops/registry/branch-store.ts';
-import { versionSource } from '../ops/engine-history.ts';
+import { versionProject, versionSource } from '../ops/engine-history.ts';
+import { marketSource } from '../ops/market-source.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { logError } from '../core/log.ts';
 import { downloadEvents, type Download } from '../ops/download.ts';
-import { bakeEvents, type BakeProgress } from '../ops/registry/bake.ts';
 import { isPresenceFile, participants, presenceEvents, readFiles, type Participant } from '../ops/presence.ts';
+import { stamp } from '../ops/memo.ts';
+import { isTsxPath } from '../core/tsx-tree.ts';
+import { watchPresenceRequests } from '../ops/presence-view.ts';
 import { presenceHost } from '../ops/presence-agent.ts';
 import { onClosed, projectById } from '../ops/projects.ts';
 import { heard, remoteWrites } from '../ops/live-sync.ts';
@@ -39,6 +45,75 @@ import { bakedFramePath, bakedStamp, keptFrames, putBakedFrame, type BakedKind }
 import { pageFolderHash } from '../ops/page-frames.ts';
 
 export { listen };
+
+// A Mac can stop delivering recursive notifications entirely, even for a second process editing
+// a composition. Stat only the open project's flat composition directory and its documents. Node
+// shares each stat watcher across subscribers. Do not walk footage, media, output or history.
+function followCompositions(dir: string, changed: (file: string) => void) {
+  const folder = path.join(dir, 'compositions');
+  const known = new Map<string, { version: string; check: () => void }>();
+  const options = { interval: 2000, persistent: false };
+  const scan = (initial = false) => {
+    let names: string[];
+    try {
+      names = fs
+        .readdirSync(folder, { withFileTypes: true })
+        .filter((e) => e.isFile() && /\.(json|tsx)$/.test(e.name))
+        .map((e) => e.name);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return;
+      names = [];
+    }
+    const remaining = new Set(known.keys());
+    for (const name of names) {
+      const file = path.join('compositions', name);
+      remaining.delete(file);
+      if (known.has(file)) continue;
+      const abs = path.join(dir, file);
+      const check = () => {
+        const prior = known.get(file);
+        if (!prior) return;
+        try {
+          const version = stamp(abs);
+          if (prior.version === version) return;
+          prior.version = version;
+          changed(file);
+        } catch {
+          /* transient failure, leave the last successful stamp */
+        }
+      };
+      try {
+        const version = stamp(abs);
+        fs.watchFile(abs, options, check);
+        known.set(file, { version, check });
+        if (!initial) changed(file);
+      } catch {
+        /* the file may have disappeared during the scan */
+      }
+    }
+    for (const file of remaining) {
+      const prior = known.get(file)!;
+      fs.unwatchFile(path.join(dir, file), prior.check);
+      known.delete(file);
+      if (prior.version !== '-') changed(file);
+    }
+  };
+  const rescan = () => scan();
+  fs.watchFile(folder, options, rescan);
+  scan(true);
+  return {
+    notify(file: string) {
+      const prior = known.get(file);
+      if (prior) prior.check();
+      else changed(file);
+    },
+    stop() {
+      fs.unwatchFile(folder, rescan);
+      for (const [file, { check }] of known) fs.unwatchFile(path.join(dir, file), check);
+      known.clear();
+    },
+  };
+}
 
 /** The live update streams open on each project folder, each ended with its folder watch closed. */
 const streams = new Map<string, Set<() => void>>();
@@ -153,6 +228,29 @@ export function createHandler(
       if (serveStage(project, req, res, u)) return;
       // the composition as the engine's source, for the preview through the engine (runtime/engine-stage.html)
       if (u.pathname === '/api/engine-source') {
+        // a reference video, drawn by the engine as a composition of its own (the native preview)
+        const ref = u.searchParams.get('reference');
+        if (ref !== null) {
+          try {
+            return json(res, 200, {
+              ...referencePreview(project.dir, ref, project.config.references ?? []),
+              sheets: packSheets(project.dir),
+              ...nativeFolders(project.dir),
+            });
+          } catch (e) {
+            return json(res, 404, { error: (e as Error).message });
+          }
+        }
+        // a Hub item, played before it is imported (studio/features/market-stage.tsx): from its own throwaway project
+        const pkg = u.searchParams.get('package');
+        if (pkg !== null) {
+          try {
+            const { source, dir } = await marketSource(pkg, u.searchParams.get('item') ?? '', u.searchParams.get('theme') || undefined);
+            return json(res, 200, { ...source, sheets: packSheets(dir), ...nativeFolders(dir) });
+          } catch (e) {
+            return json(res, 404, { error: (e as Error).message });
+          }
+        }
         const tsx = u.searchParams.get('tsx');
         const branch = u.searchParams.get('branch');
         const version = u.searchParams.get('version');
@@ -174,15 +272,20 @@ export function createHandler(
         const composition = u.searchParams.get('composition') || '';
         const theme = u.searchParams.get('theme') || undefined;
         let compiled, tune;
+        // a composition still in JSON at an older version (the compare, studio/features/compare.tsx): converted from
+        // that version's files, written out as a project of their own
+        let dir = project.dir;
         try {
-          compiled = project.compiled({ composition });
+          if (version !== null) dir = versionProject(project, version);
+          compiled = dir === project.dir ? project.compiled({ composition }) : new Project(dir).compiled({ composition });
           // values the Studio tuned and has not written (&tune=<JSON>), converted in place of the elements' own
           tune = JSON.parse(u.searchParams.get('tune') || 'null');
         } catch (e) {
           return json(res, 404, { error: (e as Error).message });
         }
         return json(res, 200, {
-          ...enginePreview(project.dir, composition, compiled, theme, tune),
+          ...enginePreview(dir, composition, compiled, theme, tune, dir === project.dir ? undefined : project.dir),
+          ...(version !== null ? { version } : {}),
           sheets: packSheets(project.dir),
           ...nativeFolders(project.dir),
           pickable: pickable(compiled),
@@ -225,6 +328,7 @@ export function createHandler(
             pending.clear();
           }, 60);
         };
+        const relevant = (f: string) => f.endsWith('.json') || (f.startsWith('compositions/') && isTsxPath(f));
         const w = fs.watch(project.dir, { recursive: true }, (_, f) => {
           if (f === path.join('out', 'show.json')) {
             // an agent pointing the Studio at something (the show_in_studio operation)
@@ -238,9 +342,11 @@ export function createHandler(
           // an agent in another process said where it is (ops/presence.ts)
           if (f && isPresenceFile(f)) return readFiles(project.dir);
           // a project component's code is drawn too (components/<tag>/component.js)
-          if (!f || f.startsWith('out') || !(f.endsWith('.json') || /^components[\\/]/.test(f))) return;
-          changed(f);
+          if (!f || f.startsWith('out') || !(relevant(f.replace(/\\/g, '/')) || /^components[\\/]/.test(f))) return;
+          if (fallback) fallback.notify(f);
+          else changed(f);
         });
+        const fallback = process.platform === 'darwin' ? followCompositions(project.dir, changed) : null;
         // On Linux the recursive watch lists each new folder itself, and one that is gone by then (another process's
         // footage stills, made in a .part folder and removed) is an error event: without a listener it ends the server
         w.on('error', () => {});
@@ -250,20 +356,15 @@ export function createHandler(
         // and downloads for this project (hub_import, import_package url) theirs
         const mine = path.resolve(project.dir);
         // The room knows every file it wrote, even if the system drops the entire watch batch.
-        // Queue JSON alongside native events so a burst still delivers each path once.
+        // Queue documents alongside native events so a burst still delivers each path once.
         const onRemote = (dir: string, files: string[]) => {
-          if (path.resolve(dir) === mine) for (const file of files) if (file.endsWith('.json')) changed(path.normalize(file));
+          if (path.resolve(dir) === mine) for (const file of files) if (relevant(file)) changed(path.normalize(file));
         };
         remoteWrites.add(onRemote);
         const onDownload = (download: Download) => {
           if (download.project === mine) res.write(`data: ${JSON.stringify({ download })}\n\n`);
         };
         downloadEvents.on('download', onDownload);
-        // and how far the second baking for the preview got (ops/registry/bake.ts)
-        const onBake = (bake: BakeProgress) => {
-          if (bake.project === mine) res.write(`data: ${JSON.stringify({ bake })}\n\n`);
-        };
-        bakeEvents.on('bake', onBake);
         // and who is on the project (ops/presence.ts): the whole list, whenever it changes, and once now
         const onPresence = (dir: string, presence: Participant[]) => {
           if (dir === mine) res.write(`data: ${JSON.stringify({ presence })}\n\n`);
@@ -277,14 +378,15 @@ export function createHandler(
         };
         heard.add(onHeard);
         const ends = streams.get(mine) ?? streams.set(mine, new Set()).get(mine)!;
+        if (!ends.size) watchPresenceRequests(mine, true);
         const end = () => {
-          ends.delete(end);
+          if (ends.delete(end) && !ends.size) watchPresenceRequests(mine, false);
           remoteWrites.delete(onRemote);
           clearTimeout(timer);
+          fallback?.stop();
           w.close();
           ctx?.renderer.off('job', onJob);
           downloadEvents.off('download', onDownload);
-          bakeEvents.off('bake', onBake);
           presenceEvents.off('presence', onPresence);
           heard.delete(onHeard);
           res.end();
@@ -315,7 +417,7 @@ export function createHandler(
       if (u.pathname.startsWith('/library/')) {
         const lib = path.join(project.dir, 'library');
         const f = path.join(lib, path.normalize(decodeURIComponent(u.pathname.slice('/library/'.length))));
-        if (f.startsWith(lib + path.sep) && /\.(png|mp4)$/.test(f) && sendFile(res, f, req.headers.range)) return;
+        if (f.startsWith(lib + path.sep) && /\.(png|webp|mp4)$/.test(f) && sendFile(res, f, req.headers.range)) return;
       }
       if (u.pathname.startsWith('/files/') && ctx && ctx.outDir) {
         // names with spaces or Chinese come percent-encoded

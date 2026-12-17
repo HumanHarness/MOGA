@@ -3,13 +3,15 @@
 //! processor it brings along.
 //!
 //! The reader is handed a DXGI device manager over one D3D11 device the process shares ([`gpu`]), so the decoder runs
-//! on the GPU (DXVA) and puts out NV12 in D3D11 textures, copied back into memory as before ([`Clip::map_texture`]).
+//! on the GPU (DXVA) and puts out NV12 in D3D11 textures. A renderer on the same GPU, Vulkan or D3D12, takes them
+//! where they lie: each frame is split there into a Y′ and a CbCr texture shared with it ([`Shared`],
+//! `crate::windows_surface`). Otherwise they are copied back into memory ([`Clip::map_texture`]).
 //! A clip the GPU does not take (a size or profile past its decoder) decodes in software, as does one whose decoder
 //! fails on it, and one that comes out as RGB32.
 //!
 //! A clip tagged as anything but sRGB / BT.709 SDR (HDR, wide gamut, linear), or stored in more than 8 bits, is read
 //! by a reader with no video processor as the decoder's own P010 (else NV12), on the GPU by the same rules, and handed
-//! over as those planes (`Layout::Yuv420`, or `Layout::Nv12`), turned into RGB on the GPU as NV12 is, its values still
+//! over as those planes (`Layout::Yuv`, or `Layout::Nv12`), turned into RGB on the GPU as NV12 is, its values still
 //! in its own encoding, with its tags on the picture for the renderer to convert (crate::colour): what the ffmpeg
 //! backend gives for such a clip. Turning them into 16-bit RGBA here instead cost 5 to 10 times the frame time of an
 //! sRGB clip on BEAR-PC (#1526), and 8 bytes a pixel to upload instead of 3.
@@ -25,23 +27,33 @@ use crate::colour::{Primaries, Source, Transfer};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
-use windows::Win32::Graphics::Direct3D11::{
-    D3D11_ASYNC_GETDATA_DONOTFLUSH, D3D11_BIND_DECODER, D3D11_BIND_SHADER_RESOURCE, D3D11_BOX,
-    D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-    D3D11_MAP_FLAG_DO_NOT_WAIT, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_QUERY_DESC,
-    D3D11_QUERY_EVENT, D3D11_RESOURCE_MISC_SHARED, D3D11_RESOURCE_MISC_SHARED_NTHANDLE,
-    D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING,
-    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Query,
-    ID3D11Texture2D,
+use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
+use windows::Win32::Graphics::Direct3D::{
+    D3D_SRV_DIMENSION_TEXTURE2D as D3D11_SRV_DIMENSION_TEXTURE2D, ID3DBlob,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_FORMAT_NV12, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11_BIND_DECODER, D3D11_BIND_SHADER_RESOURCE, D3D11_BIND_UNORDERED_ACCESS, D3D11_BOX,
+    D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+    D3D11_FENCE_FLAG_NONE, D3D11_MAP_FLAG_DO_NOT_WAIT, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE,
+    D3D11_RESOURCE_MISC_SHARED, D3D11_RESOURCE_MISC_SHARED_NTHANDLE, D3D11_SDK_VERSION,
+    D3D11_SHADER_RESOURCE_VIEW_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_TEX2D_SRV,
+    D3D11_TEX2D_UAV, D3D11_TEXTURE2D_DESC, D3D11_UAV_DIMENSION_TEXTURE2D,
+    D3D11_UNORDERED_ACCESS_VIEW_DESC, D3D11_UNORDERED_ACCESS_VIEW_DESC_0, D3D11_USAGE_DEFAULT,
+    D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11ComputeShader, ID3D11Device, ID3D11Device5,
+    ID3D11DeviceContext, ID3D11DeviceContext4, ID3D11Fence, ID3D11Multithread,
+    ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11UnorderedAccessView,
+};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT, DXGI_FORMAT_NV12, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8_UNORM, DXGI_SAMPLE_DESC,
+};
 use windows::Win32::Graphics::Dxgi::{
-    DXGI_ERROR_WAS_STILL_DRAWING, DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE,
-    IDXGIDevice, IDXGIResource1,
+    DXGI_ERROR_WAS_STILL_DRAWING, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO,
+    DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE, IDXGIAdapter3, IDXGIDevice,
+    IDXGIResource1,
 };
 use windows::Win32::Media::MediaFoundation::{
     IMF2DBuffer, IMF2DBuffer2, IMFAttributes, IMFDXGIBuffer, IMFDXGIDeviceManager, IMFMediaBuffer,
@@ -58,16 +70,21 @@ use windows::Win32::Media::MediaFoundation::{
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
-use windows::core::{BOOL, GUID, HSTRING, Interface};
+use windows::Win32::System::Performance::{
+    PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
+    PdhAddEnglishCounterW, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
+};
+use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
+use windows::core::{GUID, HSTRING, Interface, PCWSTR, w};
 
 /// Frames this far ahead of the last one are reached by decoding forward; farther, by seeking.
 const AHEAD: usize = 48;
 /// Media Foundation counts time in 100 ns.
 const TICKS: f64 = 1e7;
 const STREAM: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
-/// Clips decoding on the GPU at once; past it, in software. Each keeps its own frames in video memory (a dozen: 150 MB
-/// at 4K), and a film rarely shows more clips than this at once.
-const GPU_CLIPS: usize = 6;
+/// Frames a clip on the GPU keeps in video memory: the decoder's own and the shared ones it hands over (a dozen: 150 MB
+/// at 4K), what its place stands for against the adapter's budget ([`super::places`]).
+const KEPT: u64 = 12;
 
 pub struct MediaFoundation;
 
@@ -160,6 +177,11 @@ fn gpu() -> Option<&'static Gpu> {
             MFCreateDXGIDeviceManager(&mut token, &mut manager).ok()?;
             let manager = manager?;
             manager.ResetDevice(&device, token).ok()?;
+            if let Some(luid) = adapter_luid(&device) {
+                let _ = std::thread::Builder::new()
+                    .name("moga-decoder-busy".into())
+                    .spawn(move || sample_decoder(luid));
+            }
             Some(Gpu { device, manager })
         }
     })
@@ -173,17 +195,21 @@ static SHARING: AtomicBool = AtomicBool::new(false);
 
 /// The LUID of the GPU clips decode on (its DXGI adapter's): a renderer on another GPU cannot open its textures.
 pub fn decoder_luid() -> Option<i64> {
-    let g = gpu()?;
+    let (low, high) = adapter_luid(&gpu()?.device)?;
+    Some((i64::from(high) << 32) | i64::from(low))
+}
+
+/// A device's adapter's LUID, low part and high part.
+fn adapter_luid(device: &ID3D11Device) -> Option<(u32, i32)> {
     unsafe {
-        let desc = g
-            .device
+        let desc = device
             .cast::<IDXGIDevice>()
             .ok()?
             .GetAdapter()
             .ok()?
             .GetDesc()
             .ok()?;
-        Some(((desc.AdapterLuid.HighPart as i64) << 32) | desc.AdapterLuid.LowPart as i64)
+        Some((desc.AdapterLuid.LowPart, desc.AdapterLuid.HighPart))
     }
 }
 
@@ -195,24 +221,78 @@ pub fn allow_sharing() {
     SHARING.store(!off, Ordering::Release);
 }
 
-/// A decoded frame left on the GPU: an NV12 texture of the frame's size that the decoder's frame was copied into on the
-/// GPU, shared through an NT handle with the renderer's device (Vulkan or D3D12), which opens it once and samples its
-/// two planes (`crate::windows_surface`). Each clip keeps a few ([`RING`]) and reuses one no picture holds any more.
+/// The fence the decoders' device signals once a frame is split into a [`Shared`] one. A clip's thread waits for its
+/// split blocked on an event the fence sets ([`Clip::share`]), where it polled an event query in a loop before (#1633).
+/// The wait itself stays: the frame is handed over only once it is written, so a frame not done yet is not yet "ready"
+/// to the reader and the renderer never waits for it (a renderer queue waiting on the fence on the GPU instead held
+/// every present behind the decoders and played six 4K clips at 37 fps against 113, #1633).
+struct Fence {
+    fence: ID3D11Fence,
+    /// the value last signalled; raised only while the device is held, so the context signals them in order
+    last: AtomicU64,
+}
+
+// the fence is on the multithread-protected device
+unsafe impl Send for Fence {}
+unsafe impl Sync for Fence {}
+
+/// The decoders' device's [`Fence`], made once; None with no hardware device or one without fences (`ID3D11Device5`,
+/// Windows 10 1703).
+fn decoder_fence() -> Option<&'static Fence> {
+    static FENCE: OnceLock<Option<Fence>> = OnceLock::new();
+    FENCE
+        .get_or_init(|| {
+            let g = gpu()?;
+            unsafe {
+                let mut fence = None::<ID3D11Fence>;
+                g.device
+                    .cast::<ID3D11Device5>()
+                    .ok()?
+                    .CreateFence(0, D3D11_FENCE_FLAG_NONE, &mut fence)
+                    .ok()?;
+                Some(Fence {
+                    fence: fence?,
+                    last: AtomicU64::new(0),
+                })
+            }
+        })
+        .as_ref()
+}
+
+/// A decoded frame left on the GPU: its two planes, Y′ (R8, the frame's size) and CbCr (R8G8, half its size), in
+/// textures of their own that the decoder's frame was split into on the GPU ([`Split`]), each shared through an NT
+/// handle with the renderer's device (Vulkan or D3D12), which opens them once and samples them
+/// (`crate::windows_surface`). Each clip has as many as its pictures have held at once, which its reader's read-ahead
+/// budget bounds (`super::Media`), and reuses one no picture holds any more.
+///
+/// The planes are shared as two plain textures, not as one NV12 texture: Vulkan's import of a D3D11 NV12 texture
+/// (`VK_KHR_external_memory_win32`) makes a two-plane image of the driver's own layout and binds D3D11's memory to it,
+/// and on BEAR-PC's RTX 3090 a 640×360 frame came out in shifted blocks with its bottom third green, a 4K one blank,
+/// and multi-clip playback lost the device (#1403). A one-plane texture has one layout on both sides.
 pub struct Shared {
-    /// unique in the process: what the renderer keeps its opened texture by
+    /// unique in the process: what the renderer keeps its opened textures by
     pub key: u64,
-    pub handle: HANDLE,
+    /// the frame's size, even: the luma plane's
     pub width: u32,
     pub height: u32,
+    /// Y′, then CbCr
+    pub planes: [Plane; 2],
+}
+
+/// One plane of a [`Shared`] frame.
+pub struct Plane {
+    pub handle: HANDLE,
     pub format: DXGI_FORMAT,
+    pub width: u32,
+    pub height: u32,
     texture: ID3D11Texture2D,
 }
 
-// the texture is on the multithread-protected device, and the handle is only read
+// the textures are on the multithread-protected device, and the handles are only read
 unsafe impl Send for Shared {}
 unsafe impl Sync for Shared {}
 
-impl Drop for Shared {
+impl Drop for Plane {
     fn drop(&mut self) {
         unsafe {
             let _ = CloseHandle(self.handle);
@@ -220,37 +300,50 @@ impl Drop for Shared {
     }
 }
 
-impl Shared {
-    fn new(
-        device: &ID3D11Device,
-        width: u32,
-        height: u32,
-        format: DXGI_FORMAT,
-    ) -> Result<Self, Error> {
-        static KEY: AtomicU64 = AtomicU64::new(1);
-        let d = D3D11_TEXTURE2D_DESC {
-            Width: width,
-            Height: height,
-            MipLevels: 1,
-            ArraySize: 1,
-            Format: format,
-            SampleDesc: DXGI_SAMPLE_DESC {
-                Count: 1,
-                Quality: 0,
-            },
-            Usage: D3D11_USAGE_DEFAULT,
-            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
-            CPUAccessFlags: 0,
-            MiscFlags: (D3D11_RESOURCE_MISC_SHARED.0 | D3D11_RESOURCE_MISC_SHARED_NTHANDLE.0)
-                as u32,
-        };
-        unsafe {
-            let mut texture = None;
-            device
-                .CreateTexture2D(&d, None, Some(&mut texture))
-                .map_err(mf)?;
-            let texture = texture.ok_or_else(|| err("Media Foundation: no shared texture"))?;
-            let handle = texture
+/// A texture of the decoders' device: `bind` as it is used, shared through an NT handle when `shared`.
+fn texture(
+    device: &ID3D11Device,
+    (width, height): (u32, u32),
+    format: DXGI_FORMAT,
+    bind: u32,
+    shared: bool,
+) -> Result<ID3D11Texture2D, Error> {
+    let d = D3D11_TEXTURE2D_DESC {
+        Width: width,
+        Height: height,
+        MipLevels: 1,
+        ArraySize: 1,
+        Format: format,
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
+        Usage: D3D11_USAGE_DEFAULT,
+        BindFlags: bind,
+        CPUAccessFlags: 0,
+        MiscFlags: if shared {
+            (D3D11_RESOURCE_MISC_SHARED.0 | D3D11_RESOURCE_MISC_SHARED_NTHANDLE.0) as u32
+        } else {
+            0
+        },
+    };
+    let mut made = None;
+    unsafe { device.CreateTexture2D(&d, None, Some(&mut made)) }.map_err(mf)?;
+    made.ok_or_else(|| err("Media Foundation: no texture made"))
+}
+
+impl Plane {
+    fn new(device: &ID3D11Device, size: (u32, u32), format: DXGI_FORMAT) -> Result<Self, Error> {
+        // only sampled by the renderer, as its import describes it: the split writes elsewhere and copies in
+        let texture = texture(
+            device,
+            size,
+            format,
+            D3D11_BIND_SHADER_RESOURCE.0 as u32,
+            true,
+        )?;
+        let handle = unsafe {
+            texture
                 .cast::<IDXGIResource1>()
                 .map_err(mf)?
                 .CreateSharedHandle(
@@ -258,16 +351,44 @@ impl Shared {
                     (DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE).0,
                     windows::core::PCWSTR::null(),
                 )
-                .map_err(mf)?;
-            Ok(Self {
-                key: KEY.fetch_add(1, Ordering::Relaxed),
-                handle,
-                width,
-                height,
-                format,
-                texture,
-            })
+                .map_err(mf)?
+        };
+        Ok(Self {
+            handle,
+            format,
+            width: size.0,
+            height: size.1,
+            texture,
+        })
+    }
+
+    /// Its rows copied back into memory, `row` bytes each.
+    fn rows(&self, row: usize, rows: usize, out: &mut [u8]) {
+        let Some(g) = gpu() else { return };
+        let mut staging = None;
+        let Ok(m) = (unsafe { map_copy(&g.device, &self.texture, 0, &mut staging) }) else {
+            return;
+        };
+        for y in 0..rows.min(m.rows) {
+            // SAFETY: the mapped texture holds `m.rows` rows of `m.pitch` bytes, at least `row` of them its own
+            let src = unsafe { std::slice::from_raw_parts(m.base.add(y * m.pitch), row) };
+            out[y * row..(y + 1) * row].copy_from_slice(src);
         }
+    }
+}
+
+impl Shared {
+    fn new(device: &ID3D11Device, width: u32, height: u32) -> Result<Self, Error> {
+        static KEY: AtomicU64 = AtomicU64::new(1);
+        Ok(Self {
+            key: KEY.fetch_add(1, Ordering::Relaxed),
+            width,
+            height,
+            planes: [
+                Plane::new(device, (width, height), DXGI_FORMAT_R8_UNORM)?,
+                Plane::new(device, (width / 2, height / 2), DXGI_FORMAT_R8G8_UNORM)?,
+            ],
+        })
     }
 
     /// Its planes copied back into memory, packed as [`Layout::Nv12`] lays them out for a `w` × `h` picture: for what
@@ -275,50 +396,217 @@ impl Shared {
     pub fn packed(&self, w: u32, h: u32) -> Vec<u8> {
         let (w, h) = (w as usize, h as usize);
         let mut out = vec![0u8; Layout::Nv12(YuvMatrix::Bt709).bytes(w as u32, h as u32)];
-        let Some(g) = gpu() else { return out };
-        let mut staging = None;
-        let Ok(m) = (unsafe { map_copy(&g.device, &self.texture, 0, &mut staging) }) else {
-            return out;
-        };
-        let (cw, ch) = (w.div_ceil(2) * 2, h.div_ceil(2));
-        unsafe {
-            for y in 0..h {
-                out[y * w..(y + 1) * w]
-                    .copy_from_slice(std::slice::from_raw_parts(m.base.add(y * m.pitch), w));
-            }
-            let chroma = m.base.add(m.rows * m.pitch);
-            for y in 0..ch {
-                out[w * h + y * cw..w * h + (y + 1) * cw]
-                    .copy_from_slice(std::slice::from_raw_parts(chroma.add(y * m.pitch), cw));
-            }
-        }
+        let (y, uv) = out.split_at_mut(w * h);
+        self.planes[0].rows(w, h, y);
+        self.planes[1].rows(w.div_ceil(2) * 2, h.div_ceil(2), uv);
         out
     }
 }
 
-/// Frames each clip keeps on the GPU for the renderer: the frame drawn, the two frames the renderer keeps a texture
-/// for after it stops drawing one, and those decoded ahead.
-const RING: usize = 8;
+/// A clip's frames split into planes on the GPU ([`Shared`]): the decoder's frame copied into an NV12 texture the
+/// shader reads, and the two planes it writes, copied from there into a shared frame. The decoder's own textures are
+/// bound for decoding only, and the shared ones for sampling only, as the renderer's import describes them.
+struct Split {
+    nv12: ID3D11Texture2D,
+    luma: ID3D11ShaderResourceView,
+    chroma: ID3D11ShaderResourceView,
+    planes: [(ID3D11Texture2D, ID3D11UnorderedAccessView); 2],
+    size: (u32, u32),
+}
 
-static ON_GPU: AtomicUsize = AtomicUsize::new(0);
+/// The shader that splits an NV12 frame into its planes, compiled once.
+fn splitter() -> Option<&'static ID3D11ComputeShader> {
+    // SAFETY: the blob is the compiled shader, read while held
+    static SPLIT: OnceLock<Option<ID3D11ComputeShader>> = OnceLock::new();
+    SPLIT
+        .get_or_init(|| unsafe {
+            const HLSL: &str = "Texture2D<float> L : register(t0);
+Texture2D<float2> C : register(t1);
+RWTexture2D<unorm float> Y : register(u0);
+RWTexture2D<unorm float2> UV : register(u1);
+[numthreads(8, 8, 1)]
+void main(uint3 id : SV_DispatchThreadID) {
+    uint w, h;
+    Y.GetDimensions(w, h);
+    if (id.x < w && id.y < h) Y[id.xy] = L.Load(int3(id.xy, 0));
+    UV.GetDimensions(w, h);
+    if (id.x < w && id.y < h) UV[id.xy] = C.Load(int3(id.xy, 0));
+}
+";
+            let g = gpu()?;
+            let mut blob = None::<ID3DBlob>;
+            D3DCompile(
+                HLSL.as_ptr().cast(),
+                HLSL.len(),
+                windows::core::s!("split"),
+                None,
+                None,
+                windows::core::s!("main"),
+                windows::core::s!("cs_5_0"),
+                0,
+                0,
+                &mut blob,
+                None,
+            )
+            .ok()?;
+            let blob = blob?;
+            let code = std::slice::from_raw_parts(
+                blob.GetBufferPointer() as *const u8,
+                blob.GetBufferSize(),
+            );
+            let mut shader = None;
+            g.device
+                .CreateComputeShader(code, None, Some(&mut shader))
+                .ok()?;
+            shader
+        })
+        .as_ref()
+}
 
-/// A clip's place on the GPU, one of [`GPU_CLIPS`], given back when the clip closes or leaves it.
-struct Seat;
+impl Split {
+    fn new(device: &ID3D11Device, size: (u32, u32)) -> Result<Self, Error> {
+        let (w, h) = size;
+        let nv12 = texture(
+            device,
+            size,
+            DXGI_FORMAT_NV12,
+            D3D11_BIND_SHADER_RESOURCE.0 as u32,
+            false,
+        )?;
+        // an NV12 texture is read by its planes: Y′ as R8, CbCr as R8G8
+        let srv = |format| -> Result<ID3D11ShaderResourceView, Error> {
+            let d = D3D11_SHADER_RESOURCE_VIEW_DESC {
+                Format: format,
+                ViewDimension: D3D11_SRV_DIMENSION_TEXTURE2D,
+                Anonymous: D3D11_SHADER_RESOURCE_VIEW_DESC_0 {
+                    Texture2D: D3D11_TEX2D_SRV {
+                        MostDetailedMip: 0,
+                        MipLevels: 1,
+                    },
+                },
+            };
+            let mut v = None;
+            unsafe { device.CreateShaderResourceView(&nv12, Some(&d), Some(&mut v)) }
+                .map_err(mf)?;
+            v.ok_or_else(|| err("Media Foundation: no view of a frame's plane"))
+        };
+        let plane = |size, format| -> Result<_, Error> {
+            let t = texture(
+                device,
+                size,
+                format,
+                D3D11_BIND_UNORDERED_ACCESS.0 as u32,
+                false,
+            )?;
+            let d = D3D11_UNORDERED_ACCESS_VIEW_DESC {
+                Format: format,
+                ViewDimension: D3D11_UAV_DIMENSION_TEXTURE2D,
+                Anonymous: D3D11_UNORDERED_ACCESS_VIEW_DESC_0 {
+                    Texture2D: D3D11_TEX2D_UAV { MipSlice: 0 },
+                },
+            };
+            let mut v = None;
+            unsafe { device.CreateUnorderedAccessView(&t, Some(&d), Some(&mut v)) }.map_err(mf)?;
+            let v = v.ok_or_else(|| err("Media Foundation: no view to write a plane"))?;
+            Ok((t, v))
+        };
+        Ok(Self {
+            luma: srv(DXGI_FORMAT_R8_UNORM)?,
+            chroma: srv(DXGI_FORMAT_R8G8_UNORM)?,
+            planes: [
+                plane((w, h), DXGI_FORMAT_R8_UNORM)?,
+                plane((w / 2, h / 2), DXGI_FORMAT_R8G8_UNORM)?,
+            ],
+            nv12,
+            size,
+        })
+    }
 
-impl Seat {
-    fn take(overlap: bool) -> Option<Seat> {
-        ON_GPU
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                (n < GPU_CLIPS + usize::from(overlap) * super::PREROLL_STEPS).then_some(n + 1)
-            })
-            .ok()
-            .map(|_| Seat)
+    /// `area` of the decoder's texture `tex` (slice `slice`) split into `into`'s planes, queued on `context`.
+    ///
+    /// # Safety
+    /// The caller holds the device ([`Held`]): the shader's bindings are the context's state, which another clip's
+    /// thread would change between these calls.
+    unsafe fn run(
+        &self,
+        context: &ID3D11DeviceContext,
+        tex: &ID3D11Texture2D,
+        slice: u32,
+        area: &D3D11_BOX,
+        shader: &ID3D11ComputeShader,
+        into: &Shared,
+    ) {
+        unsafe {
+            context.CopySubresourceRegion(&self.nv12, 0, 0, 0, 0, tex, slice, Some(area));
+            context.CSSetShader(shader, None);
+            context.CSSetShaderResources(
+                0,
+                Some(&[Some(self.luma.clone()), Some(self.chroma.clone())]),
+            );
+            let uavs = [
+                Some(self.planes[0].1.clone()),
+                Some(self.planes[1].1.clone()),
+            ];
+            context.CSSetUnorderedAccessViews(0, 2, Some(uavs.as_ptr()), None);
+            context.Dispatch(self.size.0.div_ceil(8), self.size.1.div_ceil(8), 1);
+            // unbound, so the next use of these textures elsewhere sees them free
+            context.CSSetShaderResources(0, Some(&[None, None]));
+            context.CSSetUnorderedAccessViews(0, 2, Some([None, None].as_ptr()), None);
+            context.CSSetShader(None::<&ID3D11ComputeShader>, None);
+            for (plane, (t, _)) in into.planes.iter().zip(&self.planes) {
+                context.CopyResource(&plane.texture, t);
+            }
+        }
     }
 }
 
-impl Drop for Seat {
+/// The decoders' device held by this thread ([`ID3D11Multithread`]), let go when dropped.
+/// An event of the clip's own ([`Clip::done`]), closed with it.
+struct Event(HANDLE);
+
+impl Drop for Event {
     fn drop(&mut self) {
-        ON_GPU.fetch_sub(1, Ordering::AcqRel);
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
+struct Held(ID3D11Multithread);
+
+impl Held {
+    fn new(device: &ID3D11Device) -> Result<Self, Error> {
+        let m = device.cast::<ID3D11Multithread>().map_err(mf)?;
+        unsafe { m.Enter() };
+        Ok(Self(m))
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        unsafe { self.0.Leave() };
+    }
+}
+
+/// A clip's place on the GPU ([`super::places`]), given back when the clip closes or leaves it.
+type Seat = super::places::Place;
+
+/// The decoders' adapter's video memory: this process's usage and the budget the system gives it, in bytes.
+fn video_memory(g: &Gpu) -> Option<(u64, u64)> {
+    unsafe {
+        let adapter = g
+            .device
+            .cast::<IDXGIDevice>()
+            .ok()?
+            .GetAdapter()
+            .ok()?
+            .cast::<IDXGIAdapter3>()
+            .ok()?;
+        let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+        adapter
+            .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info)
+            .ok()?;
+        Some((info.CurrentUsage, info.Budget))
     }
 }
 
@@ -394,7 +682,7 @@ enum Out {
     Rgb32,
     /// NV12 in this matrix, turned into RGB on the GPU
     Nv12(YuvMatrix),
-    /// the decoder's own P010 or NV12 ([`Kind::Own`]), laid out as this `Layout::Yuv420` or `Layout::Nv12`, the clip's
+    /// the decoder's own P010 or NV12 ([`Kind::Own`]), laid out as this `Layout::Yuv` or `Layout::Nv12`, the clip's
     /// colour on it
     Own(Layout),
 }
@@ -462,16 +750,23 @@ struct Reading {
     colour: Source,
     turn: u8,
     seat: Option<Seat>,
+    /// its place among the software decoders ([`super::places::software`]) when it decodes in software
+    cpu: Option<super::places::Place>,
 }
 
 /// A decoding reader on `gpu` when given: a clip in its own colour, or of more than 8 bits, read as the decoder's own
 /// Y′CbCr ([`Kind::Own`]) and turned into 16-bit RGBA here; else NV12 or RGB32 as [`set_output`] chooses. The advanced
 /// video processor turns RGB32 upright itself (MF_MT_VIDEO_ROTATION): no turn is left to do. NV12 is not used for a
 /// turned clip, and Y′CbCr's turn is the picture's.
-fn reading(path: &Path, gpu: Option<&Gpu>) -> Result<Reading, Open> {
+fn reading(
+    path: &Path,
+    interpretation: Option<Source>,
+    gpu: Option<&Gpu>,
+) -> Result<Reading, Open> {
     let r = reader(path, Kind::Processed, gpu)?;
     let native = unsafe { r.GetNativeMediaType(STREAM, 0) }.map_err(|e| Open::Failed(mf(e)))?;
-    let colour = colour_of(&native);
+    // what a person said it was recorded in, over its tags
+    let colour = interpretation.unwrap_or_else(|| colour_of(&native));
     if !colour.is_srgb() || more_than_8_bits(&native) {
         let own = reader(path, Kind::Own, gpu)
             .ok()
@@ -487,8 +782,13 @@ fn reading(path: &Path, gpu: Option<&Gpu>) -> Result<Reading, Open> {
                 colour: with_light(colour, &now),
                 turn: turn as u8,
                 seat: None,
+                cpu: gpu.is_none().then(|| super::places::software().hold()),
             });
         }
+    }
+    // camera Log is read only as its planes, which the renderer reads as code values: without them, ffmpeg's
+    if colour.is_log() {
+        return Err(Open::NoDecoder);
     }
     // no Y′CbCr output: as before, which knows no colour but sRGB's
     let out = set_output(&r, path)?;
@@ -498,30 +798,76 @@ fn reading(path: &Path, gpu: Option<&Gpu>) -> Result<Reading, Open> {
         colour: Source::SRGB,
         turn: 0,
         seat: None,
+        cpu: gpu.is_none().then(|| super::places::software().hold()),
     })
 }
 
-/// A decoding reader, on the GPU when `on_gpu`, while fewer than [`GPU_CLIPS`] clips are and the clip comes out as
-/// Y′CbCr, else (or where the GPU's reader fails) in software.
-fn decoding(path: &Path, on_gpu: bool, overlap: bool) -> Result<Reading, Open> {
-    if on_gpu
-        && let Some(g) = gpu()
-        && let Some(seat) = Seat::take(overlap)
-    {
-        match reading(path, Some(g)) {
-            Ok(r) if r.out != Out::Rgb32 => {
-                return Ok(Reading {
-                    seat: Some(seat),
-                    ..r
-                });
+/// What the GPU said to a clip asking for a reader there.
+enum OnGpu {
+    Got(Reading),
+    /// no place free now (its throughput or video memory): it may get one later
+    NoPlace,
+    /// the GPU does not take it (its reader failed, or comes out as RGB32 through the video processor, which hides
+    /// whether the decoder before it ran on the GPU, [`on_video_engine`]): software for good
+    Refused,
+    NoDecoder,
+}
+
+/// A reader decoding on the GPU, with its place there ([`super::places`]: room in the decoder's throughput and in video
+/// memory for the frames the clip keeps). `extra`: places past the cap a clip read ahead for a coming cut may take.
+fn gpu_reading(path: &Path, interpretation: Option<Source>, extra: usize) -> OnGpu {
+    let places = super::places::places();
+    let Some(g) = gpu() else {
+        return OnGpu::Refused;
+    };
+    // the place is held before the reader opens, so clips opening together cannot all pass one free place and each
+    // build a hardware decoder only to drop it
+    let Some(place) = places.take(extra) else {
+        return OnGpu::NoPlace;
+    };
+    match reading(path, interpretation, Some(g)) {
+        Ok(r) if r.out != Out::Rgb32 => {
+            // its size is known once the reader is: the frames it keeps against the adapter's budget
+            let size = unsafe { r.reader.GetCurrentMediaType(STREAM) }
+                .ok()
+                .and_then(|t| shown_size(&t, true).ok())
+                .unwrap_or((3840, 2160));
+            let bytes = u64::from(size.0) * u64::from(size.1) * 3 / 2 * KEPT;
+            if !super::places::fits(bytes, video_memory(g)) {
+                return OnGpu::NoPlace;
             }
-            Err(Open::NoDecoder) => return Err(Open::NoDecoder),
-            // RGB32 (a clip turned, or in full range) comes out of the video processor, which hides whether the
-            // decoder before it ran on the GPU ([`on_video_engine`]): those decode in software, as before
-            Ok(_) | Err(Open::Failed(_)) => {}
+            OnGpu::Got(Reading {
+                seat: Some(place),
+                ..r
+            })
         }
+        Err(Open::NoDecoder) => OnGpu::NoDecoder,
+        Ok(_) | Err(Open::Failed(_)) => OnGpu::Refused,
     }
-    reading(path, None)
+}
+
+/// A decoding reader, on the GPU when `on_gpu` and it has a place there ([`gpu_reading`]), else in software; and
+/// whether the clip may still move onto the GPU later (it was only short of a place).
+fn decoding(
+    path: &Path,
+    interpretation: Option<Source>,
+    on_gpu: bool,
+    overlap: bool,
+) -> Result<(Reading, bool), Open> {
+    let software = || reading(path, interpretation, None);
+    if !on_gpu {
+        return Ok((software()?, false));
+    }
+    match gpu_reading(
+        path,
+        interpretation,
+        usize::from(overlap) * super::PREROLL_STEPS,
+    ) {
+        OnGpu::Got(r) => Ok((r, false)),
+        OnGpu::NoDecoder => Err(Open::NoDecoder),
+        OnGpu::NoPlace => Ok((software()?, true)),
+        OnGpu::Refused => Ok((software()?, false)),
+    }
 }
 
 /// A clip's colour from its tags (the source's, as `colr` and the stream's VUI say), as the ffmpeg backend reads
@@ -581,7 +927,7 @@ fn more_than_8_bits(native: &IMFMediaType) -> bool {
 
 /// How a reader's P010 (10-bit 4:2:0, what an HEVC Main 10 or AV1 decoder puts out) or NV12 ([`Kind::Own`]) is laid
 /// out for the renderer, which turns it into RGB on the GPU: NV12 where that describes it (8 bits, limited range),
-/// else `Layout::Yuv420`, rather than by the video processor into 8-bit RGB32, which would lose its bits and may
+/// else `Layout::Yuv`, rather than by the video processor into 8-bit RGB32, which would lose its bits and may
 /// convert its colour itself.
 fn own_layout(r: &IMFSourceReader, colour: Source) -> Option<Layout> {
     unsafe {
@@ -614,11 +960,7 @@ fn own_layout(r: &IMFSourceReader, colour: Source) -> Option<Layout> {
         Some(if !sixteen && !full_range {
             Layout::Nv12(matrix)
         } else {
-            Layout::Yuv420 {
-                matrix,
-                sixteen,
-                full_range,
-            }
+            Layout::yuv420(matrix, sixteen, full_range)
         })
     }
 }
@@ -680,25 +1022,31 @@ impl Backend for MediaFoundation {
         "mediafoundation"
     }
 
-    fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
-        open(path, true)
+    fn open_clip(&self, path: &Path, colour: Option<Source>) -> Result<Box<dyn Decoder>, Error> {
+        open_video(path, colour, true, false)
     }
 
     fn can_preroll(&self) -> bool {
-        ON_GPU.load(Ordering::Acquire) < GPU_CLIPS + super::PREROLL_STEPS
+        super::places::places().room(super::PREROLL_STEPS)
     }
 
-    fn open_preroll(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
-        open_video(path, true, true)
+    fn has_room(&self, clip: u64, software: bool) -> bool {
+        !software && gpu().is_some() && super::places::places().offer(clip)
+            || super::places::software().offer(clip)
+    }
+
+    fn open_preroll(&self, path: &Path, colour: Option<Source>) -> Result<Box<dyn Decoder>, Error> {
+        open_video(path, colour, true, true)
     }
 }
 
-/// Opens a clip, on the GPU when `on_gpu` and it takes it.
-fn open(path: &Path, on_gpu: bool) -> Result<Box<dyn Decoder>, Error> {
-    open_video(path, on_gpu, false)
-}
-
-fn open_video(path: &Path, on_gpu: bool, overlap: bool) -> Result<Box<dyn Decoder>, Error> {
+/// Opens a clip, on the GPU when `on_gpu` and it takes it; `interpretation`, when said, is its colour over its tags'.
+fn open_video(
+    path: &Path,
+    interpretation: Option<Source>,
+    on_gpu: bool,
+    overlap: bool,
+) -> Result<Box<dyn Decoder>, Error> {
     start()?;
     let path = &plain(path);
     // the samples' times are read on a thread of their own while the decoder is set up, which takes as long or longer
@@ -708,7 +1056,7 @@ fn open_video(path: &Path, on_gpu: bool, overlap: bool) -> Result<Box<dyn Decode
             .spawn_scoped(s, || {
                 super::scanned("media-foundation", path, || sample_times(path))
             });
-        let decode = decoding(path, on_gpu, overlap);
+        let decode = decoding(path, interpretation, on_gpu, overlap);
         let samples = match scan {
             Ok(t) => t
                 .join()
@@ -718,9 +1066,11 @@ fn open_video(path: &Path, on_gpu: bool, overlap: bool) -> Result<Box<dyn Decode
         (decode, samples)
     });
     // a codec this computer has no decoder for goes to ffmpeg
-    let decode = match decode {
+    let (decode, wants_gpu) = match decode {
         Ok(d) => d,
-        Err(Open::NoDecoder) => return super::ffmpeg::Ffmpeg::default().open_clip(path),
+        Err(Open::NoDecoder) => {
+            return super::ffmpeg::Ffmpeg::default().open_clip(path, interpretation);
+        }
         Err(Open::Failed(e)) => return Err(e),
     };
     let samples = samples?;
@@ -751,10 +1101,14 @@ fn open_video(path: &Path, on_gpu: bool, overlap: bool) -> Result<Box<dyn Decode
         pool: Pool::default(),
         out: decode.out,
         colour: decode.colour,
+        interpretation,
+        wants_gpu,
         seat: decode.seat,
+        cpu: decode.cpu,
         staging: None,
         ring: Vec::new(),
-        query: None,
+        split: None,
+        done: None,
         stop: super::Stop::default(),
     }))
 }
@@ -762,6 +1116,8 @@ fn open_video(path: &Path, on_gpu: bool, overlap: bool) -> Result<Box<dyn Decode
 struct Clip {
     reader: IMFSourceReader,
     path: PathBuf,
+    /// its colour interpretation, kept for the readers it opens again
+    interpretation: Option<Source>,
     start: f64,
     timing: Timing,
     turn: u8,
@@ -777,12 +1133,19 @@ struct Clip {
     colour: Source,
     /// held while the clip decodes on the GPU
     seat: Option<Seat>,
+    /// held while it decodes in software
+    cpu: Option<super::places::Place>,
+    /// it may decode on the GPU: asked to, coming out as Y′CbCr, and the GPU has not failed on it. One decoding in
+    /// software while the GPU had no place for it moves there at its next seek once one frees ([`Clip::enter_gpu`]).
+    wants_gpu: bool,
     /// the texture a frame decoded on the GPU is copied into for the CPU to read, and how it was made
     staging: Option<(ID3D11Texture2D, D3D11_TEXTURE2D_DESC)>,
-    /// the textures frames are handed to the renderer in, on the GPU ([`Shared`]), and the query a copy into one is
-    /// waited on with
+    /// the textures frames are handed to the renderer in, on the GPU ([`Shared`])
     ring: Vec<Arc<Shared>>,
-    query: Option<ID3D11Query>,
+    /// where a frame is split into the planes it is handed over in
+    split: Option<Split>,
+    /// set by the decoders' [`Fence`] once this clip's last split is done, for its thread to wait on
+    done: Option<Event>,
     /// set once the reader decoding it went ([`Decoder::cancel_with`])
     stop: super::Stop,
 }
@@ -849,7 +1212,8 @@ impl Clip {
 
     /// Leaves the GPU for a reader decoding in software, from the next frame asked for.
     fn leave_gpu(&mut self) -> Result<(), Error> {
-        let r = decoding(&self.path, false, false).map_err(Open::error)?;
+        let (r, _) =
+            decoding(&self.path, self.interpretation, false, false).map_err(Open::error)?;
         let now = unsafe { r.reader.GetCurrentMediaType(STREAM) }.map_err(mf)?;
         self.size = shown_size(&now, r.out != Out::Rgb32)?;
         self.reader = r.reader;
@@ -857,7 +1221,33 @@ impl Clip {
         self.colour = r.colour;
         self.turn = r.turn;
         self.seat = None;
+        self.cpu = r.cpu;
+        self.wants_gpu = false;
         self.staging = None;
+        self.next = None;
+        Ok(())
+    }
+
+    /// Moves a clip decoding in software onto the GPU when it has a place there now, from the next frame asked for
+    /// (called at a seek, which starts from a key frame either way). It stays in software when the GPU has none.
+    fn enter_gpu(&mut self) -> Result<(), Error> {
+        let r = match gpu_reading(&self.path, self.interpretation, 0) {
+            OnGpu::Got(r) => r,
+            OnGpu::NoPlace => return Ok(()),
+            // its software reader goes on
+            OnGpu::Refused | OnGpu::NoDecoder => {
+                self.wants_gpu = false;
+                return Ok(());
+            }
+        };
+        let now = unsafe { r.reader.GetCurrentMediaType(STREAM) }.map_err(mf)?;
+        self.size = shown_size(&now, r.out != Out::Rgb32)?;
+        self.reader = r.reader;
+        self.out = r.out;
+        self.colour = r.colour;
+        self.turn = r.turn;
+        self.seat = r.seat;
+        self.cpu = None;
         self.next = None;
         Ok(())
     }
@@ -866,6 +1256,9 @@ impl Clip {
     fn read(&mut self, index: usize) -> Result<Option<Picture>, Error> {
         let ahead = self.next.is_some_and(|n| index >= n && index - n <= AHEAD);
         if !ahead {
+            if self.seat.is_none() && self.wants_gpu {
+                self.enter_gpu()?;
+            }
             self.seek(index)?;
         }
         loop {
@@ -919,9 +1312,9 @@ impl Clip {
         unsafe { map_copy(&device, &tex, slice, &mut self.staging) }.map(Some)
     }
 
-    /// The decoded NV12 frame behind a sample, handed to the renderer on the GPU: copied (on the GPU, the shown size
-    /// only) into one of the clip's [`Shared`] textures no picture holds, once the copy is done. None when sharing is
-    /// off, the sample is in memory, or every texture is held (then it is copied back into memory as before).
+    /// The decoded NV12 frame behind a sample, handed to the renderer on the GPU: split (on the GPU, the shown size
+    /// only) into the planes of one of the clip's [`Shared`] frames no picture holds, once that is done. None when
+    /// sharing is off or the sample is in memory (then it is copied back into memory as before).
     fn share(&mut self, sample: &IMFSample, layout: Layout) -> Result<Option<Picture>, Error> {
         if !SHARING.load(Ordering::Acquire) {
             return Ok(None);
@@ -936,6 +1329,12 @@ impl Clip {
         if desc.Format != DXGI_FORMAT_NV12 || desc.Width < w || desc.Height < h {
             return Ok(None);
         }
+        let (Some(shader), Some(fence)) = (splitter(), decoder_fence()) else {
+            return Ok(None);
+        };
+        // as many as pictures have held at once (12 or 13 for a 4K clip on BEAR-PC): the frames read ahead, those
+        // pinned for a cut and those drawn. A fixed ring of 8 left half of one 4K clip's frames copied back, and
+        // keeping only two free made and imported some 17 frames a second again for six clips (#1587)
         self.ring.retain(|s| (s.width, s.height) == (w, h));
         let free = self
             .ring
@@ -945,29 +1344,19 @@ impl Clip {
         let device = unsafe { tex.GetDevice() }.map_err(mf)?;
         let shared = match free {
             Some(s) => s,
-            None if self.ring.len() < RING => {
-                let s = Arc::new(Shared::new(&device, w, h, DXGI_FORMAT_NV12)?);
+            None => {
+                let s = Arc::new(Shared::new(&device, w, h)?);
                 self.ring.push(s.clone());
                 s
             }
-            None => return Ok(None),
         };
+        if self.split.as_ref().is_none_or(|s| s.size != (w, h)) {
+            self.split = Some(Split::new(&device, (w, h))?);
+        }
+        let split = self.split.as_ref().unwrap();
         unsafe {
             let context = device.GetImmediateContext().map_err(mf)?;
-            if self.query.is_none() {
-                let mut q = None;
-                device
-                    .CreateQuery(
-                        &D3D11_QUERY_DESC {
-                            Query: D3D11_QUERY_EVENT,
-                            MiscFlags: 0,
-                        },
-                        Some(&mut q),
-                    )
-                    .map_err(mf)?;
-                self.query = q;
-            }
-            let query = self.query.as_ref().unwrap();
+            let signal = context.cast::<ID3D11DeviceContext4>().map_err(mf)?;
             let area = D3D11_BOX {
                 left: 0,
                 top: 0,
@@ -976,26 +1365,24 @@ impl Clip {
                 bottom: h,
                 back: 1,
             };
-            context.CopySubresourceRegion(&shared.texture, 0, 0, 0, 0, &tex, slice, Some(&area));
-            context.End(query);
-            context.Flush();
+            let value = {
+                let _held = Held::new(&device)?;
+                split.run(&context, &tex, slice, &area, shader, &shared);
+                let value = fence.last.fetch_add(1, Ordering::AcqRel) + 1;
+                signal.Signal(&fence.fence, value).map_err(mf)?;
+                context.Flush();
+                value
+            };
             // the renderer's device sees the texture only once this device has written it: waited for here, on the
-            // clip's own thread, without holding the device the other clips' decoders share
-            // (an event query writes TRUE once done: GetData's S_FALSE, not yet, reads as Ok here)
-            let mut done = BOOL(0);
-            while !done.as_bool() {
-                context
-                    .GetData(
-                        query,
-                        Some(&mut done as *mut BOOL as *mut _),
-                        std::mem::size_of::<BOOL>() as u32,
-                        D3D11_ASYNC_GETDATA_DONOTFLUSH.0 as u32,
-                    )
-                    .map_err(mf)?;
-                if !done.as_bool() {
-                    std::thread::yield_now();
-                }
+            // clip's own thread, asleep, without holding the device the other clips' decoders share
+            if self.done.is_none() {
+                self.done = Some(Event(
+                    CreateEventW(None, false, false, windows::core::PCWSTR::null()).map_err(mf)?,
+                ));
             }
+            let done = self.done.as_ref().unwrap().0;
+            fence.fence.SetEventOnCompletion(value, done).map_err(mf)?;
+            WaitForSingleObject(done, INFINITE);
         }
         let mut p = Picture::new(self.size.0, self.size.1, layout, Vec::new(), self.turn);
         p.shared = Some(shared);
@@ -1020,7 +1407,7 @@ impl Clip {
         Ok(m)
     }
 
-    /// A 4:2:0 sample's planes, packed as `layout` (NV12, or `Layout::Yuv420`) lays them out: its Y′ rows, then its
+    /// A 4:2:0 sample's planes, packed as `layout` (NV12, or `Layout::Yuv`) lays them out: its Y′ rows, then its
     /// CbCr rows, which start after the rows the decoder allocated (often more than shown: 1088 for 1080). An NV12
     /// frame on the GPU is handed over there when it can be ([`Clip::share`]).
     fn copy_out_planes(&mut self, sample: &IMFSample, layout: Layout) -> Result<Picture, Error> {
@@ -1273,6 +1660,110 @@ impl Decoder for Clip {
     }
 }
 
+/// Samples the busy share of the decode engines on the decoders' adapter once a second for [`super::places`], from the
+/// system's GPU engine counters (the ones Task Manager shows), so every process decoding on them counts. Without the
+/// counters (PDH turned off) nothing is sampled and the places stay at [`super::places::START`], the count before
+/// #1656.
+fn sample_decoder(luid: (u32, i32)) {
+    // instance names read `pid_<pid>_luid_0x<high>_0x<low>_phys_0_eng_<n>_engtype_VideoDecode`; AMD's VCN decodes on
+    // engines named VideoCodec
+    let adapter = format!("luid_0x{:08x}_0x{:08x}", luid.1 as u32, luid.0);
+    let mut query = PDH_HQUERY::default();
+    let mut counter = PDH_HCOUNTER::default();
+    // SAFETY: the query and counter handles are written by PDH and used only on this thread; the query lives for the
+    // process
+    unsafe {
+        if PdhOpenQueryW(PCWSTR::null(), 0, &mut query) != 0
+            || PdhAddEnglishCounterW(
+                query,
+                w!("\\GPU Engine(*engtype_Video*)\\Utilization Percentage"),
+                0,
+                &mut counter,
+            ) != 0
+        {
+            return;
+        }
+        // a utilization is a rate between two collections
+        PdhCollectQueryData(query);
+    }
+    let mut items = Vec::<u64>::new();
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        // SAFETY: as above
+        if unsafe { PdhCollectQueryData(query) } != 0 {
+            continue;
+        }
+        if let Some(share) = decoder_share(counter, &adapter, &mut items) {
+            super::places::places().busy(share);
+        }
+    }
+}
+
+/// The decode engines' busy share on one adapter, 0 to 1: each engine's utilization summed over the processes using
+/// it, averaged over the engines (a GPU with two decoders is half busy with one saturated).
+fn decoder_share(counter: PDH_HCOUNTER, adapter: &str, items: &mut Vec<u64>) -> Option<f64> {
+    let (mut size, mut count) = (0u32, 0u32);
+    // SAFETY: asked first for the size, then into a buffer of at least that many bytes, 8-byte aligned for the items;
+    // the names the items point to lie in the same buffer, read before it is reused
+    let entries = unsafe {
+        let first =
+            PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, None);
+        if first != PDH_MORE_DATA {
+            return None;
+        }
+        items.clear();
+        items.resize((size as usize).div_ceil(8), 0);
+        let buffer = items.as_mut_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>();
+        if PdhGetFormattedCounterArrayW(
+            counter,
+            PDH_FMT_DOUBLE,
+            &mut size,
+            &mut count,
+            Some(buffer),
+        ) != 0
+        {
+            return None;
+        }
+        std::slice::from_raw_parts(buffer, count as usize)
+    };
+    let mut engines = Vec::<(u32, f64)>::new();
+    for item in entries {
+        // SAFETY: PDH wrote a terminated name for each item
+        // the LUID's hex digits are matched whatever their case
+        let Ok(name) = (unsafe { item.szName.to_string() }).map(|n| n.to_ascii_lowercase()) else {
+            continue;
+        };
+        if !name.contains(adapter)
+            || !(name.ends_with("engtype_videodecode") || name.ends_with("engtype_videocodec"))
+        {
+            continue;
+        }
+        // PDH_CSTATUS_VALID_DATA or PDH_CSTATUS_NEW_DATA
+        if item.FmtValue.CStatus > 1 {
+            continue;
+        }
+        let Some(engine) = name
+            .split("_eng_")
+            .nth(1)
+            .and_then(|rest| rest.split('_').next())
+            .and_then(|n| n.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        // SAFETY: asked for as a double
+        let value = unsafe { item.FmtValue.Anonymous.doubleValue };
+        match engines.iter_mut().find(|(e, _)| *e == engine) {
+            Some((_, sum)) => *sum += value,
+            None => engines.push((engine, value)),
+        }
+    }
+    if engines.is_empty() {
+        return None;
+    }
+    let mean = engines.iter().map(|(_, v)| v.min(100.0)).sum::<f64>() / engines.len() as f64;
+    Some(mean / 100.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1316,7 +1807,7 @@ mod tests {
                 .status()
                 .expect("ffmpeg makes the test clip");
         assert!(made.success());
-        let mut clip = MediaFoundation.open_clip(&path).unwrap();
+        let mut clip = MediaFoundation.open_clip(&path, None).unwrap();
         for i in [0, 1, 2, 15, 29] {
             let p = clip.frame(i).unwrap();
             assert_eq!((p.width, p.height), (1920, 1080), "frame {i}");
@@ -1385,7 +1876,7 @@ mod tests {
             &["-c:v", "libx264"],
         );
         let frame = |path: &Path, on_gpu: bool| {
-            let mut clip = open(path, on_gpu).unwrap();
+            let mut clip = open_video(path, None, on_gpu, false).unwrap();
             let p = clip.frame(3).unwrap();
             (clip.backend(), p)
         };
@@ -1398,15 +1889,7 @@ mod tests {
             let p = pq.1;
             assert_eq!(
                 (p.layout, p.width, p.height),
-                (
-                    Layout::Yuv420 {
-                        matrix: YuvMatrix::Bt2020,
-                        sixteen: true,
-                        full_range: false
-                    },
-                    320,
-                    180
-                )
+                (Layout::yuv420(YuvMatrix::Bt2020, true, false), 320, 180)
             );
             assert_eq!(
                 (p.colour.primaries, p.colour.transfer, p.colour.peak),
@@ -1515,8 +1998,8 @@ mod tests {
     fn a_clip_decodes_on_the_gpus_video_engine_where_it_has_one() {
         let (dir, path) = test_clip("gpu", "1280x720", "2");
         let on_gpu = decodes_h264(1280, 720);
-        let mut hw = open(&path, true).unwrap();
-        let mut sw = open(&path, false).unwrap();
+        let mut hw = open_video(&path, None, true, false).unwrap();
+        let mut sw = open_video(&path, None, false, false).unwrap();
         assert_eq!(sw.backend(), None);
         assert_eq!(hw.backend(), on_gpu.then_some("mediafoundation-hw"));
         for i in [0, 1, 2, 45, 10, 59, 0] {
@@ -1543,8 +2026,8 @@ mod tests {
             return;
         }
         let (dir, path) = test_clip("5k", "5120x2880", "0.5");
-        let mut hw = open(&path, true).unwrap();
-        let mut sw = open(&path, false).unwrap();
+        let mut hw = open_video(&path, None, true, false).unwrap();
+        let mut sw = open_video(&path, None, false, false).unwrap();
         for i in [0, 1, 9, 3] {
             let (a, b) = (hw.frame(i).unwrap(), sw.frame(i).unwrap());
             assert_eq!((a.width, a.height), (5120, 2880), "frame {i}");

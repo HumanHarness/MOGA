@@ -6,7 +6,7 @@ import type { Accepted, Basis, RolledBack } from '../core/change-review.ts';
 import type { Reply, RpcInput, RpcName, RpcResults } from '../core/operation-rpc.ts';
 import type { NotedJob } from '../core/render-rpc.ts';
 import type { BrowserSignIn, HubUser, SignIn } from '../core/account-rpc.ts';
-import type { ComponentDetail, ExportedBundle } from '../core/export-rpc.ts';
+import type { ExportedBundle } from '../core/export-rpc.ts';
 import type { ImportedItem } from '../core/composition-rpc.ts';
 import type { OpenedRef } from '../core/frame-rpc.ts';
 import type { Doc } from '../core/types.ts';
@@ -25,9 +25,6 @@ export { inApp, inAppStage, viewable } from './in-app';
 type Page = { mogaInPage?: boolean; mogaServed?: boolean; location?: { origin: string }; top?: Page | null };
 const page = ((globalThis as Page).top ?? globalThis) as Page;
 export const WEB = !!page.mogaInPage;
-/** Whether the stage preview bakes its seconds (bake-preview.ts): the desktop. The web version's preview is the
- * engine's, which bakes what it cannot play in time itself (runtime/engine-bake.ts). */
-export const BAKES = !WEB;
 /** Opened from `moga serve` (the npm package, no desktop app around it). */
 export const SERVED = !!page.mogaServed;
 export const DEFAULT_SERVER = WEB || page.mogaServed ? page.location!.origin : 'http://127.0.0.1:8790';
@@ -128,7 +125,6 @@ export function rpc(
   s?: Win,
   signal?: AbortSignal,
 ): Promise<ExportedBundle>;
-export function rpc(name: 'list_components', input: { tag: string }, s?: Win, signal?: AbortSignal): Promise<ComponentDetail>;
 export function rpc(name: 'get_composition', input: { name: string; element?: undefined }, s?: Win, signal?: AbortSignal): Promise<Doc>;
 export function rpc(
   name: 'import_item',
@@ -165,6 +161,14 @@ async function observeOp<T>(
     if (e instanceof Error && !s.closed && base.of(s)() === at) opFailed.hear?.(e, s);
     throw e;
   }
+}
+
+/** An operation run in a project by its id, whichever project this window is in (a Home card's cover). Its failure
+ * is the caller's to note. */
+export async function rpcIn<N extends RpcName>(id: string, name: N, input: RpcInput<N>, signal?: AbortSignal): Promise<RpcResults[N]> {
+  const body = await (await requestOperation(`${server()}/p/${id}`, name, input, signal)).json();
+  if (!body.ok) throw Object.assign(new Error(body.error), body.ref ? { ref: body.ref } : {});
+  return body.result;
 }
 
 // ---- what the operations return (see ops/registry.ts)

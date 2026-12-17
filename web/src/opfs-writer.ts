@@ -5,7 +5,7 @@
 /** The end of a file's name while it is written beside the file it replaces (store.ts reads it too). */
 const TMP = '.moga-tmp';
 export type WriteRequest = { id: number; path: string; data: Uint8Array };
-export type WriteReply = { id: number; error?: string };
+export type WriteReply = { id: number; error?: string; quota?: boolean };
 
 type SyncHandle = {
   truncate(size: number): unknown;
@@ -56,6 +56,7 @@ self.onmessage = async (e: MessageEvent<WriteRequest>) => {
   } catch (err) {
     self.postMessage({
       id,
+      quota: (err as Error)?.name === 'QuotaExceededError',
       error: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
     } satisfies WriteReply);
   }

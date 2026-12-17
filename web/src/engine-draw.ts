@@ -19,10 +19,11 @@ import { mediabunnyFrom } from '../../runtime/engine-media.ts';
 import { exportFilm } from '../../runtime/engine-export.ts';
 import { serveEngine, type DrawPages, type EngineServer, type Meta, type PlayEvent, type ProjectFiles } from '../../runtime/engine-serve.ts';
 import { drawsPages, type PagesDrawn } from '../../runtime/engine-pages.ts';
+import { baseOf } from './stage-doc.ts';
 import { hasPage, page } from './page-link.ts';
 import { CANNOT_DRAW_PAGES, drawPagesHere, pagesDoneHere } from './pages-host.ts';
 import { heardFor, type PlacedSound } from '../../core/sound-track.ts';
-import { fileSource, floatSamplesOf } from './media-read.ts';
+import { fileSource, floatSamplesOf, inputOf } from './media-read.ts';
 import { probe } from './media.ts';
 import { Renderer, type Progress, type Still, type Theme, type VideoResult } from './render.ts';
 
@@ -52,7 +53,9 @@ let work = '';
 let pageErrors: string[] = [];
 /** The page's pages, drawn for this work: by the page around this worker, or here when MOGA runs in the page itself. */
 const drawPages: DrawPages = async (pages, budget, shim) => {
-  const r = hasPage() ? await page().call<PagesDrawn>('pages.draw', [work, pages, budget, shim]) : await drawPagesHere(work, pages, budget, shim);
+  const r = hasPage()
+    ? await page().call<PagesDrawn>('pages.draw', [work, pages, budget, shim, baseOf(dir)])
+    : await drawPagesHere(work, pages, budget, shim, baseOf(dir));
   for (const e of r.errors) pageErrors.push(`${pages.find((p) => p.key === e.key)?.src ?? e.key}: ${e.error}`);
   // a page owed a frame that did not show it in time would leave the frame without it
   for (const p of pages)
@@ -115,7 +118,7 @@ async function addSheet(e: EngineServer, key: string, css: string, chars: Set<nu
 
 let stageSheets: Promise<{ href: string; css: string }[]> | null = null;
 /** The stage page's stylesheets (runtime/stage.html, as the site serves it), each with its text. */
-function stageCss(): Promise<{ href: string; css: string }[]> {
+export function stageCss(): Promise<{ href: string; css: string }[]> {
   stageSheets ??= (async () => {
     const page = new URL('/stage.html', location.origin);
     const html = await (await fetch(page)).text();
@@ -194,14 +197,25 @@ async function png(rgba: Uint8Array, width: number, height: number): Promise<Uin
   return new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
 }
 
-/** PNGs of these frames of a TSX composition, at its own size, named as the renderer names stills (f00012.png). */
-export function engineStills(project: string, rel: string, frames: number[], o: { theme?: Theme; outDir: string }): Promise<Still[]> {
+/** PNGs of these frames of a TSX composition, named as the renderer names stills (f00012.png): at its own size, or
+ * at most `width` wide, shrunk on the GPU before it is read back (a cover). */
+export function engineStills(
+  project: string,
+  rel: string,
+  frames: number[],
+  o: { theme?: Theme; outDir: string; width?: number; transparent?: boolean },
+): Promise<Still[]> {
   return oneAtATime(async () => {
     const { e, meta } = await loaded(project, rel);
     fs.mkdirSync(o.outDir, { recursive: true });
     const out: Still[] = [];
     for (const frame of frames) {
-      const a = await e.ask({ op: 'pixels', at: { frame, rate: meta.rate } });
+      const a = await e.ask({
+        op: 'pixels',
+        at: { frame, rate: meta.rate },
+        ...(o.width ? { width: o.width } : {}),
+        ...(o.transparent ? { ground: false } : {}),
+      });
       const got = a.answer as { width: number; height: number; error?: string };
       if (got.error || !a.bytes) throw new Error(`the engine could not draw frame ${frame}: ${got.error ?? 'no pixels'}`);
       drewAll(rel);
@@ -231,13 +245,14 @@ export function engineVideo(project: string, rel: string, o: VideoItem['options'
     const range = o.range;
     const size = sized(meta.width, meta.height, o.scale ?? 1);
     // each sound's file decoded once, at the mixer's 48 kHz stereo, and heard until it ends
-    const track = (await e.ask({ op: 'sounds' })).answer as { sounds: PlacedSound[]; unheard?: string[] };
-    if (track.unheard?.length) console.warn(`not heard in ${rel}, as its clock runs at another speed: ${track.unheard.join(', ')}`);
+    const track = (await e.ask({ op: 'sounds' })).answer as { sounds: PlacedSound[] };
     const decoded = new Map<string, Float32Array>();
-    const sounds = await heardFor(track.sounds, async (src) => {
+    const sounds = await heardFor(track.sounds, async ({ src, video }) => {
       let pcm = decoded.get(src);
       if (!pcm) {
         if (!fs.existsSync(fileOf(src))) throw new Error(`sound ${src} not found`);
+        // a video's own sound: its file may have none
+        if (video && !(await inputOf(fileOf(src)).getPrimaryAudioTrack())) return 0;
         pcm = await floatSamplesOf(fileOf(src), { rate: 48_000, channels: 2 });
         decoded.set(src, pcm);
       }
@@ -281,7 +296,11 @@ export function engineVideo(project: string, rel: string, o: VideoItem['options'
 
 /** The tab's renderer, with a TSX composition's stills and videos drawn by the engine. */
 export class EngineRenderer extends Renderer {
-  override stills(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number }): Promise<Still[]> {
+  override stills(
+    target: Target,
+    frames: number[],
+    o: { theme?: Theme; outDir: string; scale?: number; width?: number; transparent?: boolean },
+  ): Promise<Still[]> {
     const rel = tsxTarget(this.project.dir, target);
     return rel ? engineStills(this.project.dir, rel, frames, o) : super.stills(target, frames, o);
   }

@@ -1,5 +1,5 @@
 // The preview's play bar and controls, and its header. Under the frame, the play bar on a line of its own, the
-// preview's whole width; under it the controls: play (and bake, then play where the preview bakes) and 批注 (as tall as
+// preview's whole width; under it the controls: play and 批注 (as tall as
 // play) at the left, the clock, the volume chip
 // and the loop button at the right; in a stage narrower than the controls the right group wraps under, still inside it.
 // The volume chip shows how loud it is heard; dragged sideways it goes up to 150%, a tap mutes and a second plays at
@@ -69,8 +69,8 @@ for (const [size, box] of Object.entries(SIZES))
       await app.waitFor('id:stage-ready', { timeout: 20000 });
       await quiet(app);
       await app.screenshot(out(`volume-${size}-${colorScheme}`));
-      // at a desktop's size the controls are one line; beside the conversation on an iPad (with bake, then play beside
-      // play) and in a narrow window the right group wraps under play, still at the right
+      // at a desktop's size the controls are one line; beside the conversation on an iPad and in a narrow window the
+      // right group wraps under play, still at the right
       const fits = () => laidOut(app, size === 'desktop');
       expect(fits()).toBe(true);
       // the clock, the volume and the loop in that order at the right

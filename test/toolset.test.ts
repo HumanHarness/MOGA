@@ -12,6 +12,7 @@ import path from 'node:path';
 import { compactResult } from '../agent/results.ts';
 import { apiTurn } from '../agent/api-chat.ts';
 import { lintedTurn } from '../agent/engines.ts';
+import { touch, type Touched } from '../agent/endlint.ts';
 import type { TurnInput } from '../agent/turn.ts';
 
 const all = [...registry.operations.map((o) => ({ name: o.name, description: o.description, inputSchema: o.input })), ...FILE_TOOLS];
@@ -298,6 +299,21 @@ test('a Claude Code or Codex turn is linted at its end, and errors on what it to
   assert.equal(r.tools.length, 2);
 });
 
+test("a file tool that wrote a TSX composition, ours or Claude Code's, has it linted at the end of the turn", () => {
+  const touched: Touched = new Map();
+  assert.equal(touch(touched, 'edit', { path: 'compositions/teaser.tsx', edits: [] }), true);
+  assert.equal(touch(touched, 'Edit', { file_path: '/p/demo/compositions/intro.tsx' }), true);
+  assert.equal(touch(touched, 'write', { path: 'notes/a.md' }), false);
+  assert.equal(touch(touched, 'read', { path: 'compositions/teaser.tsx' }), false);
+  assert.deepEqual(
+    [...touched],
+    [
+      ['teaser', null],
+      ['intro', null],
+    ],
+  );
+});
+
 test("a tool's picture is shown to the model after the step's answers, and becomes one line once the turn ends", async (t) => {
   const asked: any[] = [];
   const replies = [
@@ -352,7 +368,7 @@ test('edit_elements is an edit: the end lint names its elements and keeps errors
 
 test('a lite conversation can discover and edit element properties through its compact schemas', () => {
   const s = toolset(all, '', undefined, 'compose');
-  assert.deepEqual(names(s).sort(), ['edit_elements', 'element_params', 'get_composition', 'put_composition']);
+  assert.deepEqual(names(s).sort(), ['add_null', 'edit_elements', 'element_params', 'get_composition', 'link', 'link_value', 'put_composition']);
   assert.ok(!s.has('look') && !s.has(LOAD) && s.has('edit_elements'));
   const edit = s.functions().find((f) => f.function.name === 'edit_elements')!.function.parameters as { properties: Record<string, unknown> };
   assert.ok(!('script' in edit.properties) && 'reply' in edit.properties);
@@ -360,9 +376,12 @@ test('a lite conversation can discover and edit element properties through its c
   assert.deepEqual(s.input('get_composition', { name: 'a' }), { name: 'a' });
   // a later turn keeps lite whatever it was sent before
   assert.deepEqual(names(toolset(all, '', ['look', 'edit_elements'], 'compose')).sort(), [
+    'add_null',
     'edit_elements',
     'element_params',
     'get_composition',
+    'link',
+    'link_value',
     'put_composition',
   ]);
 });

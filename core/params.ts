@@ -16,6 +16,8 @@ export type ElementParams = {
   end: number;
   fps: number;
   theme?: string;
+  drivers?: import('./mapping-input.ts').Driver[];
+  proposal?: import('./mapping-input.ts').MappingPlan;
   params: (Param & { stops?: Stop[] })[];
   keys?: ReturnType<typeof keysOf>;
   tokens?: Tokens;
@@ -43,6 +45,11 @@ export type Param = {
   /** The part of the picture it changes (a component's "x-moga-group"); unset, it is in the one group of the rest. */
   group?: string;
   value: unknown;
+  mapping?: import('./mapping-input.ts').Mapping;
+  expected?: string | null;
+  control?: import('./tsx-inputs.ts').RigControl;
+  sources?: { element: string; attr: string }[];
+  drives?: { element: string; attr: string }[];
   keyable: boolean;
 };
 
@@ -134,6 +141,14 @@ export function paramsOf(type: string, props: Record<string, unknown>, schema?: 
   return [];
 }
 
+/** The same controls are available on a TSX node and on an element's transform or sound. */
+export const SLIDER_RANGES = {
+  scale: { min: 0, max: 4, step: 0.01 },
+  rotate: { min: -360, max: 360, step: 1 },
+  opacity: { min: 0, max: 1, step: 0.01 },
+  volume: { min: 0, max: 2, step: 0.01 },
+} as const;
+
 /** A video's own sound as the values a person tunes: its volume (1 = as recorded, keyframed for a duck or a swell) and
  * whether it is muted (switched, not keyframed). core.ts videoSound reads them. */
 function videoParams(props: Record<string, unknown>): Param[] {
@@ -143,9 +158,7 @@ function videoParams(props: Record<string, unknown>): Param[] {
       prop: 'volume',
       label: 'Volume',
       type: 'number',
-      min: 0,
-      max: 2,
-      step: 0.01,
+      ...SLIDER_RANGES.volume,
       value: typeof props.volume === 'number' ? props.volume : 1,
       keyable: true,
     },
@@ -369,15 +382,13 @@ function transformParams(layer: CompiledLayer): Param[] {
       { name: 'y', prop: 'y', label: 'Y', type: 'number', step: 1, unit: 'px', value: n('y', 540), keyable: true, group: 'transform' },
     );
   out.push(
-    { name: 'scale', prop: 'scale', label: 'Scale', type: 'number', min: 0, max: 4, step: 0.01, value: n('scale', 1), keyable: true, group: 'transform' },
+    { name: 'scale', prop: 'scale', label: 'Scale', type: 'number', ...SLIDER_RANGES.scale, value: n('scale', 1), keyable: true, group: 'transform' },
     {
       name: 'rotate',
       prop: 'rotate',
       label: 'Rotation',
       type: 'number',
-      min: -360,
-      max: 360,
-      step: 1,
+      ...SLIDER_RANGES.rotate,
       unit: '°',
       value: n('rotate', 0),
       keyable: true,
@@ -388,9 +399,7 @@ function transformParams(layer: CompiledLayer): Param[] {
       prop: 'opacity',
       label: 'Opacity',
       type: 'number',
-      min: 0,
-      max: 1,
-      step: 0.01,
+      ...SLIDER_RANGES.opacity,
       value: n('opacity', 1),
       keyable: true,
       group: 'transform',

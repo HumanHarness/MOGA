@@ -10,6 +10,7 @@ import { info } from '../store';
 import { computed, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
+import { attrWord } from './attr-labels';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { Dot } from '../ui/surface';
 import type { Message, ToolCall, Unit } from '../api';
@@ -71,8 +72,6 @@ const ICON: Record<string, IconName> = {
   list_tokens: 'palette',
   taste: 'palette',
   list_styles: 'palette',
-  list_components: 'component',
-  preview_component: 'component',
   find_media: 'image',
   list_media: 'image',
   search: 'search',
@@ -102,8 +101,6 @@ const ICON: Record<string, IconName> = {
   add_code: 'file-code',
   add_adjustment: 'sliders-horizontal',
   add_sound: 'audio-lines',
-  new_component: 'component',
-  put_component: 'component',
   import_file: 'folder-input',
   import_package: 'box',
   hub_import: 'box',
@@ -143,7 +140,7 @@ export const iconOf = (name: string): IconName => ICON[baseName(name)] ?? 'wrenc
 const CHANGES = new Set(
   (
     'set_props set_motion set_keyframe stagger_layers move_element patch_composition put_composition put_asset new_composition ' +
-    'set_format nest_composition add_code add_sound new_component put_component import_file import_package hub_import remove ' +
+    'set_format nest_composition add_code add_sound import_file import_package hub_import remove ' +
     'delete_composition delete_asset pick_variant undo redo restore Write Edit MultiEdit'
   ).split(' '),
 );
@@ -158,6 +155,9 @@ const word = (key: string, fallback: string) => {
   const said = tr(key as Key);
   return said.endsWith(key) ? fallback : said;
 };
+/** A property a call sets, in words: an element attribute's (attr-labels.ts, as the properties panel names it), else a
+ * word of the call's own (call.prop: an ease, a delay, a component's state), else as it is written. */
+const propWord = (k: string) => attrWord(k) ?? word(`call.prop.${k}`, k);
 /** Times as the call gave them: seconds (2 → 2s), frames and beats as written ("80f", "4b"); a list (or a list sent
  * as text, as some models do) joined. */
 function times(t: unknown): string {
@@ -181,7 +181,7 @@ function value(v: unknown): string {
 }
 const propsOf = (p: unknown) =>
   Object.entries(p && typeof p === 'object' ? (p as In) : {})
-    .map(([k, v]) => `${word(`call.prop.${k}`, k)} ${value(v)}`)
+    .map(([k, v]) => `${propWord(k)} ${value(v)}`)
     .join(sep());
 /** "teaser › headline": a composition and the element in it, either may be missing. */
 const where = (...parts: unknown[]) => parts.map(str).filter(Boolean).join(' › ');
@@ -235,9 +235,7 @@ export function aboutOf(c: ToolCall): string {
     case 'set_keyframe':
       return join(
         one(i),
-        [word(`call.prop.${str(i.prop)}`, str(i.prop)), i.at !== undefined ? times(i.at) : '', i.to !== undefined ? `→ ${value(i.to)}` : '']
-          .filter(Boolean)
-          .join(' '),
+        [propWord(str(i.prop)), i.at !== undefined ? times(i.at) : '', i.to !== undefined ? `→ ${value(i.to)}` : ''].filter(Boolean).join(' '),
       );
     case 'stagger_layers':
       return join(many(i).join(sep()), i.each !== undefined ? times(i.each) : '');
@@ -309,7 +307,7 @@ function patchAbout(patch: unknown): string {
       if (/^\/elements\/-$/.test(path)) return tr('call.added', { names: str((p.value as In)?.id) || '…' });
       if (p.op === 'remove') return tr('call.removed', { names: path.split('/').pop() ?? path });
       const last = path.split('/').filter(Boolean).pop() ?? path;
-      return p.value !== undefined && typeof p.value !== 'object' ? `${word(`call.prop.${last}`, last)} ${value(p.value)}` : word(`call.prop.${last}`, last);
+      return p.value !== undefined && typeof p.value !== 'object' ? `${propWord(last)} ${value(p.value)}` : propWord(last);
     })
     .join(sep());
 }

@@ -1,3 +1,4 @@
+import { mappingInput } from './mapping-input.ts';
 import {
   elementsAtInput,
   timelineInput,
@@ -58,7 +59,6 @@ import { chatStoreInputs, type ChatStoreResults } from './chat-rpc.ts';
 import { chatTurnInputs, type ChatTurnResults } from './chat-turn-rpc.ts';
 import { modelInputs, type ModelResults } from './model-rpc.ts';
 import { settingsInputs, type SettingsResults } from './settings-rpc.ts';
-import { bakeInputs, type BakeResults } from './bake-rpc.ts';
 import { timelineEditInputs, type TimelineEditResults } from './timeline-edit-rpc.ts';
 import type { FromSchema } from 'json-schema-to-ts';
 import type { Hono } from 'hono';
@@ -106,6 +106,8 @@ export const OPEN_PACK_INPUT = {
   },
 } as const;
 
+export type SourceUse = { composition: string; element: string; node?: string };
+
 export const rpcInputs = {
   list_branches: {
     type: 'object',
@@ -148,7 +150,6 @@ export const rpcInputs = {
   ...chatTurnInputs,
   ...modelInputs,
   ...settingsInputs,
-  ...bakeInputs,
   ...missingMediaInputs,
   ...changeInputs,
   ...historyInputs,
@@ -278,6 +279,11 @@ export const rpcInputs = {
   },
   list_codebases: empty,
   list_sites: empty,
+  source_uses: {
+    type: 'object',
+    required: ['path'],
+    properties: { path: { type: 'string', minLength: 1, description: 'Project media path or media id.' } },
+  },
   media_state: {
     type: 'object',
     properties: {
@@ -352,6 +358,10 @@ export const rpcInputs = {
     type: 'object',
     required: ['composition', 'element'],
     properties: {
+      proposeMapping: {
+        ...mappingInput,
+        description: 'Preview a TSX mapping without writing. Include expected for a reviewable Studio proposal. ' + mappingInput.description,
+      },
       composition,
       element: { type: 'string', description: 'The element id or name' },
       t: { type: 'number', minimum: 0, description: "A moment, seconds from the element's start: answer each value there too (now)" },
@@ -383,7 +393,6 @@ export type RpcResults = CurvePresetResults &
   ChatTurnResults &
   ModelResults &
   SettingsResults &
-  BakeResults &
   MissingMediaResults &
   LibraryResults &
   Record<NoteThreadOperation, Note> & {
@@ -422,6 +431,7 @@ export type RpcResults = CurvePresetResults &
     set_param: (Doc & { fitted?: number; missed_by?: number }) | { path: string; element: string; names: string[] };
     fetch_media: FetchedMedia[] | PendingMedia[];
     downloads: Download[] | Download;
+    source_uses: SourceUse[];
     media_state: MediaState[];
     info: ProjectInfo;
     list_feedback_tags: string[];

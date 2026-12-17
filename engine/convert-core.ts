@@ -20,13 +20,15 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { groundOf } from '../core/ground.ts';
-import { duration, flattenTokens, groupsAt, isRef, layerProps, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
+import { compile, duration, flattenTokens, groupsAt, isRef, layerProps, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
 import { fitNested, nestedSize } from '../core/fit.ts';
 import { cameraProps, FOCUS_REF, focusRefs, onCard, zAt } from '../core/depth.ts';
 import { FLAT_EYE } from '../runtime/depth.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
 import { isTrackComposition } from '../core/tracks.ts';
-import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
+import { allOn } from '../core/layer-switches.ts';
+import { LABELS } from '../core/labels.ts';
+import type { Compiled, CompiledGroup, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import { motionCtx, seeded, typedProps } from '../runtime/component-ctx.ts';
 import { eIO, groupLook } from '../runtime/transitions.ts';
 import {
@@ -39,6 +41,7 @@ import {
 } from '../examples/industrial-ui/components/hud-chrome/kit.ts';
 import { authoredKeys, sampleKeys, writeKeys, type Key } from './convert-keys.ts';
 import { explicitLayers } from './explicit.ts';
+import { migrateTree } from '../core/tsx-migrate.ts';
 import { stageLook } from './stage-look.ts';
 import { codePage, declare, htmlPage } from './convert-pages.ts';
 import { printTree } from '../core/tsx-tree.ts';
@@ -52,6 +55,8 @@ export type ConvertHost = {
   read(file: string): Uint8Array | null;
   /** a folder's entries, each with whether it is a folder; null when there is no folder there */
   list(folder: string): { name: string; dir: boolean }[] | null;
+  /** Compare with MOGA's build-time example when the example folder is unavailable. */
+  matchesExample?(pack: string, tag: string, files: Record<string, Uint8Array>): boolean;
   /** a project component's page module (ops/components.ts moduleCode) */
   moduleCode(tag: string): string;
   /** the component host page's script (runtime/component-host.ts, bundled for a page) */
@@ -65,7 +70,7 @@ export type ConvertHost = {
 export type Bake = { composition: { meta: { width: number; height: number; fps: number } } & Record<string, unknown>; into: string; frames: number };
 
 export type ConvertOptions = {
-  /** the composition, compiled by core (ops/project.ts compiled, or the web version's own) */
+  /** the composition, compiled by core with every switch on ([convertible]) */
   compiled: Compiled;
   /** its name in the project */
   composition: string;
@@ -77,16 +82,19 @@ export type ConvertOptions = {
   cwd?: string;
   /** where the files say they were converted from, as written in each file's first line */
   from: string;
-  /** the project's moga.json (which packs it installed) */
-  config: Record<string, unknown>;
   host: ConvertHost;
   theme?: string;
   /** values the Studio tuned and has not written, drawn in place of the element's own at every time */
   tune?: Record<string, Record<string, unknown>>;
   /** a project's own components drawn live by the outside renderer, rather than baked */
   live?: boolean;
+  /** Temporary standalone pages load the stage sheets over HTTP, or the web build's bundled stylesheets. */
+  pageStyles?: 'stage' | string[];
   /** groups of shapes written as they were before explicit layers (test/explicit-frames.test.ts) */
   groups?: boolean;
+  /** where the clips and pictures it names are, when not in `dir`: an older version written out apart from its
+   * project (ops/engine-history.ts versionProject) names the project's own files, by their absolute paths */
+  files?: string;
 };
 
 export type ConvertResult = {
@@ -98,6 +106,10 @@ export type ConvertResult = {
   written: string[];
   theme: string;
 };
+
+/** A stage doc (ops/project.ts stageDoc) compiled for the converter: with every switch on, so what is off, not solo or
+ * muted is still converted, and the converter writes the switches as the document has them (core/layer-switches.ts). */
+export const convertible = (doc: Doc, tokens: TokenTree): Compiled => compile(allOn(doc), tokens);
 
 /** One composition of a project, and every one it nests, as TSX. */
 export async function convertComposition(o: ConvertOptions): Promise<ConvertResult> {
@@ -172,7 +184,10 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
   const media = (src: string) => {
     const id = /^media:(.+)$/.exec(src)?.[1];
     const file = id ? (known[id]?.path ?? src) : src;
-    return path.relative(out, path.resolve(dir, file.replace(/^\.?\//, '')));
+    const rel = file.replace(/^\.?\//, '');
+    // named where the project keeps it, whole: the engine opens a relative path from the folder it is given, which
+    // for an older version is the project's, not the one it was converted in
+    return o.files ? path.resolve(o.files, rel) : path.relative(out, path.resolve(dir, rel));
   };
 
   /** how far a written value may stray from the frame it stands for */
@@ -351,41 +366,65 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
       return typeof r === 'string' ? r : undefined;
     };
     const looked = stageLook(tree, colourOf);
+    // written in today's format (core/tsx-migrate.ts): every layer with its own time
+    const timed = migrateTree(looked).tree;
     // the form before this one, which test/explicit-frames.test.ts draws to compare
-    const after = o.groups ? looked : explicitLayers(looked);
+    const after = o.groups ? timed : explicitLayers(timed);
     return JSON.stringify(after) === JSON.stringify(tree) ? text : printTree(after);
   }
 
   /**
    * What a composition plays, as the stage plays it: the sounds core collects (core/core.ts meta.sounds: its audio
-   * elements and its videos' own sound, each placed, trimmed, faded and at its volume or keyframed gain). The TSX format's
-   * <Video> carries no sound of its own, so a video's sound is an <Audio> of its file beside it. Each is written at its
+   * audio elements, each placed, trimmed, faded and at its volume or keyframed gain; a video plays its own, written on
+   * its <Video>, so it is left out here). Each is written at its
    * time in the composition, for as long as it plays, `offset` seconds into its file, and a keyframed volume as keys
    * joined by straight lines (as a mixer joins core's gain points). A nested composition's sounds are in its own file,
    * heard through its instance, so only the composition's own (those with an element's id) are written here.
    */
   function sounds(w: Writer, depth: number) {
+    const els = rawDoc(w.name)?.elements;
+    const top = new Set((Array.isArray(els) ? els : []).map((e: Record<string, unknown>) => e?.id));
+    // the elements inside a group that is off, solo or muted, whose switches a sound written at the top does not reach
+    const under = new Set<string>();
+    const walk = (list: unknown, switched: boolean) => {
+      for (const e of Array.isArray(list) ? (list as Record<string, any>[]) : []) {
+        if (switched && typeof e?.id === 'string') under.add(e.id);
+        walk(e?.elements, switched || !!(e?.off || e?.solo || e?.muted));
+      }
+    };
+    walk(els, false);
     for (const s of w.c.meta.sounds ?? []) {
-      if (!s.id) continue;
-      const at = s.at ?? 0;
-      const time = [`start={${sec(at)}}`, ...(s.dur !== undefined && Number.isFinite(s.dur) ? [`duration={${sec(s.dur)}}`] : [])];
-      const level = (v: number) => num(Math.max(0, Math.min(10, v)));
-      const volume = s.gain?.length
-        ? `volume={[${s.gain.map(([t, v]) => `{ at: ${sec(Math.max(0, t))}, value: ${level(v)} }`).join(', ')}]}`
-        : s.volume !== undefined && s.volume !== 1
-          ? `volume={${level(s.volume)}}`
-          : '';
-      const a = [
-        `src=${attr_(media(s.src))}`,
-        s.in ? `offset={${sec(Math.max(0, s.in))}}` : '',
-        volume,
-        s.fadeIn ? `fadeIn={${sec(s.fadeIn)}}` : '',
-        s.fadeOut ? `fadeOut={${sec(s.fadeOut)}}` : '',
-      ].filter(Boolean);
-      w.line(depth, `<Group id=${attr_(`${s.id}@${s.video ? 'sound' : 'time'}`)} ${time.join(' ')}>`);
-      w.line(depth + 1, `<Audio id=${s.video ? '"sound"' : attr_(s.id)} ${a.join(' ')} />`);
-      w.line(depth, '</Group>');
+      if (!s.id || s.video) continue;
+      const from = w.lines.length;
+      sound(w, s, depth);
+      // its element's switches; solo only among the elements it was solo among, the composition's own
+      const own = switchAttrs(w, s.id, rawElement(w.name, s.id)).filter((a) => !a.startsWith('solo=') || top.has(s.id));
+      if (under.has(s.id))
+        w.missing.push({ id: s.id, why: "its sound is written at the composition's top, where the switches of the groups that hold it do not reach" });
+      switchOn(w, from, s.id, own);
     }
+  }
+
+  /** One sound, at its time in the composition, for as long as it plays, `offset` seconds into its file. */
+  function sound(w: Writer, s: NonNullable<Compiled['meta']['sounds']>[number], depth: number) {
+    const at = s.at ?? 0;
+    const time = [`start={${sec(at)}}`, ...(s.dur !== undefined && Number.isFinite(s.dur) ? [`duration={${sec(s.dur)}}`] : [])];
+    const level = (v: number) => num(Math.max(0, Math.min(10, v)));
+    const volume = s.gain?.length
+      ? `volume={[${s.gain.map(([t, v]) => `{ at: ${sec(Math.max(0, t))}, value: ${level(v)} }`).join(', ')}]}`
+      : s.volume !== undefined && s.volume !== 1
+        ? `volume={${level(s.volume)}}`
+        : '';
+    const a = [
+      `src=${attr_(media(s.src))}`,
+      s.in ? `offset={${sec(Math.max(0, s.in))}}` : '',
+      volume,
+      s.fadeIn ? `fadeIn={${sec(s.fadeIn)}}` : '',
+      s.fadeOut ? `fadeOut={${sec(s.fadeOut)}}` : '',
+    ].filter(Boolean);
+    w.line(depth, `<Group id=${attr_(`${s.id}@time`)} ${time.join(' ')}>`);
+    w.line(depth + 1, `<Audio id=${attr_(s.id!)} ${a.join(' ')} />`);
+    w.line(depth, '</Group>');
   }
 
   /** One composition as a file; its nested compositions first. Answers the component name it is imported by. */
@@ -400,12 +439,14 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
     const ground = name === composition ? groundOf(c.meta.background) : c.meta.background;
     const bg = engineToken(ground, c) ?? resolve(ground, c.tokens, theme);
     const fps = c.meta.fps;
+    const tracked = isTrackComposition(c.doc);
     w.line(
       1,
-      `<Composition id=${attr_(name)} width={${c.meta.width}} height={${c.meta.height}} fps={${fps}} duration={${sec(c.frames / fps)}}${typeof bg === 'string' ? ` background=${attr_(bg)}` : ''}${look}>`,
+      `<Composition id=${attr_(name)}${tracked ? ' timeline="tracks"' : ''} width={${c.meta.width}} height={${c.meta.height}} fps={${fps}} duration={${sec(c.frames / fps)}}${typeof bg === 'string' ? ` background=${attr_(bg)}` : ''}${look}>`,
     );
     group(w, g0, 2);
-    sounds(w, 2);
+    // a track composition's sounds are clips on its tracks (tracks)
+    if (!tracked) sounds(w, 2);
     w.line(1, '</Composition>');
     const head = [
       `// Converted by engine/convert.ts from ${o.from}, composition "${name}". Do not edit; edit the source and convert again.`,
@@ -422,18 +463,26 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
   }
 
   /** Each composition file's elements by id, as written (their own props and anim, not compiled). */
+  const rawDocs = new Map<string, Record<string, any> | undefined>();
+  /** A composition file as written: the switches, tracks and names compile leaves out. */
+  function rawDoc(name: string): Record<string, any> | undefined {
+    if (!rawDocs.has(name)) {
+      const f = path.join(dir, 'compositions', `${name}.json`);
+      rawDocs.set(name, fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : undefined);
+    }
+    return rawDocs.get(name);
+  }
   const rawElements = new Map<string, Map<string, Record<string, any>>>();
   function rawElement(name: string, id: string): Record<string, any> | undefined {
     if (!rawElements.has(name)) {
       const byId = new Map<string, Record<string, any>>();
-      const f = path.join(dir, 'compositions', `${name}.json`);
       const walk = (els: unknown) => {
         for (const e of Array.isArray(els) ? (els as Record<string, any>[]) : []) {
           if (typeof e?.id === 'string' && !byId.has(e.id)) byId.set(e.id, e);
           walk(e?.elements);
         }
       };
-      if (fs.existsSync(f)) walk(JSON.parse(fs.readFileSync(f, 'utf8')).elements);
+      walk(rawDoc(name)?.elements);
       rawElements.set(name, byId);
     }
     return rawElements.get(name)!.get(id);
@@ -575,11 +624,15 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
     }
     const seed = Number(props0.seed);
     if (seed) params.push(`param:__seed={${seed}}`);
-    hostPage(
-      tag,
-      c,
-      params.map((a) => a.slice('param:'.length, a.indexOf('='))),
-    );
+    try {
+      hostPage(
+        tag,
+        c,
+        params.map((a) => a.slice('param:'.length, a.indexOf('='))),
+      );
+    } catch (e) {
+      throw new Error(`${w.name}/${l.id}: cannot preserve component <${tag}>: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+    }
     w.line(depth, `<Html id=${attr_(l.id)} ${place.join(' ')} ${box.join(' ')} src=${attr_(`components/${tag}/index.html`)} ${params.join(' ')} />`);
     return true;
   }
@@ -713,7 +766,7 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
           : { type: 'string', default: typeof d === 'string' ? d : d === undefined ? '' : JSON.stringify(d) };
     }
     const repo = path.join(here, '..');
-    const rel = (f: string) => path.relative(into, path.join(repo, f));
+    const rel = (f: string) => (o.pageStyles === 'stage' ? '/' + f : path.relative(into, path.join(repo, f)));
     const faces = [
       'roboto/400',
       'roboto/500',
@@ -730,14 +783,14 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
       'jetbrains-mono/400',
       'jetbrains-mono/500',
     ];
+    const styles = Array.isArray(o.pageStyles) ? o.pageStyles : [...faces.map((f) => rel(`node_modules/@fontsource/${f}.css`)), rel('runtime/m3e.css')];
     const config = { tag, props, theme, tokens: c.tokens, project: path.relative(into, path.resolve(dir)) + '/' };
     const page = `<!doctype html>
 <!-- <${tag}> drawn live by the engine's outside renderer: written by engine/convert.ts --live-components -->
 <html>
   <head>
     <meta charset="utf-8" />
-${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontsource/${f}.css`)}" />`).join('\n')}
-    <link rel="stylesheet" href="${rel('runtime/m3e.css')}" />
+${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&quot;')}" />`).join('\n')}
     <style>
       * { box-sizing: border-box; margin: 0; padding: 0; }
       html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
@@ -963,23 +1016,147 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
         depth,
         `<Rect id=${attr_(`${g.id}-ground`)} fixed x={${num(c.meta.width / 2)}} y={${num(c.meta.height / 2)}} w={${c.meta.width}} h={${c.meta.height}} fill=${attr_(ground)} />`,
       );
+    if (g.parent === null && isTrackComposition(c.doc)) return tracks(w, g, depth);
     const layers = new Map(g.layers.map((l) => [l.id, l]));
     const groups = new Map(c.groups.map((x) => [x.id, x]));
     for (const ch of g.children) {
       if (ch.group) {
         const sub = groups.get(ch.group)!;
-        // a scene's own ground, as core paints it under its elements
-        const bg = sub.background === undefined ? undefined : resolve(sub.background, c.tokens, theme);
-        let ground: string | null = null;
-        // under a flat camera the scene paints its own, fixed (children)
-        if (typeof bg === 'string' && sub.camera && !deep(w, sub)) ground = null;
-        else if (typeof bg === 'string' && bg !== 'transparent')
-          ground = `<Rect id=${attr_(`${sub.id}-ground`)} x={${num(c.meta.width / 2)}} y={${num(c.meta.height / 2)}} w={${c.meta.width}} h={${c.meta.height}} fill=${attr_(bg)} />`;
-        else if (sub.background !== undefined && bg !== 'transparent') w.missing.push({ id: sub.id, why: 'background' });
-        if (sub.transform) placed(w, g, sub, depth, (d) => transitioned(w, g, sub, d, ground));
-        else transitioned(w, g, sub, depth, ground);
-      } else if (ch.layer) layer(w, layers.get(ch.layer)!, g, depth);
+        switched(w, sub.id, () => scene(w, g, sub, depth));
+      } else if (ch.layer) {
+        const l = layers.get(ch.layer)!;
+        switched(w, l.id, () => layer(w, l, g, depth));
+      }
     }
+  }
+
+  /** A scene (a group element) in what holds it, on its own ground. */
+  function scene(w: Writer, g: CompiledGroup, sub: CompiledGroup, depth: number) {
+    const c = w.c;
+    // a scene's own ground, as core paints it under its elements
+    const bg = sub.background === undefined ? undefined : resolve(sub.background, c.tokens, theme);
+    let ground: string | null = null;
+    // under a flat camera the scene paints its own, fixed (children)
+    if (typeof bg === 'string' && sub.camera && !deep(w, sub)) ground = null;
+    else if (typeof bg === 'string' && bg !== 'transparent')
+      ground = `<Rect id=${attr_(`${sub.id}-ground`)} x={${num(c.meta.width / 2)}} y={${num(c.meta.height / 2)}} w={${c.meta.width}} h={${c.meta.height}} fill=${attr_(bg)} />`;
+    else if (sub.background !== undefined && bg !== 'transparent') w.missing.push({ id: sub.id, why: 'background' });
+    if (sub.transform) placed(w, g, sub, depth, (d) => transitioned(w, g, sub, d, ground));
+    else transitioned(w, g, sub, depth, ground);
+  }
+
+  /**
+   * A track composition's elements on their tracks (docs/decisions/tsx-format.md#tracks): a `<Track>` for each of the
+   * document's, bottom first, with the track's switches, holding its clips in the order they play, each with its own
+   * switches. A video's sound stays in its clip as the video's own (docs/decisions/timeline.md#own-sound), as everywhere. What breaks
+   * the tracks' rules is kept and said: clips that overlap on a track go on a track of their own above it, and what is
+   * on no track goes on a track of its own under the others.
+   */
+  function tracks(w: Writer, g: CompiledGroup, depth: number) {
+    const c = w.c,
+      fps = c.meta.fps;
+    const listed = rawDoc(w.name)?.tracks;
+    const own: Record<string, any>[] = Array.isArray(listed) ? listed : (c.doc.tracks ?? []);
+    type Clip = { id: string; from: number; to: number; write: (depth: number) => void };
+    const on = new Map<string, Clip[]>(own.map((t) => [String(t.id), []]));
+    const loose: Clip[] = [];
+    const trackOf = new Map((c.doc.elements ?? []).map((e) => [e.id, e.track]));
+    const add = (clip: Clip) => {
+      const t = trackOf.get(clip.id);
+      ((t === undefined ? undefined : on.get(t)) ?? loose).push(clip);
+    };
+    const layers = new Map(g.layers.map((l) => [l.id, l]));
+    const groups = new Map(c.groups.map((x) => [x.id, x]));
+    for (const ch of g.children) {
+      if (ch.layer) {
+        const l = layers.get(ch.layer)!;
+        add({ id: l.id, from: l.startFrame, to: Math.min(l.endFrame, g.endFrame), write: (d) => switched(w, l.id, () => layer(w, l, g, d)) });
+      } else if (ch.group) {
+        const sub = groups.get(ch.group)!;
+        add({ id: sub.id, from: sub.startFrame, to: sub.endFrame, write: (d) => switched(w, sub.id, () => scene(w, g, sub, d)) });
+      }
+    }
+    for (const s of c.meta.sounds ?? []) {
+      // a video's sound is its <Video>'s own (layer)
+      if (!s.id || s.video) continue;
+      const from = Math.round((s.at ?? 0) * fps);
+      const to = s.dur !== undefined && Number.isFinite(s.dur) ? Math.round(((s.at ?? 0) + s.dur) * fps) : g.endFrame;
+      add({ id: s.id, from, to, write: (d) => switched(w, s.id!, () => sound(w, s, d)) });
+    }
+    const taken = new Set<string>([...on.keys(), ...trackOf.keys()]);
+    const free = (base: string) => {
+      let id = base;
+      for (let k = 2; taken.has(id); k++) id = `${base}-${k}`;
+      taken.add(id);
+      return id;
+    };
+    // the clips in the order they play, each on the first of the track's lanes where it overlaps nothing (whole frames)
+    const lanes = (clips: Clip[]): Clip[][] => {
+      const out: Clip[][] = [];
+      for (const k of [...clips].sort((a, b) => a.from - b.from)) {
+        const lane = out.find((l) => l[l.length - 1].to <= k.from);
+        if (lane) lane.push(k);
+        else out.push([k]);
+      }
+      return out.length ? out : [[]];
+    };
+    const write = (id: string, attrs: string[], clips: Clip[]) =>
+      lanes(clips).forEach((lane, k) => {
+        const at = k ? free(`${id}-${k + 1}`) : id;
+        if (k)
+          w.missing.push({
+            id,
+            why: `${lane.map((x) => x.id).join(', ')} overlap clips before them on it, so they are on a track of their own above it ("${at}")`,
+          });
+        const head = `<Track id=${attr_(at)}${attrs.map((a) => ' ' + a).join('')}`;
+        if (!lane.length) return void w.line(depth, head + ' />');
+        w.line(depth, head + '>');
+        for (const x of lane) x.write(depth + 1);
+        w.line(depth, '</Track>');
+      });
+    if (g.camera) w.missing.push({ id: g.id, why: 'its camera: a track composition holds only its tracks' });
+    if (loose.length) {
+      const id = free('untracked');
+      for (const x of loose)
+        w.missing.push({ id: x.id, why: `it is on no track of the composition, so it is on a track of its own under the others ("${id}")` });
+      write(id, [], loose);
+    }
+    for (const t of own) {
+      const id = String(t.id);
+      if (typeof t.name === 'string' && t.name) w.missing.push({ id, why: `its name "${t.name}": a track is named by its place ("track 1")` });
+      write(id, [...switchAttrs(w, id, t), ...(t.sync === false ? ['sync={false}'] : [])], on.get(id) ?? []);
+    }
+  }
+
+  /** The timeline's switches the document gives an element or a track, as their attributes (tsx-format.md#switches). */
+  function switchAttrs(w: Writer, id: string, raw: Record<string, any> | undefined): string[] {
+    if (!raw) return [];
+    const a = (['off', 'solo', 'muted', 'locked'] as const).filter((k) => raw[k] === true).map((k) => `${k}={true}`);
+    if (raw.label !== undefined) {
+      if ((LABELS as readonly unknown[]).includes(raw.label)) a.push(`label=${attr_(String(raw.label))}`);
+      else w.missing.push({ id, why: `its label ${JSON.stringify(raw.label)}, which is not one of the label colours` });
+    }
+    return a;
+  }
+
+  /** An element written by `write`, with the switches the document gives it. */
+  function switched(w: Writer, id: string, write: () => void) {
+    const from = w.lines.length;
+    write();
+    switchOn(w, from, id, switchAttrs(w, id, rawElement(w.name, id)));
+  }
+
+  /** Switches written on the first line from `from` on that opens the element `id` (the element itself, inside what
+   * times and places it), else on the first line written. */
+  function switchOn(w: Writer, from: number, id: string, attrs: string[]) {
+    if (!attrs.length || from >= w.lines.length) return;
+    const head = /^(\s*<[\w.]+ id=(?:"(?:[^"\\]|\\.)*"|\{"(?:[^"\\]|\\.)*"\}))/;
+    const named = [str(id), attr_(id)].map((v) => ` id=${v}`);
+    let k = w.lines.findIndex((l, i) => i >= from && named.some((n) => head.exec(l)?.[1].endsWith(n)));
+    if (k < 0) k = from;
+    const m = head.exec(w.lines[k]);
+    if (!m) return void w.missing.push({ id, why: `its switches (${attrs.join(' ')})` });
+    w.lines[k] = m[1] + ' ' + attrs.join(' ') + w.lines[k].slice(m[1].length);
   }
 
   /** How a scene looks on one frame of a transition, as runtime/transitions.ts lays it out, in the engine's terms. */
@@ -1442,6 +1619,14 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
           // a track composition's track: what a real-time preview holds while the clip cut to is not decoded yet (#1534)
           const track = isTrackComposition(c.doc) ? c.doc.elements?.find((e) => e.id === l.id)?.track : undefined;
           if (track) a.push(`track=${attr_(track)}`);
+          // its own sound, which the <Video> plays (engine/format/src/sounds.rs): its level, keyed or not, its fades, and
+          // a sound the JSON turned off (props.muted) as the switch that turns it off, unless the element has it already
+          a.push(
+            A('volume', 'volume', 1, (n) => Math.max(0, Math.min(10, N('volume', 1)(n)))),
+            typeof p0.fadeIn === 'number' && p0.fadeIn > 0 ? `fadeIn={${sec(p0.fadeIn)}}` : '',
+            typeof p0.fadeOut === 'number' && p0.fadeOut > 0 ? `fadeOut={${sec(p0.fadeOut)}}` : '',
+            p0.muted === true && rawElement(w.name, l.id)?.muted !== true ? 'muted={true}' : '',
+          );
         }
         const tag = l.type === 'image' ? 'Image' : 'Video';
         // the stage draws a picture as a box (runtime/runtime.ts): its fill is the ground under the picture, its stroke a
@@ -1562,7 +1747,8 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
         break;
       }
       case 'component': {
-        if (p0.tag === 'm3e-shape') m3eShape(w, l, depth, place, P, n0, n1, t0);
+        if (useProjectSource(String(p0.tag))) html(w, l, depth, place, n0, n1);
+        else if (p0.tag === 'm3e-shape') m3eShape(w, l, depth, place, P, n0, n1, t0);
         else if (p0.tag === 'm3e-loading-indicator') loader(w, l, depth, place, P, n0, n1, t0);
         else if (p0.tag === 'm3e-icon-button') iconButton(w, l, depth, place, P, n0, n1, t0);
         else if (p0.tag === 'm3e-text-field') textField(w, l, depth, place, P, n0, n1, t0);
@@ -1577,15 +1763,12 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
         else if (p0.tag === 'taste-card') tasteCard(w, l, depth, place, P, n0, n1, t0);
         else if (p0.tag === 'web-preview') webPreview(w, l, depth, place, P, n0, n1, t0);
         else if (p0.tag === 'studio-window') studioWindow(w, l, depth, place, P, n0, n1, t0);
-        else if (p0.tag === 'kiko-agent' && !kikoTranslates(P(n0)) && fs.existsSync(path.join(dir, 'components', 'kiko-agent')))
-          html(w, l, depth, place, n0, n1);
         else if (p0.tag === 'kiko-agent') kikoAgent(w, l, depth, place, P, n0, n1, t0);
         else if (transitionKit.has(String(p0.tag))) transition(w, l, depth, place, P, n0, n1, t0);
         else if (p0.tag === 'subtitle-track') subtitleTrack(w, l, depth, place, P, n0, n1, t0);
         else if (libraryFile(String(p0.tag))) {
           libraryComponent(w, l, depth, place, P, n0, n1, t0);
-        } else if (fs.existsSync(path.join(dir, 'components', String(p0.tag)))) html(w, l, depth, place, n0, n1);
-        else why(`component <${p0.tag}>`);
+        } else why(`component <${p0.tag}>`);
         break;
       }
       case 'adjustment': {
@@ -1686,10 +1869,7 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
     w.line(depth, '</Group>');
   }
 
-  /** The engine's own TSX of a project component (engine/library/<pack>/<tag>.tsx), when the component is the official
-   * one of that pack: imported from `@moga/<pack>` (moga.json records it, as a bundle's item or a package of its own),
-   * or the very files of the pack's example (examples/<pack>/components/<tag>). Another component under the same tag
-   * (someone's own `bar-chart`) is drawn as it is. */
+  /** Native translations apply to the matching source, including its schema and helper files. */
   function libraryFile(tag: string): string | null {
     if (tag in officialFiles) return officialFiles[tag]!;
     const root = path.resolve(here, 'library');
@@ -1700,7 +1880,7 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
     }
     return (officialFiles[tag] = found);
   }
-  const officialFiles: Record<string, string | null> = {};
+  const officialFiles: Record<string, string | null> = Object.create(null);
   /** Every file under a folder by its path in it, as ops/packages.ts folderFiles reads one (dot files and node_modules
    * left out). */
   function folderFiles(root: string): Record<string, Uint8Array> {
@@ -1717,17 +1897,36 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
     return out;
   }
   const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
+  const checkedSources = new Map<string, boolean>();
   function isOfficial(pack: string, tag: string): boolean {
-    const config = o.config as { bundles?: Record<string, { items?: Record<string, string> }>; packages?: Record<string, { name?: string }> };
-    if (config.bundles?.[`@moga/${pack}`]?.items?.[`component:${tag}`] != null) return true;
-    if (config.packages?.[tag]?.name === `@moga/${pack}`) return true;
+    const key = pack + '/' + tag;
+    if (!checkedSources.has(key)) checkedSources.set(key, matchesSource(pack, tag));
+    return checkedSources.get(key)!;
+  }
+
+  function matchesSource(pack: string, tag: string): boolean {
     const mine = path.join(dir, 'components', tag);
     const theirs = path.resolve(here, '../examples', pack, 'components', tag);
-    if (!fs.existsSync(mine) || !fs.existsSync(theirs)) return false;
-    const a = folderFiles(mine),
-      b = folderFiles(theirs);
+    if (!fs.existsSync(mine)) return false;
+    const a = folderFiles(mine);
     const names = Object.keys(a);
-    return names.length === Object.keys(b).length && names.every((n) => b[n] && same(a[n]!, b[n]!));
+    if (!names.length) return false;
+    if (fs.existsSync(theirs)) {
+      const b = folderFiles(theirs);
+      return names.length === Object.keys(b).length && names.every((n) => b[n] && same(a[n]!, b[n]!));
+    }
+    // A modified copy can be repacked with a valid hash of its own. Only MOGA's reference identifies the original.
+    return host.matchesExample?.(pack, tag, a) ?? false;
+  }
+
+  function useProjectSource(tag: string): boolean {
+    // Some old built-ins supply only a schema. Their native translation reads those defaults directly.
+    const files = host.list(path.join(dir, 'components', tag));
+    if (!files?.some((f) => !f.dir && /^component\.[jt]sx?$/.test(f.name))) return false;
+    if (tag.startsWith('m3e-')) return !isOfficial('sample', tag);
+    if (tag === 'expressive-shape' || tag === 'shape-beat') return !isOfficial('components', tag);
+    if (tag === 'subtitle-track') return !isOfficial('motion', tag);
+    return !transitionKit.has(tag) && !libraryFile(tag);
   }
 
   /** A component's parameters as its file declares them (`name: { type: 'number', default: 0.2, … }`). */
@@ -4035,13 +4234,6 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
     return best;
   }
 
-  /** Whether kikoAgent draws this kiko as the stage does: the ball without an antenna (a cube or an antenna is baked). */
-  function kikoTranslates(p: Record<string, any>) {
-    const a = (k: string) => p['attr:' + k] ?? (p.attrs as Record<string, unknown> | undefined)?.[k];
-    const n = (k: string, d: number) => (a(k) === undefined || a(k) === null || a(k) === '' || !Number.isFinite(Number(a(k))) ? d : Number(a(k)));
-    return n('round', 0) >= 0.5 && n('antenna', 1) <= 0.01;
-  }
-
   /**
    * A <kiko-agent> from basics, as its component.js draws it: a black ball turned in 3D (yaw, pitch, roll) and projected
    * each frame, alive on its own (breathing, swaying, glancing, blinking on a seeded schedule), squashed and stretched,
@@ -4424,6 +4616,7 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
     (globalThis as { HTMLElement?: unknown }).HTMLElement ??= class {};
     const kits = new Map<string, { mod: any; cover: any; defaults: Record<string, unknown> }>();
     for (const tag of ['wipe-panels', 'shape-reveal', 'tile-dissolve', 'ink-reveal', 'light-sweep', 'whip-blur']) {
+      if (!isOfficial('transitions', tag)) continue;
       const at = path.join(lib, tag);
       if (!fs.existsSync(path.join(at, 'component.ts')) || !fs.existsSync(path.join(at, 'cover.ts'))) continue;
       const schema = fs.existsSync(path.join(at, 'schema.json')) ? JSON.parse(fs.readFileSync(path.join(at, 'schema.json'), 'utf8')) : {};

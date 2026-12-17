@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { seedComponent, tmpProject } from './helpers.ts';
 
 const ctx = createContext(tmpProject());
 const { PNG } = await import('pngjs');
@@ -45,7 +45,7 @@ export const RING_SCHEMA = {
   },
 };
 
-await run('put_component', { tag: 'progress-ring', code: RING, schema: RING_SCHEMA });
+seedComponent(ctx.project.dir, { tag: 'progress-ring', code: RING, schema: RING_SCHEMA });
 await run('put_asset', {
   name: 'ring',
   asset: {
@@ -104,7 +104,7 @@ test('any frame draws the same in any order, and light and dark differ', async (
 test('a new version of the code replaces the old one on an open page', async () => {
   const p = await ctx.renderer.page({ asset: 'ring' });
   try {
-    await run('put_component', { tag: 'progress-ring', code: RING.replace("+ '%'", "+ ' pct'") });
+    seedComponent(ctx.project.dir, { tag: 'progress-ring', code: RING.replace("+ '%'", "+ ' pct'") });
     const doc = ctx.project.assetDoc('ring');
     await p.evaluate(([d, tk]) => window.MOGA.load(d as never, tk as never), [doc, ctx.project.tokens()] as const);
     await p.evaluate(() => window.renderFrame(1.9));
@@ -112,13 +112,13 @@ test('a new version of the code replaces the old one on an open page', async () 
     assert.equal(text, '75 pct');
     assert.deepEqual(p.errors, []);
   } finally {
-    await run('put_component', { tag: 'progress-ring', code: RING });
+    seedComponent(ctx.project.dir, { tag: 'progress-ring', code: RING });
     await p.close();
   }
 });
 
 test('a component that throws is a page error, and the frame still renders', async () => {
-  await run('put_component', {
+  seedComponent(ctx.project.dir, {
     tag: 'bad-thing',
     code: 'export default class extends HTMLElement { renderAt(t) { throw new Error("boom at " + t) } }',
     schema: { properties: {} },
@@ -134,18 +134,58 @@ test('a component that throws is a page error, and the frame still renders', asy
   }
 });
 
-test('preview_component shows a component on its own in light and dark, with the errors it threw', async () => {
-  const r = await run('preview_component', { tag: 'progress-ring', frames: 4 });
-  assert.deepEqual(Object.keys(r.sheets), ['light', 'dark']);
-  assert.equal(r.frames.length, 8);
-  assert.deepEqual(r.errors, []);
-  const first = fs.readFileSync(path.join(ctx.project.dir, r.frames[0].file));
-  const last = fs.readFileSync(path.join(ctx.project.dir, r.frames[3].file));
-  assert.ok(differ(first, last) > 0.002, 'the default keyframes did not move it');
-  assert.ok(fs.existsSync(path.join(ctx.project.dir, r.sheets.dark)));
-  const bad = await run('preview_component', { tag: 'bad-thing', frames: 1, theme: 'light' });
-  assert.ok(bad.errors.some((m: string) => m.includes('<bad-thing>: boom')));
-  await assert.rejects(run('preview_component', { tag: 'progress-ring', attrs: { nope: 1 } }), /no prop "nope"/);
+test('standalone 0.x frames keep their animation, both themes and script diagnostics', async () => {
+  for (const theme of ['light', 'dark']) {
+    const frames = await run('still', { component: 'progress-ring', t: [0, 1.5], theme });
+    const first = fs.readFileSync(path.join(ctx.project.dir, frames[0].file));
+    const last = fs.readFileSync(path.join(ctx.project.dir, frames[1].file));
+    assert.ok(differ(first, last) > 0.002, 'the default keyframes did not move it');
+  }
+  await assert.rejects(run('still', { component: 'bad-thing', t: [0] }), /<bad-thing>: boom/);
+  await assert.rejects(run('look', { component: 'progress-ring', attrs: { nope: 1 } }), /no prop "nope"/);
+});
+
+test('an installed original and a local edit render through isolated TSX placements in caller order', async () => {
+  const dir = tmpProject('components');
+  const local = createContext(dir);
+  const schema = path.join(dir, 'components/stat-tile/schema.json');
+  const manifest = fs.readFileSync(path.join(dir, 'moga.json'));
+  const sources = () =>
+    ['compositions', 'pages', 'packages', 'history'].map((folder) => {
+      const root = path.join(dir, folder);
+      return fs.existsSync(root) ? fs.readdirSync(root, { recursive: true }).sort() : null;
+    });
+  const before = sources();
+  const placements: string[] = [];
+  const draw = local.renderer.stills.bind(local.renderer);
+  local.renderer.stills = (target, frames, options) => {
+    assert.ok(target.composition?.endsWith('.tsx'));
+    placements.push(fs.readFileSync(path.join(dir, target.composition!), 'utf8'));
+    return draw(target, frames, options);
+  };
+  try {
+    const preview = async () => {
+      const frames = (await registry.run('still', { component: 'stat-tile', t: [1, 0, 1] }, local)) as { frame: number; file: string }[];
+      assert.deepEqual(
+        frames.map((f) => f.frame),
+        [30, 0, 30],
+      );
+      assert.equal(frames[0]!.file, frames[2]!.file);
+      assert.ok(fs.existsSync(path.join(dir, frames[1]!.file)));
+    };
+    await preview();
+    assert.ok(placements[0]?.includes('@moga/components/stat-tile.tsx'));
+    const edited = JSON.parse(fs.readFileSync(schema, 'utf8'));
+    edited.properties.target.default = 533312;
+    fs.writeFileSync(schema, JSON.stringify(edited));
+    await preview();
+    assert.match(placements[1]!, /<Html\s/);
+    assert.deepEqual(sources(), before);
+    assert.deepEqual(fs.readFileSync(path.join(dir, 'moga.json')), manifest);
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'out/tmp')), []);
+  } finally {
+    await local.renderer.close();
+  }
 });
 
 test('a TSX component draws on the stage like a plain one', async () => {
@@ -158,11 +198,10 @@ test('a TSX component draws on the stage like a plain one', async () => {
   }
 }
 `;
-  await run('put_component', { tag: 'tsx-bar', file: 'component.tsx', code: tsx, schema: RING_SCHEMA });
-  const r = await run('preview_component', { tag: 'tsx-bar', w: 600, h: 80, frames: 3, theme: 'light' });
-  assert.deepEqual(r.errors, []);
-  const a = fs.readFileSync(path.join(ctx.project.dir, r.frames[0].file));
-  const b = fs.readFileSync(path.join(ctx.project.dir, r.frames[2].file));
+  seedComponent(ctx.project.dir, { tag: 'tsx-bar', file: 'component.tsx', code: tsx, schema: RING_SCHEMA });
+  const frames = await run('still', { component: 'tsx-bar', t: [0, 1, 1.9], theme: 'light' });
+  const a = fs.readFileSync(path.join(ctx.project.dir, frames[0].file));
+  const b = fs.readFileSync(path.join(ctx.project.dir, frames[2].file));
   assert.ok(differ(a, b) > 0.01, 'the bar did not grow');
 });
 
@@ -182,7 +221,7 @@ test('ctx gives a component M3E motion and tokens: ease, tween, token and a seed
     });
   }
 }`;
-  await run('put_component', { tag: 'ctx-probe', code: probe, schema: { properties: {} } });
+  seedComponent(ctx.project.dir, { tag: 'ctx-probe', code: probe, schema: { properties: {} } });
   await run('put_asset', { name: 'probe', asset: { description: 'p', type: 'component', props: { tag: 'ctx-probe', w: 100, h: 100 } } });
   const p = await ctx.renderer.page({ asset: 'probe' });
   try {
@@ -214,7 +253,7 @@ test('ctx.wait holds the frame until what the component loads has settled; ctx.s
     ctx.wait(new Promise((r) => setTimeout(() => { this.dataset.done = '1'; r(); }, 300)));
   }
 }`;
-  await run('put_component', { tag: 'wait-probe', code: probe, schema: { properties: {} } });
+  seedComponent(ctx.project.dir, { tag: 'wait-probe', code: probe, schema: { properties: {} } });
   await run('put_asset', { name: 'waiter', asset: { description: 'w', type: 'component', props: { tag: 'wait-probe', w: 100, h: 100 } } });
   const p = await ctx.renderer.page({ asset: 'waiter' });
   try {
@@ -229,7 +268,7 @@ test('ctx.wait holds the frame until what the component loads has settled; ctx.s
 
 test('text cut off or hanging out inside a component is layout/overflow; text that wraps, or is still moving, is not', async () => {
   // a card that clips (overflow: hidden) with one label, and a word that rises into view through a mask by `rise`
-  await run('put_component', {
+  seedComponent(ctx.project.dir, {
     tag: 'clip-card',
     code: `export default class extends HTMLElement {
   renderAt(t, p) {
@@ -282,7 +321,7 @@ test('text cut off or hanging out inside a component is layout/overflow; text th
 
 test("a component's Hub cover is cut to what it draws, as the library's card is, and drawn again sharp, so a small one fills the market's card", async () => {
   const { coverOf } = await import('../ops/item-covers.ts');
-  await run('put_component', { tag: 'small-ring', code: RING, schema: { ...RING_SCHEMA, 'x-moga-preview': { w: 240, h: 240 } } });
+  seedComponent(ctx.project.dir, { tag: 'small-ring', code: RING, schema: { ...RING_SCHEMA, 'x-moga-preview': { w: 240, h: 240 } } });
   const warnings: string[] = [];
   const covers = await coverOf(ctx, 'small-ring', warnings);
   assert.deepEqual(warnings, []);

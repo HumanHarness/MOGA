@@ -1,32 +1,41 @@
 //! A video frame Media Foundation decoded on the GPU, opened by the renderer where it lies (`media::windows::Shared`):
-//! the shared NV12 texture is opened by wgpu's D3D12 device once (`OpenSharedHandle`: the very resource D3D11 wrote,
-//! its layout the driver's own), and its two planes are turned into RGB on the GPU by the same pass as Apple's
-//! surfaces (`crate::yuv`). Nothing is copied to the CPU and back, which a 4K frame cost about 12 MB each way.
+//! the frame's two planes, split on the decoders' D3D11 device into a Y′ texture (R8) and a CbCr one (R8G8), are each
+//! opened once by wgpu's device, Vulkan (`VK_KHR_external_memory_win32`) or D3D12 (`OpenSharedHandle`), and turned
+//! into RGB on the GPU by the same pass as Apple's surfaces (`crate::yuv`). Nothing is copied to the CPU and back,
+//! which a 4K frame cost about 12 MB each way, and 45 to 53 ms of waiting a frame on BEAR-PC (#1587).
 //!
-//! Only D3D12 opens them. Vulkan's import (`VK_KHR_external_memory_win32`, wgpu-hal's
-//! `texture_from_d3d11_shared_handle`) makes a new two-plane image of its own layout and binds D3D11's memory to it:
-//! on BEAR-PC's RTX 3090 a 640×360 frame came out in shifted blocks with its bottom third green, a 4K one blank, and
-//! multi-clip playback lost the device. A Vulkan device keeps copying frames back.
-//!
-//! The renderer asks [`enable`] once for its device: only a D3D12 device on the decoders' own GPU (the same adapter
-//! LUID) that samples NV12 lets clips share their frames.
+//! The renderer asks [`enable`] once for its device: a Vulkan or D3D12 device on the decoders' own GPU (the same
+//! adapter LUID) lets clips share their frames.
 
-use crate::media::windows::{Shared, allow_sharing, decoder_luid};
+use crate::media::windows::{Plane, Shared, allow_sharing, decoder_luid};
 use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8_UNORM;
 
 /// Whether `device` can open the decoders' shared frames; if so, clips start handing them over.
 pub fn enable(device: &wgpu::Device) -> bool {
-    if !device
-        .features()
-        .contains(wgpu::Features::TEXTURE_FORMAT_NV12)
-    {
-        return false;
-    }
-    let can = decoder_luid().is_some_and(|d| dx12_luid(device) == Some(d));
+    let ours = vulkan_luid(device).or_else(|| dx12_luid(device));
+    let can = ours.is_some() && ours == decoder_luid();
     if can {
         allow_sharing();
     }
     can
+}
+
+fn vulkan_luid(device: &wgpu::Device) -> Option<i64> {
+    use ash::vk;
+    // SAFETY: the hal device is only read for its physical device's properties
+    unsafe {
+        let hal = device.as_hal::<wgpu::hal::api::Vulkan>()?;
+        // a device without the extension cannot open them
+        hal.enabled_device_extensions()
+            .contains(&ash::khr::external_memory_win32::NAME)
+            .then_some(())?;
+        let instance = hal.shared_instance().raw_instance();
+        let mut id = vk::PhysicalDeviceIDProperties::default();
+        let mut props = vk::PhysicalDeviceProperties2::default().push_next(&mut id);
+        instance.get_physical_device_properties2(hal.raw_physical_device(), &mut props);
+        (id.device_luid_valid == vk::TRUE).then(|| i64::from_le_bytes(id.device_luid))
+    }
 }
 
 fn dx12_luid(device: &wgpu::Device) -> Option<i64> {
@@ -38,35 +47,73 @@ fn dx12_luid(device: &wgpu::Device) -> Option<i64> {
     }
 }
 
-/// `shared` opened as an NV12 texture of `device` (a D3D12 device whose [`enable`] said yes): sampled by its planes, Y′ as R8 and
-/// CbCr as RG8. None when the driver refuses it.
-pub fn import(device: &wgpu::Device, shared: &Shared) -> Option<wgpu::Texture> {
+/// `shared`'s planes opened as textures of `device` (one whose [`enable`] said yes): Y′ as R8, CbCr as RG8. None when
+/// the driver refuses either.
+pub fn import(device: &wgpu::Device, shared: &Shared) -> Option<[wgpu::Texture; 2]> {
+    let [y, uv] = &shared.planes;
+    Some([plane(device, y)?, plane(device, uv)?])
+}
+
+fn plane(device: &wgpu::Device, plane: &Plane) -> Option<wgpu::Texture> {
+    let format = if plane.format == DXGI_FORMAT_R8_UNORM {
+        wgpu::TextureFormat::R8Unorm
+    } else {
+        wgpu::TextureFormat::Rg8Unorm
+    };
     let size = wgpu::Extent3d {
-        width: shared.width,
-        height: shared.height,
+        width: plane.width,
+        height: plane.height,
         depth_or_array_layers: 1,
     };
     let desc = wgpu::TextureDescriptor {
-        label: Some("moga-gpu decoded frame"),
+        label: Some("moga-gpu decoded plane"),
         size,
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::NV12,
+        format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
         texture_binding_view_dimension: None,
     };
-    // SAFETY: the handle is the texture's own, kept open by `shared`; the resource opened is the texture itself, and
-    // is described exactly as created (NV12, its size, one level, sampled)
+    // SAFETY: the handle is the texture's own, kept open by `shared`; the texture opened is described exactly as the
+    // decoders' device made it (its format and size, one level, sampled only)
     unsafe {
+        if let Some(hal) = device.as_hal::<wgpu::hal::api::Vulkan>() {
+            let raw = hal
+                .texture_from_shared_handle(
+                    plane.handle,
+                    ash::vk::ExternalMemoryHandleTypeFlags::D3D11_TEXTURE,
+                    &wgpu::hal::TextureDescriptor {
+                        label: desc.label,
+                        size,
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: desc.dimension,
+                        format,
+                        usage: wgpu::TextureUses::RESOURCE,
+                        memory_flags: wgpu::hal::MemoryFlags::empty(),
+                        texture_binding_view_dimension: None,
+                        view_formats: Vec::new(),
+                    },
+                )
+                .ok()?;
+            drop(hal);
+            // the decoder's frame: its contents are the picture (`cleared`), its state unknown to wgpu
+            return Some(device.create_texture_from_hal::<wgpu::hal::api::Vulkan>(
+                raw,
+                &desc,
+                wgpu::TextureUses::UNINITIALIZED,
+                true,
+            ));
+        }
         if let Some(hal) = device.as_hal::<wgpu::hal::api::Dx12>() {
             let d3d = hal.raw_device();
             let mut resource: Option<ID3D12Resource> = None;
-            d3d.OpenSharedHandle(shared.handle, &mut resource).ok()?;
+            d3d.OpenSharedHandle(plane.handle, &mut resource).ok()?;
             let raw = wgpu::hal::dx12::Device::texture_from_raw(
                 resource?,
-                wgpu::TextureFormat::NV12,
+                format,
                 wgpu::TextureDimension::D2,
                 size,
                 1,
@@ -75,7 +122,6 @@ pub fn import(device: &wgpu::Device, shared: &Shared) -> Option<wgpu::Texture> {
                 None,
             );
             drop(hal);
-            // the decoder's frame: its contents are the picture (`cleared`), its state unknown to wgpu
             return Some(device.create_texture_from_hal::<wgpu::hal::api::Dx12>(
                 raw,
                 &desc,
@@ -87,17 +133,10 @@ pub fn import(device: &wgpu::Device, shared: &Shared) -> Option<wgpu::Texture> {
     None
 }
 
-/// The two planes of an imported NV12 texture, as the YUV pass reads them.
-pub fn planes(texture: &wgpu::Texture) -> (wgpu::TextureView, wgpu::TextureView) {
-    let plane = |aspect, format| {
-        texture.create_view(&wgpu::TextureViewDescriptor {
-            format: Some(format),
-            aspect,
-            ..Default::default()
-        })
-    };
+/// The views of an imported frame's two planes, as the YUV pass reads them.
+pub fn planes(textures: &[wgpu::Texture; 2]) -> (wgpu::TextureView, wgpu::TextureView) {
     (
-        plane(wgpu::TextureAspect::Plane0, wgpu::TextureFormat::R8Unorm),
-        plane(wgpu::TextureAspect::Plane1, wgpu::TextureFormat::Rg8Unorm),
+        textures[0].create_view(&Default::default()),
+        textures[1].create_view(&Default::default()),
     )
 }

@@ -9,7 +9,7 @@ import { addedToClip, onClipGone, usedClip } from './footage-cache.ts';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { relPath } from './rel.ts';
+import { halfCopy, relPath } from './rel.ts';
 import { ffmpeg, runFfmpeg } from './ffmpeg.ts';
 import { probeMedia } from './media-read.ts';
 import { fpsLabel, nearestFrame, rateArg } from '../core/rate.ts';
@@ -37,17 +37,24 @@ export const mediaKind = (name: string): MediaKind | null => {
             : null;
 };
 
-/** The images, sounds, subtitles and colour looks under media/ (videos are listReferences'): path, kind and size in bytes. */
+/** What a file under media/ is: by its extension, and a file kept as it is (a model, its textures) for any other. */
+export const kindInMedia = (name: string): MediaKind => mediaKind(name) ?? 'file';
+
+/** The images, sounds, subtitles, colour looks and other files under media/ (videos are listReferences'): path, kind and size in bytes. */
 export function listMedia(dir: string): Media[] {
   const root = path.join(dir, 'media');
   const out: Media[] = [];
   const walk = (d: string) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const f = path.join(d, e.name);
+      // a copy still being written, file or folder, is not one yet (halfCopy)
+      if (halfCopy(e.name)) continue;
       if (e.isDirectory()) walk(f);
       else {
-        const k = mediaKind(e.name);
-        if (k && k !== 'video') out.push({ path: relPath(dir, f), name: e.name, kind: k, bytes: fs.statSync(f).size });
+        // what MOGA does not read itself is kept as a file (a model, its textures)
+        if (e.name.startsWith('.')) continue;
+        const k = kindInMedia(e.name);
+        if (k !== 'video') out.push({ path: relPath(dir, f), name: e.name, kind: k, bytes: fs.statSync(f).size });
       }
     }
   };
@@ -309,7 +316,8 @@ const packetsOf = new Map<string, Promise<{ s: Stream | undefined; packets: Pack
 const probeFile = (out: string) => out.replace(/@[^@]*$/, '') + '.probe.json';
 function probedAsync(f: string, cache: string, signal?: AbortSignal) {
   const st = fs.statSync(f);
-  const key = JSON.stringify([f, st.size, st.mtimeMs, st.ctimeMs]);
+  // what is read of the stream is part of the key: a cache from before it read more is probed again
+  const key = JSON.stringify([f, st.size, st.mtimeMs, st.ctimeMs, STREAM[1]]);
   let p = signal ? undefined : packetsOf.get(key);
   if (!p) {
     p = (async () => {
@@ -443,6 +451,7 @@ export async function proxyProbe(f: string, cache: string, signal: AbortSignal, 
     height: s.height,
     codec: s.codec_name ?? '',
     pixFmt: s.pix_fmt ?? '',
+    fullRange: s.color_range === 'pc',
     tag: s.codec_tag_string,
     profile: s.profile,
     rotation: s.side_data_list?.find((d) => d.rotation)?.rotation,
@@ -457,12 +466,13 @@ export const clipProbe = (dir: string, src: string) => `${clipFolder(dir, src)}.
 const probeArgs = (f: string, args: string[]) => ['-v', 'error', '-select_streams', 'v:0', ...args, '-of', 'json', f];
 const STREAM = [
   '-show_entries',
-  'stream=codec_name,codec_tag_string,width,height,time_base,start_time,extradata,pix_fmt,profile,has_b_frames,sample_aspect_ratio:stream_side_data=rotation',
+  'stream=codec_name,codec_tag_string,width,height,time_base,start_time,extradata,pix_fmt,color_range,profile,has_b_frames,sample_aspect_ratio:stream_side_data=rotation',
   '-show_data',
 ];
 const PACKETS = ['-show_entries', 'packet=pts,pos,size,flags,duration'];
 type Stream = {
   pix_fmt?: string;
+  color_range?: string;
   profile?: string;
   has_b_frames?: number;
   sample_aspect_ratio?: string;

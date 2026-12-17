@@ -35,6 +35,7 @@ pub use moga_format::paint;
 pub mod protocol;
 pub use moga_format::scene;
 pub use moga_format::shader;
+pub use moga_format::sounds;
 pub mod shapes;
 pub mod svg;
 pub use moga_format::time;
@@ -310,6 +311,18 @@ pub struct Painter {
     /// The picture each video's track (else the video itself) showed: in the frame drawn before, and in this one. In a
     /// real-time preview a clip not decoded yet shows its track's picture from the draw before ([`media::Media::set_real_time`]).
     held: [HashMap<String, Arc<media::Picture>>; 2],
+    /// the characters the last frame drew with no face that has them (as boxes), each once
+    no_glyph: String,
+}
+
+impl format::Lay for Painter {
+    fn laid(&mut self, item: &Item, run: Option<[usize; 2]>) -> [f64; 4] {
+        Painter::laid(self, item, run, None)
+    }
+
+    fn outline(&mut self, item: &Item) -> BezPath {
+        self.text_outline(item, None)
+    }
 }
 
 impl Painter {
@@ -332,6 +345,7 @@ impl Painter {
             cuts: HashMap::new(),
             shaders: shader::Cache::default(),
             held: Default::default(),
+            no_glyph: String::new(),
         }
     }
 
@@ -550,7 +564,14 @@ impl Painter {
         prims
     }
 
+    /// The characters the last frame painted drew as boxes: none of the faces it was given, its text's family list
+    /// and the bundled faces after it, has them.
+    pub fn no_glyph(&self) -> &str {
+        &self.no_glyph
+    }
+
     pub fn paint(&mut self, frame: &Frame) -> (Prims, Tally) {
+        self.no_glyph.clear();
         if let Some(m) = &mut self.media {
             m.next_frame();
         }
@@ -1220,6 +1241,8 @@ impl Painter {
                     unit_origin_y,
                     mark_fill,
                     mark_text,
+                    path,
+                    path_offset,
                 } => {
                     tally.items += 1;
                     let outlined = stroke
@@ -1247,6 +1270,7 @@ impl Painter {
                         units,
                         words: matches!(split.as_deref(), Some("words" | "auto")),
                         cjk_alone: split.as_deref() == Some("auto"),
+                        lines: split.as_deref() == Some("lines"),
                         typed: *typed,
                         hold: *hold,
                         caret: *caret as f32,
@@ -1270,7 +1294,8 @@ impl Painter {
                         mark_fill: *mark_fill,
                         mark_text: mark_text.as_deref().and_then(color),
                     };
-                    self.text(&mut out, &mut tally, parent, place, style);
+                    let along = path.as_deref().map(|p| (p, *path_offset));
+                    self.text(&mut out, &mut tally, parent, place, style, along);
                 }
             }
         }
@@ -1381,7 +1406,7 @@ impl Painter {
     }
 
     /// A text's size as [`Painter::paint`] would lay it out: what a `<Row>` and `size()` place by
-    /// ([`crate::format::Comp::frame_with`]). Zero for anything else.
+    /// ([`crate::format::Comp::frame_lay`]). Zero for anything else.
     pub fn measure(&mut self, item: &Item, locale: Option<&str>) -> [f64; 2] {
         let [w, h, ..] = self.laid(item, None, locale);
         [w, h]
@@ -1433,6 +1458,7 @@ impl Painter {
             units,
             words: matches!(split.as_deref(), Some("words" | "auto")),
             cjk_alone: split.as_deref() == Some("auto"),
+            lines: split.as_deref() == Some("lines"),
             typed: *typed,
             hold: *hold,
             caret: 0.0,
@@ -1506,6 +1532,124 @@ impl Painter {
         [0.0; 4]
     }
 
+    /// A text's glyphs as one outline, laid out as it is drawn and centred on its place (a text is placed by its box's
+    /// centre): what an `<Outline>` of it is, for path operations. Each glyph's contours are subpaths in reading order.
+    pub fn text_outline(&mut self, item: &Item, locale: Option<&str>) -> BezPath {
+        let Item::Text {
+            text,
+            family,
+            size,
+            weight,
+            align,
+            w,
+            wrap,
+            letter_spacing,
+            line_height,
+            balance,
+            hug,
+            stretch,
+            tabular,
+            path,
+            path_offset,
+            ..
+        } = item
+        else {
+            return BezPath::new();
+        };
+        let s = TextStyle {
+            text,
+            family,
+            size: *size as f32,
+            weight: *weight as f32,
+            brush: [0.0; 4],
+            align: align.as_deref(),
+            w: *w,
+            wrap: *wrap,
+            letter_spacing: *letter_spacing,
+            locale,
+            units: &[],
+            words: false,
+            cjk_alone: false,
+            lines: false,
+            typed: None,
+            hold: false,
+            caret: 0.0,
+            line_height: *line_height,
+            unit_mask: false,
+            balance: *balance,
+            hug: *hug,
+            mark: None,
+            stretch: *stretch,
+            tabular: *tabular,
+            stroke: None,
+            glyphs: None,
+            mark_line: 1.0,
+            unit_origin_y: None,
+            mark_fill: false,
+            mark_text: None,
+        };
+        let (layout, box_w, box_h, alignment) = self.lay_out(&s, text, &[]);
+        let along = path
+            .as_deref()
+            .map(|p| Along::new(p, *path_offset, alignment, box_w, &layout));
+        let mut out = BezPath::new();
+        for line in layout.lines() {
+            let lw = (line.metrics().advance - line.metrics().hanging_advance) as f64;
+            let first = line.items().find_map(|i| match i {
+                PositionedLayoutItem::GlyphRun(g) => Some(g.offset() as f64),
+                _ => None,
+            });
+            let dx = match alignment {
+                Alignment::Left => 0.0,
+                Alignment::Right => box_w - lw,
+                _ => (box_w - lw) / 2.0,
+            } - first.unwrap_or(0.0)
+                - box_w / 2.0;
+            for item in line.items() {
+                let PositionedLayoutItem::GlyphRun(run) = item else {
+                    continue;
+                };
+                let r = run.run();
+                let font = r.font();
+                let coords: Vec<i16> = r.normalized_coords().iter().map(|c| c.to_bits()).collect();
+                for g in run.positioned_glyphs() {
+                    let key = GlyphKey {
+                        font: font.data.id(),
+                        index: font.index,
+                        glyph: g.id,
+                        size: r.font_size().to_bits(),
+                        coords: coords.clone(),
+                    };
+                    let glyph = self
+                        .outlines
+                        .entry(key)
+                        .or_insert_with(|| {
+                            Arc::new(outline(
+                                font.data.as_ref(),
+                                font.index,
+                                g.id,
+                                r.font_size(),
+                                &coords,
+                            ))
+                        })
+                        .clone();
+                    let at = match &along {
+                        Some(a) => {
+                            let adv = g.advance as f64;
+                            match a.at(g.x as f64 + dx + box_w / 2.0 + adv / 2.0, adv, g.y as f64) {
+                                Some(k) => k,
+                                None => continue,
+                            }
+                        }
+                        None => Affine::translate((g.x as f64 + dx, g.y as f64 - box_h / 2.0)),
+                    };
+                    out.extend(at * &*glyph);
+                }
+            }
+        }
+        out
+    }
+
     /// Lays out a text as the stage's `.layer.text` lays it out and adds each glyph as a filled outline.
     fn text(
         &mut self,
@@ -1514,6 +1658,7 @@ impl Painter {
         parent: Affine,
         place: &Place,
         s: TextStyle,
+        along: Option<(&BezPath, f64)>,
     ) {
         // typed out: the characters not yet typed take no room (unless held), so a centred line grows from its centre
         let typed = s.typed.map(|n| n.max(0.0));
@@ -1546,6 +1691,20 @@ impl Painter {
         // a split text: which unit each byte of it belongs to (none for white space)
         let unit_of: Vec<Option<usize>> = if s.units.is_empty() {
             vec![]
+        } else if s.lines {
+            // each laid-out line a unit: known once the text is laid out as a whole
+            let (layout, ..) = self.lay_out(&s, text, &[]);
+            let mut out = vec![None; text.len() + 1];
+            for (n, line) in layout.lines().enumerate() {
+                let r = line.text_range();
+                for (i, ch) in text[r.clone()].char_indices() {
+                    if !ch.is_whitespace() {
+                        let at = r.start + i;
+                        out[at..at + ch.len_utf8()].fill(Some(n));
+                    }
+                }
+            }
+            out
         } else {
             let mut out = vec![None; text.len() + 1];
             let (mut n, mut in_word) = (0usize, false);
@@ -1576,6 +1735,7 @@ impl Painter {
         };
         let (layout, box_w, box_h, alignment) = self.lay_out(&s, text, &unit_of);
         let m = parent * placed(place, box_w, box_h);
+        let along = along.map(|(path, offset)| Along::new(path, offset, alignment, box_w, &layout));
         // the blur of the layer the glyphs are going into now (0: none open)
         let mut soft = 0.0f32;
         for line in layout.lines() {
@@ -1594,6 +1754,7 @@ impl Painter {
             if let Some((range, mark, k)) = &s.mark
                 && *k > 0.0
                 && s.mark_line > 0.0
+                && along.is_none()
             {
                 let (mut x0, mut x1, mut foot, mut head) = (f64::MAX, f64::MIN, 0.0f64, f64::MAX);
                 let mut seen = None;
@@ -1691,6 +1852,21 @@ impl Painter {
                 let font = r.font();
                 let coords: Vec<i16> = r.normalized_coords().iter().map(|c| c.to_bits()).collect();
                 let run_brush = run.style().brush;
+                // a character no face in its family list has is shaped with the first face's .notdef (glyph 0)
+                if run.glyphs().any(|g| g.id == 0) {
+                    for c in r.visual_clusters() {
+                        if c.glyphs().any(|g| g.id == 0) {
+                            for ch in text[c.text_range()].chars() {
+                                if !ch.is_whitespace()
+                                    && !ch.is_control()
+                                    && !self.no_glyph.contains(ch)
+                                {
+                                    self.no_glyph.push(ch);
+                                }
+                            }
+                        }
+                    }
+                }
                 // each glyph's place in the text, for a split text's units
                 let starts: Vec<(usize, f32)> =
                     if unit_of.is_empty() && char_at.is_empty() && s.mark.is_none() {
@@ -1770,7 +1946,16 @@ impl Painter {
                     if outline.elements().is_empty() && colour.is_none() {
                         continue;
                     }
-                    let mut at = m * Affine::translate((g.x as f64 + dx + swap_dx, g.y as f64));
+                    let mut at = match &along {
+                        Some(a) => {
+                            let adv = g.advance as f64;
+                            let Some(k) = a.at(g.x as f64 + dx + adv / 2.0, adv, g.y as f64) else {
+                                continue;
+                            };
+                            parent * k * Affine::translate((swap_dx, 0.0))
+                        }
+                        None => m * Affine::translate((g.x as f64 + dx + swap_dx, g.y as f64)),
+                    };
                     let mut opacity = place.opacity.min(1.0);
                     if let (Some(n), Some(&(byte, _))) = (typed, starts.get(gi)) {
                         let ci = char_at.get(byte).copied().unwrap_or(0) as f64;
@@ -2293,6 +2478,8 @@ struct TextStyle<'a> {
     words: bool,
     /// split by word, with each Chinese, Japanese or Korean character a unit of its own
     cjk_alone: bool,
+    /// split by laid-out line: each line a unit
+    lines: bool,
     typed: Option<f64>,
     hold: bool,
     caret: f32,
@@ -2315,6 +2502,52 @@ struct TextStyle<'a> {
     /// a highlighter's box behind the marked run, not a line under it; and the run's colour once it is half way
     mark_fill: bool,
     mark_text: Option<Rgba>,
+}
+
+/// Where each glyph of a text running along a path goes: its middle at its distance along the line, from the point
+/// `offset` (a share of the path's length) where the text's `align` point sits, turned to the path, its baseline on it
+/// (a later line's that much further out).
+struct Along {
+    flat: format::Flat,
+    from: f64,
+    base: f64,
+}
+
+impl Along {
+    fn new(
+        path: &BezPath,
+        offset: f64,
+        alignment: Alignment,
+        box_w: f64,
+        layout: &parley::Layout<Rgba>,
+    ) -> Self {
+        let flat = format::Flat::new(path);
+        let anchor = match alignment {
+            Alignment::Left => 0.0,
+            Alignment::Right => box_w,
+            _ => box_w / 2.0,
+        };
+        let base = layout
+            .lines()
+            .next()
+            .map_or(0.0, |l| l.metrics().baseline as f64);
+        Self {
+            from: offset * flat.length() - anchor,
+            flat,
+            base,
+        }
+    }
+
+    /// For a glyph `adv` wide whose middle is `x` along its line and whose baseline is at `y` in the text's box:
+    /// from its origin to the path's space. None past an open path's ends.
+    fn at(&self, x: f64, adv: f64, y: f64) -> Option<Affine> {
+        let (p, turn) = self.flat.at_length(self.from + x)?;
+        Some(
+            Affine::translate(p.to_vec2())
+                * Affine::rotate(turn)
+                * Affine::translate((-adv / 2.0, y - self.base)),
+        )
+    }
 }
 
 /// A path turned `a` radians about the horizontal line through (cx, cy) and seen from `p` in front of that point (CSS
@@ -2660,6 +2893,109 @@ mod span_tests {
 }
 
 #[cfg(test)]
+mod outline_tests {
+    use super::*;
+
+    /// #1728: an `<Outline>` sampled with the painter is the glyphs it draws, a ring's hole and all, where the text is.
+    #[test]
+    fn an_outline_is_the_text_s_glyphs_where_it_is_drawn() {
+        let src = r##"export default (<Composition id="t" width={400} height={400} fps={10} duration={1}><Outline id="o" fill="#fff"><Text id="w" text="O" x={300} y={100} size={120} /></Outline></Composition>);"##;
+        let comp = crate::format::compile(src).comp.unwrap();
+        // the machine's own faces: the repository carries none
+        let mut p = Painter::new(true);
+        let frame = comp.frame_lay(0.0, &mut p);
+        let Some(Item::Geometry { path, .. }) = frame.items.first() else {
+            panic!("{:#?}", frame.items)
+        };
+        if path.elements().is_empty() {
+            eprintln!("no font on this machine to lay a text out with");
+            return;
+        }
+        let rings = path
+            .elements()
+            .iter()
+            .filter(|e| matches!(e, kurbo::PathEl::MoveTo(_)))
+            .count();
+        assert_eq!(rings, 2, "an O is two contours");
+        let b = kurbo::Shape::bounding_box(&**path);
+        assert!(
+            (b.center().x - 300.0).abs() < 15.0 && (b.center().y - 100.0).abs() < 30.0,
+            "{b:?}"
+        );
+        assert!((40.0..130.0).contains(&b.height()), "{b:?}");
+    }
+
+    /// #1731: a text along a ring has its glyphs on the ring, their feet on it and their tops outside it.
+    #[test]
+    fn a_text_on_a_ring_sits_on_the_ring() {
+        let src = r##"export default (<Composition id="t" width={400} height={400} fps={10} duration={1}><Layer id="l"><Ellipse id="ring" x={200} y={200} w={200} h={200} /><Text id="w" path={ref('ring')} text="ROUND AND ROUND AND ROUND AND" size={20} /><Outline id="o" in={ref('w')} fill="#fff" /><Draw id="d" in={[ref('o')]} /><Output id="out" in={ref('d')} /></Layer></Composition>);"##;
+        let out = crate::format::compile(src);
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let mut p = Painter::new(true);
+        let frame = comp.frame_lay(0.0, &mut p);
+        let Some(path) = frame.items.iter().find_map(|i| match i {
+            Item::Geometry { path, .. } => Some(path.clone()),
+            _ => None,
+        }) else {
+            panic!("{:#?}", frame.items)
+        };
+        if path.elements().is_empty() {
+            eprintln!("no font on this machine to lay a text out with");
+            return;
+        }
+        let r: Vec<f64> = path
+            .elements()
+            .iter()
+            .filter_map(|e| e.end_point())
+            .map(|q| q.distance(Point::new(200.0, 200.0)))
+            .collect();
+        let (lo, hi) = r
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(a, b), &v| (a.min(v), b.max(v)));
+        // its descenders and its caps: from a little inside the ring to about a cap height outside it
+        assert!(lo > 100.0 - 8.0 && hi < 100.0 + 20.0, "{lo}..{hi}");
+        // centred on the ring's start (its right) and going round both ways from it, past the top and the foot
+        let ends: Vec<Point> = path
+            .elements()
+            .iter()
+            .filter_map(|e| e.end_point())
+            .collect();
+        assert!(ends.iter().any(|q| q.x > 290.0));
+        assert!(ends.iter().any(|q| q.y < 110.0) && ends.iter().any(|q| q.y > 290.0));
+    }
+}
+
+#[cfg(test)]
+mod no_glyph_tests {
+    use super::*;
+
+    /// #1735: a character none of the faces has is said, once, and one a face has is not.
+    #[test]
+    fn a_character_no_face_has_is_said_once() {
+        let src = r##"export default (<Composition id="t" width={400} height={200} fps={10} duration={1}><Text id="hi" text={"😀 ᚠᚠ"} size={40} font="sans" /></Composition>);"##;
+        let comp = crate::format::compile(src).comp.unwrap();
+        let mut p = Painter::new(false);
+        p.add_font(
+            include_bytes!("../fixture/fonts/noto-color-emoji-subset.ttf"),
+            FaceInfo {
+                family: Some("Noto Color Emoji"),
+                ranges: &[],
+                weight: None,
+                italic: false,
+            },
+        )
+        .unwrap();
+        p.paint(&comp.frame(0.0));
+        assert_eq!(p.no_glyph(), "ᚠ");
+        // each frame says its own
+        let none = crate::format::compile(r##"export default (<Composition id="t" width={400} height={200} fps={10} duration={1}><Text id="hi" text={"😀"} size={40} font="sans" /></Composition>);"##).comp.unwrap();
+        p.paint(&none.frame(0.0));
+        assert_eq!(p.no_glyph(), "");
+    }
+}
+
+#[cfg(test)]
 mod emoji_tests {
     use super::*;
 
@@ -2724,7 +3060,11 @@ mod hold_tests {
         fn turns(&self) -> std::sync::Arc<media::Turns> {
             media::Turns::new(4)
         }
-        fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
+        fn open_clip(
+            &self,
+            path: &Path,
+            _: Option<crate::colour::Source>,
+        ) -> Result<Box<dyn Decoder>, Error> {
             let n = 300;
             let timing = Timing {
                 times: (0..n).map(|i| i as f64 / 30.0).collect(),

@@ -19,6 +19,9 @@ pub struct Element {
     pub duration: Option<f64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Element>,
+    /// the file of the composition it places (`<Intro id="intro" />`), which a double click on the frame opens
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub composition: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -48,13 +51,14 @@ fn number(n: &Node, k: &str) -> Option<f64> {
     }
 }
 
-fn element(n: &Node) -> Element {
+fn element(n: &Node, c: &Comp) -> Element {
     Element {
         id: n.id.clone(),
         kind: format!("{:?}", n.kind),
         start: number(n, "start"),
         duration: number(n, "duration"),
-        children: n.children.iter().map(element).collect(),
+        children: n.children.iter().map(|k| element(k, c)).collect(),
+        composition: c.nested.get(&n.id).cloned(),
     }
 }
 
@@ -65,7 +69,7 @@ fn composition(c: &Comp) -> Composition {
         height: c.height,
         fps: c.fps,
         duration: c.duration,
-        elements: c.nodes.iter().map(element).collect(),
+        elements: c.nodes.iter().map(|n| element(n, c)).collect(),
         track: crate::sounds::track(c),
     }
 }
@@ -81,6 +85,8 @@ pub struct Prop {
     pub value: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub keys: Vec<[f64; 2]>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stops: Vec<(f64, serde_json::Value)>,
 }
 
 /// Each attribute the compiler read on element `id`, by name, with its value at composition time `t`; none when
@@ -92,6 +98,11 @@ pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
             .find_map(|n| (n.id == id).then_some(n).or_else(|| find(&n.children, id)))
     }
     let n = find(&c.nodes, id)?;
+    // its keys are read on its container's clock; they are shown from its own start, as written
+    let own = match n.props.get("start") {
+        Some(Param::Fixed(Value::Num(s))) if n.kind != crate::format::Kind::Trim => *s,
+        _ => 0.0,
+    };
     let mut out: Vec<Prop> = n
         .props
         .iter()
@@ -108,17 +119,43 @@ pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
                 Param::Expr(_) => "expression",
                 Param::Arg(_) => "argument",
                 Param::Colors(_) => "colour keys",
+                Param::Steps(k) if matches!(k.first(), Some((_, Value::Bool(_)))) => "switch keys",
+                Param::Steps(_) => "text keys",
                 Param::PathOf(_) => "path expression",
+                Param::Outlines(_) => "outline keys",
                 Param::ColorIf(_) => "colour choice",
+                Param::ColorFn(_) => "colour expression",
+                Param::Pick(_) => "choice expression",
             };
             let keys = match p {
-                Param::Keys(k) => k.iter().map(|k| [k.at, k.value]).collect(),
+                Param::Keys(k) => k.iter().map(|k| [k.at - own, k.value]).collect(),
                 _ => vec![],
             };
             Prop {
                 name,
                 kind,
                 value: c.value_at(id, name, t),
+                stops: match p {
+                    Param::Colors(k) => k
+                        .iter()
+                        .map(|(at, _, _, raw)| (*at - own, raw.clone().into()))
+                        .collect(),
+                    Param::Outlines(k) => k.iter().map(|k| (k.at, k.raw.clone().into())).collect(),
+                    Param::Steps(k) => k
+                        .iter()
+                        .filter_map(|(at, v)| {
+                            Some((
+                                *at - own,
+                                match v {
+                                    Value::Bool(b) => (*b).into(),
+                                    Value::Str(s) => s.clone().into(),
+                                    _ => return None,
+                                },
+                            ))
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                },
                 keys,
             }
         })

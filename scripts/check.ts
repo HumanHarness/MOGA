@@ -1,11 +1,11 @@
 // `pnpm check`, the pre-push check: format, lint and types always, then each heavier step only when the change since
-// main can reach it (scripts/changes.ts): the fast tests, Chromium and ffmpeg (doctor), the render tests, scene CI, and
-// the Studio's UI budget, seeded fuzz and heavy poster (pnpm ui:check).
+// main can reach it (scripts/changes.ts): the fast tests, Chromium and ffmpeg (doctor), the engine (moga-gpu), the render
+// tests, scene CI, and the Studio's UI budget, seeded fuzz and heavy poster (pnpm ui:check).
 // It prints what it ran, what it skipped and why, and how long each step took.
 //   node scripts/check.ts        what the change reaches
 //   node scripts/check.ts --all  every step, every example project
 // A push must not wait on a hang or fail on a machine's hiccup, so each step has a time limit (a step past it is killed
-// with everything it started, and the check names it), and a test that fails is run once more on its own: one that
+// with everything it started, and the check names it), and a failing file is run once more: one that
 // passes then is reported as flaky and does not fail the push; one that fails again does. Scene CI does the same per
 // project (scripts/scene-ci.ts), and compares frames in a way another machine's text rendering does not move
 // (ops/frame-diff.ts).
@@ -35,11 +35,8 @@ function testScript(script: string): { flags: string[]; files: string[] } {
   return { flags: testArgs(list, []), files: testFiles(list) };
 }
 
-/** The command that runs these test files (only the tests named, when `names` is given), the terminal showing them as
- * usual and a JUnit report of each test written to `report`. (node's own --test-rerun-failures would do this, but it
- * writes nothing under --test-force-exit, which the test scripts need.) */
-function testCmd(t: { flags: string[] }, files: string[], report: string, names?: string[]): string[] {
-  const only = (names ?? []).map((n) => `--test-name-pattern=^${n.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}$`);
+/** Retry a whole file, since its tests can share setup and earlier steps. */
+function testCmd(t: { flags: string[] }, files: string[], report: string): string[] {
   return [
     process.execPath,
     ...t.flags,
@@ -47,7 +44,6 @@ function testCmd(t: { flags: string[] }, files: string[], report: string, names?
     '--test-reporter-destination=stdout',
     '--test-reporter=junit',
     `--test-reporter-destination=${report}`,
-    ...only,
     ...files,
   ];
 }
@@ -98,6 +94,16 @@ const steps: Step[] = [
   },
   // a first download of Chromium on a slow network takes a while
   { name: 'doctor', cmd: ['node', 'cli/moga.ts', 'doctor', '--fix'], run: render || scenes.length > 0, why: 'nothing renders', limit: 15 * MIN },
+  // A TSX composition is drawn only by moga-gpu (#1497), and MCP converts the project it opens to TSX, so what renders
+  // needs it built from this checkout: missing, the render tests fail with ENOENT; older than engine/, they test a
+  // stale engine. Cargo builds only what changed, so an engine already up to date costs a second (#1714).
+  {
+    name: 'engine',
+    cmd: ['cargo', 'build', '--release', '--bin', 'moga-gpu', '--manifest-path', 'engine/Cargo.toml'],
+    run: render || scenes.length > 0,
+    why: 'nothing renders',
+    limit: 20 * MIN,
+  },
   {
     name: 'render tests',
     cmd: [],
@@ -149,6 +155,8 @@ function run(cmd: string[], limit: number): Promise<{ code: number; timedOut: bo
     // Ctrl-C on the push stops the step too
     const stop = () => kill('SIGTERM');
     process.once('SIGINT', stop);
+    // a program that is not installed (cargo without Rust) fails the step by its name instead of throwing
+    child.on('error', (e) => console.log(`\ncheck: ${cmd[0]}: ${e.message}`));
     child.on('close', (code) => {
       clearTimeout(timer);
       process.off('SIGINT', stop);
@@ -174,13 +182,15 @@ for (const s of steps) {
     r = await run(testCmd(ts, ts.files, first), s.limit);
     const failed = r.code !== 0 && !r.timedOut ? failedIn(first) : [];
     if (r.code !== 0 && !r.timedOut) {
-      // the failed tests once more, on their own: a test that passes then failed on a busy machine, not on the change
+      // A wrapper such as test/slow-test.ts gets reported as the test's file by Node. Running just that file
+      // executes no assertions. Retry the suite when JUnit cannot identify the actual test entry point.
+      const targeted = failed.length > 0 && failed.every((f) => ts.files.includes(f.file));
       const files = [...new Set(failed.map((f) => f.file))];
       console.log(
-        `\ncheck: ${s.name}: ${failed.length ? failed.map((f) => `${f.file} › ${f.name}`).join('; ') : 'a test file'} failed; running ${failed.length ? 'those' : 'them all'} once more to tell a flaky test from a real failure\n`,
+        `\ncheck: ${s.name}: ${failed.length ? failed.map((f) => `${f.file} › ${f.name}`).join('; ') : 'a test file'} failed; running ${targeted ? 'the affected files' : 'the whole suite'} once more to tell a flaky test from a real failure\n`,
       );
       const again = path.join(scratch, `${s.tests}-2.xml`);
-      r = await run(failed.length ? testCmd(ts, files, again, [...new Set(failed.map((f) => f.name))]) : testCmd(ts, ts.files, again), s.limit);
+      r = await run(testCmd(ts, targeted ? files : ts.files, again), s.limit);
       if (r.code === 0)
         note = ` (flaky, failed once and passed on a second run: ${failed.length ? failed.map((f) => `${f.file} › ${f.name}`).join('; ') : 'see above'})`;
     }

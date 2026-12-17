@@ -6,7 +6,7 @@ import { keyPicked } from './key-picked';
 import { keyParams, rows } from './timeline-rows';
 import { track } from './consent';
 import { askShare } from './feedback-share';
-import { batch, effect, untracked } from 'nsh';
+import { batch, untracked } from 'nsh';
 import { togglesOne, type Held } from '../ui/held';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import { rpc, type Ref, type Region, type Timeline } from '../api';
@@ -15,7 +15,9 @@ import {
   active,
   asset,
   composition,
+  duration,
   mediaFile,
+  noteComposition,
   noteOn,
   reference,
   sendSaid,
@@ -39,7 +41,8 @@ import { isSound } from './tab-look';
 import { hiddenLayers, hiddenTracks, solo, soloLayers, soloTracks } from './visibility';
 export { hiddenTracks, solo, soloTracks };
 import { t as tr } from 'nsh/i18n';
-import { here, onScope, scoped, scopedComputed, scopeEffect } from '../scope';
+import { here, scoped, scopedComputed, scopedLinked, scopeEffect } from '../scope';
+import { layerName } from './labels';
 
 /** The note open on the timeline, under its lane. */
 export const noteFocused = scoped<string | null>(null);
@@ -53,8 +56,9 @@ export const soundTab = () => {
 /** Whether the tab in front is a library item with no time of its own (a picture, a text): its notes have no moment,
  * only a circled part of a picture. */
 export const timeless = () => !composition() && !!noteOn() && !timeline() && !soundTab();
-/** How long the clock a comment's time is on runs: the film's, a reference video's or a sound's. */
-export const clockEnd = () => timeline()?.duration ?? 0;
+/** How long the clock a comment's time is on runs: the film's (a composition in TSX has no timeline response; its own
+ * `duration` says), a reference video's or a sound's. */
+export const clockEnd = () => duration();
 export const seek = (t: number) => {
   playing.set(false);
   playhead.set(Math.max(0, t));
@@ -97,10 +101,8 @@ export function pickLayer(scene: string, layer: string, box?: Region) {
   });
 }
 /**
- * Only a composition opens, as in After Effects: a double click on an element, on the timeline or on the preview, or the
- * menu's 打开, opens the composition it nests in a tab of its own, or a composition nested inline as itself. A shape, a
- * text, a picture, a component or any other element does not open: it is seen and changed in the composition that
- * holds it ([decision](docs/decisions/studio.md#only-compositions-open)).
+ * The timeline, canvas and 打开 menu enter a nested composition. The tab column can also
+ * isolate a single element on its parent's clock ([decision](docs/decisions/studio.md#only-compositions-open)).
  */
 export function opensLayer(_scene: string, layer: string) {
   const tl = timeline();
@@ -256,16 +258,19 @@ export type Subject = {
   /** What has no time of its own (a picture, a text): the note is on it whole, with no moment or stretch. */
   untimed?: boolean;
 };
-export const subject = scoped<Subject | null>(null);
+/** What the toolbar is about when not the pick ('批注' on what the tab shows, a tick's note, …): set, it holds until the
+ * pick changes, which takes the toolbar back to what is picked. */
+export const subject = scopedLinked<Subject | null>(() => (selection(), null));
 /** The object the tab in front previews, at the playhead. */
 export function previewed(): Subject | null {
-  const c = untracked(composition);
+  // a composition in TSX is its tab's, by the name its notes go to (store.ts noteComposition)
+  const c = untracked(noteComposition);
   if (!c) return itemPreviewed();
   const t = +untracked(playhead).toFixed(3);
   const f = untracked(layerFocus);
   if (!f) return { t, label: untracked(timeline)?.composition ?? c, detail: tr('scope.composition') };
   const group = !!untracked(timeline)?.scenes.some((x) => x.id === f.layer);
-  return { t, element: f.layer, scene: f.scene || undefined, group, label: f.layer, detail: group ? tr('scope.scene') : tr('pick.component') };
+  return { t, element: f.layer, scene: f.scene || undefined, group, label: layerName(f.layer), detail: group ? tr('scope.scene') : tr('pick.component') };
 }
 /** What kind of thing an item is, in the words the library uses for it. */
 function detailOf(kind: string, name: string): string {
@@ -313,7 +318,7 @@ export function quotePreviewed() {
     if (MENTIONED.has(kind)) mention({ kind: kind as Ref['kind'], id: p.on.slice(kind.length + 1) });
     return;
   }
-  quote({ kind: 'moment', composition: composition(), t: p.t, ...(p.element ? { layers: [p.element] } : {}) });
+  quote({ kind: 'moment', composition: noteComposition(), t: p.t, ...(p.element ? { layers: [p.element] } : {}) });
 }
 /** The items that go into the composer as a mention of themselves (a skill is called with /, not mentioned). */
 const MENTIONED = new Set(['asset', 'reference', 'media', 'rule', 'code']);
@@ -324,15 +329,6 @@ function markedOf(p: Subject): Selection {
   if (p.group) return { scope: 'scene', scene: p.element, from: p.t, to: to ?? p.t, label: p.label };
   return { scope: 'layer', scene: p.scene, layer: p.element, from: p.t, to: to ?? p.t, label: p.label };
 }
-// a pick made while it is open takes the toolbar back: from then on it is about what is picked
-onScope(() => {
-  let seen = untracked(selection);
-  effect(() => {
-    const s = selection();
-    if (s !== seen) untracked(() => subject.set(null));
-    seen = s;
-  });
-});
 
 /** The levels around a selection, from the component out to the whole video: the breadcrumb a person climbs. */
 /** One level of what the toolbar is about: a moment or stretch, an element, a nested composition, the film, an item. */
@@ -392,7 +388,7 @@ export const levels = scopedComputed((): Level[] => {
   if ((many || s.scope === 'range' || (s.scope === 'frame' && !s.region)) && s.layers?.length)
     out.push({
       key: 'layers',
-      label: s.layers.join(tr('common.list_sep')),
+      label: s.layers.map(layerName).join(tr('common.list_sep')),
       detail: s.layers.length > 1 ? tr('pick.n_components', { n: s.layers.length }) : tr('pick.component'),
       active: !!many,
       go: () => {},
@@ -402,7 +398,7 @@ export const levels = scopedComputed((): Level[] => {
   if (layer && s.scene)
     out.push({
       key: 'layer',
-      label: layer,
+      label: layerName(layer),
       detail: tr('pick.component'),
       active: s.scope === 'layer',
       go: () => pickLayer(s.scene!, layer, s.box),
@@ -488,6 +484,30 @@ export function dropEnd() {
   const { from } = span();
   setSpan(from, from);
 }
+/** The work area (docs/decisions/timeline.md §7.5): the pick's stretch when it has one, null when it is a moment. The same
+ * value as the words' start and end, the band on the time ruler and the lanes, what playing loops and what export can
+ * take; set by I/O, the range bar under the ruler or a box drawn on the lanes. */
+export const workArea = scopedComputed(() => (hasEnd() ? span() : null));
+/** The work area given up: a stretch picked alone goes, a pick with one is about the moment it was picked at again. */
+export function dropWorkArea() {
+  const s = selection();
+  if (subject()) return dropEnd();
+  if (!s || s.to === undefined || s.to <= (s.from ?? 0)) return;
+  if (s.scope === 'range') return selection.set(null);
+  const t = +untracked(playhead).toFixed(3);
+  selection.set({ ...s, from: t, to: t });
+}
+/** Elements picked with a stretch of time (a box drawn over the lanes): the elements, from–to their stretch. */
+export function pickWithStretch(picks: ElementPick[], from: number, to: number) {
+  pickMany(picks);
+  if (picks.length) setSpan(from, to, untracked(playhead));
+}
+/** Only a stretch of time picked, whatever was picked before (the range bar, or Alt and a box on the lanes). */
+export function pickStretch(from: number, to: number) {
+  if (subject()) return setSpan(from, to, untracked(playhead));
+  selection.set(null);
+  setSpan(from, to, untracked(playhead));
+}
 /** When what is picked is on screen: its elements' (or its scene's) time in the film, the band a stretch is chosen in. */
 export const life = scopedComputed<{ start: number; end: number } | null>(() => {
   const s = selection();
@@ -521,7 +541,7 @@ const said = () => draft().trim();
 /** Marks need words describing the verdict. A plain comment also needs an item to sit on. */
 export const canSubmit = scopedComputed(() => {
   const w = writing();
-  return !!said() && (w === 'good' || w === 'bad' || !!(composition() || noteOn()));
+  return !!said() && (w === 'good' || w === 'bad' || !!(noteComposition() || noteOn()));
 });
 
 /** The thumbs pick the verdict; picking the chosen one again takes it back to a plain comment. */
@@ -586,7 +606,7 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
   const text = said();
   const about = subject();
   const s = about ? markedOf(about) : (selection() ?? { scope: 'frame' as const, t: +playhead().toFixed(3), label: '' });
-  const item = !composition();
+  const item = !noteComposition();
   const rating = { mentions };
   // a note waits in the batch the person hands an agent at once (hand-feedback.tsx), the built-in one or one of their
   // own over MCP, not one by one as written
@@ -644,7 +664,7 @@ export function quoteSelection(s: Selection | null) {
   const to = s?.to !== undefined && s.to > t ? s.to : ks && !s && ks.to > t ? ks.to : undefined;
   const keys = new Map<string, Keys>();
   for (const k of pickedKeyInput()) {
-    const g = keys.get(`${k.element}\u0000${k.value}`) ?? { keys: `${composition()}/${k.element}`, value: k.value, at: [] };
+    const g = keys.get(`${k.element}\u0000${k.value}`) ?? { keys: `${noteComposition()}/${k.element}`, value: k.value, at: [] };
     g.at = [...new Set([...g.at!, +k.t.toFixed(3)])].sort((a, b) => a - b);
     keys.set(`${k.element}\u0000${k.value}`, g);
   }
@@ -652,7 +672,7 @@ export function quoteSelection(s: Selection | null) {
   const layers = s?.layer ? [s.layer] : s?.scope === 'scene' && s.scene ? [s.scene] : (s?.layers ?? [...new Set(pickedKeyInput().map((k) => k.element))]);
   quote({
     kind: 'moment',
-    composition: composition(),
+    composition: noteComposition(),
     t: +t.toFixed(3),
     ...(to !== undefined ? { to: +to.toFixed(3) } : {}),
     ...(s?.region ? { region: s.region } : {}),
@@ -701,7 +721,10 @@ export function pickedTracks() {
   const s = selection();
   if (s?.scope === 'track' && s.track) return [s.track];
   const ls = s?.layer ? [s.layer] : (s?.layers ?? []);
-  return (timeline()?.tracks ?? []).filter((t) => t.parts.some((p) => ls.includes(p.layer))).map((t) => t.track);
+  const tracks = timeline()?.tracks ?? [];
+  // an element the timeline does not list (one a composition it imports draws, picked on the frame) is hidden by itself
+  const own = ls.filter((l) => !tracks.some((t) => t.parts.some((p) => p.layer === l)));
+  return [...tracks.filter((t) => t.parts.some((p) => ls.includes(p.layer))).map((t) => t.track), ...own];
 }
 /** Whether every track of what is picked is hidden on the preview. */
 export const pickedHidden = () => {

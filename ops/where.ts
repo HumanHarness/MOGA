@@ -8,6 +8,7 @@ import { docLayers, findElement, groupAtTime, groupOf, layersOf, migrate } from 
 import type { Compiled, Where, WhereElement } from '../core/types.ts';
 import type { Project } from './project.ts';
 import { elementsAbout } from './feedback.ts';
+import { tsxLive, tsxPlaceOf, tsxWhere, type TsxWhere } from './tsx-where.ts';
 export type { Where, WhereElement } from '../core/types.ts';
 
 /** Elements given in full; past that, by id. */
@@ -30,8 +31,30 @@ function nestingOf(c: Compiled, group: string): string[] {
   return out;
 }
 
+/** The part of t..to (or the moment t) an element on screen from start to end is in, on the film's clock; none when it
+ * is not on screen then. A moment at its end is past it, as the frame there no longer draws it. */
+function partOf(span: { start: number; end: number }, t: number, to?: number): { from: number; to: number } | undefined {
+  if (to === undefined) return t >= span.start && t < span.end ? { from: t, to: t } : undefined;
+  const from = Math.max(t, span.start);
+  const end = Math.min(to, span.end);
+  return end > from ? { from, to: end } : undefined;
+}
+
+/** The part of the moment or stretch an element is in, on the film's clock and on its own (none when it is not in it). */
+function partsOf(span: { start: number; end: number }, t: number, to?: number): Pick<WhereElement, 'inRange' | 'own'> {
+  const r3 = (x: number) => +x.toFixed(3);
+  const part = partOf(span, t, to);
+  if (!part) return {};
+  return {
+    ...(to !== undefined ? { inRange: { start: r3(part.from), end: r3(part.to) } } : {}),
+    own: { start: r3(part.from - span.start), ...(to !== undefined ? { end: r3(part.to - span.start) } : {}) },
+  };
+}
+
 /** Where feedback at `at` on `composition` points, as the composition is now. */
 export function whereOf(p: Project, composition: string, at: WhereAt): Where {
+  const tsx = tsxWhere(p, composition);
+  if (tsx) return whereOfTsx(tsx, composition, at);
   const c = p.compiled({ composition });
   const doc = migrate(p.get('compositions', composition));
   const fps = c.meta.fps ?? 30;
@@ -58,6 +81,7 @@ export function whereOf(p: Project, composition: string, at: WhereAt): Where {
         nesting: l ? nestingOf(c, l.group) : nested && nested.parent !== null ? nestingOf(c, nested.parent) : [],
         start: r3(span?.start ?? 0),
         end: r3(span?.end ?? 0),
+        ...(span ? partsOf(span, at.t, to) : {}),
       },
     ];
   });
@@ -75,6 +99,37 @@ export function whereOf(p: Project, composition: string, at: WhereAt): Where {
     ...(at.region ? { region: { x: Math.round(at.region.x), y: Math.round(at.region.y), w: Math.round(at.region.w), h: Math.round(at.region.h) } } : {}),
     elements: full,
     ...(ids.length > WHERE_MAX ? { more: ids.slice(WHERE_MAX) } : {}),
+  };
+}
+
+/** whereOf for a composition written in TSX, read from its file: each element by the name edit_tsx takes, its tag as
+ * its type, its file and lines as its pointer (`compositions/<name>.tsx#L7-9`), its stretch and its part of the moment. */
+function whereOfTsx(w: TsxWhere, composition: string, at: WhereAt): Where {
+  const r3 = (x: number) => +x.toFixed(3);
+  const to = at.to !== undefined && at.to > at.t ? at.to : undefined;
+  const named = [...(at.layer ? [at.layer] : []), ...(at.layers ?? [])];
+  const els = named.length ? named.flatMap((n) => tsxPlaceOf(w, n) ?? []) : tsxLive(w, at.t, to);
+  const full = els.slice(0, WHERE_MAX).map((e): WhereElement => ({
+    id: e.name,
+    type: e.tag,
+    pointer: `${w.file}#L${e.from}${e.to > e.from ? `-${e.to}` : ''}`,
+    nesting: [],
+    start: e.start,
+    end: e.end,
+    ...partsOf(e, at.t, to),
+  }));
+  const one = at.layer && !at.layers?.length ? tsxPlaceOf(w, at.layer) : undefined;
+  return {
+    composition,
+    ...(at.version ? { version: at.version } : {}),
+    t: r3(at.t),
+    frame: Math.round(at.t * w.fps),
+    ...(to !== undefined ? { to: r3(to), toFrame: Math.round(to * w.fps) } : {}),
+    ...(one ? { elementT: r3(Math.max(0, at.t - one.start)) } : {}),
+    about: named.length ? 'elements' : at.region ? 'region' : 'frame',
+    ...(at.region ? { region: { x: Math.round(at.region.x), y: Math.round(at.region.y), w: Math.round(at.region.w), h: Math.round(at.region.h) } } : {}),
+    elements: full,
+    ...(els.length > WHERE_MAX ? { more: els.slice(WHERE_MAX).map((e) => e.name) } : {}),
   };
 }
 
@@ -110,6 +165,13 @@ export function whereOfNote(
     return undefined;
   }
 }
+
+/** An element's times as the agent's prompt says them: its stretch on the film's clock, and the part of the stretch it is
+ * in on the film's clock and its own (or the moment on its own clock). */
+export const elementTimeAttrs = (e: WhereElement) =>
+  ` time="${e.start}–${e.end}s"` +
+  (e.inRange ? ` in-range="${e.inRange.start.toFixed(3)}–${e.inRange.end.toFixed(3)}s"` : '') +
+  (e.own ? ` own="${e.own.start.toFixed(3)}${e.own.end !== undefined ? `–${e.own.end.toFixed(3)}` : ''}s"` : '');
 
 /** A where as the agent's prompt says it on a <note> or <moment>: the nested composition and the time in it, the
  * element's own clock, and the frames. */

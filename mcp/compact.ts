@@ -46,7 +46,7 @@ const isDoc = (r: unknown): r is Doc & Record<string, unknown> =>
 
 /** An edit's answer for an agent: ok, the version it made in the history (commit, the id a reply cites as
  * <mention kind="commit" id="…"/>; commits when it made several), the ids it added or removed (against `before`, when
- * it answered with the document), lint errors, what to look at in what it wrote (put_component's review), and whatever
+ * it answered with the document), lint errors, and whatever
  * else it said that is a short plain value (a new element's id, a name). */
 export function compactEdit(result: unknown, composition: string | undefined, before: Doc | undefined, made: string[] = []): unknown {
   const versions: Record<string, unknown> = made.length ? { commit: made.at(-1), ...(made.length > 1 ? { commits: made } : {}) } : {};

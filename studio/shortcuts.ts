@@ -5,7 +5,7 @@
 // and Shift+C quotes it. The one edit is Delete (Backspace), which takes what is picked out, as its right-click menu
 // does, undone by ⌘Z.
 import { effect, keymap, platform, signal, Storage } from 'nsh';
-import { composition, loadProject, noteOn, openTab, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
+import { composition, loadProject, noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
 import { settingsOpen } from './features/settings-open';
 import { rpc } from './api';
 import { paramWrites } from './timeline-read';
@@ -35,11 +35,14 @@ import { upOneLevel } from './features/used-in';
 import { deletePicked } from './features/delete-elements';
 import { deleteFocusedKey } from './features/key-edit';
 import { deletePickedKeys, keyPicked, pasteKeys } from './features/held-picked';
-import { splitPicked, trimToPlayhead } from './features/timeline-split';
+import { cameraCuts } from './features/timeline-rows';
+import { moveLayer, splitPicked, trimToPlayhead } from './features/timeline-split';
 import { copyPicked, duplicatePicked, pasteElements } from './features/timeline-paste';
 import { groupPicked, ungroupPicked } from './features/timeline-group';
+import { nextCameraTool } from './features/camera-tool';
 import { setParamsView, snapping } from './features/params';
-import { spaceOverPreview } from './features/preview-zoom';
+import { fitTime, zoomTimeIn, zoomTimeOut } from './features/timeline-view';
+import { canvasZoom, spaceOverPreview } from './features/preview-zoom';
 import { spaceOverGraph } from './features/graph-select';
 import { spaceOverCurve } from './features/curve-tools';
 import { columnTabs } from './features/pins';
@@ -67,7 +70,7 @@ const end = () => timeline()?.duration ?? 0;
 const toFrame = (f: number) => seek(Math.max(0, Math.min(Math.round(f), Math.max(0, Math.round(end() * fps()) - 1))) / fps());
 const frameNow = () => Math.round(playhead() * fps());
 /** Scene starts (and the end), for jumping cut to cut. */
-const cuts = () => [...new Set([...(timeline()?.scenes ?? []).map((s) => s.start), end()])].sort((a, b) => a - b);
+const cuts = () => [...new Set([...(timeline()?.scenes ?? []).map((s) => s.start), ...cameraCuts(), end()])].sort((a, b) => a - b);
 
 /** Undo or redo the last change to the project, a person's or an agent's, and say which (its keys, and the play
  * bar's buttons). */
@@ -254,7 +257,8 @@ export const ACTIONS: Action[] = [
     // the pick toolbar's 批注: the words on what is picked; nothing picked, what the preview shows, whole, at the playhead
     keys: 'c',
     run: () => {
-      if ((!composition() && !noteOn()) || !free()) return;
+      // a composition's tab, in JSON or in TSX, or a library item that takes notes
+      if (!noteAt() || !free()) return;
       if ((selection() || keyPicked().size) && !subject()) sayAboutIt();
       else commentOnPreviewed();
     },
@@ -317,6 +321,23 @@ export const ACTIONS: Action[] = [
     run: toggleHide,
   },
   {
+    id: 'canvas-fit',
+    get label() {
+      return tr('shortcut.canvas_fit');
+    },
+    // the preview's canvas (preview-zoom.tsx), as in Figma
+    keys: 'shift+1',
+    run: () => canvasZoom()?.whole(),
+  },
+  {
+    id: 'canvas-actual',
+    get label() {
+      return tr('shortcut.canvas_actual');
+    },
+    keys: 'shift+0',
+    run: () => canvasZoom()?.to(1),
+  },
+  {
     id: 'snap',
     get label() {
       return tr('shortcut.snap');
@@ -324,6 +345,31 @@ export const ACTIONS: Action[] = [
     // the magnet (the play bar's and the timeline's): drags stop at the playhead, edges, keyframes and whole seconds
     keys: 's',
     run: () => setParamsView({ snap: !snapping() }),
+  },
+  // the timeline's time zoom (timeline-view.ts), as the keys of §7.6: = in, - out, \ the whole composition
+  {
+    id: 'time-zoom-in',
+    get label() {
+      return tr('shortcut.time_zoom_in');
+    },
+    keys: 'plus',
+    run: zoomTimeIn,
+  },
+  {
+    id: 'time-zoom-out',
+    get label() {
+      return tr('shortcut.time_zoom_out');
+    },
+    keys: 'minus',
+    run: zoomTimeOut,
+  },
+  {
+    id: 'time-zoom-fit',
+    get label() {
+      return tr('shortcut.time_zoom_fit');
+    },
+    keys: '\\',
+    run: fitTime,
   },
   {
     id: 'delete',
@@ -344,6 +390,22 @@ export const ACTIONS: Action[] = [
     // what is picked leaves the composition and, in a track composition, what comes after closes the gap
     keys: 'shift+backspace',
     run: () => void deletePicked({ ripple: true }),
+  },
+  {
+    id: 'layer-up',
+    get label() {
+      return tr('rail.move_up');
+    },
+    keys: 'mod+]',
+    run: () => moveLayer('forward'),
+  },
+  {
+    id: 'layer-down',
+    get label() {
+      return tr('rail.move_down');
+    },
+    keys: 'mod+[',
+    run: () => moveLayer('backward'),
   },
   {
     id: 'trim-head',
@@ -418,6 +480,15 @@ export const ACTIONS: Action[] = [
     run: () => void (pasteKeys() || pasteElements()),
   },
   {
+    id: 'camera-tool',
+    get label() {
+      return tr('shortcut.camera_tool');
+    },
+    // on a composition with a camera: 选择 → 环绕 → 平移 → 推拉 on the preview (camera-tool.tsx); C stays 评论
+    keys: 'shift+v',
+    run: nextCameraTool,
+  },
+  {
     id: 'cite',
     get label() {
       return tr('shortcut.cite');
@@ -425,7 +496,7 @@ export const ACTIONS: Action[] = [
     // the toolbar's 引用: what is picked, else what the preview shows (批注's subject); into the composer, not sent
     keys: 'shift+c',
     run: () => {
-      if (!composition() || !free()) return;
+      if (!noteComposition() || !free()) return;
       if ((selection() || keyPicked().size) && !subject()) quoteSelection(selection());
       else quotePreviewed();
     },

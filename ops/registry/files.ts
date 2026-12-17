@@ -2,15 +2,20 @@
 // few MB at a time (upload_part), so the person sees its bytes go in and no request holds a whole video as text, then
 // import_file (upload=<id>) takes the whole file. Part of the operation registry (DP6): ops/registry.ts lists these in
 // OPERATIONS at their place.
+import { sourceUses } from './source-uses.ts';
 import os from 'node:os';
 import { rpcOperation, type Operation } from '../operation.ts';
-import { findMedia } from '../references.ts';
+import { findMedia, listMedia } from '../references.ts';
+import { idOf } from '../media-ids.ts';
 import { reportTo } from '../download.ts';
 import { fetchLater, kindOf, mediaLater } from '../media-later.ts';
 import { mediaStates } from '../media-state.ts';
 import { liveBring, liveMedia } from '../live-sync.ts';
 import { mediaUsed } from '../media-used.ts';
 import { TSX_OPERATIONS } from './tsx.ts';
+import { CAMERA_OPERATIONS } from './tsx-camera.ts';
+import { CAMERA_MOVE_OPERATIONS } from './tsx-camera-moves.ts';
+import { SPEED_OPERATIONS } from './tsx-speed.ts';
 
 /** The library's rows for compositions written in TSX (browse). */
 export { tsxRows } from './tsx.ts';
@@ -30,6 +35,12 @@ export function takeUpload(id: string, name?: string): Buffer {
 }
 
 export const FILE_OPERATIONS: Operation[] = [
+  rpcOperation('list_media', {
+    fr: 'FR1',
+    description:
+      "Pictures, sounds and subtitle files under media/ (videos are search kind reference): path in the project (media/…), id (an element's src, a message or a note names it as media:<id>, which holds when the file moves), name, kind and size in bytes. These are what a person @-mentions by name in the Studio.",
+    run: (ctx) => listMedia(ctx.project.dir).map((m) => ({ ...m, id: idOf(ctx.project.dir, m.path) })),
+  }),
   {
     name: 'find_media',
     fr: 'FR1',
@@ -64,6 +75,13 @@ export const FILE_OPERATIONS: Operation[] = [
         : fetchLater(ctx.project.dir, { only: i.path, ...reportTo(ctx) }).then((got) => (got.length && ctx.onChange?.({ op: 'fetch_media', input: i }), got));
     },
   }),
+  rpcOperation('source_uses', {
+    fr: 'FR1',
+    description:
+      'List each placement of one media file by composition and element. Includes literal TSX sources with their node when applicable. Skips unreadable compositions.',
+    positional: ['path'],
+    run: (ctx, i) => sourceUses(ctx.project, i.path),
+  }),
   rpcOperation('media_state', {
     fr: 'FR1',
     description:
@@ -96,4 +114,7 @@ export const FILE_OPERATIONS: Operation[] = [
   }),
   // compositions written in TSX, read and edited by their layers' nodes
   ...TSX_OPERATIONS,
+  ...CAMERA_OPERATIONS,
+  ...CAMERA_MOVE_OPERATIONS,
+  ...SPEED_OPERATIONS,
 ];

@@ -1,5 +1,5 @@
 // The rules on how a component is written (core/component-lint.ts): many params grouped by the visible part of the
-// picture they change (component/param-groups, in lint and in put_component's answer), and a part moved by keyframing a
+// picture they change (component/param-groups, in lint), and a part moved by keyframing a
 // position attr, which should be its own element (component/moving-part), while a shape's own size is left alone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,10 +7,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { seedComponent, tmpProject } from './helpers.ts';
 import { COMPONENT_ERRORS, isPositionAttr, paramGroupFinding, ungroupedParams } from '../core/component-lint.ts';
 import { lintDoc } from '../core/lint.ts';
-import { compactEdit } from '../mcp/compact.ts';
+import { checkSchema } from '../ops/components.ts';
 import type { PropSchema } from '../core/types.ts';
 import { patchJson } from './patch-json.ts';
 
@@ -45,22 +45,11 @@ test('a position attr is told from a shape of its own', () => {
   assert.ok(!isPositionAttr('badgeX', { type: 'number' }));
 });
 
-test('put_component answers which params have no group; a group must be a string', async () => {
-  const ctx = createContext(tmpProject());
-  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
-  const loose = await run('put_component', { tag: 'x-card', code: CODE, schema: card(['标题', '标题', undefined, '注释', '注释', '整体', undefined]) });
-  assert.deepEqual(
-    loose.review.map((r: any) => [r.rule, r.message]),
-    [['component/param-groups', '<x-card> has 7 params and 2 have no "x-moga-group": p2, p6']],
-  );
-  // an outside agent gets it too (MCP answers an edit with only what it needs next)
-  assert.deepEqual((compactEdit(loose, undefined, undefined) as any).review, loose.review);
-  const grouped = await run('put_component', { tag: 'x-card', schema: card(['标题', '标题', '标题', '注释', '注释', '整体', '整体']) });
-  assert.equal(grouped.review, undefined);
-  await assert.rejects(
-    run('put_component', { tag: 'x-card', schema: { properties: { a: { type: 'string', 'x-moga-group': 3 } } } }),
-    /x-moga-group must be a string/,
-  );
+test('schemas name ungrouped params and reject a non-string group', () => {
+  const loose = paramGroupFinding('x-card', card(['标题', '标题', undefined, '注释', '注释', '整体', undefined]));
+  assert.equal(loose?.message, '<x-card> has 7 params and 2 have no "x-moga-group": p2, p6');
+  assert.equal(paramGroupFinding('x-card', card(['标题', '标题', '标题', '注释', '注释', '整体', '整体'])), null);
+  assert.throws(() => checkSchema('x-card', { properties: { a: { type: 'string', 'x-moga-group': 3 } } }), /x-moga-group must be a string/);
 });
 
 test('lint names ungrouped params once per component, and a keyframed position attr as a part to make its own element', async () => {
@@ -69,7 +58,7 @@ test('lint names ungrouped params once per component, and a keyframed position a
   const schema = card(Array(7).fill(undefined));
   schema.properties.offsetX = { type: 'number', default: 0, 'x-m3e-animatable': true } as PropSchema;
   schema.properties.width = { type: 'number', default: 100, 'x-m3e-animatable': true } as PropSchema;
-  await run('put_component', { tag: 'x-card', code: CODE, schema });
+  seedComponent(ctx.project.dir, { tag: 'x-card', code: CODE, schema });
   const scene = (await run('get_composition', { name: 'teaser' })).elements.findIndex((s: any) => s.id === 'action');
   const layer = (id: string, anim: unknown[]) => ({
     id,
@@ -94,7 +83,7 @@ test('lint names ungrouped params once per component, and a keyframed position a
   assert.equal(groups.length, 1);
   assert.equal(groups[0].severity, 'review');
   assert.match(groups[0].message, /^<x-card> has 9 params and none has an "x-moga-group": p0, p1, p2, p3, p4, p5, p6, offsetX, width$/);
-  // a soft finding is no reason for preview_component to refuse the component
+  // a soft finding is no reason for look to refuse the component
   assert.deepEqual([...COMPONENT_ERRORS].sort(), ['component/build', 'component/prop', 'component/unknown']);
 });
 

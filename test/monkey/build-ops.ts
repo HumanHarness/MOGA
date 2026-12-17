@@ -1,7 +1,7 @@
 // What makes compositions and components, or brings them from elsewhere, beyond the rows of the audit
 // (docs/decisions/render-graph.md): elements moved into a composition of their own (nest_elements), inline groups made
-// files (separate_compositions), an empty composition (new_composition), a project component started
-// (new_component) or brought from a package (import_package, hub_import), a keyframe segment (set_keyframe), and another project's
+// files (separate_compositions), an empty composition (new_composition), a project component
+// brought from a package (import_package, hub_import), a keyframe segment (set_keyframe), and another project's
 // tokens and compositions: copied (import_tokens, import_item), changed there, and written back (update_original).
 // A sound under a composition and the feedback clips' height change no frame: they are silent.
 import type { Layer } from '../../core/types.ts';
@@ -61,11 +61,9 @@ export const BUILD: Operation[] = [
   },
   {
     category: 'build',
-    name: 'new-component',
+    name: 'write-component',
     enabled: (s) => !s.library.components.includes('mk-new'),
-    make: () => ({ op: 'new_component', input: { tag: 'mk-new' } }),
-    // a folder that holds only its schema (its code taken back alone, review_change): put_component finishes it
-    refused: /exists already/,
+    make: (s) => ({ op: 'import_package', input: { path: s.elsewhere.package, as: 'mk-new', replace: true } }),
   },
   {
     category: 'build',
