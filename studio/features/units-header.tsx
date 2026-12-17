@@ -1,7 +1,8 @@
 // A text's 逐字动画 group header (docs/decisions/text-animators.md §2, §3), the same on the timeline panel and under
 // the text's row in a TSX composition's tab: the animator's settings, none keyframed. How the text splits (split), how
 // far apart its units start (stagger), whether each shows only inside its line (unitMask), and + to add a unit value with
-// an entrance at the playhead (and a split and stagger when the text has none). Its name right-clicked takes the
+// an entrance at the playhead (and a split and stagger when the text has none), or a named animator in place of the
+// text's own. Its name right-clicked takes the
 // animator away. Each place reads the text its own way and writes through its own path (the timeline: set_tsx_attrs,
 // which agents have too; the tab: its file's edit queue). The rows under it are ordinary value rows; the timeline's
 // lane under the header is timeline-units.tsx.
@@ -10,6 +11,8 @@ import { t as tr } from 'nsh/i18n';
 import type { ElementParams } from '../../core/params.ts';
 import {
   addUnitValue,
+  PRESETS,
+  presetSets,
   isUnitValue,
   removeAnimator,
   SPLITS,
@@ -130,6 +133,19 @@ export function UnitsHeader(props: {
       },
       testID: `${test('add')}-${u.attr}`,
     }));
+  // a named animator replaces the text's own, at the playhead (docs/decisions/text-animators.md §6)
+  const presets = (): MenuEntries => [
+    { type: 'separator' as const },
+    ...PRESETS.map((p) => ({
+      label: tr(`timeline.units_preset_${p.id}`),
+      icon: 'wand-sparkles' as const,
+      onSelect: () => {
+        const now = a();
+        if (now) void write(presetSets(now.written, p.id, untracked(playhead) - now.start));
+      },
+      testID: `${test('preset')}-${p.id}`,
+    })),
+  ];
   const orderOpener = menuOpener();
   // which unit goes first and how the delays spread: each a written attribute, taken away at its default
   const order = (): MenuEntries => {
@@ -227,15 +243,8 @@ export function UnitsHeader(props: {
           </>
         )}
       </If>
-      <RightMenu class="" items={add} opener={opener}>
-        <IconButton
-          icon="plus"
-          label={tr('timeline.units_add')}
-          size="sm"
-          disabled={locked() || add().length === 0}
-          onPress={opener.hold}
-          testID={test('add')}
-        />
+      <RightMenu class="" items={() => [...add(), ...presets()]} opener={opener}>
+        <IconButton icon="plus" label={tr('timeline.units_add')} size="sm" disabled={locked()} onPress={opener.hold} testID={test('add')} />
       </RightMenu>
     </View>
   );
