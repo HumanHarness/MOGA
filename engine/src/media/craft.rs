@@ -501,8 +501,9 @@ mod tests {
         assert_eq!(clip.timing().times.len(), 25);
         for i in [20, 3, 4, 0] {
             let p = clip.frame(i).unwrap();
-            // Y′ in the top 10 bits of 16: frame i was coded at 8 × i + 16
-            let y = u16::from_le_bytes([p.pixels[0], p.pixels[1]]) >> 6;
+            // Y′ in the top 10 bits of 16: frame i was coded at 8 × i + 16 (read back when it went straight to the GPU)
+            let px = p.packed();
+            let y = u16::from_le_bytes([px[0], px[1]]) >> 6;
             assert!(
                 y.abs_diff(i as u16 * 8 + 16) <= 1,
                 "frame {i} came back as Y′ {y}"
