@@ -83,9 +83,12 @@ at each GPU call (10.7 frames/s, 248 ms at p95). Uploading with `Queue::write_te
 thread a copy of each frame into a staging buffer wgpu made for it, and the submit the allocation and release of that
 buffer (8–12 ms and 10–28 ms a frame at 4K). Now the worker that decoded a frame copies it into a buffer of the
 renderer's device that stays allocated (`media::staging`: mapped for writing, rows padded to 256 bytes), and the
-renderer only records a copy from it, with every picture's copies and conversions in one submission a frame; the buffer
-is mapped again once the GPU has read it. The buffers are bounded by the read-ahead budget (`AHEAD_BYTES`); a frame
-staged past it, or drawn by another renderer, is uploaded from its pixels as before.
+renderer only records a copy from it, with every picture's copies and conversions in one submission a frame. The
+buffer then holds the frame in place of its pixels, which go back to the decoder's pool at once, so a frame read ahead
+is held once (#1822: staged alongside its pixels, it had cost 300–600 MB more on BEAR-PC); a frame drawn again after its
+texture was let go is copied from it again, and the CPU, which never reads a preview frame, reads it back from the GPU.
+The buffer is mapped again once the picture is dropped and the GPU has read it. The buffers are bounded by the read-ahead
+budget (`AHEAD_BYTES`); a frame past it keeps its pixels and is uploaded from them as before.
 
 **Places on the hardware decoder (#1656).** How many clips decode on the GPU follows the machine, not a fixed count
 (`media::places`). Video memory bounds the places: a clip gets one only while the adapter's budget holds the dozen
@@ -255,7 +258,7 @@ The proposal:
 
 <a id="speed"></a>
 _Accepted (#1794). Built: keyed speed and time remap on `<Video>` and `<Group>` (`Node::own_time`,
-`eval::keys::integral`), set_speed (#1795). Not yet: freeze frames (#1796), sound at another speed (#1797)._
+`eval::keys::integral`), set_speed (#1795), freeze frames (#1796). Not yet: sound at another speed (#1797)._
 
 A `<Video>` shows source second `s(t) = offset + ∫ speed(τ) dτ` from its `start` to `t` (on its parent's clock), and a
 `<Group>` gives its children the same. Multiplying the elapsed time by the speed now, as before, made a keyed speed
@@ -274,6 +277,16 @@ model of its own. `time`, keyed, says the source second directly instead (After 
 - **Compared.** FilmCraft (Premiere's model) keeps a constant speed, reverse, maintain pitch and a whole-clip frame hold,
   and stores time-remap speed keys without reading them when it picks a frame. EffectCraft (After Effects') has time
   stretch, time remap and freeze frames as remaps.
+
+<a id="freeze"></a>
+**Freeze frames.** freeze_frame holds the frame a video shows at a moment (two seconds by default, as Premiere's and
+FilmCraft's Insert Frame Hold Segment do): the clip is cut there, a clip of the same file at speed 0 starting at that
+source second comes in, and the rest of the clip comes on that much later. Held at its first frame, the whole clip comes
+later; held at its end, its last frame stays after it and nothing moves. Only that clip moves: a composition of layers
+has no ripple, so what is beside it keeps its time. The held clip is an ordinary clip, so it is trimmed, moved and
+deleted as one. A clip's tail dragged past the end of its file holds its last frame (the engine keeps it, as
+EffectCraft's Freeze On Last Frame does). The timeline hatches both, a clip at speed 0 and the stretch past its file's
+end, and marks them 定格. A video with a keyed speed or a remapped time holds a frame in its keyframes instead.
 
 ## Ownership
 
