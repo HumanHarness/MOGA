@@ -178,6 +178,8 @@ export const AREAS: [string, string[]][] = [
       'transform_elements',
       'slip_elements',
       'separate_audio',
+      'cut',
+      'find_silence',
       'split_element',
       'delete_elements',
       'move_elements',

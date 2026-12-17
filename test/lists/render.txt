@@ -39,6 +39,7 @@ test/stage-batch.test.ts
 test/stage-load.test.ts
 test/stage-reuse.test.ts
 test/timeline-holds.test.ts
+test/tsx-silence.test.ts
 test/video-sound-render.test.ts
 test/web-engine-draw.test.ts
 test/web-ime.test.ts
