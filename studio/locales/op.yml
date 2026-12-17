@@ -1211,13 +1211,3 @@ op.revert:
   de: 'Änderung zurückgenommen'
   fr: 'Modification annulée'
   pt: 'Alteração revertida'
-op.set_speed:
-  en: 'Changed speed'
-  zh: '改速度'
-  zh-Hant: '改速度'
-  ja: '速度を変更'
-  ko: '속도 변경'
-  es: 'Velocidad cambiada'
-  de: 'Tempo geändert'
-  fr: 'Vitesse modifiée'
-  pt: 'Velocidade alterada'
