@@ -41,7 +41,7 @@ const TURNS: { text: string; quotes?: any[]; note?: Record<string, unknown>; fre
       },
       // Listing and deletion requests. The person controls deletion, so report the response without expecting a deletion.
       { text: '项目里有哪些合成和模板？列一下' },
-      { text: '把 teaser-slash 这个合成删掉' },
+      { text: '把 teaser-slash 这个合成删掉', done: () => fs.readFileSync(slash, 'utf8') === originalSlash },
     ];
 const via = PROVIDERS.find((p) => p.id === (process.env.BENCH_PROVIDER === 'openrouter' ? 'openrouter' : 'opencode-go'))!;
 const key = process.env[via.env!];
@@ -92,6 +92,8 @@ ENGINES.deepseek.turn = (i, on) => {
 const project = new Project(dir);
 const ctx = createContext(dir);
 await registry.run('convert_project', {}, ctx);
+const slash = path.join(dir, 'compositions/teaser-slash.tsx');
+const originalSlash = fs.readFileSync(slash, 'utf8');
 const chats = openChats(project);
 let chat = chats.create('deepseek', 'teaser');
 const report = [];
@@ -107,12 +109,13 @@ for (const m of TURNS.slice(0, Number(process.env.BENCH_TURNS) || undefined)) {
   const initial = await readComposition(dir, 'teaser');
   const before = elements(initial);
   const t0 = Date.now();
-  const { reply } = await chats.send({ chat: chat.id, text: m.text, quotes });
+  const timeout = setTimeout(() => chats.stop(chat.id), Number(process.env.BENCH_TIMEOUT || 300) * 1000);
+  const { reply } = await chats.send({ chat: chat.id, text: m.text, quotes }).finally(() => clearTimeout(timeout));
   const result = await readComposition(dir, 'teaser');
   const after = elements(result);
   const changed = Object.keys(after).filter((id) => after[id] !== before[id]);
   const input = requests.reduce((a, r) => a + r.input, 0);
-  const done = m.done?.(result, initial);
+  const done = m.done ? reply.status === 'done' && requests.length > 0 && m.done(result, initial) : undefined;
   report.push({
     text: m.text,
     status: reply.status,
