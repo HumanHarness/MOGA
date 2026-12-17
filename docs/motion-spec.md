@@ -244,3 +244,26 @@ where the path has no extent. A text shares one gradient across its layout, incl
 Keep the gradient kind, direction or radial geometry, and stop count the same across keys. Each stop moves to
 its next percentage and changes colour with the keyframe easing. At 0.5 seconds the example's stops are at 10%
 and 90%. Colour keys interpolate in premultiplied sRGB. To animate from a solid colour, repeat it at every stop.
+
+## 10. Text reveal in MOGA TSX
+
+Animate `reveal` from 0 to 1 on a `<Text>` to open a word from the left. The engine measures the whole
+word in its font, reserves that fraction of its natural width and clips the glyphs to the same width.
+At 0 the word takes no width and draws nothing. At 1 it matches the natural layout. In a `<Row>` the
+neighbours move as the word opens. `reveal` takes precedence over `w`. Omit `reveal` to keep the usual
+text box, where even `w={0}` can draw glyphs.
+
+```tsx
+<Row id="words" x={320} y={180} gap={12}>
+  <Text id="a" text="one" />
+  <Text
+    id="b"
+    text="middle"
+    reveal={[
+      { at: 0, value: 0 },
+      { at: 1, value: 1 },
+    ]}
+  />
+  <Text id="c" text="two" />
+</Row>
+```

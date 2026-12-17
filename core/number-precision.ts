@@ -98,6 +98,7 @@ const RATIO = new Set([
   'life',
   'duration',
   'time',
+  'reveal',
   'typed',
   'value',
   'zoom',
