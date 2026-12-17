@@ -46,7 +46,7 @@ export const COLUMNS: Record<Column, { icon: IconName; label: () => string }> = 
   muted: { icon: 'volume-2', label: () => tr('timeline.col_sound') },
   sync: { icon: 'link', label: () => tr('timeline.col_sync') },
   depth: { icon: 'box', label: () => tr('timeline.col_depth') },
-  blur: { icon: 'timer', label: () => tr('timeline.col_blur') },
+  blur: { icon: 'motion-blur', label: () => tr('timeline.col_blur') },
   parent: { icon: 'link', label: () => tr('timeline.col_parent') },
 };
 
