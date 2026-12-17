@@ -66,7 +66,8 @@ export async function look(ctx: Context, i: In): Promise<{ file: string; frames:
     (i.reference && filePath(ctx.project.dir, String(i.reference))) ?? (media && mediaKind(media) === 'video' ? media : undefined) ?? e?.reference;
   let files: Still[];
   let name: string;
-  // a note or mark with no time asked for: the frames it kept, as the person saw them when writing it
+  // a note or mark with no time asked for: the frames it kept, as the person saw them when writing it, the part they
+  // circled drawn on them in the annotation red
   const kept = e?.still && !i.reference && !media && i.t === undefined && i.from === undefined && i.to === undefined && !i.element ? [e.still, e.stillEnd] : [];
   if (kept[0]) {
     name = `example-${e!.id}`;
@@ -78,6 +79,8 @@ export async function look(ctx: Context, i: In): Promise<{ file: string; frames:
         t: at[k],
         file: path.join(ctx.project.dir, f),
         label: 'as written',
+        // a reference's judged frame has its region drawn on it already (referenceStill)
+        ...(e!.region && !e!.reference ? { region: e!.region } : {}),
       }));
   } else if (media && !ref) {
     if (mediaKind(media) !== 'image') throw new Error(`look shows pictures and videos; "${media}" is ${mediaKind(media) ?? 'neither'}`);

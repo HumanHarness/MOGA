@@ -26,8 +26,8 @@ export const outlineBox = (p: [number, number][]): Region => {
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 };
 
-/** A freehand region over the frame (frame pixels), closed back to its first point: a solid edge and nothing inside, so
- * the colours in it are seen as they are, as the marquee does. */
+/** A freehand region over the frame (frame pixels), closed back to its first point: a solid edge in the annotation red
+ * and nothing inside, so the colours in it are seen as they are, as the marquee does. */
 export function Outline(props: { points: [number, number][]; testID: string }) {
   return (
     <Canvas
@@ -42,7 +42,7 @@ export function Outline(props: { points: [number, number][]; testID: string }) {
         cx.moveTo(p[0]![0], p[0]![1]);
         for (const [x, y] of p.slice(1)) cx.lineTo(x, y);
         cx.closePath();
-        cx.strokeStyle = token('primary') as string;
+        cx.strokeStyle = token('annotation') as string;
         cx.lineWidth = LASSO_EDGE;
         cx.lineJoin = 'round';
         cx.stroke();

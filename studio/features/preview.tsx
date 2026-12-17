@@ -138,11 +138,11 @@ function PickedRegion(props: { width: number }) {
             style={{ left: s()!.region!.x * k(), top: s()!.region!.y * k(), width: s()!.region!.w * k(), height: s()!.region!.h * k(), pointerEvents: 'none' }}
             testID="picked-region"
           >
-            {/* the marquee's own solid 2 pt edge, so it stays as drawn while the playhead moves through its stretch */}
-            <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
-            <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
-            <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
-            <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
+            {/* the marquee's own solid 2 pt edge in the annotation red, so it stays as drawn while the playhead moves through its stretch */}
+            <View class="absolute inset-x-0 top-0 h-0.5 bg-annotation" />
+            <View class="absolute inset-x-0 bottom-0 h-0.5 bg-annotation" />
+            <View class="absolute inset-y-0 left-0 w-0.5 bg-annotation" />
+            <View class="absolute inset-y-0 right-0 w-0.5 bg-annotation" />
           </View>
         }
       >
@@ -347,12 +347,12 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
           <Outline points={trail()} testID="lasso" />
         </If>
         <If when={!trail().length && box() && (box()!.w >= DRAG_SLOP || box()!.h >= DRAG_SLOP)}>
-          {/* a solid 2 pt edge and nothing inside: a tint over it would change the colours being judged */}
+          {/* a solid 2 pt edge in the annotation red and nothing inside: a tint over it would change the colours being judged */}
           <View class="absolute" style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h, pointerEvents: 'none' }} testID="marquee">
-            <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
-            <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
-            <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
-            <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
+            <View class="absolute inset-x-0 top-0 h-0.5 bg-annotation" />
+            <View class="absolute inset-x-0 bottom-0 h-0.5 bg-annotation" />
+            <View class="absolute inset-y-0 left-0 w-0.5 bg-annotation" />
+            <View class="absolute inset-y-0 right-0 w-0.5 bg-annotation" />
           </View>
         </If>
       </View>

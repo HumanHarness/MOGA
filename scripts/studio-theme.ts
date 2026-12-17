@@ -19,7 +19,7 @@ registerHooks({
 });
 const { argbFromHex, hexFromArgb, Hct, SchemeTonalSpot, TonalPalette } = await import('@material/material-color-utilities');
 
-import { LABELS, LABEL_SOURCE } from '../core/labels.ts';
+import { ANNOTATION, LABELS, LABEL_SOURCE } from '../core/labels.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 type Tok = { $value: string; $extensions?: { 'm3e.modes'?: Record<string, string> } };
@@ -98,8 +98,6 @@ const ROLES: Record<string, string> = {
   scrim: 'scrim',
 };
 // a good example: M3 Expressive's forest-green scheme, so good and bad never read as the same colour
-/** The red a reviewer circles a mistake in. */
-const ANNOTATION = '#ff3b30';
 const GOOD = { good: 'primary-container', 'good-foreground': 'on-primary-container', 'good-strong': 'primary' };
 
 // where the colour goes: the theme colour is a highlight on the 10-20 % of the screen that has a colour of its own (a

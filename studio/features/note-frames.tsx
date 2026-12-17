@@ -37,8 +37,8 @@ function KeptFrame(props: { note: Note; file: string; label?: string }) {
           testID="note-frame"
         />
         <If when={region()}>
-          {/* the annotation red, as a reviewer circles a mistake on a print: the same in both themes, since it is drawn on footage */}
-          <Box r={region()!} edge="bg-annotation" testID="note-frame-region" />
+          {/* in the annotation red, as everywhere a part is circled */}
+          <Box r={region()!} testID="note-frame-region" />
         </If>
       </View>
       <If when={props.label}>
