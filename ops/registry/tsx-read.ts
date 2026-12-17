@@ -20,6 +20,7 @@ import type { MappingInput } from '../../core/mapping-input.ts';
 import { drivers, earlier, planMapping, readMap } from '../../core/tsx-mapping.ts';
 import { layerRef, valueOf } from '../../core/tsx-values.ts';
 import { numberOf } from '../../core/tsx-time.ts';
+import { isTrackTree, switchOf } from '../../core/tsx-tracks.ts';
 import { probeMedia } from '../media-read.ts';
 import { videoPath } from '../media-ids.ts';
 import { tsxCameras, compileTsx, tsxBoxesAt, tsxProps, type TsxProp, type TsxBox, type TsxDiagnostic, type TsxElement } from '../tsx-compile.ts';
@@ -463,7 +464,8 @@ function holdsOf(el: TsxEl, at: number, clip: { start: number; end: number }, le
 
 export async function tsxTimelineRows(ctx: Context, rel: string): Promise<TimelineRows> {
   const c = (await compiled(ctx, rel)).composition;
-  const root = parseTsx(fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8')).root[0]!;
+  const tree = parseTsx(fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8'));
+  const root = tree.root[0]!;
   const plan = root.children.some((el) => el.tag === 'Camera') ? await tsxCameras(ctx.project.dir, rel) : null;
   const rows: TimelineRow[] = [];
   const groups: NonNullable<TimelineRows['groups']> = [];
@@ -541,7 +543,10 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       }
     }
   };
-  walk(root.children, c.elements, [root.id], 0, c.duration);
+  // a track composition's clips are compiled side by side, as if no track held them (each on the composition's clock)
+  const tracked = isTrackTree(tree);
+  if (tracked) for (const t of root.children) if (t.tag === 'Track') walk(t.children, c.elements, [root.id, t.id], 0, c.duration);
+  if (!tracked) walk(root.children, c.elements, [root.id], 0, c.duration);
   // the composition's markers, for the ruler
   const text = (el: TsxEl, a: string) => {
     const v = el.attrs[a] === undefined ? null : valueOf(el.attrs[a]);
@@ -550,8 +555,35 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
   const markers = root.children
     .filter((el) => el.tag === 'Marker' && typeof text(el, 'at') === 'number')
     .map((el) => ({ id: el.id, at: text(el, 'at') as number, text: String(text(el, 'text') ?? '') }));
+  const version = history.head(ctx.project)?.id ?? null;
+  // a track composition: its tracks, top first, each with the clips it holds (by their path, `<track>/<clip>`, which
+  // the track operations take), numbered from the bottom as the JSON tracks are
+  if (tracked) {
+    const tracks = root.children
+      .filter((t) => t.tag === 'Track')
+      .map((t, k): TimelineRow => {
+        const on = (a: string) => switchOf(t, a);
+        const name = t.attrs.name === undefined ? null : valueOf(t.attrs.name);
+        return {
+          id: t.id,
+          label: String(k + 1),
+          ...(name?.kind === 'text' ? { name: name.text } : {}),
+          ...(on('off') ? { off: true } : {}),
+          ...(on('solo') ? { solo: true } : {}),
+          ...(on('muted') ? { muted: true } : {}),
+          ...(on('locked') ? { locked: true } : {}),
+          ...(on('sync') === false ? { sync: false } : {}),
+          clips: rows
+            .filter((r) => r.layer?.group === t.id)
+            .flatMap((r) => r.clips)
+            .sort((a, b) => a.start - b.start),
+        };
+      })
+      .reverse();
+    return { version, layout: 'tracks', fps: c.fps, duration: c.duration, rows: tracks, ...(markers.length ? { markers } : {}) };
+  }
   return {
-    version: history.head(ctx.project)?.id ?? null,
+    version,
     layout: 'layers',
     fps: c.fps,
     duration: c.duration,

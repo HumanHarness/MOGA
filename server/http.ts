@@ -26,6 +26,7 @@ import type { Context } from '../ops/context.ts';
 import { UIStream, type registry as Registry } from '../ops/registry.ts';
 import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
+import { colourTable } from '../ops/media-ids.ts';
 import { enginePreview, nativeFolders, packSheets, pickable, referencePreview, tsxPreview } from '../ops/engine-preview.ts';
 import { branchSource } from '../ops/registry/branch-store.ts';
 import { versionProject, versionSource } from '../ops/engine-history.ts';
@@ -238,6 +239,7 @@ export function createHandler(
               ...referencePreview(project.dir, ref, project.config.references ?? []),
               sheets: packSheets(project.dir),
               ...nativeFolders(project.dir),
+              colours: colourTable(project.dir),
             });
           } catch (e) {
             return json(res, 404, { error: (e as Error).message });
@@ -248,7 +250,7 @@ export function createHandler(
         if (pkg !== null) {
           try {
             const { source, dir } = await marketSource(pkg, u.searchParams.get('item') ?? '', u.searchParams.get('theme') || undefined);
-            return json(res, 200, { ...source, sheets: packSheets(dir), ...nativeFolders(dir) });
+            return json(res, 200, { ...source, sheets: packSheets(dir), ...nativeFolders(dir), colours: colourTable(dir) });
           } catch (e) {
             return json(res, 404, { error: (e as Error).message });
           }
@@ -266,6 +268,7 @@ export function createHandler(
               ...(branch !== null ? { branch } : {}),
               sheets: packSheets(project.dir),
               ...nativeFolders(project.dir),
+              colours: colourTable(project.dir),
             });
           } catch (e) {
             return json(res, 404, { error: (e as Error).message });
@@ -290,6 +293,7 @@ export function createHandler(
           ...(version !== null ? { version } : {}),
           sheets: packSheets(project.dir),
           ...nativeFolders(project.dir),
+          colours: colourTable(project.dir),
           pickable: pickable(compiled),
         });
       }

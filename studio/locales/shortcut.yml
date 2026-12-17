@@ -541,3 +541,13 @@ shortcut.time_zoom_fit:
   de: 'Ganze Komposition in die Zeitleiste einpassen'
   fr: 'Afficher toute la composition dans la timeline'
   pt: 'Ajustar a composição inteira na linha do tempo'
+shortcut.magnetic:
+  en: 'Magnetic main track'
+  zh: '主轨磁吸'
+  zh-Hant: '主軌磁吸'
+  ja: 'メイントラックを詰める'
+  ko: '메인 트랙 자석'
+  es: 'Pista principal magnética'
+  de: 'Magnetische Hauptspur'
+  fr: 'Piste principale magnétique'
+  pt: 'Faixa principal magnética'

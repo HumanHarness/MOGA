@@ -67,6 +67,8 @@ import { ColumnHeads, query, TimelineSearch, TimelineTools } from './timeline-he
 import { trackMenu } from './timeline-track-menu';
 import { FolderStripes, LaneTrack, ROW_GAP } from './timeline-folder';
 import { laneDrop } from './timeline-drop';
+import { magneticOn, trackOfElement } from './timeline-gaps';
+import { GapMark } from './timeline-gap-mark';
 import { DRAG_PX } from './param-looks';
 import { arrange, GroupHeader, GroupLane, type PanelRow } from './timeline-group';
 import { KeyRowHeads, KeyRowLanes } from './timeline-key-rows';
@@ -519,6 +521,7 @@ function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => nu
       >
         <LaneTrack />
         <SourceSpans row={props.row} x={props.x} look={(c) => (props.row.layer ? lookOfRow(props.row) : LOOK[labelOfClip(c)])} />
+        <GapMark row={props.row} x={props.x} />
         {props.row.clips.map((c) => (
           <Clip
             filming={props.row.tsx?.filming}
@@ -632,8 +635,9 @@ function Clip(props: {
     snapLine.set(head !== null && by === head - c.start ? head : tail !== null && by === tail - c.end ? tail : null);
     // whole frames, never before the composition's start; with Ctrl/⌘ held it pushes what it lands on later (insert),
     // else it stops against the clip it runs into, never covering one (a gap too small for it: it stays)
-    const insert = togglesOne(e.modifiers);
     const to = props.trackAt(dy);
+    // with the magnetic main track on, what lands on track 1 always inserts (timeline-gaps.ts)
+    const insert = togglesOne(e.modifiers) || (drag.tracks && magneticOn(to.track ?? props.row));
     let at = Math.max(0, c.start + Math.round(by * drag.fps) / drag.fps);
     if (drag.tracks && !insert) {
       const others = (rows()?.rows.find((r) => r.id === (to.track ?? props.row))?.clips ?? []).filter((x) => x.element !== c.element);
@@ -768,6 +772,8 @@ function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => number }
         snapLine.set(near);
         const snapped = Math.round((near ?? raw) * drag.fps) / drag.fps;
         const to = props.edge === 'head' ? Math.max(0, Math.min(c.end - f(), snapped)) : Math.max(c.start + f(), snapped);
+        // in a track composition, Ctrl/⌘ held (or the magnetic main track) ripples: what comes after moves with the edge
+        drag.ripple = rows()?.layout === 'tracks' && (togglesOne(e.modifiers) || magneticOn(trackOfElement(c.element)));
         holdEdge(drag, to);
       }}
       onResponderRelease={() => {

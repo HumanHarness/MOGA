@@ -13,6 +13,7 @@ import { createContext } from '../ops/context.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { lanes, overlapIn } from '../core/tsx-tracks.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
+import type { TimelineRows } from '../core/timeline-edit-rpc.ts';
 
 const SOURCE = `export default (
   <Composition id="film" timeline="tracks" width={1280} height={720} fps={30} duration={12}>
@@ -117,6 +118,42 @@ test('a ripple that would close its gap past a clip sitting in it on a track tha
     [
       ['main', 4, 6],
       ['voice', 6, 8],
+    ],
+  );
+  p.kept();
+});
+
+test('closing a gap moves what comes after it earlier on the tracks that sync, as a ripple delete of the gap', async () => {
+  const p = project();
+  await p.run('delete_elements', { elements: ['b'] });
+  await p.refused('close_gaps', { track: 'main', at: 9 }, /has no gap at 9/);
+  const r = (await p.run('close_gaps', { track: 'main', at: 5 })) as { moved: { element: string }[] };
+  assert.deepEqual(
+    r.moved.map((m) => m.element),
+    ['c'],
+  );
+  assert.deepEqual(
+    [p.where().c, p.where().vo, p.where().t1],
+    [
+      ['main', 4, 6],
+      ['voice', 6, 8],
+      ['titles', 5, 7],
+    ],
+  );
+  p.kept();
+});
+
+test('closing every gap of a track is one ripple, refused when it would run a clip on a synced track into another', async () => {
+  const p = project();
+  // voice's gap runs from 0 to 6; main, which syncs, has b in that stretch, so c would jump over it
+  await p.refused('close_gaps', { track: 'voice' }, /would move `c` past `b` on track 1 \(`main`\)/);
+  await p.run('set_track', { tracks: ['main'], sync: false });
+  await p.run('close_gaps', { track: 'voice' });
+  assert.deepEqual(
+    [p.where().vo, p.where().c],
+    [
+      ['voice', 0, 2],
+      ['main', 8, 10],
     ],
   );
   p.kept();
@@ -316,4 +353,31 @@ test('no operation changes what is on a locked track (I7)', async () => {
   await p.run('set_track', { tracks: ['music'], muted: true });
   await p.run('set_track', { tracks: ['music'], locked: false });
   await p.run('set_param', { element: 'm', name: 'volume', value: 0.5 });
+});
+
+test("the timeline's rows are the tracks, top first, each with its clips by the path the operations take", async () => {
+  const p = project();
+  const r = (await p.run('timeline_rows', {})) as TimelineRows;
+  assert.equal(r.layout, 'tracks');
+  assert.deepEqual(
+    r.rows.map((row) => [row.id, row.label, !!row.locked, row.sync !== false]),
+    [
+      ['voice', '4', false, true],
+      ['music', '3', true, false],
+      ['titles', '2', false, false],
+      ['main', '1', false, true],
+    ],
+  );
+  const main = r.rows.find((row) => row.id === 'main')!;
+  assert.deepEqual(
+    main.clips.map((c) => [c.element, c.start, c.end]),
+    [
+      ['main/a', 0, 4],
+      ['main/b', 4, 8],
+      ['main/c', 8, 10],
+    ],
+  );
+  // a clip named as its row gives it is one the operations find
+  await p.run('delete_elements', { elements: [main.clips[1]!.element], ripple: true });
+  assert.deepEqual(p.where().c, ['main', 4, 6]);
 });

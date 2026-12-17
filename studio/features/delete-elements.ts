@@ -1,17 +1,19 @@
 // Deleting what is picked on the preview (its right-click menu, the element list's, and the Delete key): the elements
 // leave the composition in one edit (delete_elements, one commit), so one undo brings them all back; the snack bar that
 // says so carries that undo. A nested composition picked as a whole goes the same way. Shift+Delete in a track
-// composition is a ripple delete: what comes after on the tracks that sync closes the gap. A locked element or track is
+// composition is a ripple delete: what comes after on the tracks that sync closes the gap (so is Delete on the main track
+// while the magnetic main track is on). A locked element or track is
 // refused, and so is a change against a version of the rows that another device or an agent changed since.
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { rpc } from '../api';
 import { here, type Win } from '../scope';
-import { composition, loadProject, refresh, selection, tell, tellError, type Selection } from '../store';
+import { loadProject, refresh, selection, tell, tellError, timelineComposition, type Selection } from '../store';
 import { picksOf } from './feedback';
 import { clearHover } from './element-hover';
 import { rows } from './timeline-rows';
 import { errorWords } from './error-words';
+import { magneticOn, trackOfElement } from './timeline-gaps';
 
 /** The element ids a delete would take out of the composition: the picked elements, or the nested composition picked. */
 export function deletable(s: Selection | null | undefined): string[] {
@@ -24,12 +26,14 @@ export function deletable(s: Selection | null | undefined): string[] {
 /** Takes what is picked out of the composition in front, in one change, and lets the pick go. `ripple`: in a track
  * composition, what comes after closes the gap (a layer composition deletes as usual). */
 export async function deletePicked(how: { ripple?: boolean } = {}) {
-  const name = untracked(composition);
+  // the composition in front, a TSX one's file included (its tab has no JSON composition)
+  const name = untracked(timelineComposition);
   const ids = deletable(untracked(selection));
   if (!name || !ids.length) return;
   const w = here();
   const r = untracked(rows);
-  const ripple = !!how.ripple && r?.layout === 'tracks';
+  // with the magnetic main track on, a delete on track 1 ripples, as Shift+Delete does
+  const ripple = r?.layout === 'tracks' && (!!how.ripple || ids.every((id) => magneticOn(trackOfElement(id))));
   try {
     await rpc('delete_elements', { composition: name, elements: ids, ...(ripple ? { ripple } : {}), ...(r?.version ? { base: r.version } : {}) }, w);
   } catch (e) {

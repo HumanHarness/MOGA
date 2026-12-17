@@ -11,10 +11,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Buffer } from 'buffer';
+import { colourTable } from '../../ops/media-ids.ts';
 import { ENCODE_DEFAULTS } from '../../ops/encode.ts';
 import { sourceFiles } from '../../ops/engine-preview.ts';
 import type { Target } from '../../ops/project.ts';
 import { tsxTarget } from '../../ops/tsx-target.ts';
+import { colourChanges } from '../../runtime/engine-colours.ts';
 import { mediabunnyFrom } from '../../runtime/engine-media.ts';
 import { exportFilm } from '../../runtime/engine-export.ts';
 import { serveEngine, type DrawPages, type EngineServer, type Meta, type PlayEvent, type ProjectFiles } from '../../runtime/engine-serve.ts';
@@ -165,6 +167,7 @@ async function loaded(project: string, rel: string): Promise<{ e: EngineServer; 
   const chars = new Set<number>();
   for (const text of Object.values(src.files)) for (const ch of text) chars.add(ch.codePointAt(0)!);
   await addFonts(e, project, chars);
+  for (const req of colourChanges(e, colourTable(project))) await e.ask(req);
   const checked = (await e.ask({ op: 'load', entry: src.entry, files: src.files })).answer as {
     diagnostics: { severity: string; line: number; column: number; message: string }[];
   };
