@@ -52,7 +52,7 @@ use oxc_span::{GetSpan, SourceType, Span};
 use serde::Serialize;
 
 use crate::eval::tokens::{self, Scheme, Theme};
-use crate::parse::number;
+use crate::parse::{composition_rate, frame_seconds, number, string_number, time};
 use crate::scene::{BlendSpace, Frame, Item, LayerBlend, MaskMode, Place};
 use crate::taper::Taper;
 use crate::time::{Rate, TICKS, ticks};
@@ -824,17 +824,27 @@ impl Compiler<'_, '_> {
                         }
                     }
                 }
-                ("at", Some(JSXAttributeValue::ExpressionContainer(c))) if marker => {
-                    match c.expression.as_expression().map(unparen) {
-                        Some(Expression::NumericLiteral(n)) if n.value >= 0.0 => at = Some(n.value),
-                        _ => self.error(
+                ("at", Some(value)) if marker => {
+                    at = match value {
+                        JSXAttributeValue::StringLiteral(s) => {
+                            s.value.as_str().and_then(|s| frame_seconds(s, self.rate))
+                        }
+                        JSXAttributeValue::ExpressionContainer(c) => c
+                            .expression
+                            .as_expression()
+                            .and_then(|x| time(x, self.rate)),
+                        _ => None,
+                    }
+                    .filter(|t| *t >= 0.);
+                    if at.is_none() {
+                        self.error(
                             "not-literal",
-                            "<Marker>'s `at` is a moment in seconds, a number from 0: at={1.5}",
+                            r#"<Marker>'s `at` takes non-negative seconds or frames, e.g. at={1.5} or at="45f""#,
                             a.span,
                             Some(parent),
                             Some("at"),
                             None,
-                        ),
+                        );
                     }
                 }
                 (n, _) if n == words => self.error(
@@ -872,7 +882,7 @@ impl Compiler<'_, '_> {
         if marker && at.is_none() {
             self.error(
                 "missing-at",
-                "<Marker> has no `at`: the moment it marks, in seconds",
+                "<Marker> has no `at`: the moment it marks, in seconds or frames",
                 el.opening_element.span,
                 Some(parent),
                 None,
@@ -4624,13 +4634,13 @@ pub fn compile_files(entry: &str, read: &dyn Fn(&str) -> Option<String>) -> Outp
         });
         return out;
     };
-    compile_file(&source, entry, None, &project)
+    compile_file(&source, entry, None, &project, Rate::new(30, 1))
 }
 
 struct Project<'r> {
     read: &'r dyn Fn(&str) -> Option<String>,
-    /// components compiled so far, by path (None when they failed)
-    done: HashMap<String, Option<Arc<Component>>>,
+    /// A component inherits the frame rate of each composition that uses it.
+    done: HashMap<(String, Rate), Option<Arc<Component>>>,
     /// the files being compiled, outermost first: an import of one of them is a cycle
     chain: Vec<String>,
     /// the pages of `Html` elements whose own issues were said: each once, however many elements use it
@@ -4690,11 +4700,13 @@ fn compile_file(
     path: &str,
     file: Option<String>,
     project: &std::cell::RefCell<Project<'_>>,
+    rate: Rate,
 ) -> Output {
     let alloc = Allocator::default();
     let parsed = oxc_parser::Parser::new(&alloc, source, SourceType::tsx()).parse();
     let mut c = Compiler {
         src: source,
+        rate,
         lines: line_starts(source),
         out: Output::default(),
         fixes: vec![],
@@ -4744,7 +4756,6 @@ fn compile_file(
     }
     if c.out.errors() == 0 {
         project.borrow_mut().chain.push(path.to_owned());
-        c.imports(&parsed.program);
         let mut root = None;
         let mut params = None;
         for st in &parsed.program.body {
@@ -4763,6 +4774,11 @@ fn compile_file(
                 _ => {}
             }
         }
+        // A composition sets the clock before its imports and its own duration, in either attribute order.
+        if let Some(Expression::JSXElement(e)) = root.and_then(|d| d.as_expression()).map(unparen) {
+            c.rate = composition_rate(e);
+        }
+        c.imports(&parsed.program);
         match root {
             Some(ExportDefaultDeclarationKind::FunctionDeclaration(f)) => {
                 let body = f.body.as_ref().and_then(|b| {
@@ -4856,6 +4872,7 @@ fn resolve(from: &str, spec: &str) -> String {
 
 struct Compiler<'s, 'r> {
     src: &'s str,
+    rate: Rate,
     lines: Vec<u32>,
     out: Output,
     fixes: Vec<Splice>,
@@ -5236,7 +5253,8 @@ impl Compiler<'_, '_> {
                 );
                 continue;
             }
-            let done = self.project.borrow().done.get(&path).cloned();
+            let key = (path.clone(), self.rate);
+            let done = self.project.borrow().done.get(&key).cloned();
             let component = match done {
                 Some(c) => c,
                 None => {
@@ -5252,7 +5270,8 @@ impl Compiler<'_, '_> {
                         );
                         continue;
                     };
-                    let out = compile_file(&text, &path, Some(path.clone()), self.project);
+                    let out =
+                        compile_file(&text, &path, Some(path.clone()), self.project, self.rate);
                     // a composition placed in another is a component of no parameters: a group the composition's size,
                     // its ground and its elements kept inside it
                     let c = match out.comp {
@@ -5263,10 +5282,7 @@ impl Compiler<'_, '_> {
                         None => out.component.map(Arc::new),
                     };
                     self.out.diagnostics.extend(out.diagnostics);
-                    self.project
-                        .borrow_mut()
-                        .done
-                        .insert(path.clone(), c.clone());
+                    self.project.borrow_mut().done.insert(key, c.clone());
                     c
                 }
             };
@@ -5697,8 +5713,8 @@ impl Compiler<'_, '_> {
             id: id.unwrap_or_default(),
             width: num("width", 1920.0),
             height: num("height", 1080.0),
-            fps: Rate::from_f64(num("fps", 30.0)).fps(),
-            rate: Rate::from_f64(num("fps", 30.0)),
+            fps: self.rate.fps(),
+            rate: self.rate,
             duration: num("duration", 5.0),
             background,
             blend_space: word("blend").map(|b| {
@@ -7292,9 +7308,15 @@ impl Compiler<'_, '_> {
                 }
             }
             Type::Number => {
-                let n = v.trim().trim_end_matches("px").trim().parse::<f64>();
-                match n {
-                    Ok(n) => {
+                // A Trim's start is a keyed fraction, as distinct from a layer's fixed start.
+                if !spec.keys
+                    && matches!(spec.name, "start" | "duration")
+                    && let Some(n) = frame_seconds(v, self.rate)
+                {
+                    return Some(self.fixed_number(n, span, spec, el, path));
+                }
+                match string_number(v) {
+                    Some(n) => {
                         let text = format!("{{{}}}", fmt_num(n));
                         let mut d = self.diag(
                             Severity::Warning,
@@ -7311,16 +7333,9 @@ impl Compiler<'_, '_> {
                         });
                         self.fixes.push(d.fix.clone().unwrap());
                         self.out.diagnostics.push(d);
-                        self.check_range(n, span, spec, el);
-                        self.out.editable.push(Editable {
-                            path: path.into(),
-                            start: span.start,
-                            end: span.end,
-                            computed: false,
-                        });
-                        Some(Param::Fixed(Value::Num(n)))
+                        Some(self.fixed_number(n, span, spec, el, path))
                     }
-                    Err(_) => {
+                    None => {
                         self.type_error(span, spec, el, &format!("\"{v}\""));
                         None
                     }
@@ -7554,6 +7569,12 @@ impl Compiler<'_, '_> {
         }
     }
 
+    fn fixed_number(&mut self, n: f64, span: Span, spec: &Spec, el: &str, path: &str) -> Param {
+        self.check_range(n, span, spec, el);
+        self.record_literal(span, path.into());
+        Param::Fixed(Value::Num(n))
+    }
+
     fn expr(&mut self, x: &Expression, spec: &Spec, el: &str, path: &str) -> Option<Param> {
         if spec.ty == Type::Taper {
             return match read_taper(x) {
@@ -7592,14 +7613,7 @@ impl Compiler<'_, '_> {
                 self.type_error(x.span(), spec, el, &format!("the number {}", fmt_num(n)));
                 return None;
             }
-            self.check_range(n, x.span(), spec, el);
-            self.out.editable.push(Editable {
-                path: path.into(),
-                start: x.span().start,
-                end: x.span().end,
-                computed: false,
-            });
-            return Some(Param::Fixed(Value::Num(n)));
+            return Some(self.fixed_number(n, x.span(), spec, el, path));
         }
         match x {
             Expression::StringLiteral(s) => {
@@ -9294,7 +9308,7 @@ impl Compiler<'_, '_> {
                     };
                     let v = unparen(&p.value);
                     match (key_name(&p.key).as_str(), v) {
-                        ("at", _) if at.is_none() => at = number(v),
+                        ("at", _) if at.is_none() => at = time(v, self.rate),
                         ("value", Expression::BooleanLiteral(b))
                             if spec.ty == Type::Bool && value.is_none() =>
                         {
@@ -9367,7 +9381,7 @@ impl Compiler<'_, '_> {
                 };
                 let v = unparen(&prop.value);
                 match (key_name(&prop.key).as_str(), v) {
-                    ("at", _) => at = number(v),
+                    ("at", _) => at = time(v, self.rate),
                     ("value", Expression::StringLiteral(s)) => {
                         let d = s.value.as_str().unwrap_or("");
                         match BezPath::from_svg(d) {
@@ -9493,7 +9507,7 @@ impl Compiler<'_, '_> {
                     };
                     let v = unparen(&prop.value);
                     match key_name(&prop.key).as_str() {
-                        "at" => at = number(v),
+                        "at" => at = time(v, self.rate),
                         "value" => {
                             if let Expression::StringLiteral(s) = v {
                                 let css = s.value.as_str().unwrap_or("");
@@ -9712,14 +9726,13 @@ impl Compiler<'_, '_> {
                             }
                         }
                     }
-                    "at" | "value" => match number(v) {
+                    "at" | "value" => match if key == "at" && !life_curve(spec.name) {
+                        time(v, self.rate)
+                    } else {
+                        number(v)
+                    } {
                         Some(n) => {
-                            self.out.editable.push(Editable {
-                                path: kp,
-                                start: v.span().start,
-                                end: v.span().end,
-                                computed: false,
-                            });
+                            self.record_literal(v.span(), kp);
                             if key == "at" {
                                 if life_curve(spec.name) && !(0.0..=1.0).contains(&n) {
                                     self.error(
@@ -9768,7 +9781,13 @@ impl Compiler<'_, '_> {
                         None => {
                             self.error(
                                 "not-literal",
-                                &format!("a keyframe's `{key}` is a number literal"),
+                                if key == "at" && life_curve(spec.name) {
+                                    "a life key's `at` is age / life, from 0 to 1"
+                                } else if key == "at" {
+                                    r#"a keyframe's `at` takes seconds or whole frames like "30f""#
+                                } else {
+                                    "a keyframe's `value` is a number literal"
+                                },
                                 v.span(),
                                 Some(el),
                                 Some(spec.name),
@@ -9953,16 +9972,20 @@ impl Compiler<'_, '_> {
         Some((p, items.len()))
     }
 
-    /// A number literal written where the timeline may drag it: recorded with its path so write-back finds it.
     fn editable_number(&mut self, x: &Expression, path: String) -> Option<f64> {
         let n = number(x)?;
+        self.record_literal(x.span(), path);
+        Some(n)
+    }
+
+    /// A literal the timeline may drag, recorded with its path so write-back finds it.
+    fn record_literal(&mut self, span: Span, path: String) {
         self.out.editable.push(Editable {
             path,
-            start: x.span().start,
-            end: x.span().end,
+            start: span.start,
+            end: span.end,
             computed: false,
         });
-        Some(n)
     }
 
     /// How a segment eases into its key: a name (`"out"`, `"smooth"`, `"outBack(1.4)"`), an M3 motion token
@@ -10165,7 +10188,12 @@ impl Compiler<'_, '_> {
             };
             let key = key_name(&prop.key);
             let x = unparen(&prop.value);
-            let Some(n) = self.editable_number(x, format!("{path}/{key}")) else {
+            let value = if key == "duration" {
+                time(x, self.rate)
+            } else {
+                number(x)
+            };
+            let Some(n) = value else {
                 self.error(
                     "not-literal",
                     &format!("a spring's `{key}` is a number literal"),
@@ -10176,6 +10204,7 @@ impl Compiler<'_, '_> {
                 );
                 return None;
             };
+            self.record_literal(x.span(), format!("{path}/{key}"));
             let (ok, range) = match key.as_str() {
                 "bounce" => ((0.0..1.0).contains(&n), "0 to below 1"),
                 "duration" => (n > 0.0 && n <= 60.0, "above 0 to 60 s"),
@@ -10422,12 +10451,18 @@ pub fn write_back(source: &str, path: &str, value: f64) -> Result<String, String
         .iter()
         .find(|e| e.path == path)
         .ok_or_else(|| format!("`{path}` is not a value written in the source"))?;
+    // A bare JSX string needs braces when replaced by numeric seconds. An expression already has them.
+    let literal = &source[e.start as usize..e.end as usize];
+    let mut text = fmt_num(value);
+    if literal.starts_with(['\'', '"']) && source[..e.start as usize].trim_end().ends_with('=') {
+        text = format!("{{{text}}}");
+    }
     Ok(apply(
         source,
         &[Splice {
             start: e.start,
             end: e.end,
-            text: fmt_num(value),
+            text,
         }],
     ))
 }
@@ -14872,6 +14907,143 @@ mod tests {
 
     fn codes(out: &Output) -> Vec<&'static str> {
         out.diagnostics.iter().map(|d| d.code).collect()
+    }
+
+    #[test]
+    fn frame_times_follow_the_composition_rate() {
+        let src = r##"export default (
+  <Composition id="r" width={640} height={360} duration="90f" fps={30}>
+    <Marker id="cut" at="75f" />
+    <Group id="g" start="30f" duration={"45f"}>
+      <Rect id="box" w={40} h={40} y={90} x={[{at:0,value:20},{at:"30f",value:100}]} fill="#fff" />
+    </Group>
+  </Composition>
+);"##;
+        for (fps, second) in [("30", 1.0), ("60", 0.5), ("29.97", 1.001)] {
+            let out = compile(&src.replace("fps={30}", &format!("fps={{{fps}}}")));
+            assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+            assert!(out.fixed.is_none());
+            let c = out.comp.unwrap();
+            assert_eq!(c.frames(), 90);
+            assert_eq!(c.value_at("g", "start", 0.), Some(second.into()));
+            assert_eq!(c.value_at("g", "duration", 0.), Some(c.time_of(45).into()));
+            let x = |frame| {
+                c.frame(c.time_of(frame))
+                    .items
+                    .iter()
+                    .find_map(|item| match item {
+                        Item::Box { place, .. } => Some(place.x),
+                        _ => None,
+                    })
+            };
+            assert_eq!(x(29), None);
+            assert_eq!(x(30), Some(20.));
+            assert!((x(45).unwrap() - 60.).abs() < 1e-10);
+            assert_eq!(x(60), Some(100.));
+            assert_eq!(x(75), None);
+        }
+        for path in ["g/start", "g/duration", "box/x/keys/1/at"] {
+            let edited = write_back(src, path, 0.75).unwrap();
+            assert_eq!(compile(&edited).errors(), 0, "{edited}");
+        }
+    }
+
+    #[test]
+    fn frame_times_on_specialised_keys_match_seconds() {
+        let src = r##"export default (
+  <Composition id="r" fps={24}>
+    <Text id="t" text={[{at:0,value:"one"},{at:"24f",value:"two"}]} />
+    <Path id="p" d={[{at:0,value:"M0 0 L20 0"},{at:"24f",value:"M0 0 L40 0"}]}
+      fill={[{at:0,value:"#000"},{at:"24f",value:"#fff"}]}
+      position={[{at:0,value:[0,0]},{at:"24f",value:[100,20]}]}
+      opacity={{keys:[{at:0,value:0},{at:"24f",value:1,spring:{bounce:0.3,duration:"24f"}}],expr:(value,t)=>value}} />
+  </Composition>
+);"##;
+        let draw = |source: &str| {
+            let out = compile(source);
+            assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+            let c = out.comp.unwrap();
+            [0., 0.5, 1.].map(|t| format!("{:?}", c.frame(t).items))
+        };
+        assert_eq!(draw(src), draw(&src.replace("\"24f\"", "1")));
+    }
+
+    #[test]
+    fn a_shared_component_counts_frames_in_each_composition() {
+        let out = compile_files("main.tsx", &|p| {
+            let src = match p {
+                "main.tsx" => {
+                    r#"import Bar from "./bar.tsx";
+import Shot from "./shot.tsx";
+export default <Composition id="main" fps={48}><Bar id="a" /><Shot id="s" /></Composition>;"#
+                }
+                "shot.tsx" => {
+                    r#"import Bar from "./bar.tsx";
+export default <Composition id="shot" fps={24}><Bar id="b" /></Composition>;"#
+                }
+                "bar.tsx" => {
+                    r##"export default () => <Rect id="r" w={[{at:0,value:10},{at:"24f",value:110}]} h={20} fill="#fff" />;"##
+                }
+                _ => return None,
+            };
+            Some(src.to_owned())
+        });
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let frame = out.comp.unwrap().frame(0.5);
+        let widths: Vec<_> = frame
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Box { w, .. } => Some(*w),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(widths, [110., 60.]);
+    }
+
+    #[test]
+    fn frame_times_reject_bad_units_and_non_time_values() {
+        for attr in [
+            r#"start="4b""#,
+            r#"duration="-1f""#,
+            r#"start="1.5f""#,
+            r#"start="f""#,
+            r#"duration="99999999f""#,
+            r#"w="30f""#,
+            r#"x={[{at:"NaNf",value:1}]}"#,
+            r#"x={[{at:1,value:"30f"}]}"#,
+            r#"x={[{at:1,value:1},{at:"29f",value:2}]}"#,
+        ] {
+            let src = format!(
+                r#"export default <Composition id="c"><Rect id="r" {attr} /></Composition>;"#
+            );
+            assert!(compile(&src).errors() > 0, "{attr}");
+        }
+        let trim = r#"export default <Composition id="c"><Trim id="t" start="1f"><Path id="p" d="M0 0 L1 1" /></Trim></Composition>;"#;
+        assert_eq!(codes(&compile(trim)), ["wrong-type"]);
+    }
+
+    #[test]
+    fn particle_life_keys_take_fractions_even_when_frames_are_valid_times() {
+        for prop in ["opacityOverLife", "scaleOverLife"] {
+            let src = format!(
+                r##"export default <Composition id="c" fps={{30}}>
+                  <Instances id="copies" {prop}={{[{{at:0,value:1}},{{at:0.5,value:0}}]}}>
+                    <Emitter id="e" />
+                    <Rect id="dot" w={{10}} h={{10}} fill="#fff" />
+                  </Instances>
+                </Composition>;"##
+            );
+            assert_eq!(compile(&src).errors(), 0);
+            let out = compile(&src.replace("at:0.5", r#"at:"15f""#));
+            assert!(
+                out.diagnostics
+                    .iter()
+                    .any(|d| d.param.as_deref() == Some(prop) && d.message.contains("age / life")),
+                "{prop}: {:?}",
+                out.diagnostics
+            );
+        }
     }
 
     #[test]

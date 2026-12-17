@@ -9,6 +9,7 @@ use oxc_ast::ast::*;
 use oxc_span::{GetSpan, SourceType, Span};
 use serde::Serialize;
 
+use crate::time::Rate;
 use crate::tree::{Attrs, El, Top, Tree, canon_value, free_id, some};
 
 /// Why a file is not the format: a code (`syntax`, `unknown-element`, `bad-id`, `unsupported-syntax`,
@@ -75,6 +76,7 @@ struct Reader<'s> {
     ci: usize,
     marks: Vec<Mark>,
     focused: &'s [u32],
+    rate: Rate,
 }
 
 type R<T> = Result<T, TsxError>;
@@ -129,6 +131,9 @@ impl Reader<'_> {
             }
         };
         let mark = self.marks.len();
+        if mark == 0 && !self.focused.is_empty() && tag == "Composition" {
+            self.rate = composition_rate(n);
+        }
         self.marks.push(Mark {
             start: n.span.start,
             end: n.span.end,
@@ -155,7 +160,7 @@ impl Reader<'_> {
                 .attrs
                 .push((name.clone(), a.span.start, a.span.end));
             if self.focused.binary_search(&(mark as u32)).is_ok()
-                && let Some(keys) = key_spans(a)
+                && let Some(keys) = key_spans(a, self.rate)
             {
                 self.marks[mark].keys.push((name.clone(), keys));
             }
@@ -347,6 +352,47 @@ fn mapped<'b, 'a>(x: &'b Expression<'a>) -> Option<(String, String, &'b Expressi
     Some((list.name.to_string(), names.join(", "), body))
 }
 
+/// Resolve frame literals before reading any timed attributes, regardless of where fps is written.
+pub(crate) fn composition_rate(e: &JSXElement) -> Rate {
+    let fps = e.opening_element.attributes.iter().rev().find_map(|item| {
+        let JSXAttributeItem::Attribute(a) = item else {
+            return None;
+        };
+        if !matches!(&a.name, JSXAttributeName::Identifier(i) if i.name == "fps") {
+            return None;
+        }
+        match a.value.as_ref()? {
+            JSXAttributeValue::StringLiteral(s) => string_number(s.value.as_str()?),
+            JSXAttributeValue::ExpressionContainer(c) => {
+                match unparen(c.expression.as_expression()?) {
+                    Expression::StringLiteral(s) => string_number(s.value.as_str()?),
+                    Expression::TemplateLiteral(t) => string_number(t.single_quasi()?.as_str()?),
+                    x => number(x),
+                }
+            }
+            _ => None,
+        }
+    });
+    Rate::from_f64(fps.unwrap_or(30.0))
+}
+
+pub(crate) fn string_number(v: &str) -> Option<f64> {
+    v.trim().trim_end_matches("px").trim().parse().ok()
+}
+
+pub(crate) fn frame_seconds(v: &str, rate: Rate) -> Option<f64> {
+    let count = v.strip_suffix('f')?.parse::<i64>().ok()?;
+    Some(rate.seconds(count))
+}
+
+/// Local seconds for both the engine and source selections by keyframe time.
+pub(crate) fn time(x: &Expression, rate: Rate) -> Option<f64> {
+    match unparen(x) {
+        Expression::StringLiteral(s) => frame_seconds(s.value.as_str()?, rate),
+        x => number(x),
+    }
+}
+
 pub(crate) fn number(x: &Expression) -> Option<f64> {
     match x {
         Expression::NumericLiteral(n) => Some(n.value),
@@ -361,7 +407,7 @@ pub(crate) fn number(x: &Expression) -> Option<f64> {
 type KeySpan = (f64, u32, u32);
 
 /// Keep the original object boundaries, including strings, comments and nested easing data.
-fn key_spans(a: &JSXAttribute) -> Option<Vec<KeySpan>> {
+fn key_spans(a: &JSXAttribute, rate: Rate) -> Option<Vec<KeySpan>> {
     let JSXAttributeValue::ExpressionContainer(c) = a.value.as_ref()? else {
         return None;
     };
@@ -384,7 +430,7 @@ fn key_spans(a: &JSXAttribute) -> Option<Vec<KeySpan>> {
                     return None;
                 };
                 match p.key.static_name()?.as_str()? {
-                    "at" => at = number(&p.value),
+                    "at" => at = time(&p.value, rate),
                     "value" => value = true,
                     _ => {}
                 }
@@ -426,6 +472,7 @@ pub(crate) fn read(text: &str, focused: &[u32]) -> Result<(Tree, Vec<Mark>), Tsx
         ci: 0,
         marks: vec![],
         focused,
+        rate: Rate::new(30, 1),
     };
     if let Some(e) = parsed
         .diagnostics
