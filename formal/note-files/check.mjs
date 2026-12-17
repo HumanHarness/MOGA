@@ -4,4 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { check } from '../tlc.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
-check(here, 'FolderImport', { FolderImport: 'pass', FolderBefore: 'NoHalfCopySeen violated', ListsPart: 'NoHalfCopySeen violated', RemoveFirst: 'IdsResolve violated' });
+check(here, 'FolderImport', {
+  FolderImport: 'pass',
+  FolderBefore: 'NoHalfCopySeen violated',
+  ListsPart: 'NoHalfCopySeen violated',
+  RemoveFirst: 'IdsResolve violated',
+});
