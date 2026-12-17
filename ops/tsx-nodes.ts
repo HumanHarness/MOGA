@@ -178,8 +178,9 @@ export function writeLayer(
   if (!w.ok) throw refused(w);
   const next = found.put(w.layer);
   const text = printTree(next);
-  writeFileAtomic(path.join(dir, p), text);
+  // read back before it is written: a tree the format cannot read is refused and the file left as it was
   const lines = tsxLines(text);
+  writeFileAtomic(path.join(dir, p), text);
   if (!places) return { path: p, tree: next, text, lines, places, ...(placesWhy ? { placesWhy } : {}) };
   const kept = keepPlaces(places, layersIn(next.root), renamed, undefined, topOf(next, topRenamed));
   if (JSON.stringify(kept) !== JSON.stringify(places)) writePlaces(dir, p, kept);
@@ -211,8 +212,9 @@ export function writeTsxAttr(
   if (!w.ok) throw refused(w);
   checkOrientation(w.tree, element, attr);
   const text = printTree(w.tree);
+  const lines = tsxLines(text);
   writeFileAtomic(path.join(dir, p), text);
-  return { path: p, tree: w.tree, text, lines: tsxLines(text), places, ...(placesWhy ? { placesWhy } : {}) };
+  return { path: p, tree: w.tree, text, lines, places, ...(placesWhy ? { placesWhy } : {}) };
 }
 
 type AttrSet = { element: string; attr: string; value: string | null };
@@ -273,8 +275,8 @@ export function writeTsxTree(
   const at = checked(dir, rel);
   const { places, placesWhy } = readPlaces(dir, at);
   const text = printTree(tree);
-  writeFileAtomic(path.join(dir, at), text);
   const lines = tsxLines(text);
+  writeFileAtomic(path.join(dir, at), text);
   if (!places) return { path: at, tree, text, lines, places, ...(placesWhy ? { placesWhy } : {}) };
   const kept = keepPlaces(places, layersIn(tree.root), {}, undefined, topOf(tree));
   if (JSON.stringify(kept) !== JSON.stringify(places)) writePlaces(dir, at, kept);
