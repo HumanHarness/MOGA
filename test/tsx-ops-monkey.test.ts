@@ -13,6 +13,7 @@ import path from 'node:path';
 import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import { forgetMemos } from '../ops/memo.ts';
 import { parseTsx, printTsx } from '../ops/tsx-parse.ts';
 import { valueOf } from '../core/tsx-values.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
@@ -215,38 +216,44 @@ async function walk(seed: number): Promise<{ ms: number; what: string }> {
   const r = random(seed);
   const read = () => fs.readFileSync(file, 'utf8');
   const ran: string[] = [];
-  for (let k = 0; k < STEPS; k++) {
-    const before = read();
-    const step = pickStep(r, before);
-    const what = `seed ${seed} step ${k}: ${step.op} ${JSON.stringify(step.input)}`;
-    const began = performance.now();
-    let taken = true;
-    if (step.op === 'revert') step.input.commit = ((await registry.run('history', {}, ctx)) as { id: string }[])[0]?.id ?? '';
-    try {
-      const where = step.op === 'revert' ? {} : step.op === 'set_tsx_attrs' ? { path: 'compositions/film.tsx' } : { composition: 'film' };
-      await registry.run(step.op, { ...where, ...step.input }, ctx);
-    } catch {
-      taken = false;
+  // a context holds its renderer's proxy queue until closed, as the Studio's server closes one it stops serving
+  try {
+    for (let k = 0; k < STEPS; k++) {
+      const before = read();
+      const step = pickStep(r, before);
+      const what = `seed ${seed} step ${k}: ${step.op} ${JSON.stringify(step.input)}`;
+      const began = performance.now();
+      let taken = true;
+      if (step.op === 'revert') step.input.commit = ((await registry.run('history', {}, ctx)) as { id: string }[])[0]?.id ?? '';
+      try {
+        const where = step.op === 'revert' ? {} : step.op === 'set_tsx_attrs' ? { path: 'compositions/film.tsx' } : { composition: 'film' };
+        await registry.run(step.op, { ...where, ...step.input }, ctx);
+      } catch {
+        taken = false;
+      }
+      const after = read();
+      if (!taken) {
+        assert.equal(after, before, `${what}: refused, yet the file changed`);
+        continue;
+      }
+      ran.push(step.op);
+      const ms = performance.now() - began;
+      if (ms > slowest.ms) slowest = { ms, what };
+      assert.equal(printTsx(parseTsx(after)), after, `${what}: not in the canonical layout`);
+      const lint = (await registry.run('lint', { composition: 'film' }, ctx)) as Lint;
+      const errors = lint.issues.filter((x) => x.severity === 'error');
+      assert.deepEqual(errors, [], `${what}: the file does not compile\n${after}`);
+      // the notes on it are placed on the file as it is now
+      await registry.run('list_notes', { composition: 'film' }, ctx);
+      if (after === before) continue;
+      await registry.run('undo', {}, ctx);
+      assert.equal(read(), before, `${what}: undo did not put back the file before it`);
+      await registry.run('redo', {}, ctx);
+      assert.equal(read(), after, `${what}: redo did not bring the step back`);
     }
-    const after = read();
-    if (!taken) {
-      assert.equal(after, before, `${what}: refused, yet the file changed`);
-      continue;
-    }
-    ran.push(step.op);
-    const ms = performance.now() - began;
-    if (ms > slowest.ms) slowest = { ms, what };
-    assert.equal(printTsx(parseTsx(after)), after, `${what}: not in the canonical layout`);
-    const lint = (await registry.run('lint', { composition: 'film' }, ctx)) as Lint;
-    const errors = lint.issues.filter((x) => x.severity === 'error');
-    assert.deepEqual(errors, [], `${what}: the file does not compile\n${after}`);
-    // the notes on it are placed on the file as it is now
-    await registry.run('list_notes', { composition: 'film' }, ctx);
-    if (after === before) continue;
-    await registry.run('undo', {}, ctx);
-    assert.equal(read(), before, `${what}: undo did not put back the file before it`);
-    await registry.run('redo', {}, ctx);
-    assert.equal(read(), after, `${what}: redo did not bring the step back`);
+  } finally {
+    await ctx.renderer.close();
+    forgetMemos(dir);
   }
   assert.ok(ran.length >= STEPS / 4, `seed ${seed}: only ${ran.length} of ${STEPS} steps were taken (${[...new Set(ran)].join(', ')})`);
   return slowest;
@@ -270,8 +277,9 @@ function heap() {
 // or watcher per project). LEAK_SEEDS=40 for a longer run; the slowest step is printed.
 if (ONLY === null)
   test('walking more seeds holds no more memory', async () => {
-    const extra = Number(process.env.LEAK_SEEDS ?? 8);
-    await walk(1000);
+    const extra = Number(process.env.LEAK_SEEDS ?? 20);
+    // the first walks compile and warm what every later one reuses
+    for (let k = 0; k < 4; k++) await walk(900 + k);
     const before = heap();
     let slowest = { ms: 0, what: '' };
     for (let k = 1; k <= extra; k++) {
@@ -280,5 +288,6 @@ if (ONLY === null)
     }
     const grew = heap() - before;
     console.log(`heap grew ${grew.toFixed(1)} MB over ${extra} seeds; slowest step ${slowest.ms.toFixed(0)} ms: ${slowest.what}`);
-    assert.ok(grew < 32, `the heap grew ${grew.toFixed(1)} MB over ${extra} seeds`);
+    // a project left in memory each walk is about 0.4 MB; warm, twenty walks move the heap by under 2 MB
+    assert.ok(grew < extra / 4, `the heap grew ${grew.toFixed(1)} MB over ${extra} seeds`);
   });
