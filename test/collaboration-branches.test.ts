@@ -1,5 +1,6 @@
 // #1622. Deliver the reply on a separate connection before its branch objects.
 // Each author edits a different branch of the same composition on the same base.
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -118,4 +119,20 @@ schedules('four independent edits, early Chat comparison, reconnect and cold joi
   assert.equal(fs.readFileSync(show(cold), 'utf8'), previous);
   fs.writeFileSync(object, read.files[file]!);
   await open(cold);
+});
+
+test('a batch can take several clock intervals, but a missing revision still times out', async (t) => {
+  const room = memoryRoom();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const batch = ready(room, [], 4);
+  for (let rev = 1; rev <= 4; rev++) {
+    room.saved.rev = rev;
+    t.mock.timers.tick(2000);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  await batch;
+  const stalled = assert.rejects(ready(room, [], 5), assert.AssertionError);
+  t.mock.timers.tick(5001);
+  await stalled;
+  await assert.rejects(ready(room, [], 3), /every logical write was accepted once/);
 });

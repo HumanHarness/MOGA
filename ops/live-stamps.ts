@@ -1,11 +1,11 @@
 // What each synced file of a copy was when live sync last looked (ops/live-copy.ts): size, time and inode. This, not a
 // folder watcher, is how a copy knows what was written: it looks whenever an operation says it wrote the project
 // (ops/write-signal.ts), and every few seconds on its own, for what anything else wrote (an editor, git, Finder). A look
-// is one stat per synced file, never a read: what differs is read only where a stamp changed, and what is sent only
+// also checks recent small files by content: what differs is read only where a stamp changed, and what is sent only
 // where the content differs from what the room agreed. A project so large that a look takes long is looked at less
 // often (at most a minute apart), so looking costs at most about 3 % of one core.
 import path from 'node:path';
-import { stamp } from './memo.ts';
+import { observe, type Observation } from './memo.ts';
 
 /** How often a copy looks at its files' stamps when nothing was heard (ms), at the most and the least. */
 export const LOOK_MS = 3000;
@@ -14,7 +14,7 @@ export const LOOK_MAX_MS = 60_000;
 const SPACE = 30;
 
 export class FileStamps {
-  private was: Map<string, string> | null = null;
+  private was: Map<string, Observation> | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   /** How long the last look took (ms). */
   private took = 0;
@@ -51,12 +51,12 @@ export class FileStamps {
     const was = this.was;
     const now = (this.was = this.now());
     if (!was) return [];
-    return [...[...now].filter(([f, s]) => was.get(f) !== s).map(([f]) => f), ...[...was.keys()].filter((f) => !now.has(f) && !skip(f))];
+    return [...[...now].filter(([f, s]) => was.get(f)?.key !== s.key).map(([f]) => f), ...[...was.keys()].filter((f) => !now.has(f) && !skip(f))];
   }
   private now() {
     const t = performance.now();
     const [dir, files] = this.look();
-    const m = new Map(files.map((f) => [f, stamp(path.join(dir, f))]));
+    const m = new Map(files.map((f) => [f, observe(path.join(dir, f), this.was?.get(f))]));
     this.took = performance.now() - t;
     return m;
   }
