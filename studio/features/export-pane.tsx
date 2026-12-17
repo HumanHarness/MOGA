@@ -19,12 +19,9 @@ import { aspect, Offer } from './export-offer';
 import { CloudAction, cloudLine } from './export-cloud';
 import {
   clearFinished,
-  exportFile,
   exportVia,
-  files,
   formatOf,
   isTsx,
-  KIND,
   moreItems,
   openExport,
   openLayerExport,
@@ -39,8 +36,8 @@ import {
   titleOf,
   waiting,
   type Entry,
-  type FileEntry,
 } from './export';
+import { exportFile, files, KIND, retryFrame, type FileEntry } from './export-files';
 
 /** The Exports panel: its top row renders the composition on screen (渲染当前合成, the menu half every other way
  * out: every open composition, the settings, the picked layer alone, files), then what was asked for in this window in
@@ -249,7 +246,7 @@ function FileRow(props: { f: FileEntry }) {
     >
       <View class="h-9 w-16 shrink-0 items-center justify-center rounded-(--radius-sm) bg-surface-container-highest">
         <Icon
-          name={f().status === 'failed' ? 'circle-exclamation-point' : 'file-code'}
+          name={f().status === 'failed' ? 'circle-exclamation-point' : f().kind === 'frame' ? 'image' : 'file-code'}
           size={16}
           tone={f().status === 'failed' ? 'bad-foreground' : 'muted-foreground'}
         />
@@ -267,8 +264,10 @@ function FileRow(props: { f: FileEntry }) {
           label={tr('export.retry')}
           size="sm"
           onPress={() => {
+            const was = f();
+            if (was.kind === 'frame') return retryFrame(was);
             files.update((q) => q.filter((x) => x.key !== props.f.key));
-            void exportFile(f().kind, f().name);
+            void exportFile(was.kind, was.name);
           }}
           testID={`export-file-retry-${props.f.key}`}
         />

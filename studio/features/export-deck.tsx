@@ -1,7 +1,8 @@
-// HTML is a presentation download, not a video job: it always carries one whole composition.
+// HTML is a presentation download, not a video job: it always carries one whole composition. The kind picker also offers
+// 图片, one frame as a picture (export-frame.tsx).
 import { Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { rpc } from '../api';
+import { rpc, WEB } from '../api';
 import { here, scoped } from '../scope';
 import { exportPath } from '../file-url';
 import { exportDestination } from './folder';
@@ -9,7 +10,7 @@ import { deliverExport } from './export-delivery';
 import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
 
-export const exportKind = scoped<'video' | 'deck'>('video');
+export const exportKind = scoped<'video' | 'image' | 'deck'>('video');
 export const deckBusy = scoped(false);
 const trusted = scoped(false);
 
@@ -30,7 +31,9 @@ export function ExportKind(props: { label: string }) {
         }}
         items={[
           { value: 'video' as const, label: tr('export.kind_video') },
-          { value: 'deck' as const, label: tr('export.kind_deck') },
+          { value: 'image' as const, label: tr('export.kind_image') },
+          // a presentation download is the web version's
+          ...(WEB ? [{ value: 'deck' as const, label: tr('export.kind_deck') }] : []),
         ]}
         testID="export-kind"
       />

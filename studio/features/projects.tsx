@@ -6,7 +6,7 @@ import { Picker as Files, Storage, UrlScheme } from 'nsh';
 import { rpc, projectId, WEB } from '../api';
 import { parsePlace } from '../../core/place-link.ts';
 import { base64 } from '../file-url';
-import { exportFile } from './export';
+import { exportFile } from './export-files';
 import { deliverExport } from './export-delivery';
 import { exportDestination } from './folder';
 import { launching, loadProject, switchProject, tell, tellError } from '../store';

@@ -28,13 +28,21 @@ export const formatFields = {
   orientation: { type: 'string', enum: ['landscape', 'portrait'], description: 'Turn the size so it is wider (landscape) or taller (portrait)' },
   fps: { type: 'number', minimum: 1, maximum: 120, description: 'Frames per second, any from 1 to 120 (24, 25, 30, 50, 60 are common; 23.976 and 29.97 too)' },
   name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' },
+  duration: {
+    type: ['number', 'string'],
+    exclusiveMinimum: 0,
+    maximum: 3600,
+    pattern: '^\\s*\\d+(\\.\\d+)?\\s*[fs]?\\s*$',
+    description:
+      'How long it lasts: seconds (5) or whole frames ("1f": a one-frame composition, laid out as a picture and written with export_frame), at any frame rate',
+  },
 } as const;
 
 /** A composition's colour label and icon (ops/registry/compositions.ts takes them too). */
 export const LABEL = { enum: [...LABELS], description: `Colour label: ${LABELS.join(', ')} (default blue)` } as const;
 export const ICON = { enum: [...COMPOSITION_ICONS], description: 'Icon the Studio shows for it (Lucide; default layers)' } as const;
 
-const { side, format, orientation, fps, name } = formatFields;
+const { side, format, orientation, fps, name, duration } = formatFields;
 const { composition, asset } = timeFields;
 const EXAMPLES = { enum: ['keep', 'delete'], default: 'keep' } as const;
 
@@ -63,7 +71,7 @@ export const compositionInputs = {
       width: side,
       height: side,
       fps: { ...fps, default: 30 },
-      duration: { type: 'number', exclusiveMinimum: 0, maximum: 3600, default: 5 },
+      duration: { ...duration, default: 5 },
       theme: { enum: ['light', 'dark'], default: 'light' },
       background: {
         type: 'string',
@@ -97,7 +105,7 @@ export const compositionInputs = {
   set_format: {
     type: 'object',
     required: ['composition'],
-    properties: { composition, format, orientation, width: side, height: side, fps },
+    properties: { composition, format, orientation, width: side, height: side, fps, duration },
   },
   import_item: {
     type: 'object',

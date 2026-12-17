@@ -30,7 +30,7 @@ export { RenderError };
 export type { Job, JobStatus, Progress } from './render-jobs.ts';
 
 export type Theme = 'light' | 'dark';
-export type StillOptions = { theme?: Theme; outDir: string; scale?: number; width?: number; componentPage?: string };
+export type StillOptions = { theme?: Theme; outDir: string; scale?: number; width?: number; componentPage?: string; transparent?: boolean };
 export type StagePage = Page & { errors: string[] };
 export type Still = { frame: number; t: number; file: string; /** words before its time in a sheet's band */ label?: string; noGlyph?: string };
 export type VideoResult = {

@@ -115,6 +115,7 @@ import { elementsAt } from './registry/elements-at.ts';
 import { placeFrame } from './registry/place.ts';
 import { tsxRouted } from './registry/tsx-ops.ts';
 import { STILL } from './registry/still.ts';
+import { EXPORT_FRAME } from './registry/export-frame.ts';
 import { previewHint } from './component-build.ts';
 import { PROFILE } from './registry/profile.ts';
 
@@ -2245,6 +2246,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     run: elementsAt,
   }),
   STILL,
+  EXPORT_FRAME,
   LOOK,
   PROFILE,
   {

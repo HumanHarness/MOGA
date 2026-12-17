@@ -271,6 +271,10 @@ _Avoid_: preview file, low-res, thumbnail (a still)
 The picture a card shows of a project, composition, asset or package: a frame drawn whole once, named by what it shows, and shrunk to the width the card asks for. A changed frame is a new cover; the old one is let go of with the rest of the cache. A package's cover is the one it carries.
 _Avoid_: thumbnail (for the cover itself; the shrunk file is its thumbnail), poster, preview image
 
+**One-frame composition** (一帧合成):
+A composition one frame long (`duration: "1f"`, exactly one frame at any rate), laid out as a picture: a video platform's title picture, a poster, a slide. `export_frame` writes it, or any one frame of a composition, as a PNG, JPEG or WebP, its background kept or left out; the Studio's Export dialog opens on 图片 for it.
+_Avoid_: cover (MOGA's cover is the card picture it draws itself), still (a still is a frame drawn to look at while working)
+
 **Only on A** (只在 A 上):
 A media file whose bytes are on one device only and named by the project everywhere, with the reason on its entry: still uploading, the device offline, the space full, or kept off the cloud on purpose. Every copy shows it so; it is never a missing file.
 _Avoid_: half-synced, partial sync, missing (for this)

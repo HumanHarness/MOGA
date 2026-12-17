@@ -55,7 +55,7 @@ export const other = {
   'Services and diagnostics': 'share_feedback beta_redeem beta_apply beta_invites beta_sign_out save_curve_preset delete_curve_preset doctor track',
   'Other projects': 'new_project duplicate_project',
   'Exports and jobs':
-    'pack_folder pack_component pack_project_package pack_media export_logs pin cut_still render bake export_html create_proxy proxy_demand jobs cancel export_project pack_project export_feedback export_item',
+    'pack_folder pack_component pack_project_package pack_media export_logs pin cut_still render export_frame bake export_html create_proxy proxy_demand jobs cancel export_project pack_project export_feedback export_item',
   'Device and Studio': [
     'set_orchestration downloads link e2ee_setup e2ee_unlock set_provider add_model remove_model remove_provider set_memory',
     'record_activity set_analytics set_feedback_text set_price proxy_settings open_project index_folder reveal move_project forget_project delete_project project_cover show_in_studio',

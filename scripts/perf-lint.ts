@@ -3,7 +3,7 @@
 // for two timelines of the whole film on every move (#816): each a frame drawn by a stage, which in WebKit shares the
 // UI's thread, and each a picture kept in memory. The UI fuzz and budget (scripts/ui-fuzz.ts, scripts/ui-budget.ts)
 // catch that in a browser; these rules catch it as the code is written. The rules:
-//   perf/expensive-gate  a call that draws frames (`op('still' | 'cut_still' | 'sheet' | 'preview' | 'render' | 'look')`)
+//   perf/expensive-gate  a call that draws frames (`op('still' | 'export_frame' | 'cut_still' | 'sheet' | 'preview' | 'render' | 'look')`)
 //                        says on the line above, or the one before, what bounds it: `// perf: once per <key>` (a cache
 //                        that asks each key once), `// perf: at rest` (only once the hand has let go: working(), a
 //                        rest timer), `// perf: background` (the background queue, studio/background.ts later/ask, one
@@ -19,7 +19,7 @@ export type PerfFinding = { rule: string; file: string; line?: number; message: 
 type File = { rel: string; text: string };
 
 /** Operations that draw frames with a stage: each one is a whole page painted, and its picture kept. */
-export const EXPENSIVE = ['still', 'cut_still', 'sheet', 'preview', 'render', 'look'];
+export const EXPENSIVE = ['still', 'export_frame', 'cut_still', 'sheet', 'preview', 'render', 'look'];
 /** The gates a perf comment may name. */
 export const GATES = ['once per', 'at rest', 'background', 'on click'];
 
