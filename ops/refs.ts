@@ -11,6 +11,7 @@
 // Finding them is two steps, as a web search is followed by opening a page: search returns refs with a title and a
 // line of summary; lookup returns one in full.
 import { tsxDefinition } from './tsx-components.ts';
+import { tsxNames, tsxSummary } from './tsx-list.ts';
 import { filePath } from './media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -133,6 +134,13 @@ export function describe(ctx: RefScope, ref: string): RefBrief {
     case 'commit':
       return commitBrief(history.get(p, id));
     case 'composition': {
+      if (tsxNames(p).includes(id)) {
+        const s = tsxSummary(p, id);
+        return one({
+          title: s.title,
+          summary: `${s.width}×${s.height} · ${s.fps} fps · ${s.duration} s · ${s.elements} ${s.elements === 1 ? 'element' : 'elements'}`,
+        });
+      }
       const d = p.get('compositions', id);
       return one({ title: d.meta?.title ?? id, summary: `${d.meta?.width}×${d.meta?.height} · ${elementIds(d).length} elements` });
     }
@@ -282,6 +290,7 @@ export function open(ctx: RefScope, ref: string, max = 4000): RefBrief & { detai
         };
       }
       case 'composition':
+        if (tsxNames(p).includes(b.id)) return { path: `compositions/${b.id}.tsx`, read: 'Use your file tools to read the TSX.' };
         return {
           elements: (p.get('compositions', b.id).elements ?? []).map((l) => ({
             id: l.id,
