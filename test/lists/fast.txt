@@ -269,6 +269,7 @@ test/preview-framing.test.ts
 test/preview-layout.test.ts
 test/preview-steady-lint.test.ts
 test/preview-view.test.ts
+test/preview-view-walk.test.ts
 test/product-ui.test.ts
 test/profile-types.test.ts
 test/progress-follow.test.ts
