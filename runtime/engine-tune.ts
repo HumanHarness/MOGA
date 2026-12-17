@@ -33,6 +33,39 @@ export function tunedSource(source: string, editable: Editable[], over: Tune, as
   for (const [id, props] of Object.entries(over))
     for (const [prop, value] of Object.entries(props)) {
       if (!asWritten && !PLACE.has(prop)) return null;
+      // A key edit names its original moment. Match all moments before changing any,
+      // and defer insertions and reordering to the tree editor.
+      if (value && typeof value === 'object' && 'key' in value) {
+        const changes = Array.isArray(value.key) ? value.key : [value.key];
+        const prefix = id + '/' + prop + '/keys/';
+        const moments = editable.filter((e) => e.path.startsWith(prefix) && e.path.endsWith('/at'));
+        if (!moments.length || moments.some((e) => e.computed)) return null;
+        const decoder = new TextDecoder();
+        const times = moments.map((e) => Number(decoder.decode(bytes.subarray(e.start, e.end))));
+        if (!times.every(Number.isFinite)) return null;
+        const next = times.slice();
+        for (const change of changes) {
+          if (!change || change.copy || change.insert || typeof change.at !== 'number') return null;
+          const index = times.findIndex((t) => Math.abs(t - change.at) < 1e-6);
+          if (index < 0) return null;
+          const moment = moments[index]!;
+          if (change.to !== undefined) {
+            if (!Number.isFinite(change.to) || change.to < 0) return null;
+            next[index] = change.to;
+            edits.push({ ...moment, text: literal(change.to) });
+          }
+          if (change.value !== undefined) {
+            const path = moment.path.slice(0, -2) + 'value';
+            const target = editable.find((e) => e.path === path);
+            if (!target || target.computed) return null;
+            const text = literalFor(change.value, prop, bytes[target.start]);
+            if (text === null) return null;
+            edits.push({ ...target, text });
+          }
+        }
+        if (next.some((t, i) => i > 0 && t <= next[i - 1]!)) return null;
+        continue;
+      }
       const keyed = new RegExp(`^${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/${prop}/keys/\\d+/value$`);
       const spans = editable.filter((e) => e.path === `${id}/${prop}` || keyed.test(e.path));
       if (!spans.length || spans.some((e) => e.computed)) return null;

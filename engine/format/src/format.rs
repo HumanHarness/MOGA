@@ -10853,7 +10853,7 @@ fn edit_key(keys: &Param, edit: &serde_json::Value) -> Option<Param> {
     };
     // (keyframe at, moved to, value) for each change
     let mut changes = vec![];
-    for e in edits {
+    for e in &edits {
         let at = e.get("at")?.as_f64()?;
         let to = match e.get("to") {
             Some(t) => Some(t.as_f64().filter(|t| t.is_finite())?),
@@ -10879,7 +10879,14 @@ fn edit_key(keys: &Param, edit: &serde_json::Value) -> Option<Param> {
         Param::Keys(keys) => {
             let mut keys = keys.clone();
             let times: Vec<f64> = keys.iter().map(|k| k.at).collect();
-            for (i, (_, to, value)) in which(&times, &changes)?.into_iter().zip(&changes) {
+            for ((i, (_, to, value)), edit) in which(&times, &changes)?
+                .into_iter()
+                .zip(&changes)
+                .zip(&edits)
+            {
+                if edit.get("copy").and_then(|v| v.as_bool()) == Some(true) {
+                    keys.push(keys[i].clone());
+                }
                 let k = &mut keys[i];
                 if let Some(v) = value {
                     k.value = v.as_f64().filter(|v| v.is_finite())?;
@@ -10890,12 +10897,22 @@ fn edit_key(keys: &Param, edit: &serde_json::Value) -> Option<Param> {
                 }
             }
             keys.sort_by(|a, b| a.at.total_cmp(&b.at));
+            if keys.windows(2).any(|w| (w[1].at - w[0].at).abs() < 1e-6) {
+                return None;
+            }
             Some(Param::Keys(keys))
         }
         Param::Path(m) => {
             let mut m = (**m).clone();
             let times: Vec<f64> = m.keys.iter().map(|k| k.at).collect();
-            for (i, (_, to, value)) in which(&times, &changes)?.into_iter().zip(&changes) {
+            for ((i, (_, to, value)), edit) in which(&times, &changes)?
+                .into_iter()
+                .zip(&changes)
+                .zip(&edits)
+            {
+                if edit.get("copy").and_then(|v| v.as_bool()) == Some(true) {
+                    m.keys.push(m.keys[i].clone());
+                }
                 let k = &mut m.keys[i];
                 if let Some(v) = value {
                     let p = v.as_array().filter(|p| p.len() == m.dims)?;
@@ -10908,6 +10925,9 @@ fn edit_key(keys: &Param, edit: &serde_json::Value) -> Option<Param> {
                 }
             }
             m.keys.sort_by(|a, b| a.at.total_cmp(&b.at));
+            if m.keys.windows(2).any(|w| (w[1].at - w[0].at).abs() < 1e-6) {
+                return None;
+            }
             Some(Param::Path(Arc::new(m)))
         }
         _ => None,

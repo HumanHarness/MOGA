@@ -1,3 +1,5 @@
+import { previewDocument } from '../core/preview-document.ts';
+import { flattenTokens } from '../core/core.ts';
 // A tuned value set in the engine's source in place (runtime/engine-tune.ts), at the spans the engine reports.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -56,4 +58,71 @@ test('a TSX composition is served as written, with what is tuned set in its tree
   assert.ok('entry' in tuned && tuned.files[tuned.entry]!.includes('<Text id="hi" text="yo" x={[{"at":0,"value":1}]} />'));
   assert.throws(() => tsxPreview(dir, '../a.tsx', parseTsx));
   assert.throws(() => tsxPreview(dir, 'compositions/missing.tsx', parseTsx));
+});
+
+test('the stage resolves held and saved project token values in the requested theme without changing the TSX file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'token-preview-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  const rel = 'compositions/film.tsx';
+  const original =
+    'export default (<Composition id="film" width={640} height={360} duration={1}><Rect id="r" fill="{brand.red}" w={100} h={50} /></Composition>);';
+  fs.writeFileSync(path.join(dir, rel), original);
+  const own = { 'brand.red': { value: '#123456', dark: '#abcdef' } };
+  const preview = (theme: string, token?: Record<string, unknown>) => {
+    const made = tsxPreview(dir, rel, parseTsx, token ? { $token: token } : null, undefined, own, theme);
+    assert.ok('entry' in made);
+    return parseTsx(made.files[made.entry]!).root[0]!.children[0]!.attrs.fill;
+  };
+  assert.equal(preview('light'), '"#123456"');
+  assert.equal(preview('dark', { ref: '{brand.red}', value: '#000000', dark: '#aa00ff' }), '"#aa00ff"');
+  assert.equal(preview('dark'), '"#abcdef"');
+  assert.equal(fs.readFileSync(path.join(dir, rel), 'utf8'), original);
+});
+
+test('legacy previews derive from the original document and leave its source times and tokens intact', () => {
+  const doc = {
+    meta: { fps: 30, duration: 4 },
+    elements: [
+      { id: 'a', type: 'video' as const, start: 1, end: 2, props: { in: 1, rate: 2 } },
+      { id: 'b', start: 2, end: 3 },
+    ],
+  };
+  const tokens = { brand: { red: { $type: 'color', $value: '#123456' } } };
+  const preview = (action: Record<string, unknown>) => previewDocument(doc, tokens, { $timeline: { elements: ['a'], by: 15, ...action } }).doc.elements!;
+  assert.equal(preview({ edit: 'move' })[0]!.start, '45f');
+  assert.equal(preview({ edit: 'slip' })[0]!.props?.in, 2);
+  const trim = preview({ edit: 'trim', edge: 'head', ripple: true });
+  assert.equal(trim[0]!.start, 1);
+  assert.equal(trim[0]!.end, '45f');
+  assert.equal(trim[1]!.start, '45f');
+  assert.equal(trim[0]!.props?.in, 2);
+  assert.equal(preview({ edit: 'window', element: 'a', field: 'position', start: 10, end: 40 })[0]!.end, '40f');
+  const media = preview({ edit: 'media', element: 'a', start: 1.5, end: 1.9, props: { in: 2, crop: { x: 3 } } })[0]!;
+  assert.deepEqual([media.start, media.end, media.props], [1.5, 1.9, { in: 2, rate: 2, crop: { x: 3 } }]);
+  const made = previewDocument(doc, tokens, { $token: { ref: '{brand.red}', value: '#fedcba' } });
+  assert.equal(flattenTokens(made.tokens)['brand.red']!.value, '#fedcba');
+  assert.equal(tokens.brand.red.$value, '#123456');
+  assert.equal(doc.elements[0]!.props!.in, 1);
+  assert.equal(doc.elements[1]!.start, 2);
+});
+
+test('WebGPU edits only the named keys locally and sends copies and crossings to the tree editor', () => {
+  const src = '<Rect id="r" x={[{at:0,value:10},{at:1,value:20}]} />';
+  const spans = [
+    span(src, 'r/x/keys/0/at', '0'),
+    span(src, 'r/x/keys/0/value', '10'),
+    span(src, 'r/x/keys/1/at', '1', src.lastIndexOf('at:')),
+    span(src, 'r/x/keys/1/value', '20'),
+  ];
+  const retune = (key: unknown) => tunedSource(src, spans, { r: { x: { key, still: 999 } } }, true);
+  assert.equal(
+    retune([
+      { at: 0, to: 0.5 },
+      { at: 1, value: 40 },
+    ]),
+    '<Rect id="r" x={[{at:0.5,value:10},{at:1,value:40}]} />',
+  );
+  assert.equal(retune({ at: 0, to: 0.5, copy: true }), null);
+  assert.equal(retune({ at: 0, to: 2 }), null);
+  assert.equal(retune({ at: 0.4, value: 3, insert: true }), null);
 });

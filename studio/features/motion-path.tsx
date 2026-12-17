@@ -70,7 +70,9 @@ function pathNow(): MotionPath | null {
   const ys = py?.stops ?? [];
   const axis = (prop: string | undefined, stops: typeof xs, f: number): AxisKey | undefined => {
     const s = stops.find((q) => Math.round(q.t * p.fps) === f);
-    return prop && s && typeof s.v === 'number' ? { prop, at: s.t, value: s.v } : undefined;
+    if (!prop) return undefined;
+    const value = s?.v ?? valueAt(p, prop, p.start + f / p.fps);
+    return typeof value === 'number' ? { prop, at: s?.t ?? f / p.fps, value, insert: !s, stops } : undefined;
   };
   const times = [...new Set([...xs, ...ys].map((s) => Math.round(s.t * p.fps)))].sort((a, b) => a - b);
   if (times.length < 2) return null;
@@ -91,6 +93,9 @@ function pathNow(): MotionPath | null {
   if ((last - first) % step) points.push(at(p.start + last / p.fps));
   return {
     id: p.element,
+    start: p.start,
+    tokens: p.tokens,
+    theme: p.theme,
     parent: box.parent,
     points,
     keys: times.map((f) => ({ t: p.start + f / p.fps, at: at(p.start + f / p.fps), x: axis(px?.prop, xs, f), y: axis(py?.prop, ys, f) })),

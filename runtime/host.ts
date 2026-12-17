@@ -58,6 +58,7 @@ import { comparisonSound } from './compare-sound.ts';
 import { handSoundTo, hear, setVolume } from './sound.ts';
 import { everyEl, onMounted } from './window-dom.ts';
 import { onFrame, picks, touches, type Box, type Outline } from './region.ts';
+import { previewDocument } from '../core/preview-document.ts';
 import { groundsLast, nearestOver } from '../core/near.ts';
 import { elementColors } from '../core/element-colors.ts';
 import { quietMenu } from './quiet-menu.ts';
@@ -220,6 +221,7 @@ let hidden: string[] = [];
 /** Values tuned in the Studio, not yet written (runtime tune): kept over loads until the Studio takes them back. */
 let tuned: Record<string, Record<string, unknown>> | null = null;
 /** A tune during the current load waits for its first paint. */
+let redrawSource: (() => Promise<void>) | undefined;
 let loadGen = 0,
   loading = -1;
 let referenceLoad: AbortController | undefined;
@@ -460,13 +462,17 @@ const comparison = comparisonSound(reply);
 async function handle(m: Msg) {
   if (m.type === 'proxy-settings') return window.MOGA.refreshProxy();
   if (m.type === 'compare-sound') return comparison.sync(m);
-  if (m.type === 'load') comparison.load();
+  if (m.type === 'load') {
+    comparison.load();
+    if (m.tune !== undefined) tuned = m.tune;
+  }
   if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);
   if (m.type === 'files') return takeFiles(m.files ?? {});
   if (m.type === 'fetched') return answered(m as unknown as { id: number; status: number; data?: string });
   const ticket = m.type === 'load' ? ++loadGen : loadGen;
   if (m.type === 'load' || m.type === 'solo') window.MOGA.viewGroup(m.group ?? '');
   if (m.type === 'load') {
+    redrawSource = undefined;
     referenceLoad?.abort();
     interpreted?.remove();
     interpreted = undefined;
@@ -528,19 +534,29 @@ async function handle(m: Msg) {
     if (m.theme) doc.meta = { ...doc.meta, theme: m.theme };
     document.documentElement.classList.toggle('flat', !!m.flat);
     setMotionLevel(m.motion);
-    if (m.tune !== undefined) tuned = m.tune;
     window.MOGA.tune(tuned);
-    loading = ticket;
-    try {
-      await window.MOGA.load(doc, tokens, {
+    let revision = 0;
+    const renderSource = async () => {
+      const pass = ++revision;
+      const current = previewDocument(doc, tokens, tuned);
+      await window.MOGA.load(current.doc, current.tokens, {
         wait: CLIP_WAIT,
         live: true,
         previewScale: m.flat && !m.baking ? undefined : m.previewScale,
         at: t,
         previewKey: JSON.stringify([key, at, m.theme, m.flat, m.motion, m.previewScale]),
-        isCurrent: () => ticket === loadGen,
+        isCurrent: () => ticket === loadGen && pass === revision,
         progress: (done, total) => reply({ type: 'progress', done, total, seq: m.seq }),
       });
+    };
+    loading = ticket;
+    try {
+      let initial;
+      do {
+        initial = tuned;
+        await renderSource();
+      } while (ticket === loadGen && initial !== tuned && (initial?.$timeline || initial?.$token || tuned?.$timeline || tuned?.$token));
+      if (ticket === loadGen) redrawSource = renderSource;
     } finally {
       if (loading === ticket) loading = -1;
     }
@@ -606,8 +622,10 @@ async function handle(m: Msg) {
     window.MOGA?.keep?.(follow.map((f) => f.layer));
     sendBoxes();
   } else if (m.type === 'tune') {
+    const previous = tuned;
     tuned = m.tune ?? null;
     window.MOGA.tune(tuned);
+    if (redrawSource && (previous?.$timeline || previous?.$token || tuned?.$timeline || tuned?.$token)) await redrawSource();
     if (loading !== loadGen && !running) drawSoon();
   } else if (m.type === 'solo') {
     selectable = Array.isArray(m.selectable) ? new Set(m.selectable) : null;

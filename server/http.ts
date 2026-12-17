@@ -27,6 +27,8 @@ import { UIStream, type registry as Registry } from '../ops/registry.ts';
 import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
 import { colourTable } from '../ops/media-ids.ts';
+import { readOwn } from '../ops/tokens.ts';
+import { flattenTokens } from '../core/core.ts';
 import { enginePreview, nativeFolders, packSheets, pickable, referencePreview, tsxPreview } from '../ops/engine-preview.ts';
 import { branchSource } from '../ops/registry/branch-store.ts';
 import { versionProject, versionSource } from '../ops/engine-history.ts';
@@ -263,7 +265,15 @@ export function createHandler(
           try {
             const read = version === null ? undefined : branch === null ? versionSource(project, version) : branchSource(project, branch, version, tsx);
             return json(res, 200, {
-              ...tsxPreview(project.dir, tsx, parseTsx, read ? null : JSON.parse(u.searchParams.get('tune') || 'null'), read),
+              ...tsxPreview(
+                project.dir,
+                tsx,
+                parseTsx,
+                read ? null : JSON.parse(u.searchParams.get('tune') || 'null'),
+                read,
+                read ? {} : flattenTokens(readOwn(project)),
+                u.searchParams.get('theme') ?? 'light',
+              ),
               ...(read ? { version } : {}),
               ...(branch !== null ? { branch } : {}),
               sheets: packSheets(project.dir),

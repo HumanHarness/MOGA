@@ -3,7 +3,7 @@
 // and ripple; adding, moving, deleting and setting the tracks themselves; and separating a video's own sound onto a
 // track. Same inputs and answers as on a JSON composition; each is one change of the file, printed back canonically, and
 // keeps I4 to I7 (core/tsx-tracks.ts does the editing). Part of the operation registry (DP6).
-import { toFrames } from '../../core/core.ts';
+import { framesOf, picked, checkedOrder, planTrackMove, planTrackTrim } from '../../core/tsx-clip-edit.ts';
 import { LABELS } from '../../core/labels.ts';
 import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import { findElement, setAttr } from '../../core/tsx-attr.ts';
@@ -14,27 +14,19 @@ import {
   addTrack,
   clipOf,
   cutClip,
-  fpsOf,
   freeClipId,
   freeOver,
-  inOrder,
   isTrackTree,
   lanes,
   laneOf,
-  moveClip,
   moveTrack,
-  onTrack,
-  overlapIn,
+  type Lane,
   shiftAfter,
   switchOf,
   trackBelow,
   trackId,
   trackName,
-  trimClip,
   unlocked,
-  land,
-  type Clip,
-  type Lane,
 } from '../../core/tsx-tracks.ts';
 import type { Context } from '../context.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
@@ -45,24 +37,11 @@ type Time = number | string;
 const ID = /^[A-Za-z_][\w-]*$/;
 const LAYERS = 'is for track compositions: a layer composition has a row per element';
 
-/** A composition time or a signed shift ("12f", -0.5) in whole frames. */
-const framesOf = (tree: TsxTree, t: Time) => Math.round(toFrames(t, fpsOf(tree)) + 1e-9);
-
 /** The file's tree, refused unless it is a track composition. */
 function trackTree(ctx: Context, rel: string, op: string): TsxTree {
   const tree = readTsx(ctx.project.dir, rel).tree;
   if (!isTrackTree(tree)) throw new Error(`${op} ${LAYERS}`);
   return tree;
-}
-
-/** The clips named, each once. */
-function picked(tree: TsxTree, names: string[]): { clip: Clip; lane: Lane }[] {
-  const out = new Map<string, { clip: Clip; lane: Lane }>();
-  for (const n of names) {
-    const p = clipOf(tree, n);
-    out.set(p.clip.id, p);
-  }
-  return [...out.values()];
 }
 
 /** Each clip's window now, on the composition's clock (with where its source shows from). */
@@ -76,9 +55,7 @@ function timed(tree: TsxTree, ids: Iterable<string>): TimedElement[] {
 
 /** The tree with its clips in order, refused when two of a track would overlap (I5), and written. */
 function finish(ctx: Context, rel: string, tree: TsxTree, why: string): TsxTree {
-  const sorted = inOrder(tree);
-  const overlap = overlapIn(sorted);
-  if (overlap) throw new Error(`${overlap}: ${why}`);
+  const sorted = checkedOrder(tree, why);
   writeTsxTree(ctx.project.dir, rel, sorted);
   return sorted;
 }
@@ -90,61 +67,17 @@ function others(tree: TsxTree, changed: string[], but: Set<string>, removed: str
 }
 
 export function trackMove(ctx: Context, rel: string, i: TsxTimelineInput & { elements: string[]; by: number }) {
-  if (i.row !== undefined) throw new Error('row is for layer compositions: in a track composition give track');
-  if (i.overwrite && i.insert) throw new Error('overwrite or insert, one of them');
-  const how = i.overwrite ? 'overwrite' : i.insert ? 'insert' : null;
-  let tree = readTsx(ctx.project.dir, rel).tree;
-  const els = picked(tree, i.elements);
-  if (how && els.length !== 1) throw new Error(`${how} moves one element at a time`);
-  const to = i.track === undefined ? null : laneOf(lanes(tree), i.track);
-  if (to) unlocked(to);
-  for (const { clip, lane } of els) {
-    unlocked(lane, clip.id, 'the move');
-    if (clip.from + i.by < 0) throw new Error(`\`${clip.id}\` would start before the composition`);
-  }
-  for (const { clip } of els) {
-    tree = moveClip(tree, clip, i.by);
-    if (to) tree = onTrack(tree, clip, to.id);
-  }
-  let removed: string[] = [];
-  let changed: string[] = [];
-  if (how) {
-    const me = els[0]!.clip;
-    const l = land(tree, me.id, to?.id ?? me.track, how);
-    ({ tree, removed, changed } = l);
-  }
-  tree = finish(ctx, rel, tree, 'move them less, onto a free stretch, or overwrite or insert');
-  const ids = new Set(els.map((e) => e.clip.id));
+  const plan = planTrackMove(readTsx(ctx.project.dir, rel).tree, i);
+  writeTsxTree(ctx.project.dir, rel, plan.tree);
+  const { tree, ids, changed, removed } = plan;
   return { elements: timed(tree, ids), ...(removed.length ? { removed } : {}), ...others(tree, changed, ids, removed) };
 }
 
 export function trackTrim(ctx: Context, rel: string, i: TsxTimelineInput & { elements: string[]; edge: 'head' | 'tail' }) {
-  if ((i.by === undefined) === (i.to === undefined)) throw new Error('give by (how far) or to (where the edge goes), one of them');
-  let tree = readTsx(ctx.project.dir, rel).tree;
-  const els = picked(tree, i.elements);
-  if (i.ripple && els.length > 1) throw new Error('a ripple trim moves one element at a time');
-  const changed: string[] = [];
-  for (const e of els) {
-    const { clip: c, lane } = clipOf(tree, e.clip.id);
-    unlocked(lane, c.id, 'the trim');
-    const old = i.edge === 'head' ? c.from : c.to;
-    const delta = (i.to !== undefined ? framesOf(tree, i.to) : old + framesOf(tree, i.by!)) - old;
-    if (!delta) continue;
-    if (!i.ripple) {
-      tree = trimClip(tree, c, i.edge, delta);
-      continue;
-    }
-    // a head ripple keeps where the clip starts: it shows from further in (or earlier) and ends earlier (or later); the
-    // move and the trim go in the order that never puts its start before the composition's
-    if (i.edge === 'head') tree = delta < 0 ? trimClip(moveClip(tree, c, -delta), c, 'head', delta) : moveClip(trimClip(tree, c, 'head', delta), c, -delta);
-    else tree = trimClip(tree, c, 'tail', delta);
-    const shifted = shiftAfter(tree, lane.id, old, i.edge === 'tail' ? delta : -delta, new Set([c.id]));
-    tree = shifted.tree;
-    changed.push(...shifted.changed);
-  }
-  tree = finish(ctx, rel, tree, i.ripple ? 'the ripple would run them into each other' : 'trim with ripple to move what comes after, or trim it less');
-  const ids = new Set(els.map((e) => e.clip.id));
-  return { elements: timed(tree, ids), ...others(tree, changed, ids, []) };
+  const plan = planTrackTrim(readTsx(ctx.project.dir, rel).tree, i);
+  writeTsxTree(ctx.project.dir, rel, plan.tree);
+  const { tree, ids, changed, removed } = plan;
+  return { elements: timed(tree, ids), ...(removed.length ? { removed } : {}), ...others(tree, changed, ids, removed) };
 }
 
 export function trackSplit(ctx: Context, rel: string, i: { element: string; at: Time }) {

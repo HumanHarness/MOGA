@@ -126,7 +126,13 @@ export function holder(log: (msg: string) => void = console.error) {
       e.a.undraw();
       return Promise.resolve();
     }
-    return send(e, e.a.write(e.v));
+    return send(
+      e,
+      e.a.write(e.v).catch((error: unknown) => {
+        log('held write failed: ' + (error instanceof Error ? error.message : String(error)));
+        return false;
+      }),
+    );
   }
 
   /** Let go without writing (Escape, the control gone): what showed before the hold shows again, the document's value

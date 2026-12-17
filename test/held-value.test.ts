@@ -205,3 +205,22 @@ test('an adapter that says the picture follows it tunes the stage, and one that 
     if (tuned) assert.match(text, /import \{[^}]*\b(tune|tuneAll)\b[^}]*\} from '\.\/preview-stage'/, `${f}: says tuned, so it tunes the stage`);
   }
 });
+
+test('a rejected write releases the preview and leaves no pending hold', async () => {
+  const errors: string[] = [];
+  const hand = holder((message) => errors.push(message));
+  const x = value('x', 10);
+  hand.hold(
+    {
+      ...x.adapter(),
+      write: async () => {
+        throw new Error('refused');
+      },
+    },
+    20,
+  );
+  await hand.commit('x');
+  assert.equal(hand.state('x'), 'idle');
+  assert.equal(x.drawn, 10);
+  assert.equal(errors.length, 1);
+});

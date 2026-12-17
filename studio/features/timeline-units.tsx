@@ -15,7 +15,7 @@ import { keyPicked } from './held-picked';
 import { INDENT, KEY_ROW } from './timeline-keys';
 import { keyParams, rows } from './timeline-rows';
 import { TREE_STEP } from './timeline-tree';
-import { animatorFrom, draftDone, secondsSource, staggerDraft, unitsConverter, UnitsHeader, unitsWriter } from './units-header';
+import { animatorFrom, staggerField, staggerDraft, unitsConverter, UnitsHeader, unitsWriter } from './units-header';
 
 /** The most unit ticks drawn on a cascade bar; past it the bar alone says how long. */
 const MAX_TICKS = 200;
@@ -44,6 +44,7 @@ export function UnitsLane(props: { row: TimelineRow; x: (t: number) => number; p
   const write = unitsWriter(props.row.id, () => timelineComposition() ?? '', w);
   const id = props.row.id;
   const a = () => animatorFrom(keyParams()[id]);
+  const field = staggerField(id, a, write);
   const span = () => {
     const now = a();
     return now?.split ? cascade(now.times, now.delays) : null;
@@ -71,11 +72,11 @@ export function UnitsLane(props: { row: TimelineRow; x: (t: number) => number; p
     const now = a();
     if (!now?.units || locked()) return;
     const to = to0 + (inContent(e).pageX - x0) * props.per();
-    staggerDraft.set({ ...staggerDraft(), [id]: staggerTo(now.times, now.units, to, now.from) });
+    field.move(staggerTo(now.times, now.units, to, now.from));
   };
   const release = () => {
     const d = staggerDraft()[id];
-    if (d !== undefined) void write([{ attr: 'stagger', value: secondsSource(d) }]).finally(() => w.run(() => draftDone(id)));
+    if (d !== undefined) void field.end(d);
   };
   return (
     <View class="relative" style={{ height: KEY_ROW }} testID={`timeline-units-lane-${id}`}>
@@ -106,7 +107,7 @@ export function UnitsLane(props: { row: TimelineRow; x: (t: number) => number; p
                 onResponderGrant={grant}
                 onResponderMove={move}
                 onResponderRelease={release}
-                onResponderTerminate={() => draftDone(id)}
+                onResponderTerminate={field.cancel}
                 accessibilityLabel={said()}
                 testID={`timeline-units-end-${id}`}
               />

@@ -8,6 +8,7 @@ import { NumberField } from '../ui/scrub';
 import { openGroup } from './layer-focus';
 import { editJsonComposition } from './json-composition';
 import { findElement } from '../../core/core.ts';
+import { heldField } from './held-timing';
 import { errorWords } from './error-words';
 
 type Field = 'start' | 'end' | 'position';
@@ -57,10 +58,6 @@ export function ElementTiming(props: WindowProps) {
     start: field === 'end' ? start() : n,
     end: field === 'position' ? n + (end() - start()) : field === 'end' ? n : end(),
   });
-  const preview = (field: Field, n: number) => {
-    const span = windowAt(field, n);
-    draft.set(span.start === start() && span.end === end() ? null : span);
-  };
   const shownStart = () => draft()?.start ?? start();
   const shownEnd = () => draft()?.end ?? end();
   const bindings = () => timeline()?.sequenceTiming;
@@ -68,16 +65,14 @@ export function ElementTiming(props: WindowProps) {
     const b = bindings();
     return b && Object.hasOwn(b, props.element) ? b[props.element] : undefined;
   };
-  const save = async (field: Field, n: number) => {
+  const write = async (field: Field, n: number) => {
     const name = composition(),
       tl = timeline();
-    if (!name || !tl) return;
+    if (!name || !tl) return false;
     const { start: s, end: e } = windowAt(field, n);
     if (!Number.isSafeInteger(s) || !Number.isSafeInteger(e) || s < 0 || e <= s || (s === start() && e === end())) {
-      draft.set(null);
-      return;
+      return false;
     }
-    const submitted = draft();
     const ticks = (v: number) => v + 'f';
     const anchor = binding();
     try {
@@ -107,12 +102,42 @@ export function ElementTiming(props: WindowProps) {
         await rpc('edit_elements', { composition: name, elements: [{ element: props.element, ...timing }] }, win);
       }
       await win.run(refresh);
+      return true;
     } catch (error) {
       win.run(() => tellError(errorWords(error), error));
-    } finally {
-      if (draft() === submitted) draft.set(null);
+      return false;
     }
   };
+  const fieldFor = (field: Field) =>
+    heldField<number>(
+      'window:' + props.element + ':' + field,
+      () => (field === 'end' ? end() : start()),
+      (n) => draft.set(n === null ? null : windowAt(field, n)),
+      (n) => {
+        const span = windowAt(field, n);
+        const anchor = binding();
+        const tl = timeline();
+        const part =
+          typeof anchor === 'string'
+            ? (tl?.compositions?.find((g) => g.id === anchor) ?? tl?.tracks.flatMap((t) => t.parts).find((p) => p.layer === anchor))
+            : undefined;
+        return {
+          $timeline: {
+            edit: 'window',
+            element: props.element,
+            field,
+            ...span,
+            sound: props.sound,
+            sequence: anchor !== undefined,
+            attach: part ? span.start + frame(origin()) - frame(part.start) : undefined,
+          },
+        };
+      },
+      (n) => write(field, n),
+    );
+  const fields = { start: fieldFor('start'), end: fieldFor('end'), position: fieldFor('position') };
+  const preview = (field: Field, n: number) => fields[field].move(n);
+  const save = (field: Field, n: number) => fields[field].end(n);
   return (
     <View class="gap-(--space-1) px-(--space-2) py-(--space-1)">
       <If when={binding() !== null}>
