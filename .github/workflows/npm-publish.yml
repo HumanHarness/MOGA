@@ -22,6 +22,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm, registry-url: 'https://registry.npmjs.org' }
+      - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
       # the engine's Wasm build ships in the package (engine/pkg): Rust from rust-toolchain.toml, with wasm32
       - run: rustup show active-toolchain || rustup toolchain install

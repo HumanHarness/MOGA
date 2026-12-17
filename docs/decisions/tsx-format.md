@@ -595,7 +595,7 @@ of layout or of anything that compiles the same keeps every cached frame.
 - `core/tsx-tree.ts`: the tree's types and the canonical printer (width 120; attributes id first, then by name, until
   the engine declares an order per element). Pure: the room and every copy can load it.
 - `ops/tsx-parse.ts`: reads a file into its tree with the engine's own reader, the `moga-format` crate
-  (`engine/format`) as Wasm, committed in `engine/format/dist/` and checked against the crate by CI's format job.
+  (`engine/format`) as Wasm in `engine/format/dist/`, built by `pnpm install` (`scripts/format-wasm.ts`) and not committed.
   Node, the CLI bundle and the web version run the same module; `printTsx` is the engine's printer, byte for byte
   `printTree`. `test/format-wasm.test.ts` checks it gives the tree and the errors oxc's ESTree read gave in TypeScript
   (`test/oxc-tsx-oracle.ts`) on every TSX file in the repo and on 600 broken ones. The web version loads it (926 KB,
