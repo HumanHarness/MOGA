@@ -306,7 +306,9 @@ group's `speed` or `time`) is part of its map: each group's own time is applied 
 second where it does not run at the film's pace. That track (`sounds::track`, a video's own sound marked `video`) is
 the only one: an export mixes it, the native preview takes it from the composition it compiled, and the browser tab
 asks its engine (`sounds`) and has its engine mix each sound at another speed a window at a time
-(runtime/engine-sound.ts), so a keyed speed, a remap and a kept pitch sound the same while editing as exported.
+(runtime/engine-sound.ts), so a keyed speed, a remap and a kept pitch sound the same while editing as exported. A
+`<Video>` takes `volume` (keyed too), `fadeIn` and `fadeOut` for its own sound, as an `<Audio>` does, and the converter
+writes a JSON video's there, never as an `<Audio>` beside it (#1897).
 
 <a id="freeze"></a>
 **Freeze frames.** freeze_frame holds the frame a video shows at a moment (two seconds by default, as Premiere's and
