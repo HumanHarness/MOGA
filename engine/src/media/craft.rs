@@ -17,7 +17,10 @@ use std::path::{Path, PathBuf};
 
 /// A clip in an MP4 or QuickTime file whose video is ProRes or DNxHD/HR, opened; None for any other file, which another
 /// decoder takes.
-pub(super) fn open(path: &Path) -> Option<Result<Box<dyn Decoder>, Error>> {
+pub(super) fn open(
+    path: &Path,
+    interpretation: Option<crate::colour::Source>,
+) -> Option<Result<Box<dyn Decoder>, Error>> {
     let src = FileReader::open(path).ok()?;
     let file = craft_media::isobmff::open(&src).ok()?;
     let track = file.track_of_kind(craft_media::isobmff::TrackKind::Video)?;
@@ -26,7 +29,10 @@ pub(super) fn open(path: &Path) -> Option<Result<Box<dyn Decoder>, Error>> {
         CodecId::Dnxhd => Codec::Dnx,
         _ => return None,
     };
-    Some(Clip::new(path, src, file, track, codec).map(|c| Box::new(c) as Box<dyn Decoder>))
+    Some(
+        Clip::new(path, src, file, track, codec, interpretation)
+            .map(|c| Box::new(c) as Box<dyn Decoder>),
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +69,8 @@ struct Clip {
     /// H.273 code points of its primaries, transfer and matrix and its range from its `colr` box, for a frame whose
     /// header does not say
     colr: Option<([u8; 3], bool)>,
+    /// its colour interpretation, said in place of its tags ([`super::Backend::open_clip`])
+    interpretation: Option<crate::colour::Source>,
     /// the ProRes frame decoded last, whose buffers the next one is decoded into
     prores: Option<craft_video::prores::Frame>,
     /// a compressed sample's bytes, read into the same buffer each time
@@ -81,6 +89,7 @@ impl Clip {
         file: craft_media::isobmff::Mp4File,
         track: usize,
         codec: Codec,
+        interpretation: Option<crate::colour::Source>,
     ) -> Result<Self, Error> {
         let t = &file.tracks[track];
         if t.samples.is_empty() || t.timescale == 0 {
@@ -129,6 +138,7 @@ impl Clip {
             order,
             timing: timing_of(samples),
             colr,
+            interpretation,
             prores: None,
             sample: Vec::new(),
             pool: Pool::default(),
@@ -158,7 +168,9 @@ impl Clip {
             Some((c, full)) if !said(primaries) && !said(transfer) && !said(matrix) => (c, full),
             _ => (f.tags, false),
         };
-        let colour = colour_of(tags[0], tags[1]);
+        let colour = self
+            .interpretation
+            .unwrap_or_else(|| colour_of(tags[0], tags[1]));
         let shift = 16 - u32::from(f.depth);
         let top = |v: u16| v << shift;
         let full = |v: u16| {
@@ -408,7 +420,7 @@ mod tests {
             ],
         );
         let mut clip = super::super::ffmpeg::Ffmpeg::default()
-            .open_clip(&path)
+            .open_clip(&path, None)
             .unwrap();
         assert_eq!(clip.backend(), Some("craft"));
         assert_eq!(clip.timing().times.len(), 30);
@@ -449,7 +461,7 @@ mod tests {
             ],
         );
         let mut clip = super::super::ffmpeg::Ffmpeg::default()
-            .open_clip(&path)
+            .open_clip(&path, None)
             .unwrap();
         let p = clip.frame(2).unwrap();
         let Layout::Yuv(packed) = p.layout else {
@@ -476,7 +488,7 @@ mod tests {
             &["-c:v", "dnxhd", "-profile:v", "dnxhr_hqx"],
         );
         let mut clip = super::super::ffmpeg::Ffmpeg::default()
-            .open_clip(&path)
+            .open_clip(&path, None)
             .unwrap();
         assert_eq!(clip.backend(), Some("craft"));
         assert_eq!(clip.timing().times.len(), 25);
@@ -496,6 +508,6 @@ mod tests {
     #[test]
     fn other_codecs_are_left_to_ffmpeg() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/sample/media/app.webm");
-        assert!(open(&path).is_none());
+        assert!(open(&path, None).is_none());
     }
 }

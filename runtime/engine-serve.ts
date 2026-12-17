@@ -384,6 +384,15 @@ export async function serveEngine(
         media.refreshProxy();
         return { answer: {} };
       }
+      // a clip's colour interpretation: the driver hands its frames in as their own planes from then on, and what
+      // was drawn from it before goes
+      if (req.op === 'interpret') {
+        bake?.forget();
+        kept?.forget();
+        pageBake?.forget();
+        await media.interpret(String(req.src), typeof req.colour === 'string' ? req.colour : null);
+        return { answer: {} };
+      }
       if (req.op === 'draw' && typeof (req.at as At | undefined)?.frame === 'number') {
         const at = req.at as At;
         shown = at.frame;
