@@ -69,12 +69,26 @@ LGPL FFmpeg would have to be built, signed and shipped on three platforms, and t
 decoder of its own is small. Measured on BEAR-PC against ffmpeg 8 (300 frames, packets in memory): ProRes 422 HQ 4K
 45.8 frames/s on one core to ffmpeg's 13.5, within about 1 LSB of ffmpeg's output (75–78 dB). Its H.264 (bit exact,
 half ffmpeg's speed), VP9 (bit exact, 30 %) and HEVC (27.6 dB in the worst frame: wrong) are not used. Every frame
-decodes from its own sample, so there is no seeking; ProRes decodes its slices on the shared rayon threads into the
-buffers of the frame before. The planes go to the GPU as they are (`Layout::Yuv`: 4:2:2 or 4:4:4, 16 bits a sample,
+decodes from its own sample, so there is no seeking; ProRes decodes its slices on the decoding pool (`media::cpu`) into
+the buffers of the frame before. The planes go to the GPU as they are (`Layout::Yuv`: 4:2:2 or 4:4:4, 16 bits a sample,
 ProRes 4444's alpha plane, which the conversion multiplies in), and chroma is spread bicubic at every pixel, centre
 sited (`yuv::Chroma::Bicubic`), the way the ffmpeg process's `full_chroma_int` conversion spread it: on ffmpeg's colour
 bars all but a few edge pixels land within one 8-bit step of what the process sent. A clip wider than 4096 is now shown
 at its own size, as Media Foundation shows one; the process scaled it down to 4096.
+
+**Decoding below the drawing, frames staged off it (#1780).** Every thread that decodes runs below the drawing
+thread's priority (`media::cpu`): the decode-ahead workers, the pool ProRes splits a frame over, and the ffmpeg
+process. At the drawing thread's own priority, four 4K ProRes HQ clips on BEAR-PC took it off the CPU for a time slice
+at each GPU call (10.7 frames/s, 248 ms at p95). Uploading with `Queue::write_texture` then still cost the drawing
+thread a copy of each frame into a staging buffer wgpu made for it, and the submit the allocation and release of that
+buffer (8–12 ms and 10–28 ms a frame at 4K). Now the worker that decoded a frame copies it into a buffer of the
+renderer's device that stays allocated (`media::staging`: mapped for writing, rows padded to 256 bytes), and the
+renderer only records a copy from it, with every picture's copies and conversions in one submission a frame. The
+buffer then holds the frame in place of its pixels, which go back to the decoder's pool at once, so a frame read ahead
+is held once (#1822: staged alongside its pixels, it had cost 300–600 MB more on BEAR-PC); a frame drawn again after its
+texture was let go is copied from it again, and the CPU, which never reads a preview frame, reads it back from the GPU.
+The buffer is mapped again once the picture is dropped and the GPU has read it. The buffers are bounded by the read-ahead
+budget (`AHEAD_BYTES`); a frame past it keeps its pixels and is uploaded from them as before.
 
 **Places on the hardware decoder (#1656).** How many clips decode on the GPU follows the machine, not a fixed count
 (`media::places`). Video memory bounds the places: a clip gets one only while the adapter's budget holds the dozen
@@ -239,6 +253,30 @@ The proposal:
   rather than repeating the rule.
 - Compile snaps document times (`"80f"`, seconds, beats) to frames with the same fraction, so a key at `"48f"` lands on
   the frame's boundary.
+
+## 6. A clip's speed is integrated over time
+
+<a id="speed"></a>
+_Accepted (#1794). Built: keyed speed and time remap on `<Video>` and `<Group>` (`Node::own_time`,
+`eval::keys::integral`), set_speed (#1795). Not yet: freeze frames (#1796), sound at another speed (#1797)._
+
+A `<Video>` shows source second `s(t) = offset + ∫ speed(τ) dτ` from its `start` to `t` (on its parent's clock), and a
+`<Group>` gives its children the same. Multiplying the elapsed time by the speed now, as before, made a keyed speed
+jump the picture (#632); the integral makes a ramp ease and a stretch at speed 0 hold a frame, so a freeze is not a
+model of its own. `time`, keyed, says the source second directly instead (After Effects' and EffectCraft's Time Remap).
+
+- **Integral.** Exact for hold and linear segments; any other ease is Simpson's rule with a fixed number of steps (64,
+  or 240 a second if more), so it is the same number on every machine. A spring into the last key settles for 10 s
+  before its value holds. A speed worked out by an expression or read live is taken as it is now over the whole
+  stretch, as before.
+- **Edits.** A head trim or cut moves `offset` on by the source seconds played (elapsed × speed). A clip whose speed is
+  keyed or whose time is remapped keeps a `start` before its group's instead, which the integral reads as it is, so the
+  edit needs no integral in TypeScript. set_speed keeps the stretch of the file shown by default: the clip's time group
+  ends sooner or later and its keyframes are drawn together or apart (After Effects' and EffectCraft's Time Stretch;
+  FilmCraft's Speed/Duration). The Studio's speed field and its 0.5×–5× steps write it.
+- **Compared.** FilmCraft (Premiere's model) keeps a constant speed, reverse, maintain pitch and a whole-clip frame hold,
+  and stores time-remap speed keys without reading them when it picks a frame. EffectCraft (After Effects') has time
+  stretch, time remap and freeze frames as remaps.
 
 ## Ownership
 

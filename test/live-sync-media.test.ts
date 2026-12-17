@@ -406,3 +406,24 @@ test('a copy opened before its media (media-later.ts) never sends them as remove
   assert.ok(fs.readFileSync(path.join(one.dir, 'media/keep.mp4')).equals(keep), 'what came changed nothing in the room');
   three.stop();
 });
+
+test('two copies bringing in different files with the same name at once each keep their own file under its own id', async () => {
+  const a = crypto.randomBytes(2_000);
+  const b = crypto.randomBytes(3_000);
+  fs.mkdirSync(path.join(one.dir, 'media/a'), { recursive: true });
+  fs.mkdirSync(path.join(two.dir, 'media/b'), { recursive: true });
+  fs.writeFileSync(path.join(one.dir, 'media/a/logo.png'), a);
+  fs.writeFileSync(path.join(two.dir, 'media/b/logo.png'), b);
+  // each copy names its file before it hears of the other's
+  const ids = [idOf(one.dir, 'media/a/logo.png'), idOf(two.dir, 'media/b/logo.png')];
+  for (const s of [one, two]) s.noteWrite(path.join(s.dir, 'library', 'media.json'));
+  one.noteWrite(path.join(one.dir, 'media/a/logo.png'));
+  two.noteWrite(path.join(two.dir, 'media/b/logo.png'));
+  await until(() => has(one, 'media/b/logo.png') && has(two, 'media/a/logo.png'), 'each copy has both files');
+  await one.idle();
+  await two.idle();
+  const table = (s: LiveSync) => JSON.parse(fs.readFileSync(path.join(s.dir, 'library/media.json'), 'utf8')) as Record<string, { path: string }>;
+  assert.deepEqual(table(one), table(two), 'both copies end with the same table');
+  const paths = Object.values(table(one)).map((e) => e.path);
+  assert.ok(paths.includes('media/a/logo.png') && paths.includes('media/b/logo.png'), `both files have an id: ${JSON.stringify(table(one))} (named ${ids})`);
+});

@@ -94,8 +94,10 @@ const EXTENSIONS: Record<MissingFile['kind'], string[]> = {
   audio: 'mp3 wav m4a aac ogg flac'.split(' '),
   subtitle: 'srt vtt ass ssa'.split(' '),
   lut: ['cube'],
+  // a kept file is relinked to one like it: the same extension
+  file: [],
 };
-const ICON: Record<MissingFile['kind'], IconName> = { video: 'film', image: 'image', audio: 'music', subtitle: 'captions', lut: 'palette' };
+const ICON: Record<MissingFile['kind'], IconName> = { video: 'film', image: 'image', audio: 'music', subtitle: 'captions', lut: 'palette', file: 'file' };
 
 /** Done with one: the project is read again (the library, the stage and this list follow). */
 async function working(m: MissingFile, work: (w: Win, current: () => boolean) => Promise<string | null>) {
@@ -122,7 +124,10 @@ async function working(m: MissingFile, work: (w: Win, current: () => boolean) =>
 /** Picks a file of the same kind and points the missing one at it. */
 export function relink(m: MissingFile) {
   return working(m, async (w, current) => {
-    const [got] = await Files.pickFiles({ multiple: false, filters: [{ name: tr('missing.relink_one', { name: m.name }), extensions: EXTENSIONS[m.kind] }] });
+    const [got] = await Files.pickFiles({
+      multiple: false,
+      filters: [{ name: tr('missing.relink_one', { name: m.name }), extensions: m.kind === 'file' ? [m.name.split('.').pop()!] : EXTENSIONS[m.kind] }],
+    });
     const file = got?.file;
     if (!file || !current()) return null;
     const name = got.name || file.name;

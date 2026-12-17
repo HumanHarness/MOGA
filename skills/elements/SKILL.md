@@ -113,6 +113,8 @@ Every drawn element also takes the placement above and the switches `off`, `solo
 | `Html`                            | `src` (a page), `w`, `h`, `param:<name>` for each value the page declares                                                                                                                      |
 | `Grade`, `Blur`, `Glow`, `Shadow` | effects on what they hold                                                                                                                                                                      |
 
+An outline animates as After Effects animates a path: keyframe `d` with the same anchors in every key (`d={[{ at: 0, value: "M0 0 L100 0 L100 100 Z" }, { at: 1, value: "M0 0 Q140 40 100 100 L0 80 Z", ease: "out" }]}`), and each anchor and handle moves from key to key. A line may become a curve; the number of anchors and whether each subpath is closed must stay the same, otherwise compile refuses it (`outline-keys`): to turn one outline into a different one, use `<Morph>`.
+
 ## Build fast
 
 1. One `put_composition { name, tsx }` with the whole film, or one per section plus the film that imports them.

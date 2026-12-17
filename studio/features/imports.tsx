@@ -38,6 +38,7 @@ export function refOfImport(x: Imported): Ref | null {
     case 'audio':
     case 'subtitle':
     case 'lut':
+    case 'file':
       return { kind: 'media', id, label: x.name };
     default:
       return { kind: x.kind, id: x.name, label: x.name };
@@ -562,6 +563,7 @@ const ICON_OF: Record<NonNullable<Job['kind']>, IconName> = {
   audio: 'music',
   subtitle: 'type',
   lut: 'palette',
+  file: 'file',
   asset: 'shapes',
   composition: DEFAULT_ICON,
   component: 'component',

@@ -119,6 +119,9 @@ export function stageComponent(code: string, schema: ComponentSchema, version: s
   };
 }
 
+/** Default play time of an unframed Marketplace component, in seconds. */
+export const PREVIEW_SECONDS = 3;
+
 /** The frame a component is shown alone in: 1080p, the size its px props are written for. */
 export const PREVIEW_FRAME = { width: 1920, height: 1080 } as const;
 

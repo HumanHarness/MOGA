@@ -52,7 +52,7 @@ export function bakeFrameKeyer(c: Compiled, theme: string, previewScale = 1): (n
   });
 }
 
-// 1: a second of film per segment, H.264 4:2:0, one key frame (ops/registry/bake.ts)
+// 1: a second of film per segment, H.264 4:2:0, one key frame
 const SEGMENT_VERSION = 1;
 
 /** A second's segment key includes the frames it draws, its motion blur and its encoded size (`scale`).
