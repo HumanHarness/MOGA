@@ -55,7 +55,8 @@ const run = (cmd: string, args: string[], cwd = ROOT) => execFileSync(cmd, args,
 
 /** What the engine's CLI keeps as installed packages; everything else is bundled into dist/moga.js. */
 // three and mediabunny the stage server also serves as files, to the preview's engine worker (ops/stage-server.ts)
-const KEEP = ['playwright', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@fontsource/', 'three', 'mediabunny', '@jsquash/', 'hash-wasm'];
+// onnxruntime-web: its Node build loads its WASM runtime from beside itself (ops/speech/runtime.ts)
+const KEEP = ['playwright', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@fontsource/', 'three', 'mediabunny', '@jsquash/', 'hash-wasm', 'onnxruntime-web'];
 
 /** The CLI bundled with its packages but KEEP, for Node to load as one file; the converter (engine/convert.ts) the same
  * way beside it, as dist/convert.js. */
@@ -81,7 +82,7 @@ async function bundle(entry: string, outfile: string) {
     minifyWhitespace: true,
     // @jsquash/webp: ops/webp.ts reads its .wasm from the installed package; hash-wasm: the frame decoders' worker
     // threads load it from where it is installed (ops/frame-decode.ts)
-    external: ['playwright', 'playwright-core', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@jsquash/webp', 'hash-wasm'],
+    external: ['playwright', 'playwright-core', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@jsquash/webp', 'hash-wasm', 'onnxruntime-web'],
     // packages written for CommonJS call require (and read __dirname) inside the ES module
     banner: {
       js: "import { createRequire as __mogaRequire } from 'node:module'; import { fileURLToPath as __mogaPath } from 'node:url'; import { dirname as __mogaDir } from 'node:path'; const require = __mogaRequire(import.meta.url); const __filename = __mogaPath(import.meta.url); const __dirname = __mogaDir(__filename);",
@@ -141,6 +142,11 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
   // fontsource ships woff beside woff2; Chromium reads woff2
   const fonts = path.join(moga, 'node_modules', '@fontsource');
   for (const f of fs.readdirSync(fonts, { recursive: true }) as string[]) if (f.endsWith('.woff')) fs.rmSync(path.join(fonts, f));
+  // onnxruntime-web ships 141 MB of builds for every browser backend; Node runs ort.node.min.mjs, which loads only the
+  // threaded SIMD WASM runtime (15 MB)
+  const ort = path.join(moga, 'node_modules', 'onnxruntime-web', 'dist');
+  const NODE_ORT = ['ort.node.min.mjs', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm'];
+  for (const f of fs.readdirSync(ort)) if (!NODE_ORT.includes(f)) fs.rmSync(path.join(ort, f), { recursive: true });
 
   await installNode(out, target);
 

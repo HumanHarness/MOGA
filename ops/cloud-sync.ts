@@ -36,6 +36,7 @@ export const PROJECT_WRITES = new Set([
   'fetch_media',
   'refetch_media',
   'describe',
+  'transcribe',
   'withdraw_message',
   'create_assignment',
   'send_to_assignment',

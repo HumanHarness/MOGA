@@ -289,6 +289,30 @@ deleted as one. A clip's tail dragged past the end of its file holds its last fr
 EffectCraft's Freeze On Last Frame does). The timeline hatches both, a clip at speed 0 and the stretch past its file's
 end, and marks them 定格. A video with a keyed speed or a remapped time holds a frame in its keyframes instead.
 
+## 7. Speech becomes text on the person's own device
+
+`transcribe` turns what is said in a media file into a transcript: words with start and end times, the language heard
+and the model that heard it, in `transcripts/<media id>.json` (keyed by id, so moving or renaming the file keeps it;
+a file under `media/` would itself be listed as media). The file's hash is kept with it, so changed bytes mark it stale
+and `transcribe` runs again instead of reusing it. It is a background job on both surfaces, with download, read,
+find-speech and transcribe steps.
+
+The model is SenseVoice-Small (FunAudioLLM, 2024-07-17, int8 ONNX, 239 MB) with Silero VAD v5 to find speech. On 40
+FLEURS sentences per language it heard zh 8.9 % CER, ja 8.0 %, en 6.6 % WER at about a thirtieth of real time on 4 CPU
+cores in native sherpa-onnx, ahead of Whisper small on all three and of Whisper turbo on Chinese at a tenth of its cost (#1860). Nothing
+ships in the installer: the first `transcribe` downloads the three files by size and sha256 (to `<home>/speech/` on
+desktop, to Cache Storage in the browser; `MOGA_SPEECH_MIRROR` points at a mirror).
+
+Operations run in TypeScript on both surfaces (Node on desktop, the engine worker in the browser), so the pipeline is
+one TypeScript module set, `ops/speech/`, on `onnxruntime-web`'s WASM backend: Kaldi fbank and low-frame-rate stacking,
+the VAD, CTC decoding with one row per 60 ms, and words from pieces (a CJK character is a word; punctuation joins the
+word before it). The browser swaps only where the files come from and how the runtime is loaded
+(`web/src/speech-files.ts`, `web/src/speech-runtime.ts`). Its output matches sherpa-onnx's for the same model in zh,
+yue, ja, en and ko, with word times within one 60 ms row. On 4 cores the WASM build heard a 192 s
+recording in 12.6 s, model loading and start-up included (about 0.05 of real time once loaded, so an hour takes about
+three minutes); the GPU (WebGPU) backend is left until a measurement on real machines shows it pays for its larger
+download and less even support.
+
 ## Ownership
 
 - This work owns `engine/src/media`, `engine/src/encode`, `engine/src/apple_surface.rs`, `engine/src/pictures.wgsl`

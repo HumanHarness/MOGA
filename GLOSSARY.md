@@ -295,6 +295,10 @@ _Avoid_: attachment, file (for this), knowledge base. A composition's JSON is it
 What a media file, component, motion preset, asset or composition shows, in words and timed spans ("0–3 s: a hand pours coffee"), written once someone has looked at it, so the next search finds it by those words instead of looking again. A package carries its items' descriptions, so the Marketplace and an agent read what a thing is without downloading it.
 _Avoid_: annotation, caption, note, mark, marker
 
+**Transcript** (转写稿):
+What is said in a video or sound file, word by word with each word's start and end time, made on the person's own device by `transcribe` and kept per media file (`transcripts/<media id>.json`). Cutting pauses, cutting by text and captions read it. It goes stale when the file's bytes change.
+_Avoid_: subtitles, captions (those are what is drawn from it), description (that is what a file shows)
+
 **Transition**:
 How a nested composition replaces the one before it, while that one plays on under it for the transition's length.
 _Avoid_: cut (except the transition that is none), wipe (as the general word)
