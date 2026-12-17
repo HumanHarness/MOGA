@@ -1182,16 +1182,6 @@ tool.set_param:
   de: 'Wert anpassen'
   fr: 'Ajuster une valeur'
   pt: 'Ajustar um valor'
-tool.set_speed:
-  en: 'Change speed'
-  zh: '调速度'
-  zh-Hant: '調速度'
-  ja: '速度を変更'
-  ko: '속도 변경'
-  es: 'Cambiar la velocidad'
-  de: 'Geschwindigkeit ändern'
-  fr: 'Changer la vitesse'
-  pt: 'Mudar a velocidade'
 tool.element_params:
   en: 'Read the values'
   zh: '读参数'
