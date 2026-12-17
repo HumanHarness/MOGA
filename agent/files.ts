@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process';
 import type { Tool, Tools } from './api-chat.ts';
 import type { TurnInput } from './turn.ts';
 import { exclusiveDir } from '../ops/history.ts';
+import { tsxCompositionOf, tsxRefusal } from './tsx-guard.ts';
 
 const WRITES = new Set(['write', 'edit']);
 const MAX_LINES = 2000;
@@ -175,6 +176,13 @@ function* walk(dir: string): Generator<string> {
 const rel = (root: string, p: string) => path.relative(root, p).split(path.sep).join('/') || '.';
 const isText = (b: Uint8Array) => !b.subarray(0, 8000).includes(0);
 
+/** A composition written in TSX is written only as text the engine reads (tsx-guard.ts). */
+function refuseBroken(cwd: string, file: string, text: string) {
+  const name = tsxCompositionOf(cwd, file);
+  const why = name ? tsxRefusal(name, text) : '';
+  if (why) throw new Error(why);
+}
+
 function run(name: string, a: Record<string, any>, cwd: string): string {
   const at = (p: unknown) => resolve(cwd, p);
   switch (name) {
@@ -197,6 +205,7 @@ function run(name: string, a: Record<string, any>, cwd: string): string {
     }
     case 'write': {
       const file = at(a.path);
+      refuseBroken(cwd, file, String(a.content ?? ''));
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, String(a.content ?? ''));
       return `wrote ${a.path} (${String(a.content ?? '').length} characters)`;
@@ -215,6 +224,7 @@ function run(name: string, a: Record<string, any>, cwd: string): string {
           );
         text = text.replace(old, () => String(e.newText ?? ''));
       });
+      refuseBroken(cwd, file, text);
       fs.writeFileSync(file, text);
       return `edited ${a.path} (${edits.length} change${edits.length > 1 ? 's' : ''})`;
     }

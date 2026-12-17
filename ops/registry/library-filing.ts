@@ -3,12 +3,14 @@
 // both, ops/tags.ts says how a tag is written). Part of the operation registry: ops/registry.ts lists these in
 // OPERATIONS at their place.
 import { rpcOperation, type Operation } from '../operation.ts';
+import type { Context } from '../context.ts';
 import { exclusive } from '../history.ts';
 import * as hub from '../hub.ts';
 import type { Project } from '../project.ts';
 import { keepDescribedTags, readDescriptions, writeDescription } from '../descriptions.ts';
 import { describedAs, describedOf, tagReader } from '../item-tags.ts';
-import { KINDS, makeFolder, moveTo, removeFolder, renameFolder, tag, tagged, type Item, type Kind } from '../organize.ts';
+import { folderOf, folderPath, KINDS, makeFolder, moveTo, removeFolder, renameFolder, tag, tagged, type Item, type Kind } from '../organize.ts';
+import { mediaTable } from '../media-ids.ts';
 import { AGENT_TAGS, normaliseTags, packageTags, TAG_MAX, TAGS_PER_ITEM } from '../tags.ts';
 import { bundleTags, contentsOf, folderContents } from '../bundles.ts';
 
@@ -198,3 +200,30 @@ export const HOT_TAGS_OPERATION: Operation = rpcOperation('hub_hot_tags', {
     "MOGA Hub's hot tags (no sign-in): the tags the most listed packages carry, lifted by their downloads in the last 30 days, each carried by at least 2 packages, with how many (packages) and their downloads. kind as hub_search (none: components and bundles; all: every kind). Narrow a search to one with hub_search { tag }.",
   run: (_ctx, i) => hub.hotTags(i.limit ?? 12, i.kind),
 });
+
+/** The library item a file became (import_file's answer): a picture, a sound or any other file under media/ by its
+ * path, a video as a reference, anything else by its name. */
+function itemImported(r: { kind: string; name: string; path: string }): Item | undefined {
+  if (r.kind === 'video') return { kind: 'reference', name: r.path };
+  if (r.kind === 'image' || r.kind === 'audio' || r.kind === 'subtitle' || r.kind === 'lut' || r.kind === 'file') return { kind: 'media', name: r.path };
+  return (KINDS as readonly string[]).includes(r.kind) ? { kind: r.kind as Kind, name: r.name } : undefined;
+}
+
+/** import_file with folder: what came in is filed in that library folder (made when it is new), as files a person adds
+ * to a message or a note go to its 反馈 folder. Only what is new to the library: a file already there (the same bytes
+ * dropped again, which import as the file already there) stays where the person filed it. */
+export function filingImports<I extends { folder?: string }, R>(run: (ctx: Context, i: I) => Promise<R>): (ctx: Context, i: I) => Promise<R> {
+  return async (ctx, i) => {
+    // checked first: a folder that cannot be made must not leave the file in at the top
+    const folder = i.folder ? folderPath(i.folder) : '';
+    const known = folder ? new Set(Object.keys(mediaTable(ctx.project.dir))) : undefined;
+    const got = await run(ctx, i);
+    if (!known) return got;
+    for (const r of [got].flat() as { kind: string; name: string; path: string; id?: string }[]) {
+      const it = r && itemImported(r);
+      if (!it || (r.id && known.has(r.id)) || folderOf(ctx.project, it)) continue;
+      moveTo(ctx.project, [it], folder);
+    }
+    return got;
+  };
+}
