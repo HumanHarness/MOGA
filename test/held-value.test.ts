@@ -198,7 +198,7 @@ test('an adapter that says the picture follows it tunes the stage, and one that 
   for (const f of fs.readdirSync(dir).filter((f) => /^held-.*\.ts$/.test(f) && f !== 'held-value.ts')) {
     const text = fs.readFileSync(path.join(dir, f), 'utf8');
     const tuned = (text.match(/frame: 'tuned'/g) ?? []).length;
-    const not = (text.match(/frame: \{ not: (?:'[^']{20,}'|"[^"]{20,}"|`[^`]{20,}`) \}/g) ?? []).length;
+    const not = (text.match(/frame: \{\s*not: (?:'[^']{20,}'|"[^"]{20,}"|`[^`]{20,}`),?\s*\}/g) ?? []).length;
     // each adapter has one undraw
     const adapters = (text.match(/^\s+undraw[:(]/gm) ?? []).length;
     assert.equal(tuned + not, adapters, `${f}: every adapter says what holding it does to the picture`);
