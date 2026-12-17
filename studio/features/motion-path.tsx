@@ -11,7 +11,7 @@ import { t as tr } from 'nsh/i18n';
 import { apply, type Mat, type PreviewBox, type Pt } from '../../core/preview-boxes.ts';
 import { rpc } from '../api';
 import { here, scoped, scopedComputed } from '../scope';
-import { composition, playhead, refresh, selection, tell, timeline } from '../store';
+import { playhead, refresh, selection, tell, timeline, timelineComposition } from '../store';
 import type { Point } from '../ui/spot';
 import { DRAG_SLOP } from './double-press';
 import { picksOf } from './feedback';
@@ -64,7 +64,7 @@ function valuesOf(c: string, id: string): ElementParams | null {
 /** The path of the picked element, or none (not one element, no keyframes on x or y, not flat on the frame). */
 function pathNow(): MotionPath | null {
   const box = pickedBox();
-  const c = composition();
+  const c = timelineComposition();
   const p = box && c ? valuesOf(c, box.id) : null;
   if (!p || !box || !box.flat || box.id !== p.element) return null;
   const xs = p.params.find((q) => q.name === 'x')?.stops ?? [];
@@ -128,7 +128,7 @@ export function pathRelease(): boolean {
   const d = untracked(dragging);
   dragging.set(null);
   if (!d) return false;
-  const name = untracked(composition);
+  const name = untracked(timelineComposition);
   if (!d.moved || !name) return true;
   const w = here();
   const version = untracked(rows)?.version;

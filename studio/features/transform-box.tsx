@@ -10,7 +10,7 @@ import { t as tr } from 'nsh/i18n';
 import type { PreviewBox, PreviewBoxes, Pt, Quad } from '../../core/preview-boxes.ts';
 import { anchorAt, changed, dragTo, grab, handleBox, handles, turnHandle, type Grab, type Guide } from '../../core/transform-gesture.ts';
 import { here, scoped } from '../scope';
-import { composition, playhead, selection, timeline } from '../store';
+import { playhead, selection, timeline, timelineComposition } from '../store';
 import type { Point } from '../ui/spot';
 import { resizeCursor, turnCursor, type Cursor } from '../ui/cursors';
 import { picksOf } from './feedback';
@@ -50,7 +50,8 @@ export function transformPress(e: Point, k: number): boolean {
   // a keyframe's square on the motion path is pressed before the box (motion-path.tsx)
   if (pathPress(e, k)) return true;
   const boxes = untracked(pickedBoxes);
-  const name = untracked(composition);
+  // the composition on screen, a TSX tab's by its file's path (the operations take either)
+  const name = untracked(timelineComposition);
   const g = name ? grab(boxes, [e.locationX / k, e.locationY / k], REACH / k, !!(e.modifiers?.platform || e.modifiers?.control), STEM / k) : null;
   if (!g || !name) return false;
   const held = { composition: name, at: +Math.max(0, untracked(playhead)).toFixed(4), boxes, version: untracked(rows)?.version ?? null };
