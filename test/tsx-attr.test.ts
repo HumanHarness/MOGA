@@ -9,6 +9,7 @@ import path from 'node:path';
 import { setAttr, findElement } from '../core/tsx-attr.ts';
 import { readTsx, writeTsxAttr, writeTsxAttrs } from '../ops/tsx-nodes.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
+import { sourceOf, valueOf } from '../core/tsx-values.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const SOURCE = fs.readFileSync(path.join(REPO, 'engine/fixture/source/layers.tsx'), 'utf8');
@@ -69,7 +70,23 @@ test('refused with why, the file left as it was', () => {
   assert.throws(() => writeTsxAttr(dir, rel, 'bar', 'radius', '12'), /neither/);
   assert.throws(() => writeTsxAttr(dir, rel, 'bar', 'stroke', null), /no `stroke` to take away/);
   assert.throws(() => writeTsxAttr(dir, '../x.tsx', 'bar', 'radius', '{1}'), /not a composition/);
+  // printed but not the format: refused before it is written, not after
+  assert.throws(() => writeTsxAttr(dir, rel, 'words', 'text', '"a "b" c"'));
   assert.equal(fs.readFileSync(file, 'utf8'), before);
+});
+
+test('words typed on the frame are written as JSX reads them and read back as typed', () => {
+  const dir = project();
+  const rel = 'compositions/layers.tsx';
+  for (const words of ['plain words', 'a "b" c', 'C:\\new', 'R&amp;D & co', 'two\nlines', '让它动起来', "it's {x} </Text>"]) {
+    writeTsxAttr(dir, rel, 'words', 'text', sourceOf({ kind: 'text', text: words }));
+    const file = fs.readFileSync(path.join(dir, rel), 'utf8');
+    const el = findElement(parseTsx(file), 'words');
+    assert.ok('el' in el);
+    assert.deepEqual(valueOf(el.el.attrs.text!), { kind: 'text', text: words }, JSON.stringify(words));
+  }
+  // a JSX string is read as written: no escapes
+  assert.deepEqual(valueOf('"C:\\new"'), { kind: 'text', text: 'C:\\new' });
 });
 
 test('set_tsx_attrs: several layers moved in one write, or none when one is refused', () => {

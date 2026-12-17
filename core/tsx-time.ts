@@ -9,7 +9,7 @@
 import { canonValue, freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { isDiscrete, trackKind } from './tsx-inputs.ts';
 import { findElement, setAttr, swapAt, type AttrWritten } from './tsx-attr.ts';
-import { sourceOf, valueAt, valueOf, type Stop } from './tsx-values.ts';
+import { sourceOf, textSource, valueAt, valueOf, type Stop } from './tsx-values.ts';
 
 /** One timeline edit. Times are seconds on the composition's clock; `by` is signed seconds. */
 export type TimeEdit =
@@ -67,8 +67,9 @@ export function windowOf(tree: TsxTree, path: string[]): Window | { why: string 
 /** What plays at no time of its own in a folder's span: what is never drawn, and a trim (its start is a share). */
 const UNSPANNED = new Set(['Note', 'Section', 'Marker', 'Trim']);
 
-/** Whether a group has no time of its own: a folder of the layers it holds. */
-export const isFolder = (el: TsxEl) => el.tag === 'Group' && el.attrs.start === undefined && el.attrs.duration === undefined;
+/** Whether an element has no time of its own: a folder of the layers it holds, as a group with none is and a track of a
+ * track composition always is. */
+export const isFolder = (el: TsxEl) => el.tag === 'Track' || (el.tag === 'Group' && el.attrs.start === undefined && el.attrs.duration === undefined);
 
 /** The span of these elements on a clock whose time 0 is `at` and that runs at `rate`, inside one that ends at `end`:
  * each from its own start for its duration, a folder for what it holds. Null when they are none or one's time is not a
@@ -278,7 +279,7 @@ function keys(tree: TsxTree, e: Extract<TimeEdit, { edit: 'keys' }>): AttrWritte
     stops = v.stops.filter((s) => !picked(s));
     if (!stops.length && !v.numeric && v.stops.length === 1) {
       const value = v.stops[0]!.value;
-      return setAttr(tree, e.element, e.attr, typeof value === 'boolean' ? sourceOf({ kind: 'switch', on: value }) : JSON.stringify(value));
+      return setAttr(tree, e.element, e.attr, typeof value === 'boolean' ? sourceOf({ kind: 'switch', on: value }) : textSource(String(value)));
     }
     if (!stops.length) return refuse(`${e.attr} keeps at least one keyframe: set it to one value instead`);
   } else if (e.move !== undefined) {

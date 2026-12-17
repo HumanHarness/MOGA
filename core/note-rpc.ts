@@ -180,6 +180,11 @@ export const noteInputs = {
       },
       author: { type: 'string', description: 'Who wrote it (defaults to the caller)' },
       held: { type: 'boolean', description: "A person's note kept for a batch: no agent sees it until hand_feedback hands the batch over" },
+      frame: {
+        type: 'boolean',
+        description:
+          'Keep a picture of the frame as it is now with the note (a stretch: its first and last), rendered just after it is saved: what the person saw when writing. The Studio asks for it on what a person writes.',
+      },
       refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
       about: { type: 'string', description: 'The id of the change (commit) this feedback is about: a person writing on a step of the history' },
       tags: feedbackTags,

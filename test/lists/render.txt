@@ -19,6 +19,7 @@ test/media-pack.test.ts
 test/monkey-pixels.test.ts
 test/nest-elements.test.ts
 test/nested-pick.test.ts
+test/note-frames.test.ts
 test/open-package.test.ts
 test/playback.test.ts
 test/presentation-deck-components-render.test.ts

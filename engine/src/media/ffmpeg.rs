@@ -286,29 +286,30 @@ impl Clip {
         };
         let (w, h) = self.size;
         // below the drawing thread, as every decoder (`cpu`)
-        let mut child = super::cpu::lowered(&mut Command::new(&self.ffmpeg))
-            .args(["-v", "error", "-nostdin"])
-            .args(["-ss", &format!("{at:.6}")])
-            .arg("-i")
-            .arg(&self.path)
-            .args(["-map", "0:v:0", "-fps_mode", "passthrough"])
-            // accurate rounding and chroma read at full resolution: without them swscale takes 10-bit and 4:2:2 clips
-            // through its fast path, 10 to 20 dB from their decode on detailed footage (engine/footage-check.ts)
-            .args([
-                "-vf",
-                &format!("{trim}scale={w}:{h}:flags=bicubic+accurate_rnd+full_chroma_int"),
-            ])
-            .args(["-f", "rawvideo", "-pix_fmt"])
-            .arg(match self.layout() {
-                Layout::Rgba16 => "rgba64le",
-                Layout::Nv12(_) => "nv12",
-                _ => "rgba",
-            })
-            .arg("-")
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| err(format!("ffmpeg: {e}")))?;
+        let mut child = super::cpu::spawn(
+            Command::new(&self.ffmpeg)
+                .args(["-v", "error", "-nostdin"])
+                .args(["-ss", &format!("{at:.6}")])
+                .arg("-i")
+                .arg(&self.path)
+                .args(["-map", "0:v:0", "-fps_mode", "passthrough"])
+                // accurate rounding and chroma read at full resolution: without them swscale takes 10-bit and 4:2:2 clips
+                // through its fast path, 10 to 20 dB from their decode on detailed footage (engine/footage-check.ts)
+                .args([
+                    "-vf",
+                    &format!("{trim}scale={w}:{h}:flags=bicubic+accurate_rnd+full_chroma_int"),
+                ])
+                .args(["-f", "rawvideo", "-pix_fmt"])
+                .arg(match self.layout() {
+                    Layout::Rgba16 => "rgba64le",
+                    Layout::Nv12(_) => "nv12",
+                    _ => "rgba",
+                })
+                .arg("-")
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null()),
+        )
+        .map_err(|e| err(format!("ffmpeg: {e}")))?;
         let out = child.stdout.take().unwrap();
         Ok(Run {
             child,

@@ -308,6 +308,9 @@ export type Note = {
   track?: string;
   /** A region drawn on the frame, in composition pixels. */
   region?: { x: number; y: number; w: number; h: number };
+  /** The frame as it was when the note was written, its region boxed (a stretch: its first and last), relative to the
+   * project; kept with the note, seen with look { example }. None until it is rendered, just after the note is saved. */
+  frames?: string[];
   verdict?: 'good' | 'bad';
   tags?: string[];
   /** What else it points at (@ in the Studio), each kind:id: element:<composition>/<id>, note:<id>, … */
