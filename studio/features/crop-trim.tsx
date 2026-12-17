@@ -183,9 +183,9 @@ export function CropFrame(props: { k: number }) {
   return (
     <If when={now()}>
       <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }} testID="crop-frame">
-        {/* the region that stays: a clear fill with a solid 2 pt edge, as the marquee */}
+        {/* the region that stays: a solid 2 pt edge and nothing inside, so the picture keeps its own colours */}
         <View
-          class="absolute bg-primary/12"
+          class="absolute"
           style={{ left: now()!.rect.x, top: now()!.rect.y, width: now()!.rect.w, height: now()!.rect.h, pointerEvents: 'none' }}
           testID="crop-rect"
         >

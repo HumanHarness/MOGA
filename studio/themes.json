@@ -93,7 +93,8 @@
         "scrim": "#000000",
         "good": "#b2f0ce",
         "good-foreground": "#205c42",
-        "good-strong": "#2f6a4f"
+        "good-strong": "#2f6a4f",
+        "mark": "#fc2f21"
       },
       "dark": {
         "label-blue": "#8fabff",
@@ -186,7 +187,8 @@
         "scrim": "#000000",
         "good": "#305b46",
         "good-foreground": "#bfeed3",
-        "good-strong": "#a3d1b7"
+        "good-strong": "#a3d1b7",
+        "mark": "#fc2f21"
       }
     },
     "classic-blue/vibrant": {
@@ -281,7 +283,8 @@
         "scrim": "#000000",
         "good": "#b2f0ce",
         "good-foreground": "#205c42",
-        "good-strong": "#2f6a4f"
+        "good-strong": "#2f6a4f",
+        "mark": "#fc2f21"
       },
       "dark": {
         "label-blue": "#8fabff",
@@ -374,7 +377,8 @@
         "scrim": "#000000",
         "good": "#305b46",
         "good-foreground": "#bfeed3",
-        "good-strong": "#a3d1b7"
+        "good-strong": "#a3d1b7",
+        "mark": "#fc2f21"
       }
     },
     "classic-blue/fidelity": {
@@ -469,7 +473,8 @@
         "scrim": "#000000",
         "good": "#b2f0ce",
         "good-foreground": "#205c42",
-        "good-strong": "#2f6a4f"
+        "good-strong": "#2f6a4f",
+        "mark": "#fc2f21"
       },
       "dark": {
         "label-blue": "#8fabff",
@@ -562,7 +567,8 @@
         "scrim": "#000000",
         "good": "#305b46",
         "good-foreground": "#bfeed3",
-        "good-strong": "#a3d1b7"
+        "good-strong": "#a3d1b7",
+        "mark": "#fc2f21"
       }
     },
     "mist-purple/tonal-spot": {
@@ -657,7 +663,8 @@
         "scrim": "#000000",
         "good": "#b2f0ce",
         "good-foreground": "#205c42",
-        "good-strong": "#2f6a4f"
+        "good-strong": "#2f6a4f",
+        "mark": "#fc2f21"
       },
       "dark": {
         "label-blue": "#8fabff",
@@ -750,7 +757,8 @@
         "scrim": "#000000",
         "good": "#305b46",
         "good-foreground": "#bfeed3",
-        "good-strong": "#a3d1b7"
+        "good-strong": "#a3d1b7",
+        "mark": "#fc2f21"
       }
     },
     "mist-purple/vibrant": {
@@ -845,7 +853,8 @@
         "scrim": "#000000",
         "good": "#b2f0ce",
         "good-foreground": "#205c42",
-        "good-strong": "#2f6a4f"
+        "good-strong": "#2f6a4f",
+        "mark": "#fc2f21"
       },
       "dark": {
         "label-blue": "#8fabff",
@@ -938,7 +947,8 @@
         "scrim": "#000000",
         "good": "#305b46",
         "good-foreground": "#bfeed3",
-        "good-strong": "#a3d1b7"
+        "good-strong": "#a3d1b7",
+        "mark": "#fc2f21"
       }
     },
     "mist-purple/fidelity": {
@@ -1033,7 +1043,8 @@
         "scrim": "#000000",
         "good": "#b2f0ce",
         "good-foreground": "#205c42",
-        "good-strong": "#2f6a4f"
+        "good-strong": "#2f6a4f",
+        "mark": "#fc2f21"
       },
       "dark": {
         "label-blue": "#8fabff",
@@ -1126,7 +1137,8 @@
         "scrim": "#000000",
         "good": "#305b46",
         "good-foreground": "#bfeed3",
-        "good-strong": "#a3d1b7"
+        "good-strong": "#a3d1b7",
+        "mark": "#fc2f21"
       }
     },
     "forest-green/tonal-spot": {
@@ -1221,7 +1233,8 @@
         "scrim": "#000000",
         "good": "#b2f0ce",
         "good-foreground": "#205c42",
-        "good-strong": "#2f6a4f"
+        "good-strong": "#2f6a4f",
+        "mark": "#fc2f21"
       },
       "dark": {
         "label-blue": "#8fabff",
@@ -1314,7 +1327,8 @@
         "scrim": "#000000",
         "good": "#305b46",
         "good-foreground": "#bfeed3",
-        "good-strong": "#a3d1b7"
+        "good-strong": "#a3d1b7",
+        "mark": "#fc2f21"
       }
     },
     "forest-green/vibrant": {
@@ -1409,7 +1423,8 @@
         "scrim": "#000000",
         "good": "#b2f0ce",
         "good-foreground": "#205c42",
-        "good-strong": "#2f6a4f"
+        "good-strong": "#2f6a4f",
+        "mark": "#fc2f21"
       },
       "dark": {
         "label-blue": "#8fabff",
@@ -1502,7 +1517,8 @@
         "scrim": "#000000",
         "good": "#305b46",
         "good-foreground": "#bfeed3",
-        "good-strong": "#a3d1b7"
+        "good-strong": "#a3d1b7",
+        "mark": "#fc2f21"
       }
     },
     "forest-green/fidelity": {
@@ -1597,7 +1613,8 @@
         "scrim": "#000000",
         "good": "#b2f0ce",
         "good-foreground": "#205c42",
-        "good-strong": "#2f6a4f"
+        "good-strong": "#2f6a4f",
+        "mark": "#fc2f21"
       },
       "dark": {
         "label-blue": "#8fabff",
@@ -1690,7 +1707,8 @@
         "scrim": "#000000",
         "good": "#305b46",
         "good-foreground": "#bfeed3",
-        "good-strong": "#a3d1b7"
+        "good-strong": "#a3d1b7",
+        "mark": "#fc2f21"
       }
     },
     "warm-amber/tonal-spot": {
@@ -1785,7 +1803,8 @@
         "scrim": "#000000",
         "good": "#b2f0ce",
         "good-foreground": "#205c42",
-        "good-strong": "#2f6a4f"
+        "good-strong": "#2f6a4f",
+        "mark": "#fc2f21"
       },
       "dark": {
         "label-blue": "#8fabff",
@@ -1878,7 +1897,8 @@
         "scrim": "#000000",
         "good": "#305b46",
         "good-foreground": "#bfeed3",
-        "good-strong": "#a3d1b7"
+        "good-strong": "#a3d1b7",
+        "mark": "#fc2f21"
       }
     },
     "warm-amber/vibrant": {
@@ -1973,7 +1993,8 @@
         "scrim": "#000000",
         "good": "#b2f0ce",
         "good-foreground": "#205c42",
-        "good-strong": "#2f6a4f"
+        "good-strong": "#2f6a4f",
+        "mark": "#fc2f21"
       },
       "dark": {
         "label-blue": "#8fabff",
@@ -2066,7 +2087,8 @@
         "scrim": "#000000",
         "good": "#305b46",
         "good-foreground": "#bfeed3",
-        "good-strong": "#a3d1b7"
+        "good-strong": "#a3d1b7",
+        "mark": "#fc2f21"
       }
     },
     "warm-amber/fidelity": {
@@ -2161,7 +2183,8 @@
         "scrim": "#000000",
         "good": "#b2f0ce",
         "good-foreground": "#205c42",
-        "good-strong": "#2f6a4f"
+        "good-strong": "#2f6a4f",
+        "mark": "#fc2f21"
       },
       "dark": {
         "label-blue": "#8fabff",
@@ -2254,7 +2277,8 @@
         "scrim": "#000000",
         "good": "#305b46",
         "good-foreground": "#bfeed3",
-        "good-strong": "#a3d1b7"
+        "good-strong": "#a3d1b7",
+        "mark": "#fc2f21"
       }
     }
   }

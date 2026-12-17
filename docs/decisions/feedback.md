@@ -202,6 +202,13 @@ Where elements overlap, a click on the frame picks as After Effects and Figma do
   groups holding them), each with its icon; a row picks it. Hide (H) is offered for any element picked on the frame,
   the timeline's tracks or not, so a veil can be hidden and clicked through.
 
+- **A circled region is a red edge with nothing inside** (Vain, #1800): the marquee, the lasso, the region they leave
+  and a part circled on a picture's tab are drawn as a solid 2 pt `mark` edge, one vivid red in every scheme and mode.
+  A person circles a part to talk about how it looks, and a tint over it would change the very colours being judged;
+  red reads as "look here" on any frame, where the theme colour means "picked" and can vanish on a dark or blue frame.
+  The same holds for any outline over a picture (the crop frame, the library's drag box): an edge, never a fill
+  inside it. Layer boxes keep the theme colour.
+
 The Alt-click cycle is gone. Pointing at a row of 选择图层 does not yet outline it on the frame: the desktop's own menu
 reports no highlighted row (an NSH feature to ask for upstream).
 

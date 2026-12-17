@@ -26,9 +26,9 @@ export const outlineBox = (p: [number, number][]): Region => {
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 };
 
-/** A freehand region over the frame (frame pixels), closed back to its first point: a clear fill and a solid edge, so it
- * reads over any frame, light or dark, as the marquee does. */
-export function Outline(props: { points: [number, number][]; fill: number; testID: string }) {
+/** A freehand region over the frame (frame pixels), closed back to its first point: a solid red edge and nothing inside,
+ * as the marquee, so the frame under it keeps its own colours (#1800). */
+export function Outline(props: { points: [number, number][]; testID: string }) {
   return (
     <Canvas
       class="absolute inset-0"
@@ -42,11 +42,7 @@ export function Outline(props: { points: [number, number][]; fill: number; testI
         cx.moveTo(p[0]![0], p[0]![1]);
         for (const [x, y] of p.slice(1)) cx.lineTo(x, y);
         cx.closePath();
-        cx.fillStyle = token('primary') as string;
-        cx.globalAlpha = props.fill;
-        cx.fill();
-        cx.globalAlpha = 1;
-        cx.strokeStyle = token('primary') as string;
+        cx.strokeStyle = token('mark') as string;
         cx.lineWidth = LASSO_EDGE;
         cx.lineJoin = 'round';
         cx.stroke();
