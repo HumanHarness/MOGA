@@ -43,7 +43,7 @@ import { groupPicked, ungroupPicked } from './features/timeline-group';
 import { nextCameraTool } from './features/camera-tool';
 import { setParamsView, snapping } from './features/params';
 import { fitTime, zoomTimeIn, zoomTimeOut } from './features/timeline-view';
-import { spaceOverPreview } from './features/preview-zoom';
+import { canvasZoom, spaceOverPreview } from './features/preview-zoom';
 import { spaceOverGraph } from './features/graph-select';
 import { spaceOverCurve } from './features/curve-tools';
 import { columnTabs } from './features/pins';
@@ -331,6 +331,23 @@ export const ACTIONS: Action[] = [
     },
     keys: 'h',
     run: toggleHide,
+  },
+  {
+    id: 'canvas-fit',
+    get label() {
+      return tr('shortcut.canvas_fit');
+    },
+    // the preview's canvas (preview-zoom.tsx), as in Figma
+    keys: 'shift+1',
+    run: () => canvasZoom()?.whole(),
+  },
+  {
+    id: 'canvas-actual',
+    get label() {
+      return tr('shortcut.canvas_actual');
+    },
+    keys: 'shift+0',
+    run: () => canvasZoom()?.to(1),
   },
   {
     id: 'snap',

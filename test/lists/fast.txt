@@ -237,6 +237,7 @@ test/note-frame-files.test.ts
 test/note-on.test.ts
 test/note-where.test.ts
 test/notes.test.ts
+test/number-precision.test.ts
 test/operation-words.test.ts
 test/ops-motion.test.ts
 test/ops.test.ts
@@ -266,6 +267,7 @@ test/presets.test.ts
 test/preview-framing.test.ts
 test/preview-layout.test.ts
 test/preview-steady-lint.test.ts
+test/preview-view-walk.test.ts
 test/preview-view.test.ts
 test/product-ui.test.ts
 test/profile-types.test.ts
@@ -367,6 +369,7 @@ test/tsx-camera-moves.test.ts
 test/tsx-camera.test.ts
 test/tsx-code.test.ts
 test/tsx-compositions.test.ts
+test/tsx-cut.test.ts
 test/tsx-edit-elements.test.ts
 test/tsx-edits.test.ts
 test/tsx-elements.test.ts

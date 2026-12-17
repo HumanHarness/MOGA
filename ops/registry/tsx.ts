@@ -11,14 +11,25 @@ import type { LibraryRow } from '../../core/library.ts';
 import type { FrameEdit } from '../../core/node-places.ts';
 import { BRANCH_OPERATIONS } from './branches.ts';
 import { CONVERT_PROJECT } from './convert-project.ts';
+import { TRACK_CUT_OPERATIONS } from './tsx-cut.ts';
 import { applyPresetTo, listPresets, savePreset } from '../tsx-presets.ts';
-import { editTsx, placeTsxNodes, readTsx, tsxCompositions, writeTsxAttr, writeTsxAttrs, writeTsxNodes } from '../tsx-nodes.ts';
+import { editTsx, placeTsxNodes, readTsx, tsxCompositions, writeTsxAttr, writeTsxAttrs, writeTsxNodes, writeTsxTree } from '../tsx-nodes.ts';
+import { textToOutline, textToUnits, type TextConversion } from '../../core/text-convert.ts';
 
 const VALUE = {
   type: ['string', 'null'],
   description:
     'Source text: "text" or {expression}, e.g. {120}, "#f5a524", {(t) => t * 20}, a keyframe list {[{ at: 0, value: 0 }, …]}; null takes it away (the default then)',
 };
+
+/** convert_text: a <Text> as a <Units> over it or an <Outline> around it (core/text-convert.ts), written back. */
+function convertText(dir: string, rel: string, element: string, to: TextConversion) {
+  const tree = readTsx(dir, rel).tree;
+  const w = to === 'units' ? textToUnits(tree, element) : textToOutline(tree, element);
+  if (!w.ok) throw new Error(w.why);
+  const { ok: _, tree: now, ...made } = w;
+  return { ...writeTsxTree(dir, rel, now), ...made };
+}
 
 import { graphChange } from '../tsx-graph.ts';
 import { dependencies } from '../../core/tsx-dependencies.ts';
@@ -29,6 +40,7 @@ function inspect(dir: string, file: string) {
 export const TSX_OPERATIONS: Operation[] = [
   CONVERT_PROJECT,
   ...BRANCH_OPERATIONS,
+  ...TRACK_CUT_OPERATIONS,
   {
     name: 'read_tsx',
     fr: 'FR4',
@@ -159,6 +171,24 @@ export const TSX_OPERATIONS: Operation[] = [
     },
     positional: ['path'],
     run: (ctx, i) => editTsx(ctx.project.dir, i.path, i.edit as TsxEdit),
+  },
+  {
+    name: 'convert_text',
+    fr: 'FR4',
+    description:
+      "A <Text> of a composition written in TSX turned into nodes, nothing on the frame moving (docs/decisions/text-animators.md §6). to units: the text becomes a <Units> over it, the text's place and time on the <Units>, and its animator's unit values (unitY, unitOpacity, unitScale, unitBlur, unitRotateX, unitWeight) a unit <Text>'s y, opacity, scale, blur, rotateX and weight, each keyed one played its unit's delay later ({ keys, expr: (value, t, p) => valueAt(t - delay) }), so each unit can then take a font, fill or turn of its own. to outline: the text wrapped in an <Outline> filled with its colour, its glyphs one path; its animator is taken away (dropped). Refused with why, the file left as it was: a text with no animator (units), a mask, a turn about the baseline or a scramble (unitMask, unitOriginY, unitGlyph), a unit value written as an expression, or lines shuffled or spread by a custom curve. Answers the file's new tree and text, like read_tsx, and the new elements' ids.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['path', 'element', 'to'],
+      properties: {
+        path: { type: 'string', description: 'compositions/<name>.tsx' },
+        element: { type: 'string', description: 'The <Text>: its id, or its path of ids from the root joined with /' },
+        to: { type: 'string', enum: ['units', 'outline'], description: 'units: a <Units> over it; outline: an <Outline> around it' },
+      },
+    },
+    positional: ['path', 'element', 'to'],
+    run: (ctx, i) => convertText(ctx.project.dir, i.path, i.element, i.to as TextConversion),
   },
   {
     name: 'list_presets',

@@ -46,11 +46,14 @@ test('upgrading, opening and editing shared composition definitions through the 
   fs.writeFileSync(note, JSON.stringify({ id: 'note1', scope: 'frame', composition: 'promo', layer: 'caption', t: 1.5, note: 'Keep this' }));
   const before = p.compiled({ composition: 'promo' });
   await run('separate_compositions', {});
-  await run('undo', {});
+  // undo stops at a migration (ops/history.ts MIGRATIONS): the history goes back over it
+  await assert.rejects(run('undo', {}), /nothing to undo/);
+  const made = ((await run('history', {})) as { id: string; op: string }[]).find((c) => c.op === 'separate_compositions')!;
+  await run('restore', { commit: made.id, before: true });
   assert.deepEqual(p.list('compositions'), ['card', 'promo']);
   assert.deepEqual(p.get('compositions', 'promo'), source);
   assert.equal(JSON.parse(fs.readFileSync(note, 'utf8')).composition, 'promo');
-  await run('redo', {});
+  await run('separate_compositions', {});
   assert.equal(((await run('info', {})) as { openingComposition?: string }).openingComposition, 'card');
   assert.deepEqual(p.list('compositions'), ['card', 'card-2', 'end', 'promo', 'world']);
   assert.deepEqual(new Library(p).example('note1'), { id: 'note1', scope: 'frame', composition: 'card-2', layer: 'caption', t: 0.5, note: 'Keep this' });
