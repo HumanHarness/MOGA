@@ -21,6 +21,14 @@ export const LISTS = {
 
 export type List = keyof typeof LISTS;
 
+// Run the long operation sequences alongside the rest of fast in CI. Local runs keep the whole list.
+const longWalks = new Set(['test/monkey.test.ts', 'test/monkey-ways.test.ts', 'test/monkey-sync.test.ts', 'test/tsx-sync-monkey.test.ts']);
+
+export function fastGroup(group: string): string[] {
+  if (group !== 'monkey' && group !== 'other') throw new Error(`Unknown fast test group: ${group}`);
+  return testFiles('fast').filter((file) => longWalks.has(file) === (group === 'monkey'));
+}
+
 /** The files a list names, as paths from the repository's root. */
 export function testFiles(list: List): string[] {
   return fs
@@ -45,6 +53,8 @@ if (import.meta.main) {
     );
     process.exit(2);
   }
-  const r = spawnSync(process.execPath, testArgs(list as List, files.length ? files : undefined), { cwd: REPO, stdio: 'inherit' });
+  const group = process.env.MOGA_FAST_GROUP;
+  const selected = files.length ? files : list === 'fast' && group ? fastGroup(group) : undefined;
+  const r = spawnSync(process.execPath, testArgs(list as List, selected), { cwd: REPO, stdio: 'inherit' });
   process.exit(r.status ?? 1);
 }
