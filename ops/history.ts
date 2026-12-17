@@ -496,6 +496,11 @@ export function restore(p: Project, id: string, o: { before?: boolean; paths?: s
 type RemoteChange = Change | { path: string; field: NonNullable<Commit['superseded']>[number] };
 type Step = { original: Commit; latest: Commit; since: number };
 
+/** MOGA's own migrations of a project's files (JSON to TSX, inline compositions to files): a floor for undo, as the
+ * project's start is. Undoing one put the old format back, which the Studio migrated again, and a few quick undos took
+ * the project back to JSON (#1804). */
+const MIGRATIONS = new Set(['convert_project', 'separate_compositions']);
+
 function replay(p: Project) {
   const device = thisDevice().id;
   const done: Step[] = [];
@@ -515,6 +520,10 @@ function replay(p: Project) {
       to.push({ original: from[i].original, latest: c, since });
       // Entries passed over on the way to this one had nothing left to take back.
       from.length = i;
+    } else if (MIGRATIONS.has(c.op)) {
+      // the project's files are a new format from here on: nothing before can come back, nor the migration itself
+      done.length = 0;
+      undone.length = 0;
     } else if (c.op !== 'start' && c.changes.length) {
       done.push({ original: c, latest: c, since });
       undone.length = 0;

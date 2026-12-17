@@ -10696,6 +10696,149 @@ impl Comp {
     }
 }
 
+/// What `Comp::tune` replaced on an element: its own params, given back by `Comp::untune`.
+#[derive(Debug)]
+pub struct Tuned {
+    id: String,
+    was: Vec<(&'static str, Option<Param>)>,
+}
+
+impl Comp {
+    /// Sets params of element `id` to still values in the compiled composition, as written in the source they would
+    /// read: a held drag on the frame or a value dragged in a panel is drawn on the next frame with nothing compiled
+    /// again. A value is a number (in the param's range), true or false, a plain colour or a point, for a param that can be
+    /// keyed or a colour, so that every frame reads it again. What it replaced comes back for `untune`. None, with nothing
+    /// changed, when there is no such element or one value is not of that kind: the host then sets the values in the
+    /// source and compiles it.
+    pub fn tune(&mut self, id: &str, values: &[(&str, &serde_json::Value)]) -> Option<Tuned> {
+        let n = find_node(&self.nodes, id)?;
+        let specs = specs(Some(n.kind));
+        let inputs = self.instance_inputs.get(id);
+        let mut params: Vec<(&'static str, Param)> = values
+            .iter()
+            .map(|&(k, v)| {
+                // a param that can be keyed, or a colour, is read again every frame; the others (timing, layout, a
+                // seed) are worked out once when the composition is read
+                let spec = specs
+                    .iter()
+                    .find(|s| s.name == k && (s.keys || s.ty == Type::Color))?;
+                // a component's input is read inside it, not off the element
+                if inputs.is_some_and(|i| i.contains_key(k)) {
+                    return None;
+                }
+                let param = match (spec.ty, v) {
+                    (Type::Number, serde_json::Value::Number(n)) => {
+                        let n = n.as_f64().filter(|n| n.is_finite())?;
+                        if spec.range.is_some_and(|(lo, hi)| n < lo || n > hi) {
+                            return None;
+                        }
+                        Param::Fixed(Value::Num(n))
+                    }
+                    (Type::Bool, serde_json::Value::Bool(b)) => Param::Fixed(Value::Bool(*b)),
+                    (Type::Color, serde_json::Value::String(c))
+                        if crate::paint::Gradient::is_gradient(c)
+                            || tokens::reference(c).is_some()
+                            || light_dark(c).is_some() =>
+                    {
+                        return None;
+                    }
+                    (Type::Color, serde_json::Value::String(c))
+                        if c == "none"
+                            || crate::color(c).is_some()
+                            || ::color::parse_color(c.trim()).is_ok() =>
+                    {
+                        Param::Fixed(Value::Str(c.trim().to_owned()))
+                    }
+                    // a point, as a camera's target: still, one key with nothing to travel
+                    (Type::Motion, serde_json::Value::Array(a)) if (2..=3).contains(&a.len()) => {
+                        let mut p = [0.0; 3];
+                        for (i, v) in a.iter().enumerate() {
+                            p[i] = v.as_f64().filter(|n| n.is_finite())?;
+                        }
+                        Param::Path(Arc::new(Motion {
+                            keys: vec![PathKey::new(0.0, p, Ease::Linear)],
+                            dims: a.len(),
+                        }))
+                    }
+                    _ => return None,
+                };
+                Some((spec.name, param))
+            })
+            .collect::<Option<_>>()?;
+        let mut was = vec![];
+        set_in(&mut self.nodes, id, &mut |n| {
+            for (k, p) in params.drain(..) {
+                was.push((k, n.props.insert(k, p)));
+            }
+        });
+        Some(Tuned {
+            id: id.to_string(),
+            was,
+        })
+    }
+
+    /// Gives an element back the params `tune` replaced (untune them in the reverse order they were tuned).
+    pub fn untune(&mut self, tuned: Tuned) {
+        let Tuned { id, mut was } = tuned;
+        set_in(&mut self.nodes, &id, &mut |n| {
+            for (k, p) in was.drain(..).rev() {
+                match p {
+                    Some(p) => n.props.insert(k, p),
+                    None => n.props.remove(k),
+                };
+            }
+        });
+    }
+}
+
+/// The element `id` among `nodes`, at any depth.
+fn find_node<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Node> {
+    nodes.iter().find_map(|n| {
+        if n.id == id {
+            Some(n)
+        } else {
+            find_node(&n.children, id)
+        }
+    })
+}
+
+/// Runs `set` on the element `id` among `nodes` (at any depth), then refreshes what was worked out from it: its own
+/// and its containers' memos (an outline is its own and everything under it), and the copies of it that the layers
+/// following it (`parent`) hold. Whether there was one.
+fn set_in(nodes: &mut [Node], id: &str, set: &mut dyn FnMut(&mut Node)) -> bool {
+    let Some(at) = nodes.iter().position(|n| n.id == id) else {
+        return nodes.iter_mut().any(|n| {
+            let found = set_in(&mut n.children, id, set);
+            if found {
+                n.memo = Memo::default();
+            }
+            found
+        });
+    };
+    set(&mut nodes[at]);
+    nodes[at].memo = Memo::default();
+    // a layer follows a copy of its parent (chain), made when the composition was read: made again from the siblings
+    fn again(up: &Arc<Node>, nodes: &[Node]) -> Arc<Node> {
+        let Some(n) = nodes.iter().find(|n| n.id == up.id) else {
+            return up.clone();
+        };
+        let mut copy = n.clone();
+        copy.children.clear();
+        copy.parent = up.parent.as_ref().map(|p| again(p, nodes));
+        Arc::new(copy)
+    }
+    if nodes.iter().any(|n| n.parent.is_some()) {
+        let fresh: Vec<Option<Arc<Node>>> = nodes
+            .iter()
+            .map(|n| n.parent.as_ref().map(|p| again(p, nodes)))
+            .collect();
+        for (n, p) in nodes.iter_mut().zip(fresh) {
+            n.parent = p;
+        }
+    }
+    true
+}
+
 impl Comp {
     /// When frame `n` starts, in seconds: from the exact rate, so frame 1798 of a 29.97 film is where it should be.
     pub fn time_of(&self, n: i64) -> f64 {

@@ -1,4 +1,5 @@
 import { propertyFits, type PropertyField } from './preview-layout';
+import { numberPrecision } from '../../core/number-precision.ts';
 import { Branch, TREE_SELECTION } from './preview-branch';
 // The tab column's part for an element's own tab, under its tabs (where a composition's tab lists its elements): the
 // values it tunes (params.tsx), always expanded: every value, those with keyframes and those without.
@@ -133,6 +134,7 @@ export function Control(props: { p: Params; x: Param; composition: string; id?: 
     const min = () => x().min ?? -1e6;
     const max = () => x().max ?? 1e6;
     const step = () => stepOf(x());
+    const precision = () => numberPrecision(x().prop, step());
     // each prop read where it is used, so the value follows the playhead (a spread is read once)
     return (
       <View class="flex-row items-center justify-end gap-(--space-2)">
@@ -141,7 +143,19 @@ export function Control(props: { p: Params; x: Param; composition: string; id?: 
         </If>
         <If
           when={automaticAnchor(props.p, x())}
-          else={<NumberField value={num()} min={min()} max={max()} step={step()} onChange={moving} onEnd={set} label={label()} testID={`${id()}-field`} />}
+          else={
+            <NumberField
+              value={num()}
+              min={min()}
+              max={max()}
+              step={precision().step}
+              decimals={precision().decimals}
+              onChange={moving}
+              onEnd={set}
+              label={label()}
+              testID={`${id()}-field`}
+            />
+          }
         >
           <AutoAnchorField label={label()} id={`${id()}-auto`} set={set} />
         </If>

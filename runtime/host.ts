@@ -8,7 +8,7 @@
 //   → { type: "files", files: { <media/…>: dataUrl } }      the web version's media, once per page: kept as blob: URLs,
 //                                                            which the media paths of every document loaded after name
 //   → { type: "frame", t }                                   paints time t (and stops playing)
-//   → { type: "view", camera? }                             fits the frame
+//   → { type: "view", x, y, width, height, viewportWidth }  places the frame in the view (the Studio's canvas)
 //   → { type: "play", t }                                    plays from t on the stage's clock   ← { type: "time", t } each
 //                                                            frame painted, { type: "ended" } at the end
 //   → { type: "pause" }                                      ← { type: "paused", t } the frame it stopped on
@@ -66,7 +66,6 @@ import { boxFrame } from './box-frame.ts';
 import type { PreviewBox } from '../core/preview-boxes.ts';
 import { fitView, paintedView } from './host-view.ts';
 import { backToFront } from './paint-order.ts';
-import type { PreviewCamera } from './protocol.ts';
 import { setMotionLevel } from './depth.ts';
 import { reachedServer, served } from './footage.ts';
 import { answered, askVia } from './app-fetch.ts';
@@ -81,7 +80,6 @@ type Msg = {
   height?: number;
   /** The Studio viewport these coordinates were measured in. */
   viewportWidth?: number;
-  camera?: PreviewCamera;
   composition?: string;
   asset?: string;
   reference?: string;
