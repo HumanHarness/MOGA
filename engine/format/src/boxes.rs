@@ -656,6 +656,42 @@ mod tests {
     }
 
     #[test]
+    fn tuning_a_path_is_scoped_to_the_chosen_layer() {
+        use serde_json::json;
+        let src = r##"export default (
+  <Composition id="c" width={400} height={200} fps={30} duration={2}>
+    <Layer id="a"><Path id="p" d="M0 0 L20 20" stroke="#000" /><Draw id="d" in={[ref("p")]} /><Output id="o" in={ref("d")} /></Layer>
+    <Layer id="b"><Path id="p" d="M0 0 L30 20" stroke="#000" /><Draw id="d" in={[ref("p")]} /><Output id="o" in={ref("d")} /></Layer>
+  </Composition>
+);"##;
+        let mut comp = compile(src).comp.unwrap();
+        let width = |c: &crate::format::Comp, id: &str| c.boxes(0.0, &[id], None)[0].w;
+        let held = comp.tune("b/p", &[("d", &json!("M0 0 L80 20"))]).unwrap();
+        assert_eq!(width(&comp, "a"), 20.0);
+        assert_eq!(width(&comp, "b"), 80.0);
+        comp.untune(held);
+        assert_eq!(width(&comp, "b"), 30.0);
+    }
+
+    #[test]
+    fn a_path_can_be_tuned_and_restored_without_changing_its_keys() {
+        use serde_json::json;
+        let src = r##"export default (
+  <Composition id="c" width={400} height={200} fps={30} duration={2}>
+    <Path id="p" d={[{ at: 0, value: "M0 0 L20 20" }, { at: 1, value: "M0 0 L60 20" }]} stroke="#000" />
+  </Composition>
+);"##;
+        let mut comp = compile(src).comp.unwrap();
+        let width = |c: &crate::format::Comp| c.boxes(0.5, &["p"], None)[0].w;
+        let before = width(&comp);
+        assert!(comp.tune("p", &[("d", &json!("M?"))]).is_none());
+        let held = comp.tune("p", &[("d", &json!("M0 0 L80 20"))]).unwrap();
+        assert_eq!(width(&comp), 80.0);
+        comp.untune(held);
+        assert_eq!(width(&comp), before);
+    }
+
+    #[test]
     fn a_tune_in_place_draws_the_element_moved_turned_scaled_and_resized_then_gives_it_back() {
         use serde_json::json;
         let src = r##"export default (

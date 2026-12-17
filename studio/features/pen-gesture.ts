@@ -1,0 +1,148 @@
+import { apply, type Pt } from '../../core/preview-boxes.ts';
+import { distance, movePart, onCurve, splitAt, toggleAnchor, transform, writeOutline, type Outline, type Part } from '../../core/pen-edit.ts';
+import { scoped, scopedComputed } from '../scope';
+import { playhead, selection } from '../store';
+import type { Point } from '../ui/spot';
+import { tokenList } from './choices';
+import { tokenMap } from './curve-maths';
+import { DRAG_SLOP } from './double-press';
+import { held } from './held-param';
+import { tsxHeld } from './held-tsx';
+import { penTarget, type PenTarget } from './pen-target';
+import { followed } from './stage-follow';
+import { tsxOpen } from './tsx-open';
+import { tsxPick } from './tsx-picked';
+
+const selected = scoped<{ key: string; ids: number[] } | null>(null);
+const target = scopedComputed(() => {
+  const open = tsxOpen(),
+    s = selection(),
+    pick = tsxPick();
+  if (!open) return null;
+  const p = pick.kind === 'node' || pick.kind === 'layer' ? pick : s?.scope === 'layer' ? { kind: 'layer' as const, layer: s.layer } : null;
+  if (!p) return null;
+  const box = followed()?.boxes.find((b) => b.layer === p.layer)?.frame;
+  return penTarget(open.tree, p, playhead(), box, () => tokenMap(tokenList(open.path)));
+});
+const key = (t: PenTarget) => JSON.stringify([tsxOpen()?.path, t.layer, t.node, t.at]);
+const picked = (t: PenTarget) => (selected()?.key === key(t) ? selected()!.ids.filter((i) => i < t.contour.points.length) : []);
+const select = (t: PenTarget, ids: number[]) => selected.set({ key: key(t), ids });
+const controls = (t: PenTarget, o = t.contour) => o.points.map((a) => transform(a, t.matrix));
+type Drag = { target: PenTarget; key: string; from: Pt; index: number; part: Part; ids: number[]; alt: boolean; next?: Outline; box?: Pt };
+const drag = scoped<Drag | null>(null);
+
+function adapter(t: PenTarget) {
+  return tsxHeld({ layer: t.layer, node: t.node, attr: 'd', read: () => writeOutline(t.contour), source: t.source });
+}
+function save(t: PenTarget, o: Outline) {
+  const a = adapter(t);
+  held().hold(a, writeOutline(o));
+  void held().commit(a.key);
+}
+export function cancelEdit() {
+  const d = drag();
+  if (d?.next) held().cancel(adapter(d.target).key);
+  drag.set(null);
+  selected.set(null);
+  return !!d;
+}
+export function editView() {
+  const d = drag(),
+    t = d?.target ?? target();
+  if (!t) return null;
+  const o = d?.next ?? t.contour;
+  return { points: controls(t, o), closed: o.closed, ids: picked(t), box: d?.box ? ([d.from, d.box] as const) : null };
+}
+
+export function editPress(e: Point, k: number) {
+  const t = target();
+  if (!t) return false;
+  const from: Pt = [e.locationX / k, e.locationY / k],
+    points = controls(t),
+    ids = picked(t);
+  let hit: { index: number; part: Part } | undefined;
+  let best = 8 / k;
+  for (const part of ['point', 'incoming', 'outgoing'] as const) {
+    for (const [index, a] of points.entries()) {
+      if (part !== 'point' && distance(a[part], a.point) * k < 2) continue;
+      const dist = distance(from, a[part]);
+      if (dist < best) {
+        best = dist;
+        hit = { part, index };
+      }
+    }
+  }
+  const begin = (index: number, part: Part, ids: number[], box?: Pt) => {
+    select(t, ids);
+    drag.set({ target: t, key: key(t), index, part, from, ids, alt: !!e.modifiers?.alt, box });
+    return true;
+  };
+  if (hit) {
+    const { index, part } = hit;
+    const group = part === 'point' && (ids.includes(index) || e.modifiers?.shift) ? [...new Set([...ids, index])] : [index];
+    return begin(index, part, group);
+  }
+  if (e.modifiers?.shift) return begin(-1, 'point', [], from);
+  const segment = onCurve(points, t.contour.closed, from, 6 / k);
+  if (segment) {
+    if (!t.keyed) {
+      save(t, splitAt(t.contour, segment.index, segment.t));
+      select(t, [segment.index + 1]);
+    }
+    return true;
+  }
+  selected.set(null);
+  return false;
+}
+
+export function editMove(e: Point, k: number) {
+  const d = drag();
+  if (!d) return;
+  const t = d.target,
+    to: Pt = [e.locationX / k, e.locationY / k];
+  if (d.box) {
+    const inside = (x: number, i: 0 | 1) => (x - d.from[i]) * (x - to[i]) <= 0;
+    select(
+      t,
+      controls(t).flatMap(({ point: [x, y] }, i) => (inside(x, 0) && inside(y, 1) ? [i] : [])),
+    );
+    drag.set({ ...d, box: to });
+    return;
+  }
+  if (!d.next && distance(d.from, to) * k < DRAG_SLOP) return;
+  const a = apply(t.inverse, d.from),
+    b = apply(t.inverse, to);
+  const next = movePart(t.contour, d.ids, d.index, d.part, [b[0] - a[0], b[1] - a[1]], !!e.modifiers?.alt, !!e.modifiers?.shift);
+  drag.set({ ...d, next });
+  held().hold(adapter(t), writeOutline(next));
+}
+
+export function editRelease(cancel: boolean) {
+  const d = drag();
+  if (!d) return;
+  const t = target();
+  if (cancel || !t || key(t) !== d.key || t.src !== d.target.src) {
+    cancelEdit();
+    return;
+  }
+  drag.set(null);
+  if (d.next) void held().commit(adapter(d.target).key);
+  else if (d.alt && d.part === 'point' && !d.box) {
+    const next = toggleAnchor(t.contour, d.index);
+    if (!t.keyed || t.contour.implicit === next.implicit) save(t, next);
+  }
+}
+
+export function deleteAnchors() {
+  const t = target();
+  if (!t) return false;
+  const ids = picked(t);
+  if (!ids.length) return true;
+  if (drag()) return cancelEdit();
+  const points = t.contour.points.filter((_, i) => !ids.includes(i));
+  if (!t.keyed && points.length >= 2) {
+    selected.set(null);
+    save(t, { ...t.contour, points });
+  }
+  return true;
+}

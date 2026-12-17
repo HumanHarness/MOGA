@@ -15,6 +15,7 @@ import { TRACK_CUT_OPERATIONS } from './tsx-cut.ts';
 import { applyPresetTo, listPresets, savePreset } from '../tsx-presets.ts';
 import { editTsx, placeTsxNodes, readTsx, tsxCompositions, writeTsxAttr, writeTsxAttrs, writeTsxNodes, writeTsxTree } from '../tsx-nodes.ts';
 import { textToOutline, textToUnits, type TextConversion } from '../../core/text-convert.ts';
+import { convertPath } from '../../core/path-convert.ts';
 
 const VALUE = {
   type: ['string', 'null'],
@@ -64,7 +65,7 @@ export const TSX_OPERATIONS: Operation[] = [
         layer: {
           type: ['string', 'null'],
           description:
-            'The id of the <Layer> whose nodes change; null for what is written straight in the composition, its <Note>s, <Section>s and <Marker>s (add, delete, rename, value only)',
+            'The id of the <Layer> whose nodes change; null for what is written straight in the composition, its notes, sections and markers, or add a Path in a new Layer (node id names the layer, start goes on the layer)',
         },
         edit: {
           type: 'object',
@@ -171,6 +172,26 @@ export const TSX_OPERATIONS: Operation[] = [
     },
     positional: ['path'],
     run: (ctx, i) => editTsx(ctx.project.dir, i.path, i.edit as TsxEdit),
+  },
+  {
+    name: 'convert_path',
+    fr: 'FR4',
+    description: 'Replace a Rect, Ellipse, Star or Polygon with a Path in place, keeping its id, placement, paint and wires. Geometry must be constant.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['path', 'element'],
+      properties: {
+        path: { type: 'string', description: 'compositions/<name>.tsx' },
+        element: { type: 'string', description: 'Shape id or path of ids joined with /' },
+      },
+    },
+    positional: ['path', 'element'],
+    run: (ctx, i) => {
+      const dir = ctx.project.dir;
+      const tree = convertPath(readTsx(dir, i.path).tree, i.element);
+      return { ...writeTsxTree(dir, i.path, tree), element: i.element };
+    },
   },
   {
     name: 'convert_text',

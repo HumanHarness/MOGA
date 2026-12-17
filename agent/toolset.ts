@@ -31,7 +31,7 @@ export const OUTSIDE_OPS: ReadonlySet<string> = new Set(
   (
     'list_projects working_projects open_project new_project export_project pack_project jobs cancel ci info logs list_skills ' +
     'wait_feedback pending_changes create_assignment send_to_assignment resolve_assignment wait_assignments list_assignments ' +
-    'read_assignment chat_context prompt_preview cut_still proxy_demand upload_part add_font list_fonts timeline_rows'
+    'read_assignment chat_context prompt_preview cut_still proxy_demand upload_part add_font list_fonts timeline_rows convert_path'
   ).split(' '),
 );
 /** What an agent does instead of an operation it does not get, where that is another tool. */

@@ -266,6 +266,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/box-frame.ts`
   - `core/preview-boxes.ts`
   - `core/transform-gesture.ts`
+  - `core/pen.ts`
+  - `core/pen-edit.ts`
   - `core/camera-moves.ts`
   - `core/parent-space.ts`
   - `core/scale-lock.ts`
@@ -413,6 +415,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/key-shape.ts`
   - `core/text-animator.ts`
   - `core/text-convert.ts`
+  - `core/path-convert.ts`
   - `core/group-layers.ts`
   - `ops/registry/`
   - `ops/operation.ts`

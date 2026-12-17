@@ -222,6 +222,7 @@ export const reviewed = {
   // an agent edits the composition's file (issue #1856): the element-by-element edits are the person's, in the Studio
   refactor: {
     both: 'convert_text',
+    external: 'convert_path',
     person: 'edit_tsx move_element',
   },
   structure: {

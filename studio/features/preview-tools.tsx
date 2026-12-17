@@ -14,6 +14,7 @@ import { PickTool, pickTool } from './preview-pick';
 import { PickLabels, pickLabels } from './pick-labels';
 
 import { CameraTools, cameraTool, hasCamera } from './camera-tool';
+import { canDraw } from './pen-tool';
 
 function Section(props: { title: string; children: JSX.Element }) {
   return (
@@ -32,7 +33,7 @@ export function PreviewTools(props: { on: boolean; compact?: boolean }) {
     <>
       <If when={!props.compact}>
         <View class="flex-row items-center gap-(--space-2)" testID="preview-tools-inline">
-          <CameraTools />
+          <CameraTools on={props.on} />
           <If when={props.on}>
             <PickMode />
             <PickTool />
@@ -69,9 +70,9 @@ export function PreviewTools(props: { on: boolean; compact?: boolean }) {
 export function PreviewToolOptions(props: { on: boolean }) {
   return (
     <View class="gap-(--space-5)" testID="preview-tools-panel">
-      <If when={hasCamera()}>
-        <Section title={tr('preview.camera_tools')}>
-          <CameraTools />
+      <If when={hasCamera() || (props.on && canDraw())}>
+        <Section title={tr(hasCamera() ? 'preview.camera_tools' : 'preview.tools')}>
+          <CameraTools on={props.on} />
         </Section>
       </If>
       <If when={props.on}>
