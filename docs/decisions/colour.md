@@ -283,7 +283,7 @@ _Accepted (2026-12-17, #1811); the curves, gamuts and interpretations are built 
 GPU decode in `colour.wgsl` and `yuv.rs` (`Planes::codes`), the interpretation handed to every decoder in
 `media::Media::interpret` (the protocol's `interpret`, `moga-gpu --interpret`), the `colour` field in
 `library/media.json` and the `interpret_media` operation that sets it, and the looks baked for desktop and browser stills
-(`camera::cube`, `core/colour-luts/`); import reads camera metadata. The Studio picker is still to come._
+(`camera::cube`, `core/colour-luts/`); import reads camera metadata and the Studio offers a choice per file._
 
 Camera Log footage (S-Log3, V-Log, Canon Log, LogC, Apple Log, D-Log, F-Log) is almost never tagged as what it is: the
 files say BT.709 or nothing, so a clip drawn by its tags alone is flat and grey. A **colour interpretation** says what
@@ -388,6 +388,17 @@ curve and one camera gamut, kept with the file. What a clip is drawn as: its int
     A copied video is checked beside the original, before the link to that folder is lost.
   - A clip with no recognised metadata keeps its own tags. A future Studio hint based on raised blacks, low
     saturation and bit depth must never set an interpretation by itself (Vain, 2026-12-17).
+
+- **Choosing an interpretation in the Studio.** The preview header and the library menu for a video or
+  picture offer the engine's presets and the file's own colours. The library shows the current preset on
+  the card and in the list. Choosing the original colours clears the interpretation for the project. The
+  notice offers to restore the previous preset. Neither action changes the source file.
+  - Only an import that assigned a preset returns `autoColour`. The Studio names the file and preset in
+    a notice with an action to use the original colours. A batch gets one summary. Importing the same
+    file again never describes a manual choice as automatic.
+  - The Studio keys stills by interpretation. `reference_frame` reads a project picture with `picture`
+    or a video with `reference`. In the web stage the video still runs the clock and sound while its
+    decoded frames are drawn with the same camera table as the stills.
 
 ## Backlog (in order)
 

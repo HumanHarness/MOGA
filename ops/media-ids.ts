@@ -138,10 +138,15 @@ function idAt(t: Table, r: string): string | undefined {
 
 /** The id of the file at p (media/x.webp, /media/x.webp or an absolute path), given one if it has none; undefined
  * when there is no such file. */
-export function idOf(dir: string, p: string, importingVideo?: { original?: string }): string | undefined {
+export function idOf(dir: string, p: string): string | undefined {
+  return identifyMedia(dir, p)?.id;
+}
+
+/** Only report automatic colour on the call that assigned it. Re-importing a manual choice stays quiet. */
+export function identifyMedia(dir: string, p: string, importingVideo?: { original?: string }): { id: string; autoColour?: true } | undefined {
   const r = rel(dir, p);
   const had = idAt(mediaTable(dir), r);
-  if (had) return had;
+  if (had) return { id: had };
   const f = abs(dir, r);
   if (!fs.statSync(f, { throwIfNoEntry: false })?.isFile()) return undefined;
   const t = { ...mediaTable(dir) };
@@ -151,7 +156,7 @@ export function idOf(dir: string, p: string, importingVideo?: { original?: strin
   const colour = importingVideo && recordedColour(f, importingVideo.original);
   t[id] = { path: r, ...print, ...(colour ? { colour } : {}) };
   save(dir, t);
-  return id;
+  return colour ? { id, autoColour: true } : { id };
 }
 
 /** Where the file of an id is now: its recorded path, or (moved outside MOGA) the file under media/ or beside its old

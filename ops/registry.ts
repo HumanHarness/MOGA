@@ -12,7 +12,7 @@ import { revert as revertCommit } from './revert.ts';
 import type { LibraryRow as Row, Kind, MediaKind, TemplateSummary } from '../core/library.ts';
 import { compositionSource, inlineLibraryRows } from './library-compositions.ts';
 import { sortRows } from './library-sort.ts';
-import { idOf, logLine, logWords, moved, MEDIA_REF, pathOf, withColour, withPlaceholders } from './media-ids.ts';
+import { identifyMedia, idOf, logLine, logWords, moved, MEDIA_REF, pathOf, withColour, withPlaceholders } from './media-ids.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -37,7 +37,7 @@ import { aboutImported, DESCRIBE_OPERATION, FILING_OPERATIONS, filingImports, ta
 import { normaliseTag } from './tags.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
 import { codebaseOf, importFolder, isCodebase } from './registry/import-folder.ts';
-import { LOOK, referenceStill } from './registry/look.ts';
+import { LOOK, REFERENCE_FRAME, referenceStill } from './registry/look.ts';
 import { clipTimeline } from './registry/clip-timeline.ts';
 import { checkedInput, unquoteJson } from './registry/coerce.ts';
 export { unquoteJson, validator, inputErrors } from './registry/coerce.ts';
@@ -1232,9 +1232,9 @@ export const OPERATIONS: Operation[] = tsxRouted([
       cfg.references = [...new Set([...(cfg.references ?? []), r.path])];
       fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
       ctx.project.config.references = cfg.references;
-      const id = idOf(ctx.project.dir, r.path, { original: i.path })!;
+      const identified = identifyMedia(ctx.project.dir, r.path, { original: i.path })!;
       prepareProxy(ctx.project.dir, r.path);
-      return { ...withColour(ctx.project.dir, r), id, src: `media:${id}` };
+      return { ...withColour(ctx.project.dir, r), ...identified, src: `media:${identified.id}` };
     },
   },
   {
@@ -1309,7 +1309,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('import_file', {
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it; anything else (a 3D model such as .glb, .gltf, .fbx, .obj, .pmx, a texture, a font file, data) is kept as it is under media/ with kind file, and a folder that is not code (a model with its textures) is copied whole under media/, keeping its layout, for a code layer to load from /media/<path>. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). On first import, explicit camera metadata sets the colour interpretation. Returns { kind, name, path, id, src, colour? } for a media file (a folder: its main file, with folder and files: the folder and how many files it holds): an element names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk). folder files what came in in that library folder (made when new) unless the library had it already: the Studio files what a person adds to a message or a note in its 反馈 (Feedback) folder.',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it; anything else (a 3D model such as .glb, .gltf, .fbx, .obj, .pmx, a texture, a font file, data) is kept as it is under media/ with kind file, and a folder that is not code (a model with its textures) is copied whole under media/, keeping its layout, for a code layer to load from /media/<path>. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). On first import, explicit camera metadata sets the colour interpretation. Returns { kind, name, path, id, src, colour?, autoColour? } (autoColour only when this import set the interpretation) for a media file (a folder: its main file, with folder and files: the folder and how many files it holds): an element names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk). folder files what came in in that library folder (made when new) unless the library had it already: the Studio files what a person adds to a message or a note in its 反馈 (Feedback) folder.',
     mutates: true,
     run: filingImports(async (ctx, i) => {
       if (!i.data && !i.upload && !i.path) throw new Error('give the bytes (data or upload) or where the file is (path)');
@@ -1325,10 +1325,17 @@ export const OPERATIONS: Operation[] = tsxRouted([
       // what MOGA reads itself is taken in by kind below; anything else is kept as it is, a file a code layer loads
       const read = ext === '.json' || DOCUMENT_EXTS.includes(ext) || ext === '.mogapkg' || base.toLowerCase().endsWith('.moga.zip');
       const media = mediaKind(base) ?? (read ? null : 'file');
-      const named = (kind: MediaKind, p: string) => {
-        const id = idOf(ctx.project.dir, p, kind === 'video' ? { original: i.data || i.upload ? undefined : i.path } : undefined)!;
+      const named = (kind: MediaKind, p: string, linked?: { id: string; autoColour?: true }) => {
+        const identified = linked ?? identifyMedia(ctx.project.dir, p, kind === 'video' ? { original: i.data || i.upload ? undefined : i.path } : undefined)!;
         if (kind === 'video' && !path.isAbsolute(p)) prepareProxy(ctx.project.dir, p);
-        const r = withColour(ctx.project.dir, { kind, name: base, path: p, id, src: `media:${id}` });
+        const r = withColour(ctx.project.dir, {
+          kind,
+          name: base,
+          path: p,
+          id: identified.id,
+          src: `media:${identified.id}`,
+          ...(identified.autoColour ? { autoColour: true as const } : {}),
+        });
         const fresh = (media === 'image' || media === 'video') && !descriptionOf(ctx.project, r.src);
         return (
           aboutImported(ctx.project, r, i) ??
@@ -1339,8 +1346,8 @@ export const OPERATIONS: Operation[] = tsxRouted([
       // hour of video is several GB), it plays at once, and an element names it by its id. If it moves,
       // search kind reference with filter {missing: true} says so and relink_reference points the project at it again.
       if (media === 'video' && i.path && !i.data && !i.copy) {
-        const r = (await registry.run('link_reference', { path: path.resolve(i.path) }, ctx)) as { path: string };
-        return named(media, r.path);
+        const r = (await registry.run('link_reference', { path: path.resolve(i.path) }, ctx)) as { path: string; id: string; autoColour?: true };
+        return named(media, r.path, r);
       }
       // anything else on disk (or a video asked to be copied) is copied as it is, never read whole into memory (a
       // Buffer holds at most 2 GiB); on a disk that clones files (APFS, Btrfs, ReFS) the copy is instant and takes no space
@@ -1954,29 +1961,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       return { [i.dry_run ? 'would_remove' : 'removed']: listed, bytes, broken_links: broken };
     },
   },
-  rpcOperation('reference_frame', {
-    fr: 'FR1',
-    description:
-      'One frame of a reference video as an image, at t seconds, or at a mark (example id: its time and region). region boxes a part of the frame (its own pixels); crop=true returns only that part. To measure a stretch against a composition, use compare.',
-    positional: ['reference', 't'],
-    image: true,
-    run: async (ctx, i) => {
-      const e = i.example ? new Library(ctx.project).example(i.example) : undefined;
-      if (e && !e.reference) throw new Error(`example ${e.id} is not a mark on a reference`);
-      const ref = e?.reference ?? i.reference;
-      if (!ref) throw new Error('give reference (and t) or example');
-      const t = i.t ?? e?.t ?? (e?.from !== undefined ? (e.from + (e.to ?? e.from)) / 2 : 0);
-      const region = i.region ?? e?.region;
-      const out = path.join(
-        ctx.outDir,
-        'tmp',
-        'references',
-        `${path.basename(ref)}-${t.toFixed(3)}${region ? '-' + [region.x, region.y, region.w, region.h].map(Math.round).join('_') : ''}${i.crop ? '-crop' : ''}.png`,
-      );
-      await referenceStill(ctx, ref, t, out, { region, crop: i.crop });
-      return { reference: ref, t: +t.toFixed(3), ...(region ? { region } : {}), file: rel(ctx, out) };
-    },
-  }),
+  REFERENCE_FRAME,
   {
     name: 'get_example',
     fr: 'FR1',

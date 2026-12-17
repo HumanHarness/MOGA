@@ -1,3 +1,4 @@
+import { INTERPRETATION_IDS } from './colour-interpretations.ts';
 import type { MediaKind } from './library.ts';
 
 import { TAGS_INPUT } from './library-rpc.ts';
@@ -5,12 +6,21 @@ import { TAGS_INPUT } from './library-rpc.ts';
 export type FileSource = { path: string } | { name: string; data: string } | { name: string; upload: string };
 
 export type ImportedFile = { name: string; path: string } & (
-  | { kind: MediaKind; id: string; src: string; describe?: string; folder?: string; files?: number }
+  | { kind: MediaKind; id: string; src: string; colour?: string; autoColour?: true; describe?: string; folder?: string; files?: number }
   | { kind: 'document'; pages?: number; chars: number; scanned?: true }
   | { kind: 'asset' | 'composition' | 'codebase' | 'skill' | 'component' }
 );
 
 export const fileImportInputs = {
+  interpret_media: {
+    type: 'object',
+    required: ['media', 'colour'],
+    properties: {
+      media: { type: 'string', description: "The file: media:<id>, its path under media/, or a linked video's path" },
+      colour: { type: ['string', 'null'], enum: [...INTERPRETATION_IDS, null], description: 'A colour interpretation, or null for its own tags' },
+    },
+  },
+
   upload_part: {
     type: 'object',
     required: ['upload', 'data', 'offset'],

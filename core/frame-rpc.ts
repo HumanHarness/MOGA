@@ -79,6 +79,7 @@ export const frameInputs = {
   reference_frame: {
     type: 'object',
     properties: {
+      picture: { type: 'string', description: 'A picture under media/ instead of a video frame' },
       reference,
       example: { type: 'string', description: 'A mark on a reference: use its time and region' },
       t,

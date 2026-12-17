@@ -31,6 +31,7 @@ import { SoundFrame } from './sound-frame';
 import { DocStage } from './preview-document';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
+import { activeSource, ColourPicker } from './media-colour';
 import { PreviewQuality } from './preview-quality-menu';
 import { CompareBar, CompareStage, compareFrame, comparing } from './compare';
 import { ExitCompare, RevertButton } from './history';
@@ -460,6 +461,9 @@ function Toolbar(props: { compactQuality: boolean }) {
       agents at work (presence.tsx) */}
       <FollowChip />
       <ReadOnlyChip />
+      <If when={activeSource()}>
+        <ColourPicker />
+      </If>
       <PresenceStack />
       {/* how a click and a drag on the frame pick, in the free space, or folded into a settings button when it is narrow */}
       <PreviewTools on={!!(composition() || tsxShown()) && !still() && !comparing()} />
