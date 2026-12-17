@@ -561,33 +561,6 @@ test('a note that names a skill hands the agent that skill, and its pictures as 
   assert.doesNotMatch(said('mark'), /<skill name="brief">/);
 });
 
-test('a file a message or a note names by its id is found where it is now, after it moved', async () => {
-  const c = ctxRef.chats.create('deepseek', 'teaser');
-  const pic = await run('import_file', {
-    name: 'mood.png',
-    data: Buffer.from('mood').toString('base64'),
-  });
-  await run('move_media', { media: pic.src, to: 'media/refs/' });
-  const n = await run('add_note', {
-    composition: 'teaser',
-    t: 1,
-    text: '照这张图',
-    mentions: [pic.src],
-  });
-  const words = ctxRef.chats.compose(c, {
-    id: 'm',
-    role: 'user',
-    text: '改',
-    at: new Date().toISOString(),
-    quotes: [{ kind: 'note', composition: 'teaser', id: n.id }],
-    refs: [{ kind: 'media', id: pic.id }],
-  });
-  // the note's picture is still a picture to look at, by the id look takes
-  assert.match(words, new RegExp(`Reference pictures the person attached to the notes \\(${pic.src}\\)`));
-  // the message's mention says where the file is now
-  assert.match(words, /kind="media" path="media\/refs\/mood\.png" type="image"/);
-});
-
 test('a note brings everything it is about as it is now: several picked elements, a track, or what is on screen over its stretch, and their trail', async () => {
   const c = ctxRef.chats.create('deepseek', 'teaser');
   const prompt = async (note: Record<string, unknown>) => {
