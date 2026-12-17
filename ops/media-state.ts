@@ -27,7 +27,7 @@ import { shown, type CloudState, type DeviceState, type Elsewhere } from './medi
 export type { MediaPhase, MediaPreview, MediaState } from '../core/library.ts';
 
 /** The formats the preview and renders read: footage decoded by ffmpeg, sound and pictures by the stage. */
-const READS = new Set('mp4 mov webm m4v mkv mp3 wav m4a aac ogg flac png jpg jpeg gif webp svg avif'.split(' '));
+const READS = new Set('mp4 mov webm m4v mkv mxf mp3 wav m4a aac ogg flac png jpg jpeg gif webp svg avif'.split(' '));
 const reads = (rel: string) => READS.has(rel.split('.').pop()?.toLowerCase() ?? '');
 
 /** One file's state (rel: media/…, or /media/…). */
