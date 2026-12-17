@@ -279,9 +279,9 @@ frame. The one SDR change is light pushed past white by an exposure grade: `exam
 ## 5. Camera Log: a colour interpretation, decoded in the engine
 
 <a id="camera-log"></a>
-_Accepted (2026-12-17, #1811); the curves, gamuts and interpretations are built in `engine/src/colour/camera.rs`;
-the GPU decode, how an interpretation reaches the engine, the operation that sets it and the Studio's picker are to
-come._
+_Accepted (2026-12-17, #1811); the curves, gamuts and interpretations are built in `engine/src/colour/camera.rs`, the
+GPU decode in `colour.wgsl` and `yuv.rs` (`Planes::codes`); how an interpretation reaches the engine, the operation
+that sets it and the Studio's picker are to come._
 
 Camera Log footage (S-Log3, V-Log, Canon Log, LogC, Apple Log, D-Log, F-Log) is almost never tagged as what it is: the
 files say BT.709 or nothing, so a clip drawn by its tags alone is flat and grey. A **colour interpretation** says what
@@ -292,7 +292,7 @@ curve and one camera gamut, kept with the file. What a clip is drawn as: its int
   Log, D-Log, F-Log, F-Log2) and nine camera gamuts (S-Gamut3, S-Gamut3.Cine, V-Gamut, Cinema Gamut, ARRI Wide Gamut 3
   and 4, Apple Wide Gamut, D-Gamut, F-Gamut C; Apple Log and F-Log are on BT.2020) are a few lines each from the
   makers' white papers, so they are `Transfer` and `Primaries` values like the others, converted by the same code on
-  the CPU and (to come) the GPU, with no OpenColorIO at run time and nothing more in the Wasm build. Every gamut is D65,
+  the CPU and the GPU, with no OpenColorIO at run time and nothing more in the Wasm build. Every gamut is D65,
   Canon's Cinema Gamut too (the ACES configs' "D55" names the illuminant its input transform was made for), so no
   chromatic adaptation is needed.
 - **Checked against OpenColorIO.** The pure-Rust `ocio` crate (a port of OpenColorIO, BSD-3-Clause) is a
@@ -306,14 +306,28 @@ curve and one camera gamut, kept with the file. What a clip is drawn as: its int
   by about 2 % because ARRI rendered the two files separately.
 - **Two code scales.** Sony, Panasonic, ARRI, DJI and Fujifilm state their curves on `code / 1023` (S-Log3's grey at
   code 420); Canon and Apple on the video-range signal `(code − 64) / 876`, their "IRE" (Canon Log 3's grey at 34.3 %).
-  The functions take `code / 1023` for all and convert, so the decoder must hand over the code itself, undoing a
-  video-range expansion. The Y′CbCr matrix stays the file's own (cameras record their gamuts with BT.709's, Fujifilm's
+  The functions take `code / 1023` for all and convert, so a Log picture's texture holds the code itself: the
+  Y′CbCr pass reads its planes as code values (`Planes::codes`, set from the picture's colour by `Planes::reading`),
+  Y′ from code 0 to 1023 whatever the range and chroma's span widened by as much, so nothing a limited-range clip
+  records under black or over white is cut off as a range expansion would. The shaders' curves (`camera_decode`) and
+  gamut matrices are written from the Rust ones (`camera::wgsl`, `colour::wgsl`), and a GPU test draws every
+  interpretation against the CPU's conversion within 1.5 of 255. Decoders that make RGB themselves (the ffmpeg
+  process's and libav's `swscale`) expand the range; a Log clip must reach the renderer as its planes, which step 3
+  (the interpretation handed to the decoders) sees to. The Y′CbCr matrix stays the file's own (cameras record their gamuts with BT.709's, Fujifilm's
   F-Log on BT.2020 included), never one implied by the interpretation's primaries.
 - **Scene light as the working space's light.** A Log curve decodes to scene-linear light with an 18 % grey card at
   0.18, taken as it is: grey at 0.18 of reference white, a 90 % reflector about at it. In an SDR film the highlights
-  then roll off with the HDR footage's BT.2390 EETF (section 2) from `LOG_PEAK`, 4000 cd/m² for now (FilmCraft's;
-  S-Log3's top code is about 38 × reference white), to be set against real footage A/B with the GPU decode; an HDR
-  film keeps them. No contrast curve is added: the look a maker's own LUT gives is a `<Grade>` on top, now working on
+  then roll off with the HDR footage's BT.2390 EETF (section 2) from `LOG_PEAK`, 4000 cd/m² (FilmCraft's); an HDR
+  film keeps them. The A/B against real footage (2026-12-17, frames shrunk to 1024 wide) did not pin it down. The
+  brightest 0.1 % of the footage decodes to 180–1900 cd/m² (ARRI's reference frames 234–240, the ALEXA 35 and Mini LF
+  camera files 210 and 936, DJI's X9 and Ronin 4D 447–1908, the GH6's V-Log 180–665), far under the top codes (LogC4
+  95 000, Canon Log 2 30 000, LogC3 11 000, S-Log3 7800, Apple Log 5300, F-Log 1500), so no single clip's peak is the
+  curve's. Against the makers' own SDR renders of the same frames, the highlights (their brighter half) are closest
+  from 8000–16 000 cd/m² for ARRI's Rec.709 (13.6 and 9.7 of 255 off at 8000, 23.3 and 19.3 at 4000) but from 1000
+  for DJI's (2.9 off, 16.0 at 4000): the renders carry each maker's own tone curve, which is a look, not the decode.
+  4000 sits between and stays. Through the middle tones the decode is about 0.1 (encoded) brighter than either
+  maker's render, whose S-curve darkens the shadows; that contrast is what a person adds with a `<Grade>` or the
+  maker's LUT. No contrast curve is added: the look a maker's own LUT gives is a `<Grade>` on top, now working on
   the clip's full range rather than on a clipped display value.
 - **Not an ACES view by default.** Only a Log or HDR clip is converted, clip by clip; the film is not put through an
   ACES output transform, which would wash out brand colours and bring pure-white text to about 0.8. Reading arbitrary

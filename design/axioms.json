@@ -166,6 +166,7 @@
         "core/tsx-inputs.ts",
         "core/tsx-dependencies.ts",
         "core/tsx-time.ts",
+        "core/tsx-speed.ts",
         "core/tsx-sounds.ts",
         "core/tsx-world.ts",
         "core/node-places.ts",

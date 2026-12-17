@@ -374,6 +374,22 @@ impl Transfer {
 }
 
 impl Primaries {
+    /// Every one, in the order of their ids.
+    const ALL: [Self; 12] = [
+        Self::Bt709,
+        Self::DisplayP3,
+        Self::Bt2020,
+        Self::SGamut3,
+        Self::SGamut3Cine,
+        Self::VGamut,
+        Self::CinemaGamut,
+        Self::ArriWideGamut3,
+        Self::ArriWideGamut4,
+        Self::AppleWideGamut,
+        Self::DGamut,
+        Self::FGamutC,
+    ];
+
     fn id(self) -> f32 {
         match self {
             Self::Bt709 => 0.0,
@@ -555,9 +571,9 @@ pub const HLG_GAMMA: f64 = 1.2;
 /// The peak HDR footage that does not say its own (Source::peak) is taken to reach when it is tone mapped into SDR,
 /// cd/m²: HDR10's usual mastering display (the one MOGA's own PQ films say they were mastered on) and HLG's display.
 pub const HDR_PEAK: f64 = 1000.0;
-/// The peak camera Log footage is taken to reach when it is tone mapped into SDR, cd/m²: past what any Log curve here
-/// records at a normal exposure (S-Log3's top code is about 38 × reference white), so their highlights roll off instead
-/// of clipping. FilmCraft takes the same; checked against real footage before it is relied on.
+/// The peak camera Log footage is taken to reach when it is tone mapped into SDR, cd/m² (FilmCraft takes the same):
+/// past the brightest 0.1 % of every real Log clip measured (180 to 1900), under most curves' top codes. The makers' own
+/// SDR renders of the same frames pull it both ways (docs/decisions/colour.md, camera Log).
 pub const LOG_PEAK: f64 = 4000.0;
 
 pub type Mat3 = [[f64; 3]; 3];
@@ -767,8 +783,19 @@ pub fn wgsl() -> String {
     let mut s = String::from("// written by engine/src/colour.rs (wgsl)\n");
     s += &wgsl_mat("P3_TO_WORKING", Primaries::DisplayP3.to_working());
     s += &wgsl_mat("BT2020_TO_WORKING", Primaries::Bt2020.to_working());
+    // every other source's primaries (a camera's gamut) by their id, colour.wgsl primaries_to_working
+    s += "fn camera_gamut_to_working(id: u32) -> mat3x3<f32> {\n  switch id {\n";
+    for p in Primaries::ALL {
+        if p.id() >= 3.0 {
+            let m = wgsl_mat("M", p.to_working());
+            let m = m.trim_start_matches("const M = ").trim_end_matches(";\n");
+            s += &format!("    case {}u: {{ return {m}; }}\n", p.id() as u32);
+        }
+    }
+    s += "    default: { return mat3x3<f32>(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0)); }\n  }\n}\n";
+    s += &camera::wgsl();
     s += &format!(
-        "const REFERENCE_WHITE: f32 = {REFERENCE_WHITE:.1};\nconst HLG_PEAK: f32 = {HLG_PEAK:.1};\nconst HLG_GAMMA: f32 = {HLG_GAMMA:.2};\nconst HDR_PEAK: f32 = {HDR_PEAK:.1};\n"
+        "const REFERENCE_WHITE: f32 = {REFERENCE_WHITE:.1};\nconst HLG_PEAK: f32 = {HLG_PEAK:.1};\nconst HLG_GAMMA: f32 = {HLG_GAMMA:.2};\nconst HDR_PEAK: f32 = {HDR_PEAK:.1};\nconst LOG_PEAK: f32 = {LOG_PEAK:.1};\n"
     );
     s += &format!(
         "const BT2020_KR: f32 = {:.4};\nconst BT2020_KB: f32 = {:.4};\n",

@@ -325,6 +325,10 @@ A adds a 10 GB video and keeps working; B is another copy.
 
 <a id="media-states"></a>
 
+### Media ids
+
+A file brought in gets an id from its name (`media:logo`, `ops/media-ids.ts`), and `library/media.json` merges per property. A copy only sees its own table when it names a file, so two copies that bring in different files with the same name before either hears of the other's would both take `logo`, the room would keep one of the two keys, and whatever one copy wrote about its own file would show the other's. In a project with other copies (a room, or a live copy running) a new id therefore carries the start of the file's hash, `logo-04af`, which no other file's id can carry; a project of this computer alone keeps the plain stem. Ids already given stay as they are. `formal/media-ids/MediaIds.tla` (`pnpm verify:media-ids`) checks that each copy's notes still name the file they were written about once both copies have everything (`ChipKeepsFile`); with stem-only ids it breaks.
+
 ### Media: two state machines, each a closed set
 
 A media file's state is two machines that move independently, each a fixed set of states with only the steps below. In code each is a table of state and event to next state (as `ops/media-state.ts` already is, no state machine library); an event a state has no row for is refused and logged, and a test walks every pair.
