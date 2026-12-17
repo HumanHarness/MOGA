@@ -89,7 +89,7 @@ async function chainAt(ctx: Context, rel: string, f: { el: TsxEl; siblings: TsxE
  * and how to write a new pose back. */
 async function rigOf(ctx: Context, rel: string, f: Found, at: number) {
   if (f.el.attrs.orient !== undefined)
-    throw new Error('This Camera follows its path. Edit position or rotation offsets with edit_elements, or clear orient before using a manual camera move.');
+    throw new Error('This Camera follows its path. Edit the position or rotation offsets in TSX, or clear orient before using a manual camera move.');
   const num = await propsAt(ctx, rel, f.el.id, at);
   const lens = num('lens', 0);
   const chain = await chainAt(ctx, rel, f, at);
@@ -136,10 +136,6 @@ type Move = {
 
 export async function moveCamera(ctx: Context, rel: string, i: Move) {
   const at = i.at ?? 0;
-  const moves = [i.orbit, i.pan, i.dolly].filter((m) => m !== undefined).length;
-  if (moves !== 1) throw new Error('give one of orbit, pan or dolly');
-  if (i.about && !i.orbit) throw new Error('about is the point an orbit turns about: give it with orbit');
-  if (i.about && i.about.length !== 3) throw new Error('about is a point [x, y, z]');
   const f = await cameraOf(ctx, rel, readTsx(ctx.project.dir, rel).tree, i.camera, at);
   const { rig, write } = await rigOf(ctx, rel, f, at);
   const next = moved(rig, i as RigMove);
@@ -226,7 +222,7 @@ async function cameraCuts(ctx: Context, rel: string, id: string | undefined, at:
 
 const COMMON = {
   composition: S.composition,
-  camera: { type: 'string', description: 'The camera: its id (default: the one filming at `at`)' },
+  camera: { type: 'string', minLength: 1, description: 'The camera: its id (default: the one filming at `at`)' },
   at: { type: 'number', minimum: 0, description: 'The moment, composition seconds (default 0): a value with keyframes gets one there' },
 };
 
@@ -235,7 +231,7 @@ export const CAMERA_MOVE_OPERATIONS: Operation[] = [
     name: 'camera_rig',
     fr: 'FR1',
     description:
-      "Where a camera stands at a moment, as move_camera works it out: its pose in its container (eye [x, y, z], rotateY, rotateX, target or null), the layers it follows nearest first (each x, y, z, rotateX, rotateY, rotate, scale, scaleZ), local angles, its roll as the frame shows it and its lens (px); position is true when it writes its eye as position. For orient=path the pose follows the path. Edit position or offsets in the file instead of move_camera or look_at. The preview's camera tool reads it once per drag (core/camera-moves.ts moves it).",
+      'Where a camera stands at a moment, as move_camera works it out: its pose in its container (eye [x, y, z], rotateY, rotateX, target or null), the layers it follows nearest first (each x, y, z, rotateX, rotateY, rotate, scale, scaleZ), local angles, its roll as the frame shows it and its lens (px); position is true when it writes its eye as position. For orient=path the pose follows the path. Edit its position or offsets in TSX before using manual moves.',
     mutates: false,
     input: {
       type: 'object',
@@ -254,6 +250,12 @@ export const CAMERA_MOVE_OPERATIONS: Operation[] = [
   },
   {
     name: 'move_camera',
+    checkInput(i) {
+      const moves = [i.orbit, i.pan, i.dolly].filter((m) => m !== undefined).length;
+      if (moves !== 1) throw new Error('give one of orbit, pan or dolly');
+      if (i.about && !i.orbit) throw new Error('about is the point an orbit turns about: give it with orbit');
+      if (i.about && i.about.length !== 3) throw new Error('about is a point [x, y, z]');
+    },
     fr: 'FR1',
     description:
       "Move a camera as After Effects' camera tools do, in one change: orbit {x, y} turns it by degrees (x right, y up) about a point and keeps looking at it as it did, the point `about` [x, y, z] (default: on its view axis, `lens` ahead, the plane drawn at life size), or its target when it has one; pan {x, y} moves it right and down by px as the frame shows them (its own axes, rolled), its target with it; dolly moves it forward along where it looks by px (back when below 0), short of its target. Its eye is worked out through the layers it follows and written in its own space (x, y, z, or position when written so); rotateX and rotateY change for a one-node orbit. A value with keyframes gets one at `at`, one without changes where it rests. A position or target with keyframes or an expression is refused. Answers its new eye, turn and target.",

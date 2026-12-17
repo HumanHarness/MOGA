@@ -192,21 +192,30 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         if (name === LOAD) {
           final = false;
           const names = Array.isArray(rec(input).names) ? (rec(input).names as unknown[]).map(String) : [];
-          messages.push({ role: 'tool', tool_call_id: tc.id, content: set.load(names) || '(no names)' });
+          const schemas =
+            set.remoteLoad && names.every((n) => set.has(n))
+              ? (await tools.call(LOAD, { names }).catch((e: Error) => ({ text: e.message }))).text
+              : set.load(names);
+          messages.push({ role: 'tool', tool_call_id: tc.id, content: schemas || '(no names)' });
           if (typeof said === 'string' && said.trim()) replied.push(said.trim());
           continue;
         }
         // an operation that is not one of the functions: run names it (a model that calls it directly gets it run too)
         const viaRun = name === RUN;
         if (viaRun) {
-          name = String(rec(input).name ?? '');
+          if ('calls' in rec(input) || typeof rec(input).name !== 'string' || Object.keys(rec(input)).some((k) => k !== 'name' && k !== 'input')) {
+            final = false;
+            messages.push({ role: 'tool', tool_call_id: tc.id, content: 'Use run with one {name,input}.' });
+            continue;
+          }
+          name = rec(input).name;
           input = rec(input).input ?? {};
         }
         const r: { ok: boolean; text: string; images?: Image[] } = set.has(name)
           ? await tools.call(name, set.input(name, input)).catch((e: Error) => ({ ok: false, text: e.message }))
           : { ok: false, text: set.load([name]) };
         // a call through run with the wrong input learns the input from its answer, instead of a load_tools step
-        if (viaRun && !r.ok && set.has(name)) r.text += `\n\n${set.load([name])}`;
+        if (viaRun && !r.ok && !set.remoteLoad && set.has(name)) r.text += `\n\n${set.load([name])}`;
         const call = { name, input, ok: r.ok };
         calls.push(call);
         if (!r.ok || !(endsWith(name) || HANDOUTS.test(name))) final = false;

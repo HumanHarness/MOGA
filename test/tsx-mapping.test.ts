@@ -58,18 +58,16 @@ test('Kiko on the real MCP server and built-in toolsets: propose, guard, apply t
   assert.ok(!tools.some((t) => t.name === 'get_composition'));
   const ops = registry.operations.map((o) => ({ name: o.name, description: o.description, inputSchema: o.input }));
   for (const mode of [undefined, 'compose', 'edit'] as const) {
-    const list = toolset(ops, '', undefined, mode).functions();
+    const tools = toolset(ops, '', undefined, mode);
+    const list = tools.functions();
     if (mode) assert.ok(JSON.stringify(list.find((x) => x.function.name === 'link')?.function.parameters).includes('"compare"'));
     // every conversation edits the file; a mode's compact schemas still read cameras and propose mappings
     assert.ok(!list.some((x) => x.function.name === 'edit_elements'));
     if (!mode) continue;
-    for (const [name, key] of [
-      ['camera_rig', '"cuts"'],
-      ['camera_rig', '"at"'],
-      ['element_params', '"proposeMapping"'],
-    ] as const) {
-      assert.ok(JSON.stringify(list.find((x) => x.function.name === name)?.function.parameters).includes(key));
-    }
+    assert.ok(!list.some((x) => x.function.name === 'camera_rig'));
+    const rig = tools.load(['camera_rig']);
+    for (const key of ['"cuts"', '"at"']) assert.ok(rig.includes(key));
+    assert.ok(JSON.stringify(list.find((x) => x.function.name === 'element_params')?.function.parameters).includes('"proposeMapping"'));
   }
   async function call(name: string, args: Record<string, unknown>) {
     const r = await c.callTool({ name, arguments: args });

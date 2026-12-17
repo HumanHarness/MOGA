@@ -14,8 +14,12 @@ export const MODES = ['compose', 'edit'] as const;
 /** A mode as saved before the rename (lite, cut), read as its new name. */
 export const modeOf = (m: unknown): ChatMode | undefined => (m === 'compose' || m === 'lite' ? 'compose' : m === 'edit' || m === 'cut' ? 'edit' : undefined);
 export type ChatMode = (typeof MODES)[number];
-/** The operations a mode's conversation sends, and nothing else. */
-export const MODE_TOOLS = ['read', 'edit', 'write', 'element_params', 'camera_rig', 'link'];
+/** Computing a pose needs the engine. Author the layers and their keys together in the composition. */
+export const MODE_CAMERA = ['camera_rig', 'move_camera', 'look_at'];
+export const CAMERA_GUIDE =
+  'For a camera move, read the subject and Camera ids in the TSX. For an orbit, in one edit place a Null at the subject, key its rotateY and give the Camera parent="rig" (use the Null id), local x/y zero and z equal to lens in px. Load camera_rig for pose.eye at a few times (composition, camera id, at in seconds), move_camera for orbit/pan/dolly, look_at to aim. Use link {composition,element,attr:"rotateY",t} on the Null or attr:"lens" on the Camera and share the returned link.';
+/** The tools sent up front, besides discovery. File tools stay local to the agent. */
+export const MODE_TOOLS = ['read', 'edit', 'write', 'element_params', 'link'];
 
 /** The schemas the model reads in a mode, written for it; the operation still checks its own full one. */
 const SCHEMAS: Record<string, { description: string; parameters: unknown }> = {
@@ -86,7 +90,7 @@ const TOOLS = `- A composition is a TSX file, compositions/<name>.tsx: export de
 - Use element_params to find an element's values and keys.
 - Reference a property with link {composition, element, attr, t}, or a saved change with link {composition, diff}. For a comparison give link {compare,t} with 2-4 explicit saved versions in order. These open from a chip in chat.
 - For TSX cuts use camera_rig {composition, at, cuts:true} for the active camera, gaps and effective [start,end) frames. Add camera to inspect one Camera even while another films. For path orientation give it a moving position and orient="path" with no target. Check world.forward at turns. Rotation offsets remain editable.
-- For an orbit in TSX put a Null at the subject, key its rotateY and parent a Camera to it with local x/y zero and z equal to lens in pixels. scaleZ changes the orbit radius. Link to the Null’s rotateY at a key frame.
+- ${CAMERA_GUIDE} Discover with load_tools {names}, then run {name,input}.
 - For shared TSX controls write <Null id="rig" controls={{"turn":{"type":"number","default":8}}} /> before what it drives, and drive an attribute with an expression: yaw={t => prop("rig","turn")}; several inputs: prop("rig","turn") + prop("rig","bias"). element_params shows what drives what. Use link to cite the edited attribute.
 - For a TSX control mapping read element_params first, then element_params with proposeMapping (attr, driver, driverAttr from drivers, high, curve): its value is the attribute's new text and expected the text it replaces; write it into the file with edit. Keep the control and its keys. Never replace a driven attribute with a plain value or keyframes.`;
 const CLOSING = `Do the whole request in as few calls as you can. Pass your reply (a line or two, in the person's language: what you made or changed) as reply on the last call. When the turn ends, lint checks what changed and sends back errors: fix them.`;

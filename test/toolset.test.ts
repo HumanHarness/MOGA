@@ -113,19 +113,15 @@ test('a turn that changed a composition is linted once at its end, and errors on
     {
       role: 'assistant',
       content: null,
-      tool_calls: [
-        { id: 'a', type: 'function', function: { name: 'move_camera', arguments: '{"composition":"teaser","layer":"headline","props":{"fontSize":400}}' } },
-      ],
+      tool_calls: [{ id: 'a', type: 'function', function: { name: 'move_camera', arguments: '{"composition":"teaser","camera":"orbit","dolly":400}' } }],
     },
-    { role: 'assistant', content: '放大了' },
+    { role: 'assistant', content: '推进了' },
     {
       role: 'assistant',
       content: null,
-      tool_calls: [
-        { id: 'b', type: 'function', function: { name: 'move_camera', arguments: '{"composition":"teaser","layer":"headline","props":{"fontSize":160}}' } },
-      ],
+      tool_calls: [{ id: 'b', type: 'function', function: { name: 'move_camera', arguments: '{"composition":"teaser","camera":"orbit","dolly":-240}' } }],
     },
-    { role: 'assistant', content: '放大到 160' },
+    { role: 'assistant', content: '调整到 160' },
   ];
   t.mock.method(globalThis, 'fetch', async (_u: string, init: RequestInit) => {
     asked.push(JSON.parse(String(init.body)));
@@ -141,11 +137,11 @@ test('a turn that changed a composition is linted once at its end, and errors on
     call: async (name: string, input: any) => {
       ran.push([name, input]);
       if (name !== 'lint') return { ok: true, text: '{"saved":"1 elements"}' };
-      // the first lint finds the headline overlapping, and an older error on another layer it leaves alone
+      // the first lint finds a camera error, and an older error on another layer it leaves alone
       const issues =
         lints++ === 0
           ? [
-              { rule: 'layout/text-overlap', severity: 'error', layer: 'headline', message: 'overlaps "sub"', fix: 'Move one' },
+              { rule: 'depth/subject-lost', severity: 'error', element: 'orbit', message: 'too close', fix: 'Pull back' },
               { rule: 'layout/overflow', severity: 'error', layer: 'cta', message: 'old' },
             ]
           : [];
@@ -159,7 +155,7 @@ test('a turn that changed a composition is linted once at its end, and errors on
     { system: 's', prompt: 'p', conversation: 'c', projectDir: '', repo: '' },
     () => {},
   );
-  assert.equal(r.text, '放大了\n\n放大到 160');
+  assert.equal(r.text, '推进了\n\n调整到 160');
   assert.deepEqual(
     ran.filter(([n]) => n === 'lint').map(([, i]) => i),
     [
@@ -169,7 +165,7 @@ test('a turn that changed a composition is linted once at its end, and errors on
   );
   const back = asked[2].messages.at(-1);
   assert.equal(back.role, 'user');
-  assert.match(back.content, /<lint composition="teaser" errors="1">\n- layout\/text-overlap on headline: overlaps "sub" \(Move one\)/);
+  assert.match(back.content, /<lint composition="teaser" errors="1">\n- depth\/subject-lost on orbit: too close \(Pull back\)/);
   assert.doesNotMatch(back.content, /cta/);
   assert.equal(asked.length, 4);
 });
@@ -185,8 +181,12 @@ test('an edit that already says its reply ends the turn when lint is clean, and 
         id,
         type: 'function',
         function: {
-          name: 'move_camera',
-          arguments: JSON.stringify({ composition: 'teaser', layer: 'headline', props: { fontSize: size }, ...(id === 'b' ? { reply } : {}) }),
+          name: 'edit',
+          arguments: JSON.stringify({
+            path: 'compositions/teaser.tsx',
+            edits: [{ oldText: id === 'a' ? 'size={100}' : 'size={400}', newText: `size={${size}}` }],
+            ...(id === 'b' ? { reply } : {}),
+          }),
         },
       },
     ],
@@ -200,7 +200,7 @@ test('an edit that already says its reply ends the turn when lint is clean, and 
   let lints = 0;
   const tools = {
     list: async () => [
-      { name: 'move_camera', inputSchema: { type: 'object' } },
+      { name: 'edit', inputSchema: { type: 'object' } },
       { name: 'lint', inputSchema: { type: 'object' } },
     ],
     call: async (name: string) => {
@@ -232,7 +232,11 @@ test('a lint slower than the wait does not hold the reply: its errors come with 
       role: 'assistant',
       content: '放大了',
       tool_calls: [
-        { id: 'a', type: 'function', function: { name: 'move_camera', arguments: '{"composition":"teaser","layer":"headline","props":{"fontSize":400}}' } },
+        {
+          id: 'a',
+          type: 'function',
+          function: { name: 'edit', arguments: '{"path":"compositions/teaser.tsx","edits":[{"oldText":"size={100}","newText":"size={400}"}]}' },
+        },
       ],
     },
     { role: 'assistant', content: '改小了' },
@@ -243,7 +247,7 @@ test('a lint slower than the wait does not hold the reply: its errors come with 
   });
   const tools = {
     list: async () => [
-      { name: 'move_camera', inputSchema: { type: 'object' } },
+      { name: 'edit', inputSchema: { type: 'object' } },
       { name: 'lint', inputSchema: { type: 'object' } },
     ],
     call: async (name: string) => {
@@ -268,8 +272,8 @@ test('a lint slower than the wait does not hold the reply: its errors come with 
 test('a Claude Code or Codex turn is linted at its end, and errors on what it touched go back in the same session', async () => {
   const prompts: [string, string | undefined][] = [];
   const turns = [
-    { text: '放大了', session: 's1', tools: [{ name: 'move_camera', input: { composition: 'teaser', layer: 'headline' } }] },
-    { text: '挪开了', session: 's1', tools: [{ name: 'move_camera', input: { composition: 'teaser', layer: 'headline' }, ok: true }] },
+    { text: '放大了', session: 's1', tools: [{ name: 'edit', input: { path: 'compositions/teaser.tsx' } }] },
+    { text: '挪开了', session: 's1', tools: [{ name: 'edit', input: { path: 'compositions/teaser.tsx' }, ok: true }] },
   ];
   const run = async (i: TurnInput) => {
     prompts.push([i.prompt, i.session]);
@@ -362,7 +366,7 @@ test('edit_elements is an edit: the end lint names its elements and keeps errors
 
 test('a lite conversation reads and edits the composition file, with compact schemas for what a file edit cannot do', () => {
   const s = toolset(all, '', undefined, 'compose');
-  const mode = ['camera_rig', 'edit', 'element_params', 'link', 'read', 'write'];
+  const mode = ['edit', 'element_params', 'link', 'load_tools', 'read', 'run', 'write'];
   assert.deepEqual(names(s).sort(), mode);
   assert.ok(!s.has('look') && !s.has(LOAD) && !s.has('edit_elements'));
   const edit = s.functions().find((f) => f.function.name === 'edit')!.function.parameters as { properties: Record<string, unknown> };
@@ -395,4 +399,83 @@ test('a params object is read as the literal it is; an expression in it is not r
   const { literalOf } = await import('../ops/tsx-components.ts');
   assert.deepEqual(literalOf('{ a: \'x\', "b": -0.05, c: [1, "two"], d: { e: true }, }'), { a: 'x', b: -0.05, c: [1, 'two'], d: { e: true } });
   assert.equal(literalOf('{ a: 1 + 2 }'), undefined);
+});
+
+test('camera lint follows the edited camera, including when only the subject is named', () => {
+  const touched: Touched = new Map();
+  const input = { composition: 'film', elements: ['kiko'] };
+  assert.equal(touch(touched, 'camera_rig', input), false);
+  assert.ok(touch(touched, 'look_at', { ...input, camera: 'orbit' }));
+  assert.deepEqual(touched.get('film'), new Set(['orbit']));
+  assert.ok(touch(touched, 'look_at', input));
+  assert.equal(touched.get('film'), null);
+});
+
+test('the API loop discovers poses on demand and never dispatches a hidden, nested or ambiguous call', async (t) => {
+  const asked: string[] = [];
+  const requests: [string, unknown][] = [
+    ['load_tools', { names: ['camera_rig'] }],
+    ['run', { name: 'camera_rig', input: { composition: 'film', camera: 'hero', at: 1 } }],
+    ['load_tools', { names: ['undo'] }],
+    ['run', { name: 'undo', input: {} }],
+    ['run', { name: 'run', input: { name: 'move_camera', input: {} } }],
+    ['run', { name: 'move_camera', input: {}, calls: [] }],
+  ];
+  const dispatch: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const { tools, messages } = JSON.parse(String(init.body));
+    assert.deepEqual(tools.map((t: { function: { name: string } }) => t.function.name).sort(), [
+      'edit',
+      'element_params',
+      'link',
+      'load_tools',
+      'read',
+      'run',
+      'write',
+    ]);
+    const i = asked.length;
+    asked.push(messages.at(-1).content);
+    const req = requests[i];
+    return Response.json({
+      choices: [
+        {
+          message: req
+            ? {
+                role: 'assistant',
+                content: null,
+                tool_calls: [{ id: 'turn' + i, type: 'function', function: { name: req[0], arguments: JSON.stringify(req[1]) } }],
+              }
+            : { role: 'assistant', content: 'done' },
+        },
+      ],
+    });
+  });
+  await apiTurn(
+    { url: 'https://x', key: 'k', model: 'm', provider: 'opencode-go' },
+    {
+      list: async () => [...all.filter((t) => t.name !== 'camera_rig'), { name: 'run', inputSchema: {} }, { name: 'load_tools', inputSchema: {} }],
+      call: async (name, input) => {
+        dispatch.push(name);
+        return { ok: true, text: name === 'load_tools' ? 'camera_rig: pose schema' : JSON.stringify(input) };
+      },
+      close() {},
+    },
+    { system: 's', prompt: 'p', conversation: 'restricted-camera', mode: 'compose', projectDir: '', repo: '' },
+    () => {},
+  );
+  assert.deepEqual(dispatch, ['load_tools', 'camera_rig']);
+  assert.match(asked[1]!, /pose schema/);
+  assert.match(asked[2]!, /hero/);
+});
+
+test('local toolsets discover only available camera calculations and keep their schema list stable', () => {
+  for (const mode of ['compose', 'edit'] as const) {
+    const s = toolset(all, '', undefined, mode);
+    const before = names(s);
+    assert.ok(!before.includes('camera_rig') && !before.includes('move_camera'));
+    assert.match(s.load(['camera_rig']), /input: .*camera/);
+    assert.match(s.load(['undo']), /no such operation/);
+    assert.ok(!s.has('add_camera') && !s.has('undo') && !s.has('bash'));
+    assert.deepEqual(names(s), before);
+  }
 });

@@ -12,6 +12,12 @@
 - `answer-agent`: allow or refuse what the agent asked to do.
 - `usage`: what the model calls used and cost, overall and per project (its cost, models and their share of its tokens).
 
+## Camera work in a conversation (#1747)
+
+On the desktop, use `node scripts/test-kiko.ts --agent` (also `--dark`) with the pinned NSH. This deterministic journey drives chat_send through Compose with scripted model replies and the real MCP subprocess, follows the Camera lens and parent rotation chips, undoes the single composition edit, redoes it and reopens the project. Check the shots in `out/studio-nsh`. This does not exercise a live model.
+
+Run `node scripts/tests.ts fast test/camera-tools-monkey.test.ts` to exercise the same Kiko task through Design, Compose, Edit and external stdio MCP. Set `CAMERA_TOOL_SEED` and `CAMERA_TOOL_ROUNDS` to replay the shuffled requests. A denied operation, invalid envelope or invalid input schema must leave both TSX and history unchanged. A later runtime error stops execution and reports the successful prefix. `node formal/camera-tools/check.mjs` checks both cases and two counterexamples.
+
 ## How to get to it (user POV)
 
 The conversation panel in the Studio; type a message, the agent edits the composition with its tools, and its changes wait in `pending-changes` for the person to keep or take back.

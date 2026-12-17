@@ -9,13 +9,14 @@ import path from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { ANY_PROJECT, registry, OPS } from '../ops/registry.ts';
+import { ANY_PROJECT, registry, OPS, renamedArgs } from '../ops/registry.ts';
 import { createContext, type Context } from '../ops/context.ts';
 import { findProject, REPO } from '../ops/project.ts';
 import * as projects from '../ops/projects.ts';
 import { logError, type LoggedError } from '../core/log.ts';
-import { AGENT_OPS, CORE, LOAD, OUTSIDE_OPS, RUN, catalog, notForAgents } from '../agent/toolset.ts';
-import { MODE_TOOLS, modeFunction, modeOf } from '../agent/modes.ts';
+import { AGENT_OPS, CORE, LOAD, OUTSIDE_OPS, RUN, catalog, notForAgents, batchSchema, cameraDiscovery } from '../agent/toolset.ts';
+import { CAMERA_GUIDE, MODE_CAMERA, MODE_TOOLS, modeFunction, modeOf } from '../agent/modes.ts';
+import { checkedInput } from '../ops/registry/coerce.ts';
 import type { Operation } from '../ops/registry.ts';
 import { compositionNow, pickLists } from '../agent/composition-index.ts';
 import { compositionNames } from '../ops/tsx-list.ts';
@@ -98,27 +99,34 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
     { name: 'moga', version: '0.1.0' },
     { capabilities: { tools: {} }, ...(by ? {} : { instructions: start ? overview(start) : guide() }) },
   );
-  // a conversation in a mode (compose, edit), answered by Claude Code or Codex: its few tools, as the api engines send them
-  const mode = (() => {
-    try {
-      return by && start ? modeOf(start.chats.get(by.chat).mode) : undefined;
-    } catch {
-      return undefined;
-    }
-  })();
   // an agent gets the operations pinned for agents (agent/tools.json); one connected from outside also picks its project
   // and follows its jobs, while one answering in a MOGA conversation (by) works on that conversation's project
-  const allowed = (name: string) => AGENT_OPS.has(name) || (!by && OUTSIDE_OPS.has(name));
-  const offered = registry.operations.filter((o) => !(fixedProject && SWITCHES.has(o.name)) && allowed(o.name));
+  const exposed = (name: string) => AGENT_OPS.has(name) || (!by && OUTSIDE_OPS.has(name));
+  const offered = registry.operations.filter((o) => !(fixedProject && SWITCHES.has(o.name)) && exposed(o.name));
   const tool = (o: Operation) => ({ name: o.name, description: o.description, inputSchema: o.input, annotations: annotations(o) });
-  // MOGA's own agents (by) choose their tools from the whole list themselves
+  const mode = by && start ? modeOf(start.chats.get(by.chat).mode) : undefined;
+  const camera = offered.filter((o) => MODE_CAMERA.includes(o.name)).map((o) => o.name);
+  const allowed = (name: string) => {
+    if (mode && !MODE_TOOLS.includes(name) && !camera.includes(name))
+      throw new Error(`Unavailable in ${mode}: ${name}. Edit the composition's TSX for layer changes. Camera operations: ${camera.join(', ')}.`);
+    if (fixedProject && (name === 'use_project' || SWITCHES.has(name))) throw new Error('This MCP address belongs to the open desktop project.');
+    if (name === 'use_project' && !by) return;
+    if (!exposed(name) && (Object.hasOwn(OPS, name) || name === 'use_project')) throw new Error(notForAgents(name));
+    if (!Object.hasOwn(OPS, name)) throw new Error(`unknown operation "${name}"`);
+  };
   const modeTools = mode
-    ? offered
-        .filter((o) => MODE_TOOLS.includes(o.name))
-        .map((o) => {
-          const f = modeFunction(o.name);
-          return f ? { name: o.name, description: f.description, inputSchema: f.parameters, annotations: annotations(o) } : tool(o);
-        })
+    ? [
+        ...offered
+          .filter((o) => MODE_TOOLS.includes(o.name))
+          .map((o) => {
+            const f = modeFunction(o.name);
+            return f ? { ...tool(o), description: f.description, inputSchema: f.parameters } : tool(o);
+          }),
+        ...cameraDiscovery(camera, true).map((t) => ({
+          ...t,
+          annotations: { readOnlyHint: t.name === LOAD, destructiveHint: false, idempotentHint: t.name === LOAD, openWorldHint: false },
+        })),
+      ]
     : undefined;
   const rest = all ? [] : offered.filter((o) => !MCP_CORE.includes(o.name)).map((o) => o.name);
   const LOADER = {
@@ -133,19 +141,13 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
   };
   const RUNNER = {
     name: RUN,
-    description: `Call any operation in ${LOAD}'s list by name with its input. When you know its input (e.g. timeline { composition }) call it directly; otherwise read its schema with ${LOAD} first (a wrong input answers with the schema). Steps that follow one another (lint, look, render) go in one call as calls: [{ name, input }, …]: any operations, the listed tools too, run in order and stop at the first that fails.`,
+    description: `Call any operation in ${LOAD}'s list by name with its input. When you know its input (e.g. timeline { composition }) call it directly; otherwise read its schema with ${LOAD} first (a wrong input answers with the schema). Steps that follow one another (lint, look, render) go in one call as calls: [{ name, input }, …]: permissions and schemas are checked first. A runtime failure stops the remaining steps and keeps earlier commits.`,
     inputSchema: {
       type: 'object',
       properties: {
         name: { type: 'string' },
         input: { type: 'object' },
-        calls: {
-          type: 'array',
-          minItems: 1,
-          maxItems: 20,
-          items: { type: 'object', required: ['name'], properties: { name: { type: 'string' }, input: { type: 'object' } } },
-          description: 'Instead of name and input: several operations, run in order',
-        },
+        calls: batchSchema,
       },
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
@@ -159,21 +161,27 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
   }));
   server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     const { name, arguments: args } = req.params;
-    const r = (args ?? {}) as { name?: string; input?: unknown; calls?: { name?: string; input?: unknown }[] };
-    if (name === RUN && Array.isArray(r.calls)) {
-      // a batch: each step answers in turn; the first that fails ends it and says what did not run
+    if (name === LOAD) return call(name, args ?? {}, undefined, extra, false);
+    const via = name === RUN;
+    const batch = via && args && 'calls' in args;
+    let steps;
+    try {
+      steps = prepare(via ? args : { name, input: args }, allowed);
+    } catch (e) {
+      return { isError: true, content: [{ type: 'text', text: `${(e as Error).message} [${logError('mcp.preflight', e)}]` }] };
+    }
+    if (batch) {
       const content: Content[] = [];
-      for (const [k, c] of r.calls.entries()) {
-        const step = String(c?.name ?? '');
-        const one = await call(step, unwrap(c?.input, OPS[step]) ?? {}, k === 0 ? req.params._meta?.progressToken : undefined, extra, true);
+      for (const [k, { name: step, input }] of steps.entries()) {
+        const one = await call(step, input, k === 0 ? req.params._meta?.progressToken : undefined, extra, true);
         const [first, ...more] = one.content;
-        const head = `${k + 1}/${r.calls.length} ${step}: `;
+        const head = `${k + 1}/${steps.length} ${step}: `;
         content.push(first.type === 'text' ? { type: 'text', text: head + first.text } : first, ...more);
         if (one.isError) {
-          if (k < r.calls.length - 1)
+          if (k < steps.length - 1)
             content.push({
               type: 'text',
-              text: `stopped: ${r.calls
+              text: `stopped: ${steps
                 .slice(k + 1)
                 .map((x) => x?.name)
                 .join(', ')} did not run`,
@@ -183,15 +191,7 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
       }
       return { content };
     }
-    if (name === RUN) {
-      if (!r.name || r.name === RUN || r.name === LOAD)
-        return {
-          isError: true,
-          content: [{ type: 'text', text: `${RUN} takes { name, input } or { calls: [{ name, input }, …] }: operations from ${LOAD}'s list` }],
-        };
-      return call(r.name, unwrap(r.input, OPS[r.name]) ?? {}, req.params._meta?.progressToken, extra, true);
-    }
-    return call(name, unwrap(args, OPS[name]) ?? {}, req.params._meta?.progressToken, extra, false);
+    return call(steps[0]!.name, steps[0]!.input, req.params._meta?.progressToken, extra, via);
   });
   /** One operation's answer as MCP sends it. via: called through run, so a wrong input answers with its schema. */
   const call = async (
@@ -203,16 +203,20 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
   ): Promise<{ isError?: boolean; content: Content[] }> => {
     try {
       if (name === LOAD) {
-        const names = ((args as { names?: unknown })?.names as string[] | undefined) ?? [];
+        const names = args.names;
+        if (!Array.isArray(names) || !names.length || !names.every((n) => typeof n === 'string'))
+          throw new Error('load_tools takes names: a nonempty list of operation names');
+        if (mode) for (const n of names) allowed(n);
         const text = names
           .map((n) => {
+            const f = mode && modeFunction(n);
+            if (f) return `${n}: ${f.description}\ninput: ${JSON.stringify(f.parameters)}`;
             const o = offered.find((x) => x.name === n);
-            return o ? `${o.name}: ${o.description}\ninput: ${JSON.stringify(o.input)}` : n in OPS ? notForAgents(n) : `no such operation: ${n}`;
+            return o ? `${o.name}: ${o.description}\ninput: ${JSON.stringify(o.input)}` : Object.hasOwn(OPS, n) ? notForAgents(n) : `no such operation: ${n}`;
           })
           .join('\n\n');
         return { content: [{ type: 'text', text }] };
       }
-      if (fixedProject && (name === 'use_project' || SWITCHES.has(name))) throw new Error('This MCP address belongs to the open desktop project.');
       if (name === 'use_project') {
         const p = String((args as { project?: string })?.project ?? '');
         // the project this connection works on, named by its name: nothing to switch
@@ -246,8 +250,6 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
           ],
         };
       }
-      if (mode && !MODE_TOOLS.includes(name)) throw new Error(`this conversation (${mode}) has only ${MODE_TOOLS.join(', ')}`);
-      if (name in OPS && !allowed(name)) throw new Error(notForAgents(name));
       if (!ctx && !ANY_PROJECT.has(name)) throw new Error('no project picked yet: search kind project then use_project, or new_project to make one');
       // the project operations read no project of their own
       // an edit answers with what changed (compactEdit): the composition as it was before it
@@ -320,6 +322,48 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
   return { server, current: () => ctx };
 }
 
+/** Check every step against the same permissions as a direct call before even the first
+ * operation runs. Project-dependent errors (such as an unknown layer) still stop in order. */
+function prepare(request: Record<string, unknown> | undefined, allowed: (name: string) => void) {
+  if (!request) throw new Error('run takes {name,input} or {calls:[{name,input}, …]}');
+  const batch = 'calls' in request;
+  const steps = batch ? request.calls : [request];
+  if (!Array.isArray(steps) || steps.length < 1 || steps.length > batchSchema.maxItems || (batch && Object.keys(request).length !== 1))
+    throw new Error(`Give only calls with 1–${batchSchema.maxItems} steps.`);
+  return steps.map((step, k) => {
+    const prefix = batch ? `${k + 1}/${steps.length} ${typeof step?.name === 'string' ? step.name : '?'}: nothing ran. ` : '';
+    if (
+      !step ||
+      typeof step.name !== 'string' ||
+      !step.name ||
+      step.name === LOAD ||
+      step.name === RUN ||
+      Object.keys(step).some((key) => key !== 'name' && key !== 'input')
+    )
+      throw new Error(prefix + 'Expected {name,input} for one operation. Do not nest run or load_tools.');
+    const name: string = step.name;
+    try {
+      allowed(name);
+    } catch (e) {
+      throw new Error(prefix + (e as Error).message);
+    }
+    const op = OPS[name];
+    const input = step.input === undefined ? {} : unwrap(step.input, op);
+    if (!input) throw new Error(prefix + 'Expected an input object for ' + name);
+    if (name === 'use_project' && (typeof input.project !== 'string' || !input.project.trim())) throw new Error(prefix + 'use_project requires project');
+    if (batch && op) {
+      const copy = structuredClone(input);
+      const value = renamedArgs(copy, op.input) ?? copy;
+      try {
+        checkedInput(op, value);
+      } catch (e) {
+        throw new Error(prefix + (e as Error).message);
+      }
+    }
+    return { name, input };
+  });
+}
+
 /** An operation's input as a model sometimes sends it: wrapped in { input } as run takes it, or as JSON text. An
  * operation that takes a field called input gets it as it is. */
 export function unwrap(v: unknown, op?: Operation): Record<string, unknown> | undefined {
@@ -343,7 +387,7 @@ export function unwrap(v: unknown, op?: Operation): Record<string, unknown> | un
 export const guide = (guides = guideNames()) => `How to work with MOGA, in few calls:
 - Plan the film first (shots with times, exact words, look), then build it in a few large calls, not many small ones. An empty project has nothing to search: do not list templates, tokens or examples there. Read a guide only for its details, all you need in one call: lookup { ref: ["skill:elements", "skill:explainer"] }. Guides: ${guides}.
 - For TSX cuts use camera_rig {composition, at, cuts: true} for the camera filming then (active), the gaps and effective [start,end) frames; add camera to inspect one Camera even while another films. For a moving Camera key position with [{at,value:[x,y,z]}] and write orient="path" with no target; to aim, write target={[x,y,z]} with no orient; with neither it turns by its own rotation. Inspect world.forward at turns.
-- To orbit a subject, write a <Null id="rig"> at its centre and a <Camera parent="rig"> beside it with local x/y zero and z equal to its lens in pixels, then key rotateY on the Null. Check camera_rig at a few times and look at the frames. Link to the keyed property with link.
+- ${CAMERA_GUIDE} Use look to check the frames.
 - For shared TSX controls, write a <Null id="rig" controls={{"turn":{"type":"number","default":8,"min":-60,"max":60}}} /> before the elements it drives, and drive an attribute with an expression: yaw={t => prop("rig","turn")}, or several inputs: prop("rig","turn") + prop("rig","bias"). element_params shows what drives what. Use link to cite the edited attribute.
 - For TSX mappings, inspect element_params.drivers, then element_params with proposeMapping {attr, driver, driverAttr, curve}: its value is the attribute's new text and expected the text it replaces; write it into the file. Keep existing keys. Use link {composition, element, attr, t}, link {composition, diff} or link {compare, t} with 2–4 saved versions to return a desktop or web URL. Give explicit versions for chat replay.
 - A composition is a TSX file, compositions/<name>.tsx: change it with your own file tools, every change in one edit, the ids kept; a new file is a new composition (<Composition id width height fps duration background>, even width and height, fps 1 to 120). lint { composition } answers what the compiler refuses in it: call it after each write.
