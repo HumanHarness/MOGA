@@ -258,7 +258,7 @@ The proposal:
 
 <a id="speed"></a>
 _Accepted (#1794). Built: keyed speed and time remap on `<Video>` and `<Group>` (`Node::own_time`,
-`eval::keys::integral`), set_speed (#1795). Not yet: freeze frames (#1796), sound at another speed (#1797)._
+`eval::keys::integral`), set_speed (#1795), freeze frames (#1796). Not yet: sound at another speed (#1797)._
 
 A `<Video>` shows source second `s(t) = offset + ∫ speed(τ) dτ` from its `start` to `t` (on its parent's clock), and a
 `<Group>` gives its children the same. Multiplying the elapsed time by the speed now, as before, made a keyed speed
@@ -277,6 +277,16 @@ model of its own. `time`, keyed, says the source second directly instead (After 
 - **Compared.** FilmCraft (Premiere's model) keeps a constant speed, reverse, maintain pitch and a whole-clip frame hold,
   and stores time-remap speed keys without reading them when it picks a frame. EffectCraft (After Effects') has time
   stretch, time remap and freeze frames as remaps.
+
+<a id="freeze"></a>
+**Freeze frames.** freeze_frame holds the frame a video shows at a moment (two seconds by default, as Premiere's and
+FilmCraft's Insert Frame Hold Segment do): the clip is cut there, a clip of the same file at speed 0 starting at that
+source second comes in, and the rest of the clip comes on that much later. Held at its first frame, the whole clip comes
+later; held at its end, its last frame stays after it and nothing moves. Only that clip moves: a composition of layers
+has no ripple, so what is beside it keeps its time. The held clip is an ordinary clip, so it is trimmed, moved and
+deleted as one. A clip's tail dragged past the end of its file holds its last frame (the engine keeps it, as
+EffectCraft's Freeze On Last Frame does). The timeline hatches both, a clip at speed 0 and the stretch past its file's
+end, and marks them 定格. A video with a keyed speed or a remapped time holds a frame in its keyframes instead.
 
 ## Ownership
 

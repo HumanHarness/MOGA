@@ -65,7 +65,7 @@ const num = (n: number) => `{${round(n)}}`;
 const clipTime = (el: TsxEl, n: number) => (el.tag === 'Camera' ? `{${n}}` : num(n));
 
 /** The element's keyframe lists, each shifted by `by` seconds (a head trim keeps them at their times). */
-function shiftKeys(el: TsxEl, by: number): Record<string, string> {
+export function shiftKeys(el: TsxEl, by: number): Record<string, string> {
   const attrs: Record<string, string> = {};
   for (const [k, src] of Object.entries(el.attrs)) {
     const v = valueOf(src);
@@ -88,7 +88,7 @@ export const isClock = (el: TsxEl) => el.tag === 'Group' && el.children.length =
 
 /** The element's children each started `by` seconds later on its clock: when its own start moves by -`by`, what it holds
  * stays at its time. One with no time of its own has its keyframes moved instead. */
-function shiftChildren(el: TsxEl, by: number): TsxEl[] {
+export function shiftChildren(el: TsxEl, by: number): TsxEl[] {
   return el.children.map((c) => {
     if (!hasTime(c)) {
       const attrs = shiftKeys(c, by);
