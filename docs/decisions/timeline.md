@@ -180,6 +180,21 @@ clip shows at each time stays where it was. A ripple that closes a gap is refuse
 sits in the gap: what comes after it would pass it. Any operation that would change what is on a locked track is
 refused as a whole (I7), whatever it is (`set_param` too); setting the track's own switches is not such a change.
 
+**Cutting by the source** (issue 1865; `core/tsx-cut.ts`, `core/quiet.ts`, `ops/registry/tsx-cut.ts`). Beside reading and editing the file, two
+operations let an agent cut a talking head in a few calls: what the file cannot say, and a bulk cut that editing it
+by hand gets wrong (each part's offset worked out anew). `cut` takes many
+ranges of a clip's source out at once, in seconds of its file, so a transcript's word times (`<clip>.words.json`, issue 1871) and `find_silence`'s answer go in as they are. The ranges are cut to what the clip plays, touching or overlapping
+ones joined, and one wholly outside skipped. Each becomes a span of whole frames, taken out of the clip's own track and
+every track that syncs (its sound separated onto a track of its own goes with it), and the gap closed: the ripple delete
+of a span of time, made of overwrite's `takeOut` and ripple's `shiftAfter`, so I4 to I7 hold as they do there. Spans are
+worked earliest first, so the clip's parts are named in the order they play. `ripple: false` cuts only the clip and
+keeps the gaps. `find_silence` reads the clip's sound again at 8 kHz and takes its level over 20 ms windows: the peaks a
+file's info keeps (256 across the whole file) span seconds on a long file, longer than most pauses, and say how loud the
+loudest sample was rather than how loud the stretch sounds. It answers the stretches below a level for at least a minimum
+length, less a pad at each side. Without a level, the level is half way between the clip's noise floor and its speech
+(the 10th and 90th percentile of its windows): recordings differ by tens of dB in both, so no fixed level fits them all.
+The answer gives the level used, the noise floor and the speech level, to raise or lower it.
+
 Existing operations kept: `set_param` (one value, one keyframe), `edit_elements` (batch and scripts, names),
 `nest_elements`, `patch_composition`. A migration turns `sequence: true` / `attach` into tracks
 ([document model](document-model.md#tracks)); `timeline_tracks` becomes `asset_uses` and a note's `track` becomes

@@ -611,6 +611,16 @@ op.separate_audio:
   de: 'Audio getrennt'
   fr: 'Audio séparé'
   pt: 'Áudio separado'
+op.cut:
+  en: 'Cut ranges'
+  zh: '剪掉片段'
+  zh-Hant: '剪掉片段'
+  ja: '範囲をカット'
+  ko: '구간 잘라냄'
+  es: 'Tramos cortados'
+  de: 'Abschnitte geschnitten'
+  fr: 'Passages coupés'
+  pt: 'Trechos cortados'
 op.add_elements:
   en: 'Added elements'
   zh: '添加元素'

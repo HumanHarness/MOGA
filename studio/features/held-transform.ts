@@ -29,7 +29,15 @@ export function transformHeld(d: TransformDrag): Adapter {
       w.run(() => transformShown.set({ boxes: d.boxes, change }));
       // flat boxes only: under a camera's perspective the frame's numbers are not the element's
       const over: Record<string, Record<string, unknown>> = {};
-      for (const b of changed(d.boxes, change)) if (b.flat) over[b.id] = placementOf(b);
+      // only what the drag changes: a prop the element does not have (a Text's anchorX) would not draw, and one
+      // left as it is need not be set (the engine tunes a written value in place, without the server)
+      const pressed = new Map(d.boxes.map((b) => [b.id, placementOf(b)] as const));
+      for (const b of changed(d.boxes, change)) {
+        const was = pressed.get(b.id);
+        if (!b.flat || !was) continue;
+        const props = Object.entries(placementOf(b)).filter(([k, v]) => Math.abs(v - was[k as keyof typeof was]) > 1e-6);
+        if (props.length) over[b.id] = Object.fromEntries(props);
+      }
       tuneAll(over);
     },
     write: (v) => {

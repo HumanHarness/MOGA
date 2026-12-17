@@ -187,12 +187,14 @@ export const freeOver = (l: Lane, from: number, to: number, but: Set<string> = n
 export type Landed = { tree: TsxTree; removed: string[]; changed: string[] };
 
 /** Overwrite: what lies on `track` over [from, to), but `but`, is taken out: what it covers whole goes, what it covers
- * in part is trimmed, what it covers in the middle is cut in two (the part after it a new clip). */
-export function takeOut(tree: TsxTree, track: string, from: number, to: number, but: Set<string>): Landed {
+ * in part is trimmed, what it covers in the middle is cut in two (the part after it a new clip; `split` pairs each clip
+ * cut with that part). */
+export function takeOut(tree: TsxTree, track: string, from: number, to: number, but: Set<string>): Landed & { split: [string, string][] } {
   const lane = laneOf(lanes(tree), track);
   let t = tree;
   const removed: string[] = [];
   const changed: string[] = [];
+  const split: [string, string][] = [];
   for (const x of lane.clips.filter((c) => !but.has(c.id) && c.from < to && c.to > from)) {
     unlocked(lane, x.id, 'the overwrite');
     if (x.from >= from && x.to <= to) {
@@ -205,16 +207,17 @@ export function takeOut(tree: TsxTree, track: string, from: number, to: number, 
       const cut = cutClip(t, x, to);
       t = cut.tree;
       changed.push(cut.part);
+      split.push([x.id, cut.part]);
       end = to;
     }
     t = x.from < from ? trimClip(t, x, 'tail', from - end) : trimClip(t, x, 'head', to - x.from);
     changed.push(x.id);
   }
-  return { tree: t, removed, changed };
+  return { tree: t, removed, changed, split };
 }
 
 /** The tracks a ripple or an insert on `track` moves: its own, and every other that syncs (I6). */
-const moves = (l: Lane, track: string) => l.id === track || l.sync;
+export const moves = (l: Lane, track: string) => l.id === track || l.sync;
 
 /** Insert: on `track` and every track that syncs, what is at or after frame `at` (but `but`) goes `by` frames later; a
  * clip `at` falls inside is cut there and its second part goes. */

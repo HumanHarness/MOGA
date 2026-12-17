@@ -60,6 +60,7 @@ function pickStep(r: () => number, tree: TsxTree): Step {
   const clip = clips.length ? pick(clips).id : 'a';
   const track = ls.length ? pick(ls).id : 'main';
   const videos = tree.root[0]!.children.flatMap((t) => t.children.filter((c) => c.tag === 'Video').map((c) => c.id));
+  const plays = tree.root[0]!.children.flatMap((t) => t.children.filter((c) => c.tag === 'Video' || c.tag === 'Audio'));
   const land = () => pick<Record<string, boolean>>([{}, { overwrite: true }, { insert: true }]);
   const steps: (() => Step)[] = [
     () => ({ op: 'move_elements', input: { elements: [clip], by: Math.round(r() * 120 - 60), ...land() } }),
@@ -87,6 +88,16 @@ function pickStep(r: () => number, tree: TsxTree): Step {
     () => ({ op: 'separate_audio', input: { elements: [videos.length ? pick(videos) : clip] } }),
     () => ({ op: 'slip_elements', input: { elements: [clip], by: Math.round(r() * 20 - 10) } }),
     () => ({ op: 'set_param', input: { element: clip, name: 'opacity', value: +r().toFixed(2) } }),
+    () => {
+      // stretches of a clip's source from about where it plays, which may touch, overlap or run past it (issue 1865)
+      const one = plays.length ? pick(plays) : null;
+      const offset = Number(one?.attrs.offset?.replace(/[{}]/g, '') ?? 0) || 0;
+      const ranges = Array.from({ length: 1 + Math.floor(r() * 3) }, () => {
+        const from = +(offset - 0.5 + r() * 4).toFixed(2);
+        return { from, to: +(from + 0.1 + r() * 1.5).toFixed(2) };
+      });
+      return { op: 'cut', input: { clip: one?.id ?? clip, ranges, ripple: r() < 0.7 } };
+    },
   ];
   return pick(steps)();
 }
@@ -129,7 +140,7 @@ function across(before: TsxTree, after: TsxTree, step: Step, what: string) {
   if (!RIPPLES(step)) return;
   // the tracks the step names: the clips' own and the one it goes to
   const named = new Set<string>();
-  for (const id of [...((step.input.elements as string[]) ?? []), step.input.element as string]) {
+  for (const id of [...((step.input.elements as string[]) ?? []), step.input.element as string, step.input.clip as string]) {
     const l = ls.find((x: Lane) => x.clips.some((c) => c.id === id));
     if (l) named.add(l.id);
   }

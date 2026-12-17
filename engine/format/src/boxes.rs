@@ -31,6 +31,9 @@ pub struct PreviewBox {
     pub flat: bool,
     /// whether anything of it shows (on the frame, not fully transparent)
     pub visible: bool,
+    /// whether it is drawn at all (not fully transparent), on the frame or off it: the Studio's canvas outlines and
+    /// picks what lies outside the frame (studio/features/preview-view.ts)
+    pub drawn: bool,
     /// the elements holding it (its groups, the components placing it), innermost first
     pub within: Vec<String>,
     /// a split text's units as drawn (moved and scaled by their looks), each one's corners in frame pixels as `quad`
@@ -252,6 +255,7 @@ pub fn boxes(
                         parent: coeffs(space[m.start].at),
                         flat: !flat,
                         visible: opacity > 0.0 && seen(&q, screen),
+                        drawn: opacity > 0.0,
                         within: vec![],
                         units: vec![],
                     }
@@ -281,6 +285,7 @@ pub fn boxes(
                     parent: coeffs(at),
                     flat: !warped,
                     visible: opacity * place.opacity > 0.0 && seen(&q, screen),
+                    drawn: opacity * place.opacity > 0.0,
                     within: vec![],
                 })
             }),
@@ -614,6 +619,7 @@ mod tests {
     </Group>
     <Ellipse id="dot" x={300} y={100} w={40} h={40} fill="#f00" />
     <Rect id="ghost" x={300} y={100} w={40} h={40} opacity={0} fill="#00f" />
+    <Rect id="above" x={200} y={-60} w={80} h={40} fill="#0f0" />
   </Composition>
 );"##;
 
@@ -624,9 +630,13 @@ mod tests {
     #[test]
     fn a_box_is_where_the_element_is_drawn() {
         let comp = compile(SRC).comp.unwrap();
-        let got = comp.boxes(0.0, &["face", "card", "dot", "ghost", "nope"], None);
+        let got = comp.boxes(
+            0.0,
+            &["face", "card", "dot", "ghost", "above", "nope"],
+            None,
+        );
         let ids: Vec<&str> = got.iter().map(|b| b.id.as_str()).collect();
-        assert_eq!(ids, ["card", "face", "dot", "ghost"]);
+        assert_eq!(ids, ["card", "face", "dot", "ghost", "above"]);
         let face = &got[1];
         assert_eq!(
             (face.w, face.h, face.anchor_x, face.anchor_y),
@@ -640,7 +650,72 @@ mod tests {
         let card = &got[0];
         assert_eq!((card.w, card.h), (60.0, 20.0));
         assert!(near(card.quad[0], face.quad[0]), "{:?}", card.quad);
-        assert!(!got[3].visible);
+        assert!(!got[3].visible && !got[3].drawn);
+        // above the frame: not seen on it, but drawn, so the canvas around the frame outlines and picks it
+        assert!(!got[4].visible && got[4].drawn);
+    }
+
+    #[test]
+    fn a_tune_in_place_draws_the_element_moved_turned_scaled_and_resized_then_gives_it_back() {
+        use serde_json::json;
+        let src = r##"export default (
+  <Composition id="c" width={400} height={200} fps={30} duration={2}>
+    <Rect id="lead" x={100} y={100} w={40} h={20} fill="#000" />
+    <Rect id="tail" x={20} y={0} w={10} h={10} parent="lead" fill="#f00" />
+    <Group id="g" x={0} y={0}>
+      <Rect id="inner" x={[{ at: 0, value: 50 }, { at: 1, value: 150 }]} y={50} w={20} h={20} fill="#00f" />
+    </Group>
+  </Composition>
+);"##;
+        let mut comp = compile(src).comp.unwrap();
+        let ids = ["lead", "tail", "inner", "g"];
+        let quads = |c: &crate::format::Comp| -> Vec<[[f64; 2]; 4]> {
+            c.boxes(0.0, &ids, None).iter().map(|b| b.quad).collect()
+        };
+        let before = quads(&comp);
+        let (x, y, turn, two) = (json!(200), json!(50), json!(90), json!(2));
+        let lead = comp
+            .tune(
+                "lead",
+                &[("x", &x), ("y", &y), ("rotate", &turn), ("scale", &two)],
+            )
+            .unwrap();
+        let (ten, three, wide, red) = (json!(10), json!(3), json!(40), json!("#ff0000"));
+        let inner = comp
+            .tune(
+                "inner",
+                &[
+                    ("x", &ten),
+                    ("scaleX", &three),
+                    ("w", &wide),
+                    ("fill", &red),
+                ],
+            )
+            .unwrap();
+        let got = comp.boxes(0.0, &ids, None);
+        // turned a quarter and doubled about its centre at (200, 50): its top left corner is at (220, 10)
+        assert!(near(got[0].quad[0], [220.0, 10.0]), "{:?}", got[0].quad);
+        // the layer following it follows it there: 20 to its right, turned and doubled, is 40 below
+        let mid = |q: &[[f64; 2]; 4]| {
+            [
+                q.iter().map(|p| p[0]).sum::<f64>() / 4.0,
+                q.iter().map(|p| p[1]).sum::<f64>() / 4.0,
+            ]
+        };
+        assert!(near(mid(&got[1].quad), [200.0, 90.0]), "{:?}", got[1].quad);
+        // inside a group, keyed x held still, 40 wide and three times that about its centre at (10, 50)
+        assert!(near(got[2].quad[0], [-50.0, 40.0]), "{:?}", got[2].quad);
+        // the group's box is around what it holds now
+        assert!(near(got[3].quad[0], [-50.0, 40.0]), "{:?}", got[3].quad);
+        // not a value of that kind, a param that is read once, or no such element: nothing set, the host sets it in the source
+        let (word, token) = (json!("wide"), json!("primary"));
+        assert!(comp.tune("lead", &[("x", &word)]).is_none());
+        assert!(comp.tune("lead", &[("fill", &token)]).is_none());
+        assert!(comp.tune("tail", &[("parent", &word)]).is_none());
+        assert!(comp.tune("nope", &[("x", &ten)]).is_none());
+        comp.untune(inner);
+        comp.untune(lead);
+        assert_eq!(before, quads(&comp));
     }
 
     #[test]
