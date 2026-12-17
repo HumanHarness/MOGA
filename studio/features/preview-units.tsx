@@ -44,13 +44,14 @@ export function UnitsOnStage(props: { boxes: FollowedBox[] | null; k: number }) 
         t.units.map((u, i) => {
           const at = { x: u.r.x0 * props.k, y: u.r.y0 * props.k, w: (u.r.x1 - u.r.x0) * props.k, h: (u.r.y1 - u.r.y0) * props.k };
           return (
-            <View class="absolute" style={{ left: 0, top: 0, pointerEvents: 'none' }} testID={`stage-unit-${t.layer}-${i}`}>
+            <View class="absolute" style={{ left: 0, top: 0, pointerEvents: 'none' }}>
               {/* a thin edge, as a picked box's, so the glyphs under it keep their colour; the moving ones solid */}
               <Edge at={at} t={1} fill={u.moving ? 'bg-primary' : 'bg-primary/50'} />
               {/* its number on a chip under it, as a picked box's name sits on one above */}
               <View
                 class={`absolute h-4 min-w-4 items-center justify-center rounded-(--radius-xs) px-(--space-1) ${u.moving ? 'bg-primary' : 'bg-primary/70'}`}
                 style={{ left: at.x, top: at.y + at.h + GAP }}
+                testID={`stage-unit-${t.layer}-${i}`}
               >
                 <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) tabular-nums text-primary-foreground">{String(u.order)}</Text>
               </View>
