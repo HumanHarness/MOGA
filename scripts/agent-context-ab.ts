@@ -6,8 +6,10 @@
 //   outline  one line per element (id, label, lines, time) instead of the source
 //   bare     only its file, size, length and line count: the agent reads what it needs
 //   auto     bare on a message that quotes or mentions something, whole on one that points at nothing
+//   <index>@header  that arm, with an @-mentioned composition's header alone instead of its source (issue #1791)
 //   node scripts/agent-context-ab.ts [reps=2] [arms=whole,outline,bare,auto]   (OPENCODE_GO_API_KEY; NODE_USE_ENV_PROXY=1)
 //   BENCH_MODELS=deepseek-v4.1-flash,deepseek-v4-pro,glm-5.3-flash   BENCH_TASKS=review,words   BENCH_TIMEOUT=300
+//   BENCH_PROVIDER=openrouter (OPENROUTER_API_KEY) with OpenRouter's ids: deepseek/deepseek-v4.1-flash,deepseek/deepseek-v4-pro,z-ai/glm-5.3-flash
 // Writes out/bench/agent-context-ab.json: per conversation done, why not, and per message seconds, requests, tool
 // calls, input, cached and output tokens and its price.
 import fs from 'node:fs';
@@ -21,27 +23,38 @@ import type { Ref } from '../core/chat-ref.ts';
 import { Project } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import { PROVIDERS } from '../agent/providers.ts';
 import { isKeys, readComposition, type Placed, type Read } from './bench-tsx.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-const key = process.env.OPENCODE_GO_API_KEY;
-if (!key) throw new Error('set OPENCODE_GO_API_KEY');
+const VIA = PROVIDERS.find((p) => p.id === (process.env.BENCH_PROVIDER || 'opencode-go'))!;
+const key = process.env[VIA.env!];
+if (!key) throw new Error(`set ${VIA.env}`);
 const REPS = Number(process.argv[2]) || 2;
 const ARMS = (process.argv[3] || 'whole,outline,bare,auto').split(',');
-const MODELS = (process.env.BENCH_MODELS || 'deepseek-v4.1-flash,deepseek-v4-pro,glm-5.3-flash').split(',');
+const MODELS = (
+  process.env.BENCH_MODELS ||
+  (VIA.id === 'openrouter' ? 'deepseek/deepseek-v4.1-flash,deepseek/deepseek-v4-pro,z-ai/glm-5.3-flash' : 'deepseek-v4.1-flash,deepseek-v4-pro,glm-5.3-flash')
+).split(',');
 const TIMEOUT = Number(process.env.BENCH_TIMEOUT || 300) * 1000;
 const OUT = path.resolve(process.env.BENCH_OUT || path.join(REPO, 'out/bench/agent-context-ab.json'));
 
-// each model's list price, $ per million tokens, as OpenCode Go gives it
+// each model's list price, $ per million tokens, as the provider gives it
 type Price = { input: number; read: number; output: number };
 const PRICES: Record<string, Price> = {};
 {
-  const r = await fetch('https://opencode.ai/zen/go/v1/models', { headers: { authorization: `Bearer ${key}` } });
-  for (const m of (
-    (await r.json()) as { data: { id: string; cost?: { text?: { input?: { price: number; cache?: { read?: number } }; output?: { price: number } } } }[] }
-  ).data) {
+  const r = await fetch(`${VIA.url}/models`, { headers: { authorization: `Bearer ${key}` } });
+  type Listed = {
+    id: string;
+    cost?: { text?: { input?: { price: number; cache?: { read?: number } }; output?: { price: number } } };
+    pricing?: { prompt: string; completion: string; input_cache_read?: string };
+  };
+  for (const m of ((await r.json()) as { data: Listed[] }).data) {
     const c = m.cost?.text;
     if (c?.input && c.output) PRICES[m.id] = { input: c.input.price, read: c.input.cache?.read ?? c.input.price, output: c.output.price };
+    // OpenRouter: $ per token
+    const p = m.pricing;
+    if (p) PRICES[m.id] = { input: +p.prompt * 1e6, read: +(p.input_cache_read ?? p.prompt) * 1e6, output: +p.completion * 1e6 };
   }
   for (const m of MODELS) if (!PRICES[m]) throw new Error(`no price for ${m}`);
 }
@@ -150,11 +163,16 @@ ENGINES.deepseek.turn = (i, on) => {
       return r;
     },
   };
-  return apiTurn({ url: DEEPSEEK.url, key, model: i.model ?? DEEPSEEK.model, provider: 'opencode-go' }, measured, i, (e) => {
-    if (e.kind === 'usage')
-      requests.push({ input: e.usage.input + e.usage.cacheRead + e.usage.cacheWrite, cached: e.usage.cacheRead, output: e.usage.output ?? 0 });
-    on(e);
-  });
+  return apiTurn(
+    { url: VIA.url, key, model: i.model ?? DEEPSEEK.model, provider: VIA.id, ...(VIA.headers ? { headers: VIA.headers } : {}) },
+    measured,
+    i,
+    (e) => {
+      if (e.kind === 'usage')
+        requests.push({ input: e.usage.input + e.usage.cacheRead + e.usage.cacheWrite, cached: e.usage.cacheRead, output: e.usage.output ?? 0 });
+      on(e);
+    },
+  );
 };
 
 const fixture = path.join(os.tmpdir(), 'moga-pointed-ab-fixture');
