@@ -2,6 +2,13 @@
 // numbers into a transcript. The models themselves are checked against sherpa-onnx by hand, not here: they are 240 MB.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { tmpProject } from './helpers.ts';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { SPEECH_FILES, speechBytesMissing, speechDir, speechFile } from '../ops/speech/files.ts';
 import { RATE, fbank } from '../ops/speech/fbank.ts';
 import { segmentsOf } from '../ops/speech/vad.ts';
 import { wordsOf } from '../ops/speech/words.ts';
@@ -126,6 +133,22 @@ test('a higher tone lifts a higher mel band', () => {
   assert.ok(peak(300) < peak(1000) && peak(1000) < peak(4000));
 });
 
+test("the filter bank matches Kaldi's to a thousandth", () => {
+  // speech-fbank-knf.json is kaldi-native-fbank's answer (as sherpa-onnx and FunASR compute it, the front end the model
+  // was trained with) for this quarter of a second: two tones and a fixed hiss
+  let s = 12345n;
+  const x = Float32Array.from({ length: 4000 }, (_, i) => {
+    s = (s * 1103515245n + 12345n) % 2n ** 31n;
+    const t = i / RATE;
+    return 0.3 * Math.sin(2 * Math.PI * 440 * t) + 0.2 * Math.sin(2 * Math.PI * 3100 * t) + (Number(s) / 2 ** 31 - 0.5) * 0.05;
+  });
+  const want = (JSON.parse(fs.readFileSync(new URL('speech-fbank-knf.json', import.meta.url), 'utf8')) as { frames: number[][] }).frames.flat();
+  const got = fbank(x).data;
+  assert.equal(got.length, want.length);
+  const worst = want.reduce((w, v, i) => Math.max(w, Math.abs(got[i]! - v)), 0);
+  assert.ok(worst < 1e-3, `${worst}`);
+});
+
 test('a transcript whose words are out of time order is refused', () => {
   const t = { version: TRANSCRIPT_VERSION, media: 'm', hash: 'h', lang: 'zh', by: 'x', made: 'now', duration: 3, segments: [{ start: 0, end: 3 }] };
   assert.doesNotThrow(() =>
@@ -146,4 +169,37 @@ test('a transcript whose words are out of time order is refused', () => {
       ],
     }),
   );
+});
+
+test('transcribe asks before downloading the model, says how much, and writes nothing', async (t) => {
+  const dir = tmpProject();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'media', 'talk.wav'), 'RIFF');
+  const ctx = { ...createContext(dir), surface: 'cli' as const };
+  const missing = await speechBytesMissing();
+  assert.ok(missing > 200e6, 'the model alone is over 200 MB');
+  await assert.rejects(registry.run('transcribe', { media: 'media/talk.wav' }, ctx), (e: Error) => {
+    assert.match(e.message, new RegExp(`${Math.round(missing / 1e6)} MB`));
+    assert.match(e.message, /download: true/);
+    return true;
+  });
+  assert.equal(fs.existsSync(path.join(dir, 'transcripts')), false);
+  assert.equal(await speechBytesMissing(), missing);
+});
+
+test('a model file whose bytes are not the pinned ones is never kept', async (t) => {
+  const server = http.createServer((_, res) => res.end('not a model')).listen(0);
+  await new Promise((r) => server.once('listening', r));
+  const keep = process.env.MOGA_SPEECH_MIRROR;
+  t.after(() => {
+    server.close();
+    if (keep === undefined) delete process.env.MOGA_SPEECH_MIRROR;
+    else process.env.MOGA_SPEECH_MIRROR = keep;
+  });
+  process.env.MOGA_SPEECH_MIRROR = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+  const before = await speechBytesMissing();
+  await assert.rejects(speechFile(SPEECH_FILES.tokens));
+  assert.equal(await speechBytesMissing(), before);
+  assert.equal(fs.existsSync(path.join(speechDir(), SPEECH_FILES.tokens.name)), false);
 });

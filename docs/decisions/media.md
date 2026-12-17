@@ -324,12 +324,14 @@ find-speech and transcribe steps.
 The model is SenseVoice-Small (FunAudioLLM, 2024-07-17, int8 ONNX, 239 MB) with Silero VAD v5 to find speech. On 40
 FLEURS sentences per language it heard zh 8.9 % CER, ja 8.0 %, en 6.6 % WER at about a thirtieth of real time on 4 CPU
 cores in native sherpa-onnx, ahead of Whisper small on all three and of Whisper turbo on Chinese at a tenth of its cost (#1860). Nothing
-ships in the installer: the first `transcribe` downloads the three files by size and sha256 (to `<home>/speech/` on
+ships in the installer, and nothing is fetched unasked: `transcribe` first answers how many megabytes the model needs
+and runs only when called again with `download: true`, which downloads the three files by size and sha256 (to `<home>/speech/` on
 desktop, to Cache Storage in the browser; `MOGA_SPEECH_MIRROR` points at a mirror).
 
 Operations run in TypeScript on both surfaces (Node on desktop, the engine worker in the browser), so the pipeline is
 one TypeScript module set, `ops/speech/`, on `onnxruntime-web`'s WASM backend: Kaldi fbank and low-frame-rate stacking,
-the VAD, CTC decoding with one row per 60 ms, and words from pieces (a CJK character is a word; punctuation joins the
+the VAD, CTC decoding with one row per 60 ms (each segment read with 0.2 s of sound either side, short of its
+neighbours, so a soft first word is heard from its onset), and words from pieces (a CJK character is a word; punctuation joins the
 word before it). The browser swaps only where the files come from and how the runtime is loaded
 (`web/src/speech-files.ts`, `web/src/speech-runtime.ts`). Its output matches sherpa-onnx's for the same model in zh,
 yue, ja, en and ko, with word times within one 60 ms row. On 4 cores the WASM build heard a 192 s

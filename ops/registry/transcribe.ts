@@ -8,7 +8,7 @@ import type { Context } from '../context.ts';
 import { exclusive } from '../history.ts';
 import { fingerprint, idOf, MEDIA_REF, mediaTable, pathOf } from '../media-ids.ts';
 import type { Operation } from '../operation.ts';
-import { SPEECH_BYTES, SPEECH_FILES, SPEECH_MODEL, speechFileHere } from '../speech/files.ts';
+import { SPEECH_BYTES, SPEECH_MODEL, speechBytesMissing } from '../speech/files.ts';
 import { SPEECH_LANGUAGES, type SpeechLanguage } from '../speech/sense-voice.ts';
 import { transcribeFile } from '../speech/transcribe.ts';
 import { asJob } from './render.ts';
@@ -52,13 +52,14 @@ export const TRANSCRIPT_OPERATIONS: Operation[] = [
     name: 'transcribe',
     fr: 'FR1',
     writes: true,
-    description: `Write down what is said in a video or sound under media/, word by word with each word's start and end in seconds of the file, by a speech model (${SPEECH_MODEL}: Chinese, English, Japanese, Korean, Cantonese) run on this computer: nothing is sent anywhere. The first time, it downloads the model (${Math.round(SPEECH_BYTES / 1e6)} MB) and keeps it for later runs. Kept as transcripts/<id>.json in the project (synced like media), with the stretches of speech (segments: the gaps between them are silence); transcript reads it. A file transcribed already answers its transcript at once unless the file changed since or replace is true. Over MCP it is a job waited for at most 45 s, then handed back still running (jobs { job, wait: true }); background: true hands the job back at once. Chinese and Japanese words are single characters; times come from the model and are within about a tenth of a second.`,
+    description: `Write down what is said in a video or sound under media/, word by word with each word's start and end in seconds of the file, by a speech model (${SPEECH_MODEL}: Chinese, English, Japanese, Korean, Cantonese) run on this computer: nothing is sent anywhere. The model is not part of MOGA: the first time, transcribe answers how much it would download (${Math.round(SPEECH_BYTES / 1e6)} MB) and fetches nothing; ask the person, then call it again with download: true, which fetches the model once and keeps it for later runs. Kept as transcripts/<id>.json in the project (synced like media), with the stretches of speech (segments: the gaps between them are silence); transcript reads it. A file transcribed already answers its transcript at once unless the file changed since or replace is true. Over MCP it is a job waited for at most 45 s, then handed back still running (jobs { job, wait: true }); background: true hands the job back at once. Chinese and Japanese words are single characters; times come from the model and are within about a tenth of a second.`,
     input: {
       type: 'object',
       required: ['media'],
       properties: {
         media: { type: 'string', description: 'The file: "media:<id>" (search kind media) or its path under media/' },
         lang: { enum: [...SPEECH_LANGUAGES], description: 'The language spoken (zh, en, ja, ko, yue), or auto (the default) to let the model tell' },
+        download: { type: 'boolean', description: 'Download the speech model if it is not on this device yet (once; transcribe says its size first)' },
         replace: { type: 'boolean', description: 'Transcribe again even when a transcript of this file as it is now exists' },
         background: { type: 'boolean', description: 'Hand back the job at once (follow it with jobs, stop it with cancel)' },
       },
@@ -68,7 +69,12 @@ export const TRANSCRIPT_OPERATIONS: Operation[] = [
       const m = mediaFile(ctx, i.media);
       const had = readTranscript(ctx.project.dir, m.id);
       if (had && had.hash === m.hash && !i.replace) return summary(had, true);
-      const fetching = !Object.values(SPEECH_FILES).every(speechFileHere);
+      const missing = await speechBytesMissing();
+      if (missing > 0 && !i.download)
+        throw new Error(
+          `Transcribing needs the speech model on this device first: ${Math.round(missing / 1e6)} MB to download once (${SPEECH_MODEL}). Ask the person, then call transcribe again with download: true.`,
+        );
+      const fetching = missing > 0;
       // one scale for the whole job: fetching the model (when it is not here yet), then the segments
       const share = fetching ? 40 : 0;
       const job = ctx.renderer.work(

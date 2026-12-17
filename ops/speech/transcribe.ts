@@ -11,6 +11,11 @@ import { segmentsOf, speechScores } from './vad.ts';
 import { wordsOf } from './words.ts';
 
 /** The steps a transcription reports, in order, each with how far it got out of its own total. */
+/** Seconds of sound read either side of a segment: with them the model hears a word's onset, which also lifts what it
+ * hears (on SenseVoice's own test recordings the first words start at most 0.12 s from where sherpa-onnx puts them
+ * instead of 0.18 s, and the Japanese sentence gets its comma and number as sherpa-onnx writes them). */
+const MARGIN = 0.2;
+
 export type TranscribeStep = 'fetch' | 'read' | 'find' | 'transcribe';
 export type TranscribeProgress = (step: TranscribeStep, done: number, total: number) => void;
 
@@ -46,9 +51,18 @@ export async function transcribeFile(
       o.signal?.throwIfAborted();
       say('transcribe', i, segments.length);
       const s = segments[i]!;
-      const heard = await sv.recognise(samples.subarray(Math.floor(s.start * RATE), Math.ceil(s.end * RATE)), { lang: o.lang ?? 'auto' });
+      // read with MARGIN of sound either side, short of the next segment, so a word whose onset is softer than the VAD
+      // wakes for is heard from its start
+      const from = Math.max(i > 0 ? segments[i - 1]!.end : 0, s.start - MARGIN);
+      const to = Math.min(i + 1 < segments.length ? segments[i + 1]!.start : duration, s.end + MARGIN);
+      const heard = await sv.recognise(samples.subarray(Math.floor(from * RATE), Math.ceil(to * RATE)), { lang: o.lang ?? 'auto' });
       if (heard.lang) langs.set(heard.lang, (langs.get(heard.lang) ?? 0) + (s.end - s.start));
-      words.push(...wordsOf(heard.tokens, s));
+      const said = wordsOf(heard.tokens, { start: from, end: to });
+      const last = said.at(-1);
+      // the segment reaches the words heard in its margin; its last word ends with it, as one without a margin does
+      if (said.length) s.start = Math.min(s.start, said[0]!.start);
+      if (last) s.end = last.end = Math.max(last.start, s.end);
+      words.push(...said);
     }
   } finally {
     await sv.release();

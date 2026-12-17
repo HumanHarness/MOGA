@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { download, type Download } from '../download.ts';
 import { home } from '../projects.ts';
-import type { SpeechFile } from './files-list.ts';
+import { SPEECH_FILES, type SpeechFile } from './files-list.ts';
 
 export { SPEECH_BYTES, SPEECH_FILES, SPEECH_MODEL, type SpeechFile } from './files-list.ts';
 
@@ -19,15 +19,22 @@ const urlOf = (f: SpeechFile) => {
 };
 
 /** Whether a file is here already, so nothing needs fetching. */
-export function speechFileHere(f: SpeechFile): boolean {
+function here(f: SpeechFile): boolean {
   const p = path.join(speechDir(), f.name);
   return fs.existsSync(p) && fs.statSync(p).size === f.size;
+}
+
+/** Bytes still to fetch before the model can run here: 0 once every file is here. */
+export async function speechBytesMissing(): Promise<number> {
+  return Object.values(SPEECH_FILES)
+    .filter((f) => !here(f))
+    .reduce((n, f) => n + f.size, 0);
 }
 
 /** A file's bytes: from the MOGA home, fetched and checked first when it is not there yet. */
 export async function speechFile(f: SpeechFile, o: { signal?: AbortSignal; onProgress?: (d: Download) => void } = {}): Promise<Uint8Array> {
   const p = path.join(speechDir(), f.name);
-  if (!speechFileHere(f)) {
+  if (!here(f)) {
     fs.mkdirSync(speechDir(), { recursive: true });
     await download(urlOf(f), { label: f.name, size: f.size, sha256: f.sha256, to: p, key: `speech-${f.sha256.slice(0, 16)}`, ...o });
   }

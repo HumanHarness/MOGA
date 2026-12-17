@@ -1,18 +1,25 @@
 // ops/speech/files.ts in the tab: the speech model's files kept in the browser's cache (Cache Storage, `moga-speech`)
 // rather than the MOGA home, which the tab holds in memory. Each is fetched once, checked against its size and sha256
 // before it is kept, and read from the cache after. Progress is told as it arrives; the signal stops it.
-import type { SpeechFile } from '../../ops/speech/files-list.ts';
+import { SPEECH_FILES, type SpeechFile } from '../../ops/speech/files-list.ts';
 import type { Download } from '../../core/library.ts';
 
 export { SPEECH_FILES, SPEECH_MODEL, SPEECH_BYTES, type SpeechFile } from '../../ops/speech/files-list.ts';
 
 const CACHE = 'moga-speech';
-/** What the cache knows to be here, so speechFileHere can answer without waiting. */
+/** What this tab has read or kept already, so it is not looked up again. */
 const here = new Set<string>();
 
 const keyOf = (f: SpeechFile) => `${location.origin}/speech/${f.sha256}/${f.name}`;
 
-export const speechFileHere = (f: SpeechFile) => here.has(f.sha256);
+/** Bytes still to fetch before the model can run in this browser: 0 once every file is in the cache. A file is put in
+ * the cache only after its sha256 is checked, so being there is enough. */
+export async function speechBytesMissing(): Promise<number> {
+  const cache = await caches.open(CACHE);
+  let n = 0;
+  for (const f of Object.values(SPEECH_FILES)) if (!here.has(f.sha256) && !(await cache.match(keyOf(f)))) n += f.size;
+  return n;
+}
 
 async function sha256(b: Uint8Array) {
   const d = new Uint8Array(await crypto.subtle.digest('SHA-256', b as Uint8Array<ArrayBuffer>));
