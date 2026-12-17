@@ -9,7 +9,20 @@ import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import type { ElementParams } from '../core/params.ts';
-import { addUnitValue, cascade, entranceSource, isAnimatorAttr, removeAnimator, staggerTo, unitCount } from '../core/text-animator.ts';
+import {
+  addUnitValue,
+  cascade,
+  entranceSource,
+  isAnimatorAttr,
+  removeAnimator,
+  STAGGER_FROM,
+  staggerTo,
+  unitCount,
+  unitDelays,
+} from '../core/text-animator.ts';
+
+/** The engine's delays for 8 units shuffled by staggerSeed 3, 0.1 s apart (format.rs, the same test). */
+const RANDOM_3 = [0.3, 0.4, 0.5, 0.7, 0.1, 0.2, 0.6, 0];
 
 test('units are counted as the engine splits them', () => {
   assert.equal(unitCount('Make it move', 'chars'), 10, 'spaces are no unit');
@@ -19,17 +32,35 @@ test('units are counted as the engine splits them', () => {
 });
 
 test('the cascade runs to when the last unit lands, and its end dragged sets the stagger', () => {
-  const c = cascade([0.2, 0.6], 0.05, 5)!;
+  const c = cascade([0.2, 0.6], unitDelays(5, 0.05))!;
   assert.equal(c.from, 0.2);
   assert.ok(Math.abs(c.to - 0.8) < 1e-9);
   assert.deepEqual(
     c.starts.map((s) => +s.toFixed(3)),
     [0.2, 0.25, 0.3, 0.35, 0.4],
   );
-  assert.equal(cascade([], 0.05, 5), null);
+  assert.equal(cascade([], unitDelays(5, 0.05)), null);
   assert.equal(staggerTo([0.2, 0.6], 5, 1.0), 0.1);
   assert.equal(staggerTo([0.2, 0.6], 5, 0.1), 0, 'never below 0');
   assert.equal(staggerTo([0.2, 0.6], 1, 3), 0, 'one unit has no stagger');
+  assert.equal(staggerTo([0.2, 0.6], 5, 0.8, 'center'), 0.1, 'the middle out takes half the steps');
+});
+
+// the same cases as the engine's a_split_text_orders_and_spreads_its_units_delays (format.rs), so the ticks fall where
+// the units start
+test('units start in the order and spread the engine times them', () => {
+  const d = (n: number, from?: string, seed?: number, ease?: string) => unitDelays(n, 0.1, from, seed, ease).map((x) => Math.round(x * 1000) / 1000);
+  assert.deepEqual(d(5), [0, 0.1, 0.2, 0.3, 0.4]);
+  assert.deepEqual(d(5, 'end'), [0.4, 0.3, 0.2, 0.1, 0]);
+  assert.deepEqual(d(5, 'center'), [0.2, 0.1, 0, 0.1, 0.2]);
+  assert.deepEqual(d(4, 'center'), [0.1, 0, 0, 0.1]);
+  assert.deepEqual(d(5, 'edges'), [0, 0.1, 0.2, 0.1, 0]);
+  assert.deepEqual(d(8, 'random', 3), RANDOM_3);
+  const eased = d(5, 'start', 0, 'in');
+  assert.deepEqual([eased[0], eased[4]], [0, 0.4]);
+  assert.ok(eased[1]! < 0.1 && eased[2]! < 0.2 && eased[3]! < 0.3, String(eased));
+  assert.deepEqual(d(1, 'center'), [0]);
+  assert.deepEqual(STAGGER_FROM, ['start', 'end', 'center', 'edges', 'random']);
 });
 
 test('+ writes an entrance, and split and stagger only when the text has none', () => {

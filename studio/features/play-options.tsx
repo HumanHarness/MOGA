@@ -3,8 +3,7 @@
 import { t as tr } from 'nsh/i18n';
 import { IconButton } from '../ui/button';
 import { choosePace, looping, realTime } from './preview-stage';
-import { nativePreview, supportsNativePreview } from './preview-quality';
-import { stagePage } from './stage-page';
+import { nativeStageShown } from './stage-page';
 import { VolumeControl } from './volume';
 
 export function PlayOptions() {
@@ -13,7 +12,7 @@ export function PlayOptions() {
       <VolumeControl />
       {/* on: a track that cannot keep up holds its picture and the clock goes on; off: every frame is drawn, falling
           behind the clock rather than skip one. A track composition starts on, a layer composition off */}
-      <If when={supportsNativePreview && nativePreview() && stagePage() === 'engine-stage'}>
+      <If when={nativeStageShown()}>
         <IconButton
           icon="timer"
           label={realTime() ? tr('preview.real_time_off') : tr('preview.real_time_on')}

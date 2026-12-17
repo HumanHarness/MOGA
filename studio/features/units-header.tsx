@@ -8,7 +8,17 @@
 import { untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { ElementParams } from '../../core/params.ts';
-import { addUnitValue, isUnitValue, removeAnimator, SPLITS, UNIT_VALUES, unitCount } from '../../core/text-animator.ts';
+import {
+  addUnitValue,
+  isUnitValue,
+  removeAnimator,
+  SPLITS,
+  STAGGER_EASES,
+  STAGGER_FROM,
+  UNIT_VALUES,
+  unitCount,
+  unitDelays,
+} from '../../core/text-animator.ts';
 import { isTsxPath } from '../../core/tsx-tree.ts';
 import { op } from '../api';
 import { here, scoped } from '../scope';
@@ -28,35 +38,44 @@ const STAGGER_DEFAULT = 1 / 30;
 export const staggerDraft = scoped<Record<string, number>>({});
 
 /** What a header shows and changes of a text's animator: the attributes the text writes, how it splits (null: it does
- * not), the stagger (a dragged one first), whether units are masked, and when the text starts in its composition. */
-export type Animator = { written: ReadonlySet<string>; split: string | null; stagger: number; mask: boolean; start: number };
+ * not), the stagger (a dragged one first), which unit goes first and its shuffle, how the delays spread, whether units
+ * are masked, and when the text starts in its composition. */
+export type Animator = {
+  written: ReadonlySet<string>;
+  split: string | null;
+  stagger: number;
+  from: string;
+  seed: number;
+  ease: string;
+  mask: boolean;
+  start: number;
+};
 
-/** A text's animator from its settings as read; `stagger`: the one written, or null. */
-export function animatorOf(element: string, written: ReadonlySet<string>, split: unknown, stagger: number | null, mask: boolean, start: number): Animator {
+/** A text's animator from its settings as read, each as written (a string, a number, true), or undefined. */
+export function animatorOf(element: string, written: ReadonlySet<string>, read: (attr: string) => unknown, start: number): Animator {
+  const stagger = Number(read('stagger'));
+  const text = (attr: string, d: string) => (typeof read(attr) === 'string' ? (read(attr) as string) : d);
   return {
     written,
-    split: typeof split === 'string' ? split : null,
-    stagger: staggerDraft()[element] ?? (stagger !== null && Number.isFinite(stagger) ? stagger : STAGGER_DEFAULT),
-    mask,
+    split: typeof read('split') === 'string' ? (read('split') as string) : null,
+    stagger: staggerDraft()[element] ?? (written.has('stagger') && Number.isFinite(stagger) ? stagger : STAGGER_DEFAULT),
+    from: text('staggerFrom', 'start'),
+    seed: Number(read('staggerSeed')) || 0,
+    ease: text('staggerEase', 'linear'),
+    mask: read('unitMask') === true,
     start,
   };
 }
 
-/** A text's animator as element_params read it, with its unit values' keyframe moments and how many units. */
+/** A text's animator as element_params read it, with its unit values' keyframe moments, how many units and when each
+ * starts after the first. */
 export function animatorFrom(p: ElementParams | null | undefined) {
   if (!p) return null;
   const by = new Map(p.params.map((x) => [x.name, x]));
-  const a = animatorOf(
-    p.element,
-    new Set(by.keys()),
-    by.get('split')?.value,
-    by.has('stagger') ? Number(by.get('stagger')!.value) : null,
-    by.get('unitMask')?.value === true,
-    p.start,
-  );
+  const a = animatorOf(p.element, new Set(by.keys()), (attr) => by.get(attr)?.value, p.start);
   const times = p.params.filter((x) => isUnitValue(x.name)).flatMap((x) => (x.stops ?? []).map((s) => s.t));
   const units = a.split ? unitCount(String(by.get('text')?.value ?? ''), a.split) : null;
-  return { ...a, p, times, units };
+  return { ...a, p, times, units, delays: unitDelays(units ?? 1, a.stagger, a.from, a.seed, a.ease) };
 }
 
 /** Attribute writes on one text: `value` its source, null to take it away. */
@@ -112,6 +131,36 @@ export function UnitsHeader(props: {
       },
       testID: `${test('add')}-${u.attr}`,
     }));
+  const orderOpener = menuOpener();
+  // which unit goes first and how the delays spread: each a written attribute, taken away at its default
+  const order = (): MenuEntries => {
+    const now = a();
+    if (!now) return [];
+    const set = (attr: string, v: string, d: string) => void write([{ attr, value: v === d ? null : JSON.stringify(v) }]);
+    return [
+      ...STAGGER_FROM.map((f) => ({
+        label: tr(`timeline.units_from_${f}`),
+        icon: 'arrow-right-left' as const,
+        checked: now.from === f,
+        onSelect: () => set('staggerFrom', f, 'start'),
+        testID: `${test('from')}-${f}`,
+      })),
+      now.from === 'random' && {
+        label: tr('timeline.units_reshuffle'),
+        icon: 'shuffle' as const,
+        onSelect: () => void write([{ attr: 'staggerSeed', value: `{${now.seed + 1}}` }]),
+        testID: test('reshuffle'),
+      },
+      { type: 'separator' as const },
+      ...STAGGER_EASES.map((e) => ({
+        label: tr(`timeline.units_ease_${e}`),
+        icon: 'chart-spline' as const,
+        checked: now.ease === e,
+        onSelect: () => set('staggerEase', e, 'linear'),
+        testID: `${test('ease')}-${e}`,
+      })),
+    ];
+  };
   const menu = (): MenuEntries =>
     a()?.split
       ? [
@@ -156,6 +205,17 @@ export function UnitsHeader(props: {
               label={tr('timeline.units_stagger')}
               testID={test('stagger')}
             />
+            <RightMenu class="" items={order} opener={orderOpener}>
+              <IconButton
+                icon={a()!.from === 'random' ? 'shuffle' : 'arrow-right-left'}
+                label={tr('timeline.units_order')}
+                size="sm"
+                selected={a()!.from !== 'start' || a()!.ease !== 'linear'}
+                disabled={locked()}
+                onPress={orderOpener.hold}
+                testID={test('order')}
+              />
+            </RightMenu>
             <IconButton
               icon="square-dashed"
               label={tr('timeline.units_mask')}

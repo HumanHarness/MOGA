@@ -25,9 +25,6 @@ export { inApp, inAppStage, viewable } from './in-app';
 type Page = { mogaInPage?: boolean; mogaServed?: boolean; location?: { origin: string }; top?: Page | null };
 const page = ((globalThis as Page).top ?? globalThis) as Page;
 export const WEB = !!page.mogaInPage;
-/** Whether the stage preview bakes its seconds (bake-preview.ts): the desktop. The web version's preview is the
- * engine's, which bakes what it cannot play in time itself (runtime/engine-bake.ts). */
-export const BAKES = !WEB;
 /** Opened from `moga serve` (the npm package, no desktop app around it). */
 export const SERVED = !!page.mogaServed;
 export const DEFAULT_SERVER = WEB || page.mogaServed ? page.location!.origin : 'http://127.0.0.1:8790';
