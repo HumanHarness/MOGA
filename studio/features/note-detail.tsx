@@ -44,7 +44,7 @@ export function NoteDetail() {
             testID="note-thread"
           >
             {(focusedNote()!.thread ?? []).map((r) => (
-              <ReplyRow r={r} />
+              <ReplyRow r={r} note={focusedNote()} />
             ))}
           </Scroll>
         </If>
@@ -78,13 +78,22 @@ export function NoteFacts(props: { note?: Note | null }) {
 
 /** One message of a note's thread: who said it (an agent's program, or a person) and when, what they said or did to
  * the note, what they point at, and the change a fix made. */
-export function ReplyRow(props: { r: Reply }) {
+export function ReplyRow(props: { r: Reply; note?: Note | null }) {
   const r = () => props.r;
   // what it did to the note, when it did more than speak: fixed, opened again, accepted
   const did = () =>
     r().status && !r().text ? (r().closeReason === 'not_planned' ? tr('feedback.not_planned') : tr(`timeline.thread_${r().status!}`)) : undefined;
   return (
-    <ThreadMessage side={r().author} by={r().by} at={r().at} text={r().text} mentions={r().mentions} did={did()} testID="note-reply">
+    <ThreadMessage
+      side={r().author}
+      by={r().by}
+      at={r().at}
+      text={r().text}
+      mentions={r().mentions}
+      note={props.note ?? undefined}
+      did={did()}
+      testID="note-reply"
+    >
       <If when={r().commit}>
         <View class="flex-row">
           <Chip

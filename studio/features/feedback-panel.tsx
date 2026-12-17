@@ -199,7 +199,7 @@ function Unfolded(props: { it: Item; next?: Item }) {
   return (
     <View class="gap-(--space-3)" testID="feedback-unfolded">
       <Each of={thread().slice(-INLINE)} key={(r) => r.id ?? r.at}>
-        {(r) => <ReplyRow r={r()} />}
+        {(r) => <ReplyRow r={r()} note={n()} />}
       </Each>
       <View class="flex-row items-center justify-between">
         <Button
@@ -286,7 +286,7 @@ function Detail(props: { it: Item }) {
             contentClass="gap-(--space-4) px-(--space-3) pb-(--space-3)"
             testID="feedback-thread"
           >
-            {(m: () => Message) => (m().reply ? <ReplyRow r={m().reply!} /> : <Opening it={it()} />)}
+            {(m: () => Message) => (m().reply ? <ReplyRow r={m().reply!} note={it().note} /> : <Opening it={it()} />)}
           </ThreadList>
         )}
       </Each>
@@ -301,7 +301,7 @@ function Opening(props: { it: Item }) {
   const n = () => it().note;
   const side = () => (n()?.by?.kind ?? (n()?.author === 'agent' ? 'agent' : 'person')) as 'person' | 'agent';
   return (
-    <ThreadMessage side={side()} by={n()?.by} text={it().text} mentions={n()?.mentions} testID="feedback-opening">
+    <ThreadMessage side={side()} by={n()?.by} text={it().text} mentions={n()?.mentions} note={n()} testID="feedback-opening">
       <If when={it().targets?.length}>
         <TargetChips id={n()?.id} targets={it().targets!} t={it().t} to={it().to} />
       </If>
