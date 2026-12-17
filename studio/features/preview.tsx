@@ -9,7 +9,7 @@ import { keyLabel, step } from '../shortcuts';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import { aroundWheel } from './preview-wheel';
-import { previewZoom, ZoomedFrame, type FrameZoom } from './preview-zoom';
+import { middleHeld, previewZoom, ZoomedFrame, type FrameZoom } from './preview-zoom';
 import { frameLayout, noteFrame } from './pick-toolbar';
 import type { Region } from '../api';
 import { rpc, WEB } from '../api';
@@ -329,9 +329,9 @@ function Canvas(props: {
           noteFrame(e.pagePosition, e.position, k());
           hover.move(e.position.x, e.position.y);
         })}
-        onMouseUp={bind(cameraMiddleUp)}
+        onMouseUp={bind((e) => (middleHeld.set(false), cameraMiddleUp(e)))}
         onMouseLeave={bind(() => (frameCursor.set(null), hover.leave()))}
-        style={{ cursor: cameraTool() !== 'select' && hasCamera() ? dragCursor(false) : (frameCursor() ?? ARROW) }}
+        style={{ cursor: middleHeld() ? dragCursor(true) : cameraTool() !== 'select' && hasCamera() ? dragCursor(false) : (frameCursor() ?? ARROW) }}
         onPinch={bind((e: PinchEvent) => props.zoom?.pinch(atFrame(e)))}
         // a wheel moves the canvas, Ctrl/⌘ + wheel zooms it (preview-view.ts); Alt + a mouse wheel steps a frame a notch
         // (wheel-scrub.ts)

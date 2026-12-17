@@ -19,7 +19,8 @@ import { ARROW, dragCursor } from '../ui/cursors';
 import { inContent, uiZoom } from '../ui/zoom';
 import { layoutDragging } from '../ui/collapse';
 import { t as tr } from 'nsh/i18n';
-import { IconButton } from '../ui/button';
+import { Button, Hint, IconButton } from '../ui/button';
+import { Popover } from 'nsh/base';
 import { asset, composition, playhead, playing, reference, timeline } from '../store';
 import { heavyAt } from './frame-owed';
 import { shownFit, type PreviewFit } from './preview-quality';
@@ -43,6 +44,7 @@ import {
   type View as ZoomView,
 } from './preview-view.ts';
 import { nativeStageShown } from './stage-page';
+import { pickTool } from './preview-pick';
 
 /** What the canvas hands to the zoom: a wheel (true when taken, before time takes it), a pinch, the mouse moving (true
  * when its middle button is held: a drag that moves the canvas), and a drag with the hand (`hand`: by how far the
@@ -75,6 +77,11 @@ function stir() {
   clearTimeout(stillTimer);
   stillTimer = setTimeout(() => stirred.set(false), STILL_MS);
 }
+/** The middle button is held on the canvas: it moves it, the pointer a closed hand (preview.tsx). */
+export const middleHeld = signal(false);
+/** The open preview's canvas, for the header's zoom menu (ZoomMenu): how far in, and the moves it offers. Null when
+ * there is nothing to zoom. */
+export const canvasZoom = scoped<{ on: () => boolean; level: () => number; to: (z: number) => void; whole: () => void } | null>(null);
 /** The hand is held: a drag on the canvas moves it instead of picking or drawing a box. */
 export const previewHand = signal(false);
 /** Whether the hand moved the canvas since it was taken: a tap of Space that moved nothing still plays when let go. */
@@ -197,8 +204,10 @@ export function previewZoom(room: () => Size, off: () => boolean) {
       stir();
       if (e.pressedButton !== 'middle') {
         from = null;
+        middleHeld.set(false);
         return false;
       }
+      middleHeld.set(!off());
       if (from && !off()) moveBy(e.pagePosition.x - from.x, e.pagePosition.y - from.y);
       from = e.pagePosition;
       return true;
@@ -208,9 +217,20 @@ export function previewZoom(room: () => Size, off: () => boolean) {
       moveBy(dx, dy);
     },
   };
+  // as After Effects reads it: points on screen per film pixel (100 %: the film at its own size), not the share of the
+  // frame fitted that the view keeps. Until the composition's size is read, the share fitted stands in for it
+  const pixels = () => timeline()?.width ?? 0;
+  const scale = () => (pixels() > 0 ? shown().image.width / pixels() : shown().view.zoom);
+  canvasZoom.set({
+    on: () => !off(),
+    level: scale,
+    to: (z: number) => !off() && set(zoomAt(room(), film(), shown().view, pixels() > 0 && shown().fitWidth > 0 ? (z * pixels()) / shown().fitWidth : z)),
+    whole: () => set(WHOLE),
+  });
   return {
     shown,
     gliding,
+    scale,
     /** The chip over the corner: zoomed or moved, with the pointer over the preview, and while it plays only just after
      * the pointer moved. */
     chip: () => moved() && !layoutDragging() && overPreview() && (!playing() || stirred()),
@@ -272,12 +292,12 @@ export function ZoomedFrame(props: { zoom: ReturnType<typeof previewZoom>; stage
       >
         {props.children}
       </View>
-      {/* with the hand held (Space) a drag anywhere on the canvas moves it, and picks nothing */}
-      <If when={previewHand()}>
+      {/* with the hand held (Space) or the hand tool on, a drag anywhere on the canvas moves it, and picks nothing */}
+      <If when={previewHand() || pickTool() === 'hand'}>
         <HandLayer move={props.zoom.onFrame.hand} />
       </If>
       <If when={props.zoom.chip()}>
-        <ZoomChip zoom={f().view.zoom} step={props.zoom.step} whole={props.zoom.whole} />
+        <ZoomChip zoom={f().view.zoom} level={props.zoom.scale()} step={props.zoom.step} whole={props.zoom.whole} />
       </If>
     </View>
   );
@@ -313,19 +333,75 @@ function HandLayer(props: { move: (dx: number, dy: number) => void }) {
 }
 
 /** Over the canvas's bottom right corner: how far in, a step either way, and back to the frame fitted. */
-export function ZoomChip(props: { zoom: number; step: (dir: 1 | -1) => void; whole: () => void }) {
+export function ZoomChip(props: { zoom: number; level: number; step: (dir: 1 | -1) => void; whole: () => void }) {
   return (
     <View
       class="absolute bottom-(--space-2) right-(--space-2) flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-surface-container-high p-(--space-1) shadow-md"
       onMouseMove={stir}
       testID="zoom-chip"
     >
-      <IconButton icon="zoom-out" label={tr('preview.zoom_out')} size="sm" disabled={props.zoom <= MIN_ZOOM} onPress={() => props.step(-1)} testID="zoom-out" />
+      <IconButton
+        icon="zoom-out"
+        label={tr('preview.zoom_out')}
+        size="sm"
+        disabled={props.zoom <= MIN_ZOOM + 1e-3}
+        onPress={() => props.step(-1)}
+        testID="zoom-out"
+      />
       <Text class="min-w-10 text-center text-(length:--type-label-medium) leading-(--type-label-medium-line) text-foreground" testID="zoom-level">
-        {zoomText(props.zoom)}
+        {zoomText(props.level)}
       </Text>
       <IconButton icon="zoom-in" label={tr('preview.zoom_in')} size="sm" disabled={props.zoom >= MAX_ZOOM} onPress={() => props.step(1)} testID="zoom-in" />
       <IconButton icon="scan" label={tr('preview.zoom_fit')} size="sm" onPress={props.whole} testID="zoom-fit" />
     </View>
+  );
+}
+
+/** The stops the header's zoom menu offers, beside the whole frame fitted (适合). */
+const MENU_STOPS = [0.25, 0.5, 1, 2, 4];
+
+/** The preview header's zoom, as After Effects' magnification menu: how far in the canvas is, and the frame fitted (Shift
+ * + 1) or a stop from it (Shift + 0 for 100 %). Shown while there is a canvas to zoom (canvasZoom). */
+export function ZoomMenu() {
+  const open = signal(false);
+  const z = () => canvasZoom();
+  const pick = (f: () => void) => {
+    f();
+    open.set(false);
+  };
+  return (
+    <If when={z()?.on()}>
+      <Popover
+        open={open()}
+        onOpenChange={({ open: o }) => open.set(o)}
+        placement="bottom"
+        align="end"
+        offset={6}
+        popupClass="gap-(--space-1) rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg"
+        trigger={
+          <View
+            testID="zoom-menu"
+            accessibilityLabel={tr('preview.zoom')}
+            tooltip={<Hint off={open()}>{tr('preview.zoom')}</Hint>}
+            class="h-9 flex-row items-center justify-center rounded-(--radius-full) bg-surface-container-high px-(--space-3) hover:bg-accent"
+          >
+            <Text class="tabular-nums text-(length:--type-label-medium) font-medium text-foreground" testID="zoom-menu-level">
+              {zoomText(z()!.level())}
+            </Text>
+          </View>
+        }
+      >
+        <Button label={`${tr('preview.zoom_fit')}  ⇧1`} variant="text" size="sm" onPress={() => pick(() => z()!.whole())} testID="zoom-menu-fit" />
+        {MENU_STOPS.map((stop) => (
+          <Button
+            label={stop === 1 ? `${zoomText(stop)}  ⇧0` : zoomText(stop)}
+            variant="text"
+            size="sm"
+            onPress={() => pick(() => z()!.to(stop))}
+            testID={`zoom-menu-${Math.round(stop * 100)}`}
+          />
+        ))}
+      </Popover>
+    </If>
   );
 }
