@@ -1274,6 +1274,7 @@ impl Painter {
                     color: c,
                     align,
                     w,
+                    reveal,
                     wrap,
                     letter_spacing,
                     units,
@@ -1311,7 +1312,7 @@ impl Painter {
                     else {
                         continue;
                     };
-                    if place.opacity <= 0.0 {
+                    if place.opacity <= 0.0 || *reveal <= 0.0 {
                         continue;
                     }
                     let style = TextStyle {
@@ -1323,6 +1324,7 @@ impl Painter {
                         gradients: [grad.as_ref(), edge.as_ref()],
                         align: align.as_deref(),
                         w: *w,
+                        reveal: *reveal,
                         wrap: *wrap,
                         letter_spacing: *letter_spacing,
                         locale,
@@ -1488,6 +1490,7 @@ impl Painter {
             weight,
             align,
             w,
+            reveal,
             wrap,
             letter_spacing,
             units,
@@ -1513,6 +1516,7 @@ impl Painter {
             gradients: [None; 2],
             align: align.as_deref(),
             w: *w,
+            reveal: *reveal,
             wrap: *wrap,
             letter_spacing: *letter_spacing,
             locale,
@@ -1549,7 +1553,7 @@ impl Painter {
         };
         let Some([a, b]) = span else {
             let (_, w, h, _) = self.lay_out(&s, shown, &[]);
-            return [w, h, 0.0, 0.0];
+            return [w * reveal, h, 0.0, 0.0];
         };
         let (layout, box_w, _, alignment) = self.lay_out(&s, text, &[]);
         let range = a..b.max(a + 1);
@@ -1627,6 +1631,7 @@ impl Painter {
             gradients: [None; 2],
             align: align.as_deref(),
             w: *w,
+            reveal: 1.0,
             wrap: *wrap,
             letter_spacing: *letter_spacing,
             locale,
@@ -1798,7 +1803,34 @@ impl Painter {
             out
         };
         let (layout, box_w, box_h, alignment) = self.lay_out(&s, text, &unit_of);
-        let m = parent * placed(place, box_w, box_h);
+        // Centre the visible slice in its slot. Keep glyphs and paints in the full line's coordinates.
+        let shown = box_w * s.reveal;
+        let m = parent * placed(place, shown, box_h);
+        if s.reveal < 1.0 {
+            if shown <= 0.0 || m.determinant() == 0.0 {
+                return;
+            }
+            // Only cut horizontally. A short line height can leave ascenders outside the line box.
+            let frame = Rect::new(0., 0., out.width as f64, out.height as f64);
+            let band = m.inverse().transform_rect_bbox(frame.inflate(1., 1.));
+            out.ops.push(Op::Push {
+                opacity: 1.0,
+                clip: Some((
+                    m * Affine::translate((0., band.y0)),
+                    [shown as f32, band.height() as f32],
+                    [0.0; 4],
+                )),
+                grade: None,
+                blend: scene::LayerBlend::Normal,
+                blend_space: None,
+                mask: None,
+                streak: None,
+                blur: 0.0,
+                warp: None,
+                filter: None,
+                displace: [0.0; 2],
+            });
+        }
         // One paint space for the whole text, across glyphs and lines.
         let [paint, stroke_paint] = out.lay(s.gradients, box_w, box_h, m);
         let along = along.map(|(path, offset)| Along::new(path, offset, alignment, box_w, &layout));
@@ -2308,6 +2340,9 @@ impl Painter {
                 (place.opacity.min(1.0) as f32) * s.caret,
             );
         }
+        if s.reveal < 1.0 {
+            out.ops.push(Op::Pop);
+        }
     }
 }
 
@@ -2568,6 +2603,7 @@ struct TextStyle<'a> {
     gradients: [Option<&'a paint::Gradient>; 2],
     align: Option<&'a str>,
     w: Option<f64>,
+    reveal: f64,
     wrap: bool,
     letter_spacing: Option<f64>,
     locale: Option<&'a str>,

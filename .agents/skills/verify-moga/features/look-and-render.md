@@ -51,6 +51,8 @@ Animated preview keys: run `node scripts/tests.ts render test/frame-key-render.t
 
 Transparent ground: `new_composition clear`, add an element, then `still clear 1` (corner alpha 0), `render clear` (corner black) and `render clear --encode '{"codec":"vp9"}'` (corner alpha 0, `ffmpeg -c:v libvpx-vp9` to decode it with alpha); `test/ground-render.test.ts` does exactly this.
 
+To check text reveal in a Row, use a project font and a different colour for each word. Key the middle `Text` from `reveal={0}` to `1` over one second. Call MCP `look` at `[0, 0.5, 1]`. Compare the first frame with the word removed and the last with `reveal` omitted. In between, the visible part must stop before the next word, which moves as the middle word opens. Run `cargo test --manifest-path engine/Cargo.toml --test text_reveal` for the pixel checks.
+
 Gradient paints: render the TSX example in the gradient pixel test (`engine/src/gpu.rs`) with the stage fonts at frames 0, 15 and 30. The two straight strokes run red to blue along their lengths, the text changes colour across the whole word, and the rectangle keeps its green-to-yellow border while its fill changes. Run `cargo test --manifest-path engine/Cargo.toml --workspace --lib gradient` for the pixel and keyframe checks.
 
 ## Gotchas

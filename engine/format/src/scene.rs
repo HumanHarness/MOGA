@@ -158,6 +158,9 @@ pub enum Item {
         align: Option<String>,
         #[serde(default)]
         w: Option<f64>,
+        /// Fraction of the natural width reserved and shown from the left.
+        #[serde(default = "one")]
+        reveal: f64,
         #[serde(default)]
         wrap: bool,
         #[serde(default)]

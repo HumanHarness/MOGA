@@ -3991,6 +3991,7 @@ const TEXT: &[Spec] = &[
     paint("color"),
     p("align", Type::Align, true, None),
     p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("reveal", Type::Number, true, Some((0.0, 1.0))),
     p("wrap", Type::Bool, false, None),
     p("letterSpacing", Type::Number, true, Some((-1.0, 1.0))),
     // a counter: `value` written where the text says `{}`, rounded to `digits` places
@@ -10654,7 +10655,14 @@ impl Cx<'_> {
             let [w, h, ..] = m(item, None);
             return [w, h];
         }
-        let Item::Text { text, size, w, .. } = item else {
+        let Item::Text {
+            text,
+            size,
+            w,
+            reveal,
+            ..
+        } = item
+        else {
             return [0.0, 0.0];
         };
         let lines = text.split('\n');
@@ -10667,7 +10675,10 @@ impl Cx<'_> {
             })
             .fold(0.0, f64::max)
             * size;
-        [w.unwrap_or(width), lines.count() as f64 * size * 1.15]
+        [
+            w.unwrap_or(width) * reveal,
+            lines.count() as f64 * size * 1.15,
+        ]
     }
 
     /// A run of a text's box ([`Measure`]): by the painter, otherwise estimated as `text_size` does, on one line.
@@ -12808,6 +12819,7 @@ impl Node {
                     size,
                     weight,
                     color,
+                    reveal,
                     letter_spacing,
                     stretch,
                     stroke,
@@ -12839,6 +12851,7 @@ impl Node {
                 color: if own("color") { color } else { c0.clone() },
                 align: None,
                 w: None,
+                reveal,
                 wrap: false,
                 letter_spacing: if own("letterSpacing") {
                     letter_spacing
@@ -12883,6 +12896,9 @@ impl Node {
             let m = collapse_spaces(&m);
             text.find(&m).map(|i| [i, i + m.len()])
         });
+        let reveal = self
+            .prop("reveal")
+            .map(|_| self.num("reveal", t, 1.0).clamp(0.0, 1.0));
         Item::Text {
             place,
             marks: self.text_marks(&text),
@@ -12892,7 +12908,12 @@ impl Node {
             weight: self.num("weight", t, 700.0),
             color: self.color("color", t).unwrap_or_else(|| "#000".into()),
             align: self.str_at("align", t.t),
-            w: self.prop("w").map(|_| self.num("w", t, 0.0)),
+            // Shape the full line at its natural width throughout a reveal, even when w is also set.
+            w: self
+                .prop("w")
+                .filter(|_| reveal.is_none())
+                .map(|_| self.num("w", t, 0.0)),
+            reveal: reveal.unwrap_or(1.0),
             wrap: self.bool("wrap"),
             letter_spacing: self
                 .props
