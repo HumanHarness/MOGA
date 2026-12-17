@@ -7,7 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { seedComponent, legacyComponent, REPO, tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
-import { createContext } from '../ops/context.ts';
+import { createContext, type Context } from '../ops/context.ts';
 import { folderFiles } from '../ops/packages.ts';
 import { exampleHash, nodeHost } from '../engine/convert-host.ts';
 import { convertComposition } from '../engine/convert-core.ts';
@@ -16,6 +16,14 @@ import { projectNow } from '../agent/project-now.ts';
 import { compositionNow } from '../agent/composition-index.ts';
 import { overview } from '../mcp/server.ts';
 import type { Converted } from '../ops/registry/convert-project.ts';
+
+/** A conversion is gone back over from history, to just before it (restore); undo stops at it (ops/history.ts
+ * MIGRATIONS). */
+async function revertConversion(ctx: Context) {
+  await assert.rejects(registry.run('undo', {}, ctx), /nothing to undo/);
+  const h = (await registry.run('history', {}, ctx)) as { id: string; op: string }[];
+  await registry.run('restore', { commit: h.find((c) => c.op === 'convert_project')!.id, before: true }, ctx);
+}
 import { parseTsx } from '../ops/tsx-parse.ts';
 
 const ls = (dir: string, sub: string) => (fs.existsSync(path.join(dir, sub)) ? fs.readdirSync(path.join(dir, sub)).sort() : []);
@@ -44,7 +52,7 @@ test('conversion reuses one native definition and isolates a project DOM compone
   assert.ok(fs.existsSync(path.join(dir, 'pages/local-caption/index.html')));
   assert.ok((await compileTsx(dir, 'compositions/reuse.tsx')).composition);
   assert.equal(fs.readFileSync(path.join(dir, 'archive/json/compositions/reuse.json'), 'utf8'), source);
-  await registry.run('undo', {}, ctx);
+  await revertConversion(ctx);
   assert.equal(fs.readFileSync(file, 'utf8'), source);
   assert.ok(!fs.existsSync(path.join(dir, 'compositions/reuse.tsx')));
 });
@@ -128,7 +136,7 @@ for (const kind of ['bundle', 'package']) {
           assert.equal(params.target.default, 555);
         }
       }
-      await registry.run('undo', {}, ctx);
+      await revertConversion(ctx);
       assert.equal(fs.readFileSync(composition, 'utf8'), json);
       assert.equal(fs.readFileSync(code, 'utf8').includes('LOCAL EDIT'), edit === 'source');
     }
@@ -149,7 +157,7 @@ test('a directly translated tag also uses the edited project definition', async 
   assert.match(fs.readFileSync(path.join(dir, 'pages/m3e-button/component.js'), 'utf8'), /this\.textContent = props.label/);
 });
 
-test('a JSON project becomes TSX: the library as packages, the JSON kept aside, and undo puts it back', async () => {
+test('a JSON project becomes TSX: the library as packages, the JSON kept aside, and going back to before it from history puts it back', async () => {
   const dir = tmpProject('launch');
   const ctx = createContext(dir);
   const json = ls(dir, 'compositions');
@@ -205,14 +213,14 @@ test('a JSON project becomes TSX: the library as packages, the JSON kept aside, 
   assert.equal(note!.placed.lapsed, false);
   // once: nothing is left in JSON
   assert.deepEqual(((await registry.run('convert_project', {}, ctx)) as Converted).converted, []);
-  await registry.run('undo', {}, ctx);
+  await revertConversion(ctx);
   assert.deepEqual(ls(dir, 'compositions'), json);
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).packages?.['@moga/launch'], undefined);
   // the package's copy is outside the history: converting again finds it the same and records it
   assert.deepEqual(((await registry.run('convert_project', {}, ctx)) as Converted).packages, ['@moga/launch']);
 });
 
-test('the JSON assets go aside with the compositions, and undo puts them back', async () => {
+test('the JSON assets go aside with the compositions, and going back to before it from history puts them back', async () => {
   const dir = tmpProject('tobs');
   const ctx = createContext(dir);
   const assets = ls(dir, 'assets');
@@ -221,7 +229,7 @@ test('the JSON assets go aside with the compositions, and undo puts them back', 
   assert.deepEqual(ls(dir, 'assets'), []);
   assert.deepEqual(ls(dir, 'archive/json/assets'), assets);
   assert.deepEqual(ctx.project.list('assets'), []);
-  await registry.run('undo', {}, ctx);
+  await revertConversion(ctx);
   assert.deepEqual(ls(dir, 'assets'), assets);
   // a project converted before the assets went aside: converting again sets only them aside
   await registry.run('convert_project', {}, ctx);
@@ -269,7 +277,7 @@ test('a project a program opens is converted before its first operation; a test 
   assert.match(JSON.stringify(log), /convert_project/);
 });
 
-test('a TSX project of format 1.0 is written in 2.0 once: its clock groups gone, its notes on what they held, undo puts it back', async () => {
+test('a TSX project of format 1.0 is written in 2.0 once: its clock groups gone, its notes on what they held, going back to before it from history puts it back', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-format-'));
   fs.mkdirSync(path.join(dir, 'compositions'));
   fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'old' }));
@@ -294,7 +302,7 @@ test('a TSX project of format 1.0 is written in 2.0 once: its clock groups gone,
   assert.equal(note!.targets[0]!.element, 'film/dot');
   // once
   assert.equal(((await registry.run('convert_project', {}, ctx)) as Converted).migrated, undefined);
-  await registry.run('undo', {}, ctx);
+  await revertConversion(ctx);
   assert.equal(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'), film);
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, undefined);
 });
