@@ -201,6 +201,19 @@ jobs:
             engine/target
           key: format-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock', 'engine/format/rust-toolchain.toml') }}
       - run: pnpm test:format
+        id: check-format
+      - if: failure() && steps.check-format.outcome == 'failure'
+        id: build-format
+        run: node scripts/format-wasm.ts
+      - if: failure() && steps.build-format.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: format-dist-linux
+          path: |
+            engine/format/dist/moga_format_bytes.js
+            engine/format/dist/full/moga_format_bytes.js
+          if-no-files-found: error
+          retention-days: 1
   # The formal models a change reaches (scripts/changes.ts formalModels: its folder, the code it names or that names it),
   # each in every order: every config gives the result its formal/<name>/check.mjs expects. The runner image has java;
   # TLC's jar is cached by formal/tlc.mjs's hash. Two checks import the code they stand for, so the project is installed.
