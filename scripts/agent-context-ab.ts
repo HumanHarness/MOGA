@@ -25,6 +25,7 @@ import { POINT_STYLE } from '../agent/tsx-pointed.ts';
 import type { Ref } from '../core/chat-ref.ts';
 import { Project } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
+import { compileTsx } from '../ops/tsx-compile.ts';
 import { createContext } from '../ops/context.ts';
 import { PROVIDERS } from '../agent/providers.ts';
 import { isKeys, num, readComposition, type Placed, type Read } from './bench-tsx.ts';
@@ -412,13 +413,54 @@ globalThis.fetch = (async (url: Parameters<typeof fetch>[0], init?: RequestInit)
 
 let requests: { input: number; cached: number; output: number }[] = [];
 let tools: string[] = [];
+// How the agent edits (issue #1856), the arm's `~` part: A the toolset of today; B the file tools alone, as an agent
+// outside MOGA edits over MCP; C reading views, the structural edit_tsx and a text edit. Every arm gets each write's
+// compile errors in the call's answer.
+const SURFACES: Record<string, string[] | undefined> = {
+  A: undefined,
+  B: ['read', 'edit', 'write', 'grep', 'ls', 'search', 'lookup', 'look', 'lint'],
+  C: ['read', 'edit', 'get_composition', 'timeline', 'edit_tsx', 'search', 'lookup', 'look', 'lint'],
+};
+let surface: string[] | undefined;
+let projectDir = '';
+const tsxTimes = () =>
+  new Map(
+    fs
+      .readdirSync(path.join(projectDir, 'compositions'))
+      .filter((f) => f.endsWith('.tsx'))
+      .map((f) => [f, fs.statSync(path.join(projectDir, 'compositions', f)).mtimeMs]),
+  );
+/** The compile errors of each composition a call wrote, as the call's answer gives them. */
+async function compiledAfter(before: Map<string, number>): Promise<string> {
+  const out: string[] = [];
+  for (const [f, t] of tsxTimes()) {
+    if (before.get(f) === t) continue;
+    const d = (await compileTsx(projectDir, `compositions/${f}`)).diagnostics.filter((x) => x.severity === 'error').slice(0, 5);
+    if (d.length)
+      out.push(
+        `compositions/${f} does not compile:\n${d.map((x) => `  ${x.line}:${x.column} ${x.message}${x.expected ? ` (write: ${x.expected})` : ''}`).join('\n')}`,
+      );
+  }
+  return out.join('\n');
+}
 ENGINES.deepseek.turn = (i, on) => {
   if (process.env.BENCH_CALLS) console.log('  prompt', i.prompt.slice(0, 600).replace(/\n/g, '\n  '), '…', i.prompt.slice(-300).replace(/\n/g, '\n  '));
-  const all = desktopTools(i);
+  const full = desktopTools(i);
+  const all: Tools = surface ? { ...full, list: async () => (await full.list()).filter((t) => surface!.includes(t.name)) } : full;
+  // the prompt names today's operations; on another surface it says which of them this conversation has
+  if (surface)
+    i = {
+      ...i,
+      system: `${i.system}\n\nIn this conversation your functions are ${surface.join(', ')}: change a composition by editing compositions/<name>.tsx${surface.includes('edit_tsx') ? ' (text with edit, elements with edit_tsx)' : ' with edit'}. An operation named above that is not one of them is not available. Each write answers the file's compile errors, if any.`,
+      transcript: { messages: i.transcript?.messages ?? [], tools: surface },
+    };
   const measured: Tools = {
     ...all,
     async call(name, input) {
-      const r = await all.call(name, input);
+      const before = tsxTimes();
+      let r = await all.call(name, input);
+      const broke = await compiledAfter(before);
+      if (broke) r = { ...r, ok: false, text: `${r.text}\n${broke}` };
       tools.push((name === 'run' ? `run:${(input as { name?: string })?.name}` : name) + (r.ok ? '' : '!'));
       if (process.env.BENCH_CALLS) console.log('  call', name, JSON.stringify(input).slice(0, 400), r.ok ? '' : `→ ${r.text.slice(0, 300)}`);
       return r;
@@ -486,14 +528,19 @@ for (let rep = 0; rep < REPS; rep++)
   for (const model of MODELS)
     for (const task of TASKS.filter((t) => !process.env.BENCH_TASKS || process.env.BENCH_TASKS.split(',').includes(t.id)))
       for (const arm of ARMS) {
-        // an arm is an index style, with @header to give an @-mentioned composition its header alone (issue #1791)
-        const [index, mention] = arm.split('@') as [typeof POINT_STYLE.index, string | undefined];
+        // an arm is an index style, @header for an @-mentioned composition's header alone (issue #1791), and ~A, ~B or
+        // ~C for how the agent edits (issue #1856)
+        const [pointed, way = 'A'] = arm.split('~') as [string, string | undefined];
+        const [index, mention] = pointed.split('@') as [typeof POINT_STYLE.index, string | undefined];
+        if (!(way in SURFACES)) throw new Error(`no edit surface ${way}: A, B or C`);
+        surface = SURFACES[way];
         POINT_STYLE.index = index;
         POINT_STYLE.mention = mention === 'header' ? 'header' : 'source';
         const fixture = await fixtureOf(task.project ?? 'tobs');
         const reads = task.reads ?? ['teaser', 'teaser-slash'];
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-context-ab-'));
         fs.cpSync(fixture, dir, { recursive: true });
+        projectDir = dir;
         const ctx = createContext(dir);
         const chats = new Chats(new Project(dir), REPO);
         const chat = chats.create({ engine: 'deepseek', model }, task.open ?? 'teaser');
