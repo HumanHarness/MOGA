@@ -583,8 +583,10 @@ the same playhead, gestures and number fields.
 - **Header gap.** The 8 px between the row headers and the lanes. Dragged sideways it sizes the row headers (200–520 px,
   this device).
 - **Bottom bar** (_Vain, 2026-12-17_, #1827). Fixed along the panel's bottom, as After Effects has it. Under the row
-  headers, two switches show or hide the state columns (visible, solo, lock, sound, a track's sync) and a TSX
-  composition's property columns (3D, motion blur, parent), with their column heads (this device). Under the lanes, a
+  headers, a button with its icon and name for the switch columns (visible, solo, lock, sound, a track's sync) and one
+  for a TSX composition's property columns (3D, motion blur, parent); each opens a list to tick the columns that show,
+  one by one, their heads with them. By default only visible and sound show (and a track's sync): most people use no
+  other (this device). Under the lanes, a
   scrollbar over the composition's time whose thumb is the stretch shown (dragged, it scrolls; a press beside it
   centres the shown stretch there), then zoom out, the zoom slider (fit to 32 px a frame, each step the same factor),
   zoom in and fit ([§7.16](#gestures)).

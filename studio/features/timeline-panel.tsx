@@ -73,7 +73,8 @@ import { KeyRowHeads, KeyRowLanes } from './timeline-key-rows';
 import { TREE_STEP } from './timeline-tree';
 import { SourceSpans } from './timeline-source';
 import { lit } from './feedback-lit';
-import { shownColumns, TimelineFoot } from './timeline-foot';
+import { TimelineFoot } from './timeline-foot';
+import { columnShown } from './timeline-columns';
 import { lanesRoom, pps, scrollPx, scrollTimeBy, shownLength, timeLength, timeWheel, viewFrom, zoomBy } from './timeline-view';
 import { layerName } from './labels';
 
@@ -358,16 +359,23 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
   // on every row it passes (a track's also its sync)
   const states = (
     <View class="flex-row" testID={`timeline-switches-${r.id}`}>
-      {val('off') ? sw('off', 'eye-off', tr('timeline.switch_show'), false) : sw('off', 'eye', tr('timeline.switch_hide'), false)}
-      {sw('solo', 'circle-dot', tr('timeline.switch_solo'), val('solo'))}
-      {sw('locked', 'lock', val('locked') ? tr('timeline.switch_unlock') : tr('timeline.switch_lock'), val('locked'))}
-      {track || r.layer?.sound
-        ? val('muted')
-          ? sw('muted', 'volume-x', tr('timeline.switch_unmute'), false)
-          : sw('muted', 'volume-2', tr('timeline.switch_mute'), false)
-        : blank}
+      {/* only the columns picked in the bottom bar (timeline-columns.tsx) */}
+      <If when={columnShown('off')}>
+        {val('off') ? sw('off', 'eye-off', tr('timeline.switch_show'), false) : sw('off', 'eye', tr('timeline.switch_hide'), false)}
+      </If>
+      <If when={columnShown('solo')}>{sw('solo', 'circle-dot', tr('timeline.switch_solo'), val('solo'))}</If>
+      <If when={columnShown('locked')}>{sw('locked', 'lock', val('locked') ? tr('timeline.switch_unlock') : tr('timeline.switch_lock'), val('locked'))}</If>
+      <If when={columnShown('muted')}>
+        {track || r.layer?.sound
+          ? val('muted')
+            ? sw('muted', 'volume-x', tr('timeline.switch_unmute'), false)
+            : sw('muted', 'volume-2', tr('timeline.switch_mute'), false)
+          : blank}
+      </If>
       {/* a track's sync: whether ripples and inserts move what is on it */}
-      <If when={track}>{val('sync') ? sw('sync', 'link', tr('timeline.switch_unsync'), false) : sw('sync', 'unlink', tr('timeline.switch_sync'), false)}</If>
+      <If when={track && columnShown('sync')}>
+        {val('sync') ? sw('sync', 'link', tr('timeline.switch_unsync'), false) : sw('sync', 'unlink', tr('timeline.switch_sync'), false)}
+      </If>
     </View>
   );
   return (
@@ -376,7 +384,7 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
         <View
           class={`flex-1 flex-row items-center gap-(--space-1) rounded-(--radius-sm) ${r.layer?.off || r.off ? 'opacity-60' : ''} ${picked() ? look().fill : track ? '' : look().hover}`}
         >
-          <If when={shownColumns().states}>{states}</If>
+          {states}
           {/* a composition in TSX: a step in for each element it is in (timeline-tree.ts); a group layer's members one step */}
           <View style={{ width: r.tsx ? (r.depth ?? 0) * TREE_STEP : r.layer?.group ? TREE_STEP : 0 }} />
           <If when={!!r.layer} else={<View class="h-6 w-6" />}>
@@ -471,7 +479,7 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
           </If>
           {/* a TSX row's property switches, right-aligned: its 3D switch, motion blur and parent; a group is a folder of
               rows and has none (docs/decisions/tsx-expressions.md#layers-and-nodes) */}
-          <If when={!!r.tsx && !isFolder(r) && labelling() !== r.id && shownColumns().props}>
+          <If when={!!r.tsx && !isFolder(r) && labelling() !== r.id}>
             <DepthSwitches row={r} />
           </If>
         </View>

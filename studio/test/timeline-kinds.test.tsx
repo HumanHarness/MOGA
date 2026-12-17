@@ -21,7 +21,13 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 1500,
       colorScheme,
       network: 'live',
-      storage: { 'moga.server': SERVER, 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: {
+        'moga.server': SERVER,
+        'moga.ask-analytics': 'off',
+        'moga.settings': ZH,
+        'moga.launcher': 'off',
+        'moga.timeline.columns': JSON.stringify({ off: true, solo: true, locked: true, muted: true, sync: true, depth: true, blur: true, parent: true }),
+      },
     });
     await app.waitFor('id:rail-chat', { timeout: 60000 });
     await app.keyboard.press('f6');
@@ -101,17 +107,25 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('\\');
     await app.waitUntil(() => app.layout('id:timeline-time-thumb') === null, { timeout: 5000 });
 
-    // the column switches: the state columns and the property columns hide, with their heads (the stage's notice that
-    // the GPU engine is missing here goes first: it lies over the bar's left end)
+    // the column lists: each column ticks on and off by itself, with its head (the stage's notice that the GPU engine is
+    // missing here goes first: it lies over the bar's left end)
     if (app.layout('id:error-notice-close')) await app.press('id:error-notice-close');
     await app.press('id:timeline-columns-states');
-    await app.waitUntil(() => app.layout('id:timeline-off-word') === null, { timeout: 5000 });
-    expect(app.layout('id:timeline-col-off')).toBeNull();
+    await app.waitFor('id:timeline-columns-states-list', { timeout: 5000 });
+    await app.press('id:timeline-column-solo');
+    await app.waitUntil(() => app.layout('id:timeline-solo-word') === null, { timeout: 5000 });
+    expect(app.layout('id:timeline-col-solo')).toBeNull();
+    // the others stay, and the list stays open for the next tick
+    expect(app.layout('id:timeline-off-word')).not.toBeNull();
+    await app.press('id:timeline-column-locked');
+    await app.waitUntil(() => app.layout('id:timeline-locked-word') === null, { timeout: 5000 });
+    await app.keyboard.press('escape');
     await app.press('id:timeline-columns-props');
+    await app.waitFor('id:timeline-columns-props-list', { timeout: 5000 });
+    await app.press('id:timeline-column-depth');
+    await app.press('id:timeline-column-parent');
     await app.waitUntil(() => app.layout('id:timeline-parent-word') === null, { timeout: 5000 });
-    expect(app.layout('id:timeline-col-parent')).toBeNull();
+    expect(app.layout('id:timeline-blur-word')).not.toBeNull();
     await app.screenshot(out(`timeline-columns-${colorScheme}`));
-    await app.press('id:timeline-columns-states');
-    await app.press('id:timeline-columns-props');
-    await app.waitFor('id:timeline-parent-word', { timeout: 5000 });
+    await app.keyboard.press('escape');
   });

@@ -1,20 +1,17 @@
-// The timeline panel's bottom bar (#1827), fixed under the rows as After Effects has it. Under the row headers: two
-// switches that show or hide the state columns (visible, solo, lock, sound, a track's sync) and the property columns
-// (3D, motion blur, parent). Under the lanes: a scrollbar over the composition's time, its thumb the stretch the lanes
+// The timeline panel's bottom bar (#1827), fixed under the rows as After Effects has it. Under the row headers: a
+// button each for the state columns (visible, solo, lock, sound, a track's sync) and the property columns (3D, motion
+// blur, parent), each opening a list to tick which of them show (timeline-columns.tsx). Under the lanes: a scrollbar over the composition's time, its thumb the stretch the lanes
 // show, then zoom out, the zoom slider, zoom in and fit (timeline-view.ts).
 // Design: docs/decisions/timeline.md §7.8, §7.16.
 import { signal, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { scoped } from '../scope';
 import { IconButton } from '../ui/button';
 import { Slider } from '../ui/scrub';
 import { inContent } from '../ui/zoom';
 import { GAP, headWidth } from './timeline-gap';
 import { rows } from './timeline-rows';
+import { ColumnPicker } from './timeline-columns';
 import { fitted, fitTime, scrollTimeTo, setZoomLevel, shownLength, timeLength, viewFrom, zoomLevel, zoomTimeIn, zoomTimeOut } from './timeline-view';
-
-/** Which switch columns the row headers show, on this device. */
-export const shownColumns = scoped({ states: true, props: true });
 
 /** The bar's height (px). */
 const FOOT = 32;
@@ -68,28 +65,13 @@ function TimeScrollbar() {
 /** The bar along the panel's bottom: the column switches under the row headers, the scrollbar and the zoom under the
  * lanes. */
 export function TimelineFoot() {
-  const cols = () => shownColumns();
   const tsx = () => rows()?.rows.some((r) => !!r.tsx) ?? false;
   return (
     <View class="flex-row items-center pt-(--space-1)" style={{ height: FOOT }} testID="timeline-foot">
       <View class="flex-row items-center gap-(--space-1)" style={{ width: headWidth() }}>
-        <IconButton
-          icon="eye"
-          label={cols().states ? tr('timeline.columns_states_hide') : tr('timeline.columns_states_show')}
-          size="sm"
-          selected={cols().states}
-          onPress={() => shownColumns.set({ ...cols(), states: !cols().states })}
-          testID="timeline-columns-states"
-        />
+        <ColumnPicker side="states" icon="panel-left" label={tr('timeline.columns_states')} />
         <If when={tsx()}>
-          <IconButton
-            icon="box"
-            label={cols().props ? tr('timeline.columns_props_hide') : tr('timeline.columns_props_show')}
-            size="sm"
-            selected={cols().props}
-            onPress={() => shownColumns.set({ ...cols(), props: !cols().props })}
-            testID="timeline-columns-props"
-          />
+          <ColumnPicker side="props" icon="panel-right" label={tr('timeline.columns_props')} />
         </If>
       </View>
       <View style={{ width: GAP }} />

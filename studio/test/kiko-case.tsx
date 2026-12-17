@@ -569,6 +569,7 @@ export function checkOrbit(server: string, colorScheme: 'dark' | 'light', reopen
           'moga.native-preview': 'true',
           'moga.launcher': 'off',
           'moga.ask-analytics': 'off',
+          'moga.timeline.columns': JSON.stringify({ off: true, solo: true, locked: true, muted: true, sync: true, depth: true, blur: true, parent: true }),
           'moga.settings': JSON.stringify({ ui: 'zh-CN' }),
           'moga.layout.v2': JSON.stringify({
             layout: { t: 'split', id: 'root', axis: 'col', kids: [stack('preview'), stack('timeline')] },

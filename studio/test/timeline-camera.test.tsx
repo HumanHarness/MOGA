@@ -17,7 +17,12 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 1000,
       colorScheme,
       network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: {
+        'moga.ask-analytics': 'off',
+        'moga.settings': ZH,
+        'moga.launcher': 'off',
+        'moga.timeline.columns': JSON.stringify({ off: true, solo: true, locked: true, muted: true, sync: true, depth: true, blur: true, parent: true }),
+      },
     });
     // the preview's stage is not waited for: these pictures are of the timeline and the tab, and a headless browser
     // with no WebGPU adapter cannot draw it
