@@ -71,7 +71,7 @@ By default this replays the late-open path that `PR574` finds. It opens the tab 
 | --- | --- |
 | `Fetch` | `preview-stage.ts`: the effect that fetches `${base}/runtime/${stagePage()}.html` (the DOM stage, or the engine's beta page: a page the engine refuses is fetched again as the DOM stage, one more `Fetch`), sets `startedAt` and `stageHtml` |
 | `Mount`, `Unmount`, `Release` | `StageView` (`studio/features/stage-view.tsx`) (`attachStage`, `releaseStage` on cleanup), `detachStage` and `phone-stage.tsx`; `view` is the web view in the page, `mounted` is `st().web` |
-| `PageStarts`, `PageStalls`, `PageDies`, `Hello` | the frame's load (NSH hands over the port), `runtime/host.ts` `reply({ type: 'hello' })`, and `onMessage` hello (`load()`) |
+| `PageStarts`, `PageStalls`, `PageDies`, `Hello` | the frame's load (NSH hands over the port), `runtime/host.ts` `reply({ type: 'hello' })`, and `onMessage` hello (`load()`). Only a hello from the kind of page `stagePage` asks for counts (the engine's says `engine: true`), and `load()` sends nothing before it: `Answer` needs `hello` |
 | `Answer`, `Edit`, `KeepFrame` | `onMessage` loaded for the newest `seq` (`restarts = 0`), and the effect on `revision()` that calls `reload()`: the same target already drawn loads again over its frame (`ready` stays, `refreshing`), anything else covers it (`send` sets `sentSeq`, `sentAt`) |
 | `Watchdog`, `Owes`, `TooQuiet`, `Grow`, `ResetAtHello` | the watchdog effect (`WATCH_MS`, `HELLO_MS`, `helloWait`, `owed`, `heardAt`), `retry()` |
 | `TimerFires`, `Cap`, `ArmOnMount` | the hello timer the watchdog replaced (older configs only) |

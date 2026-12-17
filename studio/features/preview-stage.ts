@@ -53,6 +53,8 @@ export const st = perScope(() => ({
   nowAt: -1,
   /** When the stage page last said hello (it is running and listening), ms since the app started; 0: not yet. */
   helloAt: 0,
+  /** The kind of page the preview last asked its web view for (`stagePage`): a hello counts only from that kind. */
+  page: '' as string,
   slowTimer: undefined as ReturnType<typeof setTimeout> | undefined,
   /** How many times in a row the stage page was started again for staying silent; back to 0 once it draws. */
   restarts: 0,
@@ -427,6 +429,12 @@ scopeEffect(() => {
 scopeEffect(() => {
   const at = base();
   const current = base.of(here());
+  // a page of another kind is coming: the one there now no longer counts as listening (see `send` in load)
+  const page = stagePage();
+  if (page !== st().page) {
+    st().page = page;
+    st().helloAt = 0;
+  }
   const set = (html: string) => {
     if (untracked(current) !== at) return;
     // a new page starts with this HTML: the watchdog measures its silence from here
@@ -451,7 +459,7 @@ scopeEffect(() => {
 });
 
 export function onMessage(data: string) {
-  let m: { type: string; componentTags?: string[]; duration?: number; scene?: string; layers?: unknown[]; seq?: number; message?: string };
+  let m: { type: string; engine?: boolean; componentTags?: string[]; duration?: number; scene?: string; layers?: unknown[]; seq?: number; message?: string };
   try {
     m = JSON.parse(data);
   } catch {
@@ -461,6 +469,9 @@ export function onMessage(data: string) {
   if (m.seq === undefined || m.seq === st().loadSeq) proxyFeedback(m);
   if (unplayable(m)) return;
   if (m.type === 'hello') {
+    // a page of the other kind is the one the web view is leaving (stage-view.tsx keeps it until the new page's HTML
+    // arrives): what it would be handed it cannot draw. The page that replaces it says hello in its turn.
+    if ((m.engine ? 'engine-stage' : 'stage') !== untracked(stagePage)) return;
     st().helloAt = now();
     // a new page has none of the files the one before was handed
     st().handed.clear();
@@ -589,7 +600,10 @@ export function load() {
   if (over) own.refreshTimer = setTimeout(() => w.run(() => seq === own.loadSeq && untracked(refreshing) && refreshSlow.set(true)), REFRESH_QUIET_MS);
   /** Hands the load to the stage's frame, once it is still the newest. */
   const send = (m: object) => {
-    if (seq !== own.loadSeq) return;
+    // only a page that said hello is listening, and only one of the kind the preview shows now (`stagePage`): a load
+    // posted earlier would reach whatever page the web view still holds, such as the DOM stage on its way out while the
+    // engine's page for a TSX file is fetched. The page's hello loads again.
+    if (seq !== own.loadSeq || !own.helloAt) return;
     post({ ...m, tune: (tsxShown() && untracked(previewMapping)) || tuneForLoad(), group: untracked(openGroup) ?? '' });
     own.sentSeq = seq;
     own.sentAt = now();
