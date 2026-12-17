@@ -119,6 +119,7 @@ jobs:
         with:
           node-version: 26
           cache: pnpm
+      - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
       # NSH from the project's fork at the revision moga-native pins, built once per revision (scripts/setup-nsh.ts)
       - uses: actions/cache@v6
@@ -187,6 +188,7 @@ jobs:
         with:
           node-version: 26
           cache: pnpm
+      - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
 
       - name: Guard against delayed stale runs rolling back UAT

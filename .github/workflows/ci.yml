@@ -30,6 +30,10 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: node scripts/changes.ts "$BASE" >> "$GITHUB_OUTPUT"
+      # Publish a cold build before the jobs fan out. Otherwise every runner compiles
+      # the same Wasm, including check, whose time budget is for the fast suite.
+      - uses: ./.github/actions/format-wasm
+        if: steps.paths.outputs.ci != 'false'
   check:
     # Keep the required check green only when both groups pass.
     needs: [changes, fast]
@@ -51,6 +55,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
+      - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
       # ffprobe reads a linked video (the key monkey links a real one), and the encode tests need ffmpeg
       - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
@@ -75,6 +80,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
+      - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
       # The runner image already has Chrome's system libraries, so only Playwright's headless shell is downloaded (no
       # apt step, which took 20 s to 5 min), and it is cached per Playwright version.
@@ -109,6 +115,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
+      - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
       - run: cargo test --release --lib --manifest-path engine/Cargo.toml
       - run: cargo build --release --bin moga-gpu --manifest-path engine/Cargo.toml
@@ -189,9 +196,9 @@ jobs:
         run: node engine/web/sound-check.ts --min-snr 70
       - name: baked frames decode in the browser byte for byte as they were baked
         run: node engine/web/baked-check.ts
-  # The TSX format in Rust (engine/format): the crate's fmt, clippy and tests, and its Wasm built again to the bytes
-  # committed in engine/format/dist (what ops/tsx-parse.ts runs). Rust comes from engine/format/rust-toolchain.toml
-  # (rustup is on the runner); wasm-bindgen-cli is a prebuilt binary at the crate's wasm-bindgen version.
+  # The TSX format in Rust (engine/format): the crate's fmt, clippy and tests. Its Wasm (engine/format/dist, what
+  # ops/tsx-parse.ts runs) is cached by changes and restored before each install. Rust comes from
+  # engine/format/rust-toolchain.toml (rustup is on the runner).
   format:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
@@ -202,11 +209,10 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
+      - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
       - run: rustup show active-toolchain || rustup toolchain install
         working-directory: engine/format
-      - uses: taiki-e/install-action@v2
-        with: { tool: wasm-bindgen@0.2.130 }
       - uses: actions/cache@v6
         with:
           path: |
@@ -232,6 +238,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
+      - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
       - uses: actions/cache@v6
         with:
@@ -289,6 +296,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
+      - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
       # NSH from the project's fork at the revision moga-native pins, built once per revision (scripts/setup-nsh.ts)
       - uses: actions/cache@v6

@@ -1,0 +1,29 @@
+# The TSX format's Wasm (engine/format/dist), which `pnpm install` builds (scripts/format-wasm.ts) and Git does not
+# carry (#1887). Restored from the cache by the hash of what it is built from; built once per hash otherwise, with the
+# Rust engine/format/rust-toolchain.toml pins and wasm-bindgen at the version engine/Cargo.lock names. Run after
+# setup-node and before `pnpm install`, which then finds it up to date.
+name: format-wasm
+description: Restore or build engine/format/dist
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      run: |
+        echo "hash=$(node scripts/format-wasm.ts --hash)" >> "$GITHUB_OUTPUT"
+        echo "bindgen=$(grep -A1 '^name = "wasm-bindgen"$' engine/Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache@v6
+      with:
+        path: engine/format/dist
+        key: format-wasm-${{ steps.key.outputs.hash }}
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: engine/format
+      run: rustup show active-toolchain || rustup toolchain install
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: taiki-e/install-action@v2
+      with: { tool: 'wasm-bindgen@${{ steps.key.outputs.bindgen }}' }
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: node scripts/format-wasm.ts

@@ -93,8 +93,10 @@ const PLAIN: Record<string, PlainRoute> = {
   add_adjustment: { run: tsxAddAdjustment },
   add_code: { run: tsxAddCode },
   use_template: {
-    run: (_ctx, rel) => {
-      throw new Error(`${rel} is in TSX and the library's templates are in JSON: nest a TSX composition with add_elements { composition } instead`);
+    run: (_ctx, rel, i: { template: string }) => {
+      throw new Error(
+        `${rel} is in TSX and the library's templates are in JSON: read library/templates/${i.template}.json and write the matching elements in the composition’s TSX file`,
+      );
     },
   },
 };
