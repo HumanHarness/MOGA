@@ -30,6 +30,7 @@ test/cef-download.test.ts
 test/change-lock.test.ts
 test/changelog.test.ts
 test/chat-index.test.ts
+test/chat-skills.test.ts
 test/chat-store-rpc.test.ts
 test/chat-turn-rpc.test.ts
 test/chat.test.ts
