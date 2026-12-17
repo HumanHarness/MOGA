@@ -9,7 +9,7 @@
 // passes then is reported as flaky and does not fail the push; one that fails again does. Scene CI does the same per
 // project (scripts/scene-ci.ts), and compares frames in a way another machine's text rendering does not move
 // (ops/frame-diff.ts).
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,8 +22,6 @@ const all = process.argv.includes('--all');
 const files = all ? null : changedFiles();
 const scenes = files ? reached(files) : PROJECTS;
 const render = reaches(files, SKIP.render);
-/** Whether the TSX format's Wasm (engine/format/dist) may be stale: its crate changed, and Rust is here to build it. */
-const formatWasm = (!files || files.some((f) => f.startsWith('engine/format/') || f === 'engine/Cargo.lock')) && spawnSync('cargo', ['--version']).status === 0;
 const MIN = 60_000;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-check-'));
 
@@ -73,17 +71,11 @@ function failedIn(report: string): { name: string; file: string }[] {
 
 type Step = { name: string; cmd: string[]; run: boolean; why?: string; limit: number; tests?: string };
 const steps: Step[] = [
+  // the TSX format's Wasm the tests and types read (engine/format/dist), built again when engine/format changed since: a hash when not
+  { name: 'format Wasm', cmd: ['node', 'scripts/format-wasm.ts'], run: true, limit: 10 * MIN },
   { name: 'format', cmd: ['pnpm', 'fmt:check'], run: true, limit: 5 * MIN },
   { name: 'lint', cmd: ['pnpm', 'lint'], run: true, limit: 5 * MIN },
   { name: 'types', cmd: ['pnpm', 'typecheck'], run: true, limit: 5 * MIN },
-  // what CI's format job holds the committed Wasm to (scripts/format-wasm.ts): built again, it must be the same bytes
-  {
-    name: 'format Wasm',
-    cmd: ['node', 'scripts/format-wasm.ts', '--check'],
-    run: formatWasm,
-    why: 'engine/format did not change, or there is no Rust here',
-    limit: 10 * MIN,
-  },
   {
     name: 'tests',
     cmd: [],

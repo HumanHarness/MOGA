@@ -91,7 +91,7 @@
     "web:build": "pnpm web:studio && vite build --config web/vite.config.ts",
     "infra:cost": "node scripts/infra-cost.ts",
     "web:deploy": "pnpm web:build && wrangler deploy --config web/wrangler.jsonc",
-    "prepare": "git config core.hooksPath .githooks || true",
+    "prepare": "(git config core.hooksPath .githooks || true) && node scripts/format-wasm.ts",
     "lint": "oxlint && node --import ./test/home.ts --test test/feature-review.test.ts && node scripts/design-lint.ts && node scripts/studio-theme.ts --check && node scripts/studio-licenses.ts --check",
     "design": "node scripts/design-lint.ts --write",
     "fmt": "oxfmt",
@@ -102,7 +102,7 @@
     "test:render": "node scripts/tests.ts render",
     "test:web": "node scripts/tests.ts web",
     "build:format": "node scripts/format-wasm.ts",
-    "test:format": "cargo fmt --check --manifest-path engine/format/Cargo.toml && cargo test --manifest-path engine/format/Cargo.toml && node scripts/format-wasm.ts --check",
+    "test:format": "cargo fmt --check --manifest-path engine/format/Cargo.toml && cargo test --manifest-path engine/format/Cargo.toml",
     "scene-ci": "node scripts/scene-ci.ts",
     "check:fast": "pnpm fmt:check && pnpm lint && pnpm typecheck && pnpm test",
     "check": "node scripts/check.ts"

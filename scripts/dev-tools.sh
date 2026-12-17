@@ -40,6 +40,16 @@ else
   if ((!check)); then curl -fsSL https://huacnlee.github.io/cargo/install.sh | sh; fi
 fi
 
+# wasm-bindgen at the version engine/Cargo.lock names: `pnpm install` builds the TSX format's Wasm with it
+# (scripts/format-wasm.ts), which Git does not carry
+bindgen=$(grep -A1 '^name = "wasm-bindgen"$' engine/Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
+have=$(wasm-bindgen --version 2>/dev/null | cut -d' ' -f2)
+if [[ "$have" != "$bindgen" ]]; then
+  echo "wasm-bindgen: ${have:-not installed}, needed $bindgen"
+  behind=1
+  if ((!check)); then cargo install wasm-bindgen-cli --version "$bindgen" --locked; fi
+fi
+
 if ((check)); then exit "$behind"; fi
 echo
 command -v nsh >/dev/null 2>&1 && nsh --version
