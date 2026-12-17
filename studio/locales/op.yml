@@ -171,6 +171,16 @@ op.nest_composition:
   de: 'Komposition verschachtelt'
   fr: 'Composition imbriquée'
   pt: 'Composição aninhada'
+op.set_speed:
+  en: 'Changed clip speed'
+  zh: '改了速度'
+  zh-Hant: '改了速度'
+  ja: '速度を変更'
+  ko: '속도 변경'
+  es: 'Velocidad cambiada'
+  de: 'Tempo geändert'
+  fr: 'Vitesse changée'
+  pt: 'Velocidade alterada'
 op.set_param:
   en: 'Tuned a value'
   zh: '调了参数'

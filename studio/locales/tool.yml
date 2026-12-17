@@ -1172,6 +1172,16 @@ tool.set_format:
   de: 'Format ändern'
   fr: 'Changer le format'
   pt: 'Mudar formato'
+tool.set_speed:
+  en: 'Change clip speed'
+  zh: '改变速度'
+  zh-Hant: '改變速度'
+  ja: '速度を変更'
+  ko: '속도 변경'
+  es: 'Cambiar la velocidad'
+  de: 'Tempo ändern'
+  fr: 'Changer la vitesse'
+  pt: 'Alterar a velocidade'
 tool.set_param:
   en: 'Tune a value'
   zh: '调参数'
