@@ -271,6 +271,9 @@ pub struct Yuv {
     constants: Vec<(Planes, wgpu::Buffer)>,
     /// planes of frames already converted, to upload the next of their size into
     planes: Vec<PlaneTextures>,
+    /// planes of frames whose conversion is recorded but not yet submitted: free once it is ([`Yuv::submitted`]), for a
+    /// frame's planes written in the same submission would be written before every conversion in it reads them
+    recorded: Vec<PlaneTextures>,
     /// a white texel standing for the alpha plane of a picture without one
     opaque: Option<wgpu::TextureView>,
 }
@@ -334,6 +337,7 @@ impl Yuv {
             sampler,
             constants: Vec::new(),
             planes: Vec::new(),
+            recorded: Vec::new(),
             opaque: None,
         }
     }
@@ -392,15 +396,18 @@ impl Yuv {
         .union(wgpu::TextureUsages::RENDER_ATTACHMENT)
         .union(wgpu::TextureUsages::COPY_DST);
 
-    /// Uploads `pic` (laid out as `packed` says: its bytes or its surface's) and converts it into `target` (its size,
-    /// [`Yuv::TARGET`]); submitted before anything submitted after, so a frame drawn next samples it converted. 16-bit
-    /// planes need `TEXTURE_FORMAT_16BIT_NORM`.
+    /// Uploads `pic` (laid out as `packed` says: from `staged`, its buffer staged by its decoder, else its bytes or its
+    /// surface's) and records its conversion into `target` (its size, [`Yuv::TARGET`]) on `enc`. 16-bit planes need
+    /// `TEXTURE_FORMAT_16BIT_NORM`. Call [`Yuv::submitted`] once `enc` is.
+    #[allow(clippy::too_many_arguments)]
     pub fn convert(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
         pic: &Picture,
         packed: Packed,
+        staged: Option<&crate::media::staging::Taken>,
         target: &wgpu::Texture,
     ) {
         let (w, h) = (pic.width, pic.height);
@@ -425,11 +432,21 @@ impl Yuv {
                 },
             )
         };
-        let pixels = pic.packed();
-        write(&planes.y, &pixels[..luma], w * b, w, h);
-        write(&planes.uv, &pixels[luma..chroma], cw * 2 * b, cw, ch);
-        if let Some(a) = &planes.alpha {
-            write(a, &pixels[chroma..chroma + luma], w * b, w, h);
+        let textures = [Some(&planes.y), Some(&planes.uv), planes.alpha.as_ref()];
+        match staged {
+            Some(staged) => {
+                for (i, t) in textures.into_iter().flatten().enumerate() {
+                    staged.copy(enc, i, t);
+                }
+            }
+            None => {
+                let pixels = pic.packed();
+                write(&planes.y, &pixels[..luma], w * b, w, h);
+                write(&planes.uv, &pixels[luma..chroma], cw * 2 * b, cw, ch);
+                if let Some(a) = &planes.alpha {
+                    write(a, &pixels[chroma..chroma + luma], w * b, w, h);
+                }
+            }
         }
         let alpha = planes
             .alpha
@@ -438,24 +455,35 @@ impl Yuv {
         self.convert_views(
             device,
             queue,
+            enc,
             &planes.y.create_view(&Default::default()),
             &planes.uv.create_view(&Default::default()),
             alpha.as_ref(),
             packed.planes,
             target,
         );
-        // the planes are free again once that is submitted: a later write to them is ordered after it
-        self.keep_planes(planes);
+        self.recorded.push(planes);
+    }
+
+    /// `enc`, on which conversions were recorded, is submitted: their planes are free for the next frames, as a later
+    /// write to them is ordered after it.
+    pub fn submitted(&mut self) {
+        let recorded = std::mem::take(&mut self.recorded);
+        for planes in recorded {
+            self.keep_planes(planes);
+        }
     }
 
     /// Converts an NV12 frame of `w`×`h` held in a GPU buffer (`rows` says where its planes are) into `target`, as
-    /// [`Yuv::convert`] converts one in memory: the planes are copied into textures on the GPU, then converted. Returns
-    /// the submission that reads `buffer`, after which it can be written again (none if the queue did not take it).
+    /// [`Yuv::convert`] converts one in memory: the planes are copied into textures on the GPU, submitted at once, then
+    /// their conversion recorded on `enc`. Returns the submission that reads `buffer`, after which it can be written
+    /// again (none if the queue did not take it).
     #[allow(clippy::too_many_arguments)]
     pub fn convert_buffer(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
         buffer: &wgpu::Buffer,
         rows: BufferRows,
         (w, h): (u32, u32),
@@ -468,11 +496,11 @@ impl Yuv {
             alpha: false,
         };
         let planes = self.plane_textures(device, w, h, nv12);
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        let mut copies = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("moga-gpu yuv planes"),
         });
         for (texture, offset) in [(&planes.y, 0), (&planes.uv, rows.uv)] {
-            enc.copy_buffer_to_texture(
+            copies.copy_buffer_to_texture(
                 wgpu::TexelCopyBufferInfo {
                     buffer,
                     layout: wgpu::TexelCopyBufferLayout {
@@ -485,9 +513,18 @@ impl Yuv {
                 texture.size(),
             );
         }
-        let read = queue.submit([enc.finish()]);
-        self.convert_planes(device, queue, &planes.y, &planes.uv, nv12.planes, target);
-        self.keep_planes(planes);
+        // at once: CUDA writes the buffer again for the next frame once this has read it
+        let read = queue.submit([copies.finish()]);
+        self.convert_planes(
+            device,
+            queue,
+            enc,
+            &planes.y,
+            &planes.uv,
+            nv12.planes,
+            target,
+        );
+        self.recorded.push(planes);
         read
     }
 
@@ -556,12 +593,14 @@ impl Yuv {
         }
     }
 
-    /// Converts a picture's two planes, Y′ and Cb Cr interleaved (any size, as [`Planes`] reads them), into `target`
-    /// (its size, [`Yuv::TARGET`], 8 or 16 bits a channel); submitted before anything submitted after.
+    /// Records the conversion of a picture's two planes, Y′ and Cb Cr interleaved (any size, as [`Planes`] reads them),
+    /// into `target` (its size, [`Yuv::TARGET`], 8 or 16 bits a channel) on `enc`.
+    #[allow(clippy::too_many_arguments)]
     pub fn convert_planes(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
         y: &wgpu::Texture,
         uv: &wgpu::Texture,
         planes: Planes,
@@ -570,6 +609,7 @@ impl Yuv {
         self.convert_views(
             device,
             queue,
+            enc,
             &y.create_view(&Default::default()),
             &uv.create_view(&Default::default()),
             None,
@@ -587,6 +627,7 @@ impl Yuv {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
         y: &wgpu::TextureView,
         uv: &wgpu::TextureView,
         alpha: Option<&wgpu::TextureView>,
@@ -646,9 +687,6 @@ impl Yuv {
             ],
         });
         let view = target.create_view(&Default::default());
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("moga-gpu yuv"),
-        });
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: None,
@@ -670,7 +708,6 @@ impl Yuv {
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
         }
-        queue.submit([enc.finish()]);
     }
 }
 

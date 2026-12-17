@@ -4,6 +4,7 @@
 // The Hub is hub.trymoga.app, or MOGA_HUB_URL (a local copy while testing). Publishing needs an account: signing in
 // (WorkOS's device flow: a code confirmed in the browser with Google or GitHub) leaves a session token in the MOGA
 // home (hub.json), sent with every call; who calls go as (the person, or MOGA: a staff member acting for it) is ops/hub-session.ts.
+import { modulesOf, readBuilds } from '../core/component-builds.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -275,7 +276,7 @@ export function parseRef(ref: string): { name: string; version?: string } {
 export type HubFetch = { bytes: Uint8Array; url: string; builds?: Record<string, string> };
 
 /**
- * A package's components' modules by tag, from the Hub's live preview of it (GET /v1/stage/<hash>, hub/stage.ts: built
+ * A package's components' modules by tag, from the Hub (GET /v1/builds/<hash>, built
  * exactly as MOGA builds them). The web version cannot bundle, so a component in TypeScript, JSX or with imports
  * imports and draws with these; where MOGA bundles itself, or the package has no component, none are asked for. A Hub
  * that has none leaves the import to say why it cannot build.
@@ -284,15 +285,9 @@ export async function hubBuilds(hub: string, bytes: Uint8Array): Promise<Record<
   const m = readAny(bytes).manifest;
   if (!componentFolders(m).length || canBundle()) return undefined;
   try {
-    const r = await fetch(`${hub}/v1/stage/${m.hash}`);
+    const r = await fetch(`${hub}/v1/builds/${m.hash}`);
     if (!r.ok) return undefined;
-    const s = (await r.json()) as { items?: { tag: string; doc?: { components?: Record<string, { code?: string }> } }[] };
-    const out: Record<string, string> = {};
-    for (const i of s.items ?? []) {
-      const code = i.doc?.components?.[i.tag]?.code;
-      if (typeof code === 'string') out[i.tag] = code;
-    }
-    return Object.keys(out).length ? out : undefined;
+    return modulesOf(readBuilds(await r.json(), m.hash));
   } catch {
     return undefined;
   }

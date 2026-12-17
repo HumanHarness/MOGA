@@ -69,12 +69,23 @@ LGPL FFmpeg would have to be built, signed and shipped on three platforms, and t
 decoder of its own is small. Measured on BEAR-PC against ffmpeg 8 (300 frames, packets in memory): ProRes 422 HQ 4K
 45.8 frames/s on one core to ffmpeg's 13.5, within about 1 LSB of ffmpeg's output (75–78 dB). Its H.264 (bit exact,
 half ffmpeg's speed), VP9 (bit exact, 30 %) and HEVC (27.6 dB in the worst frame: wrong) are not used. Every frame
-decodes from its own sample, so there is no seeking; ProRes decodes its slices on the shared rayon threads into the
-buffers of the frame before. The planes go to the GPU as they are (`Layout::Yuv`: 4:2:2 or 4:4:4, 16 bits a sample,
+decodes from its own sample, so there is no seeking; ProRes decodes its slices on the decoding pool (`media::cpu`) into
+the buffers of the frame before. The planes go to the GPU as they are (`Layout::Yuv`: 4:2:2 or 4:4:4, 16 bits a sample,
 ProRes 4444's alpha plane, which the conversion multiplies in), and chroma is spread bicubic at every pixel, centre
 sited (`yuv::Chroma::Bicubic`), the way the ffmpeg process's `full_chroma_int` conversion spread it: on ffmpeg's colour
 bars all but a few edge pixels land within one 8-bit step of what the process sent. A clip wider than 4096 is now shown
 at its own size, as Media Foundation shows one; the process scaled it down to 4096.
+
+**Decoding below the drawing, frames staged off it (#1780).** Every thread that decodes runs below the drawing
+thread's priority (`media::cpu`): the decode-ahead workers, the pool ProRes splits a frame over, and the ffmpeg
+process. At the drawing thread's own priority, four 4K ProRes HQ clips on BEAR-PC took it off the CPU for a time slice
+at each GPU call (10.7 frames/s, 248 ms at p95). Uploading with `Queue::write_texture` then still cost the drawing
+thread a copy of each frame into a staging buffer wgpu made for it, and the submit the allocation and release of that
+buffer (8–12 ms and 10–28 ms a frame at 4K). Now the worker that decoded a frame copies it into a buffer of the
+renderer's device that stays allocated (`media::staging`: mapped for writing, rows padded to 256 bytes), and the
+renderer only records a copy from it, with every picture's copies and conversions in one submission a frame; the buffer
+is mapped again once the GPU has read it. The buffers are bounded by the read-ahead budget (`AHEAD_BYTES`); a frame
+staged past it, or drawn by another renderer, is uploaded from its pixels as before.
 
 **Places on the hardware decoder (#1656).** How many clips decode on the GPU follows the machine, not a fixed count
 (`media::places`). Video memory bounds the places: a clip gets one only while the adapter's budget holds the dozen
