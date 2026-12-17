@@ -32,6 +32,9 @@ export type PreviewBox = {
   /** The elements holding it (its groups, the components placing it), innermost first: the engine says them
    * (core/pick-under.ts `clicked`); the DOM stage does not. */
   within?: string[];
+  /** A split text's units as drawn at t (moved and scaled by their looks), in the text's unit order; the engine says
+   * them, the DOM stage does not. */
+  units?: Quad[];
 };
 
 /** What a preview renderer answers. Times are composition seconds; points are frame pixels. */
