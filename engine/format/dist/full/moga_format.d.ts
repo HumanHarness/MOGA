@@ -3,6 +3,8 @@
 
 export function at(entry: string, files: string, times: string): string;
 
+export function cameras(entry: string, files: string, frame: number): string;
+
 export function check(text: string): string;
 
 export function compile(entry: string, files: string): string;
@@ -22,6 +24,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly at: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
+    readonly cameras: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly check: (a: number, b: number) => [number, number];
     readonly compile: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly control_tracks: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];

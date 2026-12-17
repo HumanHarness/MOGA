@@ -1,6 +1,7 @@
 import { cleanup, computed, signal, Text, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { preview, projectPoint, target, type Gesture, type Sample, type ToolPanel } from '../../core/tool-panel.ts';
+import { rows as timelineData, rowsOf } from './timeline-rows';
 import { cameraAt, usesCamera } from '../../core/tool-mapping.ts';
 import { ParameterControl } from './camera-pad';
 import { playhead } from '../store';
@@ -51,7 +52,9 @@ function GesturePanel() {
   const camera = () => usesCamera(active()?.mapping ?? 'position');
   const filming = computed(() => {
     const file = tsxOpen();
-    return camera() && file ? cameraAt(file.tree, playhead()) : null;
+    return camera() && file
+      ? cameraAt(file.tree, playhead(), file.path === rowsOf() || file.path === 'compositions/' + rowsOf() + '.tsx' ? timelineData() : null)
+      : null;
   });
   const selection = computed(() => {
     const panel = active(),

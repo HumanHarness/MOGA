@@ -1,5 +1,5 @@
 //! The same Solver output on a direct seek, in sequence, or after editing an input.
-use moga_gpu::format::{At, Comp, Node, Particle, compile, particles};
+use moga_gpu::format::{At, Comp, Node, Particle, PathCache, compile, particles};
 use moga_gpu::scene::Item;
 use moga_gpu::time::{Rate, TICKS};
 
@@ -23,7 +23,11 @@ fn solver(nodes: &[Node]) -> Option<&Node> {
 }
 
 fn sample(comp: &Comp, t: f64) -> Vec<Particle> {
-    particles(solver(&comp.nodes).unwrap(), At { t, ..At::default() })
+    particles(
+        solver(&comp.nodes).unwrap(),
+        At { t, ..At::default() },
+        &PathCache::default(),
+    )
 }
 
 #[test]
@@ -98,6 +102,7 @@ fn a_birth_between_steps_and_a_repeated_solver_keep_their_own_inputs() {
                 i,
                 ..At::default()
             },
+            &PathCache::default(),
         )[1]
         .x
     };

@@ -5,6 +5,39 @@ export type Vec = [number, number, number];
 /** Where a camera stands and how it is turned: its eye, rotateY and rotateX in degrees, and its target when it has one. */
 export type Pose = { eye: Vec; rotateY: number; rotateX: number; target: Vec | null };
 
+/** Camera layers in composition coordinates. All frame intervals exclude their end. */
+export type CameraPlan = {
+  fps: number;
+  frames: number;
+  frame: number;
+  at: number;
+  active: string | null;
+  gaps: [number, number][];
+  cameras: {
+    id: string;
+    start: number;
+    duration: number | null;
+    span: [number, number];
+    effective: [number, number][];
+    off: boolean;
+    parent?: string;
+    local: {
+      position: Vec;
+      target: Vec | null;
+      rotateX: number;
+      rotateY: number;
+      roll: number;
+      lens: number;
+      zoom: number;
+      focusDistance: number;
+      aperture: number;
+      shutter: number;
+      motionBlurOff: boolean;
+    };
+    world: { eye: Vec; forward: Vec; roll: number };
+  }[];
+};
+
 export const RAD = Math.PI / 180;
 export const add = (a: Vec, b: Vec): Vec => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 export const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];

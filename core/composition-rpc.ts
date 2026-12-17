@@ -2,6 +2,7 @@
 // format dialog do: the inputs the operation registry and the Studio's Hono client share for get_composition,
 // new_composition, put_composition, set_format, import_item, delete_composition, delete_asset and delete_reference, and
 // what each answers.
+import type { CameraPlan } from './parent-space.ts';
 import type { TsxTree } from './tsx-tree.ts';
 import { timeFields } from './timeline-rpc.ts';
 import { TAGS_INPUT } from './library-rpc.ts';
@@ -44,6 +45,11 @@ export const compositionInputs = {
     properties: {
       name: { ...name, description: 'Composition name' },
       element: { type: 'string', description: 'Only this element (or nested composition)' },
+      cameras: {
+        type: 'boolean',
+        description: 'TSX Camera layers, authored and effective frame intervals [start,end), gaps and active id. With element, sample only that camera.',
+      },
+      frame: { type: 'integer', minimum: 0, maximum: 4294967295, description: 'Composition frame to sample with cameras (default 0).' },
     },
   },
   new_composition: {
@@ -155,6 +161,7 @@ export type Dropped = { removed?: string[]; examples_kept?: string[]; examples_d
 
 export type CompositionResults = {
   get_composition:
+    | CameraPlan
     | Doc
     | { path: string; element: Layer }
     /** a TSX composition: its file as written and its tree, or one element (its path of ids, tag, attributes' source) */

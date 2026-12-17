@@ -76,7 +76,7 @@ The same syntax compiles to one of three things, by where it is written:
 - **Per frame** `t => …`: once a frame, on the stack machine. Every tier below.
 - **Per element** `(t, p) => …`: once per copy, unit or point, with `p.i` (index), `p.n` (how many), `p.u` (0 to 1
   along them), `p.id`, `p.x`, `p.y` and the point's own columns. Each text unit (tier 1) and each copy of a `<Repeat>`
-  are this domain; `(t, p)` is the way to write it; `(t, i) => …` on a `<Repeat>` and `(t, u, units) => …` on a text's units (built, PR 1110) stay as short forms for `p.i` and `p.n`, compiled through the same path. It compiles to a native loop over
+  are this domain; `(t, p)` is the way to write it (built for `p.i`, `p.n` and `p.u` on a text's `unit*` values and in a `<Repeat>`'s copies, #1733; the rest of `p` comes with the nodes that have it); `(t, i) => …` on a `<Repeat>` and `(t, u, units) => …` on a text's units (PR 1110) stay as short forms for `p.i` and `p.n`, compiled through the same path. It compiles to a native loop over
   all of them on several threads (the stack machine was 4.6 times slower in the prototype), later to WGSL; the result
   does not depend on the order or the number of threads.
 - **Field** `(t, p) => …`, where `p` is a point in space, evaluated where it is sampled: after 1.0, with the point-set

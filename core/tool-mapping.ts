@@ -35,12 +35,16 @@ export function validMapping(m: unknown): m is Mapping {
 export const usesCamera = (m: Mapping) => m === 'orbit' || m === 'dolly' || (typeof m === 'object' && m.target === 'Camera');
 
 // A camera shoots on its container's clock. The last live sibling is the one filming.
-export function cameraAt(tree: TsxTree, t: number) {
+export function cameraAt(tree: TsxTree, t: number, timeline?: import('./timeline-edit-rpc.ts').TimelineRows | null) {
+  if (timeline?.rows.some((r) => r.tsx?.filming)) {
+    const f = Math.round(t * timeline.fps);
+    return timeline.rows.find((r) => r.tsx?.filming?.some(([a, b]) => a <= f && f < b))?.id ?? null;
+  }
   const root = tree.root[0];
   if (!root) return null;
   for (let i = root.children.length - 1; i >= 0; i--) {
     const c = root.children[i]!;
-    if (c.tag !== 'Camera') continue;
+    if (c.tag !== 'Camera' || c.attrs.off === '{true}' || c.attrs.off === '') continue;
     const span = windowOf(tree, [root.id, c.id]);
     if ('why' in span) return null;
     if (t >= span.start && t < span.end) return c.id;

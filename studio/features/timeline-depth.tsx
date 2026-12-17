@@ -9,11 +9,15 @@ import type { TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import { isTsxPath } from '../../core/tsx-tree.ts';
 import { op } from '../api';
 import { here } from '../scope';
-import { refresh, tell, timelineComposition } from '../store';
+import { playhead, refresh, tell, timelineComposition } from '../store';
 import { IconButton } from '../ui/button';
 import { menuOpener, RightMenu, type MenuEntries } from '../ui/menu';
 import { iconOfRow } from './timeline-looks';
-import { rows } from './timeline-rows';
+import { moveLayer } from './timeline-split';
+import { pickTsx } from './tsx-picked';
+import { revealMapping } from './tsx-nodes';
+import { pickLayer, seek } from './feedback';
+import { cameraCuts, rows } from './timeline-rows';
 
 /** The layers beside a row (in the same container), which it may follow. */
 export function besideOf(all: TimelineRow[], r: TimelineRow): TimelineRow[] {
@@ -42,6 +46,25 @@ export function DepthSwitches(props: { row: TimelineRow; hidden?: boolean }) {
       value: r.tsx?.depth === 'in' ? '{true}' : null,
     });
   };
+  const blur = r.tsx?.blur;
+  const hasAngle = () => {
+    if (blur?.own) return true;
+    const data = rows();
+    if (!data || r.tsx?.depth !== 'in') return false;
+    const frame = Math.round(playhead() * data.fps);
+    return data.rows.some(({ tsx }) => tsx?.blur?.own && !tsx.blur.off && tsx.filming?.some(([a, b]) => a <= frame && frame < b));
+  };
+  const blurOn = () => hasAngle() && !blur?.off;
+  const toggleBlur = () =>
+    void write('edit_elements', {
+      composition: composition(),
+      elements: [
+        {
+          element: r.id,
+          props: { motionBlurOff: blurOn() || null, ...(!hasAngle() && !blur?.off ? { [r.tsx?.tag === 'Camera' ? 'shutter' : 'motionBlur']: 180 } : {}) },
+        },
+      ],
+    });
   const follow = (parent: string | null, keep: boolean) => void write('set_parent', { composition: composition(), element: r.id, parent, keep });
   const choices = (keep: boolean): MenuEntries => [
     {
@@ -83,6 +106,11 @@ export function DepthSwitches(props: { row: TimelineRow; hidden?: boolean }) {
         ) : (
           <View class="h-8 w-8" />
         )}
+        {r.tsx?.tag !== 'Audio' && r.tsx?.tag !== 'Null' ? (
+          <IconButton size="sm" icon="timer" label={tr('timeline.motion_blur')} selected={blurOn()} onPress={toggleBlur} testID={`timeline-blur-${r.id}`} />
+        ) : (
+          <View class="h-8 w-8" />
+        )}
         <RightMenu class="" items={items} opener={opener}>
           <IconButton
             icon="link"
@@ -95,5 +123,78 @@ export function DepthSwitches(props: { row: TimelineRow; hidden?: boolean }) {
         </RightMenu>
       </View>
     </If>
+  );
+}
+
+export const cameraMenu = (r: TimelineRow, w = here()): MenuEntries =>
+  r.tsx?.filming
+    ? [
+        {
+          label: tr('rail.move_up'),
+          icon: 'arrow-up',
+          disabled: !!r.layer?.locked,
+          shortcut: 'mod+]',
+          onSelect: () => moveLayer('forward', r.id, w),
+          testID: 'camera-up-' + r.id,
+        },
+        {
+          label: tr('rail.move_down'),
+          icon: 'arrow-down',
+          disabled: !!r.layer?.locked,
+          shortcut: 'mod+[',
+          onSelect: () => moveLayer('backward', r.id, w),
+          testID: 'camera-down-' + r.id,
+        },
+      ]
+    : [];
+
+export function pickClip(element: string, camera: boolean) {
+  pickLayer('', element);
+  if (camera) {
+    pickTsx({ kind: 'layer', layer: element });
+    revealMapping([element], 'lens');
+  }
+}
+export function CutButtons() {
+  const jump = (dir: number) => {
+    const data = rows();
+    if (!data) return;
+    const frame = Math.round(playhead() * data.fps);
+    const cuts = cameraCuts().filter((t) => dir * (Math.round(t * data.fps) - frame) > 0);
+    if (cuts.length) seek(dir > 0 ? cuts[0]! : cuts.at(-1)!);
+  };
+  return (
+    <View class="flex-row">
+      <IconButton size="sm" icon="chevron-left" label={tr('timeline.prev_cut')} onPress={() => jump(-1)} testID="timeline-prev-cut" />
+      <IconButton size="sm" icon="chevron-right" label={tr('timeline.next_cut')} onPress={() => jump(1)} testID="timeline-next-cut" />
+    </View>
+  );
+}
+
+export function CameraShade(props: { clip: TimelineRow['clips'][number]; filming?: [number, number][]; x: (t: number) => number }) {
+  const c = props.clip;
+  const dimmed = () => {
+    const gaps: [number, number][] = [];
+    if (!props.filming) return gaps;
+    const fps = rows()?.fps ?? 30;
+    let cursor = c.start;
+    for (const [a, b] of props.filming) {
+      if (cursor < a / fps) gaps.push([cursor, a / fps]);
+      cursor = b / fps;
+    }
+    if (cursor < c.end) gaps.push([cursor, c.end]);
+    return gaps;
+  };
+  return (
+    <>
+      {' '}
+      {dimmed().map(([a, b]) => (
+        <View
+          class="absolute top-0 bottom-0 bg-background opacity-70"
+          style={{ left: props.x(a) - props.x(c.start), width: props.x(b) - props.x(a), pointerEvents: 'none' }}
+          testID={`timeline-covered-${c.element}-${a}`}
+        />
+      ))}
+    </>
   );
 }
