@@ -30,7 +30,6 @@ const REACH = 8;
 /** At most this many dots along the path (a long move draws every few frames). */
 const DOTS = 600;
 
-
 /** The one picked element's box at the playhead, as the stage draws it. */
 function pickedBox(): PreviewBox | null {
   const picks = picksOf(selection()).map((p) => p.layer);
@@ -90,7 +89,11 @@ function pathNow(): MotionPath | null {
   const points: Pt[] = [];
   for (let f = first; f <= last; f += step) points.push(at(p.start + f / p.fps));
   if ((last - first) % step) points.push(at(p.start + last / p.fps));
-  return { id: p.element, parent: box.parent, points, keys: times.map((f) => ({ t: p.start + f / p.fps, at: at(p.start + f / p.fps), x: axis(px?.prop, xs, f), y: axis(py?.prop, ys, f) })),
+  return {
+    id: p.element,
+    parent: box.parent,
+    points,
+    keys: times.map((f) => ({ t: p.start + f / p.fps, at: at(p.start + f / p.fps), x: axis(px?.prop, xs, f), y: axis(py?.prop, ys, f) })),
   };
 }
 

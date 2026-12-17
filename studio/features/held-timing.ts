@@ -31,7 +31,9 @@ export function edgeHeld(d: EdgeDrag): Adapter {
   const show = (at: number | null) => w.run(() => edgeDraft.set(at === null ? null : { element: d.element, edge: d.edge, at }));
   return {
     key: `${d.edge}:${d.element}`,
-    frame: { not: "the playhead goes to the dragged edge, so the stage shows the clip's first or last frame there; a clip's start and length are worked out once as the composition is read" },
+    frame: {
+      not: "the playhead goes to the dragged edge, so the stage shows the clip's first or last frame there; a clip's start and length are worked out once as the composition is read",
+    },
     doc: () => d.at,
     draw: (to) => {
       show(Number(to));
