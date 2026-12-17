@@ -9,6 +9,45 @@
 //   ← { moga: 'error', message }                                  an error thrown in the stage
 // Its other messages (load, its answers) are the stage's own protocol (runtime/host.ts).
 
+import { applyLook, cameraFrame, cameraLook } from './camera-look.ts';
+
+// The video owns the clock and sound. Paint the same decoded frames and camera table as the stills.
+async function referenceLook(video: HTMLVideoElement, id: string, canvas: HTMLCanvasElement, signal: AbortSignal) {
+  const table = await cameraLook(id);
+  if (signal.aborted) return;
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const g = canvas.getContext('2d')!;
+  let pending = 0;
+  async function draw() {
+    if (signal.aborted) return;
+    if (video.readyState >= 2) {
+      const frame = typeof VideoFrame === 'function' ? new VideoFrame(video) : null;
+      try {
+        const converted = frame && (await cameraFrame(frame, frame.colorSpace.toJSON(), table));
+        if (converted) {
+          try {
+            g.drawImage(converted, 0, 0, canvas.width, canvas.height);
+          } finally {
+            converted.close();
+          }
+        } else {
+          g.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const image = g.getImageData(0, 0, canvas.width, canvas.height);
+          applyLook(table, image);
+          g.putImageData(image, 0, 0);
+        }
+      } finally {
+        frame?.close();
+      }
+    }
+    if (!signal.aborted) pending = video.requestVideoFrameCallback(() => void draw());
+  }
+  signal.addEventListener('abort', () => video.cancelVideoFrameCallback(pending), { once: true });
+  await draw();
+}
+(window as Window & { mogaReferenceLook?: typeof referenceLook }).mogaReferenceLook = referenceLook;
+
 type W = Window & {
   renderFrameIndex(n: number): void | Promise<void>;
   mogaSettled(): Promise<void>;

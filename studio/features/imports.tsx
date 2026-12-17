@@ -25,7 +25,7 @@ import { moveJob, over, type JobState } from './import-job';
 import { errorWords } from './error-words';
 
 /** What a file became in the project (import_file's answer): media of a kind (with its id), an asset, a skill. */
-export type Imported = Pick<ImportedFile, 'kind' | 'name' | 'path'> & { id?: string };
+export type Imported = Pick<ImportedFile, 'kind' | 'name' | 'path'> & { id?: string; colour?: string; autoColour?: true };
 /** What an imported file is, as a reference a message can take along (a skill goes as /name instead). A media file is
  * named by its id, so the message or note still finds it after it is renamed or filed elsewhere. */
 export function refOfImport(x: Imported): Ref | null {
@@ -329,7 +329,7 @@ export function chooseFiles() {
       {
         name: tr('library.files_filter'),
         // video, pictures, sound, subtitles, then assets, skills, exported items and component packages
-        extensions: 'mp4 mov webm m4v mkv png jpg jpeg gif webp svg avif mp3 wav m4a aac ogg flac srt vtt ass json md zip mogapkg'.split(' '),
+        extensions: 'mp4 mov webm m4v mkv mxf png jpg jpeg gif webp svg avif mp3 wav m4a aac ogg flac srt vtt ass json md zip mogapkg'.split(' '),
       },
     ],
   });
@@ -578,7 +578,7 @@ export function iconOf(j: Job): IconName {
   if (j.via === 'hub') return 'component';
   if (j.via === 'project') return 'folder-input';
   const ext = j.name.split('.').pop()?.toLowerCase() ?? '';
-  if (/^(mp4|mov|webm|m4v|mkv)$/.test(ext)) return 'film';
+  if (/^(mp4|mov|webm|m4v|mkv|mxf)$/.test(ext)) return 'film';
   if (/^(png|jpe?g|gif|webp|svg|avif)$/.test(ext)) return 'image';
   if (/^(mp3|wav|m4a|aac|ogg|flac)$/.test(ext)) return 'music';
   if (/^(srt|vtt|ass)$/.test(ext)) return 'type';
