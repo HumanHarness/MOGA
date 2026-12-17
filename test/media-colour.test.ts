@@ -212,3 +212,121 @@ test('a still of footage in camera Log is drawn as the engine draws it, its code
     });
   }
 });
+
+function cameraClip(dir: string, ext: string) {
+  const file = path.join(dir, 'C0001.' + ext);
+  const mxf = ext === 'mxf';
+  const r = spawnSync('ffmpeg', [
+    '-v',
+    'error',
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=s=320x240:r=25',
+    '-frames:v',
+    '2',
+    '-c:v',
+    mxf ? 'mpeg2video' : 'mpeg4',
+    '-pix_fmt',
+    mxf ? 'yuv422p' : 'yuv420p',
+    '-color_trc',
+    'bt709',
+    '-color_primaries',
+    'bt709',
+    file,
+  ]);
+  assert.equal(r.status, 0, r.stderr.toString());
+  return file;
+}
+
+function sonyXml(gamma = 's-log3-cine', gamut = 's-gamut3-cine') {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+  <NonRealTimeMeta xmlns="urn:schemas-professionalDisc:nonRealTimeMeta:ver.2.20">
+    <Group name="CameraUnitMetadataSet">
+      <Item name="CaptureGammaEquation" value="${gamma}"/>
+      <Item value="${gamut}" name="CaptureColorPrimaries"/>
+    </Group>
+  </NonRealTimeMeta>`;
+}
+
+test('Sony recording metadata follows a linked or copied video, including after a manual reset', async () => {
+  const ctx = createContext(tmpProject()),
+    dir = ctx.project.dir;
+  const file = cameraClip(dir, 'MP4');
+  fs.writeFileSync(path.join(dir, 'C0001M01.XML'), sonyXml());
+  const linked = await run(ctx, 'link_reference', { path: file });
+  assert.equal(linked.colour, 'slog3-sgamut3cine');
+  const listed = await run(ctx, 'list_references', {});
+  assert.equal(listed.find((v: { id: string }) => v.id === linked.id)?.colour, linked.colour);
+  const copied = await run(ctx, 'import_file', { path: file, copy: true, name: 'renamed.mp4' });
+  assert.equal(copied.colour, linked.colour);
+  assert.equal(colourAt(dir, copied.path), linked.colour);
+  await run(ctx, 'interpret_media', { media: linked.src, colour: null });
+  await run(ctx, 'interpret_media', { media: copied.src, colour: 'vlog-vgamut' });
+  assert.equal((await run(ctx, 'import_file', { path: file })).colour, undefined);
+  assert.equal((await run(ctx, 'import_file', { path: file, copy: true, name: 'renamed.mp4' })).colour, 'vlog-vgamut');
+});
+
+test('Sony XML in MP4 metadata is read on upload, but bytes in a media packet or a conflicting gamut are ignored', async () => {
+  const ctx = project();
+  function box(type: string, content: Buffer) {
+    const b = Buffer.alloc(8);
+    b.writeUInt32BE(content.length + 8);
+    b.write(type, 4);
+    return Buffer.concat([b, content]);
+  }
+  const xml = (text: string) => box('xml ', Buffer.concat([Buffer.alloc(4), Buffer.from(text)]));
+  const meta = (text: string) => box('meta', Buffer.concat([Buffer.alloc(4), xml(text)]));
+  const upload = (name: string, b: Buffer) => run(ctx, 'import_file', { name, data: b.toString('base64') });
+  const movie = fs.readFileSync(cameraClip(ctx.project.dir, 'MP4'));
+  const read = await upload('camera.mp4', Buffer.concat([movie, meta(sonyXml('s-log3', 's-gamut3'))]));
+  assert.equal(read.colour, 'slog3-sgamut3');
+  assert.equal((await upload('hidden.mp4', box('mdat', meta(sonyXml())))).colour, undefined);
+  assert.equal((await upload('conflict.mp4', meta(sonyXml('s-log3-cine', 's-gamut3')))).colour, undefined);
+  assert.equal((await upload('broken.mp4', meta(sonyXml()).subarray(0, -1))).colour, undefined);
+});
+
+test('MXF reads transfer and primaries from a picture descriptor and keeps ordinary video unaltered', async () => {
+  const ctx = createContext(tmpProject()),
+    dir = ctx.project.dir;
+  const file = cameraClip(dir, 'mxf');
+  const linked = await run(ctx, 'import_file', { path: file });
+  assert.equal(linked.kind, 'video');
+  assert.equal(linked.colour, undefined);
+  const listed = await run(ctx, 'list_references', {});
+  assert.ok(listed.some((v: { id: string }) => v.id === linked.id));
+
+  // FFmpeg versions differ on whether they write colour tags. Build the relevant KLVs
+  // directly with the ALEXA 35 partition and picture descriptor keys and BER length form.
+  const upload = (name: string, b: Buffer) => run(ctx, 'import_file', { name, data: b.toString('base64') });
+  function labelled(gamma: string, gamut: string) {
+    return Buffer.concat([
+      Buffer.from('060e2b34020501010d0102010102010083000098', 'hex'),
+      Buffer.alloc(0x98),
+      Buffer.from('060e2b34025301010d0101010101280083000028', 'hex'),
+      Buffer.from('32100010060e2b340401010d' + gamma, 'hex'),
+      Buffer.from('32190010060e2b340401010d' + gamut, 'hex'),
+    ]);
+  }
+  const arri = labelled('0e17040103010201', '0e17040103010301');
+  assert.equal((await upload('mini-lf.mxf', arri)).colour, 'logc3-awg3');
+  const alexa = labelled('0e17010204020000', '0e17010203020000');
+  // The ALEXA 35 original has a 15 MB Fill item after its descriptor, past the header read.
+  const padded = Buffer.concat([alexa, Buffer.from('060e2b3401010102030102100100000083e6a2bb', 'hex')]);
+  const logc4 = await upload('alexa35.mxf', padded);
+  assert.equal(logc4.colour, 'logc4-awg4');
+  assert.equal((await upload('mismatch.mxf', labelled('0e17010204020000', '0e17010203010000'))).colour, undefined);
+  for (const [gamma, gamut, id] of [
+    ['0100', '0300', 'flog-fgamut'],
+    ['0101', '0300', 'flog2-fgamut'],
+    ['0101', '0301', 'flog2c-fgamutc'],
+    ['0100', '0301', undefined],
+  ] as const) {
+    const b = labelled('0e240101' + gamma + '0000', '0e240101' + gamut + '0000');
+    const r = await upload(gamma + gamut + '.mxf', b);
+    assert.equal(r.colour, id);
+    assert.equal(colourAt(dir, r.path), id);
+  }
+  assert.equal((await upload('truncated.mxf', arri.subarray(0, arri.indexOf(Buffer.from('32100010', 'hex')) + 12))).colour, undefined);
+});

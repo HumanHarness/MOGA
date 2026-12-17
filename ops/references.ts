@@ -17,7 +17,7 @@ import { fpsLabel, nearestFrame, rateArg } from '../core/rate.ts';
 
 type Region = { x: number; y: number; w: number; h: number };
 
-export const VIDEO = ['.mp4', '.mov', '.webm', '.m4v', '.mkv'];
+export const VIDEO = ['.mp4', '.mov', '.webm', '.m4v', '.mkv', '.mxf'];
 export const IMAGE = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.avif'];
 export const AUDIO = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac'];
 export const SUBTITLE = ['.srt', '.vtt', '.ass', '.ssa'];

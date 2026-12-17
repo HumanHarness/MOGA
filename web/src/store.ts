@@ -150,7 +150,7 @@ async function* walk(d: FileSystemDirectoryHandle, prefix = ''): AsyncGenerator<
 /** A media file this size or larger stays in browser storage and is read through its handle (node/handles.ts), where
  * the engine runs in a worker: the only place a handle reads synchronously, as the operations read. */
 const IN_STORAGE = 1 << 20;
-const MEDIA = /\.(mp4|mov|m4v|webm|mkv|mp3|wav|m4a|aac|ogg|oga|flac|png|jpe?g|webp|gif|avif)$/i;
+const MEDIA = /\.(mp4|mov|m4v|webm|mkv|mxf|mp3|wav|m4a|aac|ogg|oga|flac|png|jpe?g|webp|gif|avif)$/i;
 const canBack = () =>
   typeof document === 'undefined' && typeof FileSystemFileHandle !== 'undefined' && 'createSyncAccessHandle' in FileSystemFileHandle.prototype;
 /** Opens a stored file's handle for reading, shared with other tabs where the browser can (mode read-only, Chrome 121+). */
