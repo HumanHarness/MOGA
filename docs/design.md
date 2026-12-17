@@ -75,6 +75,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/note-on.ts`
   - `ops/references.ts`
   - `ops/media-read.ts`
+  - `ops/speech/`
+  - `core/transcript.ts`
   - `ops/browse-media.ts`
   - `ops/kept-files.ts`
   - `ops/footage-cache.ts`

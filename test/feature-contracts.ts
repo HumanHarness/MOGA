@@ -203,7 +203,7 @@ export const reviewed = {
       'link_codebase unlink_codebase put_token delete_token import_tokens add_code convert_project put_tool_panel',
       'remove_tool_panel put_asset delete_asset save_preset accept_rule delete_lint_rule folder make_folder move_to_folder',
       'rename_folder remove_folder tag remove rename mark_example remove_example guard_example promote_example describe',
-      'add_site delete_site delete_document',
+      'add_site delete_site delete_document transcribe transcript',
     ].join(' '),
     external: 'ci',
   },
