@@ -30,6 +30,10 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: node scripts/changes.ts "$BASE" >> "$GITHUB_OUTPUT"
+      # Publish a cold build before the jobs fan out. Otherwise every runner compiles
+      # the same Wasm, including check, whose time budget is for the fast suite.
+      - uses: ./.github/actions/format-wasm
+        if: steps.paths.outputs.ci != 'false'
   check:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
@@ -180,7 +184,7 @@ jobs:
       - name: baked frames decode in the browser byte for byte as they were baked
         run: node engine/web/baked-check.ts
   # The TSX format in Rust (engine/format): the crate's fmt, clippy and tests. Its Wasm (engine/format/dist, what
-  # ops/tsx-parse.ts runs) is built by every job's install (.github/actions/format-wasm). Rust comes from
+  # ops/tsx-parse.ts runs) is cached by changes and restored before each install. Rust comes from
   # engine/format/rust-toolchain.toml (rustup is on the runner).
   format:
     needs: changes
