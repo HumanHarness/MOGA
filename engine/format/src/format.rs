@@ -572,6 +572,7 @@ pub struct Node {
     pub memo: Memo,
 }
 
+mod camera_path;
 mod cameras;
 mod controls;
 
@@ -3657,6 +3658,7 @@ pub enum Type {
     Split,
     /// where an `<Emitter>` with a path gives birth: `area` or `edge`
     On,
+    Orient,
     Align,
     Blend,
     Mask,
@@ -4067,6 +4069,7 @@ const ROW: &[Spec] = &[
 const CAMERA: &[Spec] = &[
     // the point it looks at (After Effects' point of interest), moving along its own path like a position
     p("target", Type::Motion, true, None),
+    p("orient", Type::Orient, false, None),
     // (PLACE's `rotateX` and `rotateY` turn it about its eye: tilt, up is positive, and pan, right is positive,
     // degrees, after `target` aims it)
     p("start", Type::Number, false, None),
@@ -6815,6 +6818,12 @@ impl Compiler<'_, '_> {
                 props.insert(spec.name, param);
             }
         }
+        if kind == Some(Kind::Camera)
+            && props.contains_key("orient")
+            && props.contains_key("target")
+        {
+            self.error("camera-orient-target", "a Camera cannot follow its path and aim at a target together; remove target for orient=\"path\", or remove orient to aim at the target", e.opening_element.span, id.as_deref(), Some("orient"), None);
+        }
         // a position and its own x or y would say two things about one place
         if let Some(Param::Path(m)) = props.get("position") {
             let sides: &[&str] = if m.dims == 3 {
@@ -6986,6 +6995,7 @@ impl Compiler<'_, '_> {
             | Type::Mask
             | Type::Fit
             | Type::Split
+            | Type::Orient
             | Type::On
             | Type::Theme
             | Type::Seed
@@ -7003,6 +7013,7 @@ impl Compiler<'_, '_> {
                     ),
                     Type::Mask => (MASKS, "mask is alpha, luma or inverse"),
                     Type::Split => (SPLITS, "split is chars, words, auto or lines"),
+                    Type::Orient => (&["path"], "orient is path"),
                     Type::On => (&["area", "edge"], "on is area or edge"),
                     _ => (FITS, "fit is cover, contain, fill, none or scale-down"),
                 };
@@ -9741,6 +9752,7 @@ fn type_name(t: Type) -> &'static str {
         Type::Mask => "mask mode",
         Type::Fit => "fit",
         Type::Split => "split",
+        Type::Orient => "path",
         Type::On => "area or edge",
         Type::Theme => "theme",
         Type::Seed => "seed colour",
@@ -11406,6 +11418,7 @@ impl Node {
     fn inherit_axes(&self, t: At) -> bool {
         self.parent.is_some()
             && !self.props.contains_key("target")
+            && !self.follows_path()
             && (self.parent_turn(t).1
                 || self.num("rotateY", t, 0.) != 0.
                 || self.num("rotateX", t, 0.) != 0.)
@@ -13576,13 +13589,17 @@ fn filming(children: &[Node], t: At) -> Option<&Node> {
 /// The centre of the element `"@id"` names among `siblings`, in their container, carried by what it follows.
 /// Where a camera is at `t` (its container's own time): its eye, carried by the layers it follows (`z` defaults to
 /// `lens`, life size at z 0), and where it looks (right, down, forward), aimed at its target and turned by rotateX/Y.
-fn pose(c: &Node, _siblings: &[Node], t: At) -> ([f64; 3], [[f64; 3]; 3]) {
+fn eye_at(c: &Node, t: At) -> [f64; 3] {
     let lens = c.num("lens", t, 0.0);
     let (mut x, mut y, mut z) = (c.num("x", t, 0.0), c.num("y", t, 0.0), c.num("z", t, lens));
     if let Some(up) = &c.parent {
         (x, y, z, _, _) = up.carry(t, x, y, z, 0.0, 1.0);
     }
-    let eye = [x, y, z];
+    [x, y, z]
+}
+
+fn pose(c: &Node, siblings: &[Node], t: At) -> ([f64; 3], [[f64; 3]; 3]) {
+    let eye = eye_at(c, t);
     let target = match c.props.get("target") {
         Some(Param::Path(m)) => Some(sample_path(&m.keys, t.t)),
         _ => None,
@@ -13590,6 +13607,7 @@ fn pose(c: &Node, _siblings: &[Node], t: At) -> ([f64; 3], [[f64; 3]; 3]) {
     let (pan, tilt) = (c.num("rotateY", t, 0.0), c.num("rotateX", t, 0.0));
     let axes = match target {
         Some(p) => aim([p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]], pan, tilt),
+        None if c.follows_path() => aim(c.path_direction(siblings, t, eye), pan, tilt),
         None if pan == 0.0 && tilt == 0.0 => AHEAD,
         None => aim([0.0, 0.0, -1.0], pan, tilt),
     };

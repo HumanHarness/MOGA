@@ -1,5 +1,9 @@
 // move_camera and look_at (ops/registry/tsx-camera-moves.ts) and their geometry (core/camera-moves.ts), issue 1639.
 import { test } from 'node:test';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { createMcpServer } from '../mcp/server.ts';
+import type { CameraPlan } from '../core/parent-space.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -92,7 +96,7 @@ function project(extra = '') {
   const ctx = createContext(dir);
   const run = (op: string, i: Record<string, unknown>): Promise<any> => registry.run(op, i, ctx);
   const text = () => fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8');
-  return { run, text, dir };
+  return { run, text, dir, ctx };
 }
 
 /** 50 mm on a 36 mm film across 1280 px. */
@@ -329,4 +333,66 @@ test('a one-frame trim resumes the lower camera and a hidden layer cannot catch 
   const detail = await run('get_composition', { name: 'film', cameras: true, element: 'close', frame: 45 });
   assert.equal(detail.cameras[0].off, true);
   assert.deepEqual(detail.cameras[0].effective, []);
+});
+
+test('a path Camera rejects conflicting edits and manual moves without dropping keys', async () => {
+  const { run, text } = project(`<Camera id="auto" lens={700} position={[{at:0,value:[0,0,900]},{at:2,value:[100,0,800]}]} orient="path" />`);
+  const args = { composition: 'film', camera: 'auto', at: 0.5 };
+  const before = text();
+  const input = { path: 'compositions/film.tsx', element: 'auto', attr: 'target', value: '{[640, 360, 0]}' };
+  await assert.rejects(run('set_tsx_attr', input), /remove target/i);
+  await assert.rejects(run('move_camera', { ...args, pan: { x: 12, y: 0 } }), /follows its path/);
+  await assert.rejects(run('look_at', { ...args, elements: ['card'] }), /follows its path/);
+  assert.equal(text(), before);
+  const pose = await run('camera_rig', args);
+  near(pose.pose.rotateY, 45);
+  const { path, ...set } = input;
+  await run('set_tsx_attrs', { path, sets: [set, { element: 'auto', attr: 'orient', value: null }] });
+  const switched = await run('get_composition', { name: 'film', cameras: true, frame: 15 });
+  assert.equal(switched.cameras[0].local.orient, null);
+  assert.deepEqual(switched.cameras[0].local.target, [640, 360, 0]);
+  await run('undo', {});
+  assert.equal(text(), before);
+});
+
+test('MCP and all built-in modes can switch a covered camera to path and link its orientation', async () => {
+  for (const mode of ['external', 'design', 'compose', 'edit'] as const) {
+    const { ctx } = project(`<Camera id="walk" lens={800} target={[640,360,0]} position={[{at:0,value:[600,360,800]},{at:2,value:[700,360,700]}]}/>
+      <Camera id="cut" start={1} duration={1} lens={600} />`);
+    const by =
+      mode === 'external' ? undefined : { chat: ctx.chats.create({ engine: 'api', ...(mode === 'design' ? {} : { mode }) }, 'film').id, message: 'test' };
+    const { server } = createMcpServer(ctx, by ? { by } : {});
+    const client = new Client({ name: 'camera', version: '1' });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    try {
+      await server.connect(a);
+      await client.connect(b);
+      const { tools } = await client.listTools();
+      const call = async (name: string, input: Record<string, unknown>) => {
+        const res = await client.callTool(tools.some((t) => t.name === name) ? { name, arguments: input } : { name: 'run', arguments: { name, input } });
+        assert.ok(!res.isError, mode + ' ' + name + ' ' + JSON.stringify(res.content));
+        const part = Array.isArray(res.content) && res.content[0];
+        assert.equal(part.type, 'text');
+        return String(part.text);
+      };
+      const element = 'walk',
+        composition = 'film';
+      await call('edit_elements', { composition, elements: [{ element, props: { orient: 'path', target: null } }] });
+      const plan = JSON.parse(await call('get_composition', { name: composition, frame: 45, element, cameras: true })) as CameraPlan;
+      assert.equal(plan.active, 'cut');
+      assert.deepEqual(
+        plan.cameras.map((c) => c.id),
+        [element],
+      );
+      const { local, world } = plan.cameras[0]!;
+      assert.equal(local.orient, 'path');
+      assert.equal(local.target, null);
+      nearVec(world.forward, [Math.SQRT1_2, 0, -Math.SQRT1_2]);
+      assert.match(await call('link', { composition, element, attr: 'orient', t: 1.5 }), /attr=orient/);
+    } finally {
+      await client.close();
+      await server.close();
+      await ctx.renderer.close();
+    }
+  }
 });

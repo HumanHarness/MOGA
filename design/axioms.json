@@ -168,6 +168,7 @@
         "core/tsx-retime.ts",
         "core/tsx-migrate.ts",
         "core/tsx-speed.ts",
+        "core/tsx-freeze.ts",
         "core/tsx-sounds.ts",
         "core/tsx-world.ts",
         "core/node-places.ts",

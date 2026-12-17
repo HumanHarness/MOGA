@@ -3,10 +3,11 @@ import { type JSX, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { valueOf } from '../../core/tsx-values.ts';
+import { Segmented } from '../ui/tabs';
 import { Button } from '../ui/button';
 import { NumberField } from '../ui/scrub';
 import { editTsx, tsxFormat, tsxState } from './tsx-open';
-import { lensPx, optics } from './tsx-transform-3d';
+import { lensPx, optics, orientationEdit, type Facing } from './tsx-transform-3d';
 
 export function showSection(next: Set<string>, id: string, attr: string) {
   if (!tsxState().tree?.root[0]?.children.some((c) => c.id === id && c.tag === 'Camera')) return;
@@ -35,7 +36,8 @@ function CameraGroup(props: Values & { lens: boolean }) {
   const ValueRow = props.row;
   const key = (props.lens ? '@lens/' : '@transform/') + props.node.id;
   const expanded = () => props.opened().has(key) !== props.lens;
-  const names = () => props.names.filter((n) => optics.has(n) === props.lens && !['parent', 'off', 'solo', 'locked', 'motionBlurOff', 'label'].includes(n));
+  const names = () =>
+    props.names.filter((n) => optics.has(n) === props.lens && !['parent', 'off', 'solo', 'locked', 'motionBlurOff', 'label', 'orient'].includes(n));
   return (
     <View>
       <View class="flex-row ml-(--space-4)">
@@ -48,6 +50,9 @@ function CameraGroup(props: Values & { lens: boolean }) {
         />
       </View>
       <If when={expanded()}>
+        <If when={!props.lens}>
+          <CameraOrientation node={props.node} />
+        </If>
         <Each of={names().map((name) => ({ name, src: props.sources[name]! }))} key={(x) => x.name + '=' + x.src}>
           {(x: () => { name: string; src: string }) => (
             <View>
@@ -59,6 +64,33 @@ function CameraGroup(props: Values & { lens: boolean }) {
           )}
         </Each>
       </If>
+    </View>
+  );
+}
+
+function CameraOrientation(props: { node: TsxEl }) {
+  const mode = (): Facing => (props.node.attrs.orient !== undefined ? 'path' : props.node.attrs.target !== undefined ? 'target' : 'manual');
+  const choose = (next: Facing) => {
+    const size = tsxFormat();
+    if (!size) return;
+    const sets = orientationEdit(props.node.id, mode(), next, size.width, size.height);
+    if (sets.length) void editTsx({ sets });
+  };
+  return (
+    <View class="flex-row flex-wrap items-center justify-between gap-(--space-1) ml-(--space-4)">
+      <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-foreground">
+        {mode() === 'manual' ? tr('timeline.camera_manual') : mode() === 'target' ? tr('timeline.camera_aim') : tr('timeline.camera_path')}
+      </Text>
+      <Segmented
+        value={mode()}
+        items={[
+          { value: 'manual', label: tr('timeline.camera_manual'), icon: 'rotate-3d' },
+          { value: 'target', label: tr('timeline.camera_aim'), icon: 'crosshair' },
+          { value: 'path', label: tr('timeline.camera_path'), icon: 'spline' },
+        ]}
+        onChange={choose}
+        testID={'camera-orient-' + props.node.id}
+      />
     </View>
   );
 }

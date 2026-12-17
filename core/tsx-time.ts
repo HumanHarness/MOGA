@@ -99,7 +99,7 @@ const num = (n: number) => `{${round(n)}}`;
 const clipTime = (el: TsxEl, n: number) => (el.tag === 'Camera' ? `{${n}}` : num(n));
 
 /** The element's keyframe lists, each shifted by `by` seconds (a head trim keeps them at their times). */
-function shiftKeys(el: TsxEl, by: number): Record<string, string> {
+export function shiftKeys(el: TsxEl, by: number): Record<string, string> {
   const attrs: Record<string, string> = {};
   for (const [k, src] of Object.entries(el.attrs)) {
     const v = valueOf(src);
@@ -151,8 +151,8 @@ function ran(el: TsxEl, by: number): number | null {
 
 /** `el` shown `by` seconds further into what it plays, where it plays something in: its `offset` on by what it plays in
  * that time (a time remap keeps it: its keys move with it). Why not, when its speed ramps on a curve there. */
-function playedIn(el: TsxEl, attrs: Record<string, string>, by: number): Record<string, string> | { why: string } {
-  if (!playsIn(el) || el.attrs.time !== undefined) return attrs;
+export function playedIn(el: TsxEl, attrs: Record<string, string>, by: number): Record<string, string> | { why: string } {
+  if (!playsIn(el) || el.attrs.time !== undefined || by === 0) return attrs;
   const o = numberOf(el, 'offset') ?? 0;
   const r = ran(el, by);
   if (typeof o !== 'number') return attrs;

@@ -1,17 +1,19 @@
 //! Frames copied, on the thread that decoded them, into buffers the renderer's GPU reads: the drawing thread only
-//! records a copy from one into the frame's texture (#1780).
+//! records a copy from one into the frame's texture (#1780), and the frame is held in memory once (#1822).
 //!
 //! Uploaded with `Queue::write_texture`, each frame cost the drawing thread a copy of its bytes into a staging buffer
 //! wgpu made for that write, and the submit that carried it the allocation and release of that buffer: on BEAR-PC,
 //! four 4K ProRes HQ clips (33 MB a frame) took 8–12 ms in `write_texture` and 10–28 ms (up to 88) in `submit` a frame,
-//! with decoding already below the drawing (`cpu`). Here the buffers are made once and kept: one is written while it
-//! is mapped, on the decoding thread ([`stage`]), unmapped and copied from by the renderer ([`Staged::take`]), then
-//! mapped again once the GPU has read it ([`Taken::recycle`]), for the next frame.
+//! with decoding already below the drawing (`cpu`). Here the buffers are made once and kept. One is written while it
+//! is mapped, on the decoding thread ([`stage`]), and from then on holds the picture's pixels in their place: their
+//! memory goes back to the decoder's pool for the next frame. The renderer unmaps it the first time it uploads the
+//! picture and copies from it each time ([`take`]); when the picture is dropped, the buffer is mapped again once the
+//! GPU has read it and goes back for the next frame.
 //!
-//! Each renderer shares its device ([`share`]); frames are staged for the device shared last, the preview's.
-//! A frame another renderer draws, or one staged when the buffers were all in use, is uploaded from its pixels as
-//! before. A staged frame keeps its pixels too: they are what the CPU reads, and what a frame drawn again once its
-//! texture is let go is uploaded from.
+//! Each renderer shares its device ([`share`]); frames are staged for the device shared last, the preview's. A frame
+//! staged when the buffers were all in use keeps its pixels and is uploaded from them as before. A staged picture read
+//! on the CPU ([`Picture::packed`], or drawn by another renderer) is read back from its buffer ([`Staged::read`]): the
+//! preview never is, as its renderer copies on the GPU.
 
 // On the web no frame is staged: its device is not shared between threads, and there no thread decodes.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -21,7 +23,7 @@ use std::sync::{Arc, Mutex};
 use super::{Layout, Picture};
 
 /// The most bytes the buffers take: as many as the decoders may hold read ahead ([`super::AHEAD_BYTES`]), since each
-/// staged frame is one of those.
+/// staged frame is one of those, held in its buffer rather than in its pixels.
 const BUDGET: u64 = super::AHEAD_BYTES as u64;
 
 /// Rows of a buffer copied into a texture start at a multiple of this.
@@ -31,6 +33,7 @@ const ROW: u32 = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
 /// take, in use or not.
 pub struct Ring {
     device: wgpu::Device,
+    queue: wgpu::Queue,
     norm16: bool,
     free: Mutex<Free>,
 }
@@ -43,7 +46,8 @@ struct Free {
 
 impl Ring {
     /// Copies `pic`'s pixels into a buffer of this ring, for its renderer to copy into a texture with nothing done on
-    /// the drawing thread. Nothing when its pixels are not uploaded as they are, or the buffers take the whole budget.
+    /// the drawing thread, and lets go of the pixels (to its pool, for the next frame). Nothing when its pixels are
+    /// not uploaded as they are, or the buffers take the whole budget.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn stage(self: &Arc<Self>, pic: &mut Picture) {
         if pic.pixels.is_empty() || pic.pixels.len() != pic.layout.bytes(pic.width, pic.height) {
@@ -61,6 +65,7 @@ impl Ring {
                 let plane = Plane {
                     offset,
                     pitch,
+                    row: width * texel,
                     width,
                     height,
                 };
@@ -77,8 +82,8 @@ impl Ring {
                 .get_mapped_range_mut()
                 .expect("a free staging buffer is mapped");
             let mut from = 0;
-            for (plane, &(width, _, texel)) in planes.iter().zip(&sizes) {
-                let row = (width * texel) as usize;
+            for plane in &planes {
+                let row = plane.row as usize;
                 for y in 0..plane.height as usize {
                     let at = plane.offset as usize + y * plane.pitch as usize;
                     view.slice(at..at + row)
@@ -87,10 +92,15 @@ impl Ring {
                 }
             }
         }
+        let pixels = std::mem::take(&mut pic.pixels);
+        if let Some(pool) = &pic.pool {
+            pool.give(pixels);
+        }
         pic.staged = Some(Staged {
             ring: self.clone(),
-            buffer: Mutex::new(Some(buffer)),
+            state: Mutex::new(Some((buffer, true))),
             planes,
+            size: offset,
         });
     }
 
@@ -143,9 +153,10 @@ impl Ring {
 static SHARED: Mutex<Option<Arc<Ring>>> = Mutex::new(None);
 
 /// Makes `device` the one frames are staged for from now on, in the ring returned.
-pub fn share(device: &wgpu::Device) -> Arc<Ring> {
+pub fn share(device: &wgpu::Device, queue: &wgpu::Queue) -> Arc<Ring> {
     let ring = Arc::new(Ring {
         device: device.clone(),
+        queue: queue.clone(),
         norm16: device
             .features()
             .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM),
@@ -164,6 +175,8 @@ pub struct Plane {
     pub offset: u64,
     /// Bytes from one row to the next: a multiple of [`wgpu::COPY_BYTES_PER_ROW_ALIGNMENT`].
     pub pitch: u32,
+    /// Bytes of a row's pixels, as the picture's pixels pack them.
+    pub row: u32,
     pub width: u32,
     pub height: u32,
 }
@@ -192,11 +205,15 @@ fn planes(pic: &Picture, norm16: bool) -> Vec<(u32, u32, u32)> {
     }
 }
 
-/// A frame's pixels in a buffer of the renderer's device, written and still mapped until the renderer takes it.
+/// A frame's pixels in a buffer of the renderer's device, in place of the picture's own: mapped as its decoder wrote
+/// it until a renderer first takes it, then read by the GPU as often as the picture is uploaded.
 pub struct Staged {
     ring: Arc<Ring>,
-    buffer: Mutex<Option<wgpu::Buffer>>,
+    /// the buffer, and whether it is still mapped
+    state: Mutex<Option<(wgpu::Buffer, bool)>>,
     planes: Vec<Plane>,
+    /// bytes of it the planes take
+    size: u64,
 }
 
 /// Copies `pic`'s pixels into a buffer of the shared device ([`Ring::stage`]), on the calling (decoding) thread.
@@ -209,8 +226,8 @@ pub fn stage(pic: &mut Picture) {
     }
 }
 
-/// The buffer `pic`'s decoder staged it in, unmapped for the GPU to read, when that was in `ring` and it was not taken
-/// before ([`Staged::take`]); else None, and the renderer uploads its pixels.
+/// The buffer `pic`'s decoder staged it in, unmapped for the GPU to read, when that was in `ring`; else None, and the
+/// renderer uploads its pixels ([`Picture::packed`]).
 pub fn take(pic: &Picture, ring: &Arc<Ring>) -> Option<Taken> {
     #[cfg(not(target_arch = "wasm32"))]
     return pic.staged.as_ref().and_then(|s| s.take(ring));
@@ -222,35 +239,96 @@ pub fn take(pic: &Picture, ring: &Arc<Ring>) -> Option<Taken> {
 }
 
 impl Staged {
-    /// Its buffer, unmapped for the GPU to read, when it was staged in `ring` and not taken before; else None, and the
-    /// renderer uploads the picture's pixels.
+    /// Its buffer, unmapped for the GPU to read, when it was staged in `ring`.
     pub fn take(&self, ring: &Arc<Ring>) -> Option<Taken> {
         if !Arc::ptr_eq(&self.ring, ring) {
             return None;
         }
-        let buffer = self.buffer.lock().unwrap().take()?;
-        buffer.unmap();
+        let mut state = self.state.lock().unwrap();
+        let (buffer, mapped) = state.as_mut()?;
+        if std::mem::take(mapped) {
+            buffer.unmap();
+        }
         Some(Taken {
-            ring: self.ring.clone(),
-            buffer: Some(buffer),
+            buffer: buffer.clone(),
             planes: self.planes.clone(),
         })
+    }
+
+    /// Its pixels packed as the picture's were, read on the CPU: copied back from the GPU, waiting for it (a mapping
+    /// for writing cannot be read; a buffer not yet taken is unmapped for the copy).
+    pub fn read(&self) -> Vec<u8> {
+        let mut state = self.state.lock().unwrap();
+        let Some((buffer, mapped)) = state.as_mut() else {
+            return Vec::new();
+        };
+        if std::mem::take(mapped) {
+            buffer.unmap();
+        }
+        let padded = {
+            let (device, queue) = (&self.ring.device, &self.ring.queue);
+            let back = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("moga-gpu staged frame read back"),
+                size: self.size,
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let mut enc = device.create_command_encoder(&Default::default());
+            enc.copy_buffer_to_buffer(buffer, 0, &back, 0, self.size);
+            queue.submit([enc.finish()]);
+            back.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+            if let Err(e) = device.poll(wgpu::PollType::wait_indefinitely()) {
+                eprintln!("moga-gpu: a staged frame could not be read back: {e}");
+                return Vec::new();
+            }
+            let bytes = back
+                .slice(..)
+                .get_mapped_range()
+                .expect("mapped once the device was waited on")
+                .to_vec();
+            back.destroy();
+            bytes
+        };
+        let mut packed = Vec::with_capacity(
+            self.planes
+                .iter()
+                .map(|p| (p.row * p.height) as usize)
+                .sum(),
+        );
+        for p in &self.planes {
+            for y in 0..p.height as usize {
+                let at = p.offset as usize + y * p.pitch as usize;
+                packed.extend_from_slice(&padded[at..at + p.row as usize]);
+            }
+        }
+        packed
     }
 }
 
 impl Drop for Staged {
-    /// Never taken: still mapped, free for the next frame.
+    /// Free for the next frame: at once while still mapped, else mapped again once the GPU has read it (which a
+    /// renderer's `Device::poll` runs).
     fn drop(&mut self) {
-        if let Some(b) = self.buffer.get_mut().unwrap().take() {
-            self.ring.give(b);
+        let Some((buffer, mapped)) = self.state.get_mut().unwrap().take() else {
+            return;
+        };
+        if mapped {
+            self.ring.give(buffer);
+            return;
         }
+        let (ring, back) = (self.ring.clone(), buffer.clone());
+        buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Write, move |mapped| match mapped {
+                Ok(()) => ring.give(back),
+                Err(_) => ring.lose(back),
+            });
     }
 }
 
 /// A staged frame's buffer, unmapped, for a renderer to copy its planes from.
 pub struct Taken {
-    ring: Arc<Ring>,
-    buffer: Option<wgpu::Buffer>,
+    buffer: wgpu::Buffer,
     planes: Vec<Plane>,
 }
 
@@ -265,7 +343,7 @@ impl Taken {
         let p = self.planes[i];
         enc.copy_buffer_to_texture(
             wgpu::TexelCopyBufferInfo {
-                buffer: self.buffer.as_ref().unwrap(),
+                buffer: &self.buffer,
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: p.offset,
                     bytes_per_row: Some(p.pitch),
@@ -279,27 +357,5 @@ impl Taken {
                 depth_or_array_layers: 1,
             },
         );
-    }
-
-    /// Once the copies are submitted: maps the buffer again, which wgpu does when the GPU has read it, and gives it back
-    /// for the next frame (the renderer's `Device::poll` each frame runs that).
-    pub fn recycle(mut self) {
-        let buffer = self.buffer.take().unwrap();
-        let (ring, back) = (self.ring.clone(), buffer.clone());
-        buffer
-            .slice(..)
-            .map_async(wgpu::MapMode::Write, move |mapped| match mapped {
-                Ok(()) => ring.give(back),
-                Err(_) => ring.lose(back),
-            });
-    }
-}
-
-impl Drop for Taken {
-    /// Not recycled (never submitted): it cannot be mapped while unsubmitted copies may read it, so it goes.
-    fn drop(&mut self) {
-        if let Some(b) = self.buffer.take() {
-            self.ring.lose(b);
-        }
     }
 }

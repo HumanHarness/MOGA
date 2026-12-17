@@ -48,6 +48,7 @@
     "verify:batch": "node formal/batch/check.mjs",
     "verify:node-lint": "node formal/node-lint/check.mjs",
     "verify:sync": "node formal/sync/check.mjs",
+    "verify:camera": "node formal/camera/check.mjs",
     "verify:tsx": "node formal/tsx/check.mjs",
     "verify:bake-cache": "node formal/bake-cache/check.mjs",
     "verify:frame-preview": "node formal/frame-preview/check.mjs",

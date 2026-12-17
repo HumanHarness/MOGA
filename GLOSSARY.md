@@ -312,7 +312,7 @@ The view a composition is seen through: where it looks, how far it is zoomed or 
 _Avoid_: viewport
 
 **Target**:
-The point a camera looks at, wherever it moves: a point in the world or an element it follows (After Effects' point of interest). A camera with a target is a two-node camera; one without looks where it is turned.
+The point a camera looks at, wherever it moves: a point in the world or an element it follows (After Effects' point of interest). A camera with a target is a two-node camera. A one-node camera uses manual rotation or follows its motion path (`orient="path"`).
 _Avoid_: point of interest, aim, look-at
 
 **Null**:
@@ -454,6 +454,10 @@ _Avoid_: timing function, interpolation
 **Clip speed**:
 How fast a video plays its file: 2 is twice as fast, 0 holds one frame (a freeze). Keyed, the source time is the speed integrated over time, so a change of speed eases. `speed` on a `<Video>`; set_speed sets one constant speed. 速度 in the Studio.
 _Avoid_: rate, playback rate (the 0.x `rate`, migrated to `speed`)
+
+**Freeze frame**:
+One frame of a video held for a while: a clip of the same file at speed 0. freeze_frame cuts one into a clip (two seconds by default) and the rest of the clip comes on later; a clip's tail past the end of its file holds its last frame. 定格 in the Studio.
+_Avoid_: still (a still is any frame read out as a picture), frame hold
 
 **Speed curve**:
 An ease drawn as a cubic bezier `[x1, y1, x2, y2]`, as video editors draw one: time across, the value up, two handles. On a keyframe it spans the time from the keyframe before.
