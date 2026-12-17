@@ -20,7 +20,7 @@ import { drivers, earlier, planMapping, readMap } from '../../core/tsx-mapping.t
 import { layerRef, valueOf } from '../../core/tsx-values.ts';
 import { isClock } from '../../core/tsx-time.ts';
 import { videoPath } from '../media-ids.ts';
-import { compileTsx, tsxBoxesAt, tsxProps, type TsxProp, type TsxBox, type TsxDiagnostic, type TsxElement } from '../tsx-compile.ts';
+import { tsxCameras, compileTsx, tsxBoxesAt, tsxProps, type TsxProp, type TsxBox, type TsxDiagnostic, type TsxElement } from '../tsx-compile.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { geometry } from './place.ts';
 import type { Lint } from '../../core/chat-rpc.ts';
@@ -416,6 +416,7 @@ const UNFILMED = new Set(['Camera', 'Null', 'Audio']);
 export async function tsxTimelineRows(ctx: Context, rel: string): Promise<TimelineRows> {
   const c = (await compiled(ctx, rel)).composition;
   const root = parseTsx(fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8')).root[0]!;
+  const plan = root.children.some((el) => el.tag === 'Camera') ? await tsxCameras(ctx.project.dir, rel) : null;
   const rows: TimelineRow[] = [];
   const groups: NonNullable<TimelineRows['groups']> = [];
   const keyed = (el: TsxEl) => Object.values(el.attrs).some((src) => valueOf(src).kind === 'keys');
@@ -459,6 +460,16 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       const filmed = written.some((x) => x.tag === 'Camera') && !UNFILMED.has(el.tag);
       const fixed = el.attrs.fixed === undefined ? null : valueOf(el.attrs.fixed);
       const follows = layerRef(el.attrs.parent);
+      const camera = up.length === 1 && el.tag === 'Camera' ? plan?.cameras.find((c) => c.id === el.id) : undefined;
+      const angle = el.attrs[el.tag === 'Camera' ? 'shutter' : 'motionBlur'];
+      const blurOff = valueOf(el.attrs.motionBlurOff ?? '{false}');
+      const blur =
+        angle !== undefined || el.attrs.motionBlurOff !== undefined
+          ? {
+              off: blurOff.kind === 'switch' && blurOff.on,
+              own: camera ? camera.local.shutter > 0 : !!angle && Number(angle.slice(1, -1)) !== 0,
+            }
+          : null;
       rows.push({
         id,
         label: el.id,
@@ -468,6 +479,8 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
           tag: el.tag,
           children: kids.map((k) => k.id),
           keyed: keyed(el),
+          ...(camera ? { filming: camera.effective } : {}),
+          ...(blur ? { blur } : {}),
           ...(filmed ? { depth: fixed?.kind === 'switch' && fixed.on ? ('flat' as const) : ('in' as const) } : {}),
           ...(follows ? { parent: follows } : {}),
         },

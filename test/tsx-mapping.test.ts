@@ -58,6 +58,9 @@ test('Kiko on the real MCP server and built-in toolsets: propose, guard, apply t
     const list = toolset(tools, '', undefined, mode).functions();
     if (mode) assert.ok(JSON.stringify(list.find((x) => x.function.name === 'link')?.function.parameters).includes('"compare"'));
     for (const [name, key] of [
+      ['get_composition', '"cameras"'],
+      ['get_composition', '"frame"'],
+      ['edit_elements', '"order"'],
       ['edit_elements', '"mapping"'],
       ['element_params', '"proposeMapping"'],
     ] as const) {

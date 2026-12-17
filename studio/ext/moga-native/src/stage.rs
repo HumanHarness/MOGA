@@ -1009,9 +1009,9 @@ impl GpuRenderer for Stage {
         {
             self.cued = true;
             let until = std::time::Instant::now() + Duration::from_millis(500);
-            session.painter.cue(t, PREROLL, until, |p, s| {
-                comp.frame_with(s, &mut |item, span| p.laid(item, span, None))
-            });
+            session
+                .painter
+                .cue(t, PREROLL, until, |p, s| comp.frame_lay(s, &mut *p));
         }
         let mut drawn = match session.frame_at(at) {
             Ok(drawn) => drawn,
@@ -1058,10 +1058,8 @@ impl GpuRenderer for Stage {
                     break;
                 }
                 let at = t + lead;
-                let soon = comp.frame_with(at, &mut |item, span| painter.laid(item, span, None));
-                painter.preroll_from(t, at, &soon, |p, s| {
-                    comp.frame_with(s, &mut |item, span| p.laid(item, span, None))
-                });
+                let soon = comp.frame_lay(at, &mut *painter);
+                painter.preroll_from(t, at, &soon, |p, s| comp.frame_lay(s, &mut *p));
             }
         }
         // the engine submits its own work, before NSH submits the frame's encoder and shows the frame

@@ -6,6 +6,7 @@ import { TRANSFORM } from './tsx-layers';
 import { Picker } from '../ui/select';
 import { findElement } from '../../core/tsx-attr.ts';
 import { windowOf } from '../../core/tsx-time.ts';
+import { rows as timelineData, rowsOf } from './timeline-rows';
 import { cameraAt } from '../../core/tool-mapping.ts';
 import { controlSections } from '../../core/tool-console.ts';
 import { ConsoleControl } from './control-console';
@@ -35,6 +36,7 @@ import { valueOf } from '../../core/tsx-values.ts';
 import { byName, focusParam, lookOf, params, stopHere, toggleKey, type Param } from './params';
 import { PARAM_LOOK } from '../ui/param-look';
 import { attributes, keyCounts, layersOf, propertyControl } from './tsx-keys';
+import { cameraLabel, CameraValues, showSection } from './camera-values';
 import { transformOf } from './tsx-transform-3d';
 import { shownPhase } from './tsx-phase';
 import { layersPick, pickedLayer, pickedLayers, pickedNode } from './tsx-pick';
@@ -87,6 +89,7 @@ export function revealParam(x: Param | null) {
   const next = new Set(opened());
   const [layer, node] = x.name.split('/');
   const owner = x.owner ?? layer!;
+  if (owner) showSection(next, owner, x.name.split('/').at(-1)!);
   if (!owner) {
     next.delete('@layout/closed');
     next.add('@layout/global');
@@ -108,7 +111,7 @@ function scrollToParam(key: string) {
     .then(([box, at]) => {
       if (!box || !at || state.pending !== key || state.refs.get(key) !== row) return;
       state.pending = '';
-      view.scrollTo({ y: Math.max(0, state.offset + at.pagePosition.y - box.pagePosition.y - 28), animated: false });
+      view.scrollTo({ y: Math.max(0, state.offset + at.pagePosition.y - box.pagePosition.y - (key.endsWith('/lens') ? 116 : 28)), animated: false });
     })
     .catch(() => {});
 }
@@ -122,8 +125,12 @@ export function revealMapping(path: string[], attr: string) {
     state.view?.scrollTo({ y: 0, animated: false });
     state.pending = '';
   } else {
-    if (path.length === 1) revealAttribute(path[0]!);
-    else reveal(path[0]!, path.at(-1)!);
+    if (path.length === 1) {
+      const next = new Set(opened());
+      next.add(groupKey(path[0]!));
+      showSection(next, path[0]!, attr);
+      remember(next);
+    } else reveal(path[0]!, path.at(-1)!);
     scrollToParam(key);
   }
 }
@@ -267,7 +274,7 @@ function SingleControl(props: { layer: string; inset?: boolean }) {
     const list = all(),
       file = tsxOpen();
     if (!file || !list.some((it) => it.at.camera)) return list;
-    const camera = cameraAt(file.tree, playhead());
+    const camera = cameraAt(file.tree, playhead(), file.path === rowsOf() || file.path === 'compositions/' + rowsOf() + '.tsx' ? timelineData() : null);
     return list.filter((it) => !it.at.camera || it.element === camera);
   });
   const pick = computed(() => {
@@ -680,26 +687,35 @@ function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: 
           </Branch>
         }
       >
-        {/* a row is made again when its source changes: its field is the kind the new source is */}
-        <Each of={names().map((name) => ({ name, src: sourceOf(name) }))} key={(x: { name: string; src: string }) => `${x.name}=${x.src}`}>
-          {(x: () => { name: string; src: string }) => (
-            <If
-              when={x().name === 'scale' && oneScale()}
-              else={
-                <ValueRow
-                  last={!props.more && names().at(-1) === x().name}
-                  layer={props.layer}
-                  tag={props.node.tag}
-                  node={props.node.id}
-                  name={x().name}
-                  src={x().src}
-                />
-              }
-            >
-              <ScaleRow last={!props.more && names().at(-1) === x().name} node={props.node} sources={sources()} />
-            </If>
-          )}
-        </Each>
+        <If
+          when={!props.layer && !props.only && props.node.tag === 'Camera'}
+          else={
+            <View>
+              {/* a row is made again when its source changes: its field is the kind the new source is */}
+              <Each of={names().map((name) => ({ name, src: sourceOf(name) }))} key={(x: { name: string; src: string }) => `${x.name}=${x.src}`}>
+                {(x: () => { name: string; src: string }) => (
+                  <If
+                    when={x().name === 'scale' && oneScale()}
+                    else={
+                      <ValueRow
+                        last={!props.more && names().at(-1) === x().name}
+                        layer={props.layer}
+                        tag={props.node.tag}
+                        node={props.node.id}
+                        name={x().name}
+                        src={x().src}
+                      />
+                    }
+                  >
+                    <ScaleRow last={!props.more && names().at(-1) === x().name} node={props.node} sources={sources()} />
+                  </If>
+                )}
+              </Each>
+            </View>
+          }
+        >
+          <CameraValues node={props.node} names={names()} sources={sources()} opened={opened} toggle={toggle} row={ValueRow} />
+        </If>
       </If>
     </View>
   );
@@ -741,7 +757,11 @@ function ValueRow(props: { last: boolean; tag: string; layer: string; node: stri
         <PropertyRow
           p={params() ?? undefined}
           x={x()}
-          label={props.name}
+          label={
+            props.tag === 'Camera'
+              ? cameraLabel(props.name) + ((props.name === 'lens' && v().kind !== 'text') || props.name === 'aperture' ? ' px' : '')
+              : props.name
+          }
           id={id()}
           focusId={id() + '-focus'}
           field={x()?.type === 'color' ? 'color' : x()?.type === 'boolean' ? 'boolean' : control().field}
