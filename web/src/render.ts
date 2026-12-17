@@ -139,7 +139,11 @@ export class Renderer extends EventEmitter {
     }
   }
   /** A picture or a video's frame at t for look, decoded in the tab where the desktop asks ffmpeg (ops/registry/look.ts). */
-  mediaStill(file: string, out: string, o: { t?: number; region?: { x: number; y: number; w: number; h: number }; crop?: boolean } = {}): Promise<string> {
+  mediaStill(
+    file: string,
+    out: string,
+    o: { colour?: string; t?: number; region?: { x: number; y: number; w: number; h: number }; crop?: boolean } = {},
+  ): Promise<string> {
     return mediaStill(file, out, o);
   }
   /** Done with a page from page() (lint's render checks, ops/verify.ts): the tab keeps no warm pages, so it closes. */

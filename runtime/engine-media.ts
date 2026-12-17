@@ -141,7 +141,7 @@ const FORMATS: Record<string, { depth: number; sampling: Ycbcr['sampling'] }> = 
  *   browser fills in BT.709 for an untagged frame, where ffmpeg and the native backends take BT.601).
  * Null otherwise (the browser's RGBA then), or when the browser will not copy its planes.
  */
-async function ycbcr(
+export async function ycbcr(
   frame: VideoFrame,
   tagged: VideoColorSpaceInit,
   interpreted: boolean,
