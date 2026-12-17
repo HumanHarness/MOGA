@@ -13,6 +13,7 @@ import { tmpProject } from './helpers.ts';
 import * as history from '../ops/history.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { printTree } from '../core/tsx-tree.ts';
+import { anchor, pathAttrs } from '../core/pen.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const REPO = path.resolve(import.meta.dirname, '..');
@@ -60,6 +61,20 @@ test("undo leaves another device's later change to another attribute where it is
   await run('undo', {});
   assert.equal(attr('plate', 'radius'), '{28}');
   assert.equal(attr('words', 'text'), '"Changed elsewhere"');
+});
+
+test('one undo removes a finished path with its layer and wires, or restores a converted shape', async () => {
+  const path = 'compositions/layers.tsx';
+  const before = parseTsx(fs.readFileSync(file, 'utf8'));
+  const attrs = pathAttrs([anchor([20, 30]), anchor([100, 200], 10, 12)], false);
+  await run('write_tsx_nodes', { path, layer: null, edit: { edit: 'add', node: { id: 'pen', tag: 'Path', attrs } } });
+  assert.equal(attr('outline', 'd'), attrs.d);
+  await run('undo', {});
+  assert.deepEqual(parseTsx(fs.readFileSync(file, 'utf8')), before);
+  await run('convert_path', { path, element: 'badge/bar' });
+  assert.ok(attr('bar', 'd'));
+  await run('undo', {});
+  assert.deepEqual(parseTsx(fs.readFileSync(file, 'utf8')), before);
 });
 
 test('a diff between versions names the element and attribute that changed', async () => {

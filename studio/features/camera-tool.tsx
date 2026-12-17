@@ -9,10 +9,13 @@
 // (camera_rig); while the drag is held the stage draws the camera moved (tuned, not written), and letting go writes one
 // move_camera, one undo, through the held-value state machine as the transform box does (held-camera.ts). The
 // geometry is core/camera-moves.ts, the same the operation uses, so what is drawn is what is written.
-import { signal, untracked, type MouseEvent, type WheelEvent } from 'nsh';
+import { untracked, type MouseEvent, type WheelEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { dollyBy, type Move } from '../../core/camera-moves.ts';
 import { op } from '../api';
+
+import { canDraw, finishPen } from './pen-tool';
+import { cameraTool, pickTool, setPickTool, type CameraToolName } from './preview-pick';
 import { here } from '../scope';
 import { playhead, refresh, tell, timelineComposition } from '../store';
 import type { Point } from '../ui/spot';
@@ -23,9 +26,15 @@ import { cancelCamera, dropCamera, holdCamera, type CameraDrag, type Rigged } fr
 import { rows } from './timeline-rows';
 import { errorWords } from './error-words';
 
-export type CameraToolName = 'select' | 'orbit' | 'pan' | 'dolly';
+export { cameraTool, type CameraToolName } from './preview-pick';
 const TOOLS: CameraToolName[] = ['select', 'orbit', 'pan', 'dolly'];
-export const cameraTool = signal<CameraToolName>('select');
+
+export function selectTool(tool: CameraToolName | 'pen') {
+  if (tool === 'pen' && !canDraw()) return;
+  if (tool !== 'pen') finishPen();
+  if (pickTool() === 'hand') setPickTool('box');
+  cameraTool.set(tool);
+}
 
 /** Degrees an orbit turns for each screen point the pointer moves, as After Effects' orbit feels. */
 const TURN_PER_POINT = 0.3;
@@ -38,22 +47,28 @@ export const hasCamera = () => !!rows()?.rows.some((r) => r.tsx?.tag === 'Camera
 /** The next tool (Shift+V), round to select; nothing without a camera. */
 export function nextCameraTool() {
   if (!untracked(hasCamera)) return;
-  cameraTool.set(TOOLS[(TOOLS.indexOf(untracked(cameraTool)) + 1) % TOOLS.length]!);
+  const tool = untracked(cameraTool);
+  selectTool(TOOLS[(TOOLS.indexOf(tool === 'pen' ? 'select' : tool) + 1) % TOOLS.length]!);
 }
 
 /** The tools, in the preview header while the composition shown has a camera. */
-export function CameraTools() {
+export function CameraTools(props: { on: boolean }) {
   return (
-    <If when={hasCamera()}>
-      <Segmented
+    <If when={hasCamera() || (props.on && canDraw())}>
+      <Segmented<CameraToolName | 'pen'>
         value={cameraTool()}
         items={[
-          { value: 'select', label: tr('preview.camera_select'), icon: 'mouse-pointer-2' },
-          { value: 'orbit', label: tr('preview.camera_orbit'), icon: 'rotate-3d' },
-          { value: 'pan', label: tr('preview.camera_pan'), icon: 'hand' },
-          { value: 'dolly', label: tr('preview.camera_dolly'), icon: 'move-3d' },
+          { value: 'select', label: tr('preview.camera_select') + ' (V)', icon: 'mouse-pointer-2' },
+          ...(props.on && canDraw() ? [{ value: 'pen', label: tr('preview.pen') + ' (G)', icon: 'pen-tool' } as const] : []),
+          ...(hasCamera()
+            ? ([
+                { value: 'orbit', label: tr('preview.camera_orbit'), icon: 'rotate-3d' },
+                { value: 'pan', label: tr('preview.camera_pan'), icon: 'hand' },
+                { value: 'dolly', label: tr('preview.camera_dolly'), icon: 'move-3d' },
+              ] as const)
+            : []),
         ]}
-        onChange={(v) => cameraTool.set(v)}
+        onChange={selectTool}
         testID="camera-tool"
       />
     </If>
@@ -87,7 +102,7 @@ function draw(d: CameraDrag) {
 /** A camera tool's drag begun at `from` (screen points), with `tool`; null when no camera tool is on. */
 function begin(tool: CameraDrag['tool'], by: Hand, from: [number, number], k: number, width: number): CameraDrag | null {
   const name = untracked(timelineComposition);
-  if (untracked(cameraTool) === 'select' || !name || !untracked(hasCamera)) return null;
+  if (untracked(cameraTool) === 'pen' || untracked(cameraTool) === 'select' || !name || !untracked(hasCamera)) return null;
   // a drag still on (the middle button held while the left one presses) ends first, written as drawn: the held value has
   // one camera entry, and a new drag holding it while the old one does would write the old drag's camera and time with
   // the new drag's move (formal/camera-gesture, HeldIsDrag)
@@ -115,7 +130,8 @@ function begin(tool: CameraDrag['tool'], by: Hand, from: [number, number], k: nu
  * it. */
 export function cameraPress(e: Point, k: number, width: number): boolean {
   wheelDone();
-  return !!begin(untracked(cameraTool), 'left', [e.locationX, e.locationY], k, width);
+  const tool = untracked(cameraTool);
+  return tool !== 'pen' && !!begin(tool, 'left', [e.locationX, e.locationY], k, width);
 }
 
 /** The mouse moved over the frame: with a camera tool on, a middle-button drag begun with Alt held pans, whichever

@@ -349,6 +349,7 @@ export function unwrap(v: unknown, op?: Operation): Record<string, unknown> | un
  * short; the details are in the guides (skills/<name>/SKILL.md), read on demand with lookup. MOGA's own agent has its
  * own system prompt (agent/chat.ts). */
 export const guide = (guides = guideNames()) => `How to work with MOGA, in few calls:
+- Draw any outline with <Path d="…"> relative to x,y. Keyframe d with matching anchors or use <Morph> for different outlines. convert_path turns a static Rect, Ellipse, Star or Polygon into a Path.
 - Plan the film first (shots with times, exact words, look), then build it in a few large calls, not many small ones. An empty project has nothing to search: do not list templates, tokens or examples there. Read a guide only for its details, all you need in one call: lookup { ref: ["skill:elements", "skill:explainer"] }. Guides: ${guides}.
 - For TSX cuts use get_composition {name, cameras:true, frame} for active id, gaps and effective [start,end) frames. Use element to inspect one Camera even while another films. For a moving Camera key position with [{at,value:[x,y,z]}] and write orient="path" with no target; to aim, write target={[x,y,z]} with no orient; with neither it turns by its own rotation. Inspect world.forward at turns.
 - To orbit a subject, add_null at its centre, add_camera, set_parent before keying rotateY on the Null. Check camera_rig at a few times and look at the frames. Link to the keyed property with link.

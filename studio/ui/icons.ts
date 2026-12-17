@@ -144,6 +144,7 @@ import audioLines from '../icons/audio-lines.svg';
 import chartNoAxesGantt from '../icons/chart-no-axes-gantt.svg';
 import move from '../icons/move.svg';
 import pencilLine from '../icons/pencil-line.svg';
+import penTool from '../icons/pen-tool.svg';
 import terminal from '../icons/terminal.svg';
 import fileText from '../icons/file-text.svg';
 import listChecks from '../icons/list-checks.svg';
@@ -386,6 +387,7 @@ export const ICONS = {
   'chart-no-axes-gantt': chartNoAxesGantt,
   move: move,
   'pencil-line': pencilLine,
+  'pen-tool': penTool,
   terminal: terminal,
   'file-text': fileText,
   'list-checks': listChecks,

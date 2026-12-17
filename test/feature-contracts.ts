@@ -219,7 +219,7 @@ export const reviewed = {
     person: 'clip_height clean interpret_media',
   },
   // an agent edits the composition's file (issue #1856): the element-by-element edits are the person's, in the Studio
-  refactor: { both: 'convert_text', person: 'edit_tsx move_element' },
+  refactor: { both: 'convert_text', external: 'convert_path', person: 'edit_tsx move_element' },
   structure: {
     both: [
       'separate_compositions put_composition new_composition set_format set_label nest_composition nest_elements',

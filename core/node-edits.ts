@@ -547,6 +547,14 @@ export function editTop(comp: TsxEl, e: NodeEdit): Written {
   const put = (children: TsxEl[]): Written => ({ ok: true, layer: { ...comp, children } });
   switch (e.edit) {
     case 'add': {
+      if (e.node.tag === 'Path') {
+        if (comp.children.some((c) => c.tag === 'Track')) return refuse('A path needs a layer composition');
+        if (comp.children.some((c) => c.id === e.node.id)) return refuse('That layer id is taken');
+        const { start, ...attrs } = e.node.attrs ?? {};
+        const layer = newLayer(e.node.id, start ? { start } : {});
+        const added = addNode(layer, { tag: 'Path', id: 'outline', attrs }, e.inputs);
+        return added.ok ? put([...comp.children, added.layer]) : added;
+      }
       if (!NOTES.has(e.node.tag)) return refuse(`straight in the composition this writes a <Note>, a <Section> or a <Marker>, not <${e.node.tag}>`);
       if (comp.children.some((c) => c.id === e.node.id)) return refuse(`\`${e.node.id}\` is taken in the composition`);
       if (e.inputs?.length) return refuse(`a <${e.node.tag}> takes no inputs`);

@@ -2422,6 +2422,16 @@ preview.camera_tools:
   de: 'Kamerawerkzeug'
   fr: 'Outil caméra'
   pt: 'Ferramenta de câmera'
+preview.pen:
+  en: 'Pen'
+  zh: '钢笔'
+  zh-Hant: '鋼筆'
+  ja: 'ペン'
+  ko: '펜'
+  es: 'Pluma'
+  de: 'Zeichenstift'
+  fr: 'Plume'
+  pt: 'Caneta'
 preview.camera_select:
   en: 'Select'
   zh: '选择'

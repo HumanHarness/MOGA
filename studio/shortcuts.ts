@@ -40,7 +40,8 @@ import { closePickedGap, toggleMagnetic } from './features/timeline-gaps';
 import { moveLayer, splitPicked, trimToPlayhead } from './features/timeline-split';
 import { copyPicked, duplicatePicked, pasteElements } from './features/timeline-paste';
 import { groupPicked, ungroupPicked } from './features/timeline-group';
-import { nextCameraTool } from './features/camera-tool';
+import { finishPen, undoPoint } from './features/pen-tool';
+import { nextCameraTool, selectTool } from './features/camera-tool';
 import { setParamsView, snapping } from './features/params';
 import { fitTime, zoomTimeIn, zoomTimeOut } from './features/timeline-view';
 import { canvasZoom, spaceOverPreview } from './features/preview-zoom';
@@ -270,7 +271,7 @@ export const ACTIONS: Action[] = [
       return tr('shortcut.say');
     },
     keys: 'enter',
-    run: () => void focusSay(),
+    run: () => void (finishPen() || focusSay()),
   },
   {
     id: 'focus',
@@ -392,7 +393,7 @@ export const ACTIONS: Action[] = [
     // keyframes picked on the timeline (held-picked.ts), else what is picked leaves the composition; one undo brings it
     // back
     keys: 'backspace',
-    run: () => void (deleteFocusedKey() || deletePickedKeys() || closePickedGap() || deletePicked()),
+    run: () => void (undoPoint() || deleteFocusedKey() || deletePickedKeys() || closePickedGap() || deletePicked()),
   },
   {
     id: 'ripple-delete',
@@ -492,6 +493,26 @@ export const ACTIONS: Action[] = [
     run: () => void (pasteKeys() || pasteElements()),
   },
   {
+    id: 'pen',
+    get label() {
+      return tr('preview.pen');
+    },
+    keys: 'g',
+    run: () => {
+      if (free()) selectTool('pen');
+    },
+  },
+  {
+    id: 'select-tool',
+    get label() {
+      return tr('preview.camera_select');
+    },
+    keys: 'v',
+    run: () => {
+      if (free()) selectTool('select');
+    },
+  },
+  {
     id: 'camera-tool',
     get label() {
       return tr('shortcut.camera_tool');
@@ -532,6 +553,7 @@ export const ACTIONS: Action[] = [
     // 批注's toolbar closes first, leaving what is picked as it was
     run: () => {
       // the words opened on a pick close first, leaving the pick
+      if (finishPen()) return;
       if (subject()) subject.set(null);
       else if (!writing() || !(selection() || keyPicked().size)) selection.set(null);
       writing.set(null);

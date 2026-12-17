@@ -18,9 +18,9 @@ import { ZoomMenu } from './preview-zoom';
 
 /** How wide the switches are in the header, side by side (two icon segments each, the labels button, and the gaps
  * between), with a little air: they show inline only when the header's free space holds them. */
-const INLINE_W = 280;
+const INLINE_W = 360;
 /** And the camera tools' four segments beside them, when the composition has a camera. */
-const CAMERA_W = 150;
+const CAMERA_W = 115;
 
 function Section(props: { title: string; children: JSX.Element }) {
   return (
@@ -47,7 +47,7 @@ export function PreviewTools(props: { on: boolean }) {
       <View class="min-w-0 flex-1 flex-row items-center justify-end" onLayout={(e) => free.set(e.bounds.size.width)} testID="preview-tools-room">
         <If when={any() && fits()}>
           <View class="flex-row items-center gap-(--space-2)" testID="preview-tools-inline">
-            <CameraTools />
+            <CameraTools on={props.on} />
             <If when={props.on}>
               <PickMode />
               <PickTool />
@@ -85,9 +85,9 @@ export function PreviewTools(props: { on: boolean }) {
           }
         >
           <View class="gap-(--space-5)" testID="preview-tools-panel">
-            <If when={hasCamera()}>
-              <Section title={tr('preview.camera_tools')}>
-                <CameraTools />
+            <If when={hasCamera() || props.on}>
+              <Section title={tr(hasCamera() ? 'preview.camera_tools' : 'preview.tools')}>
+                <CameraTools on={props.on} />
               </Section>
             </If>
             <If when={props.on}>

@@ -462,6 +462,16 @@ tool.edit_tsx:
   de: 'TSX-Elemente bearbeiten'
   fr: 'Modifier les éléments TSX'
   pt: 'Editar elementos TSX'
+tool.convert_path:
+  en: 'Convert to path'
+  zh: '转换为路径'
+  zh-Hant: '轉換為路徑'
+  ja: 'パスに変換'
+  ko: '패스로 변환'
+  es: 'Convertir en trazado'
+  de: 'In Pfad umwandeln'
+  fr: 'Convertir en tracé'
+  pt: 'Converter em caminho'
 tool.convert_text:
   en: 'Turn text into nodes'
   zh: '把文字转为节点'
