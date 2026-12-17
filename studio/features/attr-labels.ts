@@ -98,7 +98,6 @@ const OWN: Record<string, Key> = {
   tint: 'attr.tint',
   lut: 'attr.lut',
   lutMix: 'attr.lut_mix',
-  rate: 'attr.rate',
   seed: 'attr.seed',
   angle: 'attr.angle',
   spread: 'attr.spread',
@@ -134,6 +133,7 @@ const BY_TAG: Record<string, Record<string, Key>> = {
     Audio: 'attr.time_offset',
   },
   points: { Star: 'attr.star_points' },
+  rate: { Emitter: 'attr.rate' },
   speed: { Emitter: 'attr.initial_speed' },
   seed: { Composition: 'attr.scheme' },
   start: { Trim: 'attr.trim_start' },
@@ -201,6 +201,15 @@ export function attrLabel(tag: string | undefined, attr: string): string {
   }
   const key = BY_TAG[attr]?.[t] ?? BY_TAG_ELSE[attr] ?? OWN[attr];
   return key ? tr(key) : attr;
+}
+
+/** An attribute's word when no tag is known (a call's arguments in the chat): the word most tags give it, a radius a
+ * box's corners; undefined when it has none. */
+export function attrWord(attr: string): string | undefined {
+  const ax = axis('Layer', attr);
+  if (ax) return ax;
+  const key = attr === 'radius' ? 'attr.corner_radius' : (PLACE[attr] ?? BY_TAG_ELSE[attr] ?? OWN[attr]);
+  return key ? tr(key) : undefined;
 }
 
 /** A value's name as a row shows it: its own label when something names it (a control's title, a component's schema, a

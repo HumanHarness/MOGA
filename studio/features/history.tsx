@@ -30,35 +30,13 @@ import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped } from '../scope';
 import { spot } from '../ui/spot';
 
-const OPS_WORDED = [
-  'start',
-  'outside',
-  'put_composition',
-  'patch_composition',
-  'set_props',
-  'set_keyframe',
-  'set_param',
-  'set_motion',
-  'put_asset',
-  'delete_composition',
-  'delete_asset',
-  'add_note',
-  'resolve_note',
-  'use_template',
-  'promote_example',
-  'put_strings',
-  'accept_rule',
-  'link_reference',
-  'restore',
-  'undo',
-  'redo',
-  'new_composition',
-  'set_format',
-  'nest_composition',
-] as const;
-const OPS = new Set<string>(OPS_WORDED);
-/** An operation in words, in the app's language; one without words keeps its name. */
-export const opName = (o: string) => (OPS.has(o) ? tr(`op.${o as (typeof OPS_WORDED)[number]}`) : o);
+/** An operation in words, as a version or a notice names what it did (studio/locales/op.yml, one for every operation
+ * that makes a commit: test/operation-words.test.ts); one without words keeps its name. */
+export const opName = (o: string) => {
+  const key = `op.${o}`;
+  const said = tr(key as Parameters<typeof tr>[0]);
+  return said.endsWith(key) ? o : said;
+};
 /** What a commit did, in words: a snapshot's name, the message the author wrote, or the operation and what it touched. */
 export function commitTitle(c: Commit) {
   if (c.snapshot) return c.snapshot;
