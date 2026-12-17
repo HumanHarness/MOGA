@@ -1,5 +1,6 @@
 // A clip's speed in the tab column (features/tsx-field.tsx SpeedField, docs/decisions/media.md#speed), on the web
-// target: a picked video shows its speed with the usual steps, and 2× writes set_speed, which halves the clip.
+// target: a picked video shows its speed with the usual steps, and 2× writes set_speed, which halves the clip and
+// offers the clip's sound pitch (kept or shifted, docs/decisions/media.md#speed-sound).
 // Against `moga serve --project <a project whose compositions/clip.tsx holds <Group id="clip@time" duration={8}><Video id="clip"> (8 s)>` on its
 // default port: nsh test --target web test/clip-speed.test.tsx. Pictures land in out/studio-nsh/clip-speed-*.png.
 import { expect, open, test } from 'nsh/test';
@@ -33,12 +34,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     for (const x of [0.5, 1, 2, 3, 4, 5]) expect(app.shows(`id:tsx-value-clip-speed-speed-${x}`)).toBe(true);
     await app.wait(500);
     await app.screenshot(out(`clip-speed-${colorScheme}`));
-    if (colorScheme === 'light') {
+    {
       // 2×: written by set_speed, the clip now half as long; back to 1× for the next run
       await app.press('id:tsx-value-clip-speed-speed-2');
       await app.waitFor('id:tsx-phase-ready', { timeout: 10000 });
       await app.wait(1500);
-      await app.screenshot(out('clip-speed-2x-light'));
+      await app.screenshot(out(`clip-speed-2x-${colorScheme}`));
+      expect(app.shows('id:tsx-value-clip-pitch')).toBe(true);
       await app.press('id:tsx-value-clip-speed-speed-1');
       await app.wait(1500);
     }
