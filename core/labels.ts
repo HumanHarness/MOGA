@@ -54,6 +54,47 @@ export const KIND_LABEL: Record<string, Label> = {
 };
 
 /**
+ * A composition in TSX names its elements' kinds by tag (timeline_rows' `tsx.tag`); the kind of KIND_LABEL each
+ * built-in tag takes its colour from. A tag not listed here or in NEUTRAL_TAGS is an imported composition or
+ * component, which is a composition.
+ */
+export const TAG_KIND: Record<string, string> = {
+  Text: 'text',
+  Layer: 'shape',
+  Rect: 'shape',
+  Ellipse: 'shape',
+  Polygon: 'shape',
+  Star: 'shape',
+  Path: 'shape',
+  Morph: 'shape',
+  Union: 'shape',
+  Intersect: 'shape',
+  Subtract: 'shape',
+  Xor: 'shape',
+  Repeat: 'shape',
+  Row: 'shape',
+  Column: 'shape',
+  Image: 'image',
+  Video: 'video',
+  Audio: 'audio',
+  Html: 'html',
+  Shader: 'code',
+  Emitter: 'motion',
+  Solver: 'motion',
+  Instances: 'motion',
+  Grade: 'adjustment',
+  Blur: 'adjustment',
+  Glow: 'adjustment',
+  Shadow: 'adjustment',
+  Displace: 'adjustment',
+  Composition: 'composition',
+};
+/** Tags with no colour of their own, drawn neutral: a group (a folder of rows that draws nothing), a camera and a null
+ * (helpers that are never drawn), and a layer's Draw and Output nodes. An element's own label
+ * still colours it. */
+export const NEUTRAL_TAGS = ['Group', 'Camera', 'Null', 'Draw', 'Output'] as const;
+
+/**
  * Where each label's colours come from in tokens/m3e.json: a seed and the role whose tones it takes. Its container
  * (a timeline bar) is the calm tonal-spot one; its ink (an icon) is the vibrant variant's, which still reads as its
  * hue at 16 px. Clay's ink is classic-blue fidelity's tertiary: warm-amber's vibrant tertiary turns olive.

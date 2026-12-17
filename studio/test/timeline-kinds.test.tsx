@@ -1,0 +1,58 @@
+// A composition in TSX on the timeline, as After Effects lays a layer row out (#1814): each row in its kind's colour
+// (ui/labels.ts TAG_KIND: a text, a shape, a group drawn neutral), rows 4 px apart, the state switches (eye, solo,
+// lock, mute) in columns at the row's left before its type icon and name, the 3D, motion blur and parent switches
+// right-aligned in columns, and none of those on a group, a folder of rows whose bar, open or folded, carries its
+// members' spans in their colours and folds or opens on a double press. Pictures land in out/studio-nsh/timeline-kinds-*.png.
+// Against `moga serve --project <a copy of examples/sample converted with convert_project>` on its default port:
+// nsh test --target web test/timeline-kinds.test.tsx
+import { expect, open, test } from 'nsh/test';
+
+const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+const out = (name: string) => `../out/studio-nsh/${name}.png`;
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`a TSX composition's rows: kinds' colours, switches at the left, a folder with its members (${colorScheme})`, async () => {
+    const app = await open('./timeline-kinds-entry.tsx', {
+      locale: 'zh-CN',
+      width: 1600,
+      height: 1500,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.server': SERVER, 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    });
+    await app.waitFor('id:rail-chat', { timeout: 60000 });
+    await app.keyboard.press('f6');
+    await app.press('id:rail-timeline');
+    await app.waitFor('id:timeline-head-row-mk', { timeout: 15000 });
+    await app.wait(800);
+    await app.screenshot(out(`timeline-kinds-${colorScheme}`));
+
+    // the state switches come first, then the type icon and the name
+    const eye = app.layout('id:timeline-off-word')!;
+    const type = app.layout('id:timeline-type-word')!;
+    const name = app.layout('id:timeline-name-word')!;
+    expect(eye.x).toBeLessThan(type.x);
+    expect(type.x).toBeLessThan(name.x);
+    // every row's eye in one column, and the 3D, blur and parent switches right-aligned in theirs
+    expect(Math.abs(app.layout('id:timeline-off-url')!.x - eye.x)).toBeLessThan(1);
+    const parentX = (id: string) => app.layout(`id:timeline-parent-${id}`)!.x;
+    expect(Math.abs(parentX('word') - parentX('tile'))).toBeLessThan(1);
+    // rows apart: a clip is shorter than the row it is on
+    const row = app.layout('id:timeline-row-word')!;
+    const clip = app.layout('id:timeline-clip-word')!;
+    expect(row.height - clip.height).toBeGreaterThanOrEqual(3);
+
+    // a group is a folder: no 3D, blur or parent switch, its members' spans along its bar
+    expect(app.layout('id:timeline-parent-mk')).toBeNull();
+    expect(app.layout('id:timeline-folder-stripe-mk/shape')).not.toBeNull();
+    // a double press on its bar opens it, and again folds it; its stripes stay either way
+    await app.drag('id:timeline-clip-mk', { x: 0, y: 0 });
+    await app.drag('id:timeline-clip-mk', { x: 0, y: 0 });
+    await app.waitFor('id:timeline-head-row-mk/shape', { timeout: 5000 });
+    expect(app.layout('id:timeline-folder-stripe-mk/shape')).not.toBeNull();
+    await app.screenshot(out(`timeline-kinds-open-${colorScheme}`));
+    await app.drag('id:timeline-clip-mk', { x: 0, y: 0 });
+    await app.drag('id:timeline-clip-mk', { x: 0, y: 0 });
+    await app.waitUntil(() => app.layout('id:timeline-head-row-mk/shape') === null, { timeout: 5000 });
+  });

@@ -487,7 +487,7 @@ seconds; a vertical line shows where.
 - **Colour and icon.** A layer's bar is its row's layer label colour, its type icon on the row header. A clip on a
   track is its own: its `label`, else its kind's (or the composition it shows), with its kind's icon before its name,
   whatever track it is on, since any kind goes on any track; the track's header has no type icon.
-- **Shades (the person chose D, no borders).** The lanes and the keyframe rows have no colour behind them; colour is on
+- **Shades (the person chose D, no borders).** A layer row's lane is a quiet track of its own, 4 px from the next ([§7.12](#row-header)); keyframe rows have no colour behind them; colour is on
   the bars and the picked row's name only, in four shades of the label: the part of a nested composition it does not
   show palest (container at 30%), a bar at rest (container at 70%), under the pointer (its container), picked (the
   label's own solid colour, its words in the background colour, which reads on it in light and dark). A row header's
@@ -657,25 +657,35 @@ nothing on it is pressed. It belongs to this device and is never sent to an agen
 
 <a id="row-header"></a>
 
-One per row, left of the lanes, from left to right:
+One per row, left of the lanes, from left to right (_decided 2026-12-17 by Vain, prototype A of #1814, as After
+Effects lays it out_). Rows are 4 px apart: each row's header and lane take 32 px with 2 px above and below, its lane a
+track of its own (`surface-container` at 60%), so neighbouring bars never touch.
 
-- **Chevron** (`chevron-right`, `chevron-down` when open; every collapsible in the Studio uses the chevron). Opens the
-  layer to a keyframe row for each value it can animate ([§7.13](#keyframe-rows)).
+- **Layer row switches**, four fixed columns at the row's left so they line up down the panel: visible (eye), solo,
+  lock, sound. A layer without sound leaves the last one empty. They are written in the document and act on renders
+  and exports as on the preview (what is seen is what is exported):
+  - `off`: not drawn, not heard. `solo`: while any layer of the composition is solo, only solo layers are drawn and heard.
+  - `locked`: refuses every edit to the layer (`I7` for layers), and does not change the picture.
+  - `muted`: its sound is not heard ([own sound](#own-sound)).
+  - A drag down one column sets the same switch on every row it passes, as in After Effects.
+- **Label strip**: a thin bar in the row's layer label colour.
+- The row's step in for each element it is in (a composition in TSX), then the **chevron** (`chevron-right`,
+  `chevron-down` when open; every collapsible in the Studio uses the chevron). Opens the layer to a keyframe row for
+  each value it can animate ([§7.13](#keyframe-rows)), and a group to its rows.
 - **Type icon** in its **layer label colour**: the icon of the element's kind (as on the preview's tabs), its ink the
-  element's `label`, else its kind's (`KIND_LABEL` in `core/labels.ts`). A press opens the eight labels to pick
-  from (`set_layers { label }`). No coloured square and no type in words.
+  element's `label`, else its kind's (`KIND_LABEL` in `core/labels.ts`; a composition in TSX names its kind by tag,
+  `TAG_KIND`, and a group, a camera, a null and a layer's Draw and Output are drawn neutral, `NEUTRAL_TAGS`, in the
+  secondary container). A press opens the eight labels to pick from (`set_layers { label }`). No coloured square and
+  no type in words.
 - **Name.** One line, always; too long, it is cut in the middle (`intro-title…final.mp4`) so its start and end both show
   ([§7.17](#middle-ellipsis)). A double press renames it in place (Enter keeps, Esc puts it back), as `edit_elements { name }`.
 - **Keyframe chip.** Shown only when the layer has keyframes: the keyframe icon and how many of its values have keyframes;
   its tooltip says both counts (2 个属性 · 8 个关键帧). A press opens the layer to those values' keyframe rows only (After
   Effects' U); a second press closes them. The chevron still opens every value.
-- **Layer row switches**, four fixed columns so they line up down the panel: visible (eye), solo, lock, sound. A layer
-  without sound leaves the last one empty. They are written in the document and act on renders and exports as on the
-  preview (what is seen is what is exported):
-  - `off`: not drawn, not heard. `solo`: while any layer of the composition is solo, only solo layers are drawn and heard.
-  - `locked`: refuses every edit to the layer (`I7` for layers), and does not change the picture.
-  - `muted`: its sound is not heard ([own sound](#own-sound)).
-  - A drag down one column sets the same switch on every row it passes, as in After Effects.
+- **Property switches** of a layer in a composition in TSX, right-aligned in fixed columns: 3D, motion blur, parent
+  ([camera](camera.md)). A group has none: it is a folder of rows
+  ([tsx-expressions](tsx-expressions.md#layers-and-nodes)). Its bar, open or folded alike, carries its members' spans as
+  thin stripes in their colours, and a double press on it folds or opens it, as its chevron does.
 
 A track's header (track compositions) has no type icon, since a track holds anything (_decided 2026-12-12 from the
 [E prototypes](https://claude.ai/artifact/6ghqdAobFnamyWCgmaTb3p): E1_): its **number** (from the bottom) in a chip,

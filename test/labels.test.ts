@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { COMPOSITION_ICONS, ITEM_LOOK, KIND_LABEL, LABELS, MEDIA_LOOK, componentLook } from '../core/labels.ts';
+import { COMPOSITION_ICONS, ITEM_LOOK, KIND_LABEL, LABELS, MEDIA_LOOK, NEUTRAL_TAGS, TAG_KIND, componentLook } from '../core/labels.ts';
 import { labelRows, type Labelled } from '../ops/labels.ts';
 import { seedComponent, legacyComponent, tmpProject } from './helpers.ts';
 
@@ -98,8 +98,13 @@ test("the Studio's copy of the lists is core's", () => {
     );
   assert.deepEqual(list('LABELS'), [...LABELS]);
   assert.deepEqual(list('COMPOSITION_ICONS'), [...COMPOSITION_ICONS]);
-  const kinds = Object.fromEntries([...src.matchAll(/^  (\w+): '(\w+)',$/gm)].map((m) => [m[1], m[2]]));
-  assert.deepEqual({ ...kinds, composition: 'blue' }, KIND_LABEL);
+  const map = (name: string) => {
+    const body = src.slice(src.indexOf(`export const ${name}`), src.indexOf('\n};', src.indexOf(`export const ${name}`)));
+    return Object.fromEntries([...body.matchAll(/^  (\w+): '(\w+)',$/gm)].map((m) => [m[1], m[2]]));
+  };
+  assert.deepEqual({ ...map('KIND_LABEL'), composition: 'blue' }, KIND_LABEL);
+  assert.deepEqual(map('TAG_KIND'), TAG_KIND);
+  assert.deepEqual(list('NEUTRAL_TAGS'), [...NEUTRAL_TAGS]);
   // and the Marketplace's looks for what a package holds
   const look = (name: string) =>
     JSON.parse(
@@ -111,6 +116,16 @@ test("the Studio's copy of the lists is core's", () => {
     );
   assert.deepEqual(look('ITEM_LOOK'), ITEM_LOOK);
   assert.deepEqual(look('MEDIA_LOOK'), MEDIA_LOOK);
+});
+
+test('every TSX tag the timeline colours by takes a kind that has a colour, and none is also drawn neutral', () => {
+  for (const [tag, kind] of Object.entries(TAG_KIND)) assert.ok(KIND_LABEL[kind], `${tag} -> ${kind}`);
+  for (const tag of NEUTRAL_TAGS) assert.equal(TAG_KIND[tag], undefined, tag);
+  // the tags a converted project's rows carry (examples/sample's el-ch1, el-outro) each have a colour
+  assert.deepEqual(
+    ['Text', 'Rect', 'Morph', 'Video', 'Audio', 'Image'].map((t) => KIND_LABEL[TAG_KIND[t]!]),
+    ['purple', 'amber', 'amber', 'clay', 'pink', 'green'],
+  );
 });
 
 test("a component's chip: its schema's label and icon, else teal and the component mark, round the wheel in a pack", () => {

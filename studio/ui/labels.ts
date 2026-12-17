@@ -44,6 +44,47 @@ export const KIND_LABEL: Record<string, Label> = {
   composition: DEFAULT_LABEL,
 };
 
+/**
+ * A composition in TSX names its elements' kinds by tag (timeline_rows' `tsx.tag`); the kind of KIND_LABEL each
+ * built-in tag takes its colour from. A tag not listed here or in NEUTRAL_TAGS is an imported composition or
+ * component, which is a composition.
+ */
+export const TAG_KIND: Record<string, string> = {
+  Text: 'text',
+  Layer: 'shape',
+  Rect: 'shape',
+  Ellipse: 'shape',
+  Polygon: 'shape',
+  Star: 'shape',
+  Path: 'shape',
+  Morph: 'shape',
+  Union: 'shape',
+  Intersect: 'shape',
+  Subtract: 'shape',
+  Xor: 'shape',
+  Repeat: 'shape',
+  Row: 'shape',
+  Column: 'shape',
+  Image: 'image',
+  Video: 'video',
+  Audio: 'audio',
+  Html: 'html',
+  Shader: 'code',
+  Emitter: 'motion',
+  Solver: 'motion',
+  Instances: 'motion',
+  Grade: 'adjustment',
+  Blur: 'adjustment',
+  Glow: 'adjustment',
+  Shadow: 'adjustment',
+  Displace: 'adjustment',
+  Composition: 'composition',
+};
+/** Tags with no colour of their own, drawn neutral: a group (a folder of rows that draws nothing), a camera and a null
+ * (helpers that are never drawn), and a layer's Draw and Output nodes. An element's own label
+ * still colours it. */
+export const NEUTRAL_TAGS = ['Group', 'Camera', 'Null', 'Draw', 'Output'] as const;
+
 /** Each kind of item a package holds, as the Marketplace shows it (core/labels.ts ITEM_LOOK; a bundle is blue). */
 export const ITEM_LOOK = {
   bundle: { label: 'blue', icon: 'box' },
@@ -67,8 +108,8 @@ export const MEDIA_LOOK = {
  * thinly over a picture (a pick box: picked, or only under the pointer).
  */
 export type Look = {
-  ink: `label-${Label}`;
-  onTone: `on-label-${Label}-container`;
+  ink: `label-${Label}` | 'muted-foreground';
+  onTone: `on-label-${Label}-container` | 'on-secondary-container';
   fill: string;
   fillSoft: string;
   on: string;
@@ -189,6 +230,22 @@ export const LOOK: Record<Label, Look> = {
   },
 };
 
+/** What has no colour of its own (NEUTRAL_TAGS: a group, a camera, a null) as it is drawn: the secondary container,
+ * so it reads apart from all eight labels in light and dark. */
+export const NEUTRAL_LOOK: Look = {
+  ink: 'muted-foreground',
+  onTone: 'on-secondary-container',
+  fill: 'bg-secondary-container',
+  fillSoft: 'bg-secondary-container/70',
+  on: 'text-on-secondary-container',
+  wash: 'bg-secondary-container/40',
+  box: 'bg-muted-foreground/25',
+  boxSoft: 'bg-muted-foreground/12',
+  solid: 'bg-muted-foreground',
+  hover: 'hover:bg-secondary-container/70',
+  pale: 'bg-secondary-container/30',
+};
+
 const isLabel = (v: unknown): v is Label => typeof v === 'string' && (LABELS as readonly string[]).includes(v);
 const isIcon = (v: unknown): v is CompositionIcon => typeof v === 'string' && (COMPOSITION_ICONS as readonly string[]).includes(v);
 /** A composition's label and icon as the server gave them, or the defaults. */
@@ -197,5 +254,9 @@ export const labelOf = (v: unknown): Label => (isLabel(v) ? v : DEFAULT_LABEL);
 export const iconOfComposition = (v: unknown) => (v === 'track-composition' || isIcon(v) ? v : DEFAULT_ICON);
 /** A component's own icon (its schema's x-moga-icon, core/labels.ts COMPONENT_ICONS): the component mark or a composition's. */
 export const isComponentIcon = (v: unknown): v is 'component' | CompositionIcon => v === 'component' || isIcon(v);
-/** A kind of element or asset's colour (undefined: one with no colour of its own, drawn as before). */
-export const kindLabel = (kind: string | undefined): Label | undefined => (kind ? KIND_LABEL[kind] : undefined);
+/** A kind of element or asset's colour, by its kind or its TSX tag (undefined: one with no colour of its own, drawn as
+ * before). */
+export const kindLabel = (kind: string | undefined): Label | undefined => (kind ? (KIND_LABEL[kind] ?? KIND_LABEL[TAG_KIND[kind] ?? '']) : undefined);
+/** A TSX element's kind by its tag, for its colour (TAG_KIND): null for a tag drawn neutral (NEUTRAL_TAGS), a
+ * composition for an imported one. */
+export const tagKind = (tag: string): string | null => TAG_KIND[tag] ?? ((NEUTRAL_TAGS as readonly string[]).includes(tag) ? null : 'composition');
