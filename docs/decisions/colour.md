@@ -382,7 +382,7 @@ curve and one camera gamut, kept with the file. What a clip is drawn as: its int
     and ALEXA 35 `SM0001C026_231013_150841_p12SO.mxf`. A large fill item after the descriptor is harmless.
     [FUJIFILM GFX ETERNA, p. 22](https://dl.fujifilm-x.com/support/lut/GFX_ETERNA_WhitePaper_260206_v101.pdf#page=22)
     gives the labels for F-Log and F-Log2. F-Log2 C shares F-Log2's transfer characteristic, so the gamut is required.
-  - Sony MP4/MOV uses the capture gamma and colour primaries in the same NonRealTimeMeta camera group.
+  - Sony MP4/MOV/M4V uses the capture gamma and colour primaries in the same NonRealTimeMeta camera group.
     A file imported by path can also bring this information from its sibling
     [M01.XML](https://huggingface.co/marcosprun/videos/blob/31aeb8311ff68bd7a8609a04fc77afe78f5be061/C0765M01.XML).
     A copied video is checked beside the original, before the link to that folder is lost.
@@ -396,6 +396,11 @@ curve and one camera gamut, kept with the file. What a clip is drawn as: its int
   - Only an import that assigned a preset returns `autoColour`. The Studio names the file and preset in
     a notice with an action to use the original colours. A batch gets one summary. Importing the same
     file again never describes a manual choice as automatic.
+  - The choice belongs to the media id. Clearing it with `interpret_media` and `colour: null` lets the
+    file's tags determine the colours again, with sRGB as the fallback. Comparing a frame this way changes
+    every use of that file in the project. Restore writes the previous preset back to the same id.
+    See the [Studio walkthrough](../../README.md#compare-camera-log-footage-with-its-original-colours)
+    and [中文说明](../../README.zh-CN.md#对比-log-还原前后的色彩).
   - The Studio keys stills by interpretation. `reference_frame` reads a project picture with `picture`
     or a video with `reference`. In the web stage the video still runs the clock and sound while its
     decoded frames are drawn with the same camera table as the stills.
