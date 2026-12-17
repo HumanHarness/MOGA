@@ -225,6 +225,33 @@ export function IconButton(props: {
 }
 
 /**
+ * A row's switch in a column of them (the timeline's visible, solo, lock, sound, 3D, motion blur and parent): a cell as
+ * wide as a small icon button, with a 22 px rounded square inset in it, so a column of them never touches above, below
+ * or beside. On, the square takes the secondary container and its ink; off, the icon alone in the muted colour. Quieter
+ * than a selected IconButton, which a whole column of would read as a solid bar (Vain, 2026-12-17).
+ */
+export function RowSwitch(props: { icon: IconName; label: string; on?: boolean; onPress?: () => void; testID?: string }) {
+  return (
+    <BaseButton
+      ref={spot(props.testID, () => props.onPress)}
+      onPress={props.onPress}
+      selected={props.on}
+      accessibilityLabel={props.label}
+      testID={props.testID}
+      class="h-8 w-8 items-center justify-center"
+      tooltip={<Hint>{props.label}</Hint>}
+    >
+      <View
+        class={`items-center justify-center rounded-(--radius-sm) ${props.on ? 'bg-secondary-container' : 'hover:bg-surface-container-high'}`}
+        style={{ width: 22, height: 22 }}
+      >
+        <Icon name={props.icon} size={14} tone={props.on ? 'on-secondary-container' : 'muted-foreground'} />
+      </View>
+    </BaseButton>
+  );
+}
+
+/**
  * An M3 Expressive floating toolbar: a pill of standard icon buttons on a raised surface, floating over what it acts on
  * (mounted on a list row while it is hovered or picked). Each button names itself on hover.
  */
