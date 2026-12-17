@@ -20,10 +20,14 @@ export const regionNow = scoped<Record<string, Region>>({});
 
 /** The component under the pointer (dashed) and the picked ones (solid), each with its name on a tab. A picked
  * element's outline is where the stage draws it on the frame shown, so it follows the element as the playhead moves
- * and is gone while the element is off screen; until the stage answers, it is where it was picked. */
-export function Outlines(props: { width: number }) {
+ * and is gone while the element is not drawn; until the stage answers, it is where it was picked. `area`, the canvas
+ * around the frame in the frame's points, is where they may be drawn: an element moved off the frame is outlined there. */
+export function Outlines(props: { width: number; area?: { x: number; y: number; w: number; h: number } }) {
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
-  const frame = computed(() => ({ w: timeline()?.width ?? 1920, h: timeline()?.height ?? 1080 }));
+  const frame = computed(() => ({
+    w: timeline()?.width ?? 1920,
+    h: timeline()?.height ?? 1080,
+  }));
   const picks = computed(() => picksOf(selection()));
   // what the stage says it draws now, for this window's picks and the others' (presence-stage.tsx)
   const all = computed(() => {
@@ -48,6 +52,7 @@ export function Outlines(props: { width: number }) {
           strong={false}
           k={k()}
           frame={frame()}
+          area={props.area}
           label={elementLabel(hovered()!.layer)}
           tab={pickLabels()}
           testID="hovered-box"
@@ -61,6 +66,7 @@ export function Outlines(props: { width: number }) {
           strong
           k={k()}
           frame={frame()}
+          area={props.area}
           label={elementLabel(b.layer)}
           tab={pickLabels()}
           testID={`picked-box-${b.layer}`}
@@ -70,20 +76,24 @@ export function Outlines(props: { width: number }) {
       <OthersOnStage boxes={all()} k={k()} frame={frame()} />
       <JustChanged boxes={all()} k={k()} frame={frame()} />
       <LitOnStage boxes={all()} k={k()} />
-      {/* a circled region: what is in it on the frame shown, which changes as the playhead moves through its stretch */}
-      {Object.entries(regionNow()).map(([name, b]) => (
-        <Box
-          box={b}
-          name={layerName(name)}
-          icon={elementIcon(name)}
-          strong
-          k={k()}
-          frame={frame()}
-          label={elementLabel(name)}
-          tab={pickLabels()}
-          testID={`region-now-${name}`}
-        />
-      ))}
+      {/* a circled region: what is in it on the frame shown, which changes as the playhead moves through its stretch; a
+          picked one is outlined above where the stage draws it now (moved by a drag too), so not again where it was */}
+      {Object.entries(regionNow())
+        .filter(([name]) => !shown().some((p) => p.layer === name))
+        .map(([name, b]) => (
+          <Box
+            box={b}
+            name={layerName(name)}
+            icon={elementIcon(name)}
+            strong
+            k={k()}
+            frame={frame()}
+            area={props.area}
+            label={elementLabel(name)}
+            tab={pickLabels()}
+            testID={`region-now-${name}`}
+          />
+        ))}
     </>
   );
 }

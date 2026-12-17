@@ -584,6 +584,8 @@ export function PreviewPane() {
   // the room is a canvas the frame sits on, zoomed and moved (preview-zoom.tsx)
   const zoom = previewZoom(room, () => comparing() || !showing());
   const shown = zoom.shown;
+  /** The canvas: the preview's whole room, in the frame's points from its top left (negative where it reaches past it). */
+  const canvasArea = () => ({ x: -shown().image.x, y: -shown().image.y, w: shown().room.width, h: shown().room.height });
   const bodyWheel = aroundWheel(
     () => frameWidth(),
     () => showing() && !recording(),
@@ -639,13 +641,14 @@ export function PreviewPane() {
                         <Canvas
                           width={shown().image.width}
                           height={shown().image.height}
-                          around={{ x: -shown().image.x, y: -shown().image.y, width: shown().room.width, height: shown().room.height }}
+                          around={{ x: canvasArea().x, y: canvasArea().y, width: canvasArea().w, height: canvasArea().h }}
                           onDown={takeKeys}
                           zoom={zoom.onFrame}
                         />
-                        <Outlines width={shown().image.width} />
-                        <MotionPathView width={shown().image.width} />
-                        <TransformBox width={shown().image.width} />
+                        {/* outlined, boxed and pathed over the whole canvas: an element off the frame shows its box there */}
+                        <Outlines width={shown().image.width} area={canvasArea()} />
+                        <MotionPathView width={shown().image.width} area={canvasArea()} />
+                        <TransformBox width={shown().image.width} area={canvasArea()} />
                         <CropFrame k={shown().image.width / (timeline()?.width ?? 1920)} />
                         {/* the field a text is edited in, over the outlines and handles around it (text-edit.tsx) */}
                         <TextEditor k={shown().image.width / (timeline()?.width ?? 1920)} width={shown().image.width} height={shown().image.height} />

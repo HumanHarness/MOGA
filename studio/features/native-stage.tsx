@@ -419,7 +419,7 @@ export function EngineView(props: {
       tune={tuned()}
       volume={volume()}
       view={view()}
-      onLoaded={bind((d: Loaded) => {
+      onLoaded={bind(async (d: Loaded) => {
         meta = d;
         say({
           type: 'loaded',
@@ -433,6 +433,10 @@ export function EngineView(props: {
           duration: d.duration,
           tracks: d.tracks,
         });
+        // loaded again (a change written: a drag let go, an edit): the followed elements' boxes as the new source draws
+        // them, so their outlines and the transform box move with them, onto the canvas around the frame too; a frame
+        // drawn after it asks no answer (`frame` without `request`), so nothing else would tell
+        if (follow.length) say({ type: 'boxes', t: now, boxes: await followed() });
       })}
       onError={bind((d: { message: string }) => say({ type: 'error', seq, message: d.message }))}
       onShown={bind(async (d: { request: number; t: number }) => {
