@@ -229,9 +229,13 @@ export class Library {
     fs.rmSync(this.exampleFile(id));
     for (const f of filesOf(e)) if (f) fs.rmSync(path.join(this.project.dir, f), { force: true });
   }
-  /** An example's judged frame, or a note's frame as it was written (suffix -end: a stretch's last). */
-  stillPath(id: string, suffix = '') {
-    return path.join(this.dir('examples'), `${id}${suffix}.png`);
+  /** A note's frame as it was written (suffix -end: a stretch's last), a WebP (ops/registry/note-frames.ts). */
+  framePath(id: string, suffix = '') {
+    return path.join(this.dir('examples'), `${id}${suffix}.webp`);
+  }
+  /** An example's judged frame. */
+  stillPath(id: string) {
+    return path.join(this.dir('examples'), id + '.png');
   }
   clipPath(id: string) {
     return path.join(this.dir('examples'), id + '.mp4');

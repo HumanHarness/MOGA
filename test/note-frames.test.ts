@@ -28,13 +28,13 @@ test('a note keeps its frame, a stretch its first and last, and loses them with 
   assert.equal(one.frames, undefined, 'saving a note does not wait for its frame');
   await clipsSettled();
   const [a, b] = [await listed(one.id), await listed(span.id)];
-  assert.deepEqual(a.frames, [`library/examples/${one.id}.png`]);
-  assert.deepEqual(b.frames, [`library/examples/${span.id}.png`, `library/examples/${span.id}-end.png`]);
+  assert.deepEqual(a.frames, [`library/examples/${one.id}.webp`]);
+  assert.deepEqual(b.frames, [`library/examples/${span.id}.webp`, `library/examples/${span.id}-end.webp`]);
   for (const f of [...a.frames, ...b.frames]) assert.ok(fs.statSync(path.join(ctx.project.dir, f)).size > 0, f);
 
   // the agent is told where the frame is and how to see it
   const [mention] = (await run('prompt_preview', { composition: 'teaser', refs: [{ kind: 'note', composition: 'teaser', id: one.id }] })).refs;
-  assert.match(mention, new RegExp(`<mention kind="note" id="${one.id}"[^>]* picture="library/examples/${one.id}.png"`));
+  assert.match(mention, new RegExp(`<mention kind="note" id="${one.id}"[^>]* picture="library/examples/${one.id}.webp"`));
   const seen = await run('look', { example: one.id });
   assert.equal(seen.frames.length, 1);
   assert.equal(seen.frames[0].t, 6.2);

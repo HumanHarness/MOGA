@@ -33,7 +33,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.press('id:feedback-open-thread');
       await app.waitFor('id:note-frames', { timeout: 5000 });
       expect(app.count('id:note-frame')).toBe(pictures);
-      if (name === 'moment') expect(app.shows('id:note-frame-region')).toBe(true);
+      // the region is drawn once the picture has loaded and its size is known
+      if (name === 'moment') await app.waitFor('id:note-frame-region', { timeout: 5000 });
       expect(app.shows('text:存到素材库')).toBe(true);
       await app.wait(800);
       await app.screenshot(out(`note-frame-${name}-${colorScheme}`));

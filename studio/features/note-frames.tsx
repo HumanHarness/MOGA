@@ -55,7 +55,7 @@ export function NoteFrames(props: { note: Note }) {
     const dir = s.run(() => info()?.dir);
     if (!dir) return;
     try {
-      await rpc('import_file', { path: `${dir}/${n().frames![0]}`, name: `${tr('timeline.note_frame_file', { id: n().id })}.png` }, s);
+      await rpc('import_file', { path: `${dir}/${n().frames![0]}`, name: `${tr('timeline.note_frame_file', { id: n().id })}.webp` }, s);
       s.run(() => tell(tr('timeline.note_frame_kept')));
     } catch (err) {
       s.run(() => tell(err instanceof Error ? err.message : String(err)));
