@@ -5,6 +5,7 @@
 // A turn with note leaves that add_note input on the teaser first and quotes it, as a comment sent from the Studio's
 // feedback card does; fresh starts it in a new conversation (the card's "fix" does). A turn's input is what the chat
 // shows under the reply: every request of the turn summed, cached tokens included.
+import { benchKey } from './bench-key.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -44,7 +45,7 @@ const TURNS: { text: string; quotes?: any[]; note?: Record<string, unknown>; fre
       { text: '把 teaser-slash 这个合成删掉', done: () => fs.readFileSync(slash, 'utf8') === originalSlash },
     ];
 const via = PROVIDERS.find((p) => p.id === (process.env.BENCH_PROVIDER === 'openrouter' ? 'openrouter' : 'opencode-go'))!;
-const key = process.env[via.env!];
+const key = benchKey(via.env!);
 if (!key) throw new Error('set ' + via.env);
 const model = via.id === 'openrouter' ? 'deepseek/' + DEEPSEEK.model : DEEPSEEK.model;
 ENGINES.deepseek.available = () => ({ ok: true, detail: via.label });

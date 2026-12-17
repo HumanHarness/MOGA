@@ -97,6 +97,6 @@ test('separate_compositions leaves TSX compositions as they are', async () => {
 
 test('use_template says why it cannot put a JSON template into a TSX composition', async () => {
   const { dir, ctx } = project();
-  await assert.rejects(registry.run('use_template', { template: 'any', composition: 'film' }, ctx), /templates are in JSON/);
+  await assert.rejects(registry.run('use_template', { template: 'any', composition: 'film' }, ctx), /templates are in JSON.*library\/templates\/any\.json/);
   assert.equal(read(dir, 'film'), film);
 });

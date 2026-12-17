@@ -225,14 +225,14 @@ export const reviewed = {
     person: 'edit_tsx move_element',
   },
   structure: {
-    both: ['nest_composition nest_elements move_camera look_at split_element slip_elements separate_audio', 'bake_control use_template cut'].join(' '),
+    both: 'nest_elements move_camera look_at split_element slip_elements separate_audio bake_control cut',
     person: [
       'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps separate_compositions',
       'put_composition new_composition set_format set_label add_adjustment add_sound add_camera add_null',
       'link_value set_parent set_speed freeze_frame trim_elements move_elements delete_elements set_layers',
       'set_track add_track move_track delete_track group_elements ungroup_elements set_group paste_elements',
       'add_elements transform_elements delete_composition apply_preset apply_tool_console',
-      'apply_tool_gesture place_nodes',
+      'apply_tool_gesture place_nodes nest_composition use_template',
     ].join(' '),
   },
   keyframes: {

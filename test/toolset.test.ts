@@ -24,7 +24,17 @@ test('a turn starts with the core operations, the file tools that edit a composi
   for (const n of CORE) assert.ok(sent.includes(n), n);
   for (const n of ['read', 'edit', 'write', 'grep', 'ls']) assert.ok(sent.includes(n), n);
   assert.ok(!sent.includes('find') && !sent.includes('bash'));
-  for (const n of ['edit_elements', 'edit_tsx', 'set_props', 'put_composition', 'get_composition', 'new_composition', 'add_null'])
+  for (const n of [
+    'edit_elements',
+    'edit_tsx',
+    'set_props',
+    'put_composition',
+    'get_composition',
+    'new_composition',
+    'add_null',
+    'nest_composition',
+    'use_template',
+  ])
     assert.ok(!sent.includes(n) && !s.has(n), n);
   // A mention and a saved conversation cannot bring an unlisted tool back.
   const code = names(toolset(all, '<mention kind="code" codebase="web" path="/src/Button.tsx" role="component"/>'));
@@ -38,6 +48,7 @@ test('a turn starts with the core operations, the file tools that edit a composi
   // every operation that is not sent is listed in load_tools by name, under its area
   const loader = s.functions().at(-2)!.function.description!;
   for (const o of registry.operations) if (!sent.includes(o.name)) assert.equal(new RegExp(`\\b${o.name}\\b`).test(loader), AGENT_OPS.has(o.name), o.name);
+  assert.doesNotMatch(s.load(['nest_elements', 'promote_example']), /\b(?:nest_composition|use_template)\b/);
   assert.match(loader, /Versions: history, link, pin/);
   assert.match(loader, /Output: render, export_html/);
   assert.doesNotMatch(loader, /Other:/);

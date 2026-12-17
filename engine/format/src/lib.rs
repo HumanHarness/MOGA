@@ -90,9 +90,9 @@ pub fn print_json(tree: &str) -> Result<String, String> {
         .map_err(|e| format!("not a TSX tree: {e}"))
 }
 
-/// `lines(text)` as JSON: `{"lines": [{path, tag, from, to, attrs}]}`, which lines (from 1, both ends written on) write
+/// `lines(text)` as JSON: `{"lines": [{path, tag, from, to, bytes, attrs}]}`, which lines (from 1, both ends written on) write
 /// each element of the tree, by its path of ids from the root, in the order a walk depth first meets them, and each
-/// attribute's lines by name (the Studio's code panel, docs/decisions/nodes.md TB12); or `{"error": …}` as `tree`.
+/// attribute's lines by name. The half-open UTF-8 byte span distinguishes siblings on one line. Returns `{"error": …}` as `tree`.
 pub fn lines_json(text: &str) -> String {
     let (tree, marks) = match marks(text) {
         Ok(r) => r,
@@ -122,7 +122,8 @@ pub fn lines_json(text: &str) -> String {
                 .map(|(k, a, b)| (k.clone(), serde_json::json!([line(*a), last(*b)])))
                 .collect();
             out.push(serde_json::json!({
-                "path": path, "tag": e.tag, "from": line(m.start), "to": last(m.end), "attrs": attrs,
+                "path": path, "tag": e.tag, "from": line(m.start), "to": last(m.end),
+                "bytes": [m.start, m.end], "attrs": attrs,
             }));
         }
         for c in &e.children {
@@ -303,6 +304,10 @@ mod tests {
         assert_eq!(v["lines"][1]["path"], json!(["c", "n"]));
         assert_eq!(v["lines"][1]["from"], 3);
         assert_eq!(v["lines"][0]["to"], 4);
+        let bytes = &v["lines"][1]["bytes"];
+        let start = bytes[0].as_u64().unwrap() as usize;
+        let end = bytes[1].as_u64().unwrap() as usize;
+        assert_eq!(&text[start..end], r#"<Note id="n" text="✨" />"#);
     }
 
     #[test]
