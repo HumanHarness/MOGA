@@ -2,7 +2,10 @@
 // would leave the composition unreadable (held on its copy, not drawn, not synced), so the change is refused with
 // where and why, and the file stays as it was. The agent learns it from the call's own answer, as from edit_tsx. Our
 // own write and edit (files.ts) check it, and so does Claude Code's Write, Edit and MultiEdit (engines.ts, a
-// PreToolUse hook); what a turn changed is linted, rendered, when it ends (endlint.ts).
+// PreToolUse hook). A change that reads but does not compile (an attribute the element does not take, a node wired
+// wrong) lands, as a person's half-done edit does, and the call's answer says what the compiler refused
+// (TurnInput.compiled, ops/open-chats.ts compileNote), so the agent fixes it in its next step instead of finding out
+// when the turn ends (issue #1856); what a turn changed is linted, rendered, when it ends (endlint.ts).
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkTsx } from '../ops/tsx-parse.ts';

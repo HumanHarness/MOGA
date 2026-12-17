@@ -18,7 +18,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Chats, type Quote } from '../agent/chat.ts';
+import type { Quote } from '../agent/chat.ts';
 import { ENGINES, desktopTools, DEEPSEEK } from '../agent/engines.ts';
 import { apiTurn, type Tools } from '../agent/api-chat.ts';
 import { POINT_STYLE } from '../agent/tsx-pointed.ts';
@@ -27,6 +27,7 @@ import { Project } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { compileTsx } from '../ops/tsx-compile.ts';
 import { createContext } from '../ops/context.ts';
+import { openChats } from '../ops/open-chats.ts';
 import { PROVIDERS } from '../agent/providers.ts';
 import { isKeys, num, readComposition, type Placed, type Read } from './bench-tsx.ts';
 import { isPath, refsOf } from '../core/node-edits.ts';
@@ -542,7 +543,7 @@ for (let rep = 0; rep < REPS; rep++)
         fs.cpSync(fixture, dir, { recursive: true });
         projectDir = dir;
         const ctx = createContext(dir);
-        const chats = new Chats(new Project(dir), REPO);
+        const chats = openChats(new Project(dir));
         const chat = chats.create({ engine: 'deepseek', model }, task.open ?? 'teaser');
         const p = PRICES[model]!;
         const turns: Record<string, unknown>[] = [];

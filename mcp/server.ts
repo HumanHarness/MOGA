@@ -26,8 +26,26 @@ import type { Doc } from '../core/types.ts';
 
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
 
-/** An outside agent's own tools: CORE, and what making a film from nothing takes, so a first film needs no load_tools. */
-export const MCP_CORE = [...CORE, 'note', 'lookup', 'new_composition', 'put_composition', 'add_code', 'lint', 'render', 'jobs', 'link'];
+/** An outside agent's own tools: CORE, and what making a film from nothing takes, so a first film needs no load_tools.
+ * It may have no file tools of its own, so it keeps the element-by-element edits that a conversation inside MOGA leaves
+ * to its file tools (agent/toolset.ts FILE_EDITED). */
+export const MCP_CORE = [
+  ...CORE,
+  'get_composition',
+  'timeline',
+  'element_params',
+  'edit_elements',
+  'add_null',
+  'link_value',
+  'edit_tsx',
+  'note',
+  'new_composition',
+  'put_composition',
+  'add_code',
+  'render',
+  'jobs',
+  'link',
+];
 
 /** These pick the project the tools after them work on. */
 const SWITCHES = new Set(['open_project', 'new_project']);

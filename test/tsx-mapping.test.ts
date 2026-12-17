@@ -57,6 +57,8 @@ test('Kiko on the real MCP server and built-in toolsets: propose, guard, apply t
   for (const mode of [undefined, 'compose', 'edit'] as const) {
     const list = toolset(tools, '', undefined, mode).functions();
     if (mode) assert.ok(JSON.stringify(list.find((x) => x.function.name === 'link')?.function.parameters).includes('"compare"'));
+    // a conversation in no mode edits the file: what it does not send, it loads (edit_elements still runs when named)
+    if (!mode) continue;
     for (const [name, key] of [
       ['get_composition', '"cameras"'],
       ['get_composition', '"frame"'],
@@ -219,12 +221,8 @@ test('Seven controls, a shared expression and a safe disconnect through MCP', as
   );
   const { tools } = await c.listTools();
   for (const mode of [undefined, 'compose', 'edit'] as const) {
-    const list = toolset(tools, '', undefined, mode).functions();
-    for (const name of ['link_value', 'add_null'])
-      assert.ok(
-        list.find((x) => x.function.name === name),
-        name,
-      );
+    const s = toolset(tools, '', undefined, mode);
+    for (const name of ['link_value', 'add_null']) assert.ok(mode ? s.functions().find((x) => x.function.name === name) : s.has(name), name);
   }
   async function call(name: string, args: object) {
     const r = await c.callTool({ name, arguments: { composition: 'acceptance', ...args } });

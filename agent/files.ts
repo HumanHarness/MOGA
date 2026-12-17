@@ -8,8 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import type { Tool, Tools } from './api-chat.ts';
-import type { TurnInput } from './turn.ts';
-import { exclusiveDir } from '../ops/history.ts';
+import type { FileChange, TurnInput, WriteChecks } from './turn.ts';
+import { around, exclusive, exclusiveDir } from '../ops/history.ts';
+import type { Project } from '../ops/project.ts';
 import { tsxCompositionOf, tsxRefusal } from './tsx-guard.ts';
 
 const WRITES = new Set(['write', 'edit']);
@@ -63,6 +64,17 @@ const str = (d: string) => ({ type: 'string', description: d });
 const num = (d: string) => ({ type: 'number', description: d });
 const obj = (properties: Record<string, unknown>, required: string[]) => ({ type: 'object', properties, required });
 const PATH = 'A path relative to the project folder, or absolute';
+const ids = (d: string) => ({ type: 'array', items: { type: 'string' }, description: d });
+// a write in the project says what MOGA's own changes say, kept with it in the history (ops/registry.ts)
+const CHANGE = {
+  message: str('One line saying why, kept with the change in the history'),
+  feedback: ids(
+    'Ids of the feedback (notes and marks) this change answers. When the person keeps the change it joins the record of that feedback; when they take it back, the feedback opens again.',
+  ),
+  basis: ids(
+    'Only when a ref a tool answer gave you shaped the change: rule:<id>, taste, feedback:<id>, commit:<id>, asset:, template:, skill:…; leave it out otherwise. A ref that names nothing fails the write.',
+  ),
+};
 
 export const FILE_TOOLS: Tool[] = [
   {
@@ -73,7 +85,7 @@ export const FILE_TOOLS: Tool[] = [
   {
     name: 'write',
     description: 'Write a whole file, creating it and its folders if needed, replacing what was there.',
-    inputSchema: obj({ path: str(PATH), content: str('The whole new content') }, ['path', 'content']),
+    inputSchema: obj({ path: str(PATH), content: str('The whole new content'), ...CHANGE }, ['path', 'content']),
   },
   {
     name: 'edit',
@@ -86,6 +98,7 @@ export const FILE_TOOLS: Tool[] = [
           type: 'array',
           items: obj({ oldText: str('Exact text to replace, whitespace included'), newText: str('What replaces it') }, ['oldText', 'newText']),
         },
+        ...CHANGE,
       },
       ['path', 'edits'],
     ),
@@ -295,6 +308,35 @@ function explain(e: NodeJS.ErrnoException, a: Record<string, any>, projectDir: s
   return e.message;
 }
 
+/** The message, feedback and basis a write gave, as lists of distinct ids. */
+function said(a: Record<string, any>) {
+  const list = (v: unknown) => (Array.isArray(v) && v.length ? [...new Set(v.map(String))] : undefined);
+  const feedback = list(a.feedback);
+  const basis = list(a.basis);
+  return {
+    ...(typeof a.message === 'string' && a.message ? { message: a.message } : {}),
+    ...(feedback ? { feedback } : {}),
+    ...(basis ? { basis } : {}),
+  };
+}
+
+/** A write of a conversation's file tools as one change of its turn in the project's history (TurnInput.record), as
+ * MOGA's own operations record theirs: the feedback it answers and the refs it follows are checked first, so a made-up
+ * one fails the write before it lands. */
+export function recordWrite<T>(project: Project, by: { chat: string; message: string }, check: WriteChecks['refs'], w: FileChange, write: () => T): Promise<T> {
+  return exclusive(project, () => {
+    check(w);
+    const author = { kind: 'agent' as const, surface: 'mcp' as const, by };
+    return around(project, { author, op: 'files', message: w.message || `改 ${w.path}`, feedback: w.feedback, basis: w.basis }, write);
+  });
+}
+
+/** What a conversation turn's file tools record and answer with (TurnInput.record and compiled): each write a change of
+ * the turn's, answering what the compiler refuses in it; nothing without checks (a test opening conversations alone). */
+export function turnWrites(project: Project, checks: WriteChecks | undefined, by: { chat: string; message: string }): Pick<TurnInput, 'record' | 'compiled'> {
+  return checks ? { record: (w, write) => recordWrite(project, by, checks.refs, w, write), compiled: (p) => checks.compiled(project.dir, p) } : {};
+}
+
 /** The file tools rooted at the project, as a tool source for apiTurn; `shell` adds bash where there is one. */
 export function fileTools(i: TurnInput, opts: { shell?: boolean } = {}): Tools {
   const tools = opts.shell ? [...FILE_TOOLS, BASH_TOOL] : FILE_TOOLS;
@@ -311,13 +353,19 @@ export function fileTools(i: TurnInput, opts: { shell?: boolean } = {}): Tools {
         return readsOnly(command) ? go() : exclusiveDir(i.projectDir, go);
       }
       try {
-        // a write in the project waits for its lock, as MOGA's own changes do, so it never lands over one made meanwhile
+        // a write in the project waits for its lock, as MOGA's own changes do, so it never lands over one made meanwhile,
+        // and is a change of its own in the history where the turn keeps one (TurnInput.record)
         const target = resolve(i.projectDir, args.path);
+        const write = () => run(name, args, i.projectDir);
         const text =
-          WRITES.has(name) && within(i.projectDir, target)
-            ? await exclusiveDir(i.projectDir, () => run(name, args, i.projectDir))
-            : run(name, args, i.projectDir);
-        return { ok: true, text };
+          !WRITES.has(name) || !within(i.projectDir, target)
+            ? write()
+            : i.record
+              ? await i.record({ path: path.relative(i.projectDir, target), ...said(args) }, write)
+              : await exclusiveDir(i.projectDir, write);
+        // a composition written answers what the compiler refuses in it (tsx-guard.ts)
+        const broke = WRITES.has(name) && i.compiled ? await i.compiled(String(args.path)) : '';
+        return { ok: true, text: broke ? `${text}\n${broke}` : text };
       } catch (e) {
         return { ok: false, text: explain(e as NodeJS.ErrnoException, args, i.projectDir) };
       }

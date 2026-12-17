@@ -1,7 +1,7 @@
 // Which tools an agent turn sends the model (DP8). MOGA has some 150 operations; their schemas are ~43k tokens, and an
 // API model reads every one of them again on every step of a turn, so a turn of ten steps read ~450k tokens of schemas
-// alone. A conversation sends the operations that editing a composition needs (CORE) and the file tools; every other
-// operation is one line in load_tools' description, which answers with its schema, and run calls it. The functions sent
+// alone. A conversation sends the file tools, with which it reads and edits a composition's TSX, and the operations it
+// reaches for on almost every turn (CORE); every other operation is one line in load_tools' description, which answers with its schema, and run calls it. The functions sent
 // never change within a conversation: they come before the messages, so a change would void the provider's cache of
 // everything after them.
 // Operations that belong to the app rather than to the work (chats, engines, beta, analytics, projects) are left out.
@@ -16,21 +16,14 @@ const ASK_TOOL = 'ask_person';
 /** An assignment's report to its orchestrator (assignments.ts): sent whenever the turn has it. */
 const REPORT_TOOL = 'report_to_orchestrator';
 
-/** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
-export const CORE = [
-  'get_composition',
-  'timeline',
-  'trail',
-  'element_params',
-  'edit_elements',
-  'add_null',
-  'link_value',
-  'edit_tsx',
-  'look',
-  'search',
-  'describe',
-  'inbox',
-];
+/** What the agent reaches for on almost every turn besides the file tools: find, look, check, find feedback. A
+ * composition is changed as its file, with edit and write (issue #1856), each write answering the compiler's errors. */
+export const CORE = ['search', 'lookup', 'look', 'lint', 'describe', 'inbox', 'trail'];
+/** The operations that change a TSX composition's elements, attributes or nodes one by one: a conversation edits the
+ * file instead, so they are neither sent nor listed in load_tools, and loading one says to edit the file; one named
+ * still runs, as a REPLACED one does (an earlier conversation's call). They stay operations: the Studio, the CLI, the
+ * modes (modes.ts) and an agent over MCP use them. */
+export const FILE_EDITED = new Set(['edit_elements', 'edit_tsx', 'set_tsx_attr', 'set_tsx_attrs', 'write_tsx_nodes']);
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (
@@ -119,8 +112,10 @@ export const REPLACED: Record<string, string> = {
   remove_example: 'remove',
   delete_lint_rule: 'remove',
 };
-/** The file tools (files.ts): read is always sent; the rest when the message points at code or a code rule, or on demand. */
+/** The file tools (files.ts): those that read and change a composition are always sent; find and bash when the
+ * message points at code or a code rule, or on demand. */
 const FILE = new Set(['read', 'write', 'edit', 'ls', 'find', 'grep', 'bash']);
+const FILE_ALWAYS = new Set(['read', 'edit', 'write', 'grep', 'ls']);
 const CODE = /<(mention|looking-at) kind="(code|code-folder|codebase)"|lint\/[\w-]+\.ts|check_lint_rule|kind="code"/;
 export const LOAD = 'load_tools';
 
@@ -199,6 +194,7 @@ export const AREAS: [string, string[]][] = [
       'use_template',
     ],
   ],
+  ['Read a composition', ['get_composition', 'element_params', 'timeline']],
   ['Design tokens', ['put_token', 'delete_token', 'import_tokens', 'curve_presets']],
   [
     'Feedback and examples',
@@ -345,20 +341,22 @@ export type Toolset = {
  * load_tools (which answers with their schemas) and run. Given the names an earlier turn sent, exactly those. */
 export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMode | 'orchestrate'): Toolset {
   if (mode === 'orchestrate') return orchestratorToolset(all);
-  const byName = new Map(all.filter((t) => !APP_ONLY.has(t.name) && !STUDIO_ONLY.has(t.name)).map((t) => [t.name, t]));
-  if (mode) return modeToolset(byName, mode);
+  const usable = all.filter((t) => !APP_ONLY.has(t.name) && !STUDIO_ONLY.has(t.name));
+  if (mode) return modeToolset(new Map(usable.map((t) => [t.name, t])), mode);
+  const byName = new Map(usable.map((t) => [t.name, t]));
   const on = new Set<string>();
   if (sent) {
     for (const n of sent) if (byName.has(n)) on.add(n);
   } else {
     const code = CODE.test(prompt);
     for (const t of byName.values())
-      if (CORE.includes(t.name) || t.name === 'read' || t.name === ASK_TOOL || t.name === REPORT_TOOL || (code && FILE.has(t.name))) on.add(t.name);
+      if (CORE.includes(t.name) || FILE_ALWAYS.has(t.name) || t.name === ASK_TOOL || t.name === REPORT_TOOL || (code && FILE.has(t.name))) on.add(t.name);
     // a skill or a message that names an operation will use it: send it from the start
-    for (const name of byName.keys()) if (!on.has(name) && !(name in REPLACED) && name.includes('_') && new RegExp(`\\b${name}\\b`).test(prompt)) on.add(name);
+    for (const name of byName.keys())
+      if (!on.has(name) && !(name in REPLACED) && !FILE_EDITED.has(name) && name.includes('_') && new RegExp(`\\b${name}\\b`).test(prompt)) on.add(name);
   }
   // written from the full list, so the text is the same whatever was sent
-  const rest = [...byName.keys()].filter((n) => !on.has(n) && !(n in REPLACED));
+  const rest = [...byName.keys()].filter((n) => !on.has(n) && !(n in REPLACED) && !FILE_EDITED.has(n));
   const loader = {
     name: LOAD,
     description: `Read the input schemas of more of MOGA's operations, then call them with ${RUN}. The others, by area: ${catalog(rest)}.`,
@@ -396,13 +394,15 @@ export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMo
     ],
     has: (name) => byName.has(name),
     load(names) {
-      const known = names.filter((n) => byName.has(n));
+      const file = names.filter((n) => FILE_EDITED.has(n));
+      const known = names.filter((n) => byName.has(n) && !FILE_EDITED.has(n));
       const unknown = names.filter((n) => !byName.has(n));
       return [
         ...known.map((n) => {
           const t = byName.get(n)!;
           return `${n}${on.has(n) ? ' (one of your functions: call it directly)' : ''}: ${t.description ?? ''}\ninput: ${JSON.stringify(lean(t.inputSchema))}`;
         }),
+        ...(file.length ? [`${file.join(', ')}: change the composition's file with edit instead`] : []),
         ...(unknown.length ? [`no such operation: ${unknown.join(', ')}`] : []),
       ].join('\n\n');
     },

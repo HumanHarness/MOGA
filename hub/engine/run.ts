@@ -10,9 +10,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { registry, OPS } from '../../ops/registry.ts';
-import { Project, REPO } from '../../ops/project.ts';
+import { Project } from '../../ops/project.ts';
 import { Renderer } from '../../ops/render.ts';
-import { Chats } from '../../agent/chat.ts';
+import { openChats } from '../../ops/open-chats.ts';
 import { APP_ONLY, REPLACED, STUDIO_ONLY } from '../../agent/toolset.ts';
 import { diffFiles, formatFile, isBytes, parseFile, type Change, type Files } from '../../core/sync-patch.ts';
 import { syncedNow } from '../../ops/sync-kinds.ts';
@@ -107,7 +107,7 @@ function inFolder<T>(fn: (dir: string) => Promise<T>): Promise<T> {
 
 function contextIn(dir: string, client: string): Context {
   const project = new Project(dir);
-  return { project, renderer: new Renderer(project), chats: new Chats(project, REPO), outDir: path.join(dir, 'out'), surface: 'mcp', client };
+  return { project, renderer: new Renderer(project), chats: openChats(project), outDir: path.join(dir, 'out'), surface: 'mcp', client };
 }
 
 export type Ran = { result: unknown; changes: Change[] };

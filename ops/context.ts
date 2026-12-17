@@ -1,8 +1,9 @@
 import path from 'node:path';
-import { Project, findProject, REPO } from './project.ts';
+import { Project, findProject } from './project.ts';
 import { Renderer } from './render.ts';
 import { EngineRenderer } from './engine-draw.ts';
 import { Chats } from '../agent/chat.ts';
+import { openChats } from './open-chats.ts';
 import type { DeckStage } from './presentation-deck.ts';
 
 // Everything an operation needs. One per process; the renderer starts Chromium lazily.
@@ -45,7 +46,7 @@ export function createContext(dir?: string, { baseUrl, opened }: { baseUrl?: str
   return {
     project,
     renderer: new EngineRenderer(project, { baseUrl }),
-    chats: new Chats(project, REPO),
+    chats: openChats(project),
     outDir: path.join(project.dir, 'out'),
     ...(opened ? { opened } : {}),
   };

@@ -2,6 +2,7 @@
 // the trail of the feedback on them.
 import { threadBrief } from './note-asks.ts';
 import type { Project } from '../ops/project.ts';
+import type { Example } from '../ops/library.ts';
 import { trail } from '../ops/trail.ts';
 import { motionPresets } from '../ops/motion-presets.ts';
 
@@ -55,3 +56,23 @@ export function trailOf(project: Project, composition: string, ids: string[], se
   if (json.length > 3000) json = json.slice(0, 3000) + '…';
   return `<trail>${json}</trail>`;
 }
+
+/** Where a judged example sits: what, when and where on screen, so an agent can go straight to it. */
+export const exampleAttrs = (e: Example) =>
+  [
+    `id="${e.id}" verdict="${e.verdict}" scope="${e.scope}"`,
+    e.composition && `composition="${e.composition}"`,
+    e.asset && `asset="${e.asset}"`,
+    e.reference && `reference="${e.reference.replace(/"/g, "'")}"`,
+    e.layer && `element="${e.layer}"`,
+    e.t !== undefined && `t="${e.t}"`,
+    e.from !== undefined && `from="${e.from}"`,
+    e.to !== undefined && `to="${e.to}"`,
+    e.local && `element_seconds="${e.local.from}-${e.local.to}"`,
+    e.layers?.length && `elements="${e.layers.join(', ')}"`,
+    e.region &&
+      `region="x ${Math.round(e.region.x)}, y ${Math.round(e.region.y)}, w ${Math.round(e.region.w)}, h ${Math.round(e.region.h)} (${e.reference ? 'its own' : 'composition'} pixels)"`,
+    e.mentions?.length && `mentions="${e.mentions.join(', ')}"`,
+  ]
+    .filter(Boolean)
+    .join(' ');
