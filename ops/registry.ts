@@ -34,9 +34,10 @@ import { FILE_OPERATIONS, takeUpload, tsxRows } from './registry/files.ts';
 import { MISSING_OPERATIONS } from './registry/missing.ts';
 import { missingMedia, missingRow } from './media-missing.ts';
 import { MATERIAL_OPERATIONS } from './registry/material.ts';
-import { aboutImported, DESCRIBE_OPERATION, FILING_OPERATIONS, tagCounts, withTags } from './registry/library-filing.ts';
+import { aboutImported, DESCRIBE_OPERATION, FILING_OPERATIONS, filingImports, tagCounts, withTags } from './registry/library-filing.ts';
 import { normaliseTag } from './tags.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
+import { codebaseOf, importFolder, isCodebase } from './registry/import-folder.ts';
 import { LOOK, referenceStill } from './registry/look.ts';
 import { clipTimeline } from './registry/clip-timeline.ts';
 import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
@@ -1213,11 +1214,12 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('list_references', {
     fr: 'FR1',
     description:
-      'Reference videos under media/: path, duration, fps and size, with the ids of the marks made on them (good: worth copying; bad: avoid). A mark says which seconds and which part of the frame; read it with get_example, look with reference_frame.',
+      'Reference videos under media/: path, id (media:<id> names it through a move), duration, fps and size, with the ids of the marks made on them (good: worth copying; bad: avoid). A mark says which seconds and which part of the frame; read it with get_example, look with reference_frame.',
     run: (ctx) => {
       const marks = new Library(ctx.project).examples().filter((e) => e.reference);
       return listReferences(ctx.project.dir, ctx.project.config.references).map((r) => ({
         ...r,
+        id: idOf(ctx.project.dir, r.path),
         good: marks.filter((e) => e.reference === r.path && e.verdict === 'good').map((e) => e.id),
         bad: marks.filter((e) => e.reference === r.path && e.verdict === 'bad').map((e) => e.id),
       }));
@@ -1311,33 +1313,27 @@ export const OPERATIONS: Operation[] = tsxRouted([
       return { height: clipHeight(ctx), heights: CLIP_HEIGHTS };
     },
   },
-  rpcOperation('list_media', {
-    fr: 'FR1',
-    description:
-      "Pictures, sounds and subtitle files under media/ (videos are search kind reference): path in the project (media/…; an image element's src is it with a leading /), name, kind and size in bytes. These are what a person @-mentions by name in the Studio.",
-    run: (ctx) => listMedia(ctx.project.dir),
-  }),
   ...FILE_OPERATIONS,
   ...MISSING_OPERATIONS,
   rpcOperation('import_file', {
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path, id, src } for a media file: an element names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk).',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it; anything else (a 3D model such as .glb, .gltf, .fbx, .obj, .pmx, a texture, a font file, data) is kept as it is under media/ with kind file, and a folder that is not code (a model with its textures) is copied whole under media/, keeping its layout, for a code layer to load from /media/<path>. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path, id, src } for a media file (a folder: its main file, with folder and files: the folder and how many files it holds): an element names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk). folder files what came in in that library folder (made when new) unless the library had it already: the Studio files what a person adds to a message or a note in its 反馈 (Feedback) folder.',
     mutates: true,
-    run: async (ctx, i) => {
+    run: filingImports(async (ctx, i) => {
       if (!i.data && !i.upload && !i.path) throw new Error('give the bytes (data or upload) or where the file is (path)');
       const sent = i.upload ? takeUpload(i.upload, i.name) : undefined;
       if (i.path && !path.isAbsolute(i.path)) throw new Error('path must be absolute');
-      // a folder dropped on the library is a codebase: linked where it is, never copied
-      if (i.path && !i.data && fs.statSync(i.path, { throwIfNoEntry: false })?.isDirectory()) {
-        const c = (await registry.run('link_codebase', { path: i.path }, ctx)) as { name: string; path: string };
-        return { kind: 'codebase', name: c.name, path: c.path };
-      }
+      // a folder of code is a codebase, linked where it is; any other (a model and its textures) is copied whole under media/
+      if (i.path && !i.data && fs.statSync(i.path, { throwIfNoEntry: false })?.isDirectory())
+        return isCodebase(i.path) ? codebaseOf(await registry.run('link_codebase', { path: i.path }, ctx)) : importFolder(ctx.project.dir, i.path, i.replace);
       const base = path.basename(i.name ?? i.path!);
       if (!/^[^/\\\0]{1,128}$/.test(base) || base.startsWith('.')) throw new Error(`not a file name: ${i.name}`);
       const stem = base.replace(/\.[^.]+$/, '');
       const ext = path.extname(base).toLowerCase();
-      const media = mediaKind(base);
+      // what MOGA reads itself is taken in by kind below; anything else is kept as it is, a file a code layer loads
+      const read = ext === '.json' || DOCUMENT_EXTS.includes(ext) || ext === '.mogapkg' || base.toLowerCase().endsWith('.moga.zip');
+      const media = mediaKind(base) ?? (read ? null : 'file');
       const named = (kind: MediaKind, p: string) => {
         if (kind === 'video' && !path.isAbsolute(p)) prepareProxy(ctx.project.dir, p);
         const id = idOf(ctx.project.dir, p)!;
@@ -1425,10 +1421,8 @@ export const OPERATIONS: Operation[] = tsxRouted([
           if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
         }
       }
-      throw new Error(
-        `MOGA does not know ${ext || 'this kind of file'}: a video, image, sound, subtitle, asset (.json), skill (.md), document (.pdf, .docx, .txt), an exported composition or asset (.moga.zip) or a component package (.mogapkg)`,
-      );
-    },
+      throw new Error(`MOGA cannot take in ${base}`);
+    }),
   }),
   {
     name: 'remove',

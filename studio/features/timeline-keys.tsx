@@ -9,7 +9,7 @@
 // Design: docs/decisions/timeline.md#keyframe-rows.
 import { keyShape, type KeyShape } from '../../core/key-shape.ts';
 import { optics } from './tsx-transform-3d';
-import { cameraLabel } from './camera-values';
+import { paramLabel } from './attr-labels';
 import { signal, Text, untracked, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { ElementParams } from '../../core/params.ts';
@@ -18,6 +18,7 @@ import { op, rpc } from '../api';
 import { here, scoped } from '../scope';
 import { keyParams, loadKeys, opened, rows, type Opened } from './timeline-rows';
 import { TREE_STEP, tsxKeyToggle } from './timeline-tree';
+import { textKeyRows } from './unit-rows';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapBy } from './timeline-snap';
 import { playhead, refresh, tell, timelineComposition } from '../store';
@@ -39,7 +40,7 @@ import { keyLit, lit } from './feedback-lit';
 export type KeyParam = ElementParams['params'][number];
 
 /** A diamond's size, and how far a key row's header is indented under its layer's (px). */
-const INDENT = 28;
+export const INDENT = 28;
 /** A keyframe row's height: its number field (28) with room above and below. */
 export const KEY_ROW = 34;
 /** A diamond's press target (px). */
@@ -58,6 +59,9 @@ const leavePop = () => {
   const w = here();
   leaving = setTimeout(() => w.run(() => !untracked(keyPop)?.pinned && keyPop.set(null)), LEAVE_MS);
 };
+
+/** The tag of a layer's element (its node's in a composition in TSX), which names its values (attr-labels.ts). */
+const tagOf = (r: TimelineRow) => r.tsx?.tag ?? keyParams()[r.id]?.tag;
 
 /** Opens a layer (or, open the same way already, closes it). */
 export function toggleOpen(id: string, how: Opened, w = here()) {
@@ -92,6 +96,8 @@ export function keyRowsOf(r: TimelineRow): (KeyParam | CameraSection)[] {
   const how = opened()[r.id];
   const p = keyParams()[r.id];
   if (!how || !p) return [];
+  // a text's animator is a group of its own, after its other values (unit-rows.ts)
+  if (p.tag === 'Text') return textKeyRows(p, how === 'all');
   const keys = p.params.filter((x) => x.keyable && (how === 'all' || x.stops?.length));
   if (r.tsx?.tag !== 'Camera' || how !== 'all') return keys;
   const list: (KeyParam | CameraSection)[] = [];
@@ -138,7 +144,7 @@ export function KeyHeader(props: { row: TimelineRow & { depth?: number }; param:
   return (
     <View
       class="flex-row items-center gap-(--space-1)"
-      style={{ height: KEY_ROW, paddingLeft: INDENT + (props.row.depth ?? 0) * TREE_STEP }}
+      style={{ height: KEY_ROW, paddingLeft: INDENT + ((props.row.depth ?? 0) + (props.param.group === 'units' ? 1 : 0)) * TREE_STEP }}
       testID={`timeline-key-head-${id}`}
     >
       {/* its name pressed picks all its keyframes, as in After Effects */}
@@ -147,11 +153,12 @@ export function KeyHeader(props: { row: TimelineRow & { depth?: number }; param:
           keyPicked.set(new Set(stops().map((s) => keyId({ element: props.row.id, name: props.param.name, frame: frameOf(s.t, rows()?.fps ?? p().fps) }))))
         }
         accessibilityLabel={tr('timeline.keys_pick_all')}
+        tooltip={paramLabel(props.param, tagOf(props.row)) !== props.param.prop ? <Hint>{props.param.prop}</Hint> : undefined}
         class="min-w-0 flex-1 rounded-(--radius-xs) hover:bg-accent"
         testID={`timeline-key-name-${id}`}
       >
         <MiddleText
-          text={props.row.tsx?.tag === 'Camera' ? cameraLabel(props.param.name) : props.param.label}
+          text={paramLabel(props.param, tagOf(props.row))}
           class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground"
         />
       </Press>
@@ -404,7 +411,7 @@ function KeyValue(props: { row: TimelineRow; param: KeyParam }) {
           keyHeld().hold(a, n);
           void keyHeld().commit(a.key);
         }}
-        label={props.param.label}
+        label={paramLabel(props.param, tagOf(props.row))}
         testID={id}
       />
     </If>
@@ -484,7 +491,7 @@ export function KeyPopover(props: { x: (t: number) => number }) {
               keyHeld().hold(x, n);
               void keyHeld().commit(x.key);
             }}
-            label={key()!.param.label}
+            label={paramLabel(key()!.param, key()!.p.tag)}
             testID="timeline-key-pop-value"
           />
         </If>

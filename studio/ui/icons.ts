@@ -25,6 +25,7 @@ import layoutGrid from '../icons/layout-grid.svg';
 import list from '../icons/list.svg';
 import listFilter from '../icons/list-filter.svg';
 import fileCode from '../icons/file-code.svg';
+import file from '../icons/file.svg';
 import globe from '../icons/globe.svg';
 import cloud from '../icons/cloud.svg';
 import cloudUpload from '../icons/cloud-upload.svg';
@@ -261,6 +262,7 @@ export const ICONS = {
   list: list,
   'list-filter': listFilter,
   'file-code': fileCode,
+  file: file,
   globe: globe,
   cloud: cloud,
   'cloud-upload': cloudUpload,

@@ -424,6 +424,10 @@ _Avoid_: badge, keyframe count
 The one space every frame is drawn and blended in by the engine: linear light on sRGB's primaries, unbounded (a wider-gamut colour has a negative part, a highlight brighter than white is over 1), with 1.0 as the white of an ordinary screen. Pictures and clips come into it from their own colour tags; a frame leaves it for its output colour space (sRGB, Display P3, HDR as PQ or HLG) only at the end ([decision](docs/decisions/colour.md)).
 _Avoid_: colour profile, gamut (for the space itself), HDR mode
 
+**Colour interpretation** (色彩解读):
+What a media file was recorded in when its own colour tags do not say: one camera Log curve with one camera gamut (S-Log3 / S-Gamut3.Cine, LogC4 / ARRI Wide Gamut 4), saved by a stable id with the file, never per element. A clip is drawn as its interpretation, else its tags, else sRGB ([decision](docs/decisions/colour.md#camera-log)).
+_Avoid_: LUT (a look on top, not what the file is), input transform, IDT, colour profile, interpret footage
+
 **Motion preset**:
 A named move an element makes (rise, chars-in, press), with a role: enter, exit, emphasis, hold or progress.
 _Avoid_: animation preset, effect
@@ -434,6 +438,10 @@ _Avoid_: node editor, node (for an element), patch
 
 **Take** (录制片段):
 The timed input recorded during one stretch of a performance. A later take replaces only that stretch when making keyframes. Keep the original takes to try a different mapping or undo a retake.
+
+**Text animator** (逐字动画):
+A text's per-unit motion: how it splits into units (`split`: characters, words, either by script, or lines), how far apart they start (`stagger`) and the unit values keyframed as one unit moves (`unitY`, `unitOpacity`…), every other unit playing the same keyframes in turn. One per text; per-unit fonts, fills or several timings are `<Units>` nodes ([decision](docs/decisions/text-animators.md)).
+_Avoid_: range selector, text effect (for the animator)
 
 **Keyframe**:
 A value an element's prop moves to at a time, by hand rather than by a motion preset.

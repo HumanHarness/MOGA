@@ -7,7 +7,7 @@ import { clock, span } from './draft';
 import { iconOf, localDetail, refOf, type Row } from './assets-library';
 import { quoteSelection } from './feedback';
 import { iconOfComposition } from '../ui/labels';
-import { compositionIcon, elementLook, layerName } from './labels';
+import { compositionIcon, elementLook, fileIcon, layerName } from './labels';
 import { t as tr } from 'nsh/i18n';
 import { scoped } from '../scope';
 
@@ -203,24 +203,24 @@ export function mentionOptions(query: string): Option[] {
   out.push(...feedbackOptions());
   for (const r of references())
     out.push({
-      key: 'reference:' + r.path,
+      key: 'reference:' + (r.id ?? r.path),
       label: r.name,
       detail: `${tr('chat.video')} · ${clock(r.duration)}${r.good.length ? ` · ${tr('chat.good_n', { n: r.good.length })}` : ''}${r.bad.length ? ` · ${tr('chat.bad_n', { n: r.bad.length })}` : ''}`,
       search: r.path,
       group: tr('chat.g.assets'),
       icon: 'video',
-      ref: { kind: 'reference', id: r.path, label: r.name },
+      ref: { kind: 'reference', id: r.id ?? r.path, label: r.name },
     });
-  // a picture, a sound or subtitles in media/, by its file name
+  // a picture, a sound or subtitles in media/, found by its file name and named by its id (it holds through a move)
   for (const m of media())
     out.push({
-      key: 'media:' + m.path,
+      key: 'media:' + (m.id ?? m.path),
       label: m.name,
       detail: tr(`chat.media.${m.kind}`),
       search: m.path,
       group: tr('chat.g.assets'),
-      icon: ({ image: 'image', audio: 'music', subtitle: 'type', lut: 'palette' } as const)[m.kind] ?? 'image',
-      ref: { kind: 'media', id: m.path, label: m.name },
+      icon: m.kind === 'file' ? fileIcon(m.name) : (({ image: 'image', audio: 'music', subtitle: 'type', lut: 'palette' } as const)[m.kind] ?? 'image'),
+      ref: { kind: 'media', id: m.id ?? m.path, label: m.name },
     });
   for (const r of mentionRows()) {
     const ref = refOf(r);
