@@ -31,22 +31,6 @@ export function CameraValues(props: Values) {
     </View>
   );
 }
-export function cameraLabel(name: string) {
-  if (['x', 'y', 'z'].includes(name)) return tr('timeline.camera_position') + ' ' + name.toUpperCase();
-  const labels: Record<string, string> = {
-    lens: tr('timeline.camera_focal'),
-    focusDistance: tr('timeline.camera_focus'),
-    aperture: tr('timeline.camera_aperture'),
-    zoom: tr('timeline.camera_zoom'),
-    shutter: tr('timeline.camera_shutter') + ' °',
-    rotateX: tr('timeline.camera_rotation') + ' X',
-    rotateY: tr('timeline.camera_rotation') + ' Y',
-    roll: tr('timeline.camera_roll'),
-    target: tr('timeline.camera_target'),
-    position: tr('timeline.camera_position'),
-  };
-  return labels[name] ?? name;
-}
 function CameraGroup(props: Values & { lens: boolean }) {
   const ValueRow = props.row;
   const key = (props.lens ? '@lens/' : '@transform/') + props.node.id;

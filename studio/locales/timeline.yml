@@ -1261,16 +1261,6 @@ timeline.camera_roll:
   de: 'Rollen'
   fr: 'Roulis'
   pt: 'Rolagem'
-timeline.camera_position:
-  en: 'Position'
-  zh: '位置'
-  zh-Hant: '位置'
-  ja: '位置'
-  ko: '위치'
-  es: 'Posición'
-  de: 'Position'
-  fr: 'Position'
-  pt: 'Posição'
 timeline.camera_focal:
   en: 'Focal length'
   zh: '焦距'

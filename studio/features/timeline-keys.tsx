@@ -9,7 +9,7 @@
 // Design: docs/decisions/timeline.md#keyframe-rows.
 import { keyShape, type KeyShape } from '../../core/key-shape.ts';
 import { optics } from './tsx-transform-3d';
-import { cameraLabel } from './camera-values';
+import { paramLabel } from './attr-labels';
 import { signal, Text, untracked, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { ElementParams } from '../../core/params.ts';
@@ -58,6 +58,9 @@ const leavePop = () => {
   const w = here();
   leaving = setTimeout(() => w.run(() => !untracked(keyPop)?.pinned && keyPop.set(null)), LEAVE_MS);
 };
+
+/** The tag of a layer's element (its node's in a composition in TSX), which names its values (attr-labels.ts). */
+const tagOf = (r: TimelineRow) => r.tsx?.tag ?? keyParams()[r.id]?.tag;
 
 /** Opens a layer (or, open the same way already, closes it). */
 export function toggleOpen(id: string, how: Opened, w = here()) {
@@ -147,11 +150,12 @@ export function KeyHeader(props: { row: TimelineRow & { depth?: number }; param:
           keyPicked.set(new Set(stops().map((s) => keyId({ element: props.row.id, name: props.param.name, frame: frameOf(s.t, rows()?.fps ?? p().fps) }))))
         }
         accessibilityLabel={tr('timeline.keys_pick_all')}
+        tooltip={paramLabel(props.param, tagOf(props.row)) !== props.param.prop ? <Hint>{props.param.prop}</Hint> : undefined}
         class="min-w-0 flex-1 rounded-(--radius-xs) hover:bg-accent"
         testID={`timeline-key-name-${id}`}
       >
         <MiddleText
-          text={props.row.tsx?.tag === 'Camera' ? cameraLabel(props.param.name) : props.param.label}
+          text={paramLabel(props.param, tagOf(props.row))}
           class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground"
         />
       </Press>
@@ -404,7 +408,7 @@ function KeyValue(props: { row: TimelineRow; param: KeyParam }) {
           keyHeld().hold(a, n);
           void keyHeld().commit(a.key);
         }}
-        label={props.param.label}
+        label={paramLabel(props.param, tagOf(props.row))}
         testID={id}
       />
     </If>
@@ -484,7 +488,7 @@ export function KeyPopover(props: { x: (t: number) => number }) {
               keyHeld().hold(x, n);
               void keyHeld().commit(x.key);
             }}
-            label={key()!.param.label}
+            label={paramLabel(key()!.param, key()!.p.tag)}
             testID="timeline-key-pop-value"
           />
         </If>

@@ -36,7 +36,8 @@ import { valueOf } from '../../core/tsx-values.ts';
 import { byName, focusParam, lookOf, params, stopHere, toggleKey, type Param } from './params';
 import { PARAM_LOOK } from '../ui/param-look';
 import { attributes, keyCounts, layersOf, propertyControl } from './tsx-keys';
-import { cameraLabel, CameraValues, showSection } from './camera-values';
+import { CameraValues, showSection } from './camera-values';
+import { attrLabel } from './attr-labels';
 import { transformOf } from './tsx-transform-3d';
 import { shownPhase } from './tsx-phase';
 import { layersPick, pickedLayer, pickedLayers, pickedNode } from './tsx-pick';
@@ -758,10 +759,10 @@ function ValueRow(props: { last: boolean; tag: string; layer: string; node: stri
           p={params() ?? undefined}
           x={x()}
           label={
-            props.tag === 'Camera'
-              ? cameraLabel(props.name) + ((props.name === 'lens' && v().kind !== 'text') || props.name === 'aperture' ? ' px' : '')
-              : props.name
+            attrLabel(props.tag, props.name) +
+            (props.tag === 'Camera' && ((props.name === 'lens' && v().kind !== 'text') || props.name === 'aperture') ? ' px' : '')
           }
+          source={props.name}
           id={id()}
           focusId={id() + '-focus'}
           field={x()?.type === 'color' ? 'color' : x()?.type === 'boolean' ? 'boolean' : control().field}
