@@ -77,12 +77,12 @@ export async function mediaPreviews(file: string, info: MediaInfo): Promise<Medi
   }
   if (info.type === 'image') {
     if (/\.svg$/i.test(file)) return {};
-    const cover = await made(stillOf({ file }, { width: COVER_WIDTH, format: 'png' }));
+    const cover = await made(stillOf({ file }, { width: COVER_WIDTH, format: 'png', colour: info.colour }));
     return cover ? { cover } : {};
   }
   const d = info.duration ?? 1;
-  const cover = await made(stillOf({ file }, { at: d / 3, width: COVER_WIDTH, format: 'png' }));
-  const sprite = await made(stripOf(file, { frames: SPRITE_FRAMES, width: SPRITE_WIDTH, duration: d }));
+  const cover = await made(stillOf({ file }, { at: d / 3, width: COVER_WIDTH, format: 'png', colour: info.colour }));
+  const sprite = await made(stripOf(file, { frames: SPRITE_FRAMES, width: SPRITE_WIDTH, duration: d, colour: info.colour }));
   return { ...(cover ? { cover } : {}), ...(sprite ? { sprite } : {}) };
 }
 

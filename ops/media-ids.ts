@@ -10,8 +10,7 @@ import path from 'node:path';
 import { interpretation } from '../core/colour-interpretations.ts';
 import type { MediaInfo } from './media-meta.ts';
 import { relPath } from './rel.ts';
-// a picture's blurred placeholder, which the library lists with its media (ops/placeholder.ts)
-export { withPlaceholders } from './placeholder.ts';
+import { placeholders } from './placeholder.ts';
 
 /** What a person said about a file, kept with its id (set_media_info): what it is for, its loop, tempo and key, and
  * who made it; a package carries it (media-meta.ts). */
@@ -385,4 +384,24 @@ export function setUpload(dir: string, rel: string, upload: MediaUpload | null):
   t[id] = upload ? { ...rest, upload } : rest;
   save(dir, t);
   return true;
+}
+
+type Listed = { kind: string; name: string; media?: string; duration?: number; placeholder?: string };
+
+/** The library's rows with their placeholders (ops/placeholder.ts), drawn in their colour interpretation: a
+ * picture's, and a video's of the frame 40% in (the one its card shows). One not worked out yet is, for a second and a
+ * half each listing; the rest come on a later one. */
+export async function withPlaceholders<T extends Listed>(rows: T[], dir: string, outDir: string): Promise<T[]> {
+  const ph = placeholders(outDir);
+  const until = Date.now() + 1500;
+  for (const r of rows) {
+    const video = r.kind === 'reference';
+    if (!video && !(r.kind === 'media' && r.media === 'image')) continue;
+    const f = path.resolve(dir, r.name);
+    const colour = colourAt(dir, f);
+    const p = Date.now() < until ? await ph.get(f, video ? +((r.duration ?? 0) * 0.4).toFixed(2) : 0, colour) : ph.peek(f, colour);
+    if (p) r.placeholder = p;
+  }
+  ph.save();
+  return rows;
 }

@@ -23,13 +23,33 @@ export function readable(): boolean {
 export type MediaProbe = {
   /** seconds; a picture has none */
   duration?: number;
-  video?: { width: number; height: number; fps?: number; codec?: string };
+  video?: {
+    width: number;
+    height: number;
+    fps?: number;
+    codec?: string;
+    /** its Y′CbCr samples' layout (ffmpeg's pix_fmt: yuv420p10le, rgb48le…), and the matrix and range it is tagged with */
+    format?: string;
+    matrix?: string;
+    fullRange?: boolean;
+  };
   audio?: { codec?: string };
 };
 
 const PICTURE = /\.(png|jpe?g|webp|gif|avif|bmp)$/i;
 
-type Stream = { codec_type?: string; codec_name?: string; width?: number; height?: number; avg_frame_rate?: string; r_frame_rate?: string; duration?: string };
+type Stream = {
+  codec_type?: string;
+  codec_name?: string;
+  width?: number;
+  height?: number;
+  avg_frame_rate?: string;
+  r_frame_rate?: string;
+  duration?: string;
+  pix_fmt?: string;
+  color_space?: string;
+  color_range?: string;
+};
 
 /** What the file holds, read with ffprobe. Throws when the file cannot be read. */
 export function probeMedia(file: string): MediaProbe {
@@ -47,7 +67,19 @@ export function probeMedia(file: string): MediaProbe {
   const fps = v && !picture && (footageFps(v.avg_frame_rate) ?? footageFps(v.r_frame_rate));
   return {
     ...(Number.isFinite(d) && d > 0 && !picture ? { duration: +d.toFixed(3) } : {}),
-    ...(v?.width && v.height ? { video: { width: v.width, height: v.height, ...(fps ? { fps } : {}), ...(v.codec_name ? { codec: v.codec_name } : {}) } } : {}),
+    ...(v?.width && v.height
+      ? {
+          video: {
+            width: v.width,
+            height: v.height,
+            ...(fps ? { fps } : {}),
+            ...(v.codec_name ? { codec: v.codec_name } : {}),
+            ...(v.pix_fmt ? { format: v.pix_fmt } : {}),
+            ...(v.color_space && v.color_space !== 'unknown' ? { matrix: v.color_space } : {}),
+            ...(v.color_range === 'pc' || v.pix_fmt?.startsWith('yuvj') ? { fullRange: true } : {}),
+          },
+        }
+      : {}),
     ...(a ? { audio: a.codec_name ? { codec: a.codec_name } : {} } : {}),
   };
 }
@@ -60,7 +92,66 @@ export type StillOptions = {
   /** within a square this big, its own shape kept (never made bigger) */
   box?: number;
   format: 'png' | 'jpeg';
+  /** what the file was recorded in when its tags do not say (a colour interpretation's id, interpret_media) */
+  colour?: string;
 };
+
+/** Kr and Kb of the Y′CbCr matrices a file is tagged with (ffmpeg's names); an untagged one is BT.709's, as the engine
+ * reads it. */
+const LUMA: Record<string, [number, number]> = {
+  bt709: [0.2126, 0.0722],
+  bt2020nc: [0.2627, 0.0593],
+  smpte170m: [0.299, 0.114],
+  bt470bg: [0.299, 0.114],
+};
+
+/** A path as a filter's option value: escaped for the option, then for the graph (ffmpeg-filters, "Notes on filtergraph
+ * escaping"), so a Windows drive's colon or a quote in a folder's name is read as part of it. */
+const filterPath = (p: string) =>
+  p
+    .split(path.sep)
+    .join('/')
+    .replace(/[\\':]/g, '\\$&')
+    .replace(/[\\'[\],;]/g, '\\$&');
+
+/**
+ * The filters that draw a frame of camera Log footage as the engine draws it in an sRGB frame, after `before` (a scale
+ * or a crop):
+ * its R′G′B′ made from its Y′CbCr as code values (Y′ code / 1023 whatever its range, chroma's span widened by as much,
+ * as `Planes::codes` reads them), then the look the engine bakes for its interpretation (core/colour-luts, written and
+ * checked by colour::camera's `cube`). A conversion by the file's range would expand a limited-range clip and cut off
+ * what it records over white, which is where a Log curve keeps its highlights.
+ */
+export function logLook(file: string, colour: string, before: string): string {
+  const v = probeMedia(file).video;
+  // beside ops/ in the repository and in the npm package, whose dist/moga.js holds this module (REPO, ops/project.ts)
+  const lut = path.resolve(import.meta.dirname, '..', 'core', 'colour-luts', `${colour}.cube`);
+  if (!fs.existsSync(lut)) throw new Error(`no colour interpretation ${colour}`);
+  const ycbcr = !v?.format || !/^(rgb|bgr|gbr|argb|abgr|rgba|bgra|gray|ya|pal)/.test(v.format);
+  const matrix = v?.matrix && LUMA[v.matrix] ? v.matrix : 'bt709';
+  const [kr, kb] = LUMA[matrix]!;
+  const kg = 1 - kr - kb;
+  // read as full range: Y′ and chroma over 1023 (255); a limited-range clip's chroma then spans 224/219 less than the
+  // engine widens it, which this brings back (R′G′B′ = Y′ + s·(R′G′B′ − Y′) with s = 219/224)
+  const s = 219 / 224;
+  const row = (own: number) => [kr, kg, kb].map((k, i) => +((i === own ? s : 0) + (1 - s) * k).toFixed(6));
+  const widen =
+    ycbcr && !v?.fullRange
+      ? [
+          `colorchannelmixer=rr=${row(0)[0]}:rg=${row(0)[1]}:rb=${row(0)[2]}`,
+          `gr=${row(1)[0]}:gg=${row(1)[1]}:gb=${row(1)[2]}`,
+          `br=${row(2)[0]}:bg=${row(2)[1]}:bb=${row(2)[2]}`,
+        ].join(':')
+      : '';
+  return [
+    ...(ycbcr ? [`setparams=range=pc:colorspace=${matrix}`] : []),
+    before,
+    'format=gbrp16le',
+    ...(widen ? [widen] : []),
+    `lut3d=file=${filterPath(lut)}:interp=tetrahedral`,
+    'format=rgb24',
+  ].join(',');
+}
 
 const scale = (o: StillOptions) =>
   o.box ? `scale=w='min(${o.box},iw)':h='min(${o.box},ih)':force_original_aspect_ratio=decrease` : o.width ? `scale=w='min(${o.width},iw)':h=-2` : 'null';
@@ -70,6 +161,12 @@ function ffmpegOut(args: string[], input?: Uint8Array): Uint8Array {
   if (r.error) throw r.error;
   if (r.status || !r.stdout?.length) throw new Error(`ffmpeg: ${r.stderr?.toString().trim() || 'read nothing'}`);
   return new Uint8Array(r.stdout.buffer, r.stdout.byteOffset, r.stdout.length);
+}
+
+/** A file's path: a look for a colour interpretation reads how its samples are laid out. */
+function fileOf(input: { file: string } | { bytes: Uint8Array }): string {
+  if (!('file' in input)) throw new Error('a picture drawn in a colour interpretation is read from its file');
+  return input.file;
 }
 
 /** One picture of a file (a picture's own, a video's frame at `at`), as a PNG or a JPEG. */
@@ -82,7 +179,7 @@ export async function stillOf(input: { file: string } | { bytes: Uint8Array }, o
       '-frames:v',
       '1',
       '-vf',
-      scale(o),
+      o.colour ? logLook(fileOf(input), o.colour, scale(o)) : scale(o),
       ...encoded(o.format),
     ],
     'bytes' in input ? input.bytes : undefined,
@@ -112,8 +209,9 @@ const encoded = (format: 'png' | 'jpeg') => [
 ];
 
 /** A video's `frames` frames side by side, each `width` wide, one from the middle of each equal stretch of it: a JPEG. */
-export async function stripOf(file: string, o: { frames: number; width: number; duration: number }): Promise<Uint8Array> {
+export async function stripOf(file: string, o: { frames: number; width: number; duration: number; colour?: string }): Promise<Uint8Array> {
   const d = o.duration > 0 ? o.duration : 1;
+  const tiles = `fps=${o.frames / d},scale=${o.width}:-2`;
   return ffmpegOut([
     '-i',
     file,
@@ -122,7 +220,7 @@ export async function stripOf(file: string, o: { frames: number; width: number; 
     '-q:v',
     '5',
     '-vf',
-    `fps=${o.frames / d},scale=${o.width}:-2,tile=${o.frames}x1`,
+    `${o.colour ? logLook(file, o.colour, tiles) : tiles},tile=${o.frames}x1`,
     '-f',
     'image2pipe',
     '-c:v',

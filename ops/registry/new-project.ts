@@ -19,6 +19,7 @@ import { range } from './inputs.ts';
 import { thumbOf } from '../thumb.ts';
 import { writeFileAtomic } from '../write-atomic.ts';
 import { sendCover } from '../cloud.ts';
+import { colourAt } from '../media-ids.ts';
 import { stopTurnsIn, workingIn } from '../../agent/working.ts';
 
 /** Before a project is deleted, moved or taken off the list: refused for the project an agent's own turn works in, which
@@ -41,10 +42,10 @@ async function closing(ctx: Context, id: string, close: boolean | undefined, del
 
 /** The compositions of a project, by name. */
 /** A picture, or a video's frame at t seconds, as a cover: 1280 wide at most, its own shape (the card crops it). */
-async function fileCover(file: string, t: number, to: string) {
+async function fileCover(file: string, t: number, to: string, colour?: string) {
   let png: Uint8Array;
   try {
-    png = await stillOf({ file }, { at: t, width: 1280, format: 'png' });
+    png = await stillOf({ file }, { at: t, width: 1280, format: 'png', colour });
   } catch (e) {
     throw new Error(`could not take a picture of ${path.basename(file)}: ${(e as Error).message}`);
   }
@@ -78,7 +79,7 @@ export const project_cover = rpcOperation('project_cover', {
     if (picked && 'media' in picked && fs.existsSync(path.resolve(dir, picked.media))) {
       // a picture has no theme: the same in both
       const light = path.join(dir, projects.COVER_FILE('light'));
-      await fileCover(path.resolve(dir, picked.media), picked.t ?? 0, light);
+      await fileCover(path.resolve(dir, picked.media), picked.t ?? 0, light, colourAt(dir, picked.media));
       for (const theme of themes) await keep(theme, light);
       return { media: picked.media, ...(picked.t ? { t: picked.t } : {}), cover, ...(await sent()) };
     }
