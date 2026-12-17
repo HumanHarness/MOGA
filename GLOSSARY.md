@@ -455,6 +455,10 @@ _Avoid_: timing function, interpolation
 How fast a video plays its file: 2 is twice as fast, 0 holds one frame (a freeze). Keyed, the source time is the speed integrated over time, so a change of speed eases. `speed` on a `<Video>`; set_speed sets one constant speed. 速度 in the Studio.
 _Avoid_: rate, playback rate (the 0.x `rate`, migrated to `speed`)
 
+**Freeze frame**:
+One frame of a video held for a while: a clip of the same file at speed 0. freeze_frame cuts one into a clip (two seconds by default) and the rest of the clip comes on later; a clip's tail past the end of its file holds its last frame. 定格 in the Studio.
+_Avoid_: still (a still is any frame read out as a picture), frame hold
+
 **Speed curve**:
 An ease drawn as a cubic bezier `[x1, y1, x2, y2]`, as video editors draw one: time across, the value up, two handles. On a keyframe it spans the time from the keyframe before.
 _Avoid_: bezier handles, easing graph
