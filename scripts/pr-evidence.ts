@@ -1,7 +1,8 @@
 // Publishes one reviewed PR screenshot or recording to Cloudflare R2, where PR bodies embed it, never to Git.
 //   pnpm evidence:publish --file out/pr/after-light.png --source-sha <full sha the picture was taken from> --reviewed [--remove-local]
 // The key is content-addressed (pr/<source sha12>/<sha256>.<ext>) on Tobs' media bucket, served at media.botharness.ai.
-// The upload runs Wrangler with the machine's own Cloudflare login (or CLOUDFLARE_API_TOKEN), then reads the public
+// A PNG goes up as lossless WebP when that is smaller (the same pixels, checked by decoding it back): 36–64% fewer bytes
+// on Studio screenshots (#1785). The upload runs Wrangler with the machine's own Cloudflare login (or CLOUDFLARE_API_TOKEN), then reads the public
 // URL back and checks its type, size and SHA-256 before it writes <file>.r2.json and prints the receipt.
 // Ported from BotHarness/DeepSeekBot scripts/pr-evidence.mjs; see docs/agents/pr-visual-evidence.md.
 import { execFileSync } from 'node:child_process';
@@ -9,6 +10,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { extname, posix, resolve, win32 } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { PNG } from 'pngjs';
+import { decodeWebp, encodeWebpLossless } from '../ops/webp.ts';
 
 export const ACCOUNT = '332e72d480d7cb3e60ee671d3ca0cad0';
 export const BUCKET = 'botharness-media';
@@ -102,12 +105,30 @@ export async function uploadEvidence(receipt: Receipt, bytes: Uint8Array) {
   }
 }
 
+/** What goes up for a picture: a PNG as lossless WebP when that is smaller and decodes to the very same pixels, else the
+ * file as it is. Evidence is for checking 1 px strokes and text, so it is never re-encoded lossily. */
+export async function smallest(filename: string, bytes: Uint8Array): Promise<{ filename: string; bytes: Uint8Array }> {
+  if (extname(filename).toLowerCase() !== '.png') return { filename, bytes };
+  const png = PNG.sync.read(Buffer.from(bytes));
+  const rgba = new Uint8ClampedArray(png.data.buffer, png.data.byteOffset, png.data.length);
+  const webp = await encodeWebpLossless(rgba, png.width, png.height);
+  if (webp.length >= bytes.length) return { filename, bytes };
+  const back = await decodeWebp(webp);
+  const same =
+    back.width === png.width &&
+    back.height === png.height &&
+    Buffer.compare(Buffer.from(back.data.buffer, back.data.byteOffset, back.data.length), png.data) === 0;
+  return same ? { filename: filename.replace(/\.png$/i, '.webp'), bytes: webp } : { filename, bytes };
+}
+
 export async function publishEvidence(options: Options, io = { upload: uploadEvidence, verify: verifyEvidence }) {
   const filename = resolve(options.filename);
   const stat = lstatSync(filename);
   if (!stat.isFile() || stat.size > MAX_BYTES) throw new Error('Evidence must be a regular file of at most 100 MiB');
-  const bytes = readFileSync(filename);
-  const receipt = evidenceObject({ ...options, filename, bytes });
+  const original = readFileSync(filename);
+  const sent = await smallest(filename, original);
+  const bytes = sent.bytes;
+  const receipt = evidenceObject({ ...options, filename: sent.filename, bytes });
   await io.upload(receipt, bytes);
   await io.verify(receipt);
   const receiptPath = `${filename}.r2.json`;
@@ -118,7 +139,7 @@ export async function publishEvidence(options: Options, io = { upload: uploadEvi
   }
   writeFileSync(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`, { mode: 0o600 });
   if (options.removeLocal) {
-    if (sha256(readFileSync(filename)) !== receipt.sha256) throw new Error('Local evidence changed; retaining it instead of deleting');
+    if (sha256(readFileSync(filename)) !== sha256(original)) throw new Error('Local evidence changed; retaining it instead of deleting');
     unlinkSync(filename);
   }
   return { ...receipt, localRemoved: Boolean(options.removeLocal) };

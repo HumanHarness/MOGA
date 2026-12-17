@@ -22,6 +22,7 @@ import { printTree, type TsxEl } from '../../core/tsx-tree.ts';
 import { withMeta } from '../tsx-meta.ts';
 import { lookIn } from '../feedback.ts';
 import { parseTsx } from '../tsx-parse.ts';
+import { forgetMemos } from '../memo.ts';
 
 const LIBRARY = path.join(REPO, 'engine/library');
 /** Where the JSON files go, from the project. */
@@ -126,6 +127,7 @@ async function bakeFrames(dir: string, b: Bake) {
     fs.writeFileSync(path.join(b.into, 'done'), '');
   } finally {
     await c.renderer.close();
+    forgetMemos(tmp);
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }

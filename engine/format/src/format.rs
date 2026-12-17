@@ -3782,7 +3782,7 @@ const SHADER: &[Spec] = &[
     p("resolution", Type::Number, false, Some((0.05, 1.0))),
 ];
 /// a video is an image whose picture follows time: from `start` (composition seconds), `offset` seconds into the
-/// clip, at `speed`
+/// clip, at `speed` (keyed, integrated over time; 0 holds a frame), or showing `time` seconds of it (a time remap)
 const VIDEO: &[Spec] = &[
     p("src", Type::String, false, None),
     p("w", Type::Number, true, Some((0.0, 1e5))),
@@ -3794,7 +3794,10 @@ const VIDEO: &[Spec] = &[
     p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
     p("start", Type::Number, false, None),
     p("offset", Type::Number, false, Some((0.0, 1e6))),
-    p("speed", Type::Number, false, Some((0.0, 100.0))),
+    // keyed, its source time is its integral (`Node::own_time`); 0 holds a frame
+    p("speed", Type::Number, true, Some((0.0, 100.0))),
+    // the source time it shows, as a value of its own (a time remap), in place of speed and offset
+    p("time", Type::Number, true, Some((0.0, 1e6))),
     // the track composition's track it is on: what a real-time preview holds while it is not decoded yet
     p("track", Type::String, false, None),
 ];
@@ -3902,7 +3905,7 @@ const SPLITS: &[&str] = &["chars", "words", "auto", "lines"];
 const GROUP: &[Spec] = &[
     p("start", Type::Number, false, None),
     p("duration", Type::Number, false, Some((0.0, 86400.0))),
-    p("speed", Type::Number, false, Some((-100.0, 100.0))),
+    p("speed", Type::Number, true, Some((-100.0, 100.0))),
     p("offset", Type::Number, false, None),
     p("blend", Type::Blend, true, None),
     p("mask", Type::Mask, false, None),
@@ -10717,15 +10720,40 @@ impl Node {
         !self.props.contains_key("when") || truthy(self.num("when", t, 1.0))
     }
 
+    /// The time it shows at `t` (on its parent's clock) when it starts at `start`: its `time` as written (a time
+    /// remap), else `offset` plus its `speed` integrated from `start` to `t`, so a keyed speed ramps the source
+    /// rather than jumping it, and a speed of 0 holds a frame (docs/decisions/media.md#speed). A speed worked out by
+    /// an expression or read live is taken as it is now over the whole stretch, as before.
+    pub(crate) fn own_time(&self, t: At, start: f64) -> f64 {
+        if self.props.contains_key("time") {
+            return self.num("time", t, 0.0);
+        }
+        let ran = match self.prop("speed") {
+            None => t.t - start,
+            Some(Param::Keys(keys)) if keys.iter().all(|k| k.live.is_none()) => {
+                crate::eval::keys::integral(keys, start, t.t)
+            }
+            Some(_) => (t.t - start) * self.num("speed", t, 1.0),
+        };
+        self.num("offset", t, 0.0) + ran
+    }
+
+    /// Whether what it holds plays at its own pace: no time remap, and a speed of 1 throughout.
+    pub(crate) fn same_speed(&self) -> bool {
+        !self.props.contains_key("time")
+            && match self.prop("speed") {
+                None => true,
+                Some(Param::Fixed(Value::Num(v))) => *v == 1.0,
+                Some(Param::Keys(keys)) => keys.iter().all(|k| k.live.is_none() && k.value == 1.0),
+                Some(_) => false,
+            }
+    }
+
     /// a group's time for its children, as it draws them
     fn group_time(&self, t: At) -> At {
         let t = self.stretched(t);
         let start = self.num("start", t, 0.0);
-        let inner_t = if self.props.contains_key("time") {
-            self.num("time", t, 0.0)
-        } else {
-            (t.t - start) * self.num("speed", t, 1.0) + self.num("offset", t, 0.0)
-        };
+        let inner_t = self.own_time(t, start);
         let fps = self.num("fps", t, 0.0);
         if fps > 0.0 {
             let rate = Rate::from_f64(fps);
@@ -12181,8 +12209,13 @@ impl Node {
             }),
             Kind::Video => {
                 let start = self.num("start", t, 0.0);
-                let local =
-                    self.num("offset", t, 0.0) + (t.t - start).max(0.0) * self.num("speed", t, 1.0);
+                let local = self.own_time(
+                    At {
+                        t: t.t.max(start),
+                        ..t
+                    },
+                    start,
+                );
                 items.push(Item::Video {
                     id: self.id.clone(),
                     track: self.str("track").unwrap_or_default(),
@@ -12334,11 +12367,7 @@ impl Node {
                 if t.t < start || t.t >= start + self.num("duration", t, f64::INFINITY) {
                     return;
                 }
-                let inner_t = if self.props.contains_key("time") {
-                    self.num("time", t, 0.0)
-                } else {
-                    (t.t - start) * self.num("speed", t, 1.0) + self.num("offset", t, 0.0)
-                };
+                let inner_t = self.own_time(t, start);
                 let fps = self.num("fps", t, 0.0);
                 let (inner_t, inner_fps) = if fps > 0.0 {
                     let rate = Rate::from_f64(fps);
@@ -17923,6 +17952,48 @@ export default (
                 .iter()
                 .any(|d| d.suggestion.as_deref() == Some("did you mean \"cover\"?"))
         );
+    }
+
+    #[test]
+    fn a_keyed_speed_ramps_and_holds_the_source_rather_than_jumping() {
+        // 1× until 1 s, ramping linearly to 3× at 2 s, held at 0 (a freeze) from 3 s to 4 s, then 1×
+        let src = r##"export default (
+  <Composition id="c" width={200} height={200} fps={10} duration={6}>
+    <Video id="v" src="clip.mp4" w={100} h={100} speed={[{ at: 1, value: 1 }, { at: 2, value: 3, ease: "linear" }, { at: 3, value: 0, ease: "hold" }, { at: 4, value: 1, ease: "hold" }]} />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let still = |t: f64| match &comp.frame(t).items[0] {
+            Item::Video { still, .. } => *still,
+            other => panic!("{other:?}"),
+        };
+        // source seconds: 1 at 1 s; 1.75 at 1.5 s (half the ramp, from 1× to 2×); 3 at 2 s; 3× to 6 at 3 s; held
+        // at 6 until 4 s; then 1× on
+        let want = [
+            (1.0, 10),
+            (1.5, 17),
+            (2.0, 30),
+            (2.5, 45),
+            (3.0, 60),
+            (3.5, 60),
+            (3.9, 60),
+            (5.0, 70),
+        ];
+        for (t, n) in want {
+            assert_eq!(still(t), n, "at {t} s");
+        }
+        // a time remap shows the time it is given, whatever its speed
+        let speed = &src[src.find("speed={").unwrap()..src.find("]}").unwrap() + 2];
+        let remap =
+            compile(&src.replace(speed, "time={[{ at: 0, value: 2 }, { at: 2, value: 2 }]}"));
+        assert_eq!(remap.errors(), 0, "{:#?}", remap.diagnostics);
+        let comp = remap.comp.unwrap();
+        assert!(matches!(
+            comp.frame(1.0).items[0],
+            Item::Video { still: 20, .. }
+        ));
     }
 
     #[test]
