@@ -1,6 +1,6 @@
 // The market preview's documents (ops/market-preview.ts): a bundle's composition read from a throwaway copy under the
 // MOGA home's cache, with its component and nested composition, its pictures kept, nothing of it in the open project
-// and no download counted; a component's from the Hub's own live preview. Against the Worker in this process.
+// and no download counted; a component framed locally from its compiled module. Against the Worker in this process.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -153,7 +153,7 @@ test('native market previews a source package in isolation and keeps each theme'
   await assert.rejects(marketSource('@demo/notes', 'component:nope'), /no component/);
 });
 
-test('a package has a live preview: the Hub builds each component as MOGA does and sets it alone in a document', async () => {
+test('the player frames a selected build locally and a cached stage response stays unreachable', async () => {
   const user = createContext(tmpProject());
   const kit = createContext(tmpProject());
   const d = path.join(kit.project.dir, 'components', 'beat-dot');
@@ -186,44 +186,35 @@ test('a package has a live preview: the Hub builds each component as MOGA does a
   assert.equal(builds.items[0].doc, undefined);
   assert.equal(builds.items[0].schema.properties.size.default, 4);
   assert.match(builds.items[0].code, /t \* t/);
-  const res = await fetch(`${base}/v1/stage/${r.hash}`);
-  assert.equal(res.status, 200);
-  assert.equal(res.headers.get('access-control-allow-origin'), '*');
-  const s = await res.json();
-  assert.equal(s.name, 'beat-dot');
-  const [item] = s.items;
+  assert.equal((await fetch(`${base}/v1/stage/${r.hash}`)).status, 404);
   const tile = await run(user, 'market_preview', { name: 'beat-dot', item: 'component:beat-dot' });
-  assert.deepEqual(tile.doc, item.doc);
-  assert.deepEqual(tile.tokens, s.tokens);
-  assert.equal(item.title, 'Beat dot');
-  assert.deepEqual([item.label, item.icon], ['green', 'rocket'], 'its chip takes the label and icon its schema gives');
-  const c = item.doc.components['beat-dot'];
+  const { doc } = tile;
+  const c = doc.components['beat-dot'];
   assert.match(c.code, /t \* t/, 'its own file is bundled in');
   assert.match(c.code, /__mogaH\("div"/, 'JSX makes DOM elements, as on the desktop');
   assert.doesNotMatch(c.code, /^import /m);
   assert.deepEqual(c.props.size, { type: 'number', default: 4 });
-  assert.equal(item.doc.elements[0].props.tag, 'beat-dot');
-  assert.deepEqual([item.doc.meta.width, item.doc.meta.height], [1920, 1080], 'a 16:9 frame');
-  assert.deepEqual([item.doc.elements[0].props.w, item.doc.elements[0].props.h], [1920, 1080], 'unframed, it covers the frame');
-  assert.deepEqual(item.doc.elements[0].anim, [], 'on its own clock: no prop is swept');
-  assert.ok(s.tokens.md, 'the tokens a stage needs come with it');
-  assert.equal(s.format, 3);
+  assert.equal(doc.elements[0].props.tag, 'beat-dot');
+  assert.deepEqual([doc.meta.width, doc.meta.height], [1920, 1080], 'a 16:9 frame');
+  assert.deepEqual([doc.elements[0].props.w, doc.elements[0].props.h], [1920, 1080], 'unframed, it covers the frame');
+  assert.deepEqual(doc.elements[0].anim, [], 'on its own clock: no prop is swept');
+  assert.ok(tile.tokens.md, 'the tokens a stage needs come with it');
   assert.equal(c.code, builds.items[0].code);
   const key = `builds/1/${r.hash}.json`;
   assert.ok(bucket.keys().includes(key));
   assert.ok(!bucket.keys().includes(`stage/3/${r.hash}.json`));
   assert.deepEqual(await (await fetch(buildsUrl)).json(), builds);
   assert.equal((await run(user, 'hub_search', { query: 'beat-dot' })).packages[0].imports, before, 'looking is not importing');
-  assert.equal((await fetch(`${base}/v1/stage/sha256-${'0'.repeat(64)}`)).status, 404);
+  assert.equal((await fetch(`${base}/v1/builds/sha256-${'0'.repeat(64)}`)).status, 404);
   assert.equal((await fetch(`${base}/v1/builds/not-a-hash`)).status, 400);
-  const oldKey = `stage/3/${r.hash}.json`;
-  await bucket.put(oldKey, new TextEncoder().encode(JSON.stringify({ ...s, version: 'warm' })));
-  assert.equal((await (await fetch(`${base}/v1/stage/${r.hash}`)).json()).version, 'warm');
+  const oldKeys = [1, 2, 3].map((v) => `stage/${v}/${r.hash}.json`);
+  for (const oldKey of oldKeys) await bucket.put(oldKey, new TextEncoder().encode('{}'));
+  assert.equal((await fetch(`${base}/v1/stage/${r.hash}`)).status, 404);
   assert.deepEqual(await (await fetch(buildsUrl)).json(), builds);
   await run(kit, 'hub_unlist', { name: 'beat-dot' });
-  for (const url of [buildsUrl, `${base}/v1/stage/${r.hash}`]) assert.equal((await fetch(url)).status, 410);
+  assert.equal((await fetch(buildsUrl)).status, 410);
   await run(kit, 'hub_delete', { name: 'beat-dot' });
   assert.ok(!bucket.keys().includes(key));
-  assert.ok(!bucket.keys().includes(oldKey));
+  for (const oldKey of oldKeys) assert.ok(!bucket.keys().includes(oldKey));
   assert.equal((await fetch(buildsUrl)).status, 404);
 });

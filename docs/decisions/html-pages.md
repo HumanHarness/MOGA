@@ -160,8 +160,8 @@ The TSX engine evaluates its attributes and requests the page at the frame it ne
 gets those pixels from a scoped Chromium page using the engine clock. The web engine uses the owning project's
 page route. The scratch project is removed on both success and failure.
 
-Older clients still consume the Hub stage response and its bundled modules. That wire format is independent
-of how the current clients draw standalone previews.
+The Hub distributes compiled modules for 0.x packages through `/v1/builds/<hash>`. Each client owns its
+preview document and chooses how to draw it.
 
 ## Rejected
 

@@ -1,5 +1,4 @@
-// The web and mobile player still load a document. They frame the requested item locally.
-// The legacy Hub response uses the same placement for every item, including the publisher's clock.
+// The site, web Studio and mobile app frame the selected module locally with the publisher's clock.
 import type { ComponentBuild } from '../core/component-builds.ts';
 import { mergeTokens } from '../core/core.ts';
 import type { Doc, TokenTree } from '../core/types.ts';
