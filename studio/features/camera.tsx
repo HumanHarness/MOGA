@@ -77,7 +77,12 @@ const PANEL = {
   place: 'side' as const,
   order: 40,
   render: () => <CameraPane />,
-  actions: () => <CameraActions />,
+  header: [
+    { priority: 4, render: () => <CameraZoom /> },
+    { priority: 3, words: true, render: () => <CameraFill /> },
+    { priority: 2, words: true, render: () => <CameraMirror /> },
+    { priority: 1, words: true, render: () => <CameraPicker /> },
+  ],
 };
 
 /** Turns the camera panel on (it opens) or off (it closes and leaves the rail). */
@@ -250,16 +255,10 @@ function pageCamera(send: (m: Msg) => void, testID: string) {
   };
 }
 
-/** The header's controls: zoom out, how far in, zoom in, fill, the mirror and the choice of camera. */
-function CameraActions() {
+/** Keep both zoom buttons and the current value together, including in More. */
+function CameraZoom() {
   const zoom = () => viewOf().zoom;
   const to = (z: number) => setView(zoomAt(room(), picture(), viewOf(), clampZoom(z), mirror(), undefined, fit()));
-  const items = () => [
-    { value: '', title: tr('camera.default'), icon: 'camera' as const },
-    ...devices()
-      .filter((d) => d.id)
-      .map((d, i) => ({ value: d.id, title: d.label || tr('camera.unnamed', { n: i + 1 }), icon: 'camera' as const })),
-  ];
   return (
     <View class="flex-row items-center gap-(--space-1)">
       <IconButton
@@ -285,41 +284,59 @@ function CameraActions() {
         onPress={() => to(stepZoom(zoom(), 1))}
         testID="camera-zoom-in"
       />
-      <IconButton
-        icon="scan"
-        label={tr('camera.fill')}
-        selected={fit() === 'cover'}
-        size="sm"
-        onPress={() => {
-          fit.set(fit() === 'cover' ? 'contain' : 'cover');
-          save();
-        }}
-        testID="camera-fit"
-      />
-      <IconButton
-        icon="carets-to-axis-dashed-horizontal"
-        label={tr('camera.mirror')}
-        selected={mirror()}
-        size="sm"
-        onPress={() => {
-          mirror.set(!mirror());
-          save();
-        }}
-        testID="camera-mirror"
-      />
-      <Picker
-        icon="switch-camera"
-        items={items()}
-        value={device() ?? ''}
-        onChange={(v) => {
-          device.set(v || null);
-          save();
-        }}
-        label={tr('camera.switch')}
-        align="end"
-        testID="camera-device"
-      />
     </View>
+  );
+}
+function CameraFill() {
+  return (
+    <IconButton
+      icon="scan"
+      label={tr('camera.fill')}
+      selected={fit() === 'cover'}
+      size="sm"
+      onPress={() => {
+        fit.set(fit() === 'cover' ? 'contain' : 'cover');
+        save();
+      }}
+      testID="camera-fit"
+    />
+  );
+}
+function CameraMirror() {
+  return (
+    <IconButton
+      icon="carets-to-axis-dashed-horizontal"
+      label={tr('camera.mirror')}
+      selected={mirror()}
+      size="sm"
+      onPress={() => {
+        mirror.set(!mirror());
+        save();
+      }}
+      testID="camera-mirror"
+    />
+  );
+}
+function CameraPicker() {
+  const items = () => [
+    { value: '', title: tr('camera.default'), icon: 'camera' as const },
+    ...devices()
+      .filter((d) => d.id)
+      .map((d, i) => ({ value: d.id, title: d.label || tr('camera.unnamed', { n: i + 1 }), icon: 'camera' as const })),
+  ];
+  return (
+    <Picker
+      icon="switch-camera"
+      items={items()}
+      value={device() ?? ''}
+      onChange={(v) => {
+        device.set(v || null);
+        save();
+      }}
+      label={tr('camera.switch')}
+      align="end"
+      testID="camera-device"
+    />
   );
 }
 /** How fast a wheel zooms, per point it turns. */

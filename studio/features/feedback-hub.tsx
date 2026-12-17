@@ -114,16 +114,11 @@ onScope(() => {
     place: 'side',
     order: 10,
     render: () => <Hub />,
-    actions: () => (
-      <View class="flex-row items-center gap-(--space-1)">
-        <Sides />
-        {/* the preview follows the agent while it works (follow.tsx): a conversation's matter */}
-        <If when={hubShown() === 'chat'}>
-          <FollowToggle />
-        </If>
-        <ModeMenu />
-      </View>
-    ),
+    header: [
+      { priority: 3, when: () => agentMode() === 'builtin', render: () => <Sides /> },
+      { priority: 1, when: () => hubShown() === 'chat', words: true, render: () => <FollowToggle /> },
+      { priority: 2, words: true, render: () => <ModeMenu /> },
+    ],
     // what waits for the person: open feedback, and fixes waiting for their look
     badge: waitingCount,
   });

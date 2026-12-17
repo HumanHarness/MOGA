@@ -60,7 +60,7 @@ opFailed.hear = (e, s) => {
 };
 
 /** The preview header's 只能看, while this device only views a cloud project: pressed, why, and the plan. */
-export function ReadOnlyChip() {
+export function ReadOnlyChip(props: { compact?: boolean }) {
   const open = signal(false);
   return (
     <If when={readerNow()}>
@@ -73,7 +73,15 @@ export function ReadOnlyChip() {
         margin={8}
         popupClass="rounded-(--radius-lg) bg-surface-container-high shadow-lg"
         trigger={
-          <Chip size="sm" tone="secondary" icon="eye" label={tr('cloud.rail_read')} hint={tr('cloud.read_title')} selected={open()} testID="read-only-chip" />
+          <Chip
+            size="sm"
+            tone="secondary"
+            icon="eye"
+            label={props.compact ? '' : tr('cloud.rail_read')}
+            hint={tr('cloud.read_title')}
+            selected={open()}
+            testID="read-only-chip"
+          />
         }
       >
         <View class="gap-(--space-3) p-(--space-4)" style={{ width: 300 }} testID="read-only-why">
