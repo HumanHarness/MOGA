@@ -375,8 +375,8 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
 
   /**
    * What a composition plays, as the stage plays it: the sounds core collects (core/core.ts meta.sounds: its audio
-   * elements and its videos' own sound, each placed, trimmed, faded and at its volume or keyframed gain). The TSX format's
-   * <Video> carries no sound of its own, so a video's sound is an <Audio> of its file beside it. Each is written at its
+   * audio elements, each placed, trimmed, faded and at its volume or keyframed gain; a video plays its own, written on
+   * its <Video>, so it is left out here). Each is written at its
    * time in the composition, for as long as it plays, `offset` seconds into its file, and a keyframed volume as keys
    * joined by straight lines (as a mixer joins core's gain points). A nested composition's sounds are in its own file,
    * heard through its instance, so only the composition's own (those with an element's id) are written here.
@@ -394,15 +394,14 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
     };
     walk(els, false);
     for (const s of w.c.meta.sounds ?? []) {
-      if (!s.id) continue;
+      if (!s.id || s.video) continue;
       const from = w.lines.length;
       sound(w, s, depth);
-      // its element's switches; solo only among the elements it was solo among, the composition's own. A video's sound,
-      // written apart from it, takes those that leave it out, not the video's lock or label
-      const own = switchAttrs(w, s.id, rawElement(w.name, s.id)).filter((a) => (a.startsWith('solo=') ? top.has(s.id) : !s.video || /^(off|muted)=/.test(a)));
+      // its element's switches; solo only among the elements it was solo among, the composition's own
+      const own = switchAttrs(w, s.id, rawElement(w.name, s.id)).filter((a) => !a.startsWith('solo=') || top.has(s.id));
       if (under.has(s.id))
         w.missing.push({ id: s.id, why: "its sound is written at the composition's top, where the switches of the groups that hold it do not reach" });
-      switchOn(w, from, s.video ? 'sound' : s.id, own);
+      switchOn(w, from, s.id, own);
     }
   }
 
@@ -423,8 +422,8 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
       s.fadeIn ? `fadeIn={${sec(s.fadeIn)}}` : '',
       s.fadeOut ? `fadeOut={${sec(s.fadeOut)}}` : '',
     ].filter(Boolean);
-    w.line(depth, `<Group id=${attr_(`${s.id}@${s.video ? 'sound' : 'time'}`)} ${time.join(' ')}>`);
-    w.line(depth + 1, `<Audio id=${s.video ? '"sound"' : attr_(s.id!)} ${a.join(' ')} />`);
+    w.line(depth, `<Group id=${attr_(`${s.id}@time`)} ${time.join(' ')}>`);
+    w.line(depth + 1, `<Audio id=${attr_(s.id!)} ${a.join(' ')} />`);
     w.line(depth, '</Group>');
   }
 
@@ -1049,7 +1048,7 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
   /**
    * A track composition's elements on their tracks (docs/decisions/tsx-format.md#tracks): a `<Track>` for each of the
    * document's, bottom first, with the track's switches, holding its clips in the order they play, each with its own
-   * switches. A video's sound stays in its clip as the video's own (docs/decisions/timeline.md#own-sound). What breaks
+   * switches. A video's sound stays in its clip as the video's own (docs/decisions/timeline.md#own-sound), as everywhere. What breaks
    * the tracks' rules is kept and said: clips that overlap on a track go on a track of their own above it, and what is
    * on no track goes on a track of its own under the others.
    */
@@ -1078,12 +1077,8 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
       }
     }
     for (const s of c.meta.sounds ?? []) {
-      if (!s.id) continue;
-      if (s.video) {
-        if ((s.volume !== undefined && s.volume !== 1) || s.gain?.length || s.fadeIn || s.fadeOut)
-          w.missing.push({ id: s.id, why: "its sound's volume and fades: on a track a video plays its own sound, and <Video> takes no volume or fade" });
-        continue;
-      }
+      // a video's sound is its <Video>'s own (layer)
+      if (!s.id || s.video) continue;
       const from = Math.round((s.at ?? 0) * fps);
       const to = s.dur !== undefined && Number.isFinite(s.dur) ? Math.round(((s.at ?? 0) + s.dur) * fps) : g.endFrame;
       add({ id: s.id, from, to, write: (d) => switched(w, s.id!, () => sound(w, s, d)) });
@@ -1624,6 +1619,14 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
           // a track composition's track: what a real-time preview holds while the clip cut to is not decoded yet (#1534)
           const track = isTrackComposition(c.doc) ? c.doc.elements?.find((e) => e.id === l.id)?.track : undefined;
           if (track) a.push(`track=${attr_(track)}`);
+          // its own sound, which the <Video> plays (engine/format/src/sounds.rs): its level, keyed or not, its fades, and
+          // a sound the JSON turned off (props.muted) as the switch that turns it off, unless the element has it already
+          a.push(
+            A('volume', 'volume', 1, (n) => Math.max(0, Math.min(10, N('volume', 1)(n)))),
+            typeof p0.fadeIn === 'number' && p0.fadeIn > 0 ? `fadeIn={${sec(p0.fadeIn)}}` : '',
+            typeof p0.fadeOut === 'number' && p0.fadeOut > 0 ? `fadeOut={${sec(p0.fadeOut)}}` : '',
+            p0.muted === true && rawElement(w.name, l.id)?.muted !== true ? 'muted={true}' : '',
+          );
         }
         const tag = l.type === 'image' ? 'Image' : 'Video';
         // the stage draws a picture as a box (runtime/runtime.ts): its fill is the ground under the picture, its stroke a

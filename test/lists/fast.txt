@@ -62,6 +62,7 @@ test/convert-monkey.test.ts
 test/convert-packaged.test.ts
 test/convert-pages.test.ts
 test/convert-project.test.ts
+test/convert-sound.test.ts
 test/convert-space.test.ts
 test/convert-track.test.ts
 test/cost-lint.test.ts
@@ -214,6 +215,7 @@ test/m3e-shape.test.ts
 test/market-preview.test.ts
 test/market-rpc.test.ts
 test/mcp.test.ts
+test/media-colour.test.ts
 test/media-later.test.ts
 test/media-machine.test.ts
 test/media-packages.test.ts

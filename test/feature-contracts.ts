@@ -216,7 +216,7 @@ export const reviewed = {
       'move_media fetch_media relink_reference relink_media refetch_media import_file delete_reference',
     ].join(' '),
     external: 'add_font',
-    person: 'clip_height clean',
+    person: 'clip_height clean interpret_media',
   },
   // an agent edits the composition's file (issue #1856): the element-by-element edits are the person's, in the Studio
   refactor: { both: 'convert_text', person: 'edit_tsx move_element' },
@@ -229,7 +229,7 @@ export const reviewed = {
       'apply_preset apply_tool_console apply_tool_gesture bake_control use_template',
       'place_nodes cut',
     ].join(' '),
-    person: 'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs',
+    person: 'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps',
   },
   keyframes: {
     person: 'set_param set_keyframe',

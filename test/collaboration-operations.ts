@@ -14,7 +14,7 @@ export const outputs = {
   'compositions/main.json compositions/main.tsx': [
     'separate_compositions put_composition new_composition set_format set_label nest_composition nest_elements add_adjustment add_sound move_element',
     'set_props edit_elements set_param set_keyframe trim_elements move_elements delete_elements split_element set_layers move_keyframes paste_keyframes',
-    'delete_keyframes ease_keyframes set_track add_track move_track delete_track group_elements ungroup_elements set_group paste_elements slip_elements',
+    'delete_keyframes ease_keyframes set_track add_track move_track delete_track close_gaps group_elements ungroup_elements set_group paste_elements slip_elements',
     'separate_audio add_elements transform_elements delete_composition write_tsx_nodes set_tsx_attr set_tsx_attrs edit_tsx convert_text apply_preset apply_take',
     'apply_tool_console apply_tool_gesture bake_control edit_change review_change restore undo redo revert adopt_branch use_template',
     'add_camera add_null link_value set_parent move_camera look_at set_speed freeze_frame cut',
@@ -31,7 +31,7 @@ export const outputs = {
     'inbox wait_feedback hand_feedback mark_read add_note resolve_note set_note_status tag_note note reply_note seen_rebuilt judge_feedback review_note',
   'library/folders.json': 'folder make_folder move_to_folder rename_folder remove_folder tag remove rename',
   'library/media.json media/card.mp4':
-    'set_media_info link_reference move_media clip_height fetch_media relink_reference relink_media refetch_media import_file delete_reference clean',
+    'set_media_info interpret_media link_reference move_media clip_height fetch_media relink_reference relink_media refetch_media import_file delete_reference clean',
   'library/card.png': 'mark_example remove_example guard_example promote_example',
   'descriptions.json': 'describe',
   'sites/example/index.html documents/brief.md': 'add_site delete_site delete_document',

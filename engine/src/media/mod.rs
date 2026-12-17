@@ -875,6 +875,55 @@ struct Clip {
     entering: Option<usize>,
 }
 
+/// Where `src` is: an absolute path that exists as it is, anything else under `root` (the project's folder).
+fn path_in(root: &Path, src: &str) -> PathBuf {
+    let p = Path::new(src.strip_prefix("file://").unwrap_or(src));
+    if p.is_absolute() && p.exists() {
+        p.to_path_buf()
+    } else {
+        root.join(src.trim_start_matches('/'))
+    }
+}
+
+/// The colour interpretations a project keeps with its files: `library/media.json`'s entries (ops/media-ids.ts
+/// `MediaEntry`), each with its `path` (under the project, or absolute for a linked video) and, when a person or its
+/// metadata said what it was recorded in, `colour` (an interpretation's id, `colour::camera`). By the file's path, so
+/// a film naming the file by any of its paths finds it.
+struct ProjectColours {
+    /// when the table was written, as read; None when there is none
+    modified: Option<std::time::SystemTime>,
+    by_path: HashMap<PathBuf, crate::colour::Source>,
+}
+
+impl ProjectColours {
+    fn read(root: &Path, file: &Path, modified: Option<std::time::SystemTime>) -> Self {
+        #[derive(serde::Deserialize)]
+        struct Entry {
+            path: String,
+            colour: Option<String>,
+        }
+        let mut by_path = HashMap::new();
+        let table = std::fs::read(file).ok().map(|bytes| {
+            serde_json::from_slice::<HashMap<String, Entry>>(&bytes)
+                .map_err(|e| eprintln!("moga-gpu: {}: {e}", file.display()))
+        });
+        if let Some(Ok(table)) = table {
+            for (id, e) in table {
+                let Some(colour) = e.colour.as_deref() else {
+                    continue;
+                };
+                match crate::colour::Source::interpret(colour) {
+                    Some(c) => {
+                        by_path.insert(path_in(root, &e.path), c);
+                    }
+                    None => eprintln!("moga-gpu: media {id}: no colour interpretation {colour}"),
+                }
+            }
+        }
+        Self { modified, by_path }
+    }
+}
+
 /// The pictures and clips a project's frames draw, opened once and kept, with a backend to decode them.
 pub struct Media {
     backend: Arc<dyn Backend>,
@@ -889,8 +938,10 @@ pub struct Media {
     requested: HashMap<Stream, (u64, crate::clock::Instant)>,
     retiring: Vec<std::thread::JoinHandle<()>>,
     pictures: HashMap<String, Result<Arc<Picture>, Error>>,
-    /// colour interpretations by src ([`Media::interpret`])
-    interpretations: HashMap<String, crate::colour::Source>,
+    /// colour interpretations the host said ([`Media::interpret`]), by the file's path
+    interpretations: HashMap<PathBuf, crate::colour::Source>,
+    /// the project's own, from its media table ([`ProjectColours`]); None until first read
+    project_colours: Option<ProjectColours>,
     /// frames drawn so far, counted by [`Media::next_frame`]
     frame: u64,
     /// pictures a host handed in (the web's page decodes with WebCodecs): by src and still
@@ -955,6 +1006,7 @@ impl Media {
             frame: 0,
             pictures: HashMap::new(),
             interpretations: HashMap::new(),
+            project_colours: None,
             given: HashMap::new(),
             luts: HashMap::new(),
             svgs: HashMap::new(),
@@ -992,12 +1044,7 @@ impl Media {
     }
 
     fn path(&self, src: &str) -> PathBuf {
-        let p = Path::new(src.strip_prefix("file://").unwrap_or(src));
-        if p.is_absolute() && p.exists() {
-            p.to_path_buf()
-        } else {
-            self.root.join(src.trim_start_matches('/'))
-        }
+        path_in(&self.root, src)
     }
 
     /// Check a file-backed export without opening a decoder or consulting preview copies.
@@ -1013,27 +1060,86 @@ impl Media {
 
     /// What `src` was recorded in when its tags do not say (a colour interpretation, `colour::camera`), or None to go
     /// by its tags again: its clips and picture open again with it, and frames the host decodes take it. The host says
-    /// it for each file the project interprets, under the src the film names it by.
+    /// it for each file the project interprets, by any src that names the file (`media/x.mov`, `/media/x.mov`).
     pub fn interpret(&mut self, src: &str, colour: Option<crate::colour::Source>) {
+        let path = self.path(src);
         let before = match colour {
-            Some(c) => self.interpretations.insert(src.to_owned(), c),
-            None => self.interpretations.remove(src),
+            Some(c) => self.interpretations.insert(path.clone(), c),
+            None => self.interpretations.remove(&path),
         };
         if before == colour {
             return;
         }
-        self.clips.retain(|key, _| key.src != src);
-        self.opening.retain(|key, _| key.src != src);
-        self.pictures.remove(src);
-        self.given.retain(|(s, _), _| s != src);
+        // the file by any src that names it
+        let root = self.root.clone();
+        let hit = |s: &str| path_in(&root, s) == path;
+        self.clips.retain(|key, _| !hit(&key.src));
+        self.opening.retain(|key, _| !hit(&key.src));
+        self.pictures.retain(|s, _| !hit(s));
+        self.given.retain(|(s, _), _| !hit(s));
     }
 
     /// `picture` in `src`'s colour interpretation, if it has one.
     fn interpreted(&self, src: &str, mut picture: Picture) -> Picture {
-        if let Some(c) = self.interpretations.get(src) {
-            picture.colour = *c;
+        if let Some(c) = self.colour_of(src) {
+            picture.colour = c;
         }
         picture
+    }
+
+    /// `src`'s colour interpretation: the one the host said ([`Media::interpret`]), else the project's
+    /// ([`ProjectColours`]).
+    fn colour_of(&self, src: &str) -> Option<crate::colour::Source> {
+        let path = self.path(src);
+        self.interpretations.get(&path).copied().or_else(|| {
+            let colours = self.project_colours.as_ref()?;
+            colours.by_path.get(&path).copied()
+        })
+    }
+
+    /// [`Media::colour_of`], with the project's media table read if it has not been yet.
+    fn colour_for(&mut self, src: &str) -> Option<crate::colour::Source> {
+        self.read_project_colours(false);
+        self.colour_of(src)
+    }
+
+    /// Reads the project's media table for its colour interpretations: the first time, or with `again`, once more if
+    /// the file changed since. A file whose interpretation changed has its clips and picture opened again. A backend
+    /// the host feeds reads no files: its host says each one ([`Media::interpret`]).
+    fn read_project_colours(&mut self, again: bool) {
+        if self.backend.fed() || (self.project_colours.is_some() && !again) {
+            return;
+        }
+        let file = self.root.join("library").join("media.json");
+        let modified = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+        if let Some(was) = &self.project_colours
+            && was.modified == modified
+        {
+            return;
+        }
+        let read = ProjectColours::read(&self.root, &file, modified);
+        let before = self.project_colours.replace(read);
+        let Some(before) = before else { return };
+        let now = &self.project_colours.as_ref().unwrap().by_path;
+        let changed: std::collections::HashSet<&PathBuf> = before
+            .by_path
+            .iter()
+            .filter(|(p, c)| now.get(*p) != Some(*c))
+            .map(|(p, _)| p)
+            .chain(
+                now.iter()
+                    .filter(|(p, c)| before.by_path.get(*p) != Some(*c))
+                    .map(|(p, _)| p),
+            )
+            .collect();
+        if changed.is_empty() {
+            return;
+        }
+        let root = self.root.clone();
+        let hit = |src: &str| changed.contains(&path_in(&root, src));
+        self.clips.retain(|key, _| !hit(&key.src));
+        self.opening.retain(|key, _| !hit(&key.src));
+        self.pictures.retain(|src, _| !hit(src));
     }
 
     /// A picture the host decoded itself, for `src` (a picture: `still` -1; a clip: the still it shows).
@@ -1188,6 +1294,7 @@ impl Media {
     /// than playing on.
     pub fn next_frame(&mut self) {
         self.frame += 1;
+        self.read_project_colours(true);
         self.timely = Timeliness::default();
         self.entering = (0, self.entering.0);
         if self.backend.fed() {
@@ -1292,7 +1399,7 @@ impl Media {
         let (done, opened) = std::sync::mpsc::channel();
         let (backend, path) = (self.backend.clone(), self.path(&key.src));
         let project = (self.pace == Pace::Live).then(|| self.root.clone());
-        let colour = self.interpretations.get(&key.src).copied();
+        let colour = self.colour_for(&key.src);
         let opening = move || {
             let _ = done.send(ahead::Reader::open(backend, path, colour, project, overlap));
         };
@@ -1530,6 +1637,7 @@ impl Media {
             return Err(err(PENDING));
         }
         if !self.pictures.contains_key(src) {
+            self.read_project_colours(false);
             let got = self
                 .backend
                 .open_picture(&self.path(src))
@@ -1570,7 +1678,7 @@ impl Media {
         }
         if !self.clips.contains_key(key) {
             let path = self.path(src);
-            let colour = self.interpretations.get(src).copied();
+            let colour = self.colour_for(src);
             let got = match (self.pace, self.frames.get(src)) {
                 (Pace::Asked, Some(f)) => Ok(Source::Asked(f.decoder())),
                 (_, Some(f)) => {
@@ -1658,7 +1766,7 @@ impl Media {
                 self.entering.0 += 1;
                 return Err(err(PENDING));
             }
-            let colour = self.interpretations.get(src).copied();
+            let colour = self.colour_for(src);
             let mut decoder = self.backend.open_clip(&self.path(src), colour)?;
             let frames = still_frames(decoder.timing(), rate);
             let index = frames
@@ -2519,6 +2627,66 @@ mod tests {
         // drawn before they came: nothing, never frame 10
         m.next_frame();
         assert_eq!(m.still("clip.mp4", 400, 30.0).unwrap_err().0, PENDING);
+    }
+
+    /// A file's colour interpretation is kept in the project's media table (`library/media.json`, ops/media-ids.ts):
+    /// its clips and pictures open with it, by whichever path the film names the file, and once the table says
+    /// another, they open again with that.
+    #[test]
+    fn the_project_says_what_a_file_was_recorded_in() {
+        use std::sync::{Arc, Mutex};
+        struct Files(Arc<Mutex<Vec<Option<crate::colour::Source>>>>);
+        impl Backend for Files {
+            fn name(&self) -> &'static str {
+                "files"
+            }
+            fn open_clip(
+                &self,
+                _: &Path,
+                colour: Option<crate::colour::Source>,
+            ) -> Result<Box<dyn Decoder>, Error> {
+                self.0.lock().unwrap().push(colour);
+                Err(err("no clip"))
+            }
+            fn open_picture(&self, _: &Path) -> Result<Picture, Error> {
+                Ok(px(1))
+            }
+        }
+        let root =
+            std::env::temp_dir().join(format!("moga-project-colours-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("library")).unwrap();
+        let table = |clip: &str, still: Option<&str>| {
+            let colour = |c: Option<&str>| c.map_or(json!(null), |c| json!(c));
+            let t = json!({
+                "clip": { "path": "media/clip.mp4", "bytes": 1, "hash": "a", "colour": clip },
+                "still": { "path": "media/still.png", "bytes": 1, "hash": "b", "colour": colour(still) },
+                "plain": { "path": "media/plain.mp4", "bytes": 1, "hash": "c" },
+            });
+            std::fs::write(root.join("library/media.json"), t.to_string()).unwrap();
+        };
+        use serde_json::json;
+        table("slog3-sgamut3cine", Some("vlog-vgamut"));
+        let opened = Arc::new(Mutex::new(vec![]));
+        let mut m = Media::new(Box::new(Files(opened.clone())), &root);
+        let slog3 = crate::colour::Source::interpret("slog3-sgamut3cine");
+        let vlog = crate::colour::Source::interpret("vlog-vgamut");
+        let _ = m.timing("/media/clip.mp4");
+        let _ = m.timing("media/plain.mp4");
+        assert_eq!(*opened.lock().unwrap(), vec![slog3, None]);
+        assert_eq!(Some(m.picture("media/still.png").unwrap().colour), vlog);
+
+        // said again: only what changed opens again
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        table("logc4-awg4", None);
+        m.next_frame();
+        let _ = m.timing("/media/clip.mp4");
+        let _ = m.timing("media/plain.mp4");
+        assert_eq!(
+            *opened.lock().unwrap(),
+            vec![slog3, None, crate::colour::Source::interpret("logc4-awg4")]
+        );
+        assert!(m.picture("media/still.png").unwrap().colour.is_srgb());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

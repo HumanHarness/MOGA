@@ -105,3 +105,27 @@ test('a value moved to another clock: keys move, t reads the old time, nothing e
   assert.deepEqual(earlier('"#fff"', 3), { src: '"#fff"' });
   assert.ok('why' in earlier('{valueAt(t - 1)}', 1));
 });
+
+test("a track's clips keep their times, already on the composition's clock; a clock group on a track still folds (#1896)", () => {
+  const src = `export default (
+  <Composition id="c" timeline="tracks" width={320} height={180} fps={10} duration={9}>
+    <Track id="main">
+      <Rect id="a" start={0} duration={6} w={10} h={10} fill="#fff" />
+      <Rect id="b" start={6} duration={3} w={[{ at: 0, value: 10 }, { at: 1, value: 20 }]} h={10} fill="#fff" />
+    </Track>
+    <Track id="over">
+      <Video id="v" src="a.mp4" start={4} duration={2} offset={1} w={100} h={100} />
+      <Group id="dot@time" start={7} duration={1}>
+        <Ellipse id="dot" w={10} h={10} fill="#fff" />
+      </Group>
+    </Track>
+  </Composition>
+);
+`;
+  const r = migrateTree(parseTsx(src));
+  const [main, over] = r.tree.root[0].children;
+  assert.deepEqual(main, parseTsx(src).root[0].children[0]);
+  assert.deepEqual(over.children[0], parseTsx(src).root[0].children[1].children[0]);
+  assert.deepEqual([over.children[1].id, over.children[1].attrs.start, over.children[1].attrs.duration], ['dot', '{7}', '{1}']);
+  assert.deepEqual(r.notes, []);
+});

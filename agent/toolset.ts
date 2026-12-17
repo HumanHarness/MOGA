@@ -67,6 +67,8 @@ export const STUDIO_ONLY = new Set(
     'hub_orgs hub_org hub_org_create hub_org_checkout hub_org_cancel hub_org_rename hub_org_delete hub_org_invite hub_org_revoke hub_org_role hub_org_remove hub_org_leave cloud_move cloud_share_info cloud_share cloud_unshare cloud_share_reset hub_org_share_policy share_open copy_shared ' +
     // their end-to-end encryption key and its recovery key, which no agent should ever read
     'e2ee_status e2ee_setup e2ee_unlock e2ee_project ' +
+    // a timeline's ripple and a file's colour interpretation: set in the Studio, or by an agent through the file (issue #1856)
+    'close_gaps interpret_media ' +
     // what the person does with their own files and machine: a picture dropped on the Studio, a Hub card's cover, the
     // memory MOGA may use on it, the folders they keep projects in and their projects' covers there, a .moga file they open, a bug report they send
     'read_picture hub_cover indexed_folders index_folder memory set_memory open_pack export_logs rename_project project_settings duplicate_project move_project forget_project delete_project project_cover set_cover'
@@ -172,6 +174,7 @@ export const AREAS: [string, string[]][] = [
       'add_track',
       'move_track',
       'delete_track',
+      'close_gaps',
       'group_elements',
       'ungroup_elements',
       'set_group',
@@ -226,6 +229,7 @@ export const AREAS: [string, string[]][] = [
       'relink_media',
       'refetch_media',
       'move_media',
+      'interpret_media',
       'rename',
       'add_site',
       'link_codebase',
