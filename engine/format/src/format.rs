@@ -84,11 +84,15 @@ pub(crate) fn shifted(t: f64, by: f64, fps: f64) -> f64 {
     }
 }
 
-/// The start of the frame that holds `t`. A nonstandard rate can put an
+/// The index of the frame that holds `t`. A nonstandard rate can put an
 /// exact frame boundary between ticks, just after its nearest tick.
-fn on_frame(rate: Rate, t: f64) -> f64 {
+fn frame_index(rate: Rate, t: f64) -> i64 {
     let f = rate.frame_at(ticks(t));
-    rate.seconds(if rate.seconds(f + 1) <= t { f + 1 } else { f })
+    if rate.seconds(f + 1) <= t { f + 1 } else { f }
+}
+
+fn on_frame(rate: Rate, t: f64) -> f64 {
+    rate.seconds(frame_index(rate, t))
 }
 
 /// A composition, compiled: the engine's own representation, evaluated at any time by [`Comp::frame`].
@@ -597,6 +601,7 @@ mod box_shadow;
 mod camera_path;
 mod cameras;
 mod controls;
+mod layout;
 mod particle_forces;
 mod particle_limit;
 mod text_marks;
@@ -1995,6 +2000,10 @@ pub enum Value {
     Bool(bool),
     /// SVG path data, parsed once when the source is compiled, and the key it is cached under
     Path(Arc<BezPath>, u64),
+    Transition {
+        duration: f64,
+        ease: Arc<Ease>,
+    },
     /// points in space, x y z (z 0 when left out)
     Points(Arc<Vec<[f64; 3]>>),
     BoxShadow(Arc<[crate::paint::BoxShadow]>),
@@ -3755,6 +3764,7 @@ pub enum Type {
     #[serde(rename = "boolean")]
     Bool,
     Layout,
+    Transition,
     PathData,
     Points,
     LineCap,
@@ -4183,6 +4193,7 @@ const GROUP: &[Spec] = &[
 /// `stroke` and `radius` behind them, and `clip` keeps them inside its box; it turns and scales about `originX`, `originY` (shares of its box, ½ by
 /// default). Each child keeps its own x and y as a nudge from where it is laid.
 const ROW: &[Spec] = &[
+    p("transition", Type::Transition, false, None),
     p("gap", Type::Number, true, Some((-1e5, 1e5))),
     p("padding", Type::Number, true, Some((0.0, 1e5))),
     p("paddingX", Type::Number, true, Some((0.0, 1e5))),
@@ -7415,7 +7426,7 @@ impl Compiler<'_, '_> {
                     }
                 }
             }
-            Type::Bool | Type::Layout | Type::Dash | Type::Marks => {
+            Type::Bool | Type::Layout | Type::Dash | Type::Marks | Type::Transition => {
                 self.type_error(span, spec, el, &format!("\"{v}\""));
                 None
             }
@@ -7693,6 +7704,9 @@ impl Compiler<'_, '_> {
                     None
                 }
             };
+        }
+        if spec.ty == Type::Transition {
+            return self.transition(x, spec, el, path);
         }
         if let Expression::CallExpression(call) = x
             && let Some((id, attr)) = controls::read(call)
@@ -10456,6 +10470,7 @@ fn type_name(t: Type) -> &'static str {
         Type::Color => "colour",
         Type::Bool => "true or false",
         Type::Layout => "a layout target as ref(…)",
+        Type::Transition => "a layout transition, { duration, ease } or { spring }",
         Type::PathData => "SVG path data",
         Type::LineCap => "butt, round or square",
         Type::LineJoin => "miter, round or bevel",
@@ -13273,118 +13288,6 @@ impl Node {
             [hi[0] - lo[0], hi[1] - lo[1]],
             [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0],
         )
-    }
-
-    /// A row's or column's children where they are laid (the offset each is placed by, from the row's centre), and
-    /// the row's own size.
-    fn laid<'a>(&'a self, t: At, cx: &Cx) -> (Vec<(&'a Node, [f64; 2])>, [f64; 2]) {
-        let t = At {
-            dx: 0.0,
-            dy: 0.0,
-            ..t
-        };
-        let main = if self.kind == Kind::Column { 1 } else { 0 };
-        let cross = 1 - main;
-        // each side's padding: its own (paddingLeft …) over its axis's (paddingX, paddingY) over `padding`
-        let pad = self.num("padding", t, 0.0);
-        let side = |own: &str, axis: &str| {
-            let k = if self.props.contains_key(own) {
-                own
-            } else {
-                axis
-            };
-            self.prop(k).map_or(pad, |_| self.num(k, t, 0.0))
-        };
-        // before (left, top) and after (right, bottom) on each axis
-        let lead = [
-            side("paddingLeft", "paddingX"),
-            side("paddingTop", "paddingY"),
-        ];
-        let trail = [
-            side("paddingRight", "paddingX"),
-            side("paddingBottom", "paddingY"),
-        ];
-        let pads = [lead[0] + trail[0], lead[1] + trail[1]];
-        let gap = self.num("gap", t, 0.0);
-        let kids: Vec<(&Node, [f64; 2], [f64; 2])> = self
-            .children
-            .iter()
-            .filter(|c| {
-                !matches!(
-                    c.kind,
-                    Kind::Camera
-                        | Kind::Null
-                        | Kind::Audio
-                        | Kind::Grade
-                        | Kind::Blur
-                        | Kind::Glow
-                        | Kind::Shadow
-                        | Kind::Displace
-                ) && !c.adjusts()
-                    && c.drawn(t)
-            })
-            .map(|c| {
-                let (size, centre) = c.extent(t, cx);
-                (c, size, centre)
-            })
-            .collect();
-        // each gap before a child shrinks with it as it shrinks below the gap, so one growing from nothing parts its
-        // neighbours smoothly (Caddis's collapsing gutters)
-        let mut gaps: Vec<f64> = kids
-            .iter()
-            .enumerate()
-            .map(|(i, (_, size, _))| {
-                if i == 0 || gap == 0.0 {
-                    0.0
-                } else {
-                    gap * (size[main] / gap.abs()).clamp(0.0, 1.0)
-                }
-            })
-            .collect();
-        let content = kids.iter().map(|k| k.1[main]).sum::<f64>() + gaps.iter().sum::<f64>();
-        let fixed = |axis: usize| {
-            let k = if axis == 0 { "w" } else { "h" };
-            self.props.contains_key(k).then(|| self.num(k, t, 0.0))
-        };
-        let thick = kids.iter().map(|k| k.1[cross]).fold(0.0, f64::max);
-        let mut size = [0.0; 2];
-        size[main] = fixed(main).unwrap_or(content + pads[main]);
-        size[cross] = fixed(cross).unwrap_or(thick + pads[cross]);
-        // left and top are the start, right and bottom the end (a component passes its side on: `align={side}`)
-        let at = |k: &str, d: &str| match self.str(k).as_deref().unwrap_or(d) {
-            "start" | "left" | "top" => 0.0,
-            "end" | "right" | "bottom" => 1.0,
-            _ => 0.5,
-        };
-        let (mut justify, align) = (at("justify", "start"), at("align", "center"));
-        // between: the room left over parts the children evenly, the first at the start and the last at the end
-        let free = size[main] - pads[main] - content;
-        if self.str("justify").as_deref() == Some("between") && kids.len() > 1 && free > 0.0 {
-            let share = free / (kids.len() - 1) as f64;
-            gaps.iter_mut().skip(1).for_each(|g| *g += share);
-            justify = 0.0;
-        }
-        let mut pos = -size[main] / 2.0 + lead[main] + free * justify;
-        let slots = kids
-            .iter()
-            .zip(&gaps)
-            .map(|((c, sz, centre), g)| {
-                pos += g;
-                let mut o = [0.0; 2];
-                o[main] = pos + sz[main] / 2.0 - centre[main];
-                o[cross] = -size[cross] / 2.0
-                    + lead[cross]
-                    + (size[cross] - pads[cross] - sz[cross]) * align
-                    + sz[cross] / 2.0
-                    - centre[cross];
-                pos += sz[main];
-                // size("id"): where it is laid (its box's centre, from the row's centre) and how big
-                lay(&c.id, Some([o[0] + centre[0], o[1] + centre[1]]), *sz);
-                (*c, o)
-            })
-            .collect();
-        lay(&self.id, None, size);
-        (slots, size)
     }
 
     fn paint(&self, t: At, cx: &Cx, items: &mut Vec<Item>) {

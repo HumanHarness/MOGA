@@ -347,3 +347,13 @@ for `particle-limit`. One warning names the emitter and a sampled frame. At capa
 Above capacity the emitter discards older candidates first. If a bounded check of animated lifetimes cannot
 confirm a live particle was lost, the warning says the discarded candidates may still have been alive.
 Lower `rate` or shorten `life` to stay below the limit.
+
+## 11. Row and Column layout transitions in MOGA TSX
+
+Use `transition={{ duration: 0.3, ease: 'inOut' }}` on a `Row` or `Column` to move its children into place
+when a child appears, disappears or changes size in a step. For a spring, use
+`transition={{ spring: { bounce: 0.2, duration: 0.5 } }}` or supply a spring token under `spring`.
+
+A child appears on its start frame and disappears on its end frame. The other children move from their
+positions on that frame, and the container changes size with them. A second change starts from the positions
+already reached. Continuous size keyframes keep their own ease. At 30 fps, `transition={{ duration: "9f" }}` lasts 0.3 seconds. Omit `transition` for instant layout.
