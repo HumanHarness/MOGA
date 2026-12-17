@@ -115,11 +115,16 @@ dragged sets the stagger for those steps.
 
 <a id="preview"></a>
 
-While the 逐字动画 group or one of its rows is picked, the preview draws each unit's box faintly with its order number
+While a picked text's 逐字动画 group shows on the timeline (its layer open with an animator), or one of its unit
+keyframes is picked, the preview draws each unit's box faintly with its order number
 (1, 2, 3 in the order they start, so a random order reads at a glance), the units moving at the playhead outlined in
 the primary colour. The engine reports the units' boxes for the frame it drew (with the text's other boxes, in the
 same answer). The boxes are an overlay of the preview canvas ([preview canvas](https://github.com/HumanHarness/MOGA/issues/1760)),
-drawn outside the frame too. _Phase 2._
+drawn outside the frame too. The engine's `PreviewBox` carries `units`: each unit's rest box (the text's own
+`unit_runs`, measured by the painter) moved by its look's `unitY` and scaled by its `unitScale` about the box's middle,
+mapped to the frame as the text's own box is. The Studio numbers them and finds the moving ones itself from the
+animator it already reads (`unitMarks`: each unit's delay and the unit keyframes' span), so the engine answer stays
+geometry. The DOM stage says no units, so nothing is drawn over it.
 
 ## 6. Presets and the node level
 

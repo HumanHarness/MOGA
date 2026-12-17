@@ -9958,7 +9958,18 @@ impl Comp {
             paths: &self.paths,
             measure,
         };
-        crate::boxes::boxes(&frame, &marks, ids, &|i: &Item| cx.text_size(i))
+        let units = |i: &Item| match i {
+            Item::Text {
+                text,
+                split: Some(split),
+                ..
+            } => unit_runs(text, split, |r| cx.span_box(i, r))
+                .into_iter()
+                .map(|u| u.at)
+                .collect(),
+            _ => vec![],
+        };
+        crate::boxes::boxes(&frame, &marks, ids, &|i: &Item| cx.text_size(i), &units)
     }
 
     /// What is drawn under a frame point at `t`, front to back, as solo and hide show it ([`crate::boxes::hit`]).

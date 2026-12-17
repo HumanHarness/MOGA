@@ -33,6 +33,10 @@ pub struct PreviewBox {
     pub visible: bool,
     /// the elements holding it (its groups, the components placing it), innermost first
     pub within: Vec<String>,
+    /// a split text's units as drawn (moved and scaled by their looks), each one's corners in frame pixels as `quad`
+    /// orders them, in the text's unit order; empty for anything else
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub units: Vec<[[f64; 2]; 4]>,
 }
 
 /// The items an element drew: `items[start..end]` of the frame.
@@ -186,12 +190,14 @@ fn quad(proj: &[f64; 9], at: Affine, r: Rect) -> [[f64; 2]; 4] {
 }
 
 /// Where the elements named are drawn in `frame`, from the marks sampling it left; one not drawn is left out. An
-/// element drawn more than once (inside a `<Repeat>`) is given where its first copy is.
+/// element drawn more than once (inside a `<Repeat>`) is given where its first copy is. `units` gives a split text's
+/// units at rest, each one's [x, y, w, h] in the text's own box.
 pub fn boxes(
     frame: &Frame,
     marks: &[Mark],
     ids: &[&str],
     text: &dyn Fn(&Item) -> [f64; 2],
+    units: &dyn Fn(&Item) -> Vec<[f64; 4]>,
 ) -> Vec<PreviewBox> {
     let space = spaces(&frame.items);
     let screen = Rect::new(0.0, 0.0, frame.width, frame.height);
@@ -247,6 +253,7 @@ pub fn boxes(
                         flat: !flat,
                         visible: opacity > 0.0 && seen(&q, screen),
                         within: vec![],
+                        units: vec![],
                     }
                 })
             }
@@ -260,8 +267,10 @@ pub fn boxes(
                 } = space[m.start + k];
                 let placed = crate::placed(&place, r.width(), r.height());
                 let matrix = at * placed;
-                let q = quad(&mul3(&proj, &of_affine(placed)), matrix, r);
+                let to_proj = mul3(&proj, &of_affine(placed));
+                let q = quad(&to_proj, matrix, r);
                 Some(PreviewBox {
+                    units: unit_quads(item, units, &to_proj, matrix),
                     id: m.id.clone(),
                     w: r.width(),
                     h: r.height(),
@@ -284,6 +293,38 @@ pub fn boxes(
         });
     }
     out
+}
+
+/// A split text's units as drawn, through its own box's map to the frame: each unit's rest box moved by its look's
+/// `dy` and scaled by its `scale` about the box's middle (the painter scales a unit's glyphs about the middle of their
+/// advance, near enough the box's for an outline of it).
+fn unit_quads(
+    item: &Item,
+    units: &dyn Fn(&Item) -> Vec<[f64; 4]>,
+    proj: &[f64; 9],
+    at: Affine,
+) -> Vec<[[f64; 2]; 4]> {
+    let Item::Text { units: looks, .. } = item else {
+        return vec![];
+    };
+    if looks.is_empty() {
+        return vec![];
+    }
+    units(item)
+        .into_iter()
+        .enumerate()
+        .map(|(i, [x, y, w, h])| {
+            let (dy, k) = looks.get(i).map_or((0.0, 1.0), |l| (l.dy, l.scale));
+            let (cx, cy) = (x + w / 2.0, y + h / 2.0 + dy);
+            let r = Rect::new(
+                cx - w * k / 2.0,
+                cy - h * k / 2.0,
+                cx + w * k / 2.0,
+                cy + h * k / 2.0,
+            );
+            quad(proj, at, r)
+        })
+        .collect()
 }
 
 /// The elements whose run holds `m`'s, innermost (shortest) first.
@@ -600,6 +641,31 @@ mod tests {
         assert_eq!((card.w, card.h), (60.0, 20.0));
         assert!(near(card.quad[0], face.quad[0]), "{:?}", card.quad);
         assert!(!got[3].visible);
+    }
+
+    #[test]
+    fn a_split_texts_box_carries_its_units_as_drawn() {
+        let src = r##"export default (
+  <Composition id="c" width={400} height={200} fps={30} duration={2}>
+    <Text id="t" x={200} y={100} size={40} split="chars" stagger={1} unitY={(t) => (t < 1 ? 20 : 0)} text="abc" />
+    <Rect id="r" x={50} y={50} w={10} h={10} fill="#000" />
+  </Composition>
+);"##;
+        let out = compile(src);
+        let comp = out.comp.unwrap_or_else(|| panic!("{:?}", out.diagnostics));
+        let got = comp.boxes(0.5, &["t", "r"], None);
+        let (t, r) = (&got[0], &got[1]);
+        assert!(r.units.is_empty());
+        assert_eq!(t.units.len(), 3);
+        // in order along the line, each inside the text's box across
+        let left = |q: &[[f64; 2]; 4]| q[0][0];
+        assert!(left(&t.units[0]) < left(&t.units[1]) && left(&t.units[1]) < left(&t.units[2]));
+        assert!(left(&t.units[0]) >= t.quad[0][0] - 1e-6, "{:?} {:?}", t.units, t.quad);
+        // at 0.5 s only the first unit has its look (the others start 1 s and 2 s later): all are 20 px down then;
+        // at 1.5 s the first has come back up and the others are still down
+        let later = comp.boxes(1.5, &["t"], None).remove(0);
+        assert!((t.units[0][0][1] - later.units[0][0][1] - 20.0).abs() < 1e-6, "{:?} {:?}", t.units, later.units);
+        assert!((t.units[1][0][1] - later.units[1][0][1]).abs() < 1e-6);
     }
 
     #[test]
