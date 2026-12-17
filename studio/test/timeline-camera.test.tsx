@@ -62,13 +62,14 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`timeline-camera-values-${colorScheme}`));
   }, 120000);
 
-// compositions/space.tsx:
+// compositions/space.tsx (the camera's x and y are its rig's, as every parented layer's are, so 0 0 puts it at the
+// rig's centre; 960 540 there would aim it at the frame's bottom-right corner and show only its top-left quarter):
 // export default (
 //   <Composition id="space" width={1920} height={1080} fps={30} duration={6}>
 //     <Rect id="ground" w={1920} h={1080} x={960} y={540} fill="#101820" />
 //     <Rect id="card" w={640} h={360} x={960} y={540} z={-200} rotateY={35} fill="#f5a524" />
 //     <Text id="caption" text="景深" x={960} y={900} size={72} color="#ffffff" fixed />
 //     <Null id="rig" x={960} y={540} />
-//     <Camera id="camera" x={960} y={540} lens="50mm" parent="rig" />
+//     <Camera id="camera" x={0} y={0} lens="50mm" parent="rig" />
 //   </Composition>
 // );

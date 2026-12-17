@@ -54,9 +54,8 @@ test('edit_elements writes props, keyframes and a window on the composition cloc
   assert.equal(plate!.attrs.fill, '"#fff"');
   assert.equal(plate!.attrs.w, undefined);
   assert.equal(plate!.attrs.opacity, "{[{at: 0, value: 0, ease: 'linear'}, {at: 0.5, value: 1}]}");
-  // a text has no time of its own: the group holding it for that starts 0.5 s into its parent's, for 1 s
-  assert.deepEqual([label!.tag, label!.id, label!.attrs.start, label!.attrs.duration], ['Group', 'label@time', '{0.5}', '{1}']);
-  assert.equal(label!.children[0]!.attrs.start, undefined);
+  // the text starts 0.5 s into its parent's time, for 1 s
+  assert.deepEqual([label!.tag, label!.id, label!.attrs.start, label!.attrs.duration], ['Text', 'label', '{0.5}', '{1}']);
   await run({ elements: [{ element: 'plate', keyframes: { x: null } }] });
   assert.equal(root().children[1]!.children[0]!.attrs.x, '{200}');
 });
@@ -112,10 +111,10 @@ test('move_element, group_elements and ungroup_elements rearrange the tree; ungr
   );
   await op('ungroup_elements', { group: 'card' });
   const ids = root().children.map((c) => c.id);
-  // a shape has no time of its own: a clock group carries the group's into it
-  assert.deepEqual(ids, ['group', 'plate@time']);
-  const clock = root().children[1]!;
-  assert.deepEqual([clock.attrs.start, clock.attrs.duration, clock.children[0]!.id], ['{1}', '{2}', 'plate']);
+  // the group's time goes to what it held
+  assert.deepEqual(ids, ['group', 'plate']);
+  const plate = root().children[1]!;
+  assert.deepEqual([plate.attrs.start, plate.attrs.duration], ['{1}', '{2}']);
   await assert.rejects(op('ungroup_elements', { group: 'plate' }), /not a <Group>/);
 });
 

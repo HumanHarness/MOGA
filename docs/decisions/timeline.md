@@ -127,6 +127,7 @@ compositions only, `L` = layer compositions only.
 | Set a layer label colour                                | L     |                                           | `set_layers { label }`                                                                             | label                                                      |
 | Group, ungroup, rename a group layer                    | L     | group: layers picked                      | `group_elements`, `ungroup_elements`, `set_group`                                                  | elements, group                                            |
 | Separate audio                                          | both  | a video with its own sound                | `separate_audio`                                                                                   | 1 video, a track or row below it free or not               |
+| Hold the frame at the playhead (定格当前帧)             | L     | a TSX video, playhead over it             | `freeze_frame`                                                                                     | element, at, duration (2 s)                                |
 | Mute a clip's own sound (关闭原声)                      | both  | a video or composition with sound         | `set_layers { muted }`                                                                             | value                                                      |
 | Add a keyframe at the playhead (◇)                      | both  | value can be keyframed                    | `set_param { t }`                                                                                  | prop                                                       |
 | Move keyframes (several, across values and elements)    | both  |                                           | `move_keyframes`                                                                                   | Δt                                                         |
@@ -212,8 +213,7 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   (`edit_elements { name }`); names are cut in the middle (`studio/ui/middle-text.tsx`).
 - **Then (TB5).** The time ruler over the lanes (`studio/features/timeline-ruler.tsx`): ticks in whole steps far enough
   apart for their labels, the playhead's head on it, and a press (and on along while held) putting the playhead on the
-  frame under the pointer; under it the cache bar (`studio/features/cache-bar.ts`) from `bakeView`, stale stretches kept
-  after an edit until baked again.
+  frame under the pointer.
 - **Then (TB6).** A layer opens (its chevron) to a keyframe row per value it can animate, or (its keyframe chip, counted
   by `timeline_rows`' `layer.keys`) to those with keyframes alone; a row's header has ‹, the keyframe toggle
   (`set_param { t, split }` puts one in with the value there, `{ t, remove }` takes it out) and ›, and its lane the
@@ -246,8 +246,7 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   skipped (`studio/features/switch-sweep.ts`, tested alone), drawn so while held and written once, `set_layers` on
   them all: one undo. S turns the magnet off and on.
 - **Then (TB12).** The playhead's head is drawn as a short cap and a pentagon pointing down at its line (a canvas, in
-  the primary colour); the cache bar hatches stale stretches with thin diagonal strokes in their old colour, and a
-  stretch hovered says what it is and how many frames (在内存 · 已烘焙到磁盘 · 正在烘焙 · 已失效).
+  the primary colour).
 - **Then (TB13).** A drag from a keyframe row's empty lane draws a box across the lanes (a faint primary fill) and, let
   go, picks every keyframe inside it, across values and layers (Shift, ⌘ or Ctrl adds them to those picked); a press
   there without a drag still lets the picked ones go. Picking writes nothing.
@@ -512,7 +511,7 @@ seconds; a vertical line shows where.
 - iPad: one finger on empty space scrolls, pinch zooms, a long press on a clip then a drag moves it.
 - **The work area** (_changed 2026-12-16_, #1654) is the pick's stretch: one value, the same as the words' start and
   end ([feedback §9](feedback.md#pick-toolbar)), never a second band. I and O set it; so does a drag on the **range
-  bar**, a strip 10 px high under the time ruler (over the cache bar), which picks the stretch alone (the composition
+  bar**, a strip 10 px high under the time ruler, which picks the stretch alone (the composition
   is what it is about); a drag of either end of it moves that end, a drag inside it moves it whole, keeping what is
   picked, and a press that does not move lets it go. Ends snap as the playhead does, to whole frames. It is drawn on the
   ruler and behind the lanes as a band. With loop on, playing loops it; export can take only it. It is the device's,
@@ -554,8 +553,7 @@ there (a copy; Alt moves). Last in phase 1.
 _Decided 2026-12-12, from the requester's notes on prototypes A–D; the look is D (A's layout, M3E, C's colours)._
 
 Everything from here to [§7.17](#middle-ellipsis) holds for both kinds of composition unless it names one: a track's
-header renames with a double press and cuts its name in the middle as a layer's does, and both have the cache bar and
-the same playhead, gestures and number fields.
+header renames with a double press and cuts its name in the middle as a layer's does, and both have the same playhead, gestures and number fields.
 
 ```text
 ┌ panel header ─────────────────────────────────────────────────────────────┐
@@ -578,8 +576,6 @@ the same playhead, gestures and number fields.
 - **Column heads.** Above the row headers, left of the time ruler: each switch column's icon over it, the state
   switches at the left and a TSX composition's 3D, motion blur and parent at the right ([§7.12](#row-header)).
 - **Time ruler** (时间标尺). The strip of times along the top of the lanes ([§7.10](#playhead)).
-- **Cache bar** (缓存条). A thin strip right under the time ruler that shows, frame by frame, what is ready to play
-  ([§7.10](#cache-bar)).
 - **Header gap.** The 8 px between the row headers and the lanes. Dragged sideways it sizes the row headers (200–520 px,
   this device).
 - **Bottom bar** (_Vain, 2026-12-17_, #1827). Fixed along the panel's bottom, as After Effects has it. Under the row
@@ -634,21 +630,9 @@ ring just outside a corner shows the open hand, closed while turning (`turnCurso
 
 <a id="cache-bar"></a>
 
-**Cache bar** (缓存条, _added 2026-12-12_). A strip 4 px high under the time ruler, the width of the lanes, as After
-Effects and DaVinci Resolve draw theirs. Each frame shows where its picture is, from the [baked frames](studio.md#baked-frames)
-state the play bar already reads (`bakeView` in `studio/features/bake-status.ts`):
-
-| Frame                                                         | Drawn                             |
-| ------------------------------------------------------------- | --------------------------------- |
-| In memory, ready to show at once (`ram`)                      | solid green (`label-green`)       |
-| On disk, a baked segment that still holds (`baked`)           | solid blue (`label-blue`)         |
-| Being baked now (`baking`)                                    | blue, lighter, moving             |
-| Made before an edit that changed it (its key no longer holds) | the old colour, faded and hatched |
-| Not made, or it cannot be (`live`)                            | empty                             |
-
-An edit fades only the frames whose key it changed, and they fill again as they are baked, nearest the playhead first.
-Hovering the bar says what a stretch is (在内存 · 已烘焙到磁盘 · 正在烘焙 · 已失效 · 未缓存) and how many frames;
-nothing on it is pressed. It belongs to this device and is never sent to an agent.
+**Cache bar** (缓存条, _added 2026-12-12, removed 2026-12-17_). It showed which frames the DOM stage had baked. The
+desktop preview is now drawn natively by the engine at the film's rate and bakes nothing, so the bar went with the
+[baked frames](studio.md#baked-frames).
 
 ### 7.11 Beyond the composition's time
 
@@ -789,7 +773,7 @@ as [§6](#held) and written once.
 
 Zoom is limited from the whole composition to 32 px a frame (_changed 2026-12-17_, #1827: no margins, so nothing
 outside the composition shows). One view (`studio/features/timeline-view.ts`) holds it for this device: the ruler, the
-range bar, the cache bar, the lanes and the curve plots under them all draw time from it. A wheel only listens around
+range bar, the lanes and the curve plots under them all draw time from it. A wheel only listens around
 the rows' scroll, so up and down still scrolls the rows natively.
 
 ### 7.17 Names cut in the middle

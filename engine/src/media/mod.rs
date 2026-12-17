@@ -32,6 +32,7 @@ mod android;
 #[cfg(target_vendor = "apple")]
 pub mod apple;
 pub mod baked;
+pub mod cpu;
 #[cfg(all(
     not(target_arch = "wasm32"),
     not(target_os = "ios"),
@@ -53,6 +54,7 @@ pub mod ffmpeg;
 pub mod libav;
 pub mod places;
 mod proxy;
+pub mod staging;
 #[cfg(target_arch = "wasm32")]
 mod web;
 #[cfg(windows)]
@@ -141,6 +143,7 @@ impl Layout {
                 sixteen,
                 full_range,
                 chroma: crate::yuv::Chroma::Linear,
+                codes: false,
             },
             sampling: crate::yuv::Sampling::S420,
             alpha: false,
@@ -183,7 +186,7 @@ pub struct Picture {
     pub width: u32,
     pub height: u32,
     pub layout: Layout,
-    /// Its rows, packed; empty when it is on a `surface` (read it through [`Picture::packed`]).
+    /// Its rows, packed; empty when it is on a `surface` or `staged` (read it through [`Picture::packed`]).
     pub pixels: Vec<u8>,
     /// Quarter turns clockwise it is shown with (a phone video recorded upright is stored on its side).
     pub turn: u8,
@@ -204,6 +207,10 @@ pub struct Picture {
     pub cuda: Option<Arc<libav::CudaFrame>>,
     /// Where its pixels go back to when it is dropped, for the next frame to be decoded into.
     pub pool: Option<Pool>,
+    /// Its pixels also in a buffer of the renderer's device, copied there on the thread that decoded it, for the
+    /// renderer to copy into a texture with nothing done on the drawing thread (`staging`).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub staged: Option<staging::Staged>,
     /// Every pixel's alpha is full, as its decoder knows (a frame from Y′CbCr without an alpha plane): then
     /// [`Picture::premultiplied`] need not look. False when it may not be, and it is looked at.
     pub opaque: bool,
@@ -227,7 +234,7 @@ impl Pool {
         }
     }
 
-    fn give(&self, buffer: Vec<u8>) {
+    pub(super) fn give(&self, buffer: Vec<u8>) {
         let mut kept = self.0.lock().unwrap();
         if kept.len() < Self::KEEP {
             kept.push(buffer);
@@ -242,7 +249,8 @@ impl Pool {
 
 impl Drop for Picture {
     fn drop(&mut self) {
-        if let Some(pool) = self.pool.take() {
+        // a staged picture's pixels went back when they were staged
+        if let Some(pool) = self.pool.take().filter(|_| !self.pixels.is_empty()) {
             pool.give(std::mem::take(&mut self.pixels));
         }
     }
@@ -283,6 +291,8 @@ impl Picture {
             #[cfg(all(feature = "libav", target_os = "linux"))]
             cuda: None,
             pool: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            staged: None,
             opaque: false,
         }
     }
@@ -301,6 +311,15 @@ impl Picture {
         p
     }
 
+    /// How its Y′CbCr planes are laid out and read into R′G′B′, as its colour wants them read
+    /// ([`crate::yuv::Planes::reading`]); None when it is RGB.
+    pub fn yuv(&self) -> Option<crate::yuv::Packed> {
+        self.layout.yuv().map(|p| crate::yuv::Packed {
+            planes: p.planes.reading(self.colour),
+            ..p
+        })
+    }
+
     /// Its rows, packed, as `layout` lays them out: copied off its surface when it is on one.
     pub fn packed(&self) -> Cow<'_, [u8]> {
         #[cfg(target_vendor = "apple")]
@@ -314,6 +333,10 @@ impl Picture {
         #[cfg(all(feature = "libav", target_os = "linux"))]
         if let Some(f) = &self.cuda {
             return Cow::Owned(f.packed(self.width, self.height));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(s) = self.staged.as_ref().filter(|_| self.pixels.is_empty()) {
+            return Cow::Owned(s.read());
         }
         Cow::Borrowed(&self.pixels)
     }
@@ -686,6 +709,10 @@ pub enum Pace {
 
 /// How many frames are asked for ahead of the one drawn: the stage reads up to 6 at once.
 pub const AHEAD: usize = 6;
+
+/// The most bytes of frames the clips playing hold read ahead, shared among them.
+pub const AHEAD_BYTES: usize = 1 << 30;
+
 /// A clip coming into view in real time shows a frame from the one it came in at for this many frames; past them (a
 /// jump), from the one drawn. As far as a native reader decodes forward rather than seek (ahead.rs `FORWARD`).
 const ENTERING: usize = 48;
@@ -1686,7 +1713,7 @@ impl Media {
                     // becomes known on the first draw, before we release any of them.
                     let budget = clip.last.as_ref().map_or(AHEAD, |(_, p)| {
                         let bytes = p.layout.bytes(p.width, p.height).max(1);
-                        ((1 << 30) / readers / bytes).max(1)
+                        (AHEAD_BYTES / readers / bytes).max(1)
                     });
                     depth = depth.min(r.live_depth(frame == 1 && clip.last.is_none(), budget));
                 }

@@ -1,5 +1,5 @@
 // The stretch of time the timeline panel's lanes show (docs/decisions/timeline.md §7.16): a zoom, in points a second,
-// and where the shown stretch starts. The ruler, the range bar, the cache bar, the lanes and the curve plots under them
+// and where the shown stretch starts. The ruler, the range bar, the lanes and the curve plots under them
 // all draw time from it. Fit (the zoom unset) shows the whole composition across the lanes; zoomed in, at most
 // 32 points a frame. It is the device's, not the document's: each window keeps its own.
 import { untracked } from 'nsh';

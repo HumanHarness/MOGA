@@ -123,7 +123,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(600);
     const line = app.layout('id:timeline-playhead')!;
     expect(Math.abs(line.x - (ruler.x + ruler.width / 2))).toBeLessThan(ruler.width / 50);
-    expect(app.layout('id:timeline-cache-bar')).not.toBeNull();
     // its head, a cap and a pentagon, centred on the line
     const head = app.layout('id:timeline-playhead-head')!;
     expect(Math.abs(head.x + head.width / 2 - line.x)).toBeLessThan(2);

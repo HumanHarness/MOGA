@@ -1,8 +1,7 @@
 // What the Studio's market preview tab (studio/features/market-preview.tsx) draws for a component or a composition of
 // MOGA Hub before anything is imported: a stage document and its tokens, as the stage takes them inline. Nothing goes
 // into the open project, its history or its library.
-// - A component: the Hub's own live preview of its package (GET /v1/stage/<hash>, hub/stage.ts): the document that
-//   draws it framed as look frames it, with its built code, its default props and its preview length.
+// - A component: only the selected module gets a placement, using the publisher's own framing.
 // - A composition of a bundle: the package is downloaded as a preview (?preview=1: no download counted) into a cache
 //   under the MOGA home, one throwaway project per version, the composition and what it needs imported there as
 //   hub_import would (its components, nested compositions, pictures), and its stage document read from that project.
@@ -10,6 +9,8 @@
 // The cache keeps the KEEP versions used last and removes the rest.
 import fs from 'node:fs';
 import path from 'node:path';
+import { readBuilds } from '../core/component-builds.ts';
+import { marketDoc, previewTokens } from './market-component.ts';
 import type { Doc } from '../core/types.ts';
 import { importSource } from './source-packages.ts';
 import { importPackage } from './packages.ts';
@@ -56,19 +57,14 @@ export async function marketStage(name: string, item: string): Promise<MarketSta
   if ((kind !== 'component' && kind !== 'composition') || !what) throw new Error(`item is component:<tag> or composition:<name>, not "${item}"`);
   const pkg = await info(name);
   if (kind === 'component') {
-    const r = await fetch(`${hubUrl()}/v1/stage/${pkg.hash}`, { headers: mogaAgent() });
+    const r = await fetch(`${hubUrl()}/v1/builds/${pkg.hash}`, { headers: mogaAgent() });
     if (!r.ok) throw new Error(`the Hub has no preview of ${name} (${r.status})`);
-    const stage = (await r.json()) as { items: { tag: string; doc?: Doc; error?: string }[]; tokens: unknown };
-    const one = stage.items.find((i) => i.tag === what);
+    const builds = readBuilds(await r.json(), pkg.hash);
+    const one = builds.items.find((i) => i.tag === what);
     if (!one) throw new Error(`${name} has no component "${what}"`);
-    if (!one.doc) throw new Error(`${name}'s ${what} has no preview: ${one.error ?? 'it does not build'}`);
-    return {
-      kind,
-      name: what,
-      doc: one.doc,
-      tokens: stage.tokens,
-      ...(one.doc.meta?.duration !== undefined ? { duration: Number(one.doc.meta.duration) } : {}),
-    };
+    if (one.code === undefined) throw new Error(`${name}'s ${what} has no preview: ${one.error}`);
+    const doc = marketDoc(one, pkg.hash);
+    return { kind, name: what, doc, tokens: previewTokens(), ...(doc.meta?.duration !== undefined ? { duration: Number(doc.meta.duration) } : {}) };
   }
   const { p, dir } = await previewProject(pkg, item);
   // what it shows from the project's media/ is the bundle's media item of that name, played from the Hub

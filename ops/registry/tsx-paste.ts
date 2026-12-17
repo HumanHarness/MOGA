@@ -4,7 +4,7 @@
 // sound shown from further in or earlier, its place on the timeline kept). Part of the operation registry (DP6).
 import { protectDriven } from '../../core/tsx-mapping.ts';
 import { findElement } from '../../core/tsx-attr.ts';
-import { clocked, isClock, windowOf } from '../../core/tsx-time.ts';
+import { windowOf } from '../../core/tsx-time.ts';
 import { freeId, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import { valueOf, type Stop } from '../../core/tsx-values.ts';
@@ -18,13 +18,11 @@ import { fpsOf, nodeAttr } from './tsx-timeline.ts';
 const round = (n: number) => +n.toFixed(4);
 const FROM_TSX = 'a TSX composition takes elements copied from another TSX composition';
 
-/** The top-level element a name stands for on the timeline: the element, or the clock group holding it. */
-function topOf(tree: TsxTree, name: string): { el: TsxEl; path: string[]; leaf: TsxEl } {
+/** The top-level element a name stands for on the timeline. */
+function topOf(tree: TsxTree, name: string): { el: TsxEl; path: string[] } {
   const f = findElement(tree, name);
   if ('why' in f) throw new Error(f.why);
-  if (f.path.length === 2) return { el: f.el, path: f.path, leaf: isClock(f.el) ? f.el.children[0]! : f.el };
-  const up = findElement(tree, f.path.slice(0, -1).join('/'));
-  if (f.path.length === 3 && !('why' in up) && isClock(up.el)) return { el: up.el, path: up.path, leaf: f.el };
+  if (f.path.length === 2) return { el: f.el, path: f.path };
   throw new Error(`"${name}" is inside ${f.path.slice(1, -1).join('/')}: copy the composition's own elements`);
 }
 
@@ -54,18 +52,15 @@ export function tsxPasteElements(
   if (fromRel !== rel) for (const top of source.tops) if (!tree.tops.some((t) => t.id === top.id)) tree = { ...tree, tops: [...tree.tops, top] };
   const answer: TimedElement[] = [];
   for (const p of picked) {
-    const names = new Set(tree.root[0]!.children.flatMap((c) => [c.id, c.id.replace(/@time(-\d+)?$/, '')]));
-    const id = freeId(p.leaf.id, names);
-    const copy: TsxEl = structuredClone(p.el === p.leaf ? { ...p.el, id } : { ...p.el, id: `${id}@time`, children: [{ ...p.leaf, id }] });
+    const names = new Set(tree.root[0]!.children.map((c) => c.id));
+    const id = freeId(p.el.id, names);
+    const copy: TsxEl = structuredClone({ ...p.el, id });
     tree = { ...tree, root: [{ ...tree.root[0]!, children: [...tree.root[0]!.children, copy] }] };
-    // its time: its own, or that of the group holding it for that
-    const c = clocked(tree, [`${root.id}/${copy.id}`]);
-    if ('why' in c) throw new Error(c.why);
-    tree = c.tree;
     const start = Math.round((at + p.w.start - first) * fps) / fps;
-    tree = ok(editTree(tree, { edit: 'attr', element: c.names[0]!, attr: 'start', value: attrSource(round(start)) }));
+    const here = `${root.id}/${copy.id}`;
+    tree = ok(editTree(tree, { edit: 'attr', element: here, attr: 'start', value: attrSource(round(start)) }));
     if (p.w.end - p.w.start !== Infinity)
-      tree = ok(editTree(tree, { edit: 'attr', element: c.names[0]!, attr: 'duration', value: attrSource(round(p.w.end - p.w.start)) }));
+      tree = ok(editTree(tree, { edit: 'attr', element: here, attr: 'duration', value: attrSource(round(p.w.end - p.w.start)) }));
     answer.push({ element: id, start: round(start), end: round(start + p.w.end - p.w.start) });
   }
   writeTsxTree(dir, rel, tree);

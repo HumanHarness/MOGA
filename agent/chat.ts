@@ -20,9 +20,11 @@ import { motionOf, trailOf } from './pointed-context.ts';
 import * as versions from '../ops/history.ts';
 import { thisDevice, type Device } from '../ops/device.ts';
 import { readOr, throttled, writeWhole } from './chat-files.ts';
-import { mediaKind, probeReference } from '../ops/references.ts';
+import { kindInMedia, probeReference } from '../ops/references.ts';
+import { keptAttrs } from '../ops/kept-files.ts';
 import { filePath } from '../ops/media-ids.ts';
-import { describedLine, descriptionOf, readDescriptions, shownIn } from '../ops/descriptions.ts';
+import { mediaLines } from './media-lines.ts';
+import { describedLine, descriptionOf, shownIn } from '../ops/descriptions.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
 import { CITING, documentRef, GUIDE, siteRef } from './ref-material.ts';
 import { at, pathOf, readOwn, usesOf } from '../ops/tokens.ts';
@@ -473,7 +475,7 @@ export class Chats {
   }
 
   private noteRef(tag: 'note' | 'mention' | 'looking-at', composition: string, n: ReturnType<typeof notesOf>[number], brief = false, shown?: Shown): string {
-    const attrs = `id="${n.id}" composition="${composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''}${n.layer ? ` element="${n.layer}"` : ''}${n.layers?.length ? ` elements="${n.layers.join(', ')}"` : ''}${n.track ? ` track="${n.track}"` : ''}${n.region ? ` region="x ${Math.round(n.region.x)}, y ${Math.round(n.region.y)}, w ${Math.round(n.region.w)}, h ${Math.round(n.region.h)} (composition pixels)"` : ''}${mentionAttrs(n.mentions)} author="${n.author}" status="${n.status}"${n.review ? ` review="${n.review}"` : ''}${n.attempts?.length ? ` attempts="${n.attempts.length}"` : ''}`;
+    const attrs = `id="${n.id}" composition="${composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''}${n.layer ? ` element="${n.layer}"` : ''}${n.layers?.length ? ` elements="${n.layers.join(', ')}"` : ''}${n.track ? ` track="${n.track}"` : ''}${n.region ? ` region="x ${Math.round(n.region.x)}, y ${Math.round(n.region.y)}, w ${Math.round(n.region.w)}, h ${Math.round(n.region.h)} (composition pixels)"` : ''}${mentionAttrs(n.mentions)}${n.frames?.length ? ` picture="${n.frames.join(', ')}"` : ''} author="${n.author}" status="${n.status}"${n.review ? ` review="${n.review}"` : ''}${n.attempts?.length ? ` attempts="${n.attempts.length}"` : ''}`;
     const head = tag === 'note' ? attrs : `kind="note" ${attrs}`;
     return (brief ? `<${tag} ${head}>${n.text}</${tag}>` : this.pointed(tag, head, composition, n, n.text, n.id, shown)) + keysTags(n.targets);
   }
@@ -574,7 +576,8 @@ export class Chats {
       if (r.kind === 'media') {
         const at = filePath(this.project.dir, r.id); // its id (media:<id>, kept through a move) or its path
         const d = descriptionOf(this.project, at);
-        return `<${tag} kind="media" path="${esc(at)}" type="${mediaKind(at) ?? ''}"${d ? `>${describedLine(d)}</${tag}>` : ' described="no"/>'}`;
+        const attrs = `kind="media" path="${esc(at)}" type="${kindInMedia(at)}"${keptAttrs(this.project.dir, at)}`;
+        return d ? `<${tag} ${attrs}>${describedLine(d)}</${tag}>` : `<${tag} ${attrs} described="no"/>`;
       }
       if (r.kind === 'note' && r.composition) {
         const n = notesOf(this.project, r.composition).find((x) => x.id === r.id);
@@ -593,32 +596,6 @@ export class Chats {
     return `Guides. Before you build a new film or a new part of one, read the one or two guides that fit it, in one call (run lookup { ref: ["skill:<name>", …] }), and follow them. Skip them for an edit to what is there.\n${guides.map((g) => `- ${g.name}: ${g.description}`).join('\n')}`;
   }
 
-  /** The files under media/, one line each: path, length, and what it shows where someone described it. */
-  private mediaLines(): string {
-    const root = path.join(this.project.dir, 'media');
-    const out: string[] = [];
-    const all = readDescriptions(this.project);
-    const walk = (d: string) => {
-      for (const e of fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }) : []) {
-        const f = path.join(d, e.name);
-        if (e.isDirectory()) walk(f);
-        else if (mediaKind(e.name)) {
-          const ref = path.relative(this.project.dir, f).split(path.sep).join('/');
-          let len = '';
-          try {
-            len = mediaKind(e.name) === 'image' ? '' : ` ${+probeReference(this.project.dir, ref).duration.toFixed(1)} s`;
-          } catch {
-            // not a file ffprobe reads: no length
-          }
-          const said = describedLine(descriptionOf(this.project, ref, all));
-          out.push(`- ${ref} (${mediaKind(e.name)}${len})${said ? `: ${said}` : ''}`);
-        }
-      }
-    };
-    walk(root);
-    return out.join('\n');
-  }
-
   /** What the agent is told about the product's codebases, when the project links any. */
   private codeNote(): string {
     const all = codebases(this.project.config);
@@ -633,14 +610,14 @@ export class Chats {
     if (c?.orchestrator) return orchestratorSystem(this.project.name, this.claims);
     // a conversation saved before the rename names its mode lite or cut
     const mode = modeOf(c?.mode);
-    if (mode) return modeSystem(mode, this.project.name, { dir: this.project.dir, media: () => this.mediaLines() });
+    if (mode) return modeSystem(mode, this.project.name, { dir: this.project.dir, media: () => mediaLines(this.project) });
     const parts = [
       `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Read and change the project only through MOGA's tools (they keep its history, its checks and the app in step): search finds or lists anything it holds by kind (compositions, assets, templates, media, references, feedback, rules, tokens, presets, components…), lookup opens one, remove deletes one. Your file tools are for code: the product's codebase and lint/<id>.ts. To change a text file in the project (TASTE.md, a skill, a note), use edit or write, never a shell command: they keep the change readable and wait for the project's lock. Not every MOGA operation is loaded: load_tools lists the others.`,
       `Work quickly, in few steps. Most requests are one or two edits:
-1. Find it. <composition-now> indexes the composition as it is now: the compositions nested in it with their times (each is an element of this composition: pass composition = this one, element = its id), one line per element as a tree, front to back (id, asset, patch path, when it shows, text, own props, motion, keyed props, open feedback), then <assets-used> and <tokens-used> values; a composition in TSX (format="tsx") comes as its source, which is its index. For camera cuts, get_composition { name, cameras: true, frame } gives the active id, gaps and effective [start,end) frames. Add element to inspect a different Camera and edit it by id with edit_elements. Trust it, and read a part in full only for what it leaves out (get_composition { name, element }: keyframes, long props; timeline { composition, t }: what is on screen at a time, each element with its box, center, corners and place in the frame, at a list of times, or over a stretch with t and to, such as a transition). <moment>, <note> and <mention> tags say where the person pointed, with each pointed layer in full; a composition they mention is the one their words are about ("this composition"), not the one in <composition-now>. <motion-presets> and <color-roles> list what you can pick from: call search (kind preset or token) only for a preset's steps or another kind of token. Do not call search, taste or features unless the request needs them. To find a picture, clip, sound or component by what it shows, search with words first: one someone looked at before says what it shows (and what happens when, for a clip), and <media-used> says it for those in the composition; look only at what is not described yet, then describe it in the same step as your next call (spans for a clip), so no one looks at it again. Call reads that do not depend on each other together, in one step.
+1. Find it. <composition-now> indexes the composition as it is now: the compositions nested in it with their times (each is an element of this composition: pass composition = this one, element = its id), one line per element as a tree, front to back (id, asset, patch path, when it shows, text, own props, motion, keyed props, open feedback), then <assets-used> and <tokens-used> values; a composition in TSX (format="tsx") comes as its source, which is its index. For camera cuts, get_composition { name, cameras: true, frame } gives the active id, gaps and effective [start,end) frames. Add element to inspect a different Camera and edit it by id with edit_elements. To face along its keyed position, set props {orient:"path",target:null}. For manual rotation clear both with null. Check world.forward at cuts. Trust it, and read a part in full only for what it leaves out (get_composition { name, element }: keyframes, long props; timeline { composition, t }: what is on screen at a time, each element with its box, center, corners and place in the frame, at a list of times, or over a stretch with t and to, such as a transition). <moment>, <note> and <mention> tags say where the person pointed, with each pointed layer in full; a composition they mention is the one their words are about ("this composition"), not the one in <composition-now>. <motion-presets> and <color-roles> list what you can pick from: call search (kind preset or token) only for a preset's steps or another kind of token. Do not call search, taste or features unless the request needs them. To find a picture, clip, sound or component by what it shows, search with words first: one someone looked at before says what it shows (and what happens when, for a clip), and <media-used> says it for those in the composition; look only at what is not described yet, then describe it in the same step as your next call (spans for a clip), so no one looks at it again. Call reads that do not depend on each other together, in one step.
 2. Change it. One edit_elements call for every element you change: props (it sets props an element takes from its asset too), start and end, motion presets, keyframes, order; align and distribute line elements up instead of computing pixels. Adding, removing, moving or renaming an element: edit_tsx, one edit a call; something new reuses an asset judged good (search kind asset). A new film or a complex, continuous scene may also be one code element (add_code: a page whose window.seek(t) draws the whole timeline), written in one call instead of many elements, with no need to split it into components; elements stay selectable one by one in the Studio and a code element is one, so keep words people will change as text elements over it, and declare the values someone may tune as its params (suggested). A part of a code scene worth reusing elsewhere becomes its own component or asset, not copied code. When your turn ends, lint renders what you changed (overflow, overlap, safe area) and sends back any errors: fix them; no separate lint call.
 3. Check. Lint is the check. Do not check again with timeline or look unless the person asked about placement or the change moved something lint cannot see. Then reply in the person's language in a line or two: what you changed where (and at which moment), and the idea behind the change. When the edit finishes the request, pass that reply with the call (reply): if the edit succeeds and lint finds nothing the turn ends there, otherwise you see why and go on.`,
-      `Feedback. When the index shows feedback on what you change (feedback:N), read the trail first (every note's thread, each earlier fix and whether it was accepted); with none, skip it. A <note> or <moment> brings the trail of what it points at (<trail>, or trail="none" when there is nothing to read): do not call trail for those elements. Each <element> in it carries its time in the film (time); over a stretch (t to to) also the part of the stretch it is on screen in, on the film's clock (in-range), and that part on the element's own clock (own), where its keyframes' at are counted; for a moment, own is that moment on its own clock. An element with no in-range is not on screen in the stretch. Build on it: do not undo an accepted fix or bring back what the person moved away from (an edit that does gets a reminder in its result); when they ask for an older value or version, set it or restore. When a change answers a note or mark, pass feedback: [its id] on every operation that makes it. Never resolve feedback yourself. When the person says something is good or bad, record it with mark_example (scope and region exactly as pointed) before changing anything. Leave basis out of most edits. Only when a ref a tool answer gave you (a rule:, feedback: or commit: from search, lookup or the trail, or taste) shaped the change, pass basis: [those refs]; a made-up ref fails the edit. Search for them only when the request is about taste or earlier feedback.`,
+      `Feedback. When the index shows feedback on what you change (feedback:N), read the trail first (every note's thread, each earlier fix and whether it was accepted); with none, skip it. A <note> brings a picture of the frame as the person saw it when writing (picture: look { example: <its id> } shows it; look when the words leave what they mean unclear). A <note> or <moment> brings the trail of what it points at (<trail>, or trail="none" when there is nothing to read): do not call trail for those elements. Each <element> in it carries its time in the film (time); over a stretch (t to to) also the part of the stretch it is on screen in, on the film's clock (in-range), and that part on the element's own clock (own), where its keyframes' at are counted; for a moment, own is that moment on its own clock. An element with no in-range is not on screen in the stretch. Build on it: do not undo an accepted fix or bring back what the person moved away from (an edit that does gets a reminder in its result); when they ask for an older value or version, set it or restore. When a change answers a note or mark, pass feedback: [its id] on every operation that makes it. Never resolve feedback yourself. When the person says something is good or bad, record it with mark_example (scope and region exactly as pointed) before changing anything. Leave basis out of most edits. Only when a ref a tool answer gave you (a rule:, feedback: or commit: from search, lookup or the trail, or taste) shaped the change, pass basis: [those refs]; a made-up ref fails the edit. Search for them only when the request is about taste or earlier feedback.`,
       `Vague taste ("颜色有点土", "太挤了") can be measured: search kind feature with their words, ask which feature they mean (offer the two or three likeliest), make two or three variants that change only it, mark the one they pick good and the others bad (mark_example); after a few picks offer distill's top proposal as a rule in their words, and accept_rule only when they agree. A standard one bound cannot say is code: write lint/<id>.ts, then check_lint_rule { id }.`,
       `Asking. When a request to make something is a sentence or two and leaves open what would change the whole film (length, aspect, look, language, a voice or music) and the project, its taste and its references do not tell you, ask before you build: one question call (AskUserQuestion in Claude Code, ask_person otherwise) with up to four questions, each two to four options with the one you recommend first. Decide everything else yourself (palette, easing, layout, timing) and say what you chose. Do not ask when the request already says it, or about an edit to something that exists; when they skip, decide and go on.\n${CITING}`,
       this.guidesNote(),

@@ -533,7 +533,7 @@ and written into the section it decides:
 
 - **Safari's OPFS limits.** How much an origin may keep before Safari asks or clears it, and whether `persist()` is
   honoured; to measure on the Mac before baked frames are budgeted there.
-- **Hub previews.** The Hub draws package previews and covers with the stage (`/v1/stage/<hash>`); with the stage gone,
-  they are drawn by the engine in the browser or by a headless engine in the cloud. Not a web blocker, but the same
-  switch.
+- **Hub previews.** Web package imports use `/v1/builds/<hash>`. The web player still frames the chosen 0.x
+  module in a local document. Moving playback to the engine is separate from retiring the
+  [legacy Hub endpoint](hub.md#live-preview-the-hub-builds-each-packages-components-nothing-asked-of-the-publisher).
 - **AAC on Linux and Firefox.** WebCodecs leaves AAC optional; if a browser has none, MP4 with Opus or a WebM file.

@@ -60,6 +60,9 @@ export function CameraTools() {
 }
 
 let drag: CameraDrag | null = null;
+/** What holds the drag on now: the left button (the responder), the middle button with Alt, or the wheel. */
+type Hand = 'left' | 'middle' | 'wheel';
+let hand: Hand | null = null;
 
 /** The rig each drag is reading, for a drag let go before it came. */
 const rigs = new WeakMap<CameraDrag, Promise<Rigged>>();
@@ -75,18 +78,23 @@ function moveOf(d: CameraDrag, r: Rigged, [x, y]: [number, number]): Move {
 
 /** The drag drawn as it stands, once the rig is read. */
 function draw(d: CameraDrag) {
-  if (!d.rig || !d.to) return;
+  if (!d.rig || !d.to || d.rig.orient === 'path') return;
   d.move = moveOf(d, d.rig, d.to);
   holdCamera(d, d.move);
 }
 
 /** A camera tool's drag begun at `from` (screen points), with `tool`; null when no camera tool is on. */
-function begin(tool: CameraDrag['tool'], from: [number, number], k: number, width: number): CameraDrag | null {
+function begin(tool: CameraDrag['tool'], by: Hand, from: [number, number], k: number, width: number): CameraDrag | null {
   const name = untracked(timelineComposition);
   if (untracked(cameraTool) === 'select' || !name || !untracked(hasCamera)) return null;
+  // a drag still on (the middle button held while the left one presses) ends first, written as drawn: the held value has
+  // one camera entry, and a new drag holding it while the old one does would write the old drag's camera and time with
+  // the new drag's move (formal/camera-gesture, HeldIsDrag)
+  cameraRelease();
   const at = +Math.max(0, untracked(playhead)).toFixed(4);
   const d: CameraDrag = { composition: name, at, from, k, width, to: null, tool, rig: null, move: null };
   drag = d;
+  hand = by;
   const w = here();
   const rig = op<Rigged>('camera_rig', { composition: name, at }, w);
   rigs.set(d, rig);
@@ -106,27 +114,36 @@ function begin(tool: CameraDrag['tool'], from: [number, number], k: number, widt
  * it. */
 export function cameraPress(e: Point, k: number, width: number): boolean {
   wheelDone();
-  return !!begin(untracked(cameraTool), [e.locationX, e.locationY], k, width);
+  return !!begin(untracked(cameraTool), 'left', [e.locationX, e.locationY], k, width);
 }
 
 /** The mouse moved over the frame: with a camera tool on, a middle-button drag begun with Alt held pans, whichever
  * tool it is; without Alt the middle button stays the preview's canvas. Whether it took the move (then the frame's
  * zoom does not). */
 export function cameraMiddle(e: MouseEvent, k: number, width: number): boolean {
-  if (e.pressedButton !== 'middle') return false;
+  if (e.pressedButton !== 'middle') {
+    // the middle button was let go where the frame did not hear it: the pan ends here, as drawn
+    if (hand === 'middle') cameraRelease();
+    return false;
+  }
   if (!drag) {
     if (!e.modifiers.alt) return false;
     wheelDone();
-    return !!begin('pan', [e.position.x, e.position.y], k, width);
+    return !!begin('pan', 'middle', [e.position.x, e.position.y], k, width);
   }
-  if (drag.tool !== 'pan') return false;
+  if (hand !== 'middle') return false;
   drag.to = [e.position.x, e.position.y];
   draw(drag);
   return true;
 }
 
 /** A button let go over the frame: a middle-button pan written. */
-export const cameraMiddleUp = (e: MouseEvent) => e.button === 'middle' && drag?.tool === 'pan' && cameraRelease();
+export const cameraMiddleUp = (e: MouseEvent) => e.button === 'middle' && hand === 'middle' && cameraRelease();
+
+/** The pointer left the frame: a middle-button pan ends, as drawn. nsh tells only the view under the pointer that a
+ * button was let go (onMouseUp), so a pan let go away from the frame would stay held, the camera drawn moved with no
+ * hand on it (formal/camera-gesture, NothingLeftHeld). */
+export const cameraLeave = () => void (hand === 'middle' && cameraRelease());
 
 /** How long the wheel rests before its dolly is written, ms. */
 const WHEEL_REST_MS = 300;
@@ -146,7 +163,7 @@ export function cameraWheel(e: WheelEvent, k: number, width: number): boolean {
   const m = e.modifiers;
   if (!m.alt || m.shift || m.control || m.platform || Math.abs(e.delta.x) > Math.abs(e.delta.y)) return false;
   const points = e.delta.y * (e.deltaMode === 'lines' ? LINE : 1);
-  if (wheelRest === undefined && (drag || !begin('dolly', [0, 0], k, width))) return false;
+  if (wheelRest === undefined && (drag || !begin('dolly', 'wheel', [0, 0], k, width))) return false;
   clearTimeout(wheelRest);
   wheelRest = setTimeout(wheelDone, WHEEL_REST_MS);
   const d = drag!;
@@ -170,6 +187,7 @@ export function cameraMove(e: Point): boolean {
 export function cameraRelease(): boolean {
   const d = drag;
   drag = null;
+  hand = null;
   if (!d) return false;
   if (d.move) void dropCamera();
   // let go before the rig was read: nothing was drawn, and the camera filming then is moved as the drag said
@@ -177,7 +195,10 @@ export function cameraRelease(): boolean {
     const [w, to] = [here(), d.to];
     rigs
       .get(d)!
-      .then((r) => op('move_camera', { composition: d.composition, at: d.at, ...moveOf(d, r, to) }, w))
+      .then((r) => {
+        if (r.orient === 'path') throw new Error(tr('timeline.camera_path_edit'));
+        return op('move_camera', { composition: d.composition, at: d.at, ...moveOf(d, r, to) }, w);
+      })
       .then(
         () => void w.run(refresh),
         (e: unknown) => w.run(() => tell(String((e as Error)?.message ?? e))),
@@ -189,6 +210,7 @@ export function cameraRelease(): boolean {
 export function cameraCancel() {
   const d = drag;
   drag = null;
+  hand = null;
   if (d?.move) cancelCamera();
 }
 

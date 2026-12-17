@@ -38,19 +38,7 @@ import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
 import { ChangelogRow } from './changelog';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { AppIconPick, appIconSupported } from './app-icon';
-import {
-  BAKE_CACHES,
-  bakeCache,
-  setBakeCache,
-  framePreview,
-  setFramePreview,
-  supportsFramePreview,
-  enginePreview,
-  setEnginePreview,
-  nativePreview,
-  setNativePreview,
-  supportsNativePreview,
-} from './preview-quality';
+import { enginePreview, setEnginePreview, supportsNativePreview } from './preview-quality';
 import { ProviderSettings } from './providers';
 import { UsagePage } from './usage';
 import { CREDIT_COUNT, Credits, GitHubRow } from './about';
@@ -333,7 +321,6 @@ const LAUNCHES: { value: LaunchStyle; label: string }[] = (['glide', 'zoom'] as 
     return tr(`settings.launch.${value}`);
   },
 }));
-const CACHES = BAKE_CACHES.map((g) => ({ value: String(g), label: `${g} GB` }));
 const MEMORY_CAPS = [0, 2, 4, 8, 16];
 /** The memory cap (ops/memory.ts set_memory), as the engine keeps it in the MOGA home. */
 function MemoryPick() {
@@ -417,28 +404,13 @@ export function Page(props: { id: Section }) {
           <Row title={tr('settings.ui_lang')} body={tr('settings.ui_lang_body')}>
             <LanguagePick testID="settings-ui-lang" />
           </Row>
-          {/* the baked preview's disk (only where the Studio bakes: the web version has no encoder) */}
-          {WEB ? null : (
-            <Row title={tr('settings.bake_cache')} body={tr('settings.bake_cache_body')}>
-              <Segmented value={String(bakeCache())} onChange={(v) => setBakeCache(Number(v))} items={CACHES} testID="settings-bake-cache" />
-            </Row>
-          )}
-          {supportsFramePreview ? (
-            <Row title={tr('settings.frame_preview')} body={tr('settings.frame_preview_body')}>
-              <Switch checked={framePreview()} onChange={setFramePreview} label={tr('settings.frame_preview')} testID="settings-frame-preview" />
-            </Row>
-          ) : null}
-          {/* the preview through MOGA's own engine (a beta): the web version hands its stage the document, which the engine page cannot take yet */}
-          {WEB ? null : (
+          {/* the preview through MOGA's own engine (a beta): the web version hands its stage the document, which the engine page
+              cannot take yet; a desktop always draws with the engine, natively */}
+          {WEB || supportsNativePreview ? null : (
             <Row title={tr('settings.engine_preview')} body={tr('settings.engine_preview_body')}>
               <Switch checked={enginePreview()} onChange={setEnginePreview} label={tr('settings.engine_preview')} testID="settings-engine-preview" />
             </Row>
           )}
-          {supportsNativePreview && enginePreview() ? (
-            <Row title={tr('settings.native_preview')} body={tr('settings.native_preview_body')}>
-              <Switch checked={nativePreview()} onChange={setNativePreview} label={tr('settings.native_preview')} testID="settings-native-preview" />
-            </Row>
-          ) : null}
           {/* the memory MOGA's drawing may take (desktop: the web version can only go by what the browser says it has) */}
           {WEB ? null : (
             <Row title={tr('settings.memory')} body={tr('settings.memory_body')}>

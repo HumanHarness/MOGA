@@ -18,7 +18,7 @@ import {
   type NodeEdit,
   type Written,
 } from '../core/node-edits.ts';
-import { setAttr } from '../core/tsx-attr.ts';
+import { findElement, setAttr } from '../core/tsx-attr.ts';
 import { editTree, type TsxEdit } from '../core/tsx-edits.ts';
 import { editFrame, emptyFile, keepPlaces, placeNodes, type FrameEdit, type GraphFile } from '../core/node-places.ts';
 import { definitions } from './tsx-definitions.ts';
@@ -177,12 +177,23 @@ export function writeLayer(
   if (!w.ok) throw new Error(w.why);
   const next = found.put(w.layer);
   const text = printTree(next);
-  writeFileAtomic(path.join(dir, p), text);
+  // read back before it is written: a tree the format cannot read is refused and the file left as it was
   const lines = tsxLines(text);
+  writeFileAtomic(path.join(dir, p), text);
   if (!places) return { path: p, tree: next, text, lines, places, ...(placesWhy ? { placesWhy } : {}) };
   const kept = keepPlaces(places, layersIn(next.root), renamed, undefined, topOf(next, topRenamed));
   if (JSON.stringify(kept) !== JSON.stringify(places)) writePlaces(dir, p, kept);
   return { path: p, tree: next, text, lines, places: kept };
+}
+
+// Validate the final pair, not the intermediate states of a multi-attribute mode switch.
+function checkOrientation(tree: TsxTree, element: string, attr: string) {
+  if (attr !== 'orient' && attr !== 'target') return;
+  const found = findElement(tree, element);
+  if ('why' in found || found.el.tag !== 'Camera') return;
+  const { orient, target } = found.el.attrs;
+  if (orient !== undefined && target !== undefined) throw new Error('Remove target to follow the path or remove orient to aim at the target.');
+  if (orient !== undefined && orient !== '"path"') throw new Error('Camera orient must be "path" or removed.');
 }
 
 /** set_tsx_attr: one attribute of any element (core/tsx-attr.ts), written to the file printed canonically; refused,
@@ -198,9 +209,11 @@ export function writeTsxAttr(
   const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
   const w = setAttr(tree, element, attr, value);
   if (!w.ok) throw new Error(w.why);
+  checkOrientation(w.tree, element, attr);
   const text = printTree(w.tree);
+  const lines = tsxLines(text);
   writeFileAtomic(path.join(dir, p), text);
-  return { path: p, tree: w.tree, text, lines: tsxLines(text), places, ...(placesWhy ? { placesWhy } : {}) };
+  return { path: p, tree: w.tree, text, lines, places, ...(placesWhy ? { placesWhy } : {}) };
 }
 
 type AttrSet = { element: string; attr: string; value: string | null };
@@ -224,6 +237,7 @@ export function prepareTsxAttrs(dir: string, rel: string, changes: (tree: TsxTre
     if (!w.ok) throw new Error(`${x.element}.${x.attr}: ${w.why}`);
     now = w.tree;
   }
+  for (const x of sets) checkOrientation(now, x.element, x.attr);
   const text = printTree(now);
   const lines = tsxLines(text);
   return {
@@ -260,8 +274,8 @@ export function writeTsxTree(
   const at = checked(dir, rel);
   const { places, placesWhy } = readPlaces(dir, at);
   const text = printTree(tree);
-  writeFileAtomic(path.join(dir, at), text);
   const lines = tsxLines(text);
+  writeFileAtomic(path.join(dir, at), text);
   if (!places) return { path: at, tree, text, lines, places, ...(placesWhy ? { placesWhy } : {}) };
   const kept = keepPlaces(places, layersIn(tree.root), {}, undefined, topOf(tree));
   if (JSON.stringify(kept) !== JSON.stringify(places)) writePlaces(dir, at, kept);

@@ -146,10 +146,14 @@ fn work(mut decoder: Box<dyn Decoder>, wanted: &Wanted, turns: &Turns, put: &Sen
             decoder.frame(i)
         };
         drop(turn);
-        if put
-            .send((i, got, t.elapsed().as_secs_f64() * 1000.0))
-            .is_err()
-        {
+        let ms = t.elapsed().as_secs_f64() * 1000.0;
+        // here, below the drawing, rather than on the drawing thread as it uploads it
+        #[cfg(not(target_arch = "wasm32"))]
+        let got = got.map(|mut pic| {
+            super::staging::stage(&mut pic);
+            pic
+        });
+        if put.send((i, got, ms)).is_err() {
             return;
         }
     }
@@ -182,8 +186,7 @@ pub(super) struct Reader {
     pinned: Vec<usize>,
     /// The cued opening pictures stay in the same cache while this reader is visible.
     opening: Vec<usize>,
-    /// how long a frame takes to decode, in milliseconds: a moving average, 0.8 of the old and 0.2 of the newest, as
-    /// the stage's read-ahead keeps it (runtime/preview-frames.ts)
+    /// how long a frame takes to decode, in milliseconds: a moving average, 0.8 of the old and 0.2 of the newest
     pub read_ms: f64,
     /// how many frames decode at once
     pub workers: usize,
@@ -256,6 +259,8 @@ impl Reader {
         let w = wanted.clone();
         let turns = backend.turns();
         let thread = crate::parallel::spawn("moga-decode".into(), move || {
+            // below the drawing thread, with every thread a decoder starts from here (`cpu`)
+            super::cpu::lower();
             let open = |file: &std::path::Path| {
                 if overlap && project.is_some() {
                     backend.open_preroll(file)
@@ -291,6 +296,7 @@ impl Reader {
             .map(|k| {
                 let (f, w, put) = (frames.clone(), wanted.clone(), put.clone());
                 crate::parallel::spawn(format!("moga-decode-{k}"), move || {
+                    super::cpu::lower();
                     work(f.decoder(), &w, &Turns::shared(), &put)
                 })
                 .map_err(|e| err(format!("decode thread: {e}")))

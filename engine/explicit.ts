@@ -6,7 +6,9 @@
 //
 // A <Group> stays a group when it is more than a picture of shapes: when it has its own time (`start`, `duration`,
 // `speed`, `offset`, `time`, `fps`), a mask, a clip box, or a turn in depth; when it holds anything that is not a node
-// (an image, a video, a component, another group, a list); or when it is inside a layer or a path operation already.
+// (an image, a video, a component, another group, a list); when what it holds plays at different times (a layer's nodes
+// have its time, and one the shapes all write goes on the layer); or when it is inside a layer or a path operation
+// already.
 // Pure: answers a new tree and never changes the one it was given.
 
 import type { TsxEl, TsxTree } from '../core/tsx-tree.ts';
@@ -24,6 +26,8 @@ const ARITY: Record<string, [number, number]> = { Subtract: [2, Infinity], Morph
 /** Whether an element can be a node of a layer, its nested inputs included (each a Path, as a path operation takes;
  * anything a node, as a copy or a layout takes). */
 function isNode(e: TsxEl): boolean {
+  // what has a time of its own is a layer, never a layer's node
+  if (e.attrs.start !== undefined || e.attrs.duration !== undefined) return false;
   if (takesIn(e.tag)) {
     if (e.attrs.in !== undefined) return !e.children.length;
     const [least, most] = ARITY[e.tag] ?? [1, Infinity];
@@ -34,9 +38,29 @@ function isNode(e: TsxEl): boolean {
   return SHAPES.has(e.tag) && !e.children.length;
 }
 
+/** The time every one of a group's children writes alike (each the same `start` and `duration`, or none), which its
+ * layer takes from them, or null when they play at different times. */
+function sharedTime(children: TsxEl[]): Record<string, string> | null {
+  const { start, duration } = children[0]!.attrs;
+  if (!children.every((c) => c.attrs.start === start && c.attrs.duration === duration)) return null;
+  return { ...(start !== undefined ? { start } : {}), ...(duration !== undefined ? { duration } : {}) };
+}
+
+/** The element without its time, as a node of a layer that has it. */
+function untimed(e: TsxEl): TsxEl {
+  const { start: _start, duration: _duration, ...attrs } = e.attrs;
+  return { ...e, attrs };
+}
+
 /** Whether this group becomes a layer. */
 export function becomesLayer(e: TsxEl): boolean {
-  return e.tag === 'Group' && e.children.length > 0 && !Object.keys(e.attrs).some((k) => GROUP_ONLY.has(k)) && e.children.every(isNode);
+  return (
+    e.tag === 'Group' &&
+    e.children.length > 0 &&
+    !Object.keys(e.attrs).some((k) => GROUP_ONLY.has(k)) &&
+    sharedTime(e.children) !== null &&
+    e.children.every((c) => isNode(untimed(c)))
+  );
 }
 
 /** A group's children as a layer's nodes: each nested input written above the node that takes it, under an id free in
@@ -62,16 +86,18 @@ function flatten(children: TsxEl[], taken: Set<string>): { nodes: TsxEl[]; top: 
   return { nodes, top };
 }
 
-/** The group as a layer: its nodes, its Draw listing what the group drew in the same order, its Output showing it. */
+/** The group as a layer: its nodes, its Draw listing what the group drew in the same order, its Output showing it,
+ * and the time its shapes shared. */
 export function toLayer(g: TsxEl): TsxEl {
   const taken = new Set<string>();
-  const { nodes, top } = flatten(g.children, taken);
+  const { nodes, top } = flatten(g.children.map(untimed), taken);
   const draw = freeId(`${g.id}-draw`, taken);
   taken.add(draw);
   const out = freeId(`${g.id}-out`, taken);
   return {
     ...g,
     tag: 'Layer',
+    attrs: { ...g.attrs, ...sharedTime(g.children) },
     children: [
       ...nodes,
       { id: draw, tag: 'Draw', attrs: { in: refList(top) }, children: [] },

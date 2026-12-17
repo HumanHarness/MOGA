@@ -572,7 +572,11 @@ nodes laid over it.
    its `fill` and `stroke`, and the children's own colours are not used (`engine/fixture/source/paths.tsx`). Boolean
    operations and offsets run on flattened polygons through `i_overlay` (pure Rust, so the same in Wasm), cached by
    a hash of every value the result is made from; a frame of that fixture with an animated cut samples in 0.09 ms.
-   Any other outline is `<Path d>` (SVG path data, parsed once when the source is compiled). There is no built-in
+   Any other outline is `<Path d>` (SVG path data, parsed once when the source is compiled). Its `d` takes keyframes,
+   as After Effects animates a path (#1788): every key is lifted to cubic segments, all keys must have the first one's
+   structure (subpaths, anchors, closed or open; else `outline-keys`, pointing to `<Morph>`), and a frame between two
+   keys moves each anchor and handle in a straight line by the arriving key's ease, cached like any other outline
+   (`engine/format/src/eval/outline_keys.rs`). There is no built-in
    house shape: the M3 Expressive shapes are an ordinary component library of paths (`engine/library/m3e`,
    generated from the component's own code), imported like any component. A plain filled `<Rect>` is drawn by its
    signed distance, not as a path; that is the renderer's choice, not an element.)

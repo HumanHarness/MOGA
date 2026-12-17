@@ -10,6 +10,7 @@ import { Canvas, Scroll, Text, token, View, cleanup, keymap, signal, type Scroll
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { scoped } from '../scope';
+import { cameraMark } from './node-look';
 import { Icon } from '../ui/icon';
 import { COMP_ATTRS, compBoxesIn, compChoices, compLinkAsk, compUnlinkAsk, howOf, nextSel, rectOf, type CompAttr, type Rect } from './graph-gesture';
 import { graphHand } from './graph-select';
@@ -255,12 +256,14 @@ export function CompView(props: { ctl: ViewCtl }) {
                 testID={`graph-layer-${b().id}${mark() ? `-${mark()}` : picked() ? '-picked' : ''}`}
               >
                 <View class="flex-row items-center gap-(--space-2)">
-                  <Icon name="layers" size={14} tone="muted-foreground" />
+                  <Icon name={b().tag === 'Camera' ? cameraMark.icon : 'layers'} size={14} tone={b().tag === 'Camera' ? cameraMark.tone : 'muted-foreground'} />
                   <Text class={`flex-1 truncate ${LABEL} font-medium text-foreground`}>{b().id}</Text>
                   <If
                     when={tsxOpen()?.tree.definitions?.[b().tag]}
                     else={
-                      <Text class={SMALL + ' text-muted-foreground'}>{b().nodes ? tr('preview.tsx_nodes', { n: b().nodes }) : tr('graph.own_picture')}</Text>
+                      <Text class={SMALL + ' text-muted-foreground'}>
+                        {b().tag === 'Camera' ? tr('timeline.add_camera') : b().nodes ? tr('preview.tsx_nodes', { n: b().nodes }) : tr('graph.own_picture')}
+                      </Text>
                     }
                   >
                     <Press onPress={() => pickTsx({ kind: 'layer', layer: b().id })} accessibilityLabel={b().tag} testID={'graph-enter-' + b().id}>

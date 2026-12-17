@@ -39,7 +39,7 @@ export const APP_ONLY = new Set(
     'list_skills list_chats get_chat chat_context prompt_preview new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat ' +
     'create_assignment send_to_assignment wait_assignments list_assignments read_assignment resolve_assignment orchestration set_orchestration ' +
     'list_projects working_projects open_project indexed_folders index_folder memory set_memory export_project pack_project export_feedback reveal open_pack new_project use_project rename_project project_settings duplicate_project forget_project delete_project ' +
-    'jobs cancel ci bake bake_status cut_still timeline_rows undo_state pending_changes review_change edit_change list_fonts add_font clip_height upload_part ' +
+    'jobs cancel ci cut_still timeline_rows undo_state pending_changes review_change edit_change list_fonts add_font clip_height upload_part ' +
     // what the person does in the Studio: settling feedback
     'tag_note ' +
     'set_note_status review_note judge_feedback seen_rebuilt ' +
@@ -194,6 +194,8 @@ export const AREAS: [string, string[]][] = [
       'move_camera',
       'look_at',
       'camera_rig',
+      'set_speed',
+      'freeze_frame',
       'use_template',
     ],
   ],

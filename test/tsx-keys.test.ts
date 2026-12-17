@@ -190,6 +190,15 @@ test('layer transforms and numeric node values share one keyframe row', () => {
   assert.ok(p.params.some((x) => x.name === 'card/bar/w'));
 });
 
+test("a value's label names its attribute as the Studio's words do, by its node's tag", () => {
+  const tree = parseTsx(FILE.replace('<Layer id="card">', '<Layer id="card" scale={[{ at: 0.5, value: 1.25 }]}>'));
+  const p = tsxParams('compositions/keys.tsx', tree, true, (tag, attr) => `${tag}:${attr}`);
+  assert.equal(p.params.find((x) => x.name === 'card/scale')?.label, 'card · Layer:scale');
+  assert.equal(p.params.find((x) => x.name === 'card/bar/w')?.label, 'card · bar · Rect:w');
+  // unnamed, an attribute reads as written
+  assert.equal(tsxParams('compositions/keys.tsx', tree, true).params.find((x) => x.name === 'card/bar/w')?.label, 'card · bar · w');
+});
+
 test('focus addresses the layer clock and keeps identically named nodes apart', () => {
   const tree = parseTsx(
     FILE.replace('<Layer id="card">', '<Layer id="card" start={1}>').replace(

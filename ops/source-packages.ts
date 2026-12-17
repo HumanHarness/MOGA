@@ -13,8 +13,23 @@ import { checkLicense } from './package-format.ts';
 import { folderFiles, type PackageRecord } from './packages.ts';
 import type { Project } from './project.ts';
 
-/** The format version source packages are written in today (moga.json "format"). */
-export const FORMAT = '1.0';
+// the format version source packages are written in today (moga.json "format")
+import { before2, formatOf, FORMAT, migrateTree } from '../core/tsx-migrate.ts';
+import { printTree } from '../core/tsx-tree.ts';
+import { tsxReader } from '../core/tsx-reader.ts';
+
+/** A component file written in today's format; one that does not parse is left for the engine's check to name. */
+function migrated(bytes: Uint8Array): Uint8Array {
+  const reader = tsxReader();
+  let tree;
+  try {
+    tree = reader.tree(new TextDecoder().decode(bytes));
+  } catch {
+    return bytes;
+  }
+  const m = migrateTree(tree);
+  return JSON.stringify(m.tree) === JSON.stringify(tree) ? bytes : new TextEncoder().encode(printTree(m.tree));
+}
 
 /** Where a source package lives in a project: packages/@scope/name/. */
 export const sourceDir = (projectDir: string, name: string) => path.join(projectDir, 'packages', ...name.split('/'));
@@ -135,7 +150,10 @@ export function importSource(p: Project, bytes: Uint8Array, o: { replace?: boole
   // write beside, then swap, so a failure leaves the folder as it was
   const next = `${dir}.importing-${process.pid}`;
   fs.rmSync(next, { recursive: true, force: true });
-  for (const [rel, b] of Object.entries(files)) {
+  // written in a format before today's: its components come in written in today's (core/tsx-migrate.ts)
+  const behind = m.engine !== FORMAT && before2(formatOf(m.engine));
+  for (const [rel, written] of Object.entries(files)) {
+    const b = behind && rel.endsWith('.tsx') ? migrated(written) : written;
     const f = path.join(next, ...rel.split('/'));
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, b);

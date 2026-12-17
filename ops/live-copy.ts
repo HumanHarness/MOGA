@@ -28,6 +28,7 @@ import { TsxFiles } from './live-tsx.ts';
 import { hashFile, livePointer, type Cached } from './cloud.ts';
 import { trySealOf } from './seal.ts';
 import { dropLater } from './media-later.ts';
+import { namesWithCopies } from './media-ids.ts';
 import { flightOf, move, stateOf, unsureOf, type Link } from './live-link.ts';
 import { agreement, CopyKeep, resumeFiles, support } from './live-keep.ts';
 import { TurnStream } from './live-turn.ts';
@@ -105,6 +106,8 @@ export class LiveSync {
     this.dir = dir;
     this.room = room;
     this.o = o;
+    // the files this copy brings in get ids no other copy can give (media-ids.ts)
+    if (!o.share) namesWithCopies(dir);
     this.asks = new LiveAsks(o, {
       send: (m) => this.send(m),
       live: () => this.state === 'live' && this.reading === null && !o.share,

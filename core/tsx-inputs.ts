@@ -75,14 +75,20 @@ export const choices: Record<string, string[]> = {
   align: ['left', 'center', 'right'],
   fit: ['cover', 'contain', 'fill', 'none', 'scale-down'],
   blend: ['normal', 'multiply', 'screen', 'add'],
+  // a clip at another speed: its pitch kept (time stretched) or moved with its speed (docs/decisions/media.md#speed)
+  pitch: ['keep', 'shift'],
 };
+/** Choices written once, never keyed: a sound's pitch is the same all along it (engine/format `PITCHES`). */
+const unkeyed: Record<string, string[]> = { Video: ['pitch'], Audio: ['pitch'] };
+export const keyable = (tag: string, attr: string) => !unkeyed[tag]?.includes(attr);
 const fixed: Record<string, string[]> = {
-  Camera: ['shutter'],
+  Camera: ['shutter', 'orient'],
   Audio: ['offset', 'fadeIn', 'fadeOut'],
   Shader: ['resolution'],
-  Video: ['offset', 'speed'],
+  // a clip's and a group's speed are keyed (their source time is its integral: docs/decisions/media.md#speed)
+  Video: ['offset'],
   Text: ['weight', 'stagger', 'lineHeight', 'unitOriginY'],
-  Group: ['offset', 'speed'],
+  Group: ['offset'],
   Layer: ['offset', 'speed'],
   Emitter: ['seed'],
 };
@@ -101,7 +107,8 @@ export function trackKind(tree: TsxTree, el: TsxEl, attr: string, src: string) {
   if (
     (el.tag === 'Text' && attr === 'align') ||
     (['Video', 'Image'].includes(el.tag) && attr === 'fit') ||
-    (['Group', 'Layer'].includes(el.tag) && attr === 'blend')
+    (['Group', 'Layer'].includes(el.tag) && attr === 'blend') ||
+    (['Video', 'Audio'].includes(el.tag) && attr === 'pitch')
   )
     return 'choice';
   if (v.kind === 'number' || (v.kind === 'keys' && v.numeric)) return 'number';
