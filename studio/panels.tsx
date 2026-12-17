@@ -20,6 +20,18 @@ import { chatOpen, openPhonePreview, phone, phonePreviewOpen, phoneSectionId, sh
 import { settingsOpen } from './features/settings-open';
 import { t as tr } from 'nsh/i18n';
 
+/** One group moves as a unit. The same controls and state serve the row and More. */
+export type HeaderGroup = {
+  render: () => JSX.Element;
+  menu?: () => JSX.Element;
+  words?: boolean;
+  leading?: boolean;
+  /** Lower priorities leave the row first, regardless of alignment. */
+  priority: number;
+  when?: () => boolean;
+  compact?: { width: number; render: () => JSX.Element };
+};
+
 export type PanelDef = {
   id: string;
   title: string;
@@ -31,12 +43,7 @@ export type PanelDef = {
   render: () => JSX.Element;
   /** Rail only: pinned to the bottom (settings). */
   bottom?: boolean;
-  /** What sits right after its title, at the left of its header (the timeline's search field), drawn with the header
-   * whichever tab is in front. */
-  lead?: () => JSX.Element;
-  /** What sits at the right end of its header (counts, a button, the library's grid/list switch): drawn with the header,
-   * whichever tab is in front. */
-  actions?: () => JSX.Element;
+  header?: HeaderGroup[];
   /** A figure on its rail switch (what waits in it), so it is seen while the panel is closed; 0 shows none. */
   badge?: () => number;
   /** Something under way that belongs to it, shown as a ring on its rail switch: how far (0..1), null while not known,

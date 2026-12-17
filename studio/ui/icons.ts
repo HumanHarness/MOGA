@@ -42,6 +42,7 @@ import bot from '../icons/bot.svg';
 import user from '../icons/user.svg';
 import logIn from '../icons/log-in.svg';
 import keyRound from '../icons/key-round.svg';
+import ellipsis from '../icons/ellipsis.svg';
 import plug from '../icons/plug.svg';
 import upload from '../icons/upload.svg';
 import users from '../icons/users.svg';
@@ -285,6 +286,7 @@ export const ICONS = {
   user: user,
   'log-in': logIn,
   'key-round': keyRound,
+  ellipsis: ellipsis,
   plug: plug,
   upload: upload,
   users: users,

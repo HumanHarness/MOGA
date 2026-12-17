@@ -1,4 +1,4 @@
-import { keymap, mount, View } from 'nsh';
+import { keymap, mount, signal, View } from 'nsh';
 import { projectId } from '../api';
 import { focusScope, newScope, ScopeContext } from '../scope';
 import { tabs } from '../store';
@@ -11,6 +11,7 @@ import { bindShortcuts } from '../shortcuts';
 import { pickTsx } from '../features/tsx-picked';
 
 const editor = newScope('pen');
+const compact = signal(false);
 focusScope(editor);
 const path = 'compositions/pen.tsx';
 projectId.of(editor).set('pen');
@@ -34,6 +35,7 @@ function place(x: number, y: number, dx = 0, dy = 0) {
 }
 keymap.bind(
   {
+    f1: () => compact.set(true),
     f2: () =>
       editor.run(() => {
         penPress({ ...point(260, 160), modifiers: { platform: false, alt: true, shift: false } }, 1);
@@ -96,8 +98,8 @@ mount(() => {
   return (
     <ScopeContext.Provider value={editor}>
       <View class="flex-1 bg-background">
-        <View class="h-14 flex-row items-center px-(--space-4)">
-          <PreviewTools on={true} />
+        <View class="h-14 flex-row items-center justify-end px-(--space-4)">
+          <PreviewTools on={true} compact={compact()} />
         </View>
         <View class="flex-1 bg-surface-container">
           <PenOverlay k={1} ax={0} ay={0} />

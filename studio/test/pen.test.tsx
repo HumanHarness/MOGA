@@ -22,6 +22,18 @@ for (const [action, key, result] of [
     else expect(d.includes(result)).toBe(true);
   });
 
+test('the compact preview offers the pen without a camera', async () => {
+  const app = await open('./pen-entry.tsx', { width: 400, height: 600, locale: 'zh-CN' });
+  await app.waitFor('id:camera-tool-pen');
+  await app.keyboard.press('f1');
+  await app.press('id:preview-tools');
+  await app.waitFor('id:camera-tool-pen');
+  await app.press('id:camera-tool-pen');
+  await app.keyboard.press('escape');
+  await app.keyboard.press('f6');
+  await app.waitFor('id:pen-draft');
+});
+
 for (const action of ['anchor', 'handle', 'cancel'])
   test('edit an existing path: ' + action, async () => {
     const app = await open('./pen-entry.tsx', { width: 640, height: 416, colorScheme: 'light', locale: 'zh-CN' });

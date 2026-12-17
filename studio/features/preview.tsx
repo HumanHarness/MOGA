@@ -15,13 +15,13 @@ import type { Region } from '../api';
 import { rpc, WEB } from '../api';
 import { asset, composition, info, reference, mediaFile, docItem, noteOn, playhead, playing, quote, selection, timeline, duration, refresh } from '../store';
 import { CommentButton, StillPane } from './item-notes';
-import { ReadOnlyChip, viewOnlyNow } from './read-only';
-import { SourceButton } from './source-button';
+import { viewOnlyNow } from './read-only';
 import { TsxCode } from './tsx-code-panel';
 import { layerFocus, layerSource } from './layer-focus';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
-import { Panel, PanelHeader } from '../ui/panel';
+import { Toolbar } from './preview-header';
+import { Panel } from '../ui/panel';
 import { RightMenu } from '../ui/menu';
 import { pickUnderPointer, previewMenu } from './preview-menu';
 import { Empty } from '../ui/surface';
@@ -30,28 +30,19 @@ import { selectElement, pickedHere, pickLayer, openLayer, soundTab } from './fee
 import { SoundFrame } from './sound-frame';
 import { DocStage } from './preview-document';
 import { TabSide } from './tab-column';
-import { ExportButton } from './export';
-import { PreviewQuality } from './preview-quality-menu';
 import { CompareBar, CompareStage, compareFrame, comparing } from './compare';
 import { ExitCompare, RevertButton } from './history';
-import { HistoryButton } from './history-popover';
-import { CheckCount } from './inbox';
-import { StageRefresh } from './stage-refresh';
 import { dragTime, PlayBar } from './preview-time';
 import { HandFeedback } from './hand-feedback';
 import { SnapToggle } from './param-keys';
 import { CurveArea, CurveToggle } from './curve-area';
 import { CropFrame } from './crop-trim';
-import { UsedIn } from './used-in';
 import { ARROW, dragCursor, scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
 import { PlayOptions } from './play-options';
 import { Clock } from './preview-clock';
 import { DRAG_SLOP, secondPressAt, type CanvasPress } from './double-press';
 import { picksAlone } from './pick-mode';
-import { PreviewTools } from './preview-tools';
-import { PresenceStack } from './presence';
-import { FollowChip } from './follow';
 import { LASSO_STEP, Outline, outlineBox, pickTool } from './preview-pick';
 import { frameCursor, TransformBox, transformCancel, transformCursor, transformMove, transformPress, transformRelease } from './transform-box';
 import {
@@ -69,7 +60,7 @@ import {
 import { MotionPathView } from './motion-path';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
-import { MediaChip, fileWaiting } from './preview-media';
+import { fileWaiting } from './preview-media';
 import { StillMedia, marketOn } from './market-preview';
 import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
 import { LinearProgress } from '../ui/progress';
@@ -466,44 +457,6 @@ function CopyNote() {
   );
 }
 
-function Toolbar(props: { compactQuality: boolean }) {
-  // the format is changed in Settings: the header keeps the title and its tools at the right end, export as an icon
-  return (
-    <PanelHeader icon="video" title={tr('panel.preview')} handle={PREVIEW}>
-      <If when={composition()}>
-        <UsedIn />
-      </If>
-      {/* a refresh of the frame that takes a while, or failed (stage-refresh.tsx): never a cover over the frame */}
-      <StageRefresh />
-      {/* the media it uses still downloading, failed or only on another device (preview-media.tsx): a chip here, so the
-      frame below never moves as it comes and goes */}
-      <MediaChip />
-      {/* whom the preview follows, if anyone (follow.tsx), and who else is on the project: the other windows and the
-      agents at work (presence.tsx) */}
-      <FollowChip />
-      <ReadOnlyChip />
-      <PresenceStack />
-      {/* how a click and a drag on the frame pick, in the free space, or folded into a settings button when it is narrow */}
-      <PreviewTools on={!!(composition() || tsxShown()) && !still() && !comparing()} />
-      {/* how the preview draws while it plays (picked here, by the picture, and kept on this device); what the checks found */}
-      <If when={(composition() || tsxShown()) && !still()}>
-        <PreviewQuality compact={props.compactQuality} />
-        <If when={composition()}>
-          <CheckCount />
-        </If>
-      </If>
-      {/* what changed the element or composition in front, and the whole project's versions, taken back from here */}
-      <HistoryButton />
-      <If when={(composition() || tsxShown()) && !comparing()}>
-        <SourceButton />
-      </If>
-      <If when={composition() && !reference() && !still() && !layerFocus()}>
-        <ExportButton />
-      </If>
-    </PanelHeader>
-  );
-}
-
 /** The frame while the stage loads: a pulsing block at the composition's size with its name, format and how far the load
  * is, then why it waits or failed (the step and the stage's own words), with Retry and Copy details to report it. */
 function StageSkeleton() {
@@ -629,7 +582,7 @@ export function PreviewPane() {
   const below = dragTime(frameWidth, () => showing() && !recording(), takeKeys);
   return (
     <Panel id={PREVIEW} testID="panel-preview">
-      <Toolbar compactQuality={rowWidth() < ROW_WORDS} />
+      <Toolbar still={still} />
       <CopyNote />
       <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
         {/* the tab column at the preview's side (none when the tabs run along its header) */}

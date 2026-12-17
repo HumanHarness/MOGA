@@ -51,6 +51,7 @@ export const ICONS = [
   'user',
   'log-in',
   'key-round',
+  'ellipsis',
   'plug',
   'upload',
   'users',
