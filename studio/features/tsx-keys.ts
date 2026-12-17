@@ -4,6 +4,7 @@
 // the row does to one (set_param's input: a keyframe set, moved, eased, taken away, added where the value already is)
 // is worked out here on its keyframe list, into the source write_tsx_nodes writes, or refused with why: nothing is
 // silently left out. Pure.
+import { visibleTransform } from '../../core/layer-depth.ts';
 import { TRANSFORM } from './tsx-layers.ts';
 import { windowOf } from '../../core/tsx-time.ts';
 import { attributeOffset } from '../../core/tool-bindings.ts';
@@ -75,7 +76,7 @@ export function tsxParams(path: string, tree: TsxTree, includeResting = false, n
       if (!track.stops.length && !includeResting) continue;
       const { attr, element } = track;
       const found = findElement(tree, element);
-      if ('why' in found) continue;
+      if ('why' in found || !visibleTransform(tree, found.el, attr)) continue;
       const attrs = bound.get(found.el) ?? new Set<string>();
       bound.set(found.el, attrs);
       const offset = at.start - track.start;
@@ -112,6 +113,7 @@ export function tsxParams(path: string, tree: TsxTree, includeResting = false, n
   }
   for (const [n, layer] of rows)
     for (const [attr, src] of Object.entries(includeResting ? attributes(n, tree) : n.attrs)) {
+      if (!visibleTransform(tree, n, attr)) continue;
       const v = valueOf(src);
       const type = trackKind(tree, n, attr, src);
       if (!type || (!includeResting && v.kind !== 'keys')) continue;

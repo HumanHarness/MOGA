@@ -174,7 +174,7 @@ function axis(tag: string, attr: string): string | undefined {
   }
   const m = /^(scale|rotate|origin|padding)([XYZ])$/.exec(attr);
   if (!m) return;
-  if (m[1] !== 'scale' && m[1] !== 'rotate' && !ENGINE.has(tag)) return;
+  if (m[1] !== 'scale' && m[1] !== 'rotate' && attr !== 'originZ' && !ENGINE.has(tag)) return;
   const base: Key =
     m[1] === 'scale'
       ? 'attr.scale'

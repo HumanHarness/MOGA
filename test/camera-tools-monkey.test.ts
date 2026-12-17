@@ -59,6 +59,16 @@ for (const mode of ['external', 'design', 'compose', 'edit'] as const)
       await server.connect(a);
       await client.connect(b);
       const invoke = (args: Record<string, unknown>, name = 'run') => client.callTool({ name, arguments: args });
+      for (const [t, projection] of [
+        [0, 'camera'],
+        [1, 'default-50mm'],
+        [2, 'camera'],
+      ] as const) {
+        const result = await invoke({ composition: 'depth', element: 'card', t }, 'element_params');
+        const body = (result.content as { text: string }[])[0]!.text;
+        assert.ok(!result.isError, body);
+        assert.equal(JSON.parse(body).depth.projection, projection);
+      }
       if (restricted) {
         const names = (await client.listTools()).tools.map((t) => t.name);
         assert.ok(names.includes('load_tools') && names.includes('run') && !names.includes('camera_rig'));

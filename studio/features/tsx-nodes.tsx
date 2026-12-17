@@ -4,7 +4,6 @@ import { layerMenu } from './layer-menu';
 import { nearbyRows, RangeHeader } from './tab-range-header';
 import { seek } from './feedback';
 import { onFrame, previewTime } from './time-source';
-import { TRANSFORM } from './tsx-layers';
 import { Picker } from '../ui/select';
 import { findElement } from '../../core/tsx-attr.ts';
 import { windowOf } from '../../core/tsx-time.ts';
@@ -22,7 +21,7 @@ import { here, perScope, scoped, scopedComputed } from '../scope';
 import { op } from '../api';
 import { playing } from '../store';
 import { held } from './held-param';
-import { Button, IconButton } from '../ui/button';
+import { Button, IconButton, RowSwitch } from '../ui/button';
 import { PropertyRow } from './param-rows';
 import { Branch, NODE_HEIGHT } from './preview-branch';
 import { Row } from './tsx-tree-row';
@@ -41,6 +40,7 @@ import { PARAM_LOOK } from '../ui/param-look';
 import { attributes, keyCounts, layersOf, propertyControl } from './tsx-keys';
 import { CameraValues, showSection } from './camera-values';
 import { attrLabel } from './attr-labels';
+import { visibleTransform, inDepth, canSwitchDepth } from '../../core/layer-depth.ts';
 import { transformOf } from './tsx-transform-3d';
 import { shownPhase } from './tsx-phase';
 import { layersPick, pickedLayer, pickedLayers, pickedNode } from './tsx-pick';
@@ -535,6 +535,7 @@ function LayerValues(props: { only?: boolean; layer: TsxEl; more: boolean }) {
 }
 
 function LayerRow(props: { layer: TsxEl }) {
+  const deep = () => inDepth(tsxState().tree, props.layer);
   const keys = () => only(props.layer.id);
   const open = () => keys() || opened().has(props.layer.id);
   const own = () =>
@@ -555,7 +556,22 @@ function LayerRow(props: { layer: TsxEl }) {
           only={keys()}
           onKeys={() => showKeys(props.layer.id)}
           properties={!!own()}
-          toggleProperties={() => (keys() ? showKeys(props.layer.id) : toggle(groupKey(props.layer.id)))}
+          tools={
+            <If when={own() && !keys() && canSwitchDepth(props.layer)}>
+              <RowSwitch
+                icon="box"
+                on={deep()}
+                label={deep() ? tr('timeline.switch_flat') : tr('timeline.switch_depth')}
+                testID={'tsx-depth-' + props.layer.id}
+                onPress={() => void editTsx({ set: { element: props.layer.id, attr: 'threeD', value: deep() ? '{false}' : '{true}' } })}
+              />
+            </If>
+          }
+          toggleProperties={() => {
+            if (keys()) return showKeys(props.layer.id);
+            if (!own() && canSwitchDepth(props.layer) && deep()) return revealMapping([props.layer.id], 'originZ');
+            toggle(groupKey(props.layer.id));
+          }}
           fold={
             nodes().length
               ? () => {
@@ -634,10 +650,11 @@ function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: 
   // its transform shown at the defaults it is drawn with where it does not write them (tsx-transform-3d.ts)
   const sources = computed(() => ({ ...Object.fromEntries(transform()), ...attributes(props.node, tsxState().tree ?? undefined) }));
   const visibleNames = () => {
-    const attrs = Object.keys(sources()).filter((a) => a !== 'id' && (props.only || !Object.hasOwn(rigControls(props.node), a)));
+    const attrs = Object.keys(sources()).filter(
+      (a) => visibleTransform(tsxState().tree, props.node, a) && a !== 'id' && (props.only || !Object.hasOwn(rigControls(props.node), a)),
+    );
     if (props.layer) return attrs;
-    if (props.node.tag === 'Layer') return [...new Set([...TRANSFORM, ...attrs.filter((a) => !['start', 'duration', 'end', 'fps'].includes(a))])];
-    // its transform first, 3D under a camera (tsx-transform-3d.ts), then what else it writes
+    // The active transform first, followed by the layer's other attributes.
     const own = transform().map(([name]) => name);
     return [...new Set([...own, ...attrs.filter((a) => !['start', 'duration', 'end', 'fps', 'src'].includes(a))])];
   };
@@ -681,6 +698,11 @@ function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: 
                             tag={props.node.tag}
                             node={props.node.id}
                             name={x().name}
+                            label={
+                              inDepth(tsxState().tree, props.node) && ['rotate', 'rotateX', 'rotateY'].includes(x().name)
+                                ? attrLabel(props.node.tag, 'rotate') + ' ' + (x().name.slice(6) || 'Z')
+                                : undefined
+                            }
                             src={x().src}
                           />
                         }

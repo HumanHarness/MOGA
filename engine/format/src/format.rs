@@ -3738,6 +3738,9 @@ const PLACE: &[Spec] = &[
     p("z", Type::Number, true, None),
     // not seen through the camera: drawn where it is, as on a screen in front of the lens
     p("fixed", Type::Bool, false, None),
+    // Explicit layer switch. Absent preserves legacy fixed, ordering and camera gaps.
+    p("threeD", Type::Bool, false, None),
+    p("originZ", Type::Number, true, None),
     // above 0: drawn over everything else under its container's camera wherever its depth puts it (a carrier that must
     // never go behind a card it flies past), still placed, sized and blurred by its depth, and under what is fixed
     p("front", Type::Number, true, Some((0.0, 1.0))),
@@ -4096,7 +4099,6 @@ const GROUP: &[Spec] = &[
     // turned in depth (PLACE's `rotateX`, `rotateY`) about its origin, the pivot `originZ` in front of (+) or behind
     // (−) the plane, seen from `perspective` away (0: no perspective); the group is drawn flat, then laid down turned
     p("perspective", Type::Number, true, Some((0.0, 1e6))),
-    p("originZ", Type::Number, true, None),
 ];
 /// children laid side by side (`<Row>`) or one under another (`<Column>`), as Figma's auto layout and CSS flex lay them:
 /// `gap` between them (a child as long as zero takes its gap with it), `padding` around them (or `paddingX`, `paddingY`,
@@ -11360,7 +11362,7 @@ impl Node {
         } else {
             match (t.cam, t.cam_prev) {
                 (Some(cam), Some(prev))
-                    if !self.bool("fixed")
+                    if !self.fixed()
                         && (self.kind != Kind::Group || self.placed())
                         && self.points().is_none() =>
                 {
@@ -11407,7 +11409,7 @@ impl Node {
         } else {
             0.0
         };
-        let seen = !self.bool("fixed") && (self.kind != Kind::Group || self.placed());
+        let seen = !self.fixed() && (self.kind != Kind::Group || self.placed());
         // a line in depth is blurred piece by piece, each at its own distance
         let seen = seen && !(self.points().is_some() && t.cam.is_some());
         let z = match t.cam {
@@ -11646,10 +11648,7 @@ impl Node {
 
     /// The line in depth this element draws, if it is one or holds only one in a group that is not placed itself.
     fn line(&self, t: At) -> Option<(&Node, At)> {
-        if self.kind == Kind::Path
-            && self.points().is_some_and(|p| p.len() > 1)
-            && !self.bool("fixed")
-        {
+        if self.kind == Kind::Path && self.points().is_some_and(|p| p.len() > 1) && !self.fixed() {
             return Some((self, t));
         }
         if self.kind == Kind::Group && !self.placed() && self.children.len() == 1 {
@@ -11707,7 +11706,7 @@ impl Node {
 
     /// whether it has a place of its own, rather than its container's
     fn placed(&self) -> bool {
-        if self.parent.is_some() {
+        if self.parent.is_some() || self.prop("threeD").is_some() {
             return true;
         }
         // scaleZ alone leaves a group seen through: it stretches the depth of what it holds (`stretched`)
@@ -11719,6 +11718,9 @@ impl Node {
     /// its depth for ordering: its own z, or for a group that is not placed, that of the first of its elements that has
     /// one
     fn depth(&self, t: At) -> Option<f64> {
+        if self.screen_layer() {
+            return None;
+        }
         if let Some(pts) = self.points().filter(|p| !p.is_empty()) {
             // a line in depth stands where its points do, on average
             let k = self.num("scale", t, 1.0) * self.num("scaleZ", t, 1.0);
@@ -12031,6 +12033,33 @@ impl Node {
         out
     }
 
+    fn screen_layer(&self) -> bool {
+        matches!(self.prop("threeD"), Some(Param::Fixed(Value::Bool(false))))
+    }
+
+    fn fixed(&self) -> bool {
+        if self.prop("threeD").is_some() {
+            self.screen_layer()
+        } else {
+            self.bool("fixed")
+        }
+    }
+
+    // A virtual camera belongs only to a layer explicitly switched on. Do not
+    // project its legacy siblings, even when it enters or leaves the shot.
+    fn view(&self, mut at: At, flat: Option<Cam>) -> At {
+        if self.bool("threeD") && at.cam.is_none() && flat.is_none() {
+            let [w, h] = at.size;
+            at.cam = Some(Cam {
+                x: w / 2.,
+                y: h / 2.,
+                lens: w * 50. / 36.,
+                ..Cam::default()
+            });
+        }
+        at
+    }
+
     fn bool(&self, k: &str) -> bool {
         matches!(self.prop(k), Some(Param::Fixed(Value::Bool(true))))
     }
@@ -12132,12 +12161,16 @@ impl Node {
             anchor_y: None,
             opacity: self.num("opacity", t, 1.0).clamp(0.0, 1.0),
         };
-        let mut z = t.deep(self.num("z", t, 0.0));
+        let mut z = if self.screen_layer() {
+            0.
+        } else {
+            t.deep(self.num("z", t, 0.0))
+        };
         if let Some(up) = &self.parent {
             (p.x, p.y, z, p.rotate, p.scale) = up.carry(t, p.x, p.y, z, p.rotate, p.scale);
         }
         if let Some(cam) = t.cam
-            && !self.bool("fixed")
+            && !self.fixed()
         {
             let (x, y, s, seen) = cam.project(p.x, p.y, z, t.size);
             p = Place {
@@ -12984,7 +13017,7 @@ impl Node {
                     stroke_width: 0.0,
                 })
             }
-            Kind::Path if self.points().is_some() && t.cam.is_some() && !self.bool("fixed") => {
+            Kind::Path if self.points().is_some() && t.cam.is_some() && !self.fixed() => {
                 let Some(stroke) = self.color("stroke", t) else {
                     return;
                 };
@@ -13258,7 +13291,7 @@ impl Node {
                 } else {
                     [c * kx, s * kx, -s * ky, c * ky, place.x, place.y]
                 };
-                let warp = if projected {
+                let warp = if projected || self.screen_layer() {
                     None
                 } else {
                     turned(
@@ -13879,7 +13912,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
     // depth orders what has it (nearer over farther), the rest keep their order; under a perspective camera an
     // element in front comes after every depth and a fixed one after that, and a line in depth is ordered piece by
     // piece (unless this is the inside of one piece already being drawn)
-    let deep = inner.cam.is_some() && PIECE.with(|c| c.get()).is_none();
+    let whole = PIECE.with(|c| c.get()).is_none();
     let mut order: Vec<(usize, &Node, Option<usize>)> = vec![];
     let mut keys: Vec<(u8, i64, usize, usize)> = vec![];
     let mut any = false;
@@ -13887,9 +13920,11 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
         if !c.drawn(inner) {
             continue;
         }
+        let inner = c.view(inner, flat);
+        let deep = inner.cam.is_some() && whole;
         let class = if !deep {
             0
-        } else if c.bool("fixed") {
+        } else if c.fixed() {
             2
         } else if c.in_front(inner) {
             1
@@ -13953,6 +13988,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
         });
     }
     for (n, ch, piece) in order {
+        let inner = ch.view(inner, flat);
         if ch.kind == Kind::Grade && !ch.children.is_empty() {
             // what is behind its shapes (all drawn so far where this container is laid), copied in, graded and
             // blurred, and shown through the shapes' alpha
@@ -14003,7 +14039,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             });
         }
         // a fixed element is drawn where it is on the frame: the flat camera's move undone for it
-        let undo = flat.filter(|_| ch.bool("fixed")).map(|cam| {
+        let undo = flat.filter(|_| ch.fixed()).map(|cam| {
             let (s, c) = cam.roll.to_radians().sin_cos();
             let (cs, sn) = (c / cam.zoom.max(1e-9), s / cam.zoom.max(1e-9));
             let [w, h] = inner.size;
@@ -14038,7 +14074,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
         let own_plane = ch.kind != Kind::Group
             || (ch.placed()
                 && !ch.props.contains_key("perspective")
-                && !ch.props.contains_key("originZ"));
+                && (ch.bool("threeD") || !ch.props.contains_key("originZ")));
         let (rx, ry) = if own_plane && inner.cam.is_some() {
             (ch.num("rotateX", inner, 0.), ch.num("rotateY", inner, 0.))
         } else {
@@ -14050,7 +14086,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             (c.turned() || angled)
                 && !FACING.with(|f| f.get())
                 && piece.is_none()
-                && !ch.bool("fixed")
+                && !ch.fixed()
                 && ch.points().is_none()
                 && !matches!(ch.kind, Kind::Camera | Kind::Null | Kind::Audio)
                 && (ch.kind != Kind::Group || ch.placed())
@@ -14069,7 +14105,26 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                         // before applying the actual (noncommuting) chain to the two axes.
                         let axis = |v| ch.parent_vector(inner, tilt_plane(spin(v, -roll), rx, ry));
                         let (u, v) = (axis([1., 0., 0.]), axis([0., 1., 0.]));
-                        let origin = [0, 1, 2].map(|i| [x, y, z][i] - x * u[i] - y * v[i]);
+                        // Translate to the pivot, turn and translate back. The pivot
+                        // offset is in the layer's parent space, before the parent chain.
+                        let oz = ch.num("originZ", inner, 0.);
+                        let normal = tilt_plane([0., 0., oz], rx, ry);
+                        let mut shift = [-normal[0], -normal[1], oz - normal[2]];
+                        let mut parent = ch.parent.as_deref();
+                        while let Some(up) = parent {
+                            let s = up.num("scale", inner, 1.);
+                            shift = up.turn_vector(
+                                inner,
+                                [
+                                    shift[0] * s,
+                                    shift[1] * s,
+                                    shift[2] * s * up.num("scaleZ", inner, 1.),
+                                ],
+                            );
+                            parent = up.parent.as_deref();
+                        }
+                        let origin =
+                            [0, 1, 2].map(|i| [x, y, z][i] + shift[i] - x * u[i] - y * v[i]);
                         cam.plane_through(origin, u, v, inner.size)
                     } else {
                         cam.plane(z, inner.size)

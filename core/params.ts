@@ -8,6 +8,14 @@ import { isShapeKind, SHAPE_KINDS, SHAPE_REST } from './shapes.ts';
 import type { Compiled, CompiledLayer, CompiledSegment, ComponentSchema, Ease, PropSchema, Segment, Tokens, Value } from './types.ts';
 
 export type ElementParams = {
+  depth?: {
+    mode: '2d' | '3d';
+    projection: 'flat' | 'camera' | 'flat-camera' | 'gap' | 'default-50mm';
+    camera?: string;
+    inactive?: string[];
+    reason?: string;
+    enable?: string;
+  };
   element: string;
   name?: string;
   type: string;

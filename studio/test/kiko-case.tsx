@@ -780,3 +780,5 @@ export function checkCameraAgent(server: string, colorScheme: 'dark' | 'light', 
     await shot(prefix + 'redo');
   });
 }
+
+export { checkDepth } from './kiko-depth';

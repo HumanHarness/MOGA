@@ -24,7 +24,8 @@ export const MODE_TOOLS = ['read', 'edit', 'write', 'element_params', 'link'];
 /** The schemas the model reads in a mode, written for it; the operation still checks its own full one. */
 const SCHEMAS: Record<string, { description: string; parameters: unknown }> = {
   element_params: {
-    description: "Read an element's attributes, their values and keyframes. Pass t for values at a time in seconds from its start.",
+    description:
+      "Read an element's attributes, their values and keyframes. Pass t in seconds from its start for values and depth projection. Set threeD={true} for depth (default 50mm in gaps), false to keep depth keys dormant. rotate is Z, originZ the pivot offset.",
     parameters: {
       type: 'object',
       required: ['composition', 'element'],
