@@ -505,11 +505,7 @@ function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => nu
         {...props.box}
         testID={`timeline-row-${props.row.id}`}
       >
-        {/* the row's own track, so rows read apart: ROW_GAP between them */}
-        <View
-          class="absolute right-0 left-0 rounded-(--radius-xs) bg-surface-container/60"
-          style={{ top: ROW_GAP / 2, bottom: ROW_GAP / 2, pointerEvents: 'none' }}
-        />
+        <LaneTrack />
         <SourceSpans row={props.row} x={props.x} look={(c) => (props.row.layer ? lookOfRow(props.row) : LOOK[labelOfClip(c)])} />
         {props.row.clips.map((c) => (
           <Clip
