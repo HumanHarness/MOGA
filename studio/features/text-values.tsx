@@ -42,18 +42,7 @@ export function TextValues(props: {
     const span = tree && found && 'path' in found ? windowOf(tree, found.path) : null;
     return span && 'start' in span ? span.start : 0;
   };
-  const animator = () => {
-    const src = props.sources;
-    const stagger = literal(src.stagger);
-    return animatorOf(
-      props.node.id,
-      new Set(Object.keys(props.node.attrs)),
-      literal(src.split),
-      typeof stagger === 'number' ? stagger : null,
-      literal(src.unitMask) === true,
-      start(),
-    );
-  };
+  const animator = () => animatorOf(props.node.id, new Set(Object.keys(props.node.attrs)), (attr) => literal(props.sources[attr]), start());
   const write: UnitsWrite = (sets) => editTsx({ sets: sets.map((s) => ({ element: props.node.id, attr: s.attr, value: s.value })) });
   const last = (n: string, list: string[], after: boolean) => !after && !props.more && list.at(-1) === n;
   return (

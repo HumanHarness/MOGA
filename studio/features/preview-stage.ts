@@ -440,6 +440,11 @@ scopeEffect(() => {
     set('in-app');
     return;
   }
+  // a desktop draws natively (stage-view.tsx), with no page to fetch
+  if (nativeStageShown()) {
+    set('native');
+    return;
+  }
   fetch(`${at}/runtime/${stagePage()}.html`)
     .then((r) => r.text())
     .then((html) => w.run(() => set(html)))
