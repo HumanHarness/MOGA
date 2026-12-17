@@ -596,10 +596,19 @@ impl Painter {
             ..Default::default()
         };
         let mut tally = Tally::default();
-        // a standard library path drawn more than once this frame is flattened once: (path, stroke width, scale
-        // bucket) → its fill and stroke ranges, in the path's own units
+        // A path can be shared by several elements with different outlines in the same frame.
+        // Compare the sampled lengths by their bits, borrowing the frame's array without copying it.
+        #[derive(PartialEq, Eq, Hash)]
+        struct StrokeKey<'a> {
+            width: u64,
+            caps: [u8; 2],
+            join: u8,
+            miter_limit: u64,
+            dash: &'a [u64],
+            phase: u64,
+        }
         let mut shared: HashMap<
-            (usize, u64, i32),
+            (usize, Option<StrokeKey>, i32),
             ((u32, u32), (u32, u32)),
             std::hash::BuildHasherDefault<format::Fx>,
         > = HashMap::default();
@@ -849,7 +858,7 @@ impl Painter {
                     path,
                     fill,
                     stroke,
-                    stroke_width,
+                    style,
                 } => {
                     tally.items += 1;
                     let (fill, grad) = paint_of(fill.as_deref());
@@ -863,12 +872,12 @@ impl Painter {
                         let b = kurbo::Shape::bounding_box(&**path);
                         // A straight line has no extent across it. Give just that axis the stroke's width.
                         let dx = if b.width() == 0.0 {
-                            stroke_width.max(0.0) / 2.0
+                            style.width.max(0.0) / 2.0
                         } else {
                             0.0
                         };
                         let dy = if b.height() == 0.0 {
-                            stroke_width.max(0.0) / 2.0
+                            style.width.max(0.0) / 2.0
                         } else {
                             0.0
                         };
@@ -887,25 +896,21 @@ impl Painter {
                     // instances within a quarter octave of scale share segments, flattened for the larger one
                     let bucket = (scale.log2() * 4.0).ceil() as i32;
                     let tol = TOLERANCE / 2f64.powf(bucket as f64 / 4.0);
-                    let key = (
-                        Arc::as_ptr(path) as usize,
-                        if stroke.is_some() {
-                            stroke_width.to_bits()
-                        } else {
-                            u64::MAX
-                        },
-                        bucket,
-                    );
+                    let outline = stroke.map(|_| StrokeKey {
+                        width: style.width.to_bits(),
+                        caps: [style.start_cap as u8, style.end_cap as u8],
+                        join: style.join as u8,
+                        miter_limit: style.miter_limit.to_bits(),
+                        dash: bytemuck::cast_slice(&style.dash_pattern),
+                        phase: style.dash_offset.to_bits(),
+                    });
+                    let key = (Arc::as_ptr(path) as usize, outline, bucket);
                     let (f, s) = *shared.entry(key).or_insert_with(|| {
                         let f = flatten_tol(path, tol, false, &mut out.segments);
-                        let s = if key.1 == u64::MAX {
+                        let s = if stroke.is_none() {
                             (0, 0)
                         } else {
-                            let style = Stroke::new(*stroke_width)
-                                .with_caps(kurbo::Cap::Round)
-                                .with_join(kurbo::Join::Round);
-                            let outline =
-                                kurbo::stroke(path.iter(), &style, &Default::default(), tol);
+                            let outline = shape_stroke(path, style, tol, &mut out.missing);
                             flatten_tol(&outline, tol, false, &mut out.segments)
                         };
                         (f, s)
@@ -2779,6 +2784,28 @@ fn clip_band(
         }
     }
     (start, segs.len() as u32 - start)
+}
+
+/// A tiny positive dash can be smaller than the precision of the remaining path length.
+/// Bound the expansion before stroking so even a non-advancing pattern terminates.
+fn shape_stroke(path: &BezPath, style: &Stroke, tol: f64, missing: &mut Vec<String>) -> BezPath {
+    if style.dash_pattern.is_empty() {
+        return kurbo::stroke(path.iter(), style, &Default::default(), tol);
+    }
+    const MAX_DASH_ELEMENTS: usize = 100_000;
+    let mut dashes = kurbo::dash(path.iter(), style.dash_offset, &style.dash_pattern);
+    let dashed: BezPath = dashes.by_ref().take(MAX_DASH_ELEMENTS).collect();
+    if dashes.next().is_some() {
+        missing.push(format!(
+            "dashed stroke exceeds {MAX_DASH_ELEMENTS} path elements"
+        ));
+        return BezPath::new();
+    }
+    let solid = Stroke {
+        dash_pattern: Default::default(),
+        ..*style
+    };
+    kurbo::stroke(dashed.iter(), &solid, &Default::default(), tol)
 }
 
 /// The pixels a set of segment ranges may touch, a pixel wider each way for the edges' partial coverage.
