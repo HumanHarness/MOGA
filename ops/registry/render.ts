@@ -14,7 +14,6 @@ import type { Job, Progress, VideoResult } from '../render.ts';
 import type { FileCheck, NotedJob, RenderedVideo } from '../../core/render-rpc.ts';
 import { background, range, rel, target } from './inputs.ts';
 import { claimOutputs, writerOf } from '../render-outputs.ts';
-import { BAKE_OPERATIONS } from './bake.ts';
 import { PRESENTATION_DECK_OPERATIONS } from './presentation-deck.ts';
 import { pagesFor } from '../memory.ts';
 import { tsxTarget } from '../tsx-target.ts';
@@ -162,8 +161,6 @@ export const RENDER_OPERATIONS: Operation[] = [
       }
     },
   }),
-  // baking the preview: seconds rendered ahead and kept as videos (ops/registry/bake.ts)
-  ...BAKE_OPERATIONS,
   ...PRESENTATION_DECK_OPERATIONS,
 ];
 

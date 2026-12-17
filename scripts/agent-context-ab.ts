@@ -116,7 +116,7 @@ const miss = (...xs: (string | false)[]) => xs.filter(Boolean).join('; ') || tru
 /** Where an element's keyframes start on the composition's clock, or its start when it has none. */
 const keyedFrom = (p: Placed) => {
   const ats = Object.values(p.attrs).flatMap((v) => (isKeys(v) ? [v[0]!.at] : []));
-  return p.start + (ats.length ? Math.min(...ats) : 0);
+  return ats.length ? p.clock + Math.min(...ats) : p.start;
 };
 /** When an element first shows: the latest of its own and its ancestors' first keyframe (or start). */
 function shows(r: Read, p: Placed): number {

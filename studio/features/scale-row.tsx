@@ -15,6 +15,7 @@ import { PARAM_LOOK } from '../ui/param-look';
 import { NumberField } from '../ui/scrub';
 import { holdTsx, setTsx, tsxDraft } from './held-tsx';
 import { PropertyRow } from './param-rows';
+import { attrLabel } from './attr-labels';
 import { byName, focusParam, lookOf, params, shown, stopHere, toggleKey } from './params';
 import { Branch } from './preview-branch';
 import { numberAt } from './tsx-field';
@@ -34,7 +35,7 @@ export const scaleRowFits = (sources: Record<string, string>) =>
 export function ScaleRow(props: { last: boolean; node: TsxEl; sources: Record<string, string> }) {
   const id = `tsx-value-${props.node.id}-scale`;
   const tree = untracked(tsxState).tree;
-  const offset = (attr: string) => (tree ? attributeOffset(tree, props.node.id, attr) : 0);
+  const offset = tree ? attributeOffset(tree, props.node.id) : 0;
   const at = (attr: string) => ({ layer: '', node: props.node.id, attr });
   const written = (attr: string): Value => (props.sources[attr] === undefined ? { kind: 'number', n: 1 } : valueOf(props.sources[attr]!));
   /** attr's value at the playhead: as held, as the engine samples it, or as written */
@@ -48,7 +49,7 @@ export function ScaleRow(props: { last: boolean; node: TsxEl; sources: Record<st
       if (Number.isFinite(n)) return n;
     }
     const v = written(attr);
-    return v.kind === 'number' ? v.n : v.kind === 'keys' ? valueAt(v.stops, Math.max(0, playhead() - offset(attr))) : 1;
+    return v.kind === 'number' ? v.n : v.kind === 'keys' ? valueAt(v.stops, Math.max(0, playhead() - offset)) : 1;
   };
   const scales = (): Scales => ({
     scale: now('scale'),
@@ -62,7 +63,7 @@ export function ScaleRow(props: { last: boolean; node: TsxEl; sources: Record<st
   const edit = (axis: Axis, percent: number, end: boolean, from: Scales) => {
     const e = scaleEdit(from, axis, percent, locked());
     if (!e) return;
-    const held = numberAt(at(e.attr), written(e.attr), offset(e.attr));
+    const held = numberAt(at(e.attr), written(e.attr), offset);
     if (end) void setTsx(held, +e.value.toFixed(4));
     else holdTsx(held, e.value);
   };
@@ -73,7 +74,8 @@ export function ScaleRow(props: { last: boolean; node: TsxEl; sources: Record<st
         <PropertyRow
           p={params() ?? undefined}
           x={scaleParam()}
-          label="scale"
+          label={attrLabel(props.node.tag, 'scale')}
+          source="scale"
           id={id}
           focusId={id + '-focus'}
           field="wide"
@@ -99,7 +101,7 @@ export function ScaleRow(props: { last: boolean; node: TsxEl; sources: Record<st
                           edit(axis(), n, true, begin());
                           from = null;
                         }}
-                        label={`scale ${axis().toUpperCase()} %`}
+                        label={`${attrLabel(props.node.tag, 'scale' + axis().toUpperCase())} %`}
                         testID={`${id}-${axis()}`}
                       />
                     </View>

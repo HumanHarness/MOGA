@@ -8,8 +8,8 @@ struct OutputColour {
   out_b: vec4<f32>,
 };
 
-// Colour (engine/src/colour.rs): sRGB's curve mirrored about 0, PQ and HLG, a source into the working space and the
-// working space out to the frame's output. The matrices and constants are written by colour.rs (wgsl) ahead of this.
+// Colour (engine/src/colour.rs): sRGB's curve mirrored about 0, PQ and HLG, camera Log, a source into the working
+// space and the working space out to the frame's output. The matrices and constants are written by colour.rs (wgsl) ahead of this.
 
 // sRGB's curve, encoded to linear and back, mirrored about 0 (CSS Color 4's extended sRGB), so colours outside sRGB's
 // gamut and highlights past white survive it
@@ -55,39 +55,86 @@ fn bt2020_luma(c: vec3<f32>) -> f32 {
   return dot(c, vec3(BT2020_KR, 1.0 - BT2020_KR - BT2020_KB, BT2020_KB));
 }
 
-// A picture's encoded RGB into the working space: `src` is its transfer (0 sRGB, 1 linear, 2 PQ, 3 HLG) and primaries
-// (0 BT.709, 1 Display P3, 2 BT.2020), colour.rs Source::ids. PQ and HLG land with reference white (203 cd/m²) at 1.
+// A picture's encoded RGB into the working space: `src` is its transfer (0 sRGB, 1 linear, 2 PQ, 3 HLG, 4 to 13 a camera
+// Log curve, camera_decode) and primaries (0 BT.709, 1 Display P3, 2 BT.2020, 3 to 11 a camera's gamut), colour.rs
+// Source::ids. PQ and HLG land with reference white (203 cd/m²) at 1, camera Log with an 18 % grey card at 0.18.
 fn source_to_working(c: vec3<f32>, src: vec2<f32>, output_transfer: f32) -> vec3<f32> {
+  // a PQ clip's peak rides in its transfer's fraction (source_peak), under a half
+  let t = u32(src.x + 0.5);
   var l = c;
-  if (src.x < 0.5) {
+  if (t == 0u) {
     l = to_linear(c);
-  } else if (src.x > 2.5) {
+  } else if (t == 2u) {
+    l = pq_eotf(c) / REFERENCE_WHITE;
+  } else if (t == 3u) {
     // the scene's light through BT.2100's OOTF onto a 1000 cd/m² display
     let e = hlg_inverse_oetf(c);
     l = e * (HLG_PEAK * pow(max(bt2020_luma(e), 0.0), HLG_GAMMA - 1.0) / REFERENCE_WHITE);
-  } else if (src.x > 1.5) {
-    l = pq_eotf(c) / REFERENCE_WHITE;
+  } else if (t >= 4u) {
+    l = camera_decode(c, t);
   }
-  // HDR footage in an SDR film: its highlights rolled off under reference white instead of clipped there
-  if (src.x > 1.5 && output_transfer < 0.5) {
+  // HDR footage and camera Log in an SDR film: their highlights rolled off under reference white instead of clipped
+  // there
+  if (t >= 2u && output_transfer < 0.5) {
     l = tone_map(l, source_peak(src.x));
   }
-  if (src.y > 1.5) {
-    return BT2020_TO_WORKING * l;
+  let p = u32(src.y + 0.5);
+  if (p == 0u) {
+    return l;
   }
-  if (src.y > 0.5) {
+  if (p == 1u) {
     return P3_TO_WORKING * l;
   }
-  return l;
+  if (p == 2u) {
+    return BT2020_TO_WORKING * l;
+  }
+  return camera_gamut_to_working(p) * l;
 }
 
 // The peak a clip's tone mapping starts from (colour.rs Source::peak): a PQ clip's own rides in its transfer id's
-// fraction (2 + peak / 25 000); one that does not say, and HLG, HDR_PEAK.
+// fraction (2 + peak / 25 000); one that does not say, and HLG, HDR_PEAK; camera Log LOG_PEAK.
 fn source_peak(transfer: f32) -> f32 {
   if (transfer > 2.001 && transfer < 2.5) {
     return (transfer - 2.0) * 25000.0;
   }
+  if (transfer > 3.5) {
+    return LOG_PEAK;
+  }
   return HDR_PEAK;
+}
+
+// Camera Log (colour/camera.rs), on code / 1023 as the picture's texture holds it (yuv.rs Planes::codes).
+
+// A curve of OpenColorIO's LogCameraTransform form, or Fujifilm's: from the signal p1.y up (p0.x^((y − p1.x) / p0.w) −
+// p0.z) / p0.y, the straight line (y − p1.w) / p1.z under it
+fn log_curve(c: vec3<f32>, p0: vec4<f32>, p1: vec4<f32>) -> vec3<f32> {
+  let curve = (pow(vec3(p0.x), (c - p1.x) / p0.w) - p0.z) / p0.y;
+  return select((c - p1.w) / p1.z, curve, c >= vec3(p1.y));
+}
+
+// code / 1023 to the video-range signal Canon's and Apple's curves are stated on
+fn video_range(c: vec3<f32>) -> vec3<f32> {
+  return (c * 1023.0 - 64.0) / 876.0;
+}
+
+fn canon_log2(y: vec3<f32>) -> vec3<f32> {
+  let up = (pow(vec3(10.0), (y - CLOG2.z) / CLOG2.y) - 1.0) / CLOG2.x;
+  let down = -(pow(vec3(10.0), (CLOG2.z - y) / CLOG2.y) - 1.0) / CLOG2.x;
+  return select(up, down, y < vec3(CLOG2.z)) * CANON_SCALE;
+}
+
+fn canon_log3(y: vec3<f32>) -> vec3<f32> {
+  let up = (pow(vec3(10.0), (y - CLOG3.z) / CLOG3.y) - 1.0) / CLOG3.x;
+  let line = (y - CLOG3_LINE.y) / CLOG3_LINE.x;
+  let down = -(pow(vec3(10.0), (CLOG3.w - y) / CLOG3.y) - 1.0) / CLOG3.x;
+  return select(select(up, line, y <= vec3(CLOG3_LINE.w)), down, y < vec3(CLOG3_LINE.z)) * CANON_SCALE;
+}
+
+fn apple_log(p: vec3<f32>) -> vec3<f32> {
+  let pt = APPLE.z * (APPLE.y - APPLE.x) * (APPLE.y - APPLE.x);
+  let up = exp2((p - APPLE_LOG.z) / APPLE_LOG.y) - APPLE_LOG.x;
+  let root = sqrt(max(p, vec3(0.0)) / APPLE.z) + APPLE.x;
+  return select(select(vec3(APPLE.x), root, p >= vec3(0.0)), up, p >= vec3(pt));
 }
 
 fn pq1(nits: f32) -> f32 {

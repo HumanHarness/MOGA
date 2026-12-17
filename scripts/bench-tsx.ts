@@ -1,7 +1,7 @@
 // A TSX composition read for the agent benches' checks (scripts/agent-compose-ab.ts, agent-edit-ab.ts): each element
 // with its time on the composition's clock, its tag and its attributes as values. Times come from the file the way
 // the engine places them: an element's `start` is from its parent's start, its `duration` ends it, and without one it
-// lasts as long as its parent; the composition's length is what the engine's compiler says (ops/tsx-compile.ts).
+// lasts as long as its parent; a group with no time of its own spans what it holds; the composition's length is what the engine's compiler says (ops/tsx-compile.ts).
 // What only an expression decides (`time`, `when`) is not worked out: the checks read what the agent wrote.
 import path from 'node:path';
 import type { TsxEl, TsxTree } from '../core/tsx-tree.ts';
@@ -22,6 +22,8 @@ export type Placed = {
   /** seconds on the composition's clock */
   start: number;
   end: number;
+  /** where its keyframes count from: its own start, or for a group with no time its parent's */
+  clock: number;
   /** the nearest enclosing Group the agent named (not a converter's `x@time` or `x@sound` wrapper) */
   parent?: string;
   el: TsxEl;
@@ -104,10 +106,37 @@ export async function readComposition(dir: string, name: string): Promise<Read> 
       const start = from + (typeof attrs.start === 'number' ? attrs.start : 0);
       const end = typeof attrs.duration === 'number' ? Math.min(start + attrs.duration, until) : until;
       const component = names.has(el.tag);
-      all.push({ id: el.id, tag: names.get(el.tag) ?? el.tag, component, attrs, start: +start.toFixed(4), end: +end.toFixed(4), parent, el });
+      all.push({
+        id: el.id,
+        tag: names.get(el.tag) ?? el.tag,
+        component,
+        attrs,
+        start: +start.toFixed(4),
+        end: +end.toFixed(4),
+        clock: +start.toFixed(4),
+        parent,
+        el,
+      });
       walk(el.children, start, end, el.tag === 'Group' && !el.id.includes('@') ? el.id : parent);
     }
   };
   walk(root.children, 0, length);
+  // a group is a folder with no time of its own (format 2.0, #1846): its bar spans what it holds that has a time
+  const at = new Map(all.map((p) => [p.el, p]));
+  const timed = (p: Placed) => p.attrs.start !== undefined || p.attrs.duration !== undefined;
+  const span = (el: TsxEl): [number, number] | null => {
+    let out: [number, number] | null = null;
+    for (const c of el.children) {
+      const p = at.get(c)!;
+      const s = timed(p) ? ([p.start, p.end] as [number, number]) : span(c);
+      if (s) out = out ? [Math.min(out[0], s[0]), Math.max(out[1], s[1])] : s;
+    }
+    return out;
+  };
+  for (const p of all)
+    if (p.tag === 'Group' && !timed(p)) {
+      const s = span(p.el);
+      if (s) [p.start, p.end] = [+s[0].toFixed(4), +s[1].toFixed(4)];
+    }
   return { tree, all, length, fps };
 }

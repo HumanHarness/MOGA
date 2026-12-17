@@ -106,7 +106,8 @@ export type SiteCapture = {
 };
 export type Site = SiteCapture & { name: string; captured: string };
 
-export type MediaKind = 'video' | 'image' | 'audio' | 'subtitle' | 'lut';
+/** file: anything else kept as it is, such as a 3D model and its textures, which a code layer loads from /media/. */
+export type MediaKind = 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'file';
 
 /** Where a missing file is used: a composition (with the ids of its elements that show it) or an asset. */
 export type MissingUse = { composition: string; elements: string[] } | { asset: string };
@@ -233,8 +234,10 @@ export type Example = {
   /** Who wrote it, exactly (core/types.ts Who). */
   by?: Who;
   createdAt: string;
-  /** The judged frame, relative to the project. */
+  /** The judged frame, relative to the project; a note's frame as it was when written, its region boxed. */
   still?: string;
+  /** A note on a stretch: its last frame as it was, beside still (its first). */
+  stillEnd?: string;
   /**
    * A mark on a stretch (good or bad) keeps the stretch as it looked then: a small MP4 and a strip of frames, relative
    * to the project. They outlive fixes and deleted sources, so a bad case can still be watched as the draft it was.

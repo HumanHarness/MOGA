@@ -65,6 +65,9 @@ export function handSoundTo(to: ((m: HandOff) => void) | null) {
 export function voices(list: Sound[], from: number, url: (src: string) => string, streamOf?: (src: string) => string | null): Voice[] {
   const out: Voice[] = [];
   for (const x of list) {
+    // a sound at another speed is read along its time map by the engine's mixer (engine/src/mix.rs `Stretch`), which a
+    // Web Audio buffer source does not do with its pitch kept: the browser tab leaves it silent, as before
+    if (x.map) continue;
     const at = (x.at ?? 0) - from;
     const off = Math.max(0, -at);
     const dur = Math.max(0, (x.dur ?? Infinity) - off);

@@ -54,7 +54,7 @@ test('on a composition written in TSX, a moment, a note and a mention cite the f
   // a first message that points at something gets the composition's header, so each picked element brings its lines
   assert.match(prompt, /<composition-now name="teaser" format="tsx" [^>]*\/>/);
   assert.match(prompt, /<element id="kicker" tag="Rect" lines="23-31" time="0–3\.167s">\n23\| +<Rect/);
-  assert.match(prompt, /<element id="url" tag="Text" lines="247-257" time="8–10\.667s" own="1\.800s">\n247\| +<Text/);
+  assert.match(prompt, /<element id="url" tag="Text" lines="334-346" time="8–10\.667s" own="1\.800s">\n334\| +<Text/);
   // with the whole source in the prompt, lines it already carries are not given again; lines past its cut are
   POINT_STYLE.index = 'whole';
   try {
@@ -66,7 +66,7 @@ test('on a composition written in TSX, a moment, a note and a mention cite the f
       quotes: [{ kind: 'moment', composition: 'teaser', t: 9.8, layers: ['kicker', 'url'] }],
     } as never);
     assert.match(whole, /<element id="kicker" tag="Rect" lines="23-31" time="0–3\.167s" source="above"><\/element>/);
-    assert.match(whole, /<element id="url" tag="Text" lines="247-257" time="8–10\.667s" own="1\.800s">\n247\| +<Text/);
+    assert.match(whole, /<element id="url" tag="Text" lines="334-346" time="8–10\.667s" own="1\.800s">\n334\| +<Text/);
   } finally {
     POINT_STYLE.index = 'auto';
   }

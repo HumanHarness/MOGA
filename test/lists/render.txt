@@ -18,6 +18,7 @@ test/media-pack.test.ts
 test/monkey-pixels.test.ts
 test/nest-elements.test.ts
 test/nested-pick.test.ts
+test/note-frames.test.ts
 test/open-package.test.ts
 test/playback.test.ts
 test/presentation-deck-components-render.test.ts
@@ -36,6 +37,7 @@ test/solo-grade.test.ts
 test/stage-batch.test.ts
 test/stage-load.test.ts
 test/stage-reuse.test.ts
+test/timeline-holds.test.ts
 test/video-sound-render.test.ts
 test/web-engine-draw.test.ts
 test/web-ime.test.ts

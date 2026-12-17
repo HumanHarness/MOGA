@@ -39,17 +39,17 @@ test('add_elements writes new elements one after another, and imports a composit
     tree.tops.map((t) => t.src),
     ['import EndCard from "./end-card.tsx";'],
   );
-  // a text and a shape have no time of their own: a group holds each for it; a composition has its own
+  // each has a time of its own
   assert.deepEqual(
-    tree.root[0]!.children.map((c) => [c.tag, c.id, c.children.map((k) => k.tag).join()]),
+    tree.root[0]!.children.map((c) => [c.tag, c.id, c.attrs.start ?? '']),
     [
       ['Rect', 'ground', ''],
-      ['Group', 'text@time', 'Text'],
-      ['Group', 'shape@time', 'Rect'],
-      ['EndCard', 'end-card', ''],
+      ['Text', 'text', '{1}'],
+      ['Rect', 'shape', '{2.5}'],
+      ['EndCard', 'end-card', '{4}'],
     ],
   );
-  assert.equal(tree.root[0]!.children[1]!.children[0]!.attrs.text, '"Hello"');
+  assert.equal(tree.root[0]!.children[1]!.attrs.text, '"Hello"');
   const lint = (await registry.run('lint', { composition: 'film' }, ctx)) as Lint;
   assert.equal(lint.errors, 0, JSON.stringify(lint.issues));
   // stacked, just above a row
@@ -58,7 +58,7 @@ test('add_elements writes new elements one after another, and imports a composit
     parseTsx(fs.readFileSync(file, 'utf8'))
       .root[0]!.children.map((c) => c.id)
       .slice(0, 3),
-    ['ground', 'text-2@time', 'text-3@time'],
+    ['ground', 'text-2', 'text-3'],
   );
   await assert.rejects(registry.run('add_elements', { composition: 'film', start: 0, items: [{ kind: 'adjustment' }] }, ctx), /not yet/);
   await assert.rejects(registry.run('add_elements', { composition: 'film', start: 0, items: [{ composition: 'film' }] }, ctx), /cannot show itself/);

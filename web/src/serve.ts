@@ -19,7 +19,6 @@ import { stageDocAt } from '../../ops/review.ts';
 import { sendFile } from '../../ops/stage-server.ts';
 import { PROJECT_FILES } from './pages-host.ts';
 import { downloadEvents, type Download } from '../../ops/download.ts';
-import { bakeEvents, type BakeProgress } from '../../ops/registry/bake.ts';
 import { isPresenceFile, participants, presenceEvents, readFiles, type Participant } from '../../ops/presence.ts';
 import { presenceHost } from '../../ops/presence-agent.ts';
 import { heard, liveBring } from '../../ops/live-sync.ts';
@@ -168,11 +167,6 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
   });
   downloadEvents.on('download', (download: Download) => {
     if (download.project === path.resolve(o.projectDir)) live.forEach((r) => r.write(`data: ${JSON.stringify({ download })}\n\n`));
-  });
-  // and how far the second baking for the preview got (ops/registry/bake.ts), as the desktop server sends it: the
-  // bake button's ring and the play bar's growing stretch follow it
-  bakeEvents.on('bake', (bake: BakeProgress) => {
-    if (bake.project === path.resolve(o.projectDir)) live.forEach((r) => r.write(`data: ${JSON.stringify({ bake })}\n\n`));
   });
 
   // and live sync's: a chat whose reply another device is making, a media file on its way (no write seen here)

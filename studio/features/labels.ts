@@ -20,7 +20,7 @@ export const compositionIcon = (name: string | null | undefined): IconName => ic
 type TrackLook = { type?: string; composition?: string | null; group?: { label?: string; icon?: string } };
 /** A timeline track's colour: its element kind's, or the label of the composition a nested element shows. */
 export const trackLabel = (t: TrackLook): Label | undefined =>
-  t.group ? labelOf(t.group.label) : t.composition ? compositionLabel(t.composition) : t.type ? kindLabel(t.type) : undefined;
+  t.group ? labelOf(t.group.label) : t.composition ? compositionLabel(t.composition) : t.type ? kindLabel(t.type === 'Camera' ? 'camera' : t.type) : undefined;
 /** Every element type's icon: the one place an element is drawn from, wherever it shows (the element list, its tab,
  * an @ mention, a chip, the search, a tool call). A new type needs its icon here. */
 const TYPE_ICON: Record<LayerType, IconName> = {
@@ -97,6 +97,11 @@ export function elementLook(id: string, composition?: string | null): ElementLoo
 export const elementLabel = (layer: string): Label => elementLook(layer).label;
 export const elementIcon = (layer: string): IconName => elementLook(layer).icon;
 const SOUND = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i;
+/** A file MOGA shows or plays itself (a picture, sound, subtitles, a look); any other under media/ is kept as a file. */
+const SHOWN = /\.(png|jpe?g|gif|webp|svg|avif|mp3|wav|m4a|aac|ogg|flac|opus|srt|vtt|ass|ssa|cube|mp4|mov|webm|m4v|mkv)$/i;
+const MODEL = /\.(glb|gltf|vrm|pmx|pmd|fbx|obj|usdz|stl|ply)$/i;
+/** A kept file's icon: a cube for a 3D model, else a file. */
+export const fileIcon = (name: string): IconName => (MODEL.test(name) ? 'box' : 'file');
 /** What a reference (a chip in the composer or a message) names, in its colour: a composition or an element with its
  * own icon, a nested composition, a video, a picture or a sound in its kind's colour. Nothing for the rest. */
 export function refLook(r: Pick<Ref, 'kind' | 'id' | 'composition'>): { icon?: IconName; ink?: Tone } {
@@ -107,6 +112,6 @@ export function refLook(r: Pick<Ref, 'kind' | 'id' | 'composition'>): { icon?: I
   }
   if (r.kind === 'layer') return ((l) => ({ icon: l.icon, ink: LOOK[l.label].ink }))(elementLook(r.id, r.composition));
   if (r.kind === 'reference') return { ink: LOOK.clay.ink };
-  if (r.kind === 'media') return { ink: LOOK[SOUND.test(r.id) ? 'pink' : 'green'].ink };
+  if (r.kind === 'media') return SHOWN.test(r.id) ? { ink: LOOK[SOUND.test(r.id) ? 'pink' : 'green'].ink } : { icon: fileIcon(r.id) };
   return {};
 }

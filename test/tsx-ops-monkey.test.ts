@@ -1,19 +1,24 @@
 // The operations on a TSX composition under random sequences (docs/decisions/gpu-engine.md, 1.0 item 1, step 4): the
-// timeline's, the element edits and the composition's, each with inputs picked from the file as it is now, as an agent
+// timeline's, the element edits and the composition's, what the Studio's newer gestures write (a text's 逐字动画 group,
+// #1779; a text typed where it is drawn, #1743; issue 1805), each with inputs picked from the file as it is now, as an agent
 // or the Studio sends them. After every step: a step that was taken leaves a file the compiler takes with no error, in
 // its canonical layout; one that was refused leaves the file as it was; and undo puts back the file before the step,
 // redo the one after. Seeded, so a failing seed replays (SEED=7 runs that one alone); SEEDS=20 STEPS=80 for a longer run.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import path from 'node:path';
 import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import { forgetMemos } from '../ops/memo.ts';
 import { parseTsx, printTsx } from '../ops/tsx-parse.ts';
-import { valueOf } from '../core/tsx-values.ts';
+import { sourceOf, valueOf } from '../core/tsx-values.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
 import type { Lint } from '../core/chat-rpc.ts';
+import { addUnitValue, removeAnimator, SPLITS, UNIT_VALUES } from '../core/text-animator.ts';
 
 const SEEDS = Number(process.env.SEEDS ?? 4);
 const STEPS = Number(process.env.STEPS ?? 40);
@@ -26,9 +31,7 @@ const SOURCE = `export default (
       <Rect id="plate" w={200} h={100} x={[{ at: 0, value: 200 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
       <Text id="label" text="Hello" x={300} y={200} size={48} color="#ffffff" />
     </Group>
-    <Group id="dot@time" start={2} duration={3}>
-      <Ellipse id="dot" w={40} h={40} x={[{ at: 0, value: 100 }, { at: 1, value: 400 }]} y={500} fill="#ffcc00" />
-    </Group>
+    <Ellipse id="dot" w={40} h={40} x={[{ at: 0, value: 100 }, { at: 1, value: 400 }]} y={500} fill="#ffcc00" start={2} duration={3} />
   </Composition>
 );
 `;
@@ -38,7 +41,10 @@ const random = (seed: number) => {
   return () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32;
 };
 
-type Step = { op: string; input: Record<string, unknown> };
+type Step = { op: string; input: Record<string, unknown>; typed?: boolean };
+
+/** What a person may type into a text on the frame. */
+const WORDS = ['', 'Hi', '让它动起来', 'a "quoted" word', 'braces {x} </Text>', 'two\nlines', "it's 100%", '🎬 emoji', 'C:\\new', 'R&amp;D & co'];
 
 /** Every element with its path of ids (without the composition's), and the keyed attributes it has. */
 function elements(text: string) {
@@ -66,8 +72,14 @@ function pickStep(r: () => number, text: string): Step {
   const top = all.filter((e) => e.path.split('/').length === 2);
   const drawn = all.filter((e) => e.el.tag !== 'Group');
   const keyed = all.filter((e) => e.keys.length);
+  const texts = all.filter((e) => e.el.tag === 'Text');
+  const written = (e: (typeof all)[number] | undefined) => new Set(Object.keys(e?.el.attrs ?? {}));
+  const elementOf = (e: (typeof all)[number] | undefined) => e?.path.split('/').slice(1).join('/') ?? 'ground';
   const any = pick(all.length ? all : top);
   const name = any?.path ?? 'film/ground';
+  // with no text left, the text steps put one back first, as a person adds a text before animating it
+  const aText = (): Step => ({ op: 'add_elements', input: { start: 0, items: [{ kind: 'text' }] } });
+  const onText = (f: () => Step) => () => (texts.length ? f() : aText());
   const steps: (() => Step)[] = [
     () => ({ op: 'move_elements', input: { elements: [name], by: Math.round(r() * 40 - 20) } }),
     () => ({ op: 'trim_elements', input: { elements: [name], edge: pick(['head', 'tail']), by: Math.round(r() * 30 - 15) } }),
@@ -156,38 +168,78 @@ function pickStep(r: () => number, text: string): Step {
         props: { z: Math.round(r() * 400 - 200), rotateY: Math.round(r() * 120 - 60), rotateX: Math.round(r() * 60 - 30) },
       },
     }),
+    // the 逐字动画 group (#1779): a unit value added from +, the split and stagger changed, the stagger bar dragged, the
+    // animator taken away from the header's menu
+    onText(() => {
+      const t = pick(texts);
+      const u = pick([...UNIT_VALUES]);
+      return { op: 'set_tsx_attrs', input: { sets: addUnitValue(written(t), u.attr, +(r() * 2).toFixed(2)).map((x) => ({ element: elementOf(t), ...x })) } };
+    }),
+    onText(() => {
+      const t = pick(texts);
+      return {
+        op: 'set_tsx_attrs',
+        input: {
+          sets: [
+            { element: elementOf(t), attr: 'split', value: JSON.stringify(pick([...SPLITS])) },
+            { element: elementOf(t), attr: 'stagger', value: `{${pick([0, 0.02, 0.06, 0.3, -0.04])}}` },
+          ],
+        },
+      };
+    }),
+    onText(() => {
+      const t = pick(texts);
+      const gone = removeAnimator(written(t));
+      return { op: 'set_tsx_attrs', input: { sets: (gone.length ? gone : [{ attr: 'stagger', value: null }]).map((x) => ({ element: elementOf(t), ...x })) } };
+    }),
+    // a text typed where it is drawn (#1743): any words, quotes, braces and new lines among them
+    onText(() => ({
+      op: 'set_tsx_attrs',
+      typed: true,
+      input: {
+        sets: [{ element: elementOf(pick(texts)), attr: 'text', value: sourceOf({ kind: 'text', text: pick(WORDS) }) }],
+      },
+    })),
   ];
   return pick(steps)();
 }
 
-for (let seed = 1; seed <= SEEDS; seed++) {
-  if (ONLY !== null && seed !== ONLY) continue;
-  test(`seed ${seed}: each operation on a TSX composition leaves a file that compiles, or nothing changed; undo and redo step through`, async () => {
-    const dir = tmpProject();
-    fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
-    const file = path.join(dir, 'compositions', 'film.tsx');
-    fs.writeFileSync(file, printTsx(parseTsx(SOURCE)));
-    const ctx = createContext(dir);
-    const r = random(seed);
-    const read = () => fs.readFileSync(file, 'utf8');
-    const ran: string[] = [];
+/** One seed's walk; answers the slowest step's time and what it was. */
+async function walk(seed: number): Promise<{ ms: number; what: string }> {
+  let slowest = { ms: 0, what: '' };
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  const file = path.join(dir, 'compositions', 'film.tsx');
+  fs.writeFileSync(file, printTsx(parseTsx(SOURCE)));
+  const ctx = createContext(dir);
+  const r = random(seed);
+  const read = () => fs.readFileSync(file, 'utf8');
+  const ran: string[] = [];
+  // a context holds its renderer's proxy queue until closed, as the Studio's server closes one it stops serving
+  try {
     for (let k = 0; k < STEPS; k++) {
       const before = read();
       const step = pickStep(r, before);
       const what = `seed ${seed} step ${k}: ${step.op} ${JSON.stringify(step.input)}`;
+      const began = performance.now();
       let taken = true;
       if (step.op === 'revert') step.input.commit = ((await registry.run('history', {}, ctx)) as { id: string }[])[0]?.id ?? '';
       try {
-        await registry.run(step.op, { ...(step.op === 'revert' ? {} : { composition: 'film' }), ...step.input }, ctx);
+        const where = step.op === 'revert' ? {} : step.op === 'set_tsx_attrs' ? { path: 'compositions/film.tsx' } : { composition: 'film' };
+        await registry.run(step.op, { ...where, ...step.input }, ctx);
       } catch {
         taken = false;
       }
       const after = read();
       if (!taken) {
         assert.equal(after, before, `${what}: refused, yet the file changed`);
+        // whatever a person types is written as typed
+        assert.ok(!step.typed, `${what}: words typed were refused`);
         continue;
       }
       ran.push(step.op);
+      const ms = performance.now() - began;
+      if (ms > slowest.ms) slowest = { ms, what };
       assert.equal(printTsx(parseTsx(after)), after, `${what}: not in the canonical layout`);
       const lint = (await registry.run('lint', { composition: 'film' }, ctx)) as Lint;
       const errors = lint.issues.filter((x) => x.severity === 'error');
@@ -200,6 +252,43 @@ for (let seed = 1; seed <= SEEDS; seed++) {
       await registry.run('redo', {}, ctx);
       assert.equal(read(), after, `${what}: redo did not bring the step back`);
     }
-    assert.ok(ran.length >= STEPS / 4, `seed ${seed}: only ${ran.length} of ${STEPS} steps were taken (${[...new Set(ran)].join(', ')})`);
+  } finally {
+    await ctx.renderer.close();
+    forgetMemos(dir);
+  }
+  assert.ok(ran.length >= STEPS / 4, `seed ${seed}: only ${ran.length} of ${STEPS} steps were taken (${[...new Set(ran)].join(', ')})`);
+  return slowest;
+}
+
+for (let seed = 1; seed <= SEEDS; seed++) {
+  if (ONLY !== null && seed !== ONLY) continue;
+  test(`seed ${seed}: each operation on a TSX composition leaves a file that compiles, or nothing changed; undo and redo step through`, async () => {
+    await walk(seed);
   });
 }
+
+/** The heap after a full collection, in MB. */
+function heap() {
+  v8.setFlagsFromString('--expose-gc');
+  (vm.runInNewContext('gc') as () => void)();
+  return process.memoryUsage().heapUsed / 2 ** 20;
+}
+
+// Walking more seeds keeps no more memory than walking a few: what a step makes is let go (no growing cache, listener
+// or watcher per project). LEAK_SEEDS=40 for a longer run; the slowest step is printed.
+if (ONLY === null)
+  test('walking more seeds holds no more memory', async () => {
+    const extra = Number(process.env.LEAK_SEEDS ?? 20);
+    // the first walks compile and warm what every later one reuses
+    for (let k = 0; k < 4; k++) await walk(900 + k);
+    const before = heap();
+    let slowest = { ms: 0, what: '' };
+    for (let k = 1; k <= extra; k++) {
+      const s = await walk(1000 + k);
+      if (s.ms > slowest.ms) slowest = s;
+    }
+    const grew = heap() - before;
+    console.log(`heap grew ${grew.toFixed(1)} MB over ${extra} seeds; slowest step ${slowest.ms.toFixed(0)} ms: ${slowest.what}`);
+    // a project left in memory each walk is about 0.4 MB; warm, twenty walks move the heap by under 2 MB
+    assert.ok(grew < extra / 4, `the heap grew ${grew.toFixed(1)} MB over ${extra} seeds`);
+  });
