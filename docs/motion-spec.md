@@ -12,6 +12,17 @@ Status: v0, December 2026. The names below are what MOGA ships today; a later ve
 
 `<Composition blend="linear">` blends layers in linear light (default). Choose `blend="srgb"` to match browser opacity, layer blend modes and antialiased edges. A nested composition inherits the parent's choice when omitted. An explicit choice applies inside it, then the parent blends the result as one layer. Blur and glow stay in linear light. On a layer, `blend` still selects `normal`, `multiply`, `screen` or `add`.
 
+## Shape strokes in a MOGA TSX composition
+
+These attributes belong to shapes drawn by the MOGA engine. They add no requirements for web component hosts.
+On a stroked `Rect`, `Ellipse`, `Polygon`, `Star`, `Path` or the result of a path operation, set `lineCap` to `round`
+(default), `butt` or `square` and `lineJoin` to `round` (default), `miter` or `bevel`. A miter beyond `miterLimit`
+(default 4, minimum 1) becomes a bevel.
+
+`dash={[24, 12]}` alternates 24 local pixels of stroke and 12 of gap. Lengths must be finite and non-negative.
+An odd list repeats twice. An empty or all-zero list gives a solid line. Keyframe `dashOffset` in local pixels,
+for example `dashOffset={[{at:0,value:0},{at:1,value:36}]}` to travel one cycle in a second.
+
 ## 1. A component is a folder
 
 ```
