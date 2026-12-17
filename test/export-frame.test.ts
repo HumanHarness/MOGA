@@ -1,0 +1,148 @@
+// One frame of a composition written as a picture (export_frame, ops/registry/export-frame.ts): a one-frame composition
+// at 29.97 and 23.976 fps, PNG with its background or transparent, JPEG and WebP, half size, and what it refuses.
+// TSX compositions need moga-gpu built (cd engine && cargo build --release --bin moga-gpu, or MOGA_GPU); durations
+// in frames are checked without it.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { PNG } from 'pngjs';
+import { REPO, tmpProject } from './helpers.ts';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { durationSeconds, framesSeconds, rateOf } from '../core/rate.ts';
+import { engineStills } from '../ops/engine-draw.ts';
+
+const real = process.env.MOGA_GPU ?? path.join(REPO, 'engine/target/release/moga-gpu');
+const skip = !fs.existsSync(real) && 'moga-gpu is not built';
+
+const cover = `export default (
+  <Composition id="cover" width={320} height={180} fps={29.97} duration={0.033366} background="#102030">
+    <Rect id="box" x={60} y={35} w={100} h={50} fill="#ff0000" />
+  </Composition>
+);
+`;
+
+function project(source = cover) {
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'compositions', 'cover.tsx'), source);
+  return { dir, ctx: createContext(dir) };
+}
+const pixel = (p: PNG, x: number, y: number) => [...p.data.subarray((y * p.width + x) * 4, (y * p.width + x) * 4 + 4)];
+
+test('a duration in frames is that many frames, whatever the rate', () => {
+  assert.equal(framesSeconds(1, 29.97), 0.033366);
+  assert.equal(framesSeconds(1, 23.976), 0.041708);
+  assert.equal(framesSeconds(1, 25), 0.04);
+  for (const fps of [23.976, 24, 25, 29.97, 30, 50, 59.94, 60])
+    for (const n of [1, 2, 100, 1799]) {
+      const s = framesSeconds(n, fps);
+      const { num, den } = rateOf(fps);
+      const end = (n * den) / num;
+      // never past the n-th frame's end (that would be another frame), never back into frame n - 1
+      assert.ok(s <= end && s > end - 1e-5, `${n} frames at ${fps}: ${s} against ${end}`);
+    }
+  assert.equal(durationSeconds('1f', 29.97), 0.033366);
+  assert.equal(durationSeconds(' 2.5 ', 30), 2.5);
+  assert.equal(durationSeconds('3s', 30), 3);
+  assert.equal(durationSeconds(4, 30), 4);
+  assert.throws(() => durationSeconds('0f', 30), /at least one frame/);
+  assert.throws(() => durationSeconds('2b', 30), /bad duration/);
+});
+
+test('a TSX one-frame composition at 29.97 or 23.976 fps is made and exported as one frame', { skip }, async () => {
+  const { dir, ctx } = project();
+  for (const [name, fps] of [
+    ['ntsc', 29.97],
+    ['film', 23.976],
+  ] as const) {
+    const made = (await registry.run('new_composition', { name, tsx: true, width: 320, height: 180, fps, duration: '1f', background: '#102030' }, ctx)) as {
+      meta: { duration: number };
+    };
+    assert.equal(made.meta.duration, framesSeconds(1, fps));
+    const r = (await registry.run('export_frame', { composition: name, t: '1f' }, ctx)) as { frame: number; out: string };
+    // it has frame 0 only: a later time is its last frame
+    assert.equal(r.frame, 0, `${name}: one frame`);
+    assert.ok(fs.existsSync(path.join(dir, r.out)));
+  }
+  // set_format takes a duration in frames too, counted at the new rate
+  const changed = (await registry.run('set_format', { composition: 'ntsc', fps: 59.94, duration: '2f' }, ctx)) as { meta: { duration: number } };
+  assert.equal(changed.meta.duration, framesSeconds(2, 59.94));
+});
+
+test('a frame is a PNG with its background, or transparent where it leaves it out', { skip }, async () => {
+  const { dir, ctx } = project();
+  const solid = (await registry.run('export_frame', { composition: 'cover' }, ctx)) as { out: string; alpha: boolean; width: number };
+  assert.equal(solid.out, 'out/frames/cover-f0.png');
+  assert.equal(solid.alpha, false);
+  const a = PNG.sync.read(fs.readFileSync(path.join(dir, solid.out)));
+  assert.deepEqual([a.width, a.height], [320, 180]);
+  assert.deepEqual(pixel(a, 300, 170), [16, 32, 48, 255], 'the background');
+  assert.deepEqual(pixel(a, 100, 50), [255, 0, 0, 255], 'the box');
+
+  const out = path.join(dir, 'covers', 'clear.png');
+  const clear = (await registry.run('export_frame', { composition: 'cover', transparent: true, out, absolute_out: true }, ctx)) as {
+    out: string;
+    alpha: boolean;
+  };
+  assert.equal(clear.out, out);
+  assert.equal(clear.alpha, true);
+  const b = PNG.sync.read(fs.readFileSync(out));
+  assert.equal(pixel(b, 300, 170)[3], 0, 'no background');
+  assert.deepEqual(pixel(b, 100, 50), [255, 0, 0, 255], 'the box stays');
+  assert.deepEqual(
+    fs.readdirSync(path.dirname(out)).filter((f) => f.includes('partial')),
+    [],
+    'no partial file left',
+  );
+});
+
+test('a frame is a JPEG over black, or a WebP that keeps its alpha, at half size', { skip }, async () => {
+  const { dir, ctx } = project();
+  const jpeg = (await registry.run('export_frame', { composition: 'cover', format: 'jpeg', quality: 90 }, ctx)) as { out: string; bytes: number };
+  const j = fs.readFileSync(path.join(dir, jpeg.out));
+  assert.equal(jpeg.out, 'out/frames/cover-f0.jpg');
+  assert.deepEqual([...j.subarray(0, 3)], [0xff, 0xd8, 0xff], 'a JPEG');
+  assert.equal(j.length, jpeg.bytes);
+
+  const webp = (await registry.run('export_frame', { composition: 'cover', format: 'webp', transparent: true, scale: 0.5 }, ctx)) as {
+    out: string;
+    width: number;
+    height: number;
+    alpha: boolean;
+  };
+  const w = fs.readFileSync(path.join(dir, webp.out));
+  assert.equal(w.subarray(0, 4).toString(), 'RIFF');
+  assert.equal(w.subarray(8, 12).toString(), 'WEBP');
+  assert.deepEqual([webp.width, webp.height, webp.alpha], [160, 90, true]);
+});
+
+test('the command line leaves the background out for a composition it draws itself', { skip }, async () => {
+  const { dir } = project();
+  const out = fs.mkdtempSync(path.join(dir, 'cli-'));
+  const [s] = await engineStills(dir, 'compositions/cover.tsx', [0], { outDir: out, transparent: true });
+  const p = PNG.sync.read(fs.readFileSync(s!.file));
+  assert.equal(pixel(p, 300, 170)[3], 0);
+  assert.equal(pixel(p, 100, 50)[3], 255);
+});
+
+test('export_frame refuses what a picture cannot hold', async () => {
+  const { ctx } = project();
+  await assert.rejects(registry.run('export_frame', { composition: 'cover', format: 'jpeg', transparent: true }, ctx), /JPEG keeps no transparency/);
+  await assert.rejects(registry.run('export_frame', { composition: 'cover', format: 'webp', out: 'covers/a.png' }, ctx), /\.webp file/);
+  await assert.rejects(registry.run('export_frame', { composition: 'cover', lang: 'en' }, ctx), /leave out lang/);
+});
+
+test('a JSON composition one frame long at 23.976 fps exports as a transparent PNG', async () => {
+  const { dir, ctx } = project();
+  await registry.run('new_composition', { name: 'poster', tsx: false, width: 320, height: 180, fps: 23.976, duration: '1f', background: '#102030' }, ctx);
+  const tl = (await registry.run('timeline', { composition: 'poster' }, ctx)) as { duration: number };
+  assert.equal(tl.duration, 0.042, 'one frame at 24000/1001');
+  const r = (await registry.run('export_frame', { composition: 'poster', transparent: true }, ctx)) as { out: string; alpha: boolean };
+  assert.equal(r.alpha, true);
+  assert.equal(pixel(PNG.sync.read(fs.readFileSync(path.join(dir, r.out))), 10, 10)[3], 0);
+  const solid = (await registry.run('export_frame', { composition: 'poster' }, ctx)) as { out: string; alpha: boolean };
+  assert.equal(solid.alpha, false);
+  await ctx.renderer.close();
+});

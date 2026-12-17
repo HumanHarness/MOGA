@@ -107,6 +107,7 @@
         "ops/thumb.ts",
         "ops/thumb-file.ts",
         "ops/webp.ts",
+        "ops/jpeg.ts",
         "ops/library-compositions.ts",
         "ops/library-sort.ts",
         "core/history.ts",
