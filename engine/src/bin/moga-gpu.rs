@@ -45,16 +45,6 @@
 //! frame drawn exactly in `dir` and reads it back instead of drawing it again (engine/src/outside/cache.rs; at most
 //! `--page-cache-budget` bytes, 1 GiB unless said; not with `--unexact`). `--pages` takes the same two.
 //!
-//!   moga-gpu --source film.tsx --media <project> --from 60 --to 119 --bake <dir> [--stamp <stamp>] [--fresh]
-//!   moga-gpu --source film.tsx --media <project> [--from 0 --to 119] --keys [--stamp <stamp>]
-//!
-//! `--bake` bakes the preview's frames (docs/decisions/studio.md#baked-frames): each frame drawn and kept in `<dir>` as
-//! `<key>.rgba.z` (MOG2, src/baked.rs) under the engine's frame key (`protocol::frame_key`: what it draws, this engine,
-//! and `--stamp`, the project's files as ops/engine-baked.ts `bakedStamp` says them), the file and key the engine
-//! preview keeps a frame it bakes under (runtime/engine-bake.ts). A frame already kept is not drawn again unless
-//! `--fresh`. It prints `{"n", "key"}` a line as each frame is kept, then `{"done", "drawn", "kept", "keys", "ms"}`.
-//! `--keys` prints only the frames' keys, `{"from", "keys"}`, drawing nothing and asking for no GPU.
-//!
 //!   moga-gpu --serve [--device-fonts] [--media <dir>]
 //!
 //!   moga-gpu --mix <spec.json> <out.f32>
@@ -234,8 +224,6 @@ fn run() -> Result<(), String> {
     let mut unexact = false;
     // <Html> frames kept on disk (outside/cache.rs): the folder, and the bytes it may hold
     let (mut page_cache, mut page_budget) = (None::<String>, PAGE_BUDGET);
-    // --bake: each frame kept in this folder under its key (`--stamp`, the project's files), as the preview keeps it
-    let mut bake = Bake::default();
     while let Some(a) = args.next() {
         match a.as_str() {
             "--frames" => frames = args.next(),
@@ -267,10 +255,6 @@ fn run() -> Result<(), String> {
             "--colour" | "--color" => {
                 colour = moga_gpu::colour::Output::parse(&args.next().unwrap_or_default())?
             }
-            "--bake" => bake.dir = Some(args.next().ok_or("--bake <dir>")?),
-            "--stamp" => bake.stamp = args.next().ok_or("--stamp <stamp>")?,
-            "--keys" => bake.keys = true,
-            "--fresh" => bake.fresh = true,
             a if export.arg(a, &mut args)? => {}
             "--media" => media_root = args.next(),
             "--media-backend" => media_backend = args.next(),
@@ -438,47 +422,6 @@ fn run() -> Result<(), String> {
     if list.is_empty() {
         return Err("no frames".into());
     }
-    if (bake.keys || bake.dir.is_some())
-        && (source.is_none() || export.path.is_some() || out.is_some())
-    {
-        return Err("--bake and --keys take a --source, and no --encode or --out".into());
-    }
-    // what each frame is kept under: printed alone with --keys, nothing drawn and no GPU asked for
-    let keys: Vec<String> = if bake.keys || bake.dir.is_some() {
-        list.iter()
-            .map(|l| moga_gpu::protocol::frame_key(&l.frame, &bake.stamp))
-            .collect()
-    } else {
-        vec![]
-    };
-    if bake.keys {
-        println!("{}", serde_json::json!({ "from": from, "keys": keys }));
-        return Ok(());
-    }
-    // the frames to draw: those whose file is not there yet (all of them with --fresh), each key once (a still
-    // stretch draws the same frame again and again)
-    let todo: Vec<usize> = match &bake.dir {
-        Some(dir) => {
-            let mut seen = std::collections::HashSet::new();
-            (0..list.len())
-                .filter(|&i| seen.insert(&keys[i]))
-                .filter(|&i| {
-                    bake.fresh
-                        || !std::path::Path::new(dir)
-                            .join(format!("{}.rgba.z", keys[i]))
-                            .exists()
-                })
-                .collect()
-        }
-        None => vec![],
-    };
-    if bake.dir.is_some() && todo.is_empty() {
-        println!(
-            "{}",
-            serde_json::json!({ "done": true, "drawn": 0, "kept": list.len(), "keys": keys })
-        );
-        return Ok(());
-    }
     // Painting tolerates missing media for preview. Check the whole selected range
     // before opening an encoder, which can replace a previous export immediately.
     if let (Some(_), Some(media)) = (&export.path, &painter.media) {
@@ -545,11 +488,6 @@ fn run() -> Result<(), String> {
     };
     let init_ms = t0.elapsed().as_secs_f64() * 1e3;
 
-    if let Some(dir) = &bake.dir {
-        let done = bake_frames(dir, &mut painter, &mut gpu, &list, &keys, &todo);
-        say_pages();
-        return done.and_then(|()| outside_done(&mut gpu));
-    }
     let (w, h) = (
         list[0].frame.width.round() as u32,
         list[0].frame.height.round() as u32,
@@ -693,104 +631,6 @@ fn run() -> Result<(), String> {
             println!("throughput, no read back: {fps:.1} frames/s");
         }
     }
-    Ok(())
-}
-
-/// `--bake`: where frames are kept, the stamp their keys take, and whether only the keys are wanted.
-#[derive(Default)]
-struct Bake {
-    dir: Option<String>,
-    stamp: String,
-    keys: bool,
-    fresh: bool,
-}
-
-/// Draws the frames `todo` (indices into `list`) and keeps each in `dir` as `<key>.rgba.z` (MOG2, moga_gpu::baked),
-/// exactly as the engine preview keeps a frame it bakes (runtime/engine-bake.ts: `pixels`, then `encode`), so either
-/// shows what the other baked. The GPU draws on this thread while the frames before are packed and written on others:
-/// a 4K frame takes longer to pack on one thread than to draw. A file is written beside its name and renamed onto it,
-/// so a reader never finds half a frame. Prints a line a frame as it is kept (`{"n", "key"}`), then the count.
-fn bake_frames(
-    dir: &str,
-    painter: &mut Painter,
-    gpu: &mut Renderer,
-    list: &[Line],
-    keys: &[String],
-    todo: &[usize],
-) -> Result<(), String> {
-    use std::io::Write;
-    use std::sync::{Arc, Mutex, mpsc};
-    std::fs::create_dir_all(dir).map_err(|e| format!("{dir}: {e}"))?;
-    let t0 = Instant::now();
-    let workers =
-        std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(1).clamp(1, 6));
-    // at most two frames a worker wait to be packed: a long 4K bake holds a few hundred MB, not the whole second
-    let (tx, rx) = mpsc::sync_channel::<(u64, String, u32, Vec<u8>)>(2 * workers);
-    let rx = Arc::new(Mutex::new(rx));
-    let failed = Arc::new(Mutex::new(None::<String>));
-    let threads: Vec<_> = (0..workers)
-        .map(|_| {
-            let (rx, failed, dir) = (rx.clone(), failed.clone(), dir.to_owned());
-            std::thread::spawn(move || {
-                loop {
-                    let Ok((n, key, w, px)) = rx.lock().unwrap().recv() else {
-                        break;
-                    };
-                    let name = format!("{key}.rgba.z");
-                    let file = std::path::Path::new(&dir).join(&name);
-                    let tmp = file.with_extension(format!("z.{}.{n}.part", std::process::id()));
-                    let packed = moga_gpu::baked::encode(&name, &px, w as usize);
-                    let wrote =
-                        std::fs::write(&tmp, &packed).and_then(|()| std::fs::rename(&tmp, &file));
-                    if let Err(e) = wrote {
-                        let _ = std::fs::remove_file(&tmp);
-                        failed
-                            .lock()
-                            .unwrap()
-                            .get_or_insert(format!("{}: {e}", file.display()));
-                        continue;
-                    }
-                    let line = serde_json::json!({ "n": n, "key": key });
-                    let mut out = std::io::stdout().lock();
-                    let _ = writeln!(out, "{line}");
-                    let _ = out.flush();
-                }
-            })
-        })
-        .collect();
-    let mut drew = Ok(());
-    for &i in todo {
-        let line = &list[i];
-        let read = pollster::block_on(moga_gpu::protocol::read(painter, gpu, &line.frame, None));
-        let (w, _, px) = match read {
-            Ok(r) => r,
-            Err(e) => {
-                drew = Err(format!("frame {}: {e}", line.n));
-                break;
-            }
-        };
-        if failed.lock().unwrap().is_some() || tx.send((line.n, keys[i].clone(), w, px)).is_err() {
-            break;
-        }
-    }
-    drop(tx);
-    for t in threads {
-        let _ = t.join();
-    }
-    drew?;
-    if let Some(e) = failed.lock().unwrap().take() {
-        return Err(e);
-    }
-    println!(
-        "{}",
-        serde_json::json!({
-            "done": true,
-            "drawn": todo.len(),
-            "kept": list.len() - todo.len(),
-            "keys": keys,
-            "ms": t0.elapsed().as_secs_f64() * 1e3,
-        })
-    );
     Ok(())
 }
 

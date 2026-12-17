@@ -2659,6 +2659,89 @@ fn live_index(id: &Arc<str>, field: usize) -> u32 {
 }
 
 /// Keyframes at `t`, their live keys read on this frame.
+/// An element's values written in its own time, read on its container's clock from here on: what the engine draws
+/// asks for a value at its container's time, and only what it holds is drawn at its own (`Node::group_time`).
+fn own_time(props: &mut Props) {
+    let Some(&Param::Fixed(Value::Num(s))) = props.get("start") else {
+        return;
+    };
+    if s == 0.0 {
+        return;
+    }
+    for (k, v) in props.iter_mut() {
+        if !matches!(*k, "start" | "duration") {
+            *v = retimed(v, s);
+        }
+    }
+}
+
+/// Keys each `s` seconds later.
+fn later(keys: &[Key], s: f64) -> Vec<Key> {
+    keys.iter()
+        .map(|k| Key {
+            at: k.at + s,
+            ..k.clone()
+        })
+        .collect()
+}
+
+/// A value written in an element's own time, read on its container's clock: the element starts `s` seconds in, so its
+/// keys are `s` later and its expressions read `t − s` (tsx-format.md, an element's own time).
+fn retimed(p: &Param, s: f64) -> Param {
+    let program = |q: &Program| {
+        q.written()
+            .map_or_else(|| q.clone(), |e| Program::new(&e.retimed(s)))
+    };
+    fn colour(c: &ColorExpr, s: f64, program: &dyn Fn(&Program) -> Program) -> ColorExpr {
+        match c {
+            ColorExpr::Of(p) => ColorExpr::Of(retimed(p, s)),
+            ColorExpr::Hsl(p) => ColorExpr::Hsl(p.each_ref().map(program)),
+            ColorExpr::Oklch(p) => ColorExpr::Oklch(p.each_ref().map(program)),
+            ColorExpr::Rgb(p) => ColorExpr::Rgb(p.each_ref().map(program)),
+            ColorExpr::Mix(a, b, w) => ColorExpr::Mix(
+                Box::new(colour(a, s, program)),
+                Box::new(colour(b, s, program)),
+                program(w),
+            ),
+            ColorExpr::If(test, a, b) => ColorExpr::If(
+                program(test),
+                Box::new(colour(a, s, program)),
+                Box::new(colour(b, s, program)),
+            ),
+        }
+    }
+    match p {
+        Param::Keys(k) => Param::Keys(later(k, s)),
+        Param::Path(m) => Param::Path(Arc::new(Motion {
+            keys: m
+                .keys
+                .iter()
+                .map(|k| PathKey {
+                    at: k.at + s,
+                    ..k.clone()
+                })
+                .collect(),
+            dims: m.dims,
+        })),
+        Param::Expr(q) => Param::Expr(program(q)),
+        Param::Colors(v) => Param::Colors(
+            v.iter()
+                .map(|(at, c, e, w)| (at + s, c.clone(), e.clone(), w.clone()))
+                .collect(),
+        ),
+        Param::Steps(v) => Param::Steps(v.iter().map(|(at, x)| (at + s, x.clone())).collect()),
+        Param::PathOf(f) => f.map(program),
+        Param::ColorIf(c) => Param::ColorIf(Arc::new((
+            program(&c.0),
+            retimed(&c.1, s),
+            retimed(&c.2, s),
+        ))),
+        Param::ColorFn(c) => Param::ColorFn(Arc::new(colour(c, s, &program))),
+        Param::Pick(c) => Param::Pick(Arc::new((program(&c.0), c.1.clone()))),
+        p => p.clone(),
+    }
+}
+
 fn sample_keys(keys: &[Key], t: f64) -> f64 {
     crate::eval::keys::sample_live(keys, t, &|i, _| {
         let m = LIVE
@@ -3440,6 +3523,29 @@ impl Expr {
         }
     }
 
+    /// The same value read by an element whose own time starts `s` seconds into its container's: `t` (its own time)
+    /// is the container's less `s`, and keys looped at `t` are `s` later. A key read at another time (`valueAt`)
+    /// keeps its own time, as its argument does.
+    fn retimed(&self, s: f64) -> Expr {
+        let go = |a: &Expr| Box::new(a.retimed(s));
+        match self {
+            Expr::T => Expr::Bin(Op::Sub, Box::new(Expr::T), Box::new(Expr::Num(s))),
+            Expr::Loop(k, how, out, n) => Expr::Loop(Arc::new(later(k, s)), *how, *out, *n),
+            Expr::Neg(a) => Expr::Neg(go(a)),
+            Expr::Bin(op, a, b) => Expr::Bin(*op, go(a), go(b)),
+            Expr::Call(f, xs) => Expr::Call(*f, xs.iter().map(|a| a.retimed(s)).collect()),
+            Expr::Cond(c, a, b) => Expr::Cond(go(c), go(a), go(b)),
+            Expr::KeysAt(k, a) => Expr::KeysAt(k.clone(), go(a)),
+            Expr::Ease(e, a) => Expr::Ease(e.clone(), go(a)),
+            Expr::Sum(k, slot, a) => Expr::Sum(*k, *slot, go(a)),
+            Expr::TextAt(f, k, a) => Expr::TextAt(f.clone(), *k, go(a)),
+            Expr::Span(id, SpanText::Item(k, a), f) => {
+                Expr::Span(id.clone(), SpanText::Item(*k, go(a)), *f)
+            }
+            e => e.clone(),
+        }
+    }
+
     /// constant parts worked out once, at compile time
     fn fold(&self) -> Expr {
         let e = match self {
@@ -3550,6 +3656,11 @@ pub enum Type {
     PathData,
     Points,
     Split,
+    /// which of a split text's units goes first: one of `ORDERS`
+    Order,
+    /// a curve from 0 to 1, as a key's ease writes it (a named curve, cubic-bezier or an easing token), not a hold,
+    /// spring or handles
+    Curve,
     /// where an `<Emitter>` with a path gives birth: `area` or `edge`
     On,
     Orient,
@@ -3557,6 +3668,8 @@ pub enum Type {
     Blend,
     Mask,
     Fit,
+    /// how a sound at another speed sounds: `keep` its pitch (time stretched) or `shift` it with its speed
+    Pitch,
     /// light or dark
     Theme,
     /// a scheme's seed colour, one of `eval::tokens::SEEDS`
@@ -3755,13 +3868,17 @@ const MORPH: &[Spec] = &[
 ];
 /// a page or component drawn by an outside renderer: what it is (`src`), its box, and where its baked frames are
 /// (`frames`, a path with `{n}` for the frame number, five digits)
+/// a page, drawn at its own time, `offset` seconds in
 const HTML: &[Spec] = &[
     p("src", Type::String, false, None),
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("frames", Type::String, false, None),
+    p("offset", Type::Number, false, None),
 ];
 const FITS: &[&str] = &["cover", "contain", "fill", "none", "scale-down"];
+/// how a sound at another speed sounds (engine/src/mix.rs `Pitch`)
+const PITCHES: &[&str] = &["keep", "shift"];
 const IMAGE: &[Spec] = &[
     p("src", Type::String, false, None),
     p("w", Type::Number, true, Some((0.0, 1e5))),
@@ -3781,8 +3898,8 @@ const SHADER: &[Spec] = &[
     p("frag", Type::String, false, None),
     p("resolution", Type::Number, false, Some((0.05, 1.0))),
 ];
-/// a video is an image whose picture follows time: from `start` (composition seconds), `offset` seconds into the
-/// clip, at `speed` (keyed, integrated over time; 0 holds a frame), or showing `time` seconds of it (a time remap)
+/// a video is an image whose picture follows time: from its `start`, `offset` seconds into the clip, at `speed` (keyed,
+/// integrated over time; 0 holds a frame), or showing `time` seconds of it (a time remap)
 const VIDEO: &[Spec] = &[
     p("src", Type::String, false, None),
     p("w", Type::Number, true, Some((0.0, 1e5))),
@@ -3798,6 +3915,8 @@ const VIDEO: &[Spec] = &[
     p("speed", Type::Number, true, Some((0.0, 100.0))),
     // the source time it shows, as a value of its own (a time remap), in place of speed and offset
     p("time", Type::Number, true, Some((0.0, 1e6))),
+    // its own sound at another speed: its pitch kept (the default) or moved with its speed
+    p("pitch", Type::Pitch, false, None),
     // the track composition's track it is on: what a real-time preview holds while it is not decoded yet
     p("track", Type::String, false, None),
 ];
@@ -3841,6 +3960,11 @@ const TEXT: &[Spec] = &[
     // seconds after the one before
     p("split", Type::Split, false, None),
     p("stagger", Type::Number, false, Some((-60.0, 60.0))),
+    // which unit goes first (start, end, center, edges, random by staggerSeed), and how the delays spread over the
+    // units: a curve from the first unit's delay to the last's (linear unless set)
+    p("staggerFrom", Type::Order, false, None),
+    p("staggerSeed", Type::Number, false, None),
+    p("staggerEase", Type::Curve, false, None),
     p("unitY", Type::Number, true, None),
     p("unitScale", Type::Number, true, Some((0.0, 100.0))),
     p("unitOpacity", Type::Number, true, Some((0.0, 1.0))),
@@ -3897,6 +4021,7 @@ const COMP: &[Spec] = &[
 ];
 const EASES: &[&str] = &["hold", "linear", "smooth", "bezier", "in", "out", "inOut"];
 const ALIGNS: &[&str] = &["left", "center", "right"];
+const ORDERS: &[&str] = &["start", "end", "center", "edges", "random"];
 const BLENDS: &[&str] = &["normal", "multiply", "screen", "add"];
 const MASKS: &[&str] = &["alpha", "luma", "inverse"];
 const SPLITS: &[&str] = &["chars", "words", "auto", "lines"];
@@ -4050,6 +4175,9 @@ const AUDIO: &[Spec] = &[
     p("offset", Type::Number, false, Some((0.0, 1e6))),
     p("fadeIn", Type::Number, false, Some((0.0, 1e4))),
     p("fadeOut", Type::Number, false, Some((0.0, 1e4))),
+    // keyed, the file's second it plays is its integral (`Node::own_time`); 0 holds still, silent
+    p("speed", Type::Number, true, Some((0.0, 100.0))),
+    p("pitch", Type::Pitch, false, None),
 ];
 
 fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
@@ -4110,7 +4238,32 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         ) => &[BLEND],
         _ => &[],
     };
-    place.iter().chain(own.iter()).chain(blend.iter()).collect()
+    // every layer has a time of its own (a trim's `start` is a share of its path, and it is never a layer)
+    let time: &[Spec] = match kind {
+        None | Some(Kind::Trim) => &[],
+        Some(_) => &TIME,
+    };
+    place
+        .iter()
+        .chain(own.iter())
+        .chain(blend.iter())
+        .chain(
+            time.iter()
+                .filter(|s| !own.iter().any(|o| o.name == s.name)),
+        )
+        .collect()
+}
+
+/// An element's own time: from `start` (seconds of its container's time) for `duration` (to its container's end when
+/// not written). Its values, and what it holds, count from its own start (tsx-format.md, an element's own time).
+const TIME: [Spec; 2] = [
+    p("start", Type::Number, false, None),
+    p("duration", Type::Number, false, Some((0.0, 86400.0))),
+];
+
+/// Whether `start` and `duration` are its own time (a trim's `start` is a share of its path).
+fn timed_kind(kind: Kind) -> bool {
+    kind != Kind::Trim
 }
 
 fn tag_kind(tag: &str) -> Option<Kind> {
@@ -5777,6 +5930,9 @@ impl Compiler<'_, '_> {
         for (key, value) in defaults {
             props.entry(key).or_insert(value);
         }
+        if timed_kind(kind) {
+            own_time(&mut props);
+        }
         let id = id.unwrap_or_default();
         self.remember_inputs(&id, &props, None);
         if !rig.is_empty() && self.controls.contains_key(&id) {
@@ -6010,7 +6166,26 @@ impl Compiler<'_, '_> {
         // a page reads its own length (`moga.duration`): the clip it is in
         if kind == Kind::Html && !props.contains_key("duration") {
             let clip = self.clip.last().copied().unwrap_or((0.0, 0.0));
-            props.insert("duration", Param::Fixed(Value::Num(clip.1)));
+            let start = match props.get("start") {
+                Some(Param::Fixed(Value::Num(s))) => *s,
+                _ => 0.0,
+            };
+            props.insert(
+                "duration",
+                Param::Fixed(Value::Num((clip.1 - start).max(0.0))),
+            );
+        }
+        // what it holds counts from its own start too: a group reads it in its own time, anything else on its
+        // container's clock
+        let mut children = children;
+        if kind != Kind::Group
+            && timed_kind(kind)
+            && let Some(&Param::Fixed(Value::Num(s))) = props.get("start")
+            && s != 0.0
+        {
+            for c in &mut children {
+                c.later(s);
+            }
         }
         Some(Node {
             id,
@@ -6277,10 +6452,11 @@ impl Compiler<'_, '_> {
                 },
             });
         }
-        let own: Props = props
+        let mut own: Props = props
             .into_iter()
             .filter(|(k, _)| !c.params.iter().any(|d| d.name == *k))
             .collect();
+        own_time(&mut own);
         // its own time: from its `start` for its `duration`, or to the end of the clip it is in
         let fixed = |k: &str| match own.get(k) {
             Some(Param::Fixed(Value::Num(v))) => Some(*v),
@@ -6555,6 +6731,24 @@ impl Compiler<'_, '_> {
                 );
                 continue;
             }
+            // what has a time of its own is a layer: a node is drawn in its layer's time
+            if matches!(name.as_str(), "start" | "duration")
+                && !param
+                && kind.is_some_and(timed_kind)
+                && let Some(layer) = self.layer.clone()
+            {
+                self.error(
+                    "time-on-node",
+                    &format!(
+                        "a layer's node has no time of its own: `{name}` goes on its layer `{layer}`"
+                    ),
+                    a.name.span(),
+                    Some(&el),
+                    Some(&name),
+                    Some(format!("write `{name}` on <Layer> `{layer}`")),
+                );
+                continue;
+            }
             if name == "label"
                 && !param
                 && let Some(JSXAttributeValue::StringLiteral(v)) = &a.value
@@ -6803,6 +6997,25 @@ impl Compiler<'_, '_> {
                 self.error("bad-color", &format!("`{v}` is not a colour"), span, Some(el), Some(spec.name), Some("a CSS colour: #b0bff4, rgb(176 191 244), oklch(…), or a name such as white".into()));
                 None
             }
+            Type::Curve => match Ease::token(v).or_else(|| Ease::named(v)) {
+                Some(Ease::Linear | Ease::Curve(_) | Ease::CubicBezier(_)) => {
+                    Some(Param::Fixed(Value::Str(v.to_owned())))
+                }
+                _ => {
+                    let suggestion = closest(v, &["linear", "in", "out", "inOut"])
+                        .map(|n| format!("did you mean \"{n}\"?"))
+                        .or_else(|| Some("linear, in, out, inOut, a curve such as \"out(3)\", cubic-bezier(x1, y1, x2, y2) or an easing token".into()));
+                    self.error(
+                        "bad-value",
+                        &format!("{} is a curve from 0 to 1, not \"{v}\"", spec.name),
+                        span,
+                        Some(el),
+                        Some(spec.name),
+                        suggestion,
+                    );
+                    None
+                }
+            },
             Type::PathData => match BezPath::from_svg(v) {
                 Ok(p) => Some(Param::Fixed(Value::Path(Arc::new(p), path_key(v)))),
                 Err(e) => {
@@ -6820,7 +7033,9 @@ impl Compiler<'_, '_> {
             Type::Blend
             | Type::Mask
             | Type::Fit
+            | Type::Pitch
             | Type::Split
+            | Type::Order
             | Type::Orient
             | Type::On
             | Type::Theme
@@ -6839,7 +7054,9 @@ impl Compiler<'_, '_> {
                     ),
                     Type::Mask => (MASKS, "mask is alpha, luma or inverse"),
                     Type::Split => (SPLITS, "split is chars, words, auto or lines"),
+                    Type::Order => (ORDERS, "staggerFrom is start, end, center, edges or random"),
                     Type::Orient => (&["path"], "orient is path"),
+                    Type::Pitch => (PITCHES, "pitch is keep or shift"),
                     Type::On => (&["area", "edge"], "on is area or edge"),
                     _ => (FITS, "fit is cover, contain, fill, none or scale-down"),
                 };
@@ -9577,7 +9794,10 @@ fn type_name(t: Type) -> &'static str {
         Type::Blend => "blend mode",
         Type::Mask => "mask mode",
         Type::Fit => "fit",
+        Type::Pitch => "keep or shift",
         Type::Split => "split",
+        Type::Order => "unit order",
+        Type::Curve => "curve",
         Type::Orient => "path",
         Type::On => "area or edge",
         Type::Theme => "theme",
@@ -10180,12 +10400,14 @@ impl Comp {
         };
         let (n, at) = find(&self.nodes, id, at)?;
         let number = |v: f64| serde_json::Number::from_f64(v).map(serde_json::Value::Number);
-        match self
-            .instance_inputs
-            .get(id)
-            .and_then(|s| s.get(attr))
-            .or_else(|| n.prop(attr))
-        {
+        // what an instance gives a parameter is read in its own time, as what it holds reads it
+        let given = self.instance_inputs.get(id).and_then(|s| s.get(attr));
+        let at = if given.is_some() {
+            n.group_time(at)
+        } else {
+            at
+        };
+        match given.or_else(|| n.prop(attr)) {
             Some(Param::Fixed(Value::Str(s))) => Some(serde_json::Value::String(s.clone())),
             Some(Param::Fixed(Value::Bool(b))) => Some(serde_json::Value::Bool(*b)),
             Some(Param::Fixed(Value::Num(v))) => number(*v),
@@ -10468,6 +10690,53 @@ impl Node {
         unit_runs(text, "lines", |r| cx.span_box(&probe, r)).len()
     }
 
+    /// When each of a split text's `n` units starts after the first, in seconds: `stagger` a step, the steps counted
+    /// from where `staggerFrom` starts (the middle out for `center`, the ends in for `edges`, a shuffle by
+    /// `staggerSeed` for `random`), spread over the steps by `staggerEase`.
+    fn unit_delays(&self, t: At, n: usize) -> Vec<f64> {
+        let each = self.num("stagger", t, 1.0 / 30.0);
+        let from = self.str("staggerFrom");
+        let last = n.saturating_sub(1);
+        // how many steps out from the middle: the two middle units of an even count both go first
+        let out = |i: usize| (2 * i).abs_diff(last) / 2;
+        let (steps, rank): (usize, Box<dyn Fn(usize) -> usize>) = match from.as_deref() {
+            Some("end") => (last, Box::new(move |i| last - i)),
+            Some("center") => (last / 2, Box::new(out)),
+            Some("edges") => (last / 2, Box::new(move |i| last / 2 - out(i))),
+            Some("random") => {
+                let seed = self.num("staggerSeed", t, 0.0).round() as i64 as u64;
+                let mut order: Vec<usize> = (0..n).collect();
+                order.sort_by(|&a, &b| {
+                    let key = |i: usize| mix64(seed.wrapping_mul(0x1000_0001) ^ ((i as u64) << 3));
+                    key(a).total_cmp(&key(b)).then(a.cmp(&b))
+                });
+                let mut rank = vec![0; n];
+                for (r, &i) in order.iter().enumerate() {
+                    rank[i] = r;
+                }
+                (last, Box::new(move |i| rank[i]))
+            }
+            _ => (last, Box::new(|i| i)),
+        };
+        let ease = self
+            .str("staggerEase")
+            .and_then(|e| Ease::token(&e).or_else(|| Ease::named(&e)));
+        let spread = |u: f64| match &ease {
+            Some(Ease::Curve(c)) => c.at(u),
+            Some(Ease::CubicBezier(b)) => crate::eval::ease::bezier(u, *b),
+            _ => u,
+        };
+        let even = !matches!(ease, Some(Ease::Curve(_) | Ease::CubicBezier(_)));
+        (0..n)
+            .map(|i| match steps {
+                0 => 0.0,
+                // evenly: whole steps, exactly as a stagger always timed them
+                _ if even => each * rank(i) as f64,
+                _ => each * steps as f64 * spread(rank(i) as f64 / steps as f64),
+            })
+            .collect()
+    }
+
     fn units(&self, t: At) -> Vec<crate::scene::UnitLook> {
         let Some(split) = self.split(t) else {
             return vec![];
@@ -10482,7 +10751,7 @@ impl Node {
         } else {
             text.chars().filter(|c| !c.is_whitespace()).count()
         };
-        let each = self.num("stagger", t, 1.0 / 30.0);
+        let delays = self.unit_delays(t, n);
         // a look written `(t, u, units) => …` times each unit itself; otherwise unit u is the look `stagger` later
         let own = [
             "unitY",
@@ -10498,7 +10767,7 @@ impl Node {
         (0..n)
             .map(|i| {
                 let at = At {
-                    t: if own { t.t } else { t.t - i as f64 * each },
+                    t: if own { t.t } else { t.t - delays[i] },
                     unit: [i as f64, n as f64],
                     ..t
                 };
@@ -10715,9 +10984,52 @@ impl Node {
         out
     }
 
+    /// Read on a clock `s` seconds earlier than the one it was written on (it is in something that starts `s` into
+    /// its container's time): its values, its own start, and what it holds; a group's own time takes what it holds
+    /// along with it.
+    fn later(&mut self, s: f64) {
+        let timed = timed_kind(self.kind);
+        for (k, v) in self.props.iter_mut() {
+            match (*k, &*v) {
+                ("start", Param::Fixed(Value::Num(at))) if timed => {
+                    *v = Param::Fixed(Value::Num(at + s));
+                }
+                ("start" | "duration", _) if timed => {}
+                _ => *v = retimed(v, s),
+            }
+        }
+        if self.kind == Kind::Group {
+            if !self.props.contains_key("start") {
+                self.props.insert("start", Param::Fixed(Value::Num(s)));
+            }
+        } else {
+            for c in &mut self.children {
+                c.later(s);
+            }
+        }
+        self.memo = Memo::default();
+    }
+
     /// whether it is drawn and laid out now: `when` true (not 0), or no `when`
     fn drawn(&self, t: At) -> bool {
+        // nothing of it outside its own time, from `start` for `duration` (a trim's `start` is a share of its path)
+        if self.kind != Kind::Trim
+            && let Some(start) = self.window_start()
+            && (t.t < start || t.t >= start + self.num("duration", t, f64::INFINITY))
+        {
+            return false;
+        }
         !self.props.contains_key("when") || truthy(self.num("when", t, 1.0))
+    }
+
+    /// Where its own time starts on its container's clock, when it has a time of its own written.
+    #[inline(always)]
+    fn window_start(&self) -> Option<f64> {
+        match (self.prop("start"), self.prop("duration")) {
+            (None, None) => None,
+            (Some(Param::Fixed(Value::Num(s))), _) => Some(*s),
+            _ => Some(0.0),
+        }
     }
 
     /// The time it shows at `t` (on its parent's clock) when it starts at `start`: its `time` as written (a time
@@ -11389,9 +11701,9 @@ impl Node {
                 }
                 _ => (Arc::new(BezPath::new()), 0),
             },
-            // a group's outlines together, each where the group places it
+            // a group's outlines together, each where the group places it, at the group's time
             Kind::Group => {
-                let (parts, key) = self.placed_children(t, paths);
+                let (parts, key) = self.placed_children(self.group_time(t), paths);
                 let key = key_of(&key);
                 (
                     paths.get(key, || {
@@ -12239,19 +12551,21 @@ impl Node {
                 let page = src.starts_with("http://")
                     || src.starts_with("https://")
                     || src.to_ascii_lowercase().ends_with(".html");
+                // a page plays in its own time, from its start
+                let local = t.t - self.num("start", t, 0.0) + self.num("offset", t, 0.0);
                 if self.str("frames").is_none() && page {
                     items.push(Item::Outside {
                         place,
                         w: self.num("w", t, 100.0),
                         h: self.num("h", t, 100.0),
                         src,
-                        t: t.t,
+                        t: local,
                         fps: t.fps,
                         params: self.page_params(t),
                         duration: self.num("duration", t, 0.0),
                     });
                 } else if let Some(frames) = self.str("frames") {
-                    let n = (t.t * t.fps + 1e-6).floor().max(0.0) as i64;
+                    let n = (local * t.fps + 1e-6).floor().max(0.0) as i64;
                     items.push(Item::Image {
                         place,
                         w: self.num("w", t, 100.0),
@@ -17299,6 +17613,89 @@ void main() { gl_FragColor = vec4(uTint * uSpeed + uDeep + uC[1] + uOrigin.x, 1.
     }
 
     #[test]
+    fn a_split_text_orders_and_spreads_its_units_delays() {
+        let delays = |attrs: &str, text: &str| {
+            let out = compile(&format!(
+                r##"export default (
+  <Composition id="t" width={{400}} height={{400}} fps={{10}} duration={{1}}>
+    <Text id="a" text="{text}" split="chars" stagger={{0.1}} {attrs} />
+  </Composition>
+);"##
+            ));
+            assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+            let comp = out.comp.unwrap();
+            let n = text.chars().filter(|c| !c.is_whitespace()).count();
+            comp.nodes[0]
+                .unit_delays(At::default(), n)
+                .iter()
+                .map(|d| (d * 1000.0).round() / 1000.0)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(delays("", "abcde"), [0.0, 0.1, 0.2, 0.3, 0.4]);
+        assert_eq!(
+            delays(r#"staggerFrom="end""#, "abcde"),
+            [0.4, 0.3, 0.2, 0.1, 0.0]
+        );
+        // the middle out: an odd count's middle first, an even count's two middles together
+        assert_eq!(
+            delays(r#"staggerFrom="center""#, "abcde"),
+            [0.2, 0.1, 0.0, 0.1, 0.2]
+        );
+        assert_eq!(
+            delays(r#"staggerFrom="center""#, "abcd"),
+            [0.1, 0.0, 0.0, 0.1]
+        );
+        assert_eq!(
+            delays(r#"staggerFrom="edges""#, "abcde"),
+            [0.0, 0.1, 0.2, 0.1, 0.0]
+        );
+        // a shuffle: each step once, the same for the same seed, another for another
+        let shuffled = delays(r#"staggerFrom="random" staggerSeed={3}"#, "abcdefgh");
+        let mut steps = shuffled.clone();
+        steps.sort_by(f64::total_cmp);
+        assert_eq!(steps, [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7]);
+        // the Studio's cascade ticks (core/text-animator.ts unitDelays) expect this very order
+        assert_eq!(shuffled, [0.3, 0.4, 0.5, 0.7, 0.1, 0.2, 0.6, 0.0]);
+        assert_eq!(
+            shuffled,
+            delays(r#"staggerFrom="random" staggerSeed={3}"#, "abcdefgh")
+        );
+        assert_ne!(
+            shuffled,
+            delays(r#"staggerFrom="random" staggerSeed={4}"#, "abcdefgh")
+        );
+        assert_ne!(shuffled, delays("", "abcdefgh"));
+        // eased: the first and last where they were, the early units bunched together by "in"
+        let eased = delays(r#"staggerEase="in""#, "abcde");
+        assert_eq!((eased[0], eased[4]), (0.0, 0.4));
+        assert!(
+            eased[1] < 0.1 && eased[2] < 0.2 && eased[3] < 0.3,
+            "{eased:?}"
+        );
+        // a single unit has nothing to wait for
+        assert_eq!(delays(r#"staggerFrom="center""#, "a"), [0.0]);
+
+        let bad = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Text id="a" text="ab" split="chars" staggerFrom="middle" staggerEase="spring" />
+  </Composition>
+);"##,
+        );
+        let said: Vec<&str> = bad.diagnostics.iter().map(|d| d.message.as_str()).collect();
+        assert!(
+            said.iter()
+                .any(|m| m.contains("staggerFrom is start, end, center, edges or random")),
+            "{said:#?}"
+        );
+        assert!(
+            said.iter()
+                .any(|m| m.contains("staggerEase is a curve from 0 to 1")),
+            "{said:#?}"
+        );
+    }
+
+    #[test]
     fn a_text_takes_capitals_figures_of_one_width_a_stretch_and_an_outline() {
         let out = compile(
             r##"export default (
@@ -17929,6 +18326,90 @@ export default (
     }
 
     #[test]
+    fn every_layer_has_its_own_time_and_counts_its_values_from_its_start() {
+        let src = r##"export default (
+  <Composition id="c" width={200} height={200} fps={10} duration={4}>
+    <Rect id="r" start={1} duration={2} w={[{ at: 0, value: 10 }, { at: 1, value: 30 }]} h={10} fill="#fff" />
+    <Ellipse id="e" start={2} w={(t) => 10 + t * 10} h={10} fill="#fff" />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let comp = &comp;
+        let boxes = |t: f64| -> Vec<f64> {
+            comp.frame(t)
+                .items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Box { w, .. } => Some(*w),
+                    _ => None,
+                })
+                .collect()
+        };
+        // before its start and from its end it is not drawn; its keys count from its own start
+        assert!(boxes(0.5).is_empty());
+        assert_eq!(boxes(1.0), [10.0]);
+        assert_eq!(boxes(2.0), [30.0]);
+        assert!(boxes(3.0).is_empty());
+        // an expression's `t` is its own time too
+        assert_eq!(comp.value_at("e", "w", 2.5), Some(serde_json::json!(15.0)));
+        assert_eq!(comp.value_at("r", "w", 1.5), Some(serde_json::json!(20.0)));
+        // what a layer holds counts from its start too
+        let row = compile(
+            r##"export default (
+  <Composition id="c" width={200} height={200} fps={10} duration={4}>
+    <Row id="row" start={1}>
+      <Rect id="a" w={[{ at: 0, value: 10 }, { at: 1, value: 30 }]} h={10} fill="#fff" />
+    </Row>
+  </Composition>
+);"##,
+        )
+        .comp
+        .unwrap();
+        assert_eq!(row.value_at("a", "w", 1.5), Some(serde_json::json!(20.0)));
+        // a node in a layer has none: its layer's
+        let node = compile(
+            r##"export default (
+  <Composition id="c" width={200} height={200} fps={10} duration={4}>
+    <Layer id="l">
+      <Rect id="r" start={1} w={10} h={10} fill="#fff" />
+      <Draw id="draw" in={[ref("r")]} />
+      <Output id="out" in={ref("draw")} />
+    </Layer>
+  </Composition>
+);"##,
+        );
+        assert!(
+            node.diagnostics.iter().any(|d| d.code == "time-on-node"),
+            "{:#?}",
+            node.diagnostics
+        );
+    }
+
+    #[test]
+    fn a_group_in_an_outline_gives_its_shapes_its_own_time() {
+        let at = |body: &str| {
+            let src = format!(
+                r##"export default (
+  <Composition id="c" width={{200}} height={{200}} fps={{10}} duration={{4}}>
+    <Union id="u" fill="#fff">{body}</Union>
+  </Composition>
+);"##
+            );
+            let out = compile(&src);
+            assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+            format!("{:?}", out.comp.unwrap().frame(1.5).items)
+        };
+        assert_eq!(
+            at(
+                r#"<Group id="g" start={1}><Rect id="r" w={[{ at: 0, value: 10 }, { at: 1, value: 30 }]} h={10} /></Group>"#
+            ),
+            at(r#"<Rect id="r" w={20} h={10} />"#)
+        );
+    }
+
+    #[test]
     fn a_video_picks_its_still_from_time() {
         let src = r##"export default (
   <Composition id="c" width={200} height={200} fps={25}>
@@ -17943,8 +18424,9 @@ export default (
             Item::Video { still, fps, .. } => (*still, *fps),
             other => panic!("{other:?}"),
         };
-        // before it starts it holds `offset`; then (offset + (t − start) · speed) · fps
-        assert_eq!(still(0.0), (25, 25.0));
+        // before it starts it is not there (its own time); then (offset + (t − start) · speed) · fps
+        assert!(matches!(&comp.frame(0.0).items[0], Item::Image { .. }));
+        assert_eq!(still(0.5), (25, 25.0));
         assert_eq!(still(1.5), (75, 25.0));
         let typo = compile(&src.replace("fit=\"cover\"", "fit=\"cuver\""));
         assert!(

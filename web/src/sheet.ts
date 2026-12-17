@@ -1,10 +1,11 @@
-// ops/render.ts's lookSheet and contactSheet in the tab (DP9): the same tiles, bands and labels, drawn on a canvas
+// ops/sheet.ts's lookSheet and contactSheet in the tab (DP9): the same tiles, bands and labels, drawn on a canvas
 // where the desktop asks ffmpeg, so an agent looking at several times sees on the web what it sees on the desktop.
 import fs from 'node:fs';
 import path from 'node:path';
 import { Buffer } from 'buffer';
+import { ANNOTATION } from '../../core/labels.ts';
 
-type Still = { frame: number; t: number; file: string; label?: string };
+type Still = { frame: number; t: number; file: string; label?: string; region?: { x: number; y: number; w: number; h: number } };
 /** ffmpeg's colours: the band and padding (#1c1b1f), the band's words (#e6e1e5). */
 const GROUND = '#1c1b1f';
 const WORDS = '#e6e1e5';
@@ -47,6 +48,14 @@ export async function lookSheet(files: Still[], out: string, o: { cols: number; 
       const x = (k % cols) * (cw + gap),
         y = Math.floor(k / cols) * (ch + bh + gap);
       g.drawImage(p, x, y, cw, ch);
+      // a circled part, as ffmpeg's drawbox draws it on the desktop: an edge about 3 px in the tile
+      const r = files[k].region;
+      if (r) {
+        const k2 = cw / p.width;
+        g.strokeStyle = ANNOTATION;
+        g.lineWidth = 3;
+        g.strokeRect(x + r.x * k2 + 1.5, y + r.y * (ch / p.height) + 1.5, r.w * k2 - 3, r.h * (ch / p.height) - 3);
+      }
       if (!bh) return;
       g.fillStyle = WORDS;
       g.fillText(caption(files[k]), x + cw / 2, y + ch + bh / 2);

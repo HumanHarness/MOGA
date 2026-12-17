@@ -15,7 +15,7 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { forgetMemos } from '../ops/memo.ts';
 import { parseTsx, printTsx } from '../ops/tsx-parse.ts';
-import { valueOf } from '../core/tsx-values.ts';
+import { sourceOf, valueOf } from '../core/tsx-values.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
 import type { Lint } from '../core/chat-rpc.ts';
 import { addUnitValue, removeAnimator, SPLITS, UNIT_VALUES } from '../core/text-animator.ts';
@@ -31,9 +31,7 @@ const SOURCE = `export default (
       <Rect id="plate" w={200} h={100} x={[{ at: 0, value: 200 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
       <Text id="label" text="Hello" x={300} y={200} size={48} color="#ffffff" />
     </Group>
-    <Group id="dot@time" start={2} duration={3}>
-      <Ellipse id="dot" w={40} h={40} x={[{ at: 0, value: 100 }, { at: 1, value: 400 }]} y={500} fill="#ffcc00" />
-    </Group>
+    <Ellipse id="dot" w={40} h={40} x={[{ at: 0, value: 100 }, { at: 1, value: 400 }]} y={500} fill="#ffcc00" start={2} duration={3} />
   </Composition>
 );
 `;
@@ -43,10 +41,10 @@ const random = (seed: number) => {
   return () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32;
 };
 
-type Step = { op: string; input: Record<string, unknown> };
+type Step = { op: string; input: Record<string, unknown>; typed?: boolean };
 
 /** What a person may type into a text on the frame. */
-const WORDS = ['', 'Hi', '让它动起来', 'a "quoted" word', 'braces {x} </Text>', 'two\nlines', "it's 100%", '🎬 emoji'];
+const WORDS = ['', 'Hi', '让它动起来', 'a "quoted" word', 'braces {x} </Text>', 'two\nlines', "it's 100%", '🎬 emoji', 'C:\\new', 'R&amp;D & co'];
 
 /** Every element with its path of ids (without the composition's), and the keyed attributes it has. */
 function elements(text: string) {
@@ -197,8 +195,9 @@ function pickStep(r: () => number, text: string): Step {
     // a text typed where it is drawn (#1743): any words, quotes, braces and new lines among them
     onText(() => ({
       op: 'set_tsx_attrs',
+      typed: true,
       input: {
-        sets: [{ element: elementOf(pick(texts)), attr: 'text', value: `{${JSON.stringify(pick(WORDS))}}` }],
+        sets: [{ element: elementOf(pick(texts)), attr: 'text', value: sourceOf({ kind: 'text', text: pick(WORDS) }) }],
       },
     })),
   ];
@@ -234,6 +233,8 @@ async function walk(seed: number): Promise<{ ms: number; what: string }> {
       const after = read();
       if (!taken) {
         assert.equal(after, before, `${what}: refused, yet the file changed`);
+        // whatever a person types is written as typed
+        assert.ok(!step.typed, `${what}: words typed were refused`);
         continue;
       }
       ran.push(step.op);

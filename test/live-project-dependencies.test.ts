@@ -24,7 +24,7 @@ const graphText = fs.readFileSync(path.join(import.meta.dirname, '../engine/fixt
 const save = { name: 'title-look', path: graph, layer: 'title', effects: true };
 const preset = 'presets/title-look.layer.tsx';
 const arrow = 'packages/@moga/callouts/arrow-note.tsx';
-const config = { name: 'Coverage', format: '1.0', tokens: 'brand.tokens.json' };
+const config = { name: 'Coverage', format: '2.0', tokens: 'brand.tokens.json' };
 const read = (dir: string, rel: string) => fs.readFileSync(path.join(dir, rel), 'utf8');
 const make = () => project({ 'moga.json': config, 'brand.tokens.json': { shade: 1 }, 'components/card.tsx': '// local TSX\n', [graph]: graphText });
 

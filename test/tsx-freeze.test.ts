@@ -15,11 +15,10 @@ import { findElement } from '../core/tsx-attr.ts';
 import type { TsxTree } from '../core/tsx-tree.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 
+// the clip starts at 1 s for 4 s (format 2.0: its own time)
 const film = (video: string) => `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={10}>
-    <Group id="clip@time" start={1} duration={4}>
-      ${video}
-    </Group>
+    ${video.replace(/^<(\w+) /, '<$1 start={1} duration={4} ')}
     <Group id="title" start={2} />
   </Composition>
 );
@@ -41,11 +40,11 @@ const order = (t: TsxTree) => t.root[0]!.children.map((c) => c.id);
 
 test('a frame held inside a clip: cut there, held, and the rest comes on later', () => {
   const r = frozen(freezeFrame(parseTsx(film('<Video id="clip" src="media/a.mp4" offset={2} />')), 'clip', 3, 2));
-  assert.deepEqual(order(r.tree), ['clip@time', 'clip-3@time', 'clip-2@time', 'title']);
+  assert.deepEqual(order(r.tree), ['clip', 'clip-3', 'clip-2', 'title']);
   assert.deepEqual([r.element, r.later], ['clip-3', 'clip-2']);
-  assert.deepEqual(win(r.tree, 'clip@time'), [1, 3]);
-  assert.deepEqual(win(r.tree, 'clip-3@time'), [3, 5]);
-  assert.deepEqual(win(r.tree, 'clip-2@time'), [5, 7]);
+  assert.deepEqual(win(r.tree, 'clip'), [1, 3]);
+  assert.deepEqual(win(r.tree, 'clip-3'), [3, 5]);
+  assert.deepEqual(win(r.tree, 'clip-2'), [5, 7]);
   // the held clip shows the file at 4 s (2 in, 2 s played), still; the rest goes on from there
   assert.deepEqual([el(r.tree, 'clip-3').el.attrs.offset, el(r.tree, 'clip-3').el.attrs.speed], ['{4}', '{0}']);
   assert.equal(el(r.tree, 'clip-2').el.attrs.offset, '{4}');
@@ -64,9 +63,9 @@ test('at 2× the held frame is the one shown; keyframes on the clip go on from t
 
 test('at the first frame the whole clip comes later; at the end its last frame is held after it', () => {
   const first = frozen(freezeFrame(parseTsx(film('<Video id="clip" src="media/a.mp4" />')), 'clip', 1, 2));
-  assert.deepEqual(order(first.tree), ['clip-2@time', 'clip@time', 'title']);
+  assert.deepEqual(order(first.tree), ['clip-2', 'clip', 'title']);
   assert.deepEqual(
-    [win(first.tree, 'clip-2@time'), win(first.tree, 'clip@time')],
+    [win(first.tree, 'clip-2'), win(first.tree, 'clip')],
     [
       [1, 3],
       [3, 7],
@@ -74,10 +73,10 @@ test('at the first frame the whole clip comes later; at the end its last frame i
   );
   assert.equal(el(first.tree, 'clip-2').el.attrs.offset, undefined);
   const last = frozen(freezeFrame(parseTsx(film('<Video id="clip" src="media/a.mp4" />')), 'clip', 5, 2));
-  assert.deepEqual(order(last.tree), ['clip@time', 'clip-2@time', 'title']);
+  assert.deepEqual(order(last.tree), ['clip', 'clip-2', 'title']);
   assert.equal(last.later, null);
   assert.deepEqual(
-    [win(last.tree, 'clip@time'), win(last.tree, 'clip-2@time')],
+    [win(last.tree, 'clip'), win(last.tree, 'clip-2')],
     [
       [1, 5],
       [5, 7],
@@ -87,7 +86,7 @@ test('at the first frame the whole clip comes later; at the end its last frame i
   assert.equal(el(last.tree, 'clip-2').el.attrs.offset, '{3.966667}');
 });
 
-test('a clip with no clock group gets one; refusals say why', () => {
+test('a clip that runs to the end of its parent is held there too; refusals say why', () => {
   const bare = `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={6}>
     <Video id="clip" src="media/a.mp4" />
@@ -95,7 +94,7 @@ test('a clip with no clock group gets one; refusals say why', () => {
 );
 `;
   const r = frozen(freezeFrame(parseTsx(bare), 'clip', 2, 1));
-  assert.deepEqual(order(r.tree), ['clip@time', 'clip-3@time', 'clip-2@time']);
+  assert.deepEqual(order(r.tree), ['clip', 'clip-3', 'clip-2']);
   const why = (r: ReturnType<typeof freezeFrame>) => ('why' in r ? r.why : '');
   assert.match(why(freezeFrame(parseTsx(bare), 'clip', 2, 0)), /a frame/);
   assert.match(why(freezeFrame(parseTsx(film('<Video id="clip" src="a.mp4" />')), 'clip', 7, 1)), /inside it/);
@@ -111,7 +110,7 @@ test('freeze_frame through the operations: frames or seconds, one change, one un
   fs.writeFileSync(file, film('<Video id="clip" src="media/a.mp4" />'));
   const ctx = createContext(dir);
   const before = fs.readFileSync(file, 'utf8');
-  assert.deepEqual(await registry.run('freeze_frame', { composition: 'film', element: 'clip@time/clip', at: '60f' }, ctx), {
+  assert.deepEqual(await registry.run('freeze_frame', { composition: 'film', element: 'clip', at: '60f' }, ctx), {
     element: 'clip-3',
     start: 2,
     end: 4,

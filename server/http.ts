@@ -16,7 +16,7 @@
 //   POST /api/ops/<name>   body = input JSON      → { ok, result } | { ok: false, error }
 //                                                  (chat_send with stream: an AI SDK UI message stream instead)
 //   GET  /files/*                                 → the project's out/ folder
-//   GET  /library/examples/<id>.png | .mp4 | -strip.png → the frame, clip and strip an example was judged on
+//   GET  /library/examples/<id>.png | .mp4 | -strip.png → the frame, clip and strip an example was judged on; <id>.webp, <id>-end.webp a note's kept frames
 //   GET  /*                                       → studio-web/ (the Studio, packaged for the browser: pnpm studio:web)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,7 +33,6 @@ import { marketSource } from '../ops/market-source.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { logError } from '../core/log.ts';
 import { downloadEvents, type Download } from '../ops/download.ts';
-import { bakeEvents, type BakeProgress } from '../ops/registry/bake.ts';
 import { isPresenceFile, participants, presenceEvents, readFiles, type Participant } from '../ops/presence.ts';
 import { stamp } from '../ops/memo.ts';
 import { isTsxPath } from '../core/tsx-tree.ts';
@@ -366,11 +365,6 @@ export function createHandler(
           if (download.project === mine) res.write(`data: ${JSON.stringify({ download })}\n\n`);
         };
         downloadEvents.on('download', onDownload);
-        // and how far the second baking for the preview got (ops/registry/bake.ts)
-        const onBake = (bake: BakeProgress) => {
-          if (bake.project === mine) res.write(`data: ${JSON.stringify({ bake })}\n\n`);
-        };
-        bakeEvents.on('bake', onBake);
         // and who is on the project (ops/presence.ts): the whole list, whenever it changes, and once now
         const onPresence = (dir: string, presence: Participant[]) => {
           if (dir === mine) res.write(`data: ${JSON.stringify({ presence })}\n\n`);
@@ -393,7 +387,6 @@ export function createHandler(
           w.close();
           ctx?.renderer.off('job', onJob);
           downloadEvents.off('download', onDownload);
-          bakeEvents.off('bake', onBake);
           presenceEvents.off('presence', onPresence);
           heard.delete(onHeard);
           res.end();
@@ -424,7 +417,7 @@ export function createHandler(
       if (u.pathname.startsWith('/library/')) {
         const lib = path.join(project.dir, 'library');
         const f = path.join(lib, path.normalize(decodeURIComponent(u.pathname.slice('/library/'.length))));
-        if (f.startsWith(lib + path.sep) && /\.(png|mp4)$/.test(f) && sendFile(res, f, req.headers.range)) return;
+        if (f.startsWith(lib + path.sep) && /\.(png|webp|mp4)$/.test(f) && sendFile(res, f, req.headers.range)) return;
       }
       if (u.pathname.startsWith('/files/') && ctx && ctx.outDir) {
         // names with spaces or Chinese come percent-encoded

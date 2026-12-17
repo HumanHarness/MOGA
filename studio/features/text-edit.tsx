@@ -42,7 +42,7 @@ function textAtTime(stops: readonly Stop[], t: number): string {
 function offsetOf(text: TextAt): number {
   const tree = untracked(tsxOpen)?.tree;
   if (!tree) return 0;
-  if (!text.layer) return attributeOffset(tree, text.node, text.attr);
+  if (!text.layer) return attributeOffset(tree, text.node);
   const at = findElement(tree, text.layer);
   if ('why' in at) return 0;
   const span = windowOf(tree, at.path);
