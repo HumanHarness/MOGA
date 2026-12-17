@@ -8,11 +8,15 @@ import { skills } from '../store';
 import { Chip } from '../ui/chip';
 import { show } from './call-chips';
 import { IMAGE } from './draft';
+import { fileOf } from './media-of';
 import { mentionOf } from './mention-refs';
 import { MentionChip } from './reply-mentions';
 
+const picture = (k: string) => k.startsWith('media:') && IMAGE.test(fileOf(k.slice('media:'.length)));
 /** The mentions drawn as chips: all but the pictures. */
-export const chipMentions = (keys: readonly string[] = []) => keys.filter((k) => !(k.startsWith('media:') && IMAGE.test(k)));
+export const chipMentions = (keys: readonly string[] = []) => keys.filter((k) => !picture(k));
+/** The pictures among the mentions, each as where its file is now. */
+export const pictureFiles = (keys: readonly string[] = []) => keys.filter(picture).map((k) => fileOf(k.slice('media:'.length)));
 
 function SkillChip(props: { name: string }) {
   const gone = () => !skills().some((s) => s.name === props.name);

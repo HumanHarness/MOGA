@@ -15,12 +15,30 @@ import { evenSides, formatSize } from './editing.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { IMPORT, tsxFiles, tsxOf, tsxUsedIn } from './tsx-read.ts';
 import { printTree } from '../../core/tsx-tree.ts';
-import { valueOf } from '../../core/tsx-values.ts';
+import { tsxCameras } from '../tsx-compile.ts';
+import { layerRef, valueOf } from '../../core/tsx-values.ts';
 
 const nameOf = (rel: string) => path.basename(rel, '.tsx');
 
-export function tsxGetComposition(ctx: Context, rel: string, i: { name: string; element?: string }) {
+export function tsxGetComposition(ctx: Context, rel: string, i: { name: string; element?: string; cameras?: boolean; frame?: number }) {
   const r = readTsx(ctx.project.dir, rel);
+  if (i.cameras)
+    return tsxCameras(ctx.project.dir, rel, i.frame).then((plan) => {
+      const layers = r.tree.root[0]!.children;
+      if (i.element) {
+        const id = i.element;
+        const chosen = plan.cameras.find((c) => c.id === id || r.tree.root[0]!.id + '/' + c.id === id);
+        if (!chosen)
+          throw new Error(`No Camera "${id}" in ${i.name}. Choose ${plan.cameras.map((c) => c.id).join(', ') || 'a camera after adding one with add_camera'}.`);
+        plan.cameras = [chosen];
+      }
+      for (const c of plan.cameras) {
+        const parent = layerRef(layers.find((x) => x.id === c.id)?.attrs.parent);
+        if (parent) c.parent = parent;
+      }
+      return plan;
+    });
+  if (i.frame !== undefined) throw new Error('Use frame with cameras: true');
   if (!i.element) return { path: r.path, text: r.text, tree: r.tree };
   const f = findElement(r.tree, i.element);
   if ('why' in f) throw new Error(f.why);

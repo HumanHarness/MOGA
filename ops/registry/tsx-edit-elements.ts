@@ -76,8 +76,9 @@ export function edit(tree: TsxTree, x: TsxEditInput): TsxTree {
     const end = x.end !== undefined ? seconds(x.end, fps) : w.end;
     if (end <= start) throw new Error(`${x.element} would end (${end} s) before it starts (${start} s)`);
     if (start < w.parentStart) throw new Error(`${x.element} cannot start (${start} s) before its parent (${w.parentStart} s)`);
-    tree = ok(editTree(tree, { edit: 'attr', element: timed, attr: 'start', value: attrSource(round(start - w.parentStart)) }));
-    tree = ok(editTree(tree, { edit: 'attr', element: timed, attr: 'duration', value: attrSource(round(end - start)) }));
+    const secondsOf = (n: number) => (f.el.tag === 'Camera' ? n : round(n));
+    tree = ok(editTree(tree, { edit: 'attr', element: timed, attr: 'start', value: attrSource(secondsOf(start - w.parentStart)) }));
+    tree = ok(editTree(tree, { edit: 'attr', element: timed, attr: 'duration', value: attrSource(secondsOf(end - start)) }));
   }
   if (x.order) {
     const parent = f.path.slice(0, -1);

@@ -4,7 +4,7 @@
 // refused by the operation and its words shown. Alt+[ and Alt+] trim the picked element's head or tail to the playhead
 // the same way (trim_elements to), as in Premiere.
 import { t as tr } from 'nsh/i18n';
-import { rpc } from '../api';
+import { op, rpc } from '../api';
 import { here } from '../scope';
 import { playhead, refresh, selection, tell, timelineComposition } from '../store';
 import { changedSince } from './held-timing';
@@ -46,4 +46,14 @@ export function trimToPlayhead(edge: 'head' | 'tail', w = here()): boolean {
     (e: unknown) => w.run(() => tell(said(e))),
   );
   return true;
+}
+
+export function moveLayer(order: 'forward' | 'backward', element = atPlayhead()?.element, w = here()) {
+  const row = rows()?.rows.find((r) => r.id === element);
+  if (!row?.tsx || row.layer?.locked || !timelineComposition()) return;
+  const base = rows()?.version;
+  void op('edit_elements', { composition: timelineComposition(), elements: [{ element, order }], ...(base ? { base } : {}) }, w).then(
+    () => w.run(refresh),
+    (e) => w.run(() => tell(said(e))),
+  );
 }

@@ -12,6 +12,7 @@ import path from 'node:path';
 import { compactResult } from '../agent/results.ts';
 import { apiTurn } from '../agent/api-chat.ts';
 import { lintedTurn } from '../agent/engines.ts';
+import { touch, type Touched } from '../agent/endlint.ts';
 import type { TurnInput } from '../agent/turn.ts';
 
 const all = [...registry.operations.map((o) => ({ name: o.name, description: o.description, inputSchema: o.input })), ...FILE_TOOLS];
@@ -296,6 +297,21 @@ test('a Claude Code or Codex turn is linted at its end, and errors on what it to
   assert.equal(prompts[1][1], 's1');
   assert.equal(r.text, '放大了\n\n挪开了');
   assert.equal(r.tools.length, 2);
+});
+
+test("a file tool that wrote a TSX composition, ours or Claude Code's, has it linted at the end of the turn", () => {
+  const touched: Touched = new Map();
+  assert.equal(touch(touched, 'edit', { path: 'compositions/teaser.tsx', edits: [] }), true);
+  assert.equal(touch(touched, 'Edit', { file_path: '/p/demo/compositions/intro.tsx' }), true);
+  assert.equal(touch(touched, 'write', { path: 'notes/a.md' }), false);
+  assert.equal(touch(touched, 'read', { path: 'compositions/teaser.tsx' }), false);
+  assert.deepEqual(
+    [...touched],
+    [
+      ['teaser', null],
+      ['intro', null],
+    ],
+  );
 });
 
 test("a tool's picture is shown to the model after the step's answers, and becomes one line once the turn ends", async (t) => {

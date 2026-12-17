@@ -9,7 +9,7 @@ import { Hint, IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
 import { mentionEditor } from './say-mentions';
 import { AddFilesButton } from './chat-sessions';
-import { importPaste } from './imports';
+import { importPaste, toFeedback } from './imports';
 
 export type NoteFieldProps = {
   placeholder: string;
@@ -54,7 +54,7 @@ export function NoteField(props: NoteFieldProps) {
             m.ime.change(e.composing);
             m.composing.set(e.composing);
           }}
-          onPasteFiles={(e) => void m.bring(importPaste(e.paste.files, e.paste.uris))}
+          onPasteFiles={(e) => void m.bring(importPaste(e.paste.files, e.paste.uris, toFeedback()))}
           class="max-h-40 min-h-10 px-(--space-2) pt-(--space-3) pb-(--space-1)"
           classes={{ content: 'text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground', placeholder: 'text-muted-foreground' }}
           testID={`${props.testID}-input`}

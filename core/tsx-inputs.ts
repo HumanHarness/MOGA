@@ -95,7 +95,8 @@ export function trackKind(tree: TsxTree, el: TsxEl, attr: string, src: string) {
   const kind = rigControls(el)[attr]?.type;
   if (kind) return kind === 'number' || kind === 'boolean' || kind === 'color' ? kind : undefined;
   if (d) return d.type === 'list' || d.type === 'layout' ? undefined : d.type === 'string' ? 'text' : d.type;
-  if (el.tag === 'Composition' || ['id', 'motionBlur', 'start', 'end', 'duration', 'fps'].includes(attr) || fixed[el.tag]?.includes(attr)) return;
+  if (el.tag === 'Composition' || ['id', 'motionBlur', 'motionBlurOff', 'start', 'end', 'duration', 'fps'].includes(attr) || fixed[el.tag]?.includes(attr))
+    return;
   if (el.tag === 'Text' && attr === 'text') return 'text';
   if (
     (el.tag === 'Text' && attr === 'align') ||
