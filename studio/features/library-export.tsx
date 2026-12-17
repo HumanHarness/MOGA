@@ -3,7 +3,8 @@ import { isSourceComponent } from '../../core/library.ts';
 // picked. Compositions render as video (the export dialog); compositions, 素材 and components each save as a file.
 import { t as tr } from 'nsh/i18n';
 import { Picker } from '../ui/select';
-import { exportFiles, openExport } from './export';
+import { openExport } from './export';
+import { exportFiles } from './export-files';
 
 /** A picked row, as much of it as goes out. */
 type Picked = { kind: string; name: string; project?: unknown; inline?: unknown };

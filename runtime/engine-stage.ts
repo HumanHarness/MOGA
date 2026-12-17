@@ -9,6 +9,7 @@
 import type { Sound } from '../core/types.ts';
 import { setVolume } from './sound.ts';
 import { comparisonSound } from './compare-sound.ts';
+import { engineMixer } from './engine-sound.ts';
 import { onFrame, picks, type Box, type Outline } from './region.ts';
 import { nearestOver } from '../core/near.ts';
 import { pickAnswer, type Under } from '../core/pick-under.ts';
@@ -46,7 +47,7 @@ type Msg = {
 };
 type Tune = Record<string, Record<string, unknown>>;
 /** core/preview-boxes.ts `PreviewBox`, as the engine answers it: the local box's corners in frame pixels. */
-type EngineBox = { id: string; quad: [number, number][]; visible: boolean; within?: string[] };
+type EngineBox = { id: string; quad: [number, number][]; visible: boolean; within?: string[]; units?: [number, number][][] };
 type Face = {
   family: string;
   weight: number | null;
@@ -99,18 +100,20 @@ const toBoxes = (got: EngineBox[]) =>
         id: b.id,
         box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y },
         within: b.within ?? [],
+        // a split text's units as drawn, for the Studio's overlay of them (studio/features/preview-units.tsx)
+        ...(b.units?.length ? { units: b.units } : {}),
       };
     });
 
 /** Where the elements named are drawn at `seconds`, in drawing order (back to front). */
-async function boxesAt(seconds: number, ids: string[]): Promise<{ id: string; box: Box; within: string[] }[]> {
+async function boxesAt(seconds: number, ids: string[]): Promise<{ id: string; box: Box; within: string[]; units?: [number, number][][] }[]> {
   if (!ready || !ids.length) return [];
   return toBoxes((await ready.ask<EngineBox[]>({ op: 'boxes', at: at(seconds), ids })).answer);
 }
-const withScenes = (got: { id: string; box: Box }[]) =>
-  got.flatMap(({ id, box }) => {
+const withScenes = (got: { id: string; box: Box; units?: [number, number][][] }[]) =>
+  got.flatMap(({ id, box, units }) => {
     const p = follow.find((f) => f.layer === id);
-    return p ? [{ scene: p.scene, layer: id, box }] : [];
+    return p ? [{ scene: p.scene, layer: id, box, ...(units ? { units } : {}) }] : [];
   });
 const followed = async () =>
   withScenes(
@@ -219,7 +222,7 @@ let untuned: {
 } | null = null;
 
 /** The engine's source for what `shown` names, loaded into the engine; false when a newer load or tune replaced it. */
-async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?: Record<string, string>; sounds?: Sound[] } | false> {
+async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?: Record<string, string> } | false> {
   const s = shown!;
   if (s.branch !== undefined && (!s.branch || !s.tsx || !s.version || s.version === 'now')) throw new Error('branch version required');
   const q = new URLSearchParams({
@@ -237,7 +240,6 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
     skipped?: string;
     error?: string;
     pickable?: Record<string, string>;
-    sounds?: Sound[];
   };
   if (!gen()) return false;
   if (!got.entry || !got.files) throw new Error(got.skipped ?? got.error ?? 'no engine source');
@@ -276,7 +278,13 @@ async function stop(e: EngineClient | null) {
   if (e) t = secondsOf(await e.pause(), rate);
 }
 
-const comparison = comparisonSound(reply);
+const comparison = comparisonSound(
+  reply,
+  engineMixer(
+    () => ready,
+    (src) => src.replace(/^\/?media\//, '../media/'),
+  ),
+);
 async function load(m: Msg) {
   comparison.load();
   const gen = ++loadGen;
@@ -294,6 +302,8 @@ async function load(m: Msg) {
   const got = await source(e, () => gen === loadGen);
   if (!got) return;
   const meta = (await e.ask<Meta>({ op: 'meta' })).answer;
+  // its sound track as the engine places it, what an export mixes (engine/format/src/sounds.rs)
+  const track = (await e.ask<{ sounds: Sound[] } | null>({ op: 'sounds' })).answer;
   if (gen !== loadGen) return;
   width = meta.width;
   height = meta.height;
@@ -306,7 +316,7 @@ async function load(m: Msg) {
   reply({
     type: 'loaded',
     engine: true,
-    hasSound: comparison.load(got.sounds),
+    hasSound: comparison.load(track?.sounds),
     version: m.version,
     branch: m.branch,
     duration,

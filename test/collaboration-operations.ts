@@ -15,7 +15,7 @@ export const outputs = {
     'separate_compositions put_composition new_composition set_format set_label nest_composition nest_elements add_adjustment add_sound move_element',
     'set_props edit_elements set_param set_keyframe trim_elements move_elements delete_elements split_element set_layers move_keyframes paste_keyframes',
     'delete_keyframes ease_keyframes set_track add_track move_track delete_track group_elements ungroup_elements set_group paste_elements slip_elements',
-    'separate_audio add_elements transform_elements delete_composition write_tsx_nodes set_tsx_attr set_tsx_attrs edit_tsx apply_preset apply_take',
+    'separate_audio add_elements transform_elements delete_composition write_tsx_nodes set_tsx_attr set_tsx_attrs edit_tsx convert_text apply_preset apply_take',
     'apply_tool_console apply_tool_gesture bake_control edit_change review_change restore undo redo revert adopt_branch use_template',
     'add_camera add_null link_value set_parent move_camera look_at set_speed freeze_frame',
   ].join(' '),
@@ -56,7 +56,7 @@ export const other = {
   'Services and diagnostics': 'share_feedback beta_redeem beta_apply beta_invites beta_sign_out save_curve_preset delete_curve_preset doctor track',
   'Other projects': 'new_project duplicate_project',
   'Exports and jobs':
-    'pack_folder pack_component pack_project_package pack_media export_logs pin cut_still render export_html create_proxy proxy_demand jobs cancel export_project pack_project export_feedback export_item',
+    'pack_folder pack_component pack_project_package pack_media export_logs pin cut_still render export_frame export_html create_proxy proxy_demand jobs cancel export_project pack_project export_feedback export_item',
   'Device and Studio': [
     'set_orchestration downloads link e2ee_setup e2ee_unlock set_provider add_model remove_model remove_provider set_memory',
     'record_activity set_analytics set_feedback_text set_price proxy_settings open_project index_folder reveal move_project forget_project delete_project project_cover show_in_studio',

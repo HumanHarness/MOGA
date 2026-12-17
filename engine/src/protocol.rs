@@ -7,14 +7,15 @@
 //!   { op: "faces", css }                       → [CssFace, …]: the faces a stylesheet declares (fonts::faces_in)
 //!   { op: "load", entry, files: { path: text } } → the compile's output: { diagnostics, editable, params? }
 //!   { op: "meta" }                             → { width, height, rate: { num, den }, frames, duration } or null
-//!   { op: "sounds" }                           → { sounds: [Sound, …], unheard?: [id, …] }: what the loaded
+//!   { op: "sounds" }                           → { sounds: [Sound, …] }: what the loaded
 //!                                              composition plays, on the film's clock (moga_format::sounds), as
 //!                                              `mix` takes it; null when none is loaded
 //!   { op: "shown", solo: [id], hidden: [id] }  → {}: what later frames draw, as the Studio's solo and hide ask
 //!   { op: "draw", at }                         → { items, glyphs }: drawn and shown on the host's surface
-//!   { op: "pixels", at, width? }               → { width, height } + RGBA bytes, premultiplied, row by row; with
+//!   { op: "pixels", at, width?, ground? }      → { width, height } + RGBA bytes, premultiplied, row by row; with
 //!                                              `width` (less than the frame's), shrunk on the GPU to that width and
-//!                                              its height in proportion before it is read (a cover, ops/covers.ts)
+//!                                              its height in proportion before it is read (a cover, ops/covers.ts);
+//!                                              `ground: false` leaves the composition's background out (transparent)
 //!   { op: "planes", at }                       → { width, height, layout: "nv12" } + the frame as an export encodes it:
 //!                                              BT.709 Y′CbCr, limited range, Y then CbCr interleaved at half size, rows
 //!                                              packed (crate::encode::Convert); what the browser's export hands WebCodecs
@@ -91,6 +92,11 @@ use crate::{FaceInfo, Painter, Tally};
 const BAKED_SRC: &str = "moga:baked";
 
 /// Whether any element under `nodes` is an `<Html>` page.
+/// serde's default for a flag that is on unless it is sent off.
+const fn yes() -> bool {
+    true
+}
+
 fn has_pages(nodes: &[moga_format::format::Node]) -> bool {
     nodes
         .iter()
@@ -180,6 +186,9 @@ pub enum Request {
         at: At,
         #[serde(default)]
         width: Option<u32>,
+        /// false: the composition's background left out, transparent there (an exported picture that keeps alpha)
+        #[serde(default = "yes")]
+        ground: bool,
     },
     Planes {
         at: At,
@@ -483,7 +492,13 @@ impl Session {
                 json!({})
             }
             Request::Draw { at, .. } => return Ok(Step::Show(self.frame_at(at)?)),
-            Request::Pixels { at, width } => return Ok(Step::Read(self.frame_at(at)?, width)),
+            Request::Pixels { at, width, ground } => {
+                let mut frame = self.frame_at(at)?;
+                if !ground {
+                    frame.ground = None;
+                }
+                return Ok(Step::Read(frame, width));
+            }
             Request::Planes { at } => return Ok(Step::Planes(self.frame_at(at)?)),
             Request::DrawList { frame } => return Ok(Step::Show(frame)),
             Request::PixelsList { frame } => return Ok(Step::Read(frame, None)),
@@ -1012,6 +1027,34 @@ mod tests {
     <Rect id="box" x={10} y={10} w={100} h={50} fill="#ff0000" />
   </Composition>
 );"##;
+
+    #[test]
+    fn pixels_leave_the_ground_out_when_asked() {
+        let mut s = Session::new(false);
+        let src = FILM.replace(
+            "duration={2}>",
+            r##"duration={0.0333} background="#102030">"##,
+        );
+        done(ask(
+            &mut s,
+            json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": src } }),
+        ));
+        let at = json!({ "frame": 0, "rate": { "num": 30000, "den": 1001 } });
+        let ground = |s: &mut Session, req: Value| match ask(s, req) {
+            Ok(Step::Read(frame, _)) => frame.ground,
+            _ => panic!("pixels answer a frame to read"),
+        };
+        assert_eq!(
+            ground(&mut s, json!({ "op": "pixels", "at": at })).as_deref(),
+            Some("#102030")
+        );
+        assert_eq!(
+            ground(&mut s, json!({ "op": "pixels", "at": at, "ground": false })),
+            None
+        );
+        let meta = done(ask(&mut s, json!({ "op": "meta" })));
+        assert_eq!(meta["frames"], json!(1), "a one-frame composition");
+    }
 
     #[test]
     fn a_frame_is_an_index_at_a_rate() {

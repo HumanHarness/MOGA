@@ -316,6 +316,7 @@ test/settings-rpc.test.ts
 test/sfx.test.ts
 test/shapes.test.ts
 test/share-rpc.test.ts
+test/sound-heard.test.ts
 test/source-packages.test.ts
 test/space-audit.test.ts
 test/space-personal.test.ts
@@ -392,6 +393,8 @@ test/tsx-speed.test.ts
 test/tsx-sync-monkey.test.ts
 test/tsx-text.test.ts
 test/tsx-time.test.ts
+test/tsx-track-ops.test.ts
+test/tsx-tracks-monkey.test.ts
 test/tsx-tracks.test.ts
 test/tsx-transform-3d.test.ts
 test/tsx-transform.test.ts

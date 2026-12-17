@@ -142,6 +142,7 @@ export const AREAS: [string, string[]][] = [
       'set_tsx_attr',
       'set_tsx_attrs',
       'edit_tsx',
+      'convert_text',
       'place_nodes',
       'list_presets',
       'save_preset',
@@ -237,7 +238,7 @@ export const AREAS: [string, string[]][] = [
       'show_in_studio',
     ],
   ],
-  ['Output', ['render', 'export_html', 'pin', 'doctor']],
+  ['Output', ['render', 'export_html', 'export_frame', 'pin', 'doctor']],
   ['Files on disk', ['write', 'edit', 'ls', 'find', 'grep', 'bash']],
   [
     'Packages and MOGA Hub',

@@ -1,5 +1,6 @@
-// A long sound played as it is read (a desktop, where the stage server decodes it once: ops/sound-conform.ts): its
-// samples come a few seconds at a time by byte range, each window becomes a buffer scheduled on the sound card's clock
+// A long sound played as it is read (a desktop, where the stage server decodes it once: ops/sound-conform.ts; or a
+// sound at another speed, which the engine's mixer reads along its time map): its samples come a few seconds at a
+// time (by byte range, or mixed), each window becomes a buffer scheduled on the sound card's clock
 // right after the last, so the page holds seconds of an hour-long sound, not all of it, and every window starts on
 // its exact sample (no gap, no overlap). A window not in by its time starts late, where it would be by then, so the
 // sound stays on the play clock. Web Audio alone: the stage (runtime/sound.ts) and the app that plays handed sounds
@@ -10,19 +11,21 @@ const WINDOW = 2;
 const AHEAD = 6;
 
 export type StreamMeta = { frames: number; rate: number; channels: number };
-/** What streamVoice needs of a voice: its sound's address (the stage server's /sound?src=…) and where it plays. */
-export type Streamed = { stream: string; start: number; skip: number; len?: number };
+/** Frames [from, to) of a sound, interleaved, or null when they could not be read. */
+export type ReadFrames = (from: number, to: number) => Promise<Float32Array | null>;
+/** What playStream needs of a voice: where it plays. */
+export type Streamed = { start: number; skip: number; len?: number };
 
 /** A sound's samples by window, fetched as they are needed and let go once played. */
 export class SoundStream {
   private wins = new Map<number, Promise<AudioBuffer | null>>();
   private readonly perWin: number;
   private readonly ctx: BaseAudioContext;
-  private readonly url: string;
+  private readonly read: ReadFrames;
   readonly meta: StreamMeta;
-  private constructor(ctx: BaseAudioContext, url: string, meta: StreamMeta) {
+  private constructor(ctx: BaseAudioContext, read: ReadFrames, meta: StreamMeta) {
     this.ctx = ctx;
-    this.url = url;
+    this.read = read;
     this.meta = meta;
     this.perWin = Math.round(WINDOW * meta.rate);
   }
@@ -34,7 +37,18 @@ export class SoundStream {
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null)) as StreamMeta | null;
     if (meta && meta.frames === 0 && meta.rate > 0) return 'silent';
-    return meta && meta.frames > 0 && meta.rate > 0 ? new SoundStream(ctx, url, meta) : null;
+    if (!meta || !(meta.frames > 0 && meta.rate > 0)) return null;
+    const bytes = meta.channels * 4;
+    const read: ReadFrames = (a, b) =>
+      fetch(url, { headers: { range: `bytes=${a * bytes}-${b * bytes - 1}` } })
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .then((got) => got && new Float32Array(got, 0, Math.floor(got.byteLength / 4)));
+    return new SoundStream(ctx, read, meta);
+  }
+
+  /** A sound whose windows `read` makes (the engine's mixer, for a sound at another speed). */
+  static of(ctx: BaseAudioContext, meta: StreamMeta, read: ReadFrames): SoundStream {
+    return new SoundStream(ctx, read, meta);
   }
 
   get duration() {
@@ -57,11 +71,9 @@ export class SoundStream {
     w =
       b <= a
         ? Promise.resolve(null)
-        : fetch(this.url, { headers: { range: `bytes=${a * ch * 4}-${b * ch * 4 - 1}` } })
-            .then((r) => (r.ok ? r.arrayBuffer() : null))
-            .then((bytes) => {
-              if (!bytes) return null;
-              const pcm = new Float32Array(bytes, 0, Math.floor(bytes.byteLength / 4));
+        : this.read(a, b)
+            .then((pcm) => {
+              if (!pcm) return null;
               const n = Math.floor(pcm.length / ch);
               const buf = this.ctx.createBuffer(ch, Math.max(1, n), this.meta.rate);
               for (let c = 0; c < ch; c++) {

@@ -462,6 +462,16 @@ tool.edit_tsx:
   de: 'TSX-Elemente bearbeiten'
   fr: 'Modifier les éléments TSX'
   pt: 'Editar elementos TSX'
+tool.convert_text:
+  en: 'Turn text into nodes'
+  zh: '把文字转为节点'
+  zh-Hant: '把文字轉為節點'
+  ja: 'テキストをノードに変換'
+  ko: '텍스트를 노드로 변환'
+  es: 'Convertir texto en nodos'
+  de: 'Text in Knoten umwandeln'
+  fr: 'Convertir le texte en nœuds'
+  pt: 'Converter texto em nós'
 tool.set_tsx_attr:
   en: 'Set element attribute'
   zh: '设置元素属性'
@@ -2912,3 +2922,13 @@ tool.revert:
   de: 'Änderung zurücknehmen'
   fr: 'Annuler la modification'
   pt: 'Reverter alteração'
+tool.export_frame:
+  en: 'Export picture'
+  zh: '导出图片'
+  zh-Hant: '匯出圖片'
+  ja: '画像を書き出す'
+  ko: '이미지 내보내기'
+  es: 'Exportar imagen'
+  de: 'Bild exportieren'
+  fr: "Exporter l'image"
+  pt: 'Exportar imagem'

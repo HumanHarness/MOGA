@@ -31,6 +31,7 @@ export const TIMELINE_TRACK_OPERATIONS: Operation[] = [
     mutates: true,
     run(ctx, i) {
       const SWITCHES = ['off', 'solo', 'muted', 'locked'] as const;
+      if (i.label !== undefined) throw new Error("label is for a TSX track composition's tracks: this one is in JSON");
       if (!SWITCHES.some((k) => i[k] !== undefined) && i.sync === undefined && i.name === undefined)
         throw new Error('give a switch (off, solo, muted, locked, sync) or name to set');
       const raw = trackDoc(ctx, i.composition, 'set_track');

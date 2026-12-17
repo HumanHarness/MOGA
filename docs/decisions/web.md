@@ -470,11 +470,12 @@ SwiftShader against moga-gpu over lavapipe, a picture, a VP9 clip, Latin and Chi
 ffmpeg's bicubic of the desktop's.
 
 Row 9, a TSX composition's sound: the engine reads it from the file (`engine/format/src/sounds.rs`, in `moga-gpu
---summary` and the protocol's `sounds`): each `<Audio>` placed on the film's clock through its groups' `start`,
-`duration` and `offset`, from its `start`, `offset` seconds into its file, until its group or the composition ends,
-cut at the front and heard from further in; a keyed or worked-out volume as its curve, 60 points a second, the
-straight stretches dropped. A sound under a group at another speed (`speed` other than 1, or `time`) is not heard, and
-is named (`unheard`), as core does not hear a video at another rate. The host shortens each to its file's end, so a
+--summary` and the protocol's `sounds`): each `<Audio>` and each `<Video>`'s own sound placed on the film's clock
+through its groups' `start`, `duration` and `offset`, from its `start`, `offset` seconds into its file, until it, its
+group or the composition ends, cut at the front and heard from further in; a keyed or worked-out volume as its curve,
+60 points a second, the straight stretches dropped. A sound that does not play at the film's pace, at a speed of its
+own or under a group at one, carries its time map (docs/decisions/media.md#speed-sound). The host shortens each to its
+file's end (along its map for one at another speed; a video whose file has no sound is left out), so a
 fade out ends where the sound stops, then mixes them as any render: `ops/engine-draw.ts` through `mixSounds`
 (conformed samples, `moga-gpu --mix`, AAC by ffmpeg), the tab through `exportFilm` (WebCodecs' decode, resampled to
 48 kHz, the engine's `mix`, AAC or Opus). `test/engine-draw.test.ts` and `test/web-engine-draw.test.ts`: a tone half as

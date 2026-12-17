@@ -261,7 +261,7 @@ test("an agent makes a cloud project and edits it with MOGA's own operations; ev
   assert.equal(got.meta.duration, 3);
   assert.equal((await tool(token, 'open_project', { project: made.project })).structuredContent.rev, r.rev);
   // a bad input is the operation's own error, as on a computer
-  assert.match((await tool(token, 'new_composition', { project: made.project, name: 'x', duration: 'no' })).content[0].text, /duration must be number/);
+  assert.match((await tool(token, 'new_composition', { project: made.project, name: 'x', duration: 'no' })).content[0].text, /duration must match pattern/);
   // the rest through load_tools and run; what needs a machine says where it runs
   const names = (await tool(token, 'load_tools')).structuredContent.operations as string[];
   assert.ok(names.includes('set_format') && !['render', 'undo', 'doctor', 'show_in_studio', 'cloud_sync'].some((n) => names.includes(n)));

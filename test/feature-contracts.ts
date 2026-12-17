@@ -218,7 +218,7 @@ export const reviewed = {
     external: 'add_font',
     person: 'clip_height clean',
   },
-  refactor: { both: 'edit_tsx move_element' },
+  refactor: { both: 'edit_tsx move_element convert_text' },
   structure: {
     both: [
       'separate_compositions put_composition new_composition set_format set_label nest_composition nest_elements',
@@ -294,7 +294,7 @@ export const prior = {
     'list_compositions get_composition list_tokens folder_bundle package_tags list_packages taste',
     'list_styles list_motion used_in element_params read_item timeline search read_tsx list_presets performance_keys',
     'control_bake_target tool_console_target tool_panel tool_gesture_target browse list_templates get_template camera_rig',
-    'lint motion elements_at still look profile sheet preview compare',
+    'lint motion elements_at still export_frame look profile sheet preview compare',
   ].join(' '),
   person: [
     'open_pack hub_publish hub_yank hub_checkout hub_cancel_plan hub_test_checkout hub_test_change hub_test_cancel',

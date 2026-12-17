@@ -187,3 +187,182 @@ export function addUnitValue(written: ReadonlySet<string>, attr: string, at: num
 
 /** The attributes set_tsx_attrs takes away to remove a text's animator: every one of it written. */
 export const removeAnimator = (written: Iterable<string>) => [...written].filter(isAnimatorAttr).map((attr) => ({ attr, value: null }));
+
+/** What the preview says over each unit at composition time `t` (docs/decisions/text-animators.md §5): its place in
+ * the order the units start (1 the first; units starting together share it), and whether it is moving, between its
+ * own first and last unit keyframe (`times` on the text's clock from `start`, each unit `delays` later). */
+export function unitMarks(delays: readonly number[], times: readonly number[], start: number, t: number): { order: number; moving: boolean }[] {
+  const starts = [...new Set(delays)].sort((a, b) => a - b);
+  const [lo, hi] = times.length ? [Math.min(...times), Math.max(...times)] : [0, 0];
+  return delays.map((d) => {
+    const local = t - start - d;
+    return { order: starts.indexOf(d) + 1, moving: hi > lo && local >= lo && local <= hi };
+  });
+}
+
+/** A named animator (docs/decisions/text-animators.md §6): the kinetic-type pack's moves written as a text's own
+ * settings and unit keyframes, so they can be changed afterwards like any keyframes. Each key is [seconds after the
+ * playhead, value, ease]. */
+export type Preset = {
+  id: 'rise' | 'pop' | 'blurIn' | 'flip' | 'type' | 'decode';
+  split: Split;
+  stagger: number;
+  from?: StaggerFrom;
+  mask?: boolean;
+  originY?: number;
+  glyphs?: string;
+  keys: { attr: UnitAttr; keys: [number, number, string?][] }[];
+};
+
+/** The glyphs a decode scrambles through: `unitGlyph` k shows the k-th. */
+const DECODE_GLYPHS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+/** The presets + offers, in its order. Timings follow the kinetic-type pack (engine/library/kinetic-type): each unit's
+ * landing time and stagger by effect. */
+export const PRESETS: readonly Preset[] = [
+  // each unit lifts out of its own line's mask
+  {
+    id: 'rise',
+    split: 'auto',
+    stagger: 0.05,
+    mask: true,
+    keys: [
+      {
+        attr: 'unitY',
+        keys: [
+          [0, 60],
+          [0.8, 0, 'out(4)'],
+        ],
+      },
+    ],
+  },
+  // each springs up from nothing
+  {
+    id: 'pop',
+    split: 'auto',
+    stagger: 0.08,
+    keys: [
+      {
+        attr: 'unitOpacity',
+        keys: [
+          [0, 0],
+          [0.15, 1],
+        ],
+      },
+      {
+        attr: 'unitScale',
+        keys: [
+          [0, 0],
+          [0.55, 1, 'outBack(1.6)'],
+        ],
+      },
+    ],
+  },
+  // focuses from the middle out
+  {
+    id: 'blurIn',
+    split: 'auto',
+    stagger: 0.05,
+    from: 'center',
+    keys: [
+      {
+        attr: 'unitOpacity',
+        keys: [
+          [0, 0],
+          [0.5, 1],
+        ],
+      },
+      {
+        attr: 'unitBlur',
+        keys: [
+          [0, 16],
+          [0.9, 0, 'out(3)'],
+        ],
+      },
+    ],
+  },
+  // each turns up on its baseline
+  {
+    id: 'flip',
+    split: 'auto',
+    stagger: 0.06,
+    originY: 0.85,
+    keys: [
+      {
+        attr: 'unitOpacity',
+        keys: [
+          [0, 0],
+          [0.2, 1],
+        ],
+      },
+      {
+        attr: 'unitRotateX',
+        keys: [
+          [0, -90],
+          [0.6, 0, 'out(3)'],
+        ],
+      },
+    ],
+  },
+  // character by character, as typed
+  {
+    id: 'type',
+    split: 'chars',
+    stagger: 0.06,
+    keys: [
+      {
+        attr: 'unitOpacity',
+        keys: [
+          [0, 0],
+          [0.02, 1],
+        ],
+      },
+    ],
+  },
+  // each character scrambles through the glyphs, then locks
+  {
+    id: 'decode',
+    split: 'chars',
+    stagger: 0.04,
+    glyphs: DECODE_GLYPHS,
+    keys: [
+      {
+        attr: 'unitOpacity',
+        keys: [
+          [0, 0],
+          [0.02, 1],
+        ],
+      },
+      {
+        attr: 'unitGlyph',
+        keys: [
+          [0, 0],
+          [0.5, DECODE_GLYPHS.length - 1],
+          [0.52, -1],
+        ],
+      },
+    ],
+  },
+];
+
+/** A preset's keyframes as a TSX attribute's source, `at` seconds into the text. */
+const keysSource = (keys: [number, number, string?][], at: number) =>
+  `{[${keys.map(([dt, v, ease]) => `{ at: ${num(at + dt)}, value: ${num(v)}${ease ? `, ease: '${ease}'` : ''} }`).join(', ')}]}`;
+
+/** The attributes set_tsx_attrs writes to give a text preset `id` at `at` (seconds into the text): the text's animator
+ * as `written` is taken away first, but for what the preset writes again. */
+export function presetSets(written: ReadonlySet<string>, id: Preset['id'], at: number): { attr: string; value: string | null }[] {
+  const p = PRESETS.find((x) => x.id === id);
+  if (!p) throw new Error(`${id} is not a preset`);
+  const t = Math.max(0, at);
+  const sets: { attr: string; value: string }[] = [
+    { attr: 'split', value: JSON.stringify(p.split) },
+    { attr: 'stagger', value: `{${num(p.stagger)}}` },
+    ...(p.from ? [{ attr: 'staggerFrom', value: JSON.stringify(p.from) }] : []),
+    ...(p.mask ? [{ attr: 'unitMask', value: '{true}' }] : []),
+    ...(p.originY !== undefined ? [{ attr: 'unitOriginY', value: `{${num(p.originY)}}` }] : []),
+    ...(p.glyphs ? [{ attr: 'glyphs', value: JSON.stringify(p.glyphs) }] : []),
+    ...p.keys.map((k) => ({ attr: k.attr, value: keysSource(k.keys, t) })),
+  ];
+  return [...removeAnimator(written).filter((r) => !sets.some((s) => s.attr === r.attr)), ...sets];
+}
