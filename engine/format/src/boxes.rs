@@ -660,11 +660,21 @@ mod tests {
         // in order along the line, each inside the text's box across
         let left = |q: &[[f64; 2]; 4]| q[0][0];
         assert!(left(&t.units[0]) < left(&t.units[1]) && left(&t.units[1]) < left(&t.units[2]));
-        assert!(left(&t.units[0]) >= t.quad[0][0] - 1e-6, "{:?} {:?}", t.units, t.quad);
+        assert!(
+            left(&t.units[0]) >= t.quad[0][0] - 1e-6,
+            "{:?} {:?}",
+            t.units,
+            t.quad
+        );
         // at 0.5 s only the first unit has its look (the others start 1 s and 2 s later): all are 20 px down then;
         // at 1.5 s the first has come back up and the others are still down
         let later = comp.boxes(1.5, &["t"], None).remove(0);
-        assert!((t.units[0][0][1] - later.units[0][0][1] - 20.0).abs() < 1e-6, "{:?} {:?}", t.units, later.units);
+        assert!(
+            (t.units[0][0][1] - later.units[0][0][1] - 20.0).abs() < 1e-6,
+            "{:?} {:?}",
+            t.units,
+            later.units
+        );
         assert!((t.units[1][0][1] - later.units[1][0][1]).abs() < 1e-6);
     }
 
