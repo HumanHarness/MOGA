@@ -7,7 +7,7 @@ import path from 'node:path';
 import { mutateComposition } from './editing.ts';
 import { MG } from '../project.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
-import { isTrackComposition, trackIssues, trackLabels, trackNumber } from '../../core/tracks.ts';
+import { isTrackComposition, trackIssues, trackLocked } from '../../core/tracks.ts';
 import { checkBase, find, partId, placeAll, timeOf } from './timeline-edit.ts';
 import { liftFree } from './timeline-paste.ts';
 import { measureMedia } from '../media-info.ts';
@@ -67,7 +67,6 @@ export const TIMELINE_ADD_OPERATIONS: Operation[] = [
       const length = raw.meta?.duration !== undefined ? fr(raw.meta.duration) : c.frames;
       const tracks = isTrackComposition(raw);
       const trackOf = new Map((raw.tracks ?? []).map((t) => [t.id, t]));
-      const labels = trackLabels(raw.tracks ?? []);
       const placed = placeAll(raw, fps, bpm, length);
       if (i.track !== undefined && !tracks) throw new Error('track is for track compositions: in a layer composition give row');
       if (i.row !== undefined && tracks) throw new Error('row is for layer compositions: in a track composition give track');
@@ -80,8 +79,7 @@ export const TIMELINE_ADD_OPERATIONS: Operation[] = [
       // a track new elements go on: the given one, else the top one, never a locked one
       const top = [...(raw.tracks ?? [])].reverse().find((t) => !t.locked)?.id;
       const onto = i.track ?? top;
-      if (tracks && onto !== undefined && trackOf.get(onto)?.locked)
-        throw coded('track/locked', { n: trackNumber(raw.tracks ?? [], onto) }, `${labels.get(onto)} is locked`);
+      if (tracks && onto !== undefined && trackOf.get(onto)?.locked) throw trackLocked(raw.tracks ?? [], onto);
       const names = new Set(ctx.project.list('compositions'));
       const made_: string[] = [];
       // each item: its element (no id yet), the id it would like, and how many frames it lasts

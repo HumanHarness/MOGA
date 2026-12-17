@@ -337,7 +337,7 @@ export function frameRange(c: Compiled, sel: { element?: string; from?: Time; to
     b = c.frames;
   if (sel.element) {
     const s = groupOf(c, sel.element) ?? layerOf(c, sel.element);
-    if (!s) throw coded('element/missing', { id: sel.element }, `element "${sel.element}" not found`);
+    if (!s) throw new Error(`element "${sel.element}" not found`);
     a = s.startFrame;
     b = s.endFrame;
   }
@@ -782,7 +782,6 @@ function keyedAlong(segs: CompiledSegment[], specs: (EaseSpec | null)[], base: V
 
 export { pathAt } from './pointer-path.ts';
 import { pathAt } from './pointer-path.ts';
-import { coded } from './error-code.ts';
 
 // what layerProps reads of a layer that time does not change, worked out once per layer, tokens and theme (the motion
 // and depth rules ask for every element on every frame of a film)

@@ -60,9 +60,9 @@ test('a failed operation sends its code and values over HTTP; one without a code
   const srv = await listen(createHandler(ctx.project, { registry, ctx }));
   try {
     const base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
-    const taken = await (await requestOperation(base, 'rename', { kind: 'composition', from: 'teaser', to: 'teaser-slash' })).json();
-    assert.ok(!taken.ok && taken.error === 'there is already a composition "teaser-slash"' && taken.ref);
-    assert.deepEqual(!taken.ok && { code: taken.code, args: taken.args }, { code: 'composition/taken', args: { name: 'teaser-slash' } });
+    const taken = await (await requestOperation(base, 'new_composition', { name: 'teaser' })).json();
+    assert.ok(!taken.ok && taken.error.startsWith('composition "teaser" exists already') && taken.ref);
+    assert.deepEqual(!taken.ok && { code: taken.code, args: taken.args }, { code: 'composition/taken', args: { name: 'teaser' } });
     const plain = await (await requestOperation(base, 'rename', { kind: 'component', from: 'no-where', to: 'else-where' })).json();
     assert.ok(!plain.ok && plain.error.startsWith('component "no-where" not found') && plain.code === undefined && plain.args === undefined);
   } finally {

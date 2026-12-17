@@ -4,7 +4,7 @@
 import { mutateComposition } from './editing.ts';
 import { MG } from '../project.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
-import { isTrackComposition, trackIssues, trackLabels, trackNumber } from '../../core/tracks.ts';
+import { isTrackComposition, trackIssues, onLockedTrack, trackLocked } from '../../core/tracks.ts';
 import { checkBase, find, overwriteUnder, partId, placeAll, timeOf, type Placed } from './timeline-edit.ts';
 import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import type { Doc, Layer, Time } from '../../core/types.ts';
@@ -78,7 +78,6 @@ export const TIMELINE_PASTE_OPERATIONS: Operation[] = [
       }
       const tracks = isTrackComposition(target);
       const trackOf = new Map((target.tracks ?? []).map((t) => [t.id, t]));
-      const labels = trackLabels(target.tracks ?? []);
       if (i.overwrite && i.free) throw new Error('overwrite or free, one of them');
       if ((i.track !== undefined || i.overwrite || i.free) && !tracks)
         throw new Error('track, overwrite and free are for track compositions: in a layer composition elements may overlap');
@@ -86,7 +85,7 @@ export const TIMELINE_PASTE_OPERATIONS: Operation[] = [
         const id = i.track ?? el.track;
         if (id === undefined || !trackOf.has(id))
           throw new Error(`"${el.id}" has no track in ${i.composition}: give track (tracks: ${[...trackOf.keys()].join(', ')})`);
-        if (trackOf.get(id)!.locked) throw coded('track/locked', { n: trackNumber(target.tracks ?? [], id) }, `${labels.get(id)} is locked`);
+        if (trackOf.get(id)!.locked) throw trackLocked(target.tracks ?? [], id);
         return id;
       };
       const earliest = Math.min(...picked.map((p) => p.from));
@@ -122,12 +121,7 @@ export const TIMELINE_PASTE_OPERATIONS: Operation[] = [
           const mine = new Set(copies.map((x) => x.id));
           const touch = (x: Placed) => {
             if (x.el.locked) throw coded('element/locked', { id: x.el.id }, `"${x.el.id}" is locked, and the overwrite would change it`);
-            if (x.el.track !== undefined && trackOf.get(x.el.track)?.locked)
-              throw coded(
-                'element/on_locked_track',
-                { id: x.el.id, n: trackNumber(target.tracks ?? [], x.el.track) },
-                `"${x.el.id}" is on ${labels.get(x.el.track)}, which is locked`,
-              );
+            if (x.el.track !== undefined && trackOf.get(x.el.track)?.locked) throw onLockedTrack(target.tracks ?? [], x.el.id, x.el.track);
           };
           for (const el of copies) {
             const now = placeAll(d, fps, bpm, length);

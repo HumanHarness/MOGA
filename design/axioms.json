@@ -50,6 +50,7 @@
         "ops/separate-compositions.ts",
         "core/eases.ts",
         "core/types.ts",
+        "core/error-code.ts",
         "core/chat-ref.ts",
         "core/labels.ts",
         "ops/labels.ts",

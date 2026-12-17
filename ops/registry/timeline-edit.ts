@@ -7,7 +7,7 @@ import { MG, type Project } from '../project.ts';
 import * as history from '../history.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
-import { isTrackComposition, trackIssues, trackLabels, trackNumber } from '../../core/tracks.ts';
+import { isTrackComposition, trackIssues, onLockedTrack, trackLocked } from '../../core/tracks.ts';
 import { sourceOf, type TimedElement, type TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import type { Doc, Layer, Time } from '../../core/types.ts';
 import { coded } from '../../core/error-code.ts';
@@ -267,7 +267,6 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
         const targets = [...new Map(i.elements.map((ref) => [find(placed, ref).el.id, find(placed, ref)])).values()];
         const tracks = isTrackComposition(d);
         const trackOf = new Map((d.tracks ?? []).map((t) => [t.id, t]));
-        const labels = trackLabels(d.tracks ?? []);
         if (i.ripple && !tracks) throw new Error('ripple is for track compositions: in a layer composition each element keeps its own time');
         if (i.ripple && targets.length > 1) throw new Error('a ripple trim moves one element at a time');
         const locked = (el: Layer) => (el.track !== undefined ? trackOf.get(el.track)?.locked : false);
@@ -308,12 +307,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
           const { el } = t;
           if (tracks && t.list !== (d.elements ?? [])) throw new Error(`"${el.id}" is inside a group: trim the group on its track`);
           if (t.inSequence) throw new Error(`"${el.id}" is a part of a sequence: change its dur (edit_elements)`);
-          if (locked(el))
-            throw coded(
-              'element/on_locked_track',
-              { id: el.id, n: trackNumber(d.tracks ?? [], el.track!) },
-              `"${el.id}" is on ${labels.get(el.track!)}, which is locked`,
-            );
+          if (locked(el)) throw onLockedTrack(d.tracks ?? [], el.id, el.track!);
           if (el.locked) throw coded('element/locked', { id: el.id }, `"${el.id}" is locked: unlock it first (set_layers locked false)`);
           const old = edgeOf(t);
           const next = i.to !== undefined ? fr(i.to) : old + fr(i.by!);
@@ -347,12 +341,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
           if (from !== t.from) el.start = timeOf(from - t.offset, fps);
           if (to !== t.to) el.end = timeOf(to - t.offset, fps);
           for (const x of after) {
-            if (locked(x.el))
-              throw coded(
-                'element/on_locked_track',
-                { id: x.el.id, n: trackNumber(d.tracks ?? [], x.el.track!) },
-                `the ripple would move "${x.el.id}" on ${labels.get(x.el.track!)}, which is locked`,
-              );
+            if (locked(x.el)) throw onLockedTrack(d.tracks ?? [], x.el.id, x.el.track!, (l) => `the ripple would move "${x.el.id}" on ${l}, which is locked`);
             const shift = i.edge === 'tail' ? delta : -delta;
             if (x.from + shift < 0) throw new Error(`the ripple would move "${x.el.id}" before the composition`);
             x.el.start = timeOf(x.from + shift, fps);
@@ -392,11 +381,9 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
       const length = raw.meta?.duration !== undefined ? fr(raw.meta.duration) : c.frames;
       const tracks = isTrackComposition(raw);
       const trackOf = new Map((raw.tracks ?? []).map((t) => [t.id, t]));
-      const labels = trackLabels(raw.tracks ?? []);
       if (i.track !== undefined && !tracks) throw new Error('track is for track compositions: a layer composition has a row per element');
       if (i.track !== undefined && !trackOf.has(i.track)) throw new Error(`no track "${i.track}" (tracks: ${[...trackOf.keys()].join(', ')})`);
-      if (i.track !== undefined && trackOf.get(i.track)!.locked)
-        throw coded('track/locked', { n: trackNumber(raw.tracks ?? [], i.track) }, `${labels.get(i.track)} is locked`);
+      if (i.track !== undefined && trackOf.get(i.track)!.locked) throw trackLocked(raw.tracks ?? [], i.track);
       const land = i.overwrite ? 'overwrite' : i.insert ? 'insert' : null;
       if (i.overwrite && i.insert) throw new Error('overwrite or insert, one of them');
       if (land && !tracks) throw new Error(`${land} is for track compositions: in a layer composition elements may overlap`);
@@ -410,12 +397,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
         const t = placed.get(id)!;
         if (t.inSequence) throw new Error(`"${id}" is a part of a sequence: change its dur (edit_elements)`);
         if (tracks && t.list !== (raw.elements ?? [])) throw new Error(`"${id}" is inside a group: move the group on its track`);
-        if (t.el.track !== undefined && trackOf.get(t.el.track)?.locked)
-          throw coded(
-            'element/on_locked_track',
-            { id, n: trackNumber(raw.tracks ?? [], t.el.track) },
-            `"${id}" is on ${labels.get(t.el.track)}, which is locked`,
-          );
+        if (t.el.track !== undefined && trackOf.get(t.el.track)?.locked) throw onLockedTrack(raw.tracks ?? [], id, t.el.track);
         if (t.el.locked) throw coded('element/locked', { id }, `"${id}" is locked: unlock it first (set_layers locked false)`);
         if (t.from + i.by < 0) throw new Error(`"${id}" would start before the composition (${timeOf(t.from + i.by, fps)})`);
       }
@@ -456,11 +438,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
           const touch = (x: Placed) => {
             if (x.el.locked) throw coded('element/locked', { id: x.el.id }, `"${x.el.id}" is locked, and the ${land} would change it`);
             if (x.el.track !== undefined && trackOf.get(x.el.track)?.locked)
-              throw coded(
-                'element/on_locked_track',
-                { id: x.el.id, n: trackNumber(raw.tracks ?? [], x.el.track) },
-                `"${x.el.id}" is on ${labels.get(x.el.track)}, which is locked, and the ${land} would change it`,
-              );
+              throw onLockedTrack(raw.tracks ?? [], x.el.id, x.el.track, (l) => `"${x.el.id}" is on ${l}, which is locked, and the ${land} would change it`);
           };
           const taken = new Set(now.keys());
           const others = [...now.values()].filter((x) => x.list === (d.elements ?? []) && x.el.id !== me.el.id);
@@ -509,19 +487,13 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
       const tracks = isTrackComposition(raw);
       if (i.ripple && !tracks) throw new Error('ripple is for track compositions: in a layer composition each element keeps its own time');
       const trackOf = new Map((raw.tracks ?? []).map((t) => [t.id, t]));
-      const labels = trackLabels(raw.tracks ?? []);
       const placed = placeAll(raw, fps, bpm, length);
       const ids = [...new Set(i.elements.map((ref) => find(placed, ref).el.id))];
       const lockedTrack = (el: Layer) => (el.track !== undefined ? trackOf.get(el.track)?.locked : false);
       for (const id of ids) {
         const t = placed.get(id)!;
         if (t.inSequence) throw new Error(`"${id}" is a part of a sequence: remove it from the sequence (edit_elements)`);
-        if (lockedTrack(t.el))
-          throw coded(
-            'element/on_locked_track',
-            { id, n: trackNumber(raw.tracks ?? [], t.el.track!) },
-            `"${id}" is on ${labels.get(t.el.track!)}, which is locked`,
-          );
+        if (lockedTrack(t.el)) throw onLockedTrack(raw.tracks ?? [], id, t.el.track!);
         if (t.el.locked) throw coded('element/locked', { id }, `"${id}" is locked: unlock it first (set_layers locked false)`);
         if (i.ripple && t.list !== (raw.elements ?? [])) throw new Error(`"${id}" is inside a group: a ripple delete takes elements on a track`);
       }
@@ -587,12 +559,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
       if (cut <= t.from || cut >= t.to) throw new Error(`"${id}" runs ${timeOf(t.from, fps)}–${timeOf(t.to, fps)}: cut strictly inside it`);
       if (tracks && t.list !== (raw.elements ?? [])) throw new Error(`"${id}" is inside a group: split the group on its track`);
       if (t.inSequence) throw new Error(`"${id}" is a part of a sequence: change its dur (edit_elements)`);
-      if (track?.locked)
-        throw coded(
-          'element/on_locked_track',
-          { id, n: trackNumber(raw.tracks ?? [], track.id) },
-          `"${id}" is on ${trackLabels(raw.tracks ?? []).get(track.id)}, which is locked`,
-        );
+      if (track?.locked) throw onLockedTrack(raw.tracks ?? [], id, track.id);
       if (el.locked) throw coded('element/locked', { id }, `"${id}" is locked: unlock it first (set_layers locked false)`);
       if (MG.isGroup(el)) throw new Error(`"${id}" is a composition nested inline: nest it as a composition of its own to split it`);
       const rel = cut - t.from;

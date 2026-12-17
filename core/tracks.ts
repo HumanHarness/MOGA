@@ -3,6 +3,7 @@
 // for the operations that write tracks; the draw order a track composition implies (a higher track on top) is worked
 // out here before anything draws it.
 import type { Doc, Layer, Time, Track } from './types.ts';
+import { coded } from './error-code.ts';
 
 export const isTrackComposition = (d: Pick<Doc, 'timeline'>): boolean => d.timeline === 'tracks';
 
@@ -10,6 +11,14 @@ export const isTrackComposition = (d: Pick<Doc, 'timeline'>): boolean => d.timel
 /** A track's number, counted from 1 as the Studio shows it (Track 2): what a refusal's code carries, so the Studio
  * says it in its language. */
 export const trackNumber = (tracks: readonly Track[], id: string) => tracks.findIndex((t) => t.id === id) + 1;
+
+/** A refusal to change an element on a locked track: the message names the track by its label (`say` words it, by
+ * default `"<id>" is on track 2, which is locked`), the code carries the element and the track's number. */
+export const onLockedTrack = (tracks: readonly Track[], id: string, track: string, say = (label: string) => `"${id}" is on ${label}, which is locked`) =>
+  coded('element/on_locked_track', { id, n: trackNumber(tracks, track) }, say(trackLabels(tracks).get(track)!));
+/** A refusal to change a locked track itself. */
+export const trackLocked = (tracks: readonly Track[], track: string, tail = '') =>
+  coded('track/locked', { n: trackNumber(tracks, track) }, `${trackLabels(tracks).get(track)} is locked${tail}`);
 
 export function trackLabels(tracks: readonly Track[]): Map<string, string> {
   return new Map(tracks.map((t, k) => [t.id, t.name ? `track ${k + 1} (${t.name})` : `track ${k + 1}`]));
