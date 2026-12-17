@@ -57,11 +57,12 @@ test('Kiko on the real MCP server and built-in toolsets: propose, guard, apply t
   for (const mode of [undefined, 'compose', 'edit'] as const) {
     const list = toolset(tools, '', undefined, mode).functions();
     if (mode) assert.ok(JSON.stringify(list.find((x) => x.function.name === 'link')?.function.parameters).includes('"compare"'));
+    // every conversation edits the file; a mode's compact schemas still read cameras and propose mappings
+    assert.ok(!list.some((x) => x.function.name === 'edit_elements'));
+    if (!mode) continue;
     for (const [name, key] of [
       ['get_composition', '"cameras"'],
       ['get_composition', '"frame"'],
-      ['edit_elements', '"order"'],
-      ['edit_elements', '"mapping"'],
       ['element_params', '"proposeMapping"'],
     ] as const) {
       assert.ok(JSON.stringify(list.find((x) => x.function.name === name)?.function.parameters).includes(key));
@@ -73,7 +74,10 @@ test('Kiko on the real MCP server and built-in toolsets: propose, guard, apply t
     if (r.isError) throw Error(s);
     return JSON.parse(s);
   }
-  const change = (...elements: object[]) => call('edit_elements', { composition: target.composition, elements });
+  // the guards on a mapping are the Studio's: the person edits elements there, an agent writes the file
+  const studio = createContext(dir);
+  t.after(() => studio.renderer.close());
+  const change = (...elements: object[]) => registry.run('edit_elements', { composition: target.composition, elements }, studio);
   const read = (args: object = {}) => call('element_params', { ...target, ...args }) as Promise<ElementParams>;
   const info = await read();
   assert.equal(info.drivers?.[0]?.element, 'drift');
@@ -99,7 +103,8 @@ test('Kiko on the real MCP server and built-in toolsets: propose, guard, apply t
     await assert.rejects(change({ element: 'kiko', props: { x: 0 } }, { element: 'twin', ...refuse }), /driven|slider/);
     assert.equal(source(), before);
   }
-  await change({ element: 'twin', mapping: proposed });
+  // an agent applies the proposal by writing its value over the text it replaces
+  await call('put_composition', { name: target.composition, tsx: before.replace(plan.expected!, plan.value) });
   await assert.rejects(change({ element: 'twin', mapping: proposed }), /changed/);
   for (const t of [0, 0.5, 1]) {
     assert.equal((await read({ t })).now?.yaw, t * 31);
@@ -218,13 +223,13 @@ test('Seven controls, a shared expression and a safe disconnect through MCP', as
     }),
   );
   const { tools } = await c.listTools();
+  // the person keys the rig's controls in the Studio; the agent changes the file
+  const studio = createContext(dir);
+  t.after(() => studio.renderer.close());
+  const key = (elements: object[]) => registry.run('edit_elements', { composition: 'acceptance', elements }, studio);
   for (const mode of [undefined, 'compose', 'edit'] as const) {
-    const list = toolset(tools, '', undefined, mode).functions();
-    for (const name of ['link_value', 'add_null'])
-      assert.ok(
-        list.find((x) => x.function.name === name),
-        name,
-      );
+    const s = toolset(tools, '', undefined, mode);
+    for (const name of ['link_value', 'add_null']) assert.ok(mode ? s.functions().find((x) => x.function.name === name) : s.has(name), name);
   }
   async function call(name: string, args: object) {
     const r = await c.callTool({ name, arguments: { composition: 'acceptance', ...args } });
@@ -272,37 +277,33 @@ test('Seven controls, a shared expression and a safe disconnect through MCP', as
   assert.equal(source(), kept);
   await call('link_value', { element: 'twin', attr: 'yaw', expected: yaw.expected, detachAt: 0 });
   assert.equal((await read('twin')).now!.yaw, 14);
-  await call('edit_elements', {
-    elements: [
-      {
-        element: 'rig',
-        keyframes: {
-          turn: [
-            { t: 0, v: 10 },
-            { t: 1, v: 25 },
-          ],
-        },
+  await key([
+    {
+      element: 'rig',
+      keyframes: {
+        turn: [
+          { t: 0, v: 10 },
+          { t: 1, v: 25 },
+        ],
       },
-    ],
-  });
+    },
+  ]);
   assert.equal((await read('kiko', 1)).now!.yaw, 25);
-  await call('edit_elements', {
-    elements: [
-      {
-        element: 'rig',
-        keyframes: {
-          blinkOn: [
-            { t: 0, v: false },
-            { t: 1, v: true },
-          ],
-          accent: [
-            { t: 0, v: '#ff6600' },
-            { t: 1, v: '#00ccff' },
-          ],
-        },
+  await key([
+    {
+      element: 'rig',
+      keyframes: {
+        blinkOn: [
+          { t: 0, v: false },
+          { t: 1, v: true },
+        ],
+        accent: [
+          { t: 0, v: '#ff6600' },
+          { t: 1, v: '#00ccff' },
+        ],
       },
-    ],
-  });
+    },
+  ]);
   const end = await read('twin', 1),
     start = await read('twin', 0);
   assert.equal(end.now!.blink, true);
@@ -311,7 +312,10 @@ test('Seven controls, a shared expression and a safe disconnect through MCP', as
   const driven = (await read('kiko')).params.find((p) => p.name === 'yaw')!;
   assert.equal(driven.mapping?.min, -60);
   assert.equal(driven.mapping?.max, 60);
-  await call('edit_elements', { elements: [{ element: 'kiko', mapping: { attr: 'yaw', expected: driven.expected, high: 30, low: -30 } }] });
+  const narrow = (await call('element_params', { element: 'kiko', proposeMapping: { attr: 'yaw', expected: driven.expected, high: 30, low: -30 } }))
+    .proposal as { expected: string; value: string };
+  const put = await c.callTool({ name: 'put_composition', arguments: { name: 'acceptance', tsx: source().replace(narrow.expected, narrow.value) } });
+  assert.ok(!put.isError, JSON.stringify(put.content));
   assert.equal((await read('kiko', 1)).now!.yaw, 12.5);
   assert.equal((await read('twin', 1)).now!.yaw, 14);
   await assert.rejects(link('turn', 'turn', 'rig'));

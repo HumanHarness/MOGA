@@ -473,6 +473,7 @@
       "level": 7,
       "modules": [
         "ops/registry.ts",
+        "ops/open-chats.ts",
         "ops/market-source.ts",
         "core/operation-rpc.ts",
         "core/library-rpc.ts",

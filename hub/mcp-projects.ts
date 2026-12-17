@@ -137,7 +137,6 @@ const chatgptTitles: Record<string, string> = {
   get_composition: 'Read a composition',
   timeline: 'Inspect a composition at a time',
   trail: 'Read review threads and changes',
-  edit_elements: 'Edit composition elements',
   new_composition: 'Create an empty composition',
   put_composition: 'Create or replace a composition',
   note: 'Add or resolve a review note',
@@ -160,7 +159,7 @@ async function coreTools(chatgpt: boolean) {
       title,
       description: o.description,
       inputSchema: { ...input, type: 'object', properties: { project: PROJECT_ARG, ...input.properties }, required: ['project', ...(input.required ?? [])] },
-      annotations: o.mutates ? edit(label, chatgpt && ['edit_elements', 'put_composition', 'add_code'].includes(n)) : read(label),
+      annotations: o.mutates ? edit(label, chatgpt && ['put_composition', 'add_code'].includes(n)) : read(label),
     };
   });
 }
@@ -187,7 +186,7 @@ const data = (v: unknown) => ({
 });
 
 const INSTRUCTIONS = `MOGA makes motion videos that people and agents edit as data. This server reaches the person's cloud projects: each is one document that every open copy of it (the MOGA app, a browser, an agent) edits at once.
-Start with list_projects, then open_project for what a project holds and read_file for a composition or any document. list_media says what each media file is and whether its bytes are in the cloud. create_project makes a project; the operations (get_composition, edit_elements, put_composition…, and load_tools with run for the rest) change one as MOGA's own Agent does, and every open copy sees each change at once. To show it moving, render it or look at a frame, give the person open_in_moga's web link: it opens in any browser, the one built into Claude's or ChatGPT's desktop app included. search_components, get_component, search_media and get_tokens search MOGA Hub's public components and media.`;
+Start with list_projects, then open_project for what a project holds and read_file for a composition or any document. list_media says what each media file is and whether its bytes are in the cloud. create_project makes a project; a composition is a TSX file: read it with get_composition and write it back whole with put_composition, which answers what does not compile; the other operations (load_tools with run) change one as MOGA's own Agent does, and every open copy sees each change at once. To show it moving, render it or look at a frame, give the person open_in_moga's web link: it opens in any browser, the one built into Claude's or ChatGPT's desktop app included. search_components, get_component, search_media and get_tokens search MOGA Hub's public components and media.`;
 
 /** A project the person may read, as its room has it now; a string says why not. */
 async function project(env: Env, who: Who, id: unknown): Promise<{ id: string; name: string; owner: string; rev: number; files: Files } | string> {
