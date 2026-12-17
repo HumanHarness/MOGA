@@ -1,7 +1,7 @@
 // A split text's units over the preview's frame (docs/decisions/text-animators.md §5): while a picked text's 逐字动画
 // group shows on the timeline, or one of its unit keyframes is picked, each unit's box as the engine drew it at the
-// playhead (PreviewBox `units`), faint with its place in the order the units start, the ones moving now outlined in the
-// primary colour. The DOM stage says no units, so nothing is drawn over it.
+// playhead (PreviewBox `units`), a faint tint with its place in the order the units start, the ones moving now a
+// stronger tint of the primary colour. The DOM stage says no units, so nothing is drawn over it.
 import { computed, Text, View } from 'nsh';
 import { boundsOf } from '../../core/preview-boxes.ts';
 import { isUnitValue, unitMarks } from '../../core/text-animator.ts';
@@ -42,7 +42,7 @@ export function UnitsOnStage(props: { boxes: FollowedBox[] | null; k: number }) 
       {shown().map((t) =>
         t.units.map((u, i) => (
           <View
-            class={`absolute rounded-(--radius-xs) border ${u.moving ? 'border-primary' : 'border-primary/30'}`}
+            class={`absolute rounded-(--radius-xs) ${u.moving ? 'bg-primary/30' : 'bg-primary/10'}`}
             style={{
               left: u.r.x0 * props.k,
               top: u.r.y0 * props.k,
