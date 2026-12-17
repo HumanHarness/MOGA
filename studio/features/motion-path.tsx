@@ -152,7 +152,7 @@ export function pathRelease(): boolean {
 
 /** The path over the frame (width: the frame's on screen). While a square is dragged, the stretches either side of it
  * bend to its new place. */
-export function MotionPathView(props: { width: number }) {
+export function MotionPathView(props: { width: number; area?: { x: number; y: number; w: number; h: number } }) {
   const k = () => props.width / (timeline()?.width ?? 1920);
   // each keyframe's square also as a view, named for tests (the frame's press finds it: pathPress)
   // (not moved while dragged: a view drawn anew would lose the pointer; the canvas draws the square where it goes)
@@ -167,15 +167,22 @@ export function MotionPathView(props: { width: number }) {
           testID={`motion-key-${q.i}`}
         />
       ))}
+      {/* over the canvas around the frame too (`area`, in the frame's points): a path that leaves the frame is drawn there */}
       <Canvas
-        class="absolute inset-0"
-        style={{ pointerEvents: 'none' }}
+        class="absolute"
+        style={
+          props.area
+            ? { left: props.area.x, top: props.area.y, width: props.area.w, height: props.area.h, pointerEvents: 'none' }
+            : { left: 0, top: 0, right: 0, bottom: 0, pointerEvents: 'none' }
+        }
         testID="motion-path"
         accessibilityLabel={tr('preview.motion_path')}
         draw={(cx, size) => {
           cx.clearRect(0, 0, size.width, size.height);
           const path = motionPath();
           if (!path) return;
+          cx.save();
+          cx.translate(-(props.area?.x ?? 0), -(props.area?.y ?? 0));
           const s = k();
           const d = dragging();
           const moved = (q: Pt, t: number): Pt => {
@@ -216,6 +223,7 @@ export function MotionPathView(props: { width: number }) {
             cx.lineWidth = 1.5;
             cx.strokeRect(x - KEY / 2, y - KEY / 2, KEY, KEY);
           }
+          cx.restore();
         }}
       />
     </If>

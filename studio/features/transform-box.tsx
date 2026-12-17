@@ -134,23 +134,34 @@ export function transformCancel() {
   if (d?.moved) cancelTransform(d.held);
 }
 
-/** The box, its handles and anchor, and the lines a move snapped to, over the frame (width: the frame's on screen). */
-export function TransformBox(props: { width: number }) {
+/** The box, its handles and anchor, and the lines a move snapped to, over the frame (width: the frame's on screen) and,
+ * given `area` (the canvas around it, in the frame's points), over that too: a box dragged off the frame keeps its
+ * handles there. */
+export function TransformBox(props: { width: number; area?: { x: number; y: number; w: number; h: number } }) {
   const k = () => props.width / (timeline()?.width ?? 1920);
   const boxes = () => {
     const held = transformShown();
     return held ? changed(held.boxes, held.change) : pickedBoxes();
   };
+  const area = () => props.area ?? null;
   return (
     <Canvas
-      class="absolute inset-0"
-      style={{ pointerEvents: 'none' }}
+      class="absolute"
+      style={
+        area()
+          ? { left: area()!.x, top: area()!.y, width: area()!.w, height: area()!.h, pointerEvents: 'none' }
+          : { left: 0, top: 0, right: 0, bottom: 0, pointerEvents: 'none' }
+      }
       testID="transform-box"
       accessibilityLabel={tr('preview.transform_box')}
       draw={(cx, size) => {
         cx.clearRect(0, 0, size.width, size.height);
         const bs = boxes();
         if (!bs.length) return;
+        // drawn in the frame's points, its top left where the frame's is
+        const [ox, oy] = [area()?.x ?? 0, area()?.y ?? 0];
+        cx.save();
+        cx.translate(-ox, -oy);
         const s = k();
         const edge = token('primary') as string;
         const at = ([x, y]: Pt): Pt => [x * s, y * s];
@@ -162,15 +173,15 @@ export function TransformBox(props: { width: number }) {
           cx.strokeStyle = edge;
           cx.stroke();
         };
-        // the lines a move snapped to, across the frame
+        // the lines a move snapped to, across the canvas
         cx.setLineDash([4, 4]);
         cx.lineWidth = 1;
         cx.strokeStyle = edge;
         for (const g of dragging()?.guides ?? []) {
           cx.beginPath();
           const across = g.axis === 'x';
-          cx.moveTo(across ? g.at * s : 0, across ? 0 : g.at * s);
-          cx.lineTo(across ? g.at * s : size.width, across ? size.height : g.at * s);
+          cx.moveTo(across ? g.at * s : ox, across ? oy : g.at * s);
+          cx.lineTo(across ? g.at * s : ox + size.width, across ? oy + size.height : g.at * s);
           cx.stroke();
         }
         cx.setLineDash([]);
@@ -199,7 +210,7 @@ export function TransformBox(props: { width: number }) {
         cx.fill();
         cx.lineWidth = 1.5;
         cx.stroke();
-        if (bs.length > 1) return;
+        if (bs.length > 1) return cx.restore();
         // the anchor: a ring with a cross, as After Effects draws it
         const [ax, ay] = at(anchorAt(box));
         cx.beginPath();
@@ -210,6 +221,7 @@ export function TransformBox(props: { width: number }) {
         cx.lineTo(ax, ay + HANDLE);
         cx.lineWidth = 1.5;
         cx.stroke();
+        cx.restore();
       }}
     />
   );
