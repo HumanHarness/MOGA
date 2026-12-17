@@ -7,7 +7,8 @@
 import { signal, Storage, untracked } from 'nsh';
 import { base, rpc } from '../api';
 import { here, perScope, scoped, scopedComputed } from '../scope';
-import { activeTab, composition, playhead, playing, tell, timeline, tsxOpen } from '../store';
+import { activeTab, composition, playhead, playing, tell, timeline, tsxOpen, uiLocale } from '../store';
+import { attrLabel, namedParams } from './attr-labels';
 import { t as tr } from 'nsh/i18n';
 import { paramWrites, paramsVersion } from '../timeline-read';
 import { LABELS, type Label } from '../ui/labels';
@@ -118,14 +119,19 @@ function settled(): Promise<void> {
 
 /** The element in front's values and keyframes: its tab's element, asked again when the document changes. The last
  * answer stays while the next one comes. */
-export const params = scopedComputed<Params | null>(() => tsxFront() ?? dataOf(paramsSync()) ?? null);
+export const params = scopedComputed<Params | null>(() => {
+  const tsx = tsxFront();
+  if (tsx) return tsx;
+  const p = dataOf(paramsSync());
+  return p ? namedParams(p, uiLocale()) : null;
+});
 
 /** A composition in TSX in front (its tab): its node values with keyframes, read from the file's tree as it was last
  * read or written (tsx-keys.ts), the values of the play bar's keyframe row; null in any other tab. Worked out as
  * `params` reads it, which keeps it until the tree changes. */
 const tsxFront = (): Params | null => {
   const o = activeTab()?.kind === 'tsx' ? tsxOpen() : null;
-  return o ? tsxParams(o.path, o.tree, true) : null;
+  return o ? tsxParams(o.path, o.tree, true, attrLabel) : null;
 };
 
 /** What the keyframe row's values belong to and its changes are made on: the element in front (valueFocus), or a

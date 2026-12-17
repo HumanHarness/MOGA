@@ -273,6 +273,8 @@ pub struct Renderer {
     mip_pipes: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     /// the pass that turns NV12 frames into RGB, made when the first comes
     yuv: Option<crate::yuv::Yuv>,
+    /// the buffers decoders stage frames in for this device (`media::staging`)
+    staging: std::sync::Arc<crate::media::staging::Ring>,
     frame: u64,
     observation: Option<Box<Observation>>,
     layout_budget_percent: u32,
@@ -521,7 +523,9 @@ impl Renderer {
         let opened = crate::windows_surface::enable(&device).then(HashMap::new);
         #[cfg(all(feature = "libav", target_os = "linux"))]
         let cuda = crate::linux_surface::Link::new(&device);
+        let staging = crate::media::staging::share(&device);
         Self {
+            staging,
             device,
             queue,
             group0,
@@ -1323,14 +1327,28 @@ impl Renderer {
     /// last two frames did not draw (a video's earlier frames).
     fn upload(&mut self, prims: &Prims) {
         let frame = self.frame;
+        // hands back the buffers of frames staged for this device that the GPU has read (`media::staging`)
+        let _ = self.device.poll(wgpu::PollType::Poll);
+        // every picture's copies and conversions, in one submission
+        let mut enc = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("moga-gpu pictures"),
+            });
+        let mut staged = Vec::new();
         for pic in &prims.pictures {
             if let Some(t) = self.textures.get_mut(&pic.id) {
                 t.used = frame;
                 continue;
             }
-            let (texture, copied) = match self.shared_texture(pic) {
+            let (texture, copied) = match self.shared_texture(&mut enc, pic) {
                 Some(t) => t,
-                None => (self.uploaded(pic), true),
+                None => {
+                    let taken = crate::media::staging::take(pic, &self.staging);
+                    let texture = self.uploaded(&mut enc, pic, taken.as_ref());
+                    staged.extend(taken);
+                    (texture, true)
+                }
             };
             let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
@@ -1360,6 +1378,13 @@ impl Renderer {
                 },
             );
         }
+        self.queue.submit([enc.finish()]);
+        if let Some(yuv) = self.yuv.as_mut() {
+            yuv.submitted();
+        }
+        staged
+            .into_iter()
+            .for_each(crate::media::staging::Taken::recycle);
         for id in small_pictures(prims) {
             if self.textures.get(&id).is_some_and(|t| t.mips.is_none()) {
                 let mips = self.mipped(id);
@@ -1679,7 +1704,11 @@ impl Renderer {
     /// BGRA buffer is sampled as it is (false: the texture is the buffer's); a Y′CbCr one's planes are turned into a
     /// texture of the picture's layout on the GPU (true: a texture of the renderer's, kept for the next).
     #[cfg(target_vendor = "apple")]
-    fn shared_texture(&mut self, pic: &crate::media::Picture) -> Option<(wgpu::Texture, bool)> {
+    fn shared_texture(
+        &mut self,
+        enc: &mut wgpu::CommandEncoder,
+        pic: &crate::media::Picture,
+    ) -> Option<(wgpu::Texture, bool)> {
         use crate::apple_surface::texture_from_pixel_buffer;
         let s = pic.surface.as_ref()?;
         let Some(planes) = s.1 else {
@@ -1702,6 +1731,7 @@ impl Renderer {
         yuv.convert_planes(
             &self.device,
             &self.queue,
+            enc,
             &y,
             &uv,
             planes.reading(pic.colour),
@@ -1900,7 +1930,11 @@ impl Renderer {
     /// turned into RGB in a spare texture of its size. None for any other picture, or when this device cannot open
     /// it (then it is copied back and uploaded as before; one refusal stops trying).
     #[cfg(windows)]
-    fn shared_texture(&mut self, pic: &crate::media::Picture) -> Option<(wgpu::Texture, bool)> {
+    fn shared_texture(
+        &mut self,
+        enc: &mut wgpu::CommandEncoder,
+        pic: &crate::media::Picture,
+    ) -> Option<(wgpu::Texture, bool)> {
         let s = pic.shared.as_ref()?;
         let crate::media::Layout::Nv12(matrix) = pic.layout else {
             return None;
@@ -1929,6 +1963,7 @@ impl Renderer {
         yuv.convert_views(
             &self.device,
             &self.queue,
+            enc,
             &y,
             &uv,
             None,
@@ -1942,7 +1977,11 @@ impl Renderer {
     /// turned into RGB in a spare texture of its size. None for any other picture, or when this device cannot take it
     /// (then it is downloaded and uploaded as before; one failure stops trying).
     #[cfg(all(feature = "libav", target_os = "linux"))]
-    fn shared_texture(&mut self, pic: &crate::media::Picture) -> Option<(wgpu::Texture, bool)> {
+    fn shared_texture(
+        &mut self,
+        enc: &mut wgpu::CommandEncoder,
+        pic: &crate::media::Picture,
+    ) -> Option<(wgpu::Texture, bool)> {
         let frame = pic.cuda.as_ref()?;
         let crate::media::Layout::Nv12(matrix) = pic.layout else {
             return None;
@@ -1962,6 +2001,7 @@ impl Renderer {
         let read = yuv.convert_buffer(
             &self.device,
             &self.queue,
+            enc,
             &buffer,
             rows,
             (pic.width, pic.height),
@@ -1979,12 +2019,22 @@ impl Renderer {
         windows,
         all(feature = "libav", target_os = "linux")
     )))]
-    fn shared_texture(&mut self, _: &crate::media::Picture) -> Option<(wgpu::Texture, bool)> {
+    fn shared_texture(
+        &mut self,
+        _: &mut wgpu::CommandEncoder,
+        _: &crate::media::Picture,
+    ) -> Option<(wgpu::Texture, bool)> {
         None
     }
 
-    /// A texture holding a copy of the picture's pixels: a spare one of its size and format, or a new one.
-    fn uploaded(&mut self, pic: &crate::media::Picture) -> wgpu::Texture {
+    /// A texture holding a copy of the picture's pixels: a spare one of its size and format, or a new one. Copied from
+    /// `staged`, the buffer its decoder staged them in, on `enc`, else from its pixels.
+    fn uploaded(
+        &mut self,
+        enc: &mut wgpu::CommandEncoder,
+        pic: &crate::media::Picture,
+        staged: Option<&crate::media::staging::Taken>,
+    ) -> wgpu::Texture {
         let norm16 = self
             .device
             .features()
@@ -1993,7 +2043,7 @@ impl Renderer {
         let mut converted = None;
         if let Some(packed) = pic.yuv() {
             if !packed.planes.sixteen || norm16 {
-                return self.yuv_texture(pic, packed);
+                return self.yuv_texture(enc, pic, packed, staged);
             }
             let mut rgba = crate::yuv::rgba16(
                 packed,
@@ -2047,7 +2097,9 @@ impl Renderer {
                 texture_binding_view_dimension: None,
             }),
         };
-        if pic.width > 0 && pic.height > 0 {
+        if let Some(staged) = staged {
+            staged.copy(enc, 0, &texture);
+        } else if pic.width > 0 && pic.height > 0 {
             // from Y′CbCr: premultiplied above where it has alpha
             let packed = match converted {
                 Some(rgba) => std::borrow::Cow::Owned(rgba),
@@ -2081,14 +2133,24 @@ impl Renderer {
     /// A Y′CbCr frame, turned into RGB on the GPU (`crate::yuv`), in a spare texture of its size or a new one.
     fn yuv_texture(
         &mut self,
+        enc: &mut wgpu::CommandEncoder,
         pic: &crate::media::Picture,
         packed: crate::yuv::Packed,
+        staged: Option<&crate::media::staging::Taken>,
     ) -> wgpu::Texture {
         let texture = self.yuv_target(pic);
         let yuv = self
             .yuv
             .get_or_insert_with(|| crate::yuv::Yuv::new(&self.device));
-        yuv.convert(&self.device, &self.queue, pic, packed, &texture);
+        yuv.convert(
+            &self.device,
+            &self.queue,
+            enc,
+            pic,
+            packed,
+            staged,
+            &texture,
+        );
         texture
     }
 
@@ -2489,6 +2551,57 @@ mod tests {
         // transparent at the left, so black there; colour at the right
         assert!(gpu[..4].iter().take(3).all(|&c| c == 0), "{:?}", &gpu[..4]);
         assert!(gpu[(w - 1) * 4..w * 4].iter().take(3).any(|&c| c > 20));
+    }
+
+    /// A frame its decoder staged (`media::staging`), its rows padded in the buffer, draws as the same frame uploaded
+    /// from its pixels; its buffer comes back once the GPU has read it, and the next frame is staged in it rather than
+    /// in a new one.
+    #[test]
+    fn a_staged_frame_draws_as_its_pixels_and_its_buffer_comes_back() {
+        use crate::media::{Layout, Picture, YuvMatrix};
+        // 100 wide: no row is a multiple of the 256 bytes a copy's rows start at
+        let (w, h) = (100u32, 30u32);
+        let nv12: Vec<u8> = (0..Layout::Nv12(YuvMatrix::Bt709).bytes(w, h))
+            .map(|i| (16 + (i * 7) % 220) as u8)
+            .collect();
+        let rgba: Vec<u8> = (0..w * h * 4)
+            .map(|i| if i % 4 == 3 { 255 } else { (i * 5 % 256) as u8 })
+            .collect();
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let mut r = Renderer::new(device, queue);
+        for (layout, px) in [
+            (Layout::Nv12(YuvMatrix::Bt709), nv12),
+            (Layout::Rgba8, rgba),
+        ] {
+            let picture = || {
+                let mut p = Picture::new(w, h, layout, px.clone(), 0);
+                p.opaque = true;
+                p
+            };
+            let ground = [0.0, 0.0, 0.0, 1.0];
+            let plain = drawn_by(&mut r, picture(), 1.0, w, ground);
+            let mut staged = picture();
+            r.staging.stage(&mut staged);
+            assert!(staged.staged.is_some(), "{layout:?} was not staged");
+            // the buffers the frames before were staged in, free
+            let (before, _) = r.staging.kept();
+            assert_eq!(
+                drawn_by(&mut r, staged, 1.0, w, ground),
+                plain,
+                "{layout:?}"
+            );
+            r.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            let (free, bytes) = r.staging.kept();
+            assert_eq!(free, before + 1, "{layout:?}'s buffer came back");
+            let mut next = picture();
+            r.staging.stage(&mut next);
+            assert_eq!(
+                r.staging.kept(),
+                (before, bytes),
+                "{layout:?} staged in the same buffer"
+            );
+        }
     }
 
     #[test]
