@@ -30,6 +30,13 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: node scripts/changes.ts "$BASE" >> "$GITHUB_OUTPUT"
+  check:
+    # Keep the required check green only when both groups pass.
+    needs: [changes, fast]
+    if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.fast.result }}" = success
   fast:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
@@ -55,21 +62,9 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - run: pnpm exec playwright install --only-shell chromium
-      - run: pnpm check:fast
-        if: matrix.group == 'other'
+      - run: pnpm ${{ matrix.group == 'monkey' && 'test' || 'check:fast' }}
         env:
-          MOGA_FAST_GROUP: other
-      - run: pnpm test
-        if: matrix.group == 'monkey'
-        env:
-          MOGA_FAST_GROUP: monkey
-  # Keep the required check green only when both groups pass.
-  check:
-    needs: [changes, fast]
-    if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
-    runs-on: ubuntu-latest
-    steps:
-      - run: test "${{ needs.fast.result }}" = success
+          MOGA_FAST_GROUP: ${{ matrix.group }}
   web:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
