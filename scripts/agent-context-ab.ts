@@ -10,6 +10,7 @@
 //   node scripts/agent-context-ab.ts [reps=2] [arms=whole,outline,bare,auto]   (OPENCODE_GO_API_KEY; NODE_USE_ENV_PROXY=1)
 //   BENCH_MODELS=deepseek-v4.1-flash,deepseek-v4-pro,glm-5.3-flash   BENCH_TASKS=review,words   BENCH_TIMEOUT=300
 //   tobs-type and tobs-action mix local keyframes and layout edits and check both films in examples/tobs.
+//   tobs-query checks the entire reply to a JSON-only question and that neither film was edited.
 //   Tasks: review, words, build, other on the tobs teaser; section, nodes, arc, range, keys, cut on teaser-slash; nested
 //   (a moment in a nested composition) and media (a library picture) on examples/sample; pauses and retake on a
 //   talking-head track composition (issue #1865). dense-range, dense-key, dense-media, dense-track and dense-pair
@@ -19,7 +20,7 @@
 // Writes out/bench/agent-context-ab.json: per conversation done, why not, and per message seconds, requests, tool
 // calls, input, cached and output tokens and its price.
 import { execFileSync } from 'node:child_process';
-import { mixedTasks } from './bench-tobs.ts';
+import { mixedTasks, queryTask } from './bench-tobs.ts';
 import { denseFixture, denseTasks } from './bench-dense.ts';
 import { benchKey } from './bench-key.ts';
 import fs from 'node:fs';
@@ -119,7 +120,7 @@ type Task = {
   /** the compositions its check reads, after the conversation and (base) in the fixture */
   reads?: string[];
   turns: Turn[];
-  done: (r: Reads, base: Reads) => string | true;
+  done: (r: Reads, base: Reads, reply?: string) => string | true;
 };
 const miss = (...xs: (string | false)[]) => xs.filter(Boolean).join('; ') || true;
 /** Where an element's keyframes start on the composition's clock, or its start when it has none. */
@@ -142,6 +143,7 @@ const KICKER = 'teaser-slash/intro/intro-look/intro-frame/intro-world/kicker';
 const TASKS: Task[] = [
   ...denseTasks,
   ...mixedTasks,
+  queryTask,
   {
     // a review: each message points at something
     id: 'review',
@@ -662,6 +664,7 @@ for (let rep = 0; rep < REPS; rep++)
         const chat = chats.create({ engine: 'deepseek', model }, task.open ?? 'teaser');
         const p = PRICES[model]!;
         const turns: Record<string, unknown>[] = [];
+        let lastReply: string | undefined;
         for (const turn of task.turns) {
           const quotes = [...(turn.quotes ?? [])];
           if (turn.note) {
@@ -681,6 +684,7 @@ for (let rep = 0; rep < REPS; rep++)
               ...(quotes.length ? { quotes } : {}),
               ...(turn.refs ? { refs: turn.refs } : {}),
             });
+            lastReply = reply.text;
             status = reply.status === 'error' ? `error: ${(reply as { error?: string }).error ?? reply.text}` : reply.status;
           } catch (e) {
             status = `error: ${e instanceof Error ? e.message : e}`;
@@ -705,7 +709,7 @@ for (let rep = 0; rep < REPS; rep++)
         }
         let done: string | true;
         try {
-          done = task.done(await readAll(dir, reads), await readAll(fixture, reads));
+          done = task.done(await readAll(dir, reads), await readAll(fixture, reads), lastReply);
         } catch (e) {
           done = `check threw: ${e instanceof Error ? e.message : e}`;
         }

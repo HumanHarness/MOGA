@@ -5,8 +5,9 @@ import { isKeys, plain, type Read } from './bench-tsx.ts';
 type Change = [element: string, attr: string, value: number, at?: number];
 type Reads = Record<string, Read>;
 
+const reads = ['teaser', 'teaser-slash'];
+
 function mixedEdit(id: string, open: string, text: string, changes: Change[]) {
-  const reads = ['teaser', 'teaser-slash'];
   return {
     id,
     open,
@@ -74,3 +75,25 @@ export const mixedTasks = [
     ],
   ),
 ];
+
+// A tool call's preamble is also part of the reply. Parse the same text a caller would receive.
+export const queryTask = {
+  id: 'tobs-query',
+  open: 'teaser-slash',
+  reads,
+  turns: [{ text: '不要修改工程。只返回一个 JSON 数组，依次给出开场 headline 的 unitY 和片尾 logo 的 letterSpacing 各自第一个关键帧的数值。' }],
+  done(result: Reads, base: Reads, reply?: string): true | string {
+    if (reads.some((name) => !isDeepStrictEqual(result[name]!.tree, base[name]!.tree))) return 'Unexpected edit';
+    const first = (id: string, attr: string) => {
+      const keys = base['teaser-slash']!.all.find((p) => p.id === id)?.attrs[attr];
+      if (!isKeys(keys)) throw new Error(`Missing animation on ${id}.${attr}`);
+      return keys[0]!.value;
+    };
+    const expected = [first('headline', 'unitY'), first('logo', 'letterSpacing')];
+    try {
+      return isDeepStrictEqual(JSON.parse(reply ?? ''), expected) || 'Wrong keyframe values';
+    } catch {
+      return 'Expected a JSON-only reply';
+    }
+  },
+};
