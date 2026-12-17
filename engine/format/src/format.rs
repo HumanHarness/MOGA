@@ -2065,16 +2065,27 @@ pub fn collapse_spaces(text: &str) -> String {
     out
 }
 
-/// A colour keyframe's value: premultiplied sRGB, or a colour token, read in the scheme and theme it is shown in.
+/// A colour or gradient key. Resolve tokens in the scheme and theme being drawn.
 #[derive(Debug, Clone, PartialEq)]
 pub enum KeyColor {
     Rgba([f32; 4]),
     Token(Arc<str>),
+    Gradient(Arc<crate::paint::Gradient>),
 }
 
 impl KeyColor {
-    fn rgba(&self) -> [f32; 4] {
-        match self {
+    fn gradient(&self, css: &str) -> Option<std::borrow::Cow<'_, crate::paint::Gradient>> {
+        let Self::Gradient(g) = self else { return None };
+        Some(if css.contains('{') {
+            std::borrow::Cow::Owned(crate::paint::Gradient::parse(&shown(css)).ok()?)
+        } else {
+            std::borrow::Cow::Borrowed(g)
+        })
+    }
+
+    fn rgba(&self) -> Option<[f32; 4]> {
+        Some(match self {
+            Self::Gradient(_) => return None,
             Self::Rgba(c) => *c,
             Self::Token(name) => {
                 let (scheme, theme) = LOOK.get();
@@ -2082,7 +2093,7 @@ impl KeyColor {
                 let c = |shift: u32| ((v >> shift) & 0xff) as f32 / 255.0;
                 [c(16), c(8), c(0), 1.0]
             }
-        }
+        })
     }
 }
 
@@ -3701,6 +3712,8 @@ pub enum Type {
 
 #[derive(Clone, Copy)]
 struct Spec {
+    /// The renderer can lay a gradient over this colour's box.
+    gradient: bool,
     name: &'static str,
     ty: Type,
     /// can be keyframed
@@ -3713,10 +3726,18 @@ const COMPONENT_CONST: Spec = p("const", Type::Number, true, None);
 
 const fn p(name: &'static str, ty: Type, keys: bool, range: Option<(f64, f64)>) -> Spec {
     Spec {
+        gradient: false,
         name,
         ty,
         keys,
         range,
+    }
+}
+
+const fn paint(name: &'static str) -> Spec {
+    Spec {
+        gradient: true,
+        ..p(name, Type::Color, false, None)
     }
 }
 
@@ -3823,8 +3844,8 @@ const LABELS: [&str; 8] = [
 const BLEND: Spec = p("blend", Type::Blend, true, None);
 const BOOLEAN: &[Spec] = &[DRAW[0], DRAW[1], DRAW[2], DRAW[3], DRAW[4], DRAW[5]];
 const DRAW: [Spec; 6] = [
-    p("fill", Type::Color, false, None),
-    p("stroke", Type::Color, false, None),
+    paint("fill"),
+    paint("stroke"),
     p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
     p("trimStart", Type::Number, true, Some((0.0, 1.0))),
     p("trimEnd", Type::Number, true, Some((0.0, 1.0))),
@@ -3925,8 +3946,8 @@ const IMAGE: &[Spec] = &[
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("fit", Type::Fit, true, None),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
-    p("fill", Type::Color, false, None),
-    p("stroke", Type::Color, false, None),
+    paint("fill"),
+    paint("stroke"),
     p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
 ];
 /// its box, its fragment shader, and how finely it draws (a share of the box's pixels: a soft field needs few); each
@@ -3946,8 +3967,8 @@ const VIDEO: &[Spec] = &[
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("fit", Type::Fit, true, None),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
-    p("fill", Type::Color, false, None),
-    p("stroke", Type::Color, false, None),
+    paint("fill"),
+    paint("stroke"),
     p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
     p("start", Type::Number, false, None),
     p("offset", Type::Number, false, Some((0.0, 1e6))),
@@ -3987,7 +4008,7 @@ const TEXT: &[Spec] = &[
     p("font", Type::String, false, None),
     p("size", Type::Number, true, Some((1.0, 2000.0))),
     p("weight", Type::Number, false, Some((1.0, 1000.0))),
-    p("color", Type::Color, false, None),
+    paint("color"),
     p("align", Type::Align, true, None),
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("wrap", Type::Bool, false, None),
@@ -4041,7 +4062,7 @@ const TEXT: &[Spec] = &[
     // in capitals (CSS text-transform: uppercase)
     p("upper", Type::Bool, false, None),
     // its glyphs outlined (CSS -webkit-text-stroke); color="transparent" leaves them hollow
-    p("stroke", Type::Color, false, None),
+    paint("stroke"),
     p("strokeWidth", Type::Number, true, Some((0.0, 1e3))),
     // a unit shown as another character: `unitGlyph` k ≥ 0 shows glyphs[k] in its place (a decode's scramble), -1 its
     // own character, -2 nothing
@@ -5564,6 +5585,7 @@ impl Compiler<'_, '_> {
         c.params
             .iter()
             .map(|d| Spec {
+                gradient: false,
                 name: d.name,
                 ty: d.ty,
                 keys: matches!(d.ty, Type::Number | Type::Bool | Type::String | Type::Color),
@@ -6919,6 +6941,7 @@ impl Compiler<'_, '_> {
                     _ => false,
                 };
                 Spec {
+                    gradient: false,
                     name: intern(&name),
                     ty: if colour { Type::Color } else { Type::Number },
                     keys: true,
@@ -6994,6 +7017,7 @@ impl Compiler<'_, '_> {
                         _ => Type::Number,
                     };
                 Spec {
+                    gradient: false,
                     name: intern(&name),
                     ty,
                     keys: ty != Type::String,
@@ -7087,6 +7111,7 @@ impl Compiler<'_, '_> {
             {
                 for (n, e) in arr.elements.iter().enumerate() {
                     let part = Spec {
+                        gradient: false,
                         name: intern(&format!("{name}{VECTOR_SEP}{n}")),
                         ty: Type::Number,
                         keys: true,
@@ -7195,6 +7220,27 @@ impl Compiler<'_, '_> {
         (id, props)
     }
 
+    fn gradient(
+        &mut self,
+        v: &str,
+        span: Span,
+        spec: &Spec,
+        el: &str,
+    ) -> Option<crate::paint::Gradient> {
+        // Validate tokens now, resolve them in the theme being drawn at sampling time.
+        let mut ok = true;
+        let plain = with_tokens(v, |name| {
+            ok &= self.color_token(name, span, spec, el).is_some();
+            "#000".into()
+        });
+        if !ok {
+            return None;
+        }
+        crate::paint::Gradient::parse(&plain).map_err(|e| {
+            self.error("bad-gradient", &format!("`{v}`: {e}"), span, Some(el), Some(spec.name), Some("as CSS writes one: linear-gradient(135deg, #b0bff4, #4e5f99 80%) or radial-gradient(circle at 30% 20%, white, transparent 70%)".into()));
+        }).ok()
+    }
+
     /// A string attribute: a string, a colour, a shape or an alignment, or a number written as a string (lint fixes
     /// `"12px"` and `"12"` to `{12}`).
     fn string(&mut self, v: &str, span: Span, spec: &Spec, el: &str, path: &str) -> Option<Param> {
@@ -7256,23 +7302,9 @@ impl Compiler<'_, '_> {
                 self.type_error(span, spec, el, &format!("\"{v}\""));
                 None
             }
-            Type::Color if spec.name == "fill" && crate::paint::Gradient::is_gradient(v) => {
-                // a stop may be a colour token: checked, and read as a colour where it stands
-                let mut ok = true;
-                let plain = with_tokens(v, |name| {
-                    ok &= self.color_token(name, span, spec, el).is_some();
-                    "#000".into()
-                });
-                if !ok {
-                    return None;
-                }
-                match crate::paint::Gradient::parse(&plain) {
-                    Ok(_) => Some(Param::Fixed(Value::Str(v.to_owned()))),
-                    Err(e) => {
-                        self.error("bad-gradient", &format!("`{v}`: {e}"), span, Some(el), Some(spec.name), Some("as CSS writes one: linear-gradient(135deg, #b0bff4, #4e5f99 80%) or radial-gradient(circle at 30% 20%, white, transparent 70%)".into()));
-                        None
-                    }
-                }
+            Type::Color if spec.gradient && crate::paint::Gradient::is_gradient(v) => {
+                self.gradient(v, span, spec, el)?;
+                Some(Param::Fixed(Value::Str(v.to_owned())))
             }
             Type::Color if light_dark(v).is_some() => {
                 let (a, b) = light_dark(v).unwrap();
@@ -9356,6 +9388,12 @@ impl Compiler<'_, '_> {
                             if let Expression::StringLiteral(s) = v {
                                 let css = s.value.as_str().unwrap_or("");
                                 raw = css.to_string();
+                                if spec.gradient && crate::paint::Gradient::is_gradient(css) {
+                                    value = Some(KeyColor::Gradient(Arc::new(
+                                        self.gradient(css, s.span, spec, el)?,
+                                    )));
+                                    continue;
+                                }
                                 if tokens::reference(css).is_some() {
                                     value = self
                                         .color_token(css, s.span, spec, el)
@@ -9432,6 +9470,26 @@ impl Compiler<'_, '_> {
                 None,
             );
             return None;
+        }
+        for pair in out.windows(2) {
+            let compatible = match (&pair[0].1, &pair[1].1) {
+                (KeyColor::Gradient(a), KeyColor::Gradient(b)) => a.compatible(b),
+                (KeyColor::Gradient(_), _) | (_, KeyColor::Gradient(_)) => {
+                    Err("a gradient key cannot be mixed with a solid colour key")
+                }
+                _ => Ok(()),
+            };
+            if let Err(reason) = compatible {
+                self.error(
+                    "bad-gradient",
+                    reason,
+                    arr.span,
+                    Some(el),
+                    Some(spec.name),
+                    None,
+                );
+                return None;
+            }
         }
         Some(Param::Colors(out))
     }
@@ -11854,19 +11912,19 @@ impl Node {
                 self.color_of(Some(if pick { a } else { b }), t)
             }
             Some(Param::Colors(keys)) => {
-                let i = keys.iter().rposition(|k| k.0 <= t.t);
-                let c = match i {
-                    None => keys.first()?.1.rgba(),
-                    Some(i) => match keys.get(i + 1) {
-                        None => keys[i].1.rgba(),
-                        Some(b) => {
-                            let a = &keys[i];
-                            let (ca, cb) = (a.1.rgba(), b.1.rgba());
-                            let u = ease(&b.2, (t.t - a.0) / (b.0 - a.0).max(1e-9))?.clamp(0., 1.)
-                                as f32;
-                            std::array::from_fn(|n| ca[n] + (cb[n] - ca[n]) * u)
-                        }
-                    },
+                let i = keys.partition_point(|k| k.0 <= t.t).saturating_sub(1);
+                let a = keys.get(i)?;
+                let c = if let Some(b) = keys.get(i + 1).filter(|_| t.t > a.0) {
+                    let u = ease(&b.2, (t.t - a.0) / (b.0 - a.0).max(1e-9))?.clamp(0., 1.);
+                    if let Some(g) = a.1.gradient(&a.3) {
+                        return Some(g.mix(&a.3, b.1.gradient(&b.3)?.as_ref(), u));
+                    }
+                    let (ca, cb) = (a.1.rgba()?, b.1.rgba()?);
+                    std::array::from_fn(|n| ca[n] + (cb[n] - ca[n]) * u as f32)
+                } else if matches!(a.1, KeyColor::Gradient(_)) {
+                    return Some(shown(&a.3));
+                } else {
+                    a.1.rgba()?
                 };
                 if c[3] <= 0.0 {
                     return Some("transparent".into());
@@ -17571,6 +17629,73 @@ export default (
             other => panic!("path data, not {other:?}"),
         };
         assert_eq!((width(0), width(1)), (10.0, 40.0));
+    }
+
+    #[test]
+    fn gradient_keys_move_stops_and_mix_premultiplied_colours() {
+        use crate::paint::Gradient;
+        let out = compile(
+            r##"export default (
+            <Composition id="film" width={200} height={100} fps={30} duration={2}>
+              <Rect id="r" fill={[
+                {at:0,value:"linear-gradient(90deg, red 0%, blue 80%)"},
+                {at:1,value:"linear-gradient(to right, blue 20%, red 100%)"}]}
+                stroke={[
+                {at:0,value:"radial-gradient(circle at 30% 20%, {md.sys.color.primary}, transparent)"},
+                {at:1,value:"radial-gradient(circle at 30% 20%, {md.sys.color.primary}, red)"}]} />
+              <Text id="t" text="MOGA" color={[
+                {at:0,value:"linear-gradient(red, white)"},
+                {at:1,value:"linear-gradient(blue, black)"}]} />
+            </Composition>);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let get = |i: usize, name, t: f64| {
+            let css = comp.nodes[i].color(name, At::from(t)).unwrap();
+            assert!(!css.contains('{'), "{css}");
+            Gradient::parse(&css).unwrap()
+        };
+        let mid = get(0, "fill", 0.5);
+        assert_eq!(
+            mid.stops,
+            [(0.1, [0.5, 0., 0.5, 1.]), (0.9, [0.5, 0., 0.5, 1.])]
+        );
+        assert_eq!(get(0, "fill", -1.).stops[0].0, 0.);
+        assert_eq!(get(0, "fill", 1.5).stops[0].0, 0.2);
+        let stroke = get(0, "stroke", 0.5);
+        assert_eq!(stroke.shape, get(0, "stroke", 0.).shape);
+        assert_eq!(stroke.stops[0], get(0, "stroke", 0.).stops[0]);
+        assert_ne!(stroke.stops[0].1, [0., 0., 0., 1.]);
+        assert_eq!(stroke.stops[1].1, [1., 0., 0., 0.5]);
+        assert_eq!(get(1, "color", 0.25).stops[0].1, [0.75, 0., 0.25, 1.]);
+    }
+
+    #[test]
+    fn incompatible_gradient_keys_explain_what_must_match() {
+        for (other, why) in [
+            ("red", "solid colour"),
+            ("radial-gradient(red, blue)", "kind"),
+            ("linear-gradient(to top, red, blue)", "direction"),
+            ("linear-gradient(red, blue, white)", "number of stops"),
+            ("linear-gradient(red)", "two colours"),
+            ("linear-gradient(red NaN%, blue)", "percentage"),
+        ] {
+            let out = compile(&format!(
+                r#"
+                export default (<Composition id="film" width={{100}} height={{100}} fps={{30}} duration={{2}}>
+                  <Path id="p" d="M0 0L20 0" stroke={{[
+                    {{at:0,value:"linear-gradient(red, blue)"}}, {{at:1,value:"{other}"}}
+                  ]}} />
+                </Composition>);"#
+            ));
+            assert!(
+                out.diagnostics
+                    .iter()
+                    .any(|d| d.code == "bad-gradient" && d.message.contains(why)),
+                "{:#?}",
+                out.diagnostics
+            );
+        }
     }
 
     #[test]

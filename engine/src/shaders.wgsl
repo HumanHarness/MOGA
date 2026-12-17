@@ -36,6 +36,7 @@ struct BoxPrim {
   size: vec4<f32>,    // w h radius border
   fill: vec4<f32>,
   stroke: vec4<f32>,
+  paints: vec4<f32>,  // fill and stroke gradient offsets + 1, or zero for a solid colour
   uv: vec4<f32>,      // a picture's (pictures.wgsl): box space to texture coordinates, a b c d; a box's corner radii
   uv_t: vec4<f32>,    // e f
   dest: vec4<f32>,    // where the picture lies in the box: x0 y0 x1 y1
@@ -46,7 +47,7 @@ struct PathPrim {
   ranges: vec4<u32>,  // fill start, fill count, stroke start, stroke count
   fill: vec4<f32>,
   stroke: vec4<f32>,
-  extra: vec4<f32>,   // opacity, its gradient (1 + where it starts; 0 none), 1 for a glyph
+  extra: vec4<f32>,   // opacity, fill gradient offset + 1, 1 for a glyph, stroke gradient offset + 1
   m: vec4<f32>,       // segment space to pixels: a b c d
   mt: vec4<f32>,      // e f
 };
@@ -124,10 +125,7 @@ fn box_fs(in: Out) -> @location(0) vec4<f32> {
   let p = to_local(b.inv, b.inv_t, frame_px);
   let aa = b.inv_t.z;
   let outer = coverage(rounded4(p, b.size.xy, b.uv), aa);
-  var fill = b.fill;
-  if (b.dest.x > 0.0) {
-    fill = blend_colour(gradient(u32(b.dest.x) - 1u, frame_px));
-  }
+  let fill = paint(b.fill, b.paints.x, frame_px);
   var color = fill * outer;
   let border = b.size.w;
   if (border > 0.0) {
@@ -138,12 +136,20 @@ fn box_fs(in: Out) -> @location(0) vec4<f32> {
       inner = coverage(rounded4(p - vec2(border), inner_size, max(b.uv - vec4(border), vec4(0.0))), aa);
     }
     let ring = max(outer - inner, 0.0);
-    color = fill * inner + (b.stroke + fill * (1.0 - b.stroke.a)) * ring;
+    let stroke = paint(b.stroke, b.paints.y, frame_px);
+    color = fill * inner + (stroke + fill * (1.0 - stroke.a)) * ring;
   }
   return color * b.inv_t.w;
 }
 
-// A gradient fill at a frame pixel, premultiplied in the working space. Its stops are interpolated in linear light,
+fn paint(solid: vec4<f32>, offset: f32, px: vec2<f32>) -> vec4<f32> {
+  if (offset > 0.0) {
+    return blend_colour(gradient(u32(offset) - 1u, px));
+  }
+  return solid;
+}
+
+// A gradient at a frame pixel, premultiplied in the working space. Its stops are interpolated in linear light,
 // premultiplied (paint.rs).
 fn gradient(at: u32, px: vec2<f32>) -> vec4<f32> {
   let head = segs[at];
@@ -245,10 +251,7 @@ fn path_fs(in: Out) -> @location(0) vec4<f32> {
   let px = floor(frame_px);
   var color = vec4(0.0);
   if (p.ranges.y > 0u) {
-    var fill = p.fill;
-    if (p.extra.y > 0.0) {
-      fill = blend_colour(gradient(u32(p.extra.y) - 1u, frame_px));
-    }
+    let fill = paint(p.fill, p.extra.y, frame_px);
     var c = area(px, p.ranges.x, p.ranges.y, p.m, p.mt.xy);
     if (view.srgb < 0.5 && p.extra.z > 0.5) {
       c = text_coverage(c, fill);
@@ -256,7 +259,7 @@ fn path_fs(in: Out) -> @location(0) vec4<f32> {
     color = fill * c;
   }
   if (p.ranges.w > 0u) {
-    let s = p.stroke * area(px, p.ranges.z, p.ranges.w, p.m, p.mt.xy);
+    let s = paint(p.stroke, p.extra.w, frame_px) * area(px, p.ranges.z, p.ranges.w, p.m, p.mt.xy);
     color = s + color * (1.0 - s.a);
   }
   return color * p.extra.x;
