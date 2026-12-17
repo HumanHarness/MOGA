@@ -18,7 +18,7 @@ import { rpc } from '../api';
 import { registerPanel } from '../panels';
 import { bind, here, onScope, scoped } from '../scope';
 import { playhead, refresh, selection, tell, timelineComposition } from '../store';
-import { IconButton } from '../ui/button';
+import { IconButton, RowSwitch } from '../ui/button';
 import { TRIM } from '../ui/cursors';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
@@ -335,7 +335,7 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
         onResponderTerminate={() => sweep.set(null)}
         testID={`timeline-${k}-col-${r.id}`}
       >
-        <IconButton icon={icon} label={label} size="sm" selected={selected} onPress={() => set(k, !now(k))} testID={`timeline-${k}-${r.id}`} />
+        <RowSwitch icon={icon} label={label} on={selected} onPress={() => set(k, !now(k))} testID={`timeline-${k}-${r.id}`} />
       </View>
     );
   };
