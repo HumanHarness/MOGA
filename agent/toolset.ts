@@ -220,6 +220,7 @@ export const AREAS: [string, string[]][] = [
       'relink_media',
       'refetch_media',
       'move_media',
+      'interpret_media',
       'rename',
       'add_site',
       'link_codebase',

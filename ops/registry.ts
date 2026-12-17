@@ -12,7 +12,8 @@ import { revert as revertCommit } from './revert.ts';
 import type { LibraryRow as Row, Kind, MediaKind, TemplateSummary } from '../core/library.ts';
 import { compositionSource, inlineLibraryRows } from './library-compositions.ts';
 import { sortRows } from './library-sort.ts';
-import { idOf, moved, MEDIA_REF, pathOf, withPlaceholders } from './media-ids.ts';
+import { colourAt, idOf, moved, MEDIA_REF, pathOf, withPlaceholders } from './media-ids.ts';
+import { interpretation } from '../core/colour-interpretations.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -124,6 +125,21 @@ export { UIStream } from './registry/inputs.ts';
 export { geometry } from './registry/place.ts';
 
 /** What search finds. */
+/** A file's colour interpretation (interpret_media), as a listing carries it. */
+const colourOf = (dir: string, p: string) => {
+  const colour = colourAt(dir, p);
+  return colour ? { colour } : {};
+};
+/** What a search hit says of a file recorded in camera Log, and the words it is found by (its maker, its curve). */
+const logLine = (dir: string, p: string) => {
+  const it = interpretation(colourAt(dir, p) ?? '');
+  return it ? ` · ${it.maker} ${it.name}` : '';
+};
+const logWords = (dir: string, p: string) => {
+  const it = interpretation(colourAt(dir, p) ?? '');
+  return it ? ['log', it.id, it.maker, ...it.name.split(/[\s/]+/).filter(Boolean)] : [];
+};
+
 const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'document', 'example', 'template', 'rule', 'commit'] as const;
 /** Kinds search lists through the operation that already lists them (its filter is that operation's own input), and
  * indexed kinds that one lists when a filter asks for more than words: examples by verdict or score, missing references. */
@@ -1115,8 +1131,8 @@ export const OPERATIONS: Operation[] = tsxRouted([
             id: r.path,
             title: r.name,
             address: mediaRef(ctx.project.dir, r.path),
-            detail: `${r.duration} s · ${r.width}×${r.height}${ds.line ? ' · ' + ds.line : ' · not described yet'}`,
-            words: ds.words,
+            detail: `${r.duration} s · ${r.width}×${r.height}${logLine(ctx.project.dir, r.path)}${ds.line ? ' · ' + ds.line : ' · not described yet'}`,
+            words: [...ds.words, ...logWords(ctx.project.dir, r.path)],
           };
         }),
         ...listMedia(ctx.project.dir).map((m) => {
@@ -1126,8 +1142,8 @@ export const OPERATIONS: Operation[] = tsxRouted([
             id: m.path,
             title: m.name,
             address: mediaRef(ctx.project.dir, m.path),
-            detail: `${m.kind}${ds.line ? ' · ' + ds.line : m.kind === 'subtitle' ? '' : ' · not described yet'}`,
-            words: ds.words,
+            detail: `${m.kind}${logLine(ctx.project.dir, m.path)}${ds.line ? ' · ' + ds.line : m.kind === 'subtitle' ? '' : ' · not described yet'}`,
+            words: [...ds.words, ...logWords(ctx.project.dir, m.path)],
           };
         }),
         // every piece of feedback: comments and findings as well as marks
@@ -1215,6 +1231,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       return listReferences(ctx.project.dir, ctx.project.config.references).map((r) => ({
         ...r,
         id: idOf(ctx.project.dir, r.path),
+        ...colourOf(ctx.project.dir, r.path),
         good: marks.filter((e) => e.reference === r.path && e.verdict === 'good').map((e) => e.id),
         bad: marks.filter((e) => e.reference === r.path && e.verdict === 'bad').map((e) => e.id),
       }));

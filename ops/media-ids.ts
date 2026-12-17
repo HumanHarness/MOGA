@@ -21,7 +21,10 @@ export type MediaFrom = { package: string; version: string; license: string };
  * (sync.md#media-quota): over-quota, refused for want of space (with how much more it needs); kept, kept off the cloud
  * on purpose. Removed once its upload is under way. */
 export type MediaUpload = { device: string; state: 'over-quota' | 'kept'; need?: number };
-export type MediaEntry = { path: string; bytes: number; hash: string; info?: MediaGiven; from?: MediaFrom; upload?: MediaUpload };
+/** colour: what the file was recorded in when its tags do not say, a colour interpretation's id
+ * (core/colour-interpretations.ts; interpret_media): the engine reads it from here and draws the file's frames from
+ * that camera Log (docs/decisions/colour.md section 5). */
+export type MediaEntry = { path: string; bytes: number; hash: string; info?: MediaGiven; from?: MediaFrom; upload?: MediaUpload; colour?: string };
 type Table = Record<string, MediaEntry>;
 
 /** "media:<id>": a file by its id. */
@@ -311,6 +314,29 @@ export function setGiven(dir: string, id: string, patch: { [K in keyof MediaGive
   t[id] = { ...rest, ...(Object.keys(info).length ? { info: info as MediaGiven } : {}) };
   save(dir, t);
   return t[id].info ?? {};
+}
+
+/** The colour interpretation of the file at p (media/x.mov, /media/x.mov or a linked video's absolute path), if it has
+ * one. */
+export function colourAt(dir: string, p: string): string | undefined {
+  const t = mediaTable(dir);
+  const id = idAt(t, rel(dir, p));
+  return id ? t[id]!.colour : undefined;
+}
+
+/** Every file the project interprets, by its path (media/x.mov, or a linked video's absolute path): what a host that
+ * reads no project files hands its engine (protocol `interpret`; the native engine reads library/media.json itself). */
+export function colourTable(dir: string): Record<string, string> {
+  return Object.fromEntries(Object.values(mediaTable(dir)).flatMap((e) => (e.colour ? [[e.path, e.colour] as const] : [])));
+}
+
+/** Records what the file of an id was recorded in (a colour interpretation's id), or, null, that its tags say. */
+export function setColour(dir: string, id: string, colour: string | null): void {
+  const t = { ...mediaTable(dir) };
+  if (!t[id]) throw new Error(`no media ${id}`);
+  const { colour: _was, ...rest } = t[id];
+  t[id] = colour ? { ...rest, colour } : rest;
+  save(dir, t);
 }
 
 /** Records the package the file of an id came in from. */

@@ -212,7 +212,7 @@ export const reviewed = {
   },
   media: {
     both: [
-      'import_package hub_import import_item update_original set_media_info link_reference',
+      'import_package hub_import import_item update_original set_media_info interpret_media link_reference',
       'move_media fetch_media relink_reference relink_media refetch_media import_file delete_reference',
     ].join(' '),
     external: 'add_font',

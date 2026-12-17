@@ -1,0 +1,67 @@
+[
+  {
+    "id": "slog3-sgamut3",
+    "maker": "Sony",
+    "name": "S-Log3 / S-Gamut3"
+  },
+  {
+    "id": "slog3-sgamut3cine",
+    "maker": "Sony",
+    "name": "S-Log3 / S-Gamut3.Cine"
+  },
+  {
+    "id": "vlog-vgamut",
+    "maker": "Panasonic",
+    "name": "V-Log / V-Gamut"
+  },
+  {
+    "id": "clog2-cgamut",
+    "maker": "Canon",
+    "name": "Canon Log 2 / Cinema Gamut"
+  },
+  {
+    "id": "clog3-cgamut",
+    "maker": "Canon",
+    "name": "Canon Log 3 / Cinema Gamut"
+  },
+  {
+    "id": "logc3-awg3",
+    "maker": "ARRI",
+    "name": "LogC3 (EI 800) / ARRI Wide Gamut 3"
+  },
+  {
+    "id": "logc4-awg4",
+    "maker": "ARRI",
+    "name": "LogC4 / ARRI Wide Gamut 4"
+  },
+  {
+    "id": "applelog",
+    "maker": "Apple",
+    "name": "Apple Log / Rec.2020"
+  },
+  {
+    "id": "applelog2-awg",
+    "maker": "Apple",
+    "name": "Apple Log 2 / Apple Wide Gamut"
+  },
+  {
+    "id": "dlog-dgamut",
+    "maker": "DJI",
+    "name": "D-Log / D-Gamut"
+  },
+  {
+    "id": "flog-fgamut",
+    "maker": "Fujifilm",
+    "name": "F-Log / F-Gamut"
+  },
+  {
+    "id": "flog2-fgamut",
+    "maker": "Fujifilm",
+    "name": "F-Log2 / F-Gamut"
+  },
+  {
+    "id": "flog2c-fgamutc",
+    "maker": "Fujifilm",
+    "name": "F-Log2 C / F-Gamut C"
+  }
+]

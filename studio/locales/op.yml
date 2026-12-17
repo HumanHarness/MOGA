@@ -291,6 +291,16 @@ op.import_tokens:
   de: 'Tokens importiert'
   fr: 'Tokens importés'
   pt: 'Tokens importados'
+op.interpret_media:
+  en: 'Interpreted footage'
+  zh: '解读了素材色彩'
+  zh-Hant: '解讀了素材色彩'
+  ja: 'フッテージを解釈'
+  ko: '푸티지 해석함'
+  es: 'Metraje interpretado'
+  de: 'Footage interpretiert'
+  fr: 'Métrage interprété'
+  pt: 'Filmagem interpretada'
 op.set_media_info:
   en: 'Described media'
   zh: '填写素材信息'

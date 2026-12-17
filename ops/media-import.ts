@@ -1,9 +1,9 @@
-// What an imported media file keeps (FR1.2): the info its package gave it (use, loop, tempo, key, who made it) and the
-// package it came from with its licence, beside its id in library/media.json, and its description, so the project
-// still credits it, the next search finds it by those words, and packing it again carries them on. A description or
-// info the project already has for the file is its own and is kept.
+// What an imported media file keeps (FR1.2): the info its package gave it (use, loop, tempo, key, who made it, what a
+// camera Log file was recorded in) and the package it came from with its licence, beside its id in library/media.json,
+// and its description, so the project still credits it, the next search finds it by those words, and packing it again
+// carries them on. A description or info the project already has for the file is its own and is kept.
 import { describedRef, descriptionOf, writeDescription } from './descriptions.ts';
-import { givenOf, idOf, setFrom, setGiven } from './media-ids.ts';
+import { colourAt, givenOf, idOf, setColour, setFrom, setGiven } from './media-ids.ts';
 import type { ItemsManifest } from './package-format.ts';
 import type { Project } from './project.ts';
 
@@ -20,6 +20,8 @@ export function keepMediaInfo(p: Project, m: ItemsManifest, names: string[]): vo
       Object.entries({ use, loop, bpm, key, credit }).filter(([k, v]) => v !== undefined && given[k as keyof typeof given] === undefined),
     );
     if (Object.keys(fill).length) setGiven(p.dir, id, fill);
+    // what it was recorded in, unless the project already says
+    if (it.media?.colour && !colourAt(p.dir, `media/${name}`)) setColour(p.dir, id, it.media.colour);
     const ref = describedRef(`media:${id}`, p.dir).ref;
     const had = descriptionOf(p, ref);
     if (it.description && (!had || had.stale)) writeDescription(p, ref, { text: it.description });

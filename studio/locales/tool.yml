@@ -1692,6 +1692,16 @@ tool.market_preview:
   de: 'Marktvorschau'
   fr: 'Aperçu du marché'
   pt: 'Prévia do mercado'
+tool.interpret_media:
+  en: 'Interpret footage'
+  zh: '解读素材色彩'
+  zh-Hant: '解讀素材色彩'
+  ja: 'フッテージを解釈'
+  ko: '푸티지 해석'
+  es: 'Interpretar metraje'
+  de: 'Footage interpretieren'
+  fr: 'Interpréter le métrage'
+  pt: 'Interpretar filmagem'
 tool.set_media_info:
   en: 'Describe media'
   zh: '填写素材信息'

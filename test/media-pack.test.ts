@@ -12,6 +12,7 @@ import { d1, r2, serve } from '../hub/local.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { decodePeaks } from '../ops/media-meta.ts';
+import { colourTable } from '../ops/media-ids.ts';
 import { readAny, type MediaManifest } from '../ops/package-format.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -55,6 +56,7 @@ test('pack_media measures each file and adds what set_media_info said; a BY lice
   // null takes a field away
   assert.deepEqual((await run(ctx, 'set_media_info', { media: 'media/bed.mp3', key: null })).info, { use: 'music', loop: { start: 0, end: 4 }, bpm: 120 });
   await run(ctx, 'describe', { ref: 'media:media/sfx/whoosh.wav', text: 'Airy whoosh for a slide-in' });
+  await run(ctx, 'interpret_media', { media: 'media/clip.mp4', colour: 'slog3-sgamut3cine' });
 
   const packed = await run(ctx, 'pack_media', { folder: 'kit', version: '1.0.0', name: 'kit-media' });
   const m = readAny(new Uint8Array(fs.readFileSync(packed.file))).manifest as MediaManifest;
@@ -84,7 +86,7 @@ test('pack_media measures each file and adds what set_media_info said; a BY lice
   );
   assert.deepEqual(
     { ...by['clip.mp4'].media, duration: Math.round(by['clip.mp4'].media!.duration!) },
-    { type: 'video', width: 320, height: 180, fps: 25, duration: 2 },
+    { type: 'video', width: 320, height: 180, fps: 25, duration: 2, colour: 'slog3-sgamut3cine' },
   );
   assert.deepEqual(by['paper.png'].media, { type: 'image', width: 256, height: 128 });
 
@@ -93,6 +95,15 @@ test('pack_media measures each file and adds what set_media_info said; a BY lice
   // files named one by one instead of a folder
   const two = await run(ctx, 'pack_media', { files: ['media/bed.mp3', 'sfx/whoosh.wav'], version: '1.0.0', name: 'two', title: 'Two' });
   assert.deepEqual(two.items.map((i: any) => i.name).sort(), ['bed.mp3', 'sfx/whoosh.wav']);
+});
+
+test('a clip recorded in Log comes into another project still interpreted', async () => {
+  const ctx = await kit();
+  await run(ctx, 'interpret_media', { media: 'media/clip.mp4', colour: 'vlog-vgamut' });
+  await run(ctx, 'hub_publish', { media: true, folder: 'kit', version: '1.0.0', name: 'log-kit' });
+  const into = createContext(tmpProject());
+  await run(into, 'hub_import', { name: 'log-kit', items: ['media:clip.mp4'] });
+  assert.deepEqual(Object.values(colourTable(into.project.dir)), ['vlog-vgamut']);
 });
 
 test('hub_publish { media } sends each item its previews: a cover, a video strip, a sound to hear', async () => {
