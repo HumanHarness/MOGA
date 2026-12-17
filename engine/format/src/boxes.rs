@@ -31,6 +31,9 @@ pub struct PreviewBox {
     pub flat: bool,
     /// whether anything of it shows (on the frame, not fully transparent)
     pub visible: bool,
+    /// whether it is drawn at all (not fully transparent), on the frame or off it: the Studio's canvas outlines and
+    /// picks what lies outside the frame (studio/features/preview-view.ts)
+    pub drawn: bool,
     /// the elements holding it (its groups, the components placing it), innermost first
     pub within: Vec<String>,
 }
@@ -246,6 +249,7 @@ pub fn boxes(
                         parent: coeffs(space[m.start].at),
                         flat: !flat,
                         visible: opacity > 0.0 && seen(&q, screen),
+                        drawn: opacity > 0.0,
                         within: vec![],
                     }
                 })
@@ -272,6 +276,7 @@ pub fn boxes(
                     parent: coeffs(at),
                     flat: !warped,
                     visible: opacity * place.opacity > 0.0 && seen(&q, screen),
+                    drawn: opacity * place.opacity > 0.0,
                     within: vec![],
                 })
             }),
@@ -573,6 +578,7 @@ mod tests {
     </Group>
     <Ellipse id="dot" x={300} y={100} w={40} h={40} fill="#f00" />
     <Rect id="ghost" x={300} y={100} w={40} h={40} opacity={0} fill="#00f" />
+    <Rect id="above" x={200} y={-60} w={80} h={40} fill="#0f0" />
   </Composition>
 );"##;
 
@@ -583,9 +589,13 @@ mod tests {
     #[test]
     fn a_box_is_where_the_element_is_drawn() {
         let comp = compile(SRC).comp.unwrap();
-        let got = comp.boxes(0.0, &["face", "card", "dot", "ghost", "nope"], None);
+        let got = comp.boxes(
+            0.0,
+            &["face", "card", "dot", "ghost", "above", "nope"],
+            None,
+        );
         let ids: Vec<&str> = got.iter().map(|b| b.id.as_str()).collect();
-        assert_eq!(ids, ["card", "face", "dot", "ghost"]);
+        assert_eq!(ids, ["card", "face", "dot", "ghost", "above"]);
         let face = &got[1];
         assert_eq!(
             (face.w, face.h, face.anchor_x, face.anchor_y),
@@ -599,7 +609,9 @@ mod tests {
         let card = &got[0];
         assert_eq!((card.w, card.h), (60.0, 20.0));
         assert!(near(card.quad[0], face.quad[0]), "{:?}", card.quad);
-        assert!(!got[3].visible);
+        assert!(!got[3].visible && !got[3].drawn);
+        // above the frame: not seen on it, but drawn, so the canvas around the frame outlines and picks it
+        assert!(!got[4].visible && got[4].drawn);
     }
 
     #[test]

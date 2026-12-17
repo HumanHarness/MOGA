@@ -44,3 +44,11 @@ export async function loadKeys(name: string, ids: readonly string[], w = here())
   );
   w.run(() => keyParams.set({ ...keyParams(), ...Object.fromEntries(read.filter((x) => x !== null)) }));
 }
+
+export function cameraCuts() {
+  const data = rows();
+  if (!data) return [];
+  return [...new Set(data.rows.flatMap((r) => r.tsx?.filming?.flat() ?? []).filter((f) => f < Math.round(data.duration * data.fps)))]
+    .sort((a, b) => a - b)
+    .map((f) => f / data.fps);
+}

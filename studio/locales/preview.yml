@@ -1132,6 +1132,16 @@ preview.tool_lasso:
   de: 'Lasso-Auswahl'
   fr: 'Sélection au lasso'
   pt: 'Seleção de laço'
+preview.tool_hand:
+  en: 'Hand: drag to move the canvas'
+  zh: '抓手：拖动平移画布'
+  zh-Hant: '抓手：拖動平移畫布'
+  ja: '手のひら：ドラッグでキャンバスを移動'
+  ko: '손: 드래그해 캔버스 이동'
+  es: 'Mano: arrastra para mover el lienzo'
+  de: 'Hand: ziehen, um die Leinwand zu verschieben'
+  fr: 'Main : faites glisser pour déplacer le canevas'
+  pt: 'Mão: arraste para mover a tela'
 preview.transform_box:
   en: 'Transform box: drag to move, a handle to scale, outside a corner to rotate, ⌘ or Ctrl and the anchor to move the anchor'
   zh: '变换框：拖动移动，拖手柄缩放，拖角外旋转，按住 ⌘ 或 Ctrl 拖锚点移动锚点'
@@ -2322,6 +2332,16 @@ preview.zoom_fit:
   de: 'Ganzes Bild'
   fr: 'Image entière'
   pt: 'Quadro inteiro'
+preview.zoom:
+  en: 'Zoom'
+  zh: '缩放'
+  zh-Hant: '縮放'
+  ja: 'ズーム'
+  ko: '확대/축소'
+  es: 'Zoom'
+  de: 'Zoom'
+  fr: 'Zoom'
+  pt: 'Zoom'
 preview.tsx_key_refused.not_keyed:
   en: 'This value has no keyframes in the file any more.'
   zh: '这个参数在文件里已经没有关键帧了。'

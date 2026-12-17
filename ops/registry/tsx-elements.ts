@@ -20,6 +20,31 @@ export function attrSource(v: unknown): string {
   if (typeof v === 'string') return JSON.stringify(v);
   if (typeof v === 'number' || typeof v === 'boolean') return `{${v}}`;
   if (Array.isArray(v) && v.length && v.every((s) => s && typeof s === 'object' && 'at' in s && 'value' in s)) {
+    // Position and target paths carry vector stops and optional spatial handles.
+    if (v.some((s) => Array.isArray(s.value)))
+      return (
+        '{[' +
+        v
+          .map(
+            (s) =>
+              '{ at: ' +
+              JSON.stringify(s.at) +
+              ', value: ' +
+              JSON.stringify(s.value) +
+              (s.ease === undefined ? '' : ', ease: ' + JSON.stringify(s.ease)) +
+              (s.path
+                ? ', path: { ' +
+                  ['in', 'out']
+                    .filter((k) => s.path[k])
+                    .map((k) => k + ': ' + JSON.stringify(s.path[k]))
+                    .join(', ') +
+                  ' }'
+                : '') +
+              ' }',
+          )
+          .join(',') +
+        ']}'
+      );
     const stops = v as Stop[];
     return sourceOf({ kind: 'keys', stops, numeric: stops.every((s) => typeof s.value === 'number') });
   }
