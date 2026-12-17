@@ -167,10 +167,29 @@ test('the import notice switches a clip to its original colours and back, and th
   await app.waitFor('text:clip/original picture/original');
   await app.keyboard.press('f8');
   await app.waitFor('text:clip/logc4-awg4 picture/original');
+  await app.keyboard.press('f10');
+  const hold = (id: number) => app.touch([{ id, actions: [{ type: 'down', target: 'id:hold-original' }] }]);
+  await app.dragAndHold('id:hold-original', { x: 1, y: 0 });
+  await app.waitFor('text:preview/original');
+  await app.drop();
+  await app.waitFor('text:preview/preset');
+  await hold(1);
+  await app.waitFor('text:preview/original');
+  await app.waitFor('text:clip/logc4-awg4 picture/original');
+  await app.touch([{ id: 1, actions: [{ type: 'up' }] }]);
+  await app.waitFor('text:preview/preset');
+  await hold(2);
+  await app.waitFor('text:preview/original');
   await app.keyboard.press('f9');
+  await app.waitFor('text:preview/preset');
+  await app.touch([{ id: 2, actions: [{ type: 'up' }] }]);
   await app.press('id:colour-picker');
   await app.chooseMenuItem('Panasonic · V-Log / V-Gamut');
   await app.waitFor('text:clip/logc4-awg4 picture/vlog-vgamut');
+  await hold(3);
+  await app.waitFor('text:preview/original');
+  await app.touch([{ id: 3, actions: [{ type: 'cancel' }] }]);
+  await app.waitFor('text:preview/preset');
   expect(
     app
       .requests()

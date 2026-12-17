@@ -1,7 +1,7 @@
 import { t as tr } from 'nsh/i18n';
 import { INTERPRETATIONS, interpretation } from '../../core/colour-interpretations.ts';
 import { rpc, stillInProject } from '../api';
-import { here, scopedComputed } from '../scope';
+import { here, scopedComputed, scopedLinked } from '../scope';
 import { media, mediaFile, reference, references, refresh, tell, tellError } from '../store';
 import { Button } from '../ui/button';
 import { menuOpener, RightMenu, type MenuEntries } from '../ui/menu';
@@ -74,6 +74,8 @@ export function notifyColour(got: Imported[]) {
 }
 
 export const activeSource = () => sources().get(reference() || mediaFile());
+export const showingOriginal = scopedLinked<boolean>(() => (reference(), mediaFile(), false));
+
 export function ColourPicker() {
   const opener = menuOpener();
   const preset = () => mediaColour(reference() || mediaFile());
