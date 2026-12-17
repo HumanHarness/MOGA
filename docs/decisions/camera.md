@@ -111,6 +111,30 @@ As in After Effects and as render-graph.md proposed:
 - **Auto-orient along its path:** `orient="path"` turns a one-node camera along its position's motion path (After
   Effects' Orient Along Path). Lint refuses `orient="path"` together with `target`.
 
+#### Following the motion path (#1641)
+
+The engine samples the eye after the full parent transform, including depth scale.
+It looks from the current sample to the next frame, so a corner or reversal takes
+its outgoing direction. If that displacement vanishes it uses the arriving
+direction. On a keyed hold it searches earlier key boundaries for the last
+arrival, then later boundaries for the first departure. Without any such motion
+the base direction is world −Z. This rule never reads the previously displayed
+frame. Offsets rotateX and rotateY apply after orientation, with roll about the
+view axis. A change of camera has no bearing on either trajectory.
+
+The Camera's Transform row offers manual, target and path. Each switch writes
+both affected attributes together. Target starts at the composition centre at
+z = 0. Undo restores the previous attributes, including any target keys.
+For a path Camera edit its position or rotation offsets directly. Orbit, pan,
+dolly and look_at require switching to manual or target first. The camera
+layer uses the movie camera icon and red label unless the author chose a label.
+
+`get_composition {name, cameras:true, frame, element}` reads the selected layer
+even under another camera. `local.orient` is "path" or null, and `world.forward`
+is the final direction. `edit_elements` takes `props: {orient:"path",target:null}`
+to follow position, `{orient:null,target:[540,270,0]}` for a target and both null
+for manual rotation. A single undo takes back the switch.
+
 ### 3. Lens
 
 - **`lens` stays the one stored value**, in px: the distance from the eye to the plane drawn at life size. It is
@@ -436,7 +460,7 @@ As of 2026-12-16 (issues 1637 and 1639):
   or down changes source order. The motion blur column preserves the authored shutter or blur angle with
   `motionBlurOff`. An initial press with no angle sets 180 degrees. The preview tab groups transform and lens
   properties. Alternate units edit literal values only, keeping expressions and animated tracks intact.
-- **Not yet.** `orient="path"` and rotation about X or Y without a camera. Orbiting about the point under the
+- **Not yet.** Rotation about X or Y without a camera. Orbiting about the point under the
   cursor needs the stage to report depth at the pointer. The free view with the frustum and the 3D path
   (task 9) and the shutter A/B comparison (task 10) also remain open.
 

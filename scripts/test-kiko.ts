@@ -18,7 +18,8 @@ const file = 'compositions/acceptance.tsx';
 const fanout = process.argv.includes('--fanout');
 const rig = process.argv.includes('--controls');
 const trace = fanout || process.argv.includes('--trace');
-const multi = process.argv.includes('--multi');
+const along = process.argv.includes('--path');
+const multi = along || process.argv.includes('--multi');
 const orbit = multi || process.argv.includes('--orbit');
 const check = orbit ? 'checkOrbit' : rig ? 'checkControls' : trace ? 'checkTrace' : process.argv.includes('--mapping') ? 'checkMapping' : 'checkKiko';
 const mapping = process.argv.includes('--mapping');
@@ -70,6 +71,21 @@ export default (
           .replace('<Null id="drift"', '<Null id="drift" value={[{at:0,value:0},{at:1,value:1}]}')
           .replace('<Row id="line"', '<Kiko id="twin" yaw={0} slotOf={ref("end")} scale={0.32} y={102} x={540} />\n    <Row id="line"'),
 );
+if (along) {
+  // World translation of the parent and the camera's own curved push both contribute to the heading.
+  fs.writeFileSync(
+    entryFile,
+    fs.readFileSync(entryFile, 'utf8').replace(
+      /<Null id="pivot"[\s\S]*?<Camera id="detail"/,
+      `<Null id="pivot" x={[{at:0,value:530},{at:3,value:550}]} y={270} scaleZ={1.05} />
+    <Camera id="orbit" parent="pivot" duration={3} shutter={120} lens={900}
+      position={[{at:0,value:[-150,22,1290],path:{out:[23,-8,-132]}},
+                 {at:1.5,value:[-95,6,1030],path:{in:[-12,4,100],out:[12,-4,-100]}},
+                 {at:3,value:[-63,-5,765],path:{in:[-5,4,90]}}]} />
+    <Camera id="detail"`,
+    ),
+  );
+}
 const ctx = createContext(dir);
 if (rig) {
   fs.writeFileSync(
@@ -147,7 +163,7 @@ try {
     for (const reopen of [false, true]) {
       fs.writeFileSync(
         entry,
-        `import { ${check} } from './kiko-case';\n${check}('http://127.0.0.1:${address.port}', '${theme}', ${reopen}${multi ? ', true' : trace ? ', ' + fanout : ''});\n`,
+        `import { ${check} } from './kiko-case';\n${check}('http://127.0.0.1:${address.port}', '${theme}', ${reopen}${along ? ', true, true' : multi ? ', true' : trace ? ', ' + fanout : ''});\n`,
         {
           flag: 'wx',
         },
@@ -179,6 +195,13 @@ try {
             ctx,
           )) as import('../core/parent-space.ts').CameraPlan;
           assert.equal(plan.active, active);
+          if (along) {
+            const a = plan.cameras[0]!;
+            assert.equal(a.local.orient, 'path');
+            assert.equal(a.local.target, null);
+            assert.deepEqual(plan.cameras[1]!.local.target, [540, 244, 0]);
+            assert.ok(a.world.forward[2] < -0.9 && a.world.forward[0] > 0);
+          }
           assert.deepEqual(plan.cameras[0]!.effective, [
             [0, 30],
             [60, 90],
@@ -278,7 +301,21 @@ try {
     }
     const capture = path.join(
       out,
-      multi ? 'multi-kiko' : orbit ? 'orbit-kiko' : rig ? 'controls-kiko' : trace ? (fanout ? 'fanout-kiko' : 'chain-kiko') : mapping ? 'mapped-kiko' : 'kiko',
+      along
+        ? 'path-kiko'
+        : multi
+          ? 'multi-kiko'
+          : orbit
+            ? 'orbit-kiko'
+            : rig
+              ? 'controls-kiko'
+              : trace
+                ? fanout
+                  ? 'fanout-kiko'
+                  : 'chain-kiko'
+                : mapping
+                  ? 'mapped-kiko'
+                  : 'kiko',
     );
     fs.cpSync(path.join(repo, 'engine/fixture/projects/kiko'), capture, { recursive: true });
     fs.cpSync(path.join(dir, 'components'), path.join(capture, 'components'), { recursive: true });
