@@ -54,6 +54,7 @@ use serde::Serialize;
 use crate::eval::tokens::{self, Scheme, Theme};
 use crate::parse::number;
 use crate::scene::{BlendSpace, Frame, Item, LayerBlend, MaskMode, Place};
+use crate::taper::Taper;
 use crate::time::{Rate, TICKS, ticks};
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1965,6 +1966,7 @@ pub enum Value {
     /// points in space, x y z (z 0 when left out)
     Points(Arc<Vec<[f64; 3]>>),
     Dash(Arc<[f64]>),
+    Taper(Arc<Taper>),
 }
 
 #[derive(Debug, Clone)]
@@ -3690,6 +3692,7 @@ pub enum Type {
     LineCap,
     LineJoin,
     Dash,
+    Taper,
     Split,
     /// which of a split text's units goes first: one of `ORDERS`
     Order,
@@ -3858,6 +3861,7 @@ const DRAW: &[Spec] = &[
     p("miterLimit", Type::Number, false, Some((1.0, f64::MAX))),
     p("dash", Type::Dash, false, None),
     p("dashOffset", Type::Number, true, Some((f64::MIN, f64::MAX))),
+    p("taper", Type::Taper, false, None),
 ];
 const PATH_OPS: &[Spec] = &[
     p("trimStart", Type::Number, true, Some((0.0, 1.0))),
@@ -7521,6 +7525,22 @@ impl Compiler<'_, '_> {
     }
 
     fn expr(&mut self, x: &Expression, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        if spec.ty == Type::Taper {
+            return match read_taper(x) {
+                Ok(taper) => Some(Param::Fixed(Value::Taper(Arc::new(taper)))),
+                Err((span, message)) => {
+                    self.error(
+                        "bad-taper",
+                        &message,
+                        span,
+                        Some(el),
+                        Some(spec.name),
+                        Some("taper={{ startLength: 25, startWidth: 0 }}".into()),
+                    );
+                    None
+                }
+            };
+        }
         if let Expression::CallExpression(call) = x
             && let Some((id, attr)) = controls::read(call)
             && self.on_control_clock()
@@ -10188,6 +10208,62 @@ fn attr_name(a: &JSXAttribute) -> String {
     }
 }
 
+fn read_taper(x: &Expression) -> Result<Taper, (Span, String)> {
+    let Expression::ObjectExpression(obj) = unparen(x) else {
+        return Err((x.span(), "Give taper a literal object".into()));
+    };
+    let mut taper = Taper::default();
+    let mut seen = HashSet::new();
+    for field in &obj.properties {
+        let ObjectPropertyKind::ObjectProperty(p) = field else {
+            return Err((
+                field.span(),
+                "Write the taper fields without a spread".into(),
+            ));
+        };
+        let key = key_name(&p.key);
+        if key.is_empty() || !seen.insert(key.clone()) {
+            return Err((
+                p.span,
+                format!("Write taper.{key} once with a literal name"),
+            ));
+        }
+        let value = unparen(&p.value);
+        if key == "lengthUnits" {
+            taper.pixels = match value {
+                Expression::StringLiteral(s) if s.value == "pixels" => true,
+                Expression::StringLiteral(s) if s.value == "percent" => false,
+                _ => {
+                    return Err((
+                        value.span(),
+                        "taper.lengthUnits takes percent or pixels".into(),
+                    ));
+                }
+            };
+            continue;
+        }
+        let (slot, lo, hi) = match key.as_str() {
+            "startLength" => (&mut taper.start.length, 0., f64::MAX),
+            "endLength" => (&mut taper.end.length, 0., f64::MAX),
+            "startWidth" => (&mut taper.start.width, 0., 100.),
+            "endWidth" => (&mut taper.end.width, 0., 100.),
+            "startEase" => (&mut taper.start.ease, -100., 100.),
+            "endEase" => (&mut taper.end.ease, -100., 100.),
+            _ => return Err((p.span, format!("Unknown taper field `{key}`"))),
+        };
+        let Some(n) = number(value).filter(|n| (lo..=hi).contains(n)) else {
+            let range = if hi == f64::MAX {
+                "of 0 or more".into()
+            } else {
+                format!("from {lo} to {hi}")
+            };
+            return Err((value.span(), format!("taper.{key} takes a number {range}")));
+        };
+        *slot = n;
+    }
+    Ok(taper)
+}
+
 fn key_name(k: &PropertyKey) -> String {
     match k {
         PropertyKey::StaticIdentifier(i) => i.name.to_string(),
@@ -10208,6 +10284,7 @@ fn type_name(t: Type) -> &'static str {
         Type::LineCap => "butt, round or square",
         Type::LineJoin => "miter, round or bevel",
         Type::Dash => "list of finite, non-negative lengths",
+        Type::Taper => "stroke taper object",
         Type::Points => "a list of points, [x, y] or [x, y, z]",
         Type::Motion => "a point, [x, y] or [x, y, z], or its keys: [{ at, value: [x, y, z] }]",
         Type::Align => "alignment",
@@ -13237,6 +13314,7 @@ impl Node {
                         },
                         path: Arc::new(path),
                         fill: Some(stroke.clone()),
+                        taper: None,
                         stroke: None,
                         style: kurbo::Stroke::new(0.0),
                     });
@@ -13260,6 +13338,10 @@ impl Node {
                 items.push(Item::Geometry {
                     place,
                     path: self.geometry(t, cx.paths).0,
+                    taper: match self.prop("taper") {
+                        Some(Param::Fixed(Value::Taper(t))) if t.active() => Some(t.clone()),
+                        _ => None,
+                    },
                     fill: self.color("fill", t),
                     stroke: self.color("stroke", t),
                     style: self.stroke_style(t),

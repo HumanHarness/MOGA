@@ -35,6 +35,8 @@ On the web: `pnpm test:web` (`test/web-boot.test.ts`, "look at several times in 
 
 Shape strokes: open `lookup { ref: "skill:elements" }` over local MCP and put its dashed `route` path in a 30 fps composition on a dark background. Call `look` at `[0, 0.5, 1]`. The dashes move half a cycle and return. Run `cargo test --manifest-path engine/Cargo.toml --release --test stroke_styles` for pixel checks on shared paths, sharp corners and cap styles.
 
+For tapered strokes, render the pen example in `skills/elements/SKILL.md` on black at frame 0 with `still`. Compare it with the same path without `taper`. Check that the tips narrow to points and the middle stays 18 px thick. Run `cargo test --manifest-path engine/Cargo.toml --test taper` for Trim, shared outlines and unchanged uniform strokes.
+
 Sparse timelines: run `node scripts/tests.ts render test/stage-load.test.ts`. Seek across one-frame text and shape elements in both directions, repeat a frame, and seek through the outgoing group’s fade. On the first paint, check the mounted elements and their order. Save a code parameter while changing the playhead, then move another element under it while paused and check both appear in order.
 
 Preview resolution: `node scripts/tests.ts render test/stage-load.test.ts` exercises all sizes with real 2D and WebGL buffers, the same layer box, and full-size flat rendering. For the Studio journey, open a composition containing a canvas code layer, pick 1/2 and 1/16 in the quality menu, scrub, then reload the tab and verify the setting is kept. An export must still match Full.

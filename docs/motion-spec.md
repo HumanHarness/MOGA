@@ -23,6 +23,28 @@ On a stroked `Rect`, `Ellipse`, `Polygon`, `Star`, `Path` or the result of a pat
 An odd list repeats twice. An empty or all-zero list gives a solid line. Keyframe `dashOffset` in local pixels,
 for example `dashOffset={[{at:0,value:0},{at:1,value:36}]}` to travel one cycle in a second.
 
+## Tapered strokes in a MOGA TSX composition
+
+On a 2D shape or path operation, set `taper` on the element that paints the stroke.
+
+```tsx
+<Path
+  id="pen"
+  d="M20 100 Q40 300 590 160"
+  stroke="#fff"
+  strokeWidth={18}
+  taper={{ lengthUnits: 'percent', startLength: 25, endLength: 40, startWidth: 0, endWidth: 0 }}
+/>
+```
+
+The literal object has seven optional fields.
+
+- `lengthUnits` is `'percent'` (default) or `'pixels'` in the path's coordinates. `startLength` and `endLength` are nonnegative distances along the contour. Zero (default) disables that end.
+- `startWidth` and `endWidth` are percentages of the current `strokeWidth` from 0 (a point) to 100 (full width, the default). The middle keeps the full width. Omit `taper` for a uniform stroke with the usual round caps and joins.
+- `startEase` and `endEase` range from −100 to 100. Zero (default) is linear. Negative values sharpen the tip and positive values round it.
+
+Each contour starts over after trimming. On a closed contour the two ends meet at its first point. If the two lengths overlap, both shorten in proportion until they meet at full width. Dashes follow one taper across the contour, including gaps. Caps and joins use the local width.
+
 ## 1. A component is a folder
 
 ```
