@@ -29,6 +29,9 @@ export function edgeHeld(d: EdgeDrag): Adapter {
   const show = (at: number | null) => w.run(() => edgeDraft.set(at === null ? null : { element: d.element, edge: d.edge, at }));
   return {
     key: `${d.edge}:${d.element}`,
+    frame: {
+      not: "the playhead goes to the dragged edge, so the stage shows the clip's first or last frame there; a clip's start and length are worked out once as the composition is read",
+    },
     doc: () => d.at,
     draw: (to) => {
       show(Number(to));
@@ -103,6 +106,7 @@ export function moveHeld(d: MoveDrag): Adapter {
     w.run(() => moveDraft.set(to === null ? null : { element: d.element, ...(d.members ? { members: d.members } : {}), ...to }));
   return {
     key: `move:${d.element}`,
+    frame: { not: "a clip's start is worked out once as the composition is read, so the clip is drawn moved once written" },
     doc: () => STAY,
     draw: (to) => show(to as MoveTo),
     write: (to) => {
@@ -160,6 +164,7 @@ export function slipHeld(d: SlipDrag): Adapter {
   const show = (by: number | null) => w.run(() => slipDraft.set(by === null ? null : { element: d.element, by }));
   return {
     key: `slip:${d.element}`,
+    frame: { not: "a clip's offset into its media is worked out once as the composition is read, so the slip is drawn once written" },
     doc: () => 0,
     draw: (by) => show(by as number),
     write: (by) => {

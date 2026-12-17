@@ -22,15 +22,19 @@ export type KeyDrag = { p: Params; name: string; t: number };
 export function stopHeld(d: KeyDrag, show: (to: number | null) => void): Adapter {
   const { p } = d;
   const x = p.params.find((v) => v.name === d.name);
-  const value = x?.stops?.find((s) => frameOf(p.start + s.t, p.fps) === frameOf(d.t, p.fps))?.v;
+  const stop = x?.stops?.find((s) => frameOf(p.start + s.t, p.fps) === frameOf(d.t, p.fps));
+  const value = stop?.v;
   const frame = (t: unknown) => frameOf(Number(t), p.fps);
   return {
     key: `stop:${p.element}:${d.name}:${frame(d.t)}`,
+    frame: 'tuned',
     doc: () => d.t,
     draw: (to) => {
       show(Number(to));
       playhead.set(Number(to));
-      if (x && value !== undefined) tuneAs(p.element, x.prop, x.node, value);
+      // the keyframe moved in the compiled composition, so the whole animation is drawn retimed (Comp::tune); a source
+      // written with the tune holds its value instead (ops/engine-preview.ts writtenTune)
+      if (x && stop && value !== undefined) tuneAs(p.element, x.prop, x.node, { key: { at: stop.t, to: Number(to) - p.start }, still: value });
     },
     write: (to) => (frame(to) === frame(d.t) ? Promise.resolve(true) : moveStop(d.name, d.t - p.start, Number(to) - p.start)),
     settle: (written) => untune(written),
@@ -57,6 +61,7 @@ export type OpenValue = { composition: string; element: string; name: string; pr
 export function openHeld(o: OpenValue): Adapter {
   return {
     key: `open:${o.element}:${o.name}:${o.t}`,
+    frame: 'tuned',
     doc: () => {
       const p = untracked(params);
       const x = p?.element === o.element ? p.params.find((v) => v.name === o.name) : undefined;
@@ -64,7 +69,9 @@ export function openHeld(o: OpenValue): Adapter {
     },
     draw: (v) => {
       draft.set({ ...untracked(draft), [o.name]: v });
-      tuneAs(o.element, o.prop, o.node, v);
+      // that keyframe's value in the compiled composition, so the frames around it ease to it (Comp::tune); a source
+      // written with the tune holds the value
+      tuneAs(o.element, o.prop, o.node, { key: { at: o.t, value: v }, still: v });
     },
     write: (v) => setStop({ composition: o.composition, layer: o.element, ...(o.tsx ? { tsx: o.tsx } : {}) }, o.name, o.t, v),
     settle: (written) => untune(written),

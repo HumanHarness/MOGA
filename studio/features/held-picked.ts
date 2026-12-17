@@ -14,6 +14,7 @@ import { held } from './held-param';
 import { keyId, keyOf, keysInput, pastedKeys, pickedAfter, type CopiedKey } from './key-pick';
 import { keyPicked } from './key-picked';
 import { keyParams, rows } from './timeline-rows';
+import { tuneAll, untune } from './preview-stage';
 import { errorWords } from './error-words';
 
 export { keyPicked } from './key-picked';
@@ -35,10 +36,29 @@ export function pickedHeld(d: PickedDrag): Adapter {
       keyShift.set(by);
       keyCopying.set(!!d.copy && by !== 0);
     });
+  // the stage draws the keyframes moved (Comp::tune's keyframes named as they were, moved `to`): each picked keyframe's
+  // prop and moment as its element's values have them. A copy (Alt) adds keyframes, which a tune cannot: drawn once
+  // written.
+  const moved = (by: number) => {
+    const over: Record<string, Record<string, { key: { at: number; to: number }[] }>> = {};
+    if (d.copy || !by) return over;
+    const all = w.run(() => untracked(keyParams));
+    for (const k of [...d.picked].map(keyOf)) {
+      const x = all[k.element]?.params.find((p) => p.name === k.name);
+      const s = x?.stops?.find((q) => Math.round(q.t * d.fps) === k.frame);
+      if (!x || !s) continue;
+      ((over[k.element] ??= {})[x.prop] ??= { key: [] }).key.push({ at: s.t, to: s.t + by / d.fps });
+    }
+    return over;
+  };
   return {
     key: 'timeline-picked-keys',
+    frame: 'tuned',
     doc: () => 0,
-    draw: (by) => show(Number(by)),
+    draw: (by) => {
+      show(Number(by));
+      w.run(() => tuneAll(moved(Number(by))));
+    },
     write: (by) => {
       const n = Number(by);
       if (!n) return Promise.resolve(true);
@@ -51,13 +71,18 @@ export function pickedHeld(d: PickedDrag): Adapter {
     },
     // the rows keep the picked keyframes drawn where they were let go until they have read the move back
     settle: async (written) => {
-      if (!(await written.catch(() => false))) return;
+      const drawn = w.run(() => untune(written));
+      if (!(await written.catch(() => false))) return drawn;
       await w.run(refresh);
+      await drawn;
     },
     drop: (v) => {
       if (w.run(() => untracked(keyShift)) === v) show(0);
     },
-    undraw: () => show(0),
+    undraw: () => {
+      show(0);
+      void w.run(() => untune());
+    },
   };
 }
 

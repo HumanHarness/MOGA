@@ -9,6 +9,7 @@ export function heldTake(active: () => boolean) {
   const held = holder();
   const preview: Adapter = {
     key: 'take',
+    frame: 'tuned',
     doc: () => null,
     draw: (value) => {
       const r = value as Recording;
