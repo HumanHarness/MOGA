@@ -285,7 +285,8 @@ impl Clip {
             String::new()
         };
         let (w, h) = self.size;
-        let mut child = Command::new(&self.ffmpeg)
+        // below the drawing thread, as every decoder (`cpu`)
+        let mut child = super::cpu::lowered(&mut Command::new(&self.ffmpeg))
             .args(["-v", "error", "-nostdin"])
             .args(["-ss", &format!("{at:.6}")])
             .arg("-i")

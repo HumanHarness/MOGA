@@ -1,5 +1,5 @@
 // The web version cannot bundle (no esbuild in a tab): importing a Marketplace package whose components are TypeScript,
-// JSX or have imports draws them with the builds the Hub's live preview made (ops/hub.ts hubBuilds), and keeps each
+// JSX or have imports draws them with the builds the Hub made (ops/hub.ts hubBuilds), and keeps each
 // beside its component so it still draws after a reload. Run as the tab does: before anything loads esbuild, Node's
 // getBuiltinModule is taken away (ops/components.ts loadEsbuild finds none). The Hub here has its own esbuild.
 import { test, after } from 'node:test';
@@ -26,6 +26,8 @@ const { server, url: base } = await serve({
   HUB_ADMIN_TOKEN: 'secret',
 } as never);
 process.env.MOGA_HUB_URL = base;
+const requests: string[] = [];
+server.on('request', (req) => requests.push(req.url ?? ''));
 after(() => server.close());
 
 const sha = (b: Uint8Array) => crypto.createHash('sha256').update(b).digest('hex');
@@ -46,9 +48,13 @@ const files: Record<string, Uint8Array> = {
 };
 
 /** Packs files as packing does (packing itself checks the build, which needs esbuild), and publishes it. */
-async function publish(kind: 'component' | 'bundle', name: string) {
+async function publish(kind: 'component' | 'bundle', name: string, broken = false) {
   const prefix = kind === 'component' ? '' : 'components/beat-dot/';
   const own = Object.fromEntries(Object.entries(files).map(([rel, b]) => [prefix + rel, b]));
+  if (broken) {
+    own['components/broken-dot/schema.json'] = files['schema.json'];
+    own['components/broken-dot/component.tsx'] = enc('import missing from "./no-file"; export default missing;');
+  }
   const hashes = Object.fromEntries(Object.entries(own).map(([rel, b]) => [rel, sha(b)]));
   const head = {
     format: 1,
@@ -67,7 +73,7 @@ async function publish(kind: 'component' | 'bundle', name: string) {
           ...head,
           kind,
           folder: name,
-          items: [{ kind: 'component', name: 'beat-dot' }],
+          items: [{ kind: 'component', name: 'beat-dot' }, ...(broken ? [{ kind: 'component', name: 'broken-dot' }] : [])],
         };
   const entries: Record<string, Uint8Array> = {
     [MANIFEST]: enc(JSON.stringify(manifest)),
@@ -79,6 +85,7 @@ async function publish(kind: 'component' | 'bundle', name: string) {
     body: zipSync(entries) as unknown as BodyInit,
   });
   assert.ok(r.ok, await r.clone().text());
+  return manifest.hash;
 }
 
 const run = (ctx: ReturnType<typeof createContext>, name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
@@ -86,9 +93,11 @@ const run = (ctx: ReturnType<typeof createContext>, name: string, input: Record<
 test('the tab has no esbuild', () => assert.equal(canBundle(), false));
 
 test('hub_import of a component in TSX with imports works in the web version, and its build is kept beside it', async () => {
-  await publish('component', '@moga/beat-dot');
+  const hash = await publish('component', '@moga/beat-dot');
   const ctx = createContext(tmpProject());
   await run(ctx, 'hub_import', { name: '@moga/beat-dot' });
+  assert.ok(requests.includes(`/v1/builds/${hash}`));
+  assert.ok(!requests.some((url) => url.startsWith('/v1/stage/')));
   const dir = path.join(ctx.project.dir, 'components', 'beat-dot');
   const kept = path.join(dir, BUILT, `${contentKey(dir)}.js`);
   assert.ok(fs.existsSync(kept), 'its build is kept under the content it was made from');
@@ -112,4 +121,18 @@ test('hub_import of a bundle, whole or one item, brings its TSX components in in
     items: ['component:beat-dot'],
   });
   assert.match(moduleCode(one.project.dir, 'beat-dot'), /t \* t/);
+});
+
+test('a failed build leaves its siblings available and a mismatched package cannot supply modules', async () => {
+  const { readBuilds, modulesOf } = await import('../core/component-builds.ts');
+  const hash = await publish('bundle', '@moga/mixed-dots', true);
+  const legacy = await (await fetch(`${base}/v1/stage/${hash}`)).json();
+  assert.ok(legacy.items[0].doc.components['beat-dot'].code);
+  assert.match(legacy.items[1].error, /no-file/);
+  const raw = await (await fetch(`${base}/v1/builds/${hash}`)).json();
+  const built = readBuilds(raw, hash);
+  assert.deepEqual(Object.keys(modulesOf(built)!), ['beat-dot']);
+  assert.match(built.items.find((i) => i.tag === 'broken-dot')?.error ?? '', /no-file/);
+  assert.throws(() => readBuilds(raw, 'sha256-' + '0'.repeat(64)), /Invalid component builds/);
+  assert.throws(() => readBuilds({ ...built, format: 3 }, hash), /Invalid component builds/);
 });

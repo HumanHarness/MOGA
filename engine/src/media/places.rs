@@ -93,16 +93,10 @@ pub fn places() -> &'static Places {
     PLACES.get_or_init(Places::default)
 }
 
-/// Threads a software decoder splits a frame over: enough to keep up with one clip, leaving the rest to the other
-/// clips and the encoder (libav's `thread_count`).
-pub fn software_threads() -> usize {
-    (crate::parallel::available() / 2).clamp(1, 8)
-}
-
 /// The process's places for decoding in software (#1656): one for each clip decoding on the CPU, capped by the
 /// computer's CPU busy share as the hardware places are by the decoder's ([`sample_cpu`]). They start with no cap
 /// ([`Places::open`]), and fall to at the least as many as the cores hold software decoders at once
-/// ([`software_threads`]), so a computer that is busy anyway still plays.
+/// ([`super::cpu::threads`]), so a computer that is busy anyway still plays.
 pub fn software() -> &'static Places {
     SOFTWARE.get_or_init(|| {
         if crate::parallel::threads() {
@@ -110,7 +104,7 @@ pub fn software() -> &'static Places {
                 .name("moga-cpu-busy".into())
                 .spawn(sample_cpu);
         }
-        Places::open((crate::parallel::available() / software_threads()).max(1))
+        Places::open((crate::parallel::available() / super::cpu::threads()).max(1))
     })
 }
 

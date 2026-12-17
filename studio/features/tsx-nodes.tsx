@@ -5,7 +5,7 @@ import { onFrame, previewTime } from './time-source';
 import { TRANSFORM } from './tsx-layers';
 import { Picker } from '../ui/select';
 import { findElement } from '../../core/tsx-attr.ts';
-import { windowOf } from '../../core/tsx-time.ts';
+import { isClock, windowOf } from '../../core/tsx-time.ts';
 import { rows as timelineData, rowsOf } from './timeline-rows';
 import { cameraAt } from '../../core/tool-mapping.ts';
 import { controlSections } from '../../core/tool-console.ts';
@@ -37,7 +37,8 @@ import { valueOf } from '../../core/tsx-values.ts';
 import { byName, focusParam, lookOf, params, stopHere, toggleKey, type Param } from './params';
 import { PARAM_LOOK } from '../ui/param-look';
 import { attributes, keyCounts, layersOf, propertyControl } from './tsx-keys';
-import { cameraLabel, CameraValues, showSection } from './camera-values';
+import { CameraValues, showSection } from './camera-values';
+import { attrLabel } from './attr-labels';
 import { transformOf } from './tsx-transform-3d';
 import { shownPhase } from './tsx-phase';
 import { layersPick, pickedLayer, pickedLayers, pickedNode } from './tsx-pick';
@@ -524,7 +525,8 @@ function LayerValues(props: { only?: boolean; layer: TsxEl; more: boolean }) {
           </Each>
         </View>
       </If>
-      <NodeValues only={props.only} layer="" node={props.layer} more={props.more} />
+      {/* a clock group (`<id>@time`) only times the element it holds: the row shows that element's values */}
+      <NodeValues only={props.only} layer="" node={isClock(props.layer) ? props.layer.children[0]! : props.layer} more={props.more} />
     </View>
   );
 }
@@ -733,10 +735,10 @@ function ValueRow(props: RowProps) {
           x={x()}
           label={
             props.label ??
-            (props.tag === 'Camera'
-              ? cameraLabel(props.name) + ((props.name === 'lens' && v().kind !== 'text') || props.name === 'aperture' ? ' px' : '')
-              : props.name)
+            attrLabel(props.tag, props.name) +
+              (props.tag === 'Camera' && ((props.name === 'lens' && v().kind !== 'text') || props.name === 'aperture') ? ' px' : '')
           }
+          source={props.name}
           id={id()}
           focusId={id() + '-focus'}
           field={x()?.type === 'color' ? 'color' : x()?.type === 'boolean' ? 'boolean' : control().field}

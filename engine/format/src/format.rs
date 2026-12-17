@@ -1968,6 +1968,8 @@ pub enum Param {
     Steps(Vec<(f64, Value)>),
     /// path data with numbers worked out in it: `` d={`M${ax},${ay} Q${cx},${cy} ${bx},${by}`} ``
     PathOf(Arc<PathOf>),
+    /// outline keyframes, `d={[{ at: 0, value: "M…" }, …]}`: each anchor and handle moves from key to key
+    Outlines(Arc<Vec<OutlineKey>>),
     /// `side === "right" ? "#e53935" : accent`: one of two colours (each may be another choice), by a number not 0
     ColorIf(Arc<(Program, Param, Param)>),
     /// `(t, p) => mix("#f06", "#0af", p.u)`, `t => hsl(t * 90, 0.8, 0.6)`: a colour worked out each frame, copy or unit
@@ -3513,6 +3515,7 @@ use crate::eval::expr::{Loop, ease, loop_in, loop_out, value_at};
 /// Keys and how a segment eases into its key are the engine's one key model (`crate::eval::keys`): what the source
 /// writes compiles to it, and the timeline edits it.
 pub use crate::eval::keys::{Ease, Handle, HandleMode, Key};
+use crate::eval::outline_keys::{self, OutlineKey};
 pub use crate::eval::path::{PathKey, sample_path};
 
 /// A position key's point and its spatial tangents (in, out), parsed beside its timing.
@@ -3729,7 +3732,7 @@ const STAR: &[Spec] = &[
 /// seen through a container's perspective camera each point is projected, and the stroke is as thick as its distance
 /// draws it
 const PATH: &[Spec] = &[
-    p("d", Type::PathData, false, None),
+    p("d", Type::PathData, true, None),
     p("points", Type::Points, false, None),
     DRAW[0],
     DRAW[1],
@@ -3777,7 +3780,7 @@ const SHADER: &[Spec] = &[
     p("resolution", Type::Number, false, Some((0.05, 1.0))),
 ];
 /// a video is an image whose picture follows time: from `start` (composition seconds), `offset` seconds into the
-/// clip, at `speed`
+/// clip, at `speed` (keyed, integrated over time; 0 holds a frame), or showing `time` seconds of it (a time remap)
 const VIDEO: &[Spec] = &[
     p("src", Type::String, false, None),
     p("w", Type::Number, true, Some((0.0, 1e5))),
@@ -3789,7 +3792,10 @@ const VIDEO: &[Spec] = &[
     p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
     p("start", Type::Number, false, None),
     p("offset", Type::Number, false, Some((0.0, 1e6))),
-    p("speed", Type::Number, false, Some((0.0, 100.0))),
+    // keyed, its source time is its integral (`Node::own_time`); 0 holds a frame
+    p("speed", Type::Number, true, Some((0.0, 100.0))),
+    // the source time it shows, as a value of its own (a time remap), in place of speed and offset
+    p("time", Type::Number, true, Some((0.0, 1e6))),
     // the track composition's track it is on: what a real-time preview holds while it is not decoded yet
     p("track", Type::String, false, None),
 ];
@@ -3897,7 +3903,7 @@ const SPLITS: &[&str] = &["chars", "words", "auto", "lines"];
 const GROUP: &[Spec] = &[
     p("start", Type::Number, false, None),
     p("duration", Type::Number, false, Some((0.0, 86400.0))),
-    p("speed", Type::Number, false, Some((-100.0, 100.0))),
+    p("speed", Type::Number, true, Some((-100.0, 100.0))),
     p("offset", Type::Number, false, None),
     p("blend", Type::Blend, true, None),
     p("mask", Type::Mask, false, None),
@@ -7159,6 +7165,9 @@ impl Compiler<'_, '_> {
             {
                 self.color_keys(arr, spec, el, path)
             }
+            Expression::ArrayExpression(arr) if spec.ty == Type::PathData => {
+                self.outline_keys(arr, spec, el, path)
+            }
             Expression::ArrayExpression(arr) if spec.ty == Type::List => self
                 .list(arr, el)
                 .map(|l| Param::Fixed(Value::Str(l.join(&LIST_SEP.to_string())))),
@@ -8643,6 +8652,143 @@ impl Compiler<'_, '_> {
             return None;
         }
         Some(Param::Steps(keys))
+    }
+
+    /// `d={[{ at: 0, value: "M0 0 L100 0" }, { at: 1, value: "M0 0 C40 -60 60 -60 100 0", ease: "out" }]}`: every
+    /// key's outline lifted to cubics and checked to have the first key's structure (eval/outline_keys.rs).
+    fn outline_keys(
+        &mut self,
+        arr: &ArrayExpression,
+        spec: &Spec,
+        el: &str,
+        path: &str,
+    ) -> Option<Param> {
+        let mut out: Vec<OutlineKey> = vec![];
+        for item in &arr.elements {
+            let mut ease = Ease::Linear;
+            let (mut at, mut value) = (None, None);
+            let Some(Expression::ObjectExpression(o)) = item.as_expression().map(unparen) else {
+                self.error(
+                    "bad-keyframe",
+                    "an outline keyframe is { at: 0.5, value: \"M0 0 L100 0\" }",
+                    item.span(),
+                    Some(el),
+                    Some(spec.name),
+                    None,
+                );
+                return None;
+            };
+            for prop in &o.properties {
+                let ObjectPropertyKind::ObjectProperty(prop) = prop else {
+                    continue;
+                };
+                let v = unparen(&prop.value);
+                match (key_name(&prop.key).as_str(), v) {
+                    ("at", _) => at = number(v),
+                    ("value", Expression::StringLiteral(s)) => {
+                        let d = s.value.as_str().unwrap_or("");
+                        match BezPath::from_svg(d) {
+                            Ok(p) => value = Some((p, d.to_string(), s.span)),
+                            Err(e) => {
+                                self.error(
+                                    "bad-path",
+                                    &format!("`{}` is not SVG path data: {e}", spec.name),
+                                    s.span,
+                                    Some(el),
+                                    Some(spec.name),
+                                    Some(
+                                        "write it as an SVG <path d>: M 0 0 L 100 0 C 120 0 … Z"
+                                            .into(),
+                                    ),
+                                );
+                                return None;
+                            }
+                        }
+                    }
+                    ("ease", _) => {
+                        ease = self.ease(v, el, spec, path)?;
+                        if ease == Ease::Bezier {
+                            self.error(
+                                "bad-keyframe",
+                                "an outline's key eases by a name or [x1, y1, x2, y2]; it has no handles",
+                                v.span(),
+                                Some(el),
+                                Some(spec.name),
+                                None,
+                            );
+                            return None;
+                        }
+                    }
+                    _ => {
+                        self.error(
+                            "bad-keyframe",
+                            "an outline key takes at, value (path data) and ease",
+                            prop.span,
+                            Some(el),
+                            Some(spec.name),
+                            None,
+                        );
+                        return None;
+                    }
+                }
+            }
+            let (Some(at), Some((p, raw, span))) = (at, value) else {
+                self.error(
+                    "bad-keyframe",
+                    "an outline keyframe is { at: 0.5, value: \"M0 0 L100 0\" }",
+                    item.span(),
+                    Some(el),
+                    Some(spec.name),
+                    None,
+                );
+                return None;
+            };
+            let cubic = outline_keys::lift(&p);
+            if let Some(first) = out.first() {
+                let (want, got) = (
+                    outline_keys::structure(&first.cubic),
+                    outline_keys::structure(&cubic),
+                );
+                if want != got {
+                    self.error(
+                        "outline-keys",
+                        &format!(
+                            "the key at {}s has {}, the key at {}s has {}: an outline's keys move the same anchors",
+                            fmt_num(at),
+                            outline_keys::describe(&got),
+                            fmt_num(first.at),
+                            outline_keys::describe(&want)
+                        ),
+                        span,
+                        Some(el),
+                        Some(spec.name),
+                        Some("give every key the same anchors, or turn one outline into another with <Morph>".into()),
+                    );
+                    return None;
+                }
+            }
+            out.push(OutlineKey {
+                at,
+                key: path_key(&raw),
+                path: Arc::new(p),
+                cubic: Arc::new(cubic),
+                ease,
+                raw,
+            });
+        }
+        out.sort_by(|a, b| a.at.total_cmp(&b.at));
+        if out.is_empty() || out.windows(2).any(|k| k[0].at == k[1].at) {
+            self.error(
+                "bad-keyframe",
+                "give at least one outline key and distinct times",
+                arr.span,
+                Some(el),
+                Some(spec.name),
+                None,
+            );
+            return None;
+        }
+        Some(Param::Outlines(Arc::new(out)))
     }
 
     fn color_keys(
@@ -10562,15 +10708,40 @@ impl Node {
         !self.props.contains_key("when") || truthy(self.num("when", t, 1.0))
     }
 
+    /// The time it shows at `t` (on its parent's clock) when it starts at `start`: its `time` as written (a time
+    /// remap), else `offset` plus its `speed` integrated from `start` to `t`, so a keyed speed ramps the source
+    /// rather than jumping it, and a speed of 0 holds a frame (docs/decisions/media.md#speed). A speed worked out by
+    /// an expression or read live is taken as it is now over the whole stretch, as before.
+    pub(crate) fn own_time(&self, t: At, start: f64) -> f64 {
+        if self.props.contains_key("time") {
+            return self.num("time", t, 0.0);
+        }
+        let ran = match self.prop("speed") {
+            None => t.t - start,
+            Some(Param::Keys(keys)) if keys.iter().all(|k| k.live.is_none()) => {
+                crate::eval::keys::integral(keys, start, t.t)
+            }
+            Some(_) => (t.t - start) * self.num("speed", t, 1.0),
+        };
+        self.num("offset", t, 0.0) + ran
+    }
+
+    /// Whether what it holds plays at its own pace: no time remap, and a speed of 1 throughout.
+    pub(crate) fn same_speed(&self) -> bool {
+        !self.props.contains_key("time")
+            && match self.prop("speed") {
+                None => true,
+                Some(Param::Fixed(Value::Num(v))) => *v == 1.0,
+                Some(Param::Keys(keys)) => keys.iter().all(|k| k.live.is_none() && k.value == 1.0),
+                Some(_) => false,
+            }
+    }
+
     /// a group's time for its children, as it draws them
     fn group_time(&self, t: At) -> At {
         let t = self.stretched(t);
         let start = self.num("start", t, 0.0);
-        let inner_t = if self.props.contains_key("time") {
-            self.num("time", t, 0.0)
-        } else {
-            (t.t - start) * self.num("speed", t, 1.0) + self.num("offset", t, 0.0)
-        };
+        let inner_t = self.own_time(t, start);
         let fps = self.num("fps", t, 0.0);
         if fps > 0.0 {
             let rate = Rate::from_f64(fps);
@@ -11134,6 +11305,8 @@ impl Node {
                 Param::ColorIf(_) | Param::ColorFn(_) => true,
                 // a picked font changes an outline of the text
                 Param::Pick(p) => !p.0.uses_t && !p.0.uses_i && !p.0.uses_arg && !p.0.uses_u,
+                // one key is one outline
+                Param::Outlines(k) => k.len() == 1,
                 Param::Keys(_) | Param::Steps(_) | Param::Path(_) | Param::Arg(_) => false,
             }
         }
@@ -11152,6 +11325,19 @@ impl Node {
         let base = match self.kind {
             Kind::Path => match self.prop("d") {
                 Some(Param::Fixed(Value::Path(p, k))) => (p.clone(), *k),
+                Some(Param::Outlines(keys)) => {
+                    let (i, u) = outline_keys::at(keys, t.t);
+                    if u == 0.0 {
+                        (keys[i].path.clone(), keys[i].key)
+                    } else {
+                        let (a, b) = (&keys[i], &keys[i + 1]);
+                        let k = key_of(&[a.key, b.key, u.to_bits()]);
+                        (
+                            paths.get(k, || outline_keys::blend(&a.cubic, &b.cubic, u)),
+                            k,
+                        )
+                    }
+                }
                 Some(Param::PathOf(f)) => {
                     let d = f.text(&t);
                     let k = path_key(&d);
@@ -12010,8 +12196,13 @@ impl Node {
             }),
             Kind::Video => {
                 let start = self.num("start", t, 0.0);
-                let local =
-                    self.num("offset", t, 0.0) + (t.t - start).max(0.0) * self.num("speed", t, 1.0);
+                let local = self.own_time(
+                    At {
+                        t: t.t.max(start),
+                        ..t
+                    },
+                    start,
+                );
                 items.push(Item::Video {
                     id: self.id.clone(),
                     track: self.str("track").unwrap_or_default(),
@@ -12163,11 +12354,7 @@ impl Node {
                 if t.t < start || t.t >= start + self.num("duration", t, f64::INFINITY) {
                     return;
                 }
-                let inner_t = if self.props.contains_key("time") {
-                    self.num("time", t, 0.0)
-                } else {
-                    (t.t - start) * self.num("speed", t, 1.0) + self.num("offset", t, 0.0)
-                };
+                let inner_t = self.own_time(t, start);
                 let fps = self.num("fps", t, 0.0);
                 let (inner_t, inner_fps) = if fps > 0.0 {
                     let rate = Rate::from_f64(fps);
@@ -15232,6 +15419,61 @@ export default (
     }
 
     #[test]
+    fn an_outline_moves_its_anchors_from_key_to_key() {
+        let src = r##"export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={3}>
+    <Path id="p" d={[{ at: 0, value: "M0 0 L100 0 L100 100 Z" }, { at: 2, value: "M0 0 Q150 50 100 200 L0 100 Z", ease: "smooth" }]} fill="#000" />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let at = |t: f64| {
+            let f = comp.frame(t);
+            let Item::Geometry { path, .. } = &f.items[0] else {
+                panic!("{:?}", f.items)
+            };
+            path.clone()
+        };
+        // on a key, the outline as written: its line stays a line
+        assert_eq!(
+            *at(0.0),
+            BezPath::from_svg("M0 0 L100 0 L100 100 Z").unwrap()
+        );
+        assert_eq!(
+            *at(2.5),
+            BezPath::from_svg("M0 0 Q150 50 100 200 L0 100 Z").unwrap()
+        );
+        // halfway in time is halfway on a smooth ease: each anchor halfway between its places in the two keys,
+        // (100, 0) → (100, 200) and (100, 100) → (0, 100)
+        use kurbo::ParamCurve;
+        let mid = at(1.0);
+        let ends: Vec<_> = mid.segments().map(|s| s.end()).collect();
+        assert_eq!(ends[0], kurbo::Point::new(100.0, 100.0));
+        assert_eq!(ends[1], kurbo::Point::new(50.0, 100.0));
+        // the frames between share nothing with each other, and the keys are drawn from their own paths
+        assert_eq!(comp.paths.len(), 1);
+    }
+
+    #[test]
+    fn outline_keys_of_other_anchors_are_refused_toward_morph() {
+        let src = r##"export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={3}>
+    <Path id="p" d={[{ at: 0, value: "M0 0 L100 0 L100 100 Z" }, { at: 1, value: "M0 0 L100 0 L100 100 L0 100 Z" }]} fill="#000" />
+  </Composition>
+);"##;
+        let out = compile(src);
+        let d = out
+            .diagnostics
+            .iter()
+            .find(|d| d.code == "outline-keys")
+            .expect("refused");
+        assert!(d.message.contains("3 anchors, closed"), "{}", d.message);
+        assert!(d.message.contains("4 anchors, closed"), "{}", d.message);
+        assert!(d.suggestion.as_deref().unwrap_or("").contains("<Morph>"));
+    }
+
+    #[test]
     fn trim_keeps_the_fraction_of_the_length() {
         use kurbo::{ParamCurveArclen, Shape as _};
         let len = |p: &BezPath| p.segments().map(|s| s.arclen(1e-6)).sum::<f64>();
@@ -17692,6 +17934,48 @@ export default (
                 .iter()
                 .any(|d| d.suggestion.as_deref() == Some("did you mean \"cover\"?"))
         );
+    }
+
+    #[test]
+    fn a_keyed_speed_ramps_and_holds_the_source_rather_than_jumping() {
+        // 1× until 1 s, ramping linearly to 3× at 2 s, held at 0 (a freeze) from 3 s to 4 s, then 1×
+        let src = r##"export default (
+  <Composition id="c" width={200} height={200} fps={10} duration={6}>
+    <Video id="v" src="clip.mp4" w={100} h={100} speed={[{ at: 1, value: 1 }, { at: 2, value: 3, ease: "linear" }, { at: 3, value: 0, ease: "hold" }, { at: 4, value: 1, ease: "hold" }]} />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let still = |t: f64| match &comp.frame(t).items[0] {
+            Item::Video { still, .. } => *still,
+            other => panic!("{other:?}"),
+        };
+        // source seconds: 1 at 1 s; 1.75 at 1.5 s (half the ramp, from 1× to 2×); 3 at 2 s; 3× to 6 at 3 s; held
+        // at 6 until 4 s; then 1× on
+        let want = [
+            (1.0, 10),
+            (1.5, 17),
+            (2.0, 30),
+            (2.5, 45),
+            (3.0, 60),
+            (3.5, 60),
+            (3.9, 60),
+            (5.0, 70),
+        ];
+        for (t, n) in want {
+            assert_eq!(still(t), n, "at {t} s");
+        }
+        // a time remap shows the time it is given, whatever its speed
+        let speed = &src[src.find("speed={").unwrap()..src.find("]}").unwrap() + 2];
+        let remap =
+            compile(&src.replace(speed, "time={[{ at: 0, value: 2 }, { at: 2, value: 2 }]}"));
+        assert_eq!(remap.errors(), 0, "{:#?}", remap.diagnostics);
+        let comp = remap.comp.unwrap();
+        assert!(matches!(
+            comp.frame(1.0).items[0],
+            Item::Video { still: 20, .. }
+        ));
     }
 
     #[test]

@@ -1,5 +1,5 @@
-// The Hub as Cloudflare runs it: worker.ts with esbuild-wasm, which builds the components of a live preview
-// (hub/stage.ts) the way MOGA's own esbuild does. worker.ts itself stays free of it, so Node serves it as it is (local.ts).
+// The Hub as Cloudflare runs it: worker.ts with esbuild-wasm, which builds the components of a package
+// (hub/builds.ts) the way MOGA's own esbuild does. worker.ts itself stays free of it, so Node serves it as it is (local.ts).
 import * as esbuild from 'esbuild-wasm/esm/browser.js';
 // @ts-expect-error wrangler hands a .wasm import over compiled, as a WebAssembly.Module
 import wasm from 'esbuild-wasm/esbuild.wasm';

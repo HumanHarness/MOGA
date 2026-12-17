@@ -12,6 +12,7 @@
 // Left out of every upload: out/ (renders and caches), .git, node_modules, .env files, OS litter and partial
 // downloads. An end-to-end encrypted project (moga.json `e2ee`, seal.ts) sends every file but moga.json sealed: its
 // chunks are named by their sealed bytes, and opening or pulling opens them with this device's key.
+import { halfCopy } from './rel.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -164,6 +165,7 @@ export function leftOut(rel: string, folder = false): boolean {
     name === '.env' ||
     name.startsWith('.env.') ||
     name.endsWith('.part') ||
+    (s[0] === 'media' && s.some(halfCopy)) ||
     name.endsWith('.lock') ||
     (s[0] === 'history' && (s[1] === 'lock' || s[1] === 'branches'))
   );
