@@ -208,6 +208,8 @@
   ],
   "approved": {
     "cut": "Cutting many source ranges of a clip by editing the file means working out dozens of times by hand: in the A/B it was about 6 times slower and made more mistakes (PR 1891, agreed by Vain).",
-    "find_silence": "Finding where a clip's sound is quiet needs its audio analysed, which no file edit can do; it gives cut its ranges (PR 1891, agreed by Vain)."
+    "find_silence": "Finding where a clip's sound is quiet needs its audio analysed, which no file edit can do; it gives cut its ranges (PR 1891, agreed by Vain).",
+    "transcribe": "Recognising speech needs the source audio and the local model. Editing a composition cannot produce timed words (PR 1877, approved without an A/B).",
+    "transcript": "Read a time range of a media file’s transcript and check whether it still matches the source, without loading the full transcript into the conversation (PR 1877, approved without an A/B)."
   }
 }
