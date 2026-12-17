@@ -374,24 +374,16 @@ test('edit_elements is an edit: the end lint names its elements and keeps errors
   assert.doesNotMatch(said, /cta/);
 });
 
-test('a lite conversation can discover and edit element properties through its compact schemas', () => {
+test('a lite conversation reads and edits the composition file, with compact schemas for what a file edit cannot do', () => {
   const s = toolset(all, '', undefined, 'compose');
-  assert.deepEqual(names(s).sort(), ['add_null', 'edit_elements', 'element_params', 'get_composition', 'link', 'link_value', 'put_composition']);
-  assert.ok(!s.has('look') && !s.has(LOAD) && s.has('edit_elements'));
-  const edit = s.functions().find((f) => f.function.name === 'edit_elements')!.function.parameters as { properties: Record<string, unknown> };
-  assert.ok(!('script' in edit.properties) && 'reply' in edit.properties);
-  assert.deepEqual(s.input('edit_elements', { composition: 'a', elements: [] }), { composition: 'a', elements: [] });
+  const mode = ['add_null', 'edit', 'element_params', 'get_composition', 'link', 'link_value', 'read', 'write'];
+  assert.deepEqual(names(s).sort(), mode);
+  assert.ok(!s.has('look') && !s.has(LOAD) && !s.has('edit_elements'));
+  const edit = s.functions().find((f) => f.function.name === 'edit')!.function.parameters as { properties: Record<string, unknown> };
+  assert.ok('reply' in edit.properties);
   assert.deepEqual(s.input('get_composition', { name: 'a' }), { name: 'a' });
   // a later turn keeps lite whatever it was sent before
-  assert.deepEqual(names(toolset(all, '', ['look', 'edit_elements'], 'compose')).sort(), [
-    'add_null',
-    'edit_elements',
-    'element_params',
-    'get_composition',
-    'link',
-    'link_value',
-    'put_composition',
-  ]);
+  assert.deepEqual(names(toolset(all, '', ['look', 'edit_elements'], 'compose')).sort(), mode);
 });
 
 test('a conversation saved as lite or cut reads as compose or edit', () => {
@@ -410,7 +402,7 @@ test('a compose conversation lists the TSX components it can place, with the lin
   );
   const s = modeSystem('compose', 'p', { dir, media: () => '' });
   assert.match(s, /\n- <TitleCard> from "@moga\/motion\/title-card\.tsx": one idea, centred\. params: title="Make it move", delay\*=0\.2\n/);
-  assert.match(s, /put_composition \(name, tsx: the whole file\)/);
+  assert.match(s, /Change it with edit: every change in one call/);
 });
 
 test('a params object is read as the literal it is; an expression in it is not read', async () => {

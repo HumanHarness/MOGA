@@ -6,7 +6,7 @@
 // everything after them.
 // Operations that belong to the app rather than to the work (chats, engines, beta, analytics, projects) are left out.
 /** A tool as a source lists it (the same shape as api-chat.ts's Tool). */
-import { EDITS, endsWith } from './endlint.ts';
+import { endsWith } from './endlint.ts';
 import { HANDOUTS, ORCH_READS, ORCH_TOOLS, orchestratorReads } from './orchestrate.ts';
 import { MODE_TOOLS, modeFunction, type ChatMode } from './modes.ts';
 
@@ -19,16 +19,15 @@ const REPORT_TOOL = 'report_to_orchestrator';
 /** What the agent reaches for on almost every turn besides the file tools: find, look, check, find feedback. A
  * composition is changed as its file, with edit and write (issue #1856), each write answering the compiler's errors. */
 export const CORE = ['search', 'lookup', 'look', 'lint', 'describe', 'inbox', 'trail'];
-/** The operations that change a TSX composition's elements, attributes or nodes one by one: a conversation edits the
- * file instead, so they are neither sent, listed nor run for it, and loading one says to edit the file. They stay
- * operations: the Studio, the CLI, the modes (modes.ts) and an agent outside MOGA over MCP use them. */
+/** The operations that change a TSX composition's elements, attributes or nodes one by one. An agent edits the
+ * composition's file instead (issue #1856), so these are the person's, in the Studio's panels or on the command line,
+ * and no agent gets them (STUDIO_ONLY); naming one tells it to edit the file. */
 export const FILE_EDITED = new Set([
   'edit_elements',
   'edit_tsx',
   'set_tsx_attr',
   'set_tsx_attrs',
   'write_tsx_nodes',
-  // the older names edit_elements covers (REPLACED)
   'set_props',
   'set_keyframe',
   'set_param',
@@ -71,7 +70,9 @@ export const STUDIO_ONLY = new Set(
     // what the person does with their own files and machine: a picture dropped on the Studio, a Hub card's cover, the
     // memory MOGA may use on it, the folders they keep projects in and their projects' covers there, a .moga file they open, a bug report they send
     'read_picture hub_cover indexed_folders index_folder memory set_memory open_pack export_logs rename_project project_settings duplicate_project move_project forget_project delete_project project_cover set_cover'
-  ).split(' '),
+  )
+    .split(' ')
+    .concat(...FILE_EDITED),
 );
 /** Operations another one already covers for an agent: search finds and lists every kind, lookup opens any ref, remove
  * deletes any kind. They stay operations (the Studio, the CLI and a person's own agent use them) and still run when an
@@ -91,10 +92,6 @@ export const REPLACED: Record<string, string> = {
   move_to_folder: 'folder',
   rename_folder: 'folder',
   cancel: 'jobs',
-  set_props: 'edit_elements',
-  set_keyframe: 'edit_elements',
-  set_param: 'edit_elements',
-  move_element: 'edit_elements',
   still: 'look',
   preview: 'look',
   sheet: 'look',
@@ -353,8 +350,8 @@ export type Toolset = {
 export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMode | 'orchestrate'): Toolset {
   if (mode === 'orchestrate') return orchestratorToolset(all);
   const usable = all.filter((t) => !APP_ONLY.has(t.name) && !STUDIO_ONLY.has(t.name));
-  if (mode) return modeToolset(new Map(usable.map((t) => [t.name, t])), mode);
-  const byName = new Map(usable.filter((t) => !FILE_EDITED.has(t.name)).map((t) => [t.name, t]));
+  if (mode) return modeToolset(new Map(usable.map((t) => [t.name, t])));
+  const byName = new Map(usable.map((t) => [t.name, t]));
   const on = new Set<string>();
   if (sent) {
     for (const n of sent) if (byName.has(n)) on.add(n);
@@ -422,15 +419,15 @@ export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMo
 }
 
 /** A mode's toolset (modes.ts): its few operations with their cut schemas, and no way to the rest. */
-function modeToolset(byName: Map<string, Tool>, mode: ChatMode): Toolset {
+function modeToolset(byName: Map<string, Tool>): Toolset {
   const on = [...MODE_TOOLS, REPORT_TOOL].filter((n) => byName.has(n));
   return {
     functions: () =>
       on.map((name) => {
-        const f = modeFunction(name, mode) ?? { description: byName.get(name)!.description ?? '', parameters: byName.get(name)!.inputSchema };
+        const f = modeFunction(name) ?? { description: byName.get(name)!.description ?? '', parameters: byName.get(name)!.inputSchema };
         return {
           type: 'function' as const,
-          function: { name, description: f.description, parameters: EDITS.test(name) ? withReply(f.parameters) : f.parameters },
+          function: { name, description: f.description, parameters: endsWith(name) ? withReply(f.parameters) : f.parameters },
         };
       }),
     has: (name) => on.includes(name),

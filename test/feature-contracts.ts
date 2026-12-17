@@ -218,8 +218,8 @@ export const reviewed = {
     external: 'add_font',
     person: 'clip_height clean',
   },
-  // an agent in a MOGA conversation edits the composition's file: these are the Studio's, the modes' and an outside agent's
-  refactor: { both: 'convert_text', external: 'edit_tsx move_element' },
+  // an agent edits the composition's file (issue #1856): the element-by-element edits are the person's, in the Studio
+  refactor: { both: 'convert_text', person: 'edit_tsx move_element' },
   structure: {
     both: [
       'separate_compositions put_composition new_composition set_format set_label nest_composition nest_elements',
@@ -229,10 +229,10 @@ export const reviewed = {
       'apply_preset apply_tool_console apply_tool_gesture bake_control use_template',
       'place_nodes',
     ].join(' '),
-    external: 'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs',
+    person: 'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs',
   },
   keyframes: {
-    external: 'set_param set_keyframe',
+    person: 'set_param set_keyframe',
     both: 'move_keyframes paste_keyframes delete_keyframes ease_keyframes apply_take',
   },
   history: {

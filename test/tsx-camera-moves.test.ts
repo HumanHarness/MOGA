@@ -377,11 +377,11 @@ test('MCP and all built-in modes can switch a covered camera to path and link it
       };
       const element = 'walk',
         composition = 'film';
-      // a conversation in no mode (design) edits the composition's file with its own Edit tool; the others by operation
-      if (mode === 'design') {
-        const file = path.join(dir, 'compositions', 'film.tsx');
-        fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('target={[640,360,0]}', 'orient="path"'));
-      } else await call('edit_elements', { composition, elements: [{ element, props: { orient: 'path', target: null } }] });
+      // every agent changes the composition as its file: an outside one writes it whole, a conversation with its file tools
+      const file = path.join(dir, 'compositions', 'film.tsx');
+      const tsx = fs.readFileSync(file, 'utf8').replace('target={[640,360,0]}', 'orient="path"');
+      if (mode === 'external') await call('put_composition', { name: composition, tsx });
+      else fs.writeFileSync(file, tsx);
       const plan = JSON.parse(await call('get_composition', { name: composition, frame: 45, element, cameras: true })) as CameraPlan;
       assert.equal(plan.active, 'cut');
       assert.deepEqual(

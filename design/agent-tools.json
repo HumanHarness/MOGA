@@ -1,5 +1,5 @@
 {
-  "$comment": "What a conversation inside MOGA can call (agent/toolset.ts): it edits a composition as its file (issue #1856), and gets better through the compiler's errors, lint, search and guides, not new tools. These lists may only shrink (test/agent-surface.test.ts); adding a name is the person's decision, after an A/B bench shows a tool does better than editing the file.",
+  "$comment": "What a conversation inside MOGA can call (agent/toolset.ts): it edits a composition as its file (issue #1856), and gets better through the compiler's errors, lint, search and guides, not new tools. sent and loadable may only shrink (test/agent-surface.test.ts). A new tool goes in approved with why: the A/B bench that showed it does better than editing the file, which the person agreed to.",
   "sent": ["inbox", "trail", "search", "describe", "lint", "look", "lookup", "read", "write", "edit", "ls", "grep", "load_tools", "run"],
   "loadable": [
     "accept_rule",
@@ -205,5 +205,9 @@
     "update_original",
     "use_template",
     "used_in"
-  ]
+  ],
+  "approved": {
+    "cut": "Cutting many source ranges of a clip by editing the file means working out dozens of times by hand: in the A/B it was about 6 times slower and made more mistakes (PR 1891, agreed by Vain).",
+    "find_silence": "Finding where a clip's sound is quiet needs its audio analysed, which no file edit can do; it gives cut its ranges (PR 1891, agreed by Vain)."
+  }
 }

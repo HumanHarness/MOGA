@@ -27,17 +27,14 @@ import type { Doc } from '../core/types.ts';
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
 
 /** An outside agent's own tools: CORE, and what making a film from nothing takes, so a first film needs no load_tools.
- * It may have no file tools of its own, so it keeps the element-by-element edits that a conversation inside MOGA leaves
- * to its file tools (agent/toolset.ts FILE_EDITED). */
+ * It changes a composition as its file: with its own file tools, or whole with get_composition and put_composition. */
 export const MCP_CORE = [
   ...CORE,
   'get_composition',
   'timeline',
   'element_params',
-  'edit_elements',
   'add_null',
   'link_value',
-  'edit_tsx',
   'note',
   'new_composition',
   'put_composition',
@@ -122,16 +119,10 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
       return undefined;
     }
   })();
-  // an agent answering in a MOGA conversation (by) works on its project: the app's own operations stay out of its tools,
-  // and outside a mode so do the element-by-element edits, since it edits the composition's file (FILE_EDITED); what
-  // another tool covers (REPLACED) still runs when named, but is not listed: one tool per job
+  // an agent answering in a MOGA conversation (by) works on its project: the app's own operations stay out of its tools;
+  // what another tool covers (REPLACED) still runs when named, but is not listed: one tool per job
   const offered = registry.operations.filter(
-    (o) =>
-      !(fixedProject && SWITCHES.has(o.name)) &&
-      !STUDIO_ONLY.has(o.name) &&
-      !(o.name in REPLACED) &&
-      (!by || !APP_ONLY.has(o.name)) &&
-      (!by || !!mode || !FILE_EDITED.has(o.name)),
+    (o) => !(fixedProject && SWITCHES.has(o.name)) && !STUDIO_ONLY.has(o.name) && !(o.name in REPLACED) && (!by || !APP_ONLY.has(o.name)),
   );
   const tool = (o: Operation) => ({ name: o.name, description: o.description, inputSchema: o.input, annotations: annotations(o) });
   // MOGA's own agents (by) choose their tools from the whole list themselves
@@ -139,7 +130,7 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
     ? offered
         .filter((o) => MODE_TOOLS.includes(o.name))
         .map((o) => {
-          const f = modeFunction(o.name, mode);
+          const f = modeFunction(o.name);
           return f ? { name: o.name, description: f.description, inputSchema: f.parameters, annotations: annotations(o) } : tool(o);
         })
     : undefined;
@@ -270,7 +261,10 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
         };
       }
       if (mode && !MODE_TOOLS.includes(name)) throw new Error(`this conversation (${mode}) has only ${MODE_TOOLS.join(', ')}`);
-      if (by && !mode && FILE_EDITED.has(name)) throw new Error(`${name}: change the composition's file with your Edit tool instead`);
+      if (FILE_EDITED.has(name))
+        throw new Error(
+          `${name} is the person's, in the Studio: change the composition's file instead (read it, edit it, write it; put_composition writes it whole)`,
+        );
       if (STUDIO_ONLY.has(name)) throw new Error(`${name} is for the person, in the Studio or with the moga command line, not for an agent`);
       if (!ctx && !ANY_PROJECT.has(name)) throw new Error('no project picked yet: search kind project then use_project, or new_project to make one');
       // the project operations read no project of their own
@@ -356,16 +350,17 @@ export function unwrap(v: unknown, op?: Operation): Record<string, unknown> | un
  * own system prompt (agent/chat.ts). */
 export const guide = (guides = guideNames()) => `How to work with MOGA, in few calls:
 - Plan the film first (shots with times, exact words, look), then build it in a few large calls, not many small ones. An empty project has nothing to search: do not list templates, tokens or examples there. Read a guide only for its details, all you need in one call: lookup { ref: ["skill:elements", "skill:explainer"] }. Guides: ${guides}.
-- For TSX cuts use get_composition {name, cameras:true, frame} for active id, gaps and effective [start,end) frames. Use element to inspect one Camera even while another films. Target its id with edit_elements. For a moving Camera key position with [{at,value:[x,y,z]}] and use props {orient:"path",target:null}. To aim set {orient:null,target:[x,y,z]}, or clear both with null for manual rotation. Inspect world.forward at turns.
+- For TSX cuts use get_composition {name, cameras:true, frame} for active id, gaps and effective [start,end) frames. Use element to inspect one Camera even while another films. For a moving Camera key position with [{at,value:[x,y,z]}] and write orient="path" with no target; to aim, write target={[x,y,z]} with no orient; with neither it turns by its own rotation. Inspect world.forward at turns.
 - To orbit a subject, add_null at its centre, add_camera, set_parent before keying rotateY on the Null. Check camera_rig at a few times and look at the frames. Link to the keyed property with link.
 - For shared TSX controls, add_null with controls (type and default), inspect element_params, then link_value with element, attr and source {element, attr}. For several inputs use expression e.g. prop("rig","turn") + prop("rig","bias"). Keep keys, pass expected when replacing a link. Use link to cite the edited attribute.
-- For TSX mappings, inspect element_params.drivers, then use edit_elements with mapping {attr, driver, driverAttr, curve}. Keep existing keys. Use link {composition, element, attr, t}, link {composition, diff} or link {compare, t} with 2–4 saved versions to return a desktop or web URL. Give explicit versions for chat replay.
+- For TSX mappings, inspect element_params.drivers, then element_params with proposeMapping {attr, driver, driverAttr, curve}: its value is the attribute's new text and expected the text it replaces; write it into the file. Keep existing keys. Use link {composition, element, attr, t}, link {composition, diff} or link {compare, t} with 2–4 saved versions to return a desktop or web URL. Give explicit versions for chat replay.
+- A composition is a TSX file, compositions/<name>.tsx: change it as a file, with your own file tools (every change in one edit, the ids kept) or whole with get_composition and put_composition. Each write answers what the compiler refuses in it.
 - Conventions every tool keeps: times are seconds (2.5), frames ("80f") or beats ("4b"), snapped to whole frames; an element's keyframes and a component's t count from the element's start. x, y are pixels of the parent from its top-left corner (y down), placing the element's centre; rotate is clockwise degrees, opacity 0 to 1. Colours are sRGB (#hex) or tokens ({md.sys.color.primary}) resolved for the theme shown, light or dark. Each edit is one version in the history: undo takes it back, and look { composition, t, against: "<its commit>^" } shows it before and after.
 - Two ways to build; mix them as the film needs:
   1. Elements: a composition is a TSX file (compositions/<name>.tsx): one put_composition { name, tsx } with every element (Text, Rect, Image, a component, a group or an imported composition per shot), motion written as keyframes on the attributes. Each stays selectable and editable in the Studio. skill:elements has the shape of a composition and what each element takes.
   2. One code element for a complex, continuous timeline: write the whole scene as one page whose window.seek = (t) => { … } draws time t (canvas, SVG, DOM or three.js), save it as an .html file and add_code { composition, file }. To change it, edit the file and add_code { composition, file, id } again. It is the quickest to write and needs no components.
   Every project you make opens in the Studio later, where a person selects and changes elements, so either way: put words people may change or translate in text elements over a code element where you can; declare the values someone may want to tune (a colour, a speed, where the key object sits) as params, which become knobs in the Studio (suggested, not required); and when a part of a code scene is worth reusing (in another shot or another film), make it its own component or asset rather than copying its code, so films are built from parts like building blocks.
-- Batch: look at everything you want to check at once, then fix everything it showed before you look again. edit_elements takes every element you change (attributes, times, keyframes, order), edit_tsx adds, deletes, moves or renames one, and run { calls: [{ name, input }, …] } runs several operations in order in one call. Edits to a code element's file that do not depend on each other go out together in one step (parallel calls), then one add_code.
+- Batch: look at everything you want to check at once, then fix everything it showed before you look again, in one edit of the file; run { calls: [{ name, input }, …] } runs several operations in order in one call. Edits to a code element's file that do not depend on each other go out together in one step (parallel calls), then one add_code.
 - Check cheaply: lint once after building (overlap, overflow, small text, contrast); look { composition, t: [1, 3.5, 7, …] } shows the moments you choose in one contact sheet; render { composition, from, to, quality: "draft", scale: 0.5 } renders only a stretch.
 - For shared work, run presence {} to check where others are working. Use history { composition } for recent edits, history { commit } for changed fields, search { kind: "note" } and trail { composition } for discussions. Presence does not lock work.
 - A person may review while you work, leaving notes on the film. An edit whose answer says inbox: n has n notes with news for you: read them with inbox (it marks them read), answer each with note { id, text }, or note { id, text, resolve: true } once fixed, then go on. Before you finish, call inbox once more.
