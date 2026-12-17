@@ -19,6 +19,7 @@ import { MG } from '../project.ts';
 import { keepOf, trail } from '../trail.ts';
 import { S } from './inputs.ts';
 import { tsxOf } from './tsx-read.ts';
+import { keepNoteFrames } from './note-frames.ts';
 
 /** One piece of feedback on a composition (or, with on, on another library item), changed by fn and saved; writing on
  * it reads it, so what one wrote never comes back to them as news. */
@@ -114,7 +115,7 @@ export const NOTE_OPERATIONS: Operation[] = [
   rpcOperation('list_notes', {
     fr: 'FR7',
     description:
-      "The review notes on one composition, or on every one, each with its id, time, element (if it is on one), what else it points at (mentions: element:<composition>/<id>, note:<id>, …; a media:<path> picture is a reference to look at and match, a skill:<name> a skill to read and follow), text, who wrote it (by: a person or an agent, their account, device and program), status, whose move it is (awaiting: person or agent; none once closed) and how many of its messages you have not read (unread), and where it points (where: the moment and frame, the nested composition on screen and the time in it, what it is about and each element's type, name, JSON Pointer, nesting and time; over a stretch the part of it the element is in, on the film's clock (inRange), and for a moment or that part, the time on the element's own clock, where its keyframes are (own); the same the Studio's agent is given). q finds notes by their words and their replies' (full-text, Chinese also by pinyin). Before changing a composition read trail instead: it adds what each fix changed and the person's verdict on it. inbox gives only what is new to you and marks it read.",
+      "The review notes on one composition, or on every one, each with its id, time, element (if it is on one), what else it points at (mentions: element:<composition>/<id>, note:<id>, …; a media:<path> picture is a reference to look at and match, a skill:<name> a skill to read and follow), text, who wrote it (by: a person or an agent, their account, device and program), status, whose move it is (awaiting: person or agent; none once closed) and how many of its messages you have not read (unread), the frame as it was when written with its region boxed (frames: a stretch's first and last; look { example: <id> } shows them), and where it points (where: the moment and frame, the nested composition on screen and the time in it, what it is about and each element's type, name, JSON Pointer, nesting and time; over a stretch the part of it the element is in, on the film's clock (inRange), and for a moment or that part, the time on the element's own clock, where its keyframes are (own); the same the Studio's agent is given). q finds notes by their words and their replies' (full-text, Chinese also by pinyin). Before changing a composition read trail instead: it adds what each fix changed and the person's verdict on it. inbox gives only what is new to you and marks it read.",
     positional: ['composition'],
     run: (ctx, i) => {
       oneSubject(i, false);
@@ -271,6 +272,7 @@ export const NOTE_OPERATIONS: Operation[] = [
       opening(ctx.project, e, me);
       new Library(ctx.project).save(e);
       markRead(ctx.project, me, [e.id]);
+      if (i.frame) keepNoteFrames(ctx, e);
       return asNote(e);
     },
   }),

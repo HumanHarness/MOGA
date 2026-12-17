@@ -35,6 +35,8 @@ export async function addNote(
           ...(at.track ? { track: at.track } : {}),
           ...(at.region ? { region: at.region } : {}),
           ...(at.keys?.length ? { keys: at.keys } : {}),
+          // the frame as the person sees it now, kept with what they wrote
+          frame: true,
           text,
           ...extras(rating),
         }
