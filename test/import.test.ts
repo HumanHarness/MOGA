@@ -362,3 +362,30 @@ test('import_file with folder files what is new in that library folder, and leav
   // list_media names each file by the id a message or a note keeps
   assert.equal((await run('list_media', {})).find((m: { path: string }) => m.path === shot.path)?.id, shot.id);
 });
+
+test('a file a message or a note names by its id is found where it is now, after it moved', async () => {
+  const c = ctx.chats.create('deepseek', 'teaser');
+  const pic = await run('import_file', {
+    name: 'mood.png',
+    data: b64('mood'),
+  });
+  await run('move_media', { media: pic.src, to: 'media/refs/' });
+  const n = await run('add_note', {
+    composition: 'teaser',
+    t: 1,
+    text: '照这张图',
+    mentions: [pic.src],
+  });
+  const words = ctx.chats.compose(c, {
+    id: 'm',
+    role: 'user',
+    text: '改',
+    at: new Date().toISOString(),
+    quotes: [{ kind: 'note', composition: 'teaser', id: n.id }],
+    refs: [{ kind: 'media', id: pic.id }],
+  });
+  // the note's picture is still a picture to look at, by the id look takes
+  assert.match(words, new RegExp(`Reference pictures the person attached to the notes \\(${pic.src}\\)`));
+  // the message's mention says where the file is now
+  assert.match(words, /kind="media" path="media\/refs\/mood\.png" type="image"/);
+});
