@@ -652,6 +652,16 @@ attr.perspective:
   de: 'Perspektive'
   fr: 'Perspective'
   pt: 'Perspectiva'
+attr.pitch:
+  en: 'Pitch'
+  zh: '音高'
+  zh-Hant: '音高'
+  ja: 'ピッチ'
+  ko: '피치'
+  es: 'Tono'
+  de: 'Tonhöhe'
+  fr: 'Hauteur'
+  pt: 'Tom'
 attr.position:
   en: 'Position'
   zh: '位置'

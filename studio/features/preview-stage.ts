@@ -4,9 +4,9 @@ import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import type { PreviewFrame } from '../../runtime/protocol.ts';
 import { base, inAppStage, WEB, type Region } from '../api';
 import { answerAsk, handsDoc, referenceFiles, stageDocument } from './stage-asks';
-import { activeTab, asset, composition, lang, reference, mode, playhead, playing, timeline, duration, previewRevision, tell, tellError } from '../store';
+import { activeTab, asset, composition, lang, reference, mode, playhead, playing, timeline, duration, tell, tellError } from '../store';
 import { directElements, layerSpan, openGroup } from './layer-focus';
-import { bakeScale, previewMotion, previewScale } from './preview-quality';
+import { previewMotion, previewScale } from './preview-quality';
 import { previewMapping } from './held-mapping';
 import { loadRevision, loadWhat, nativeStageShown, refusedByEngine, stagePage, tsxShown, unplayable } from './stage-page';
 import { drawFrame, frameReset, shown } from './frame-owed';
@@ -23,7 +23,6 @@ import { heardVolume } from './volume';
 import { soundPlays } from './sound-frame';
 import { holdWhile } from '../background';
 import { hoverPick, pickedNow } from './frame-pick';
-import { bakeFirst, bakePlayed, bakeView, previewCacheMessage } from './bake-status';
 import { geometryQueries, type GeometryReply, type Hit, type Picked } from './geometry-queries';
 import { frameGate } from './value-tune';
 
@@ -92,7 +91,7 @@ function sendView() {
   const f = stageFrame()?.();
   const own = st();
   if (!f || !own.web || comparing()) return;
-  const view = JSON.stringify({ type: 'view', ...f, bakeScale: bakeScale() });
+  const view = JSON.stringify({ type: 'view', ...f });
   if (view === own.lastView) return;
   own.web.postMessage(view);
   own.lastView = view;
@@ -441,6 +440,11 @@ scopeEffect(() => {
     set('in-app');
     return;
   }
+  // a desktop draws natively (stage-view.tsx), with no page to fetch
+  if (nativeStageShown()) {
+    set('native');
+    return;
+  }
   fetch(`${at}/runtime/${stagePage()}.html`)
     .then((r) => r.text())
     .then((html) => w.run(() => set(html)))
@@ -456,7 +460,7 @@ export function onMessage(data: string) {
   }
   st().heardAt = now();
   if (m.seq === undefined || m.seq === st().loadSeq) proxyFeedback(m);
-  if (previewCacheMessage(m) || unplayable(m)) return;
+  if (unplayable(m)) return;
   if (m.type === 'hello') {
     st().helloAt = now();
     // a new page has none of the files the one before was handed
@@ -490,8 +494,6 @@ export function onMessage(data: string) {
     if (untracked(trace)?.error) trace.set({ ...untracked(trace)!, error: undefined });
     ready.set(true);
     drawnRevision.set(st().loadSeq);
-    const parts = bakeView().frameParts;
-    post({ type: 'frame-parts', parts: parts ?? null, replace: true });
     if (playing()) post({ type: 'play', t: playhead() });
     else post({ type: 'frame', t: playhead() });
   } else if (m.type === 'shown') {
@@ -589,7 +591,7 @@ export function load() {
   /** Hands the load to the stage's frame, once it is still the newest. */
   const send = (m: object) => {
     if (seq !== own.loadSeq) return;
-    post({ ...m, bakeScale: untracked(bakeScale), tune: (tsxShown() && untracked(previewMapping)) || tuneForLoad(), group: untracked(openGroup) ?? '' });
+    post({ ...m, tune: (tsxShown() && untracked(previewMapping)) || tuneForLoad(), group: untracked(openGroup) ?? '' });
     own.sentSeq = seq;
     own.sentAt = now();
     mark(seq, 'sent');
@@ -612,7 +614,7 @@ export function load() {
   }
   const what = loadWhat();
   if (!what) return;
-  const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), previewScale: previewScale(), revision: previewRevision(), ...l, seq };
+  const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), previewScale: previewScale(), ...l, seq };
   if (!handsDoc()) return send(msg);
   // on the web (a frame of no origin) and in the phone app (no service worker) the stage cannot reach MOGA: the app hands
   // it the document, and its media as files (blob: URLs in the frame, read from the browser's storage as they play, never inlined in a message)
@@ -626,7 +628,7 @@ export function load() {
         if (seq !== own.loadSeq) return;
         handFiles(files);
         mark(seq, 'document');
-        send({ ...msg, doc: body.doc, bakeDoc: body.bakeDoc, tokens: body.tokens });
+        send({ ...msg, doc: body.doc, tokens: body.tokens });
       }),
     )
     .catch((e: Error) => w.run(() => fail(seq, 'document', String(e?.message ?? e))));
@@ -667,16 +669,13 @@ scopeEffect(() => {
 });
 // playing, the stage keeps the time; paused, it draws the playhead's frame, paced (frame-owed.ts) unless a video seeks
 scopeEffect(() => {
-  const wait = untracked(bakeFirst);
   if (playing()) {
-    if (wait) bakeFirst.set(null);
     frameReset();
     // the probe samples frames while a stage page plays (it shares the main thread on the web); the native stage draws
     // at the film's rate on its own thread, and a frame loop here would hold the display at its highest rate
     return untracked(nativeStageShown) ? undefined : watch();
   }
   const t = playhead();
-  if (wait && wait.at !== t) bakeFirst.set(null);
   if (!ready()) return frameReset();
   drawFrame(t, (t, request) => post({ type: 'frame', t, request }), !untracked(reference));
 });
@@ -700,8 +699,6 @@ scopeEffect(() => {
     }
     own.playAt = 0;
     own.playFrames = 0;
-    // what bake, then play baked is played once: pausing ends it, and baking alongside playing goes on next time
-    bakePlayed.set(false);
     // paused, the playhead lands on the frame the stage last showed, unless it was moved meanwhile
     if (own.lastT >= 0 && untracked(playhead) === own.headT) playhead.set(own.lastT);
     own.headT = own.lastT = -1;

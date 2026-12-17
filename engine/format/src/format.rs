@@ -3656,6 +3656,11 @@ pub enum Type {
     PathData,
     Points,
     Split,
+    /// which of a split text's units goes first: one of `ORDERS`
+    Order,
+    /// a curve from 0 to 1, as a key's ease writes it (a named curve, cubic-bezier or an easing token), not a hold,
+    /// spring or handles
+    Curve,
     /// where an `<Emitter>` with a path gives birth: `area` or `edge`
     On,
     Orient,
@@ -3663,6 +3668,8 @@ pub enum Type {
     Blend,
     Mask,
     Fit,
+    /// how a sound at another speed sounds: `keep` its pitch (time stretched) or `shift` it with its speed
+    Pitch,
     /// light or dark
     Theme,
     /// a scheme's seed colour, one of `eval::tokens::SEEDS`
@@ -3870,6 +3877,8 @@ const HTML: &[Spec] = &[
     p("offset", Type::Number, false, None),
 ];
 const FITS: &[&str] = &["cover", "contain", "fill", "none", "scale-down"];
+/// how a sound at another speed sounds (engine/src/mix.rs `Pitch`)
+const PITCHES: &[&str] = &["keep", "shift"];
 const IMAGE: &[Spec] = &[
     p("src", Type::String, false, None),
     p("w", Type::Number, true, Some((0.0, 1e5))),
@@ -3906,6 +3915,8 @@ const VIDEO: &[Spec] = &[
     p("speed", Type::Number, true, Some((0.0, 100.0))),
     // the source time it shows, as a value of its own (a time remap), in place of speed and offset
     p("time", Type::Number, true, Some((0.0, 1e6))),
+    // its own sound at another speed: its pitch kept (the default) or moved with its speed
+    p("pitch", Type::Pitch, false, None),
     // the track composition's track it is on: what a real-time preview holds while it is not decoded yet
     p("track", Type::String, false, None),
 ];
@@ -3949,6 +3960,11 @@ const TEXT: &[Spec] = &[
     // seconds after the one before
     p("split", Type::Split, false, None),
     p("stagger", Type::Number, false, Some((-60.0, 60.0))),
+    // which unit goes first (start, end, center, edges, random by staggerSeed), and how the delays spread over the
+    // units: a curve from the first unit's delay to the last's (linear unless set)
+    p("staggerFrom", Type::Order, false, None),
+    p("staggerSeed", Type::Number, false, None),
+    p("staggerEase", Type::Curve, false, None),
     p("unitY", Type::Number, true, None),
     p("unitScale", Type::Number, true, Some((0.0, 100.0))),
     p("unitOpacity", Type::Number, true, Some((0.0, 1.0))),
@@ -4005,6 +4021,7 @@ const COMP: &[Spec] = &[
 ];
 const EASES: &[&str] = &["hold", "linear", "smooth", "bezier", "in", "out", "inOut"];
 const ALIGNS: &[&str] = &["left", "center", "right"];
+const ORDERS: &[&str] = &["start", "end", "center", "edges", "random"];
 const BLENDS: &[&str] = &["normal", "multiply", "screen", "add"];
 const MASKS: &[&str] = &["alpha", "luma", "inverse"];
 const SPLITS: &[&str] = &["chars", "words", "auto", "lines"];
@@ -4158,6 +4175,9 @@ const AUDIO: &[Spec] = &[
     p("offset", Type::Number, false, Some((0.0, 1e6))),
     p("fadeIn", Type::Number, false, Some((0.0, 1e4))),
     p("fadeOut", Type::Number, false, Some((0.0, 1e4))),
+    // keyed, the file's second it plays is its integral (`Node::own_time`); 0 holds still, silent
+    p("speed", Type::Number, true, Some((0.0, 100.0))),
+    p("pitch", Type::Pitch, false, None),
 ];
 
 fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
@@ -6977,6 +6997,25 @@ impl Compiler<'_, '_> {
                 self.error("bad-color", &format!("`{v}` is not a colour"), span, Some(el), Some(spec.name), Some("a CSS colour: #b0bff4, rgb(176 191 244), oklch(…), or a name such as white".into()));
                 None
             }
+            Type::Curve => match Ease::token(v).or_else(|| Ease::named(v)) {
+                Some(Ease::Linear | Ease::Curve(_) | Ease::CubicBezier(_)) => {
+                    Some(Param::Fixed(Value::Str(v.to_owned())))
+                }
+                _ => {
+                    let suggestion = closest(v, &["linear", "in", "out", "inOut"])
+                        .map(|n| format!("did you mean \"{n}\"?"))
+                        .or_else(|| Some("linear, in, out, inOut, a curve such as \"out(3)\", cubic-bezier(x1, y1, x2, y2) or an easing token".into()));
+                    self.error(
+                        "bad-value",
+                        &format!("{} is a curve from 0 to 1, not \"{v}\"", spec.name),
+                        span,
+                        Some(el),
+                        Some(spec.name),
+                        suggestion,
+                    );
+                    None
+                }
+            },
             Type::PathData => match BezPath::from_svg(v) {
                 Ok(p) => Some(Param::Fixed(Value::Path(Arc::new(p), path_key(v)))),
                 Err(e) => {
@@ -6994,7 +7033,9 @@ impl Compiler<'_, '_> {
             Type::Blend
             | Type::Mask
             | Type::Fit
+            | Type::Pitch
             | Type::Split
+            | Type::Order
             | Type::Orient
             | Type::On
             | Type::Theme
@@ -7013,7 +7054,9 @@ impl Compiler<'_, '_> {
                     ),
                     Type::Mask => (MASKS, "mask is alpha, luma or inverse"),
                     Type::Split => (SPLITS, "split is chars, words, auto or lines"),
+                    Type::Order => (ORDERS, "staggerFrom is start, end, center, edges or random"),
                     Type::Orient => (&["path"], "orient is path"),
+                    Type::Pitch => (PITCHES, "pitch is keep or shift"),
                     Type::On => (&["area", "edge"], "on is area or edge"),
                     _ => (FITS, "fit is cover, contain, fill, none or scale-down"),
                 };
@@ -9751,7 +9794,10 @@ fn type_name(t: Type) -> &'static str {
         Type::Blend => "blend mode",
         Type::Mask => "mask mode",
         Type::Fit => "fit",
+        Type::Pitch => "keep or shift",
         Type::Split => "split",
+        Type::Order => "unit order",
+        Type::Curve => "curve",
         Type::Orient => "path",
         Type::On => "area or edge",
         Type::Theme => "theme",
@@ -10787,6 +10833,53 @@ impl Node {
         unit_runs(text, "lines", |r| cx.span_box(&probe, r)).len()
     }
 
+    /// When each of a split text's `n` units starts after the first, in seconds: `stagger` a step, the steps counted
+    /// from where `staggerFrom` starts (the middle out for `center`, the ends in for `edges`, a shuffle by
+    /// `staggerSeed` for `random`), spread over the steps by `staggerEase`.
+    fn unit_delays(&self, t: At, n: usize) -> Vec<f64> {
+        let each = self.num("stagger", t, 1.0 / 30.0);
+        let from = self.str("staggerFrom");
+        let last = n.saturating_sub(1);
+        // how many steps out from the middle: the two middle units of an even count both go first
+        let out = |i: usize| (2 * i).abs_diff(last) / 2;
+        let (steps, rank): (usize, Box<dyn Fn(usize) -> usize>) = match from.as_deref() {
+            Some("end") => (last, Box::new(move |i| last - i)),
+            Some("center") => (last / 2, Box::new(out)),
+            Some("edges") => (last / 2, Box::new(move |i| last / 2 - out(i))),
+            Some("random") => {
+                let seed = self.num("staggerSeed", t, 0.0).round() as i64 as u64;
+                let mut order: Vec<usize> = (0..n).collect();
+                order.sort_by(|&a, &b| {
+                    let key = |i: usize| mix64(seed.wrapping_mul(0x1000_0001) ^ ((i as u64) << 3));
+                    key(a).total_cmp(&key(b)).then(a.cmp(&b))
+                });
+                let mut rank = vec![0; n];
+                for (r, &i) in order.iter().enumerate() {
+                    rank[i] = r;
+                }
+                (last, Box::new(move |i| rank[i]))
+            }
+            _ => (last, Box::new(|i| i)),
+        };
+        let ease = self
+            .str("staggerEase")
+            .and_then(|e| Ease::token(&e).or_else(|| Ease::named(&e)));
+        let spread = |u: f64| match &ease {
+            Some(Ease::Curve(c)) => c.at(u),
+            Some(Ease::CubicBezier(b)) => crate::eval::ease::bezier(u, *b),
+            _ => u,
+        };
+        let even = !matches!(ease, Some(Ease::Curve(_) | Ease::CubicBezier(_)));
+        (0..n)
+            .map(|i| match steps {
+                0 => 0.0,
+                // evenly: whole steps, exactly as a stagger always timed them
+                _ if even => each * rank(i) as f64,
+                _ => each * steps as f64 * spread(rank(i) as f64 / steps as f64),
+            })
+            .collect()
+    }
+
     fn units(&self, t: At) -> Vec<crate::scene::UnitLook> {
         let Some(split) = self.split(t) else {
             return vec![];
@@ -10801,7 +10894,7 @@ impl Node {
         } else {
             text.chars().filter(|c| !c.is_whitespace()).count()
         };
-        let each = self.num("stagger", t, 1.0 / 30.0);
+        let delays = self.unit_delays(t, n);
         // a look written `(t, u, units) => …` times each unit itself; otherwise unit u is the look `stagger` later
         let own = [
             "unitY",
@@ -10817,7 +10910,7 @@ impl Node {
         (0..n)
             .map(|i| {
                 let at = At {
-                    t: if own { t.t } else { t.t - i as f64 * each },
+                    t: if own { t.t } else { t.t - delays[i] },
                     unit: [i as f64, n as f64],
                     ..t
                 };
@@ -17659,6 +17752,89 @@ void main() { gl_FragColor = vec4(uTint * uSpeed + uDeep + uC[1] + uOrigin.x, 1.
                 .any(|d| d.message.contains("`p` has no `q`")),
             "{:#?}",
             bad.diagnostics
+        );
+    }
+
+    #[test]
+    fn a_split_text_orders_and_spreads_its_units_delays() {
+        let delays = |attrs: &str, text: &str| {
+            let out = compile(&format!(
+                r##"export default (
+  <Composition id="t" width={{400}} height={{400}} fps={{10}} duration={{1}}>
+    <Text id="a" text="{text}" split="chars" stagger={{0.1}} {attrs} />
+  </Composition>
+);"##
+            ));
+            assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+            let comp = out.comp.unwrap();
+            let n = text.chars().filter(|c| !c.is_whitespace()).count();
+            comp.nodes[0]
+                .unit_delays(At::default(), n)
+                .iter()
+                .map(|d| (d * 1000.0).round() / 1000.0)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(delays("", "abcde"), [0.0, 0.1, 0.2, 0.3, 0.4]);
+        assert_eq!(
+            delays(r#"staggerFrom="end""#, "abcde"),
+            [0.4, 0.3, 0.2, 0.1, 0.0]
+        );
+        // the middle out: an odd count's middle first, an even count's two middles together
+        assert_eq!(
+            delays(r#"staggerFrom="center""#, "abcde"),
+            [0.2, 0.1, 0.0, 0.1, 0.2]
+        );
+        assert_eq!(
+            delays(r#"staggerFrom="center""#, "abcd"),
+            [0.1, 0.0, 0.0, 0.1]
+        );
+        assert_eq!(
+            delays(r#"staggerFrom="edges""#, "abcde"),
+            [0.0, 0.1, 0.2, 0.1, 0.0]
+        );
+        // a shuffle: each step once, the same for the same seed, another for another
+        let shuffled = delays(r#"staggerFrom="random" staggerSeed={3}"#, "abcdefgh");
+        let mut steps = shuffled.clone();
+        steps.sort_by(f64::total_cmp);
+        assert_eq!(steps, [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7]);
+        // the Studio's cascade ticks (core/text-animator.ts unitDelays) expect this very order
+        assert_eq!(shuffled, [0.3, 0.4, 0.5, 0.7, 0.1, 0.2, 0.6, 0.0]);
+        assert_eq!(
+            shuffled,
+            delays(r#"staggerFrom="random" staggerSeed={3}"#, "abcdefgh")
+        );
+        assert_ne!(
+            shuffled,
+            delays(r#"staggerFrom="random" staggerSeed={4}"#, "abcdefgh")
+        );
+        assert_ne!(shuffled, delays("", "abcdefgh"));
+        // eased: the first and last where they were, the early units bunched together by "in"
+        let eased = delays(r#"staggerEase="in""#, "abcde");
+        assert_eq!((eased[0], eased[4]), (0.0, 0.4));
+        assert!(
+            eased[1] < 0.1 && eased[2] < 0.2 && eased[3] < 0.3,
+            "{eased:?}"
+        );
+        // a single unit has nothing to wait for
+        assert_eq!(delays(r#"staggerFrom="center""#, "a"), [0.0]);
+
+        let bad = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Text id="a" text="ab" split="chars" staggerFrom="middle" staggerEase="spring" />
+  </Composition>
+);"##,
+        );
+        let said: Vec<&str> = bad.diagnostics.iter().map(|d| d.message.as_str()).collect();
+        assert!(
+            said.iter()
+                .any(|m| m.contains("staggerFrom is start, end, center, edges or random")),
+            "{said:#?}"
+        );
+        assert!(
+            said.iter()
+                .any(|m| m.contains("staggerEase is a curve from 0 to 1")),
+            "{said:#?}"
         );
     }
 

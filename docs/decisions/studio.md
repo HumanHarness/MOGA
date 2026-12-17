@@ -127,176 +127,17 @@ Costs: a comment meant for two elements on the frame is made by picking them fir
 
 Enforced by: `studio/test/comment-previewed.test.tsx` (web target, light and dark: the root with a pick kept, a nested composition's tab, an element's tab; each note's moment and object), `comment-frame.test.tsx`, `frame-keys.test.tsx`; `test/chat.test.ts` (`time-in-element`, `in-range` and `own`, and no element at the root), `test/note-where.test.ts`; `studio/test/item-notes.test.tsx` (a video at the playhead and over a stretch in a circled region, a picture whole and in a circled part, a sound at a moment and over a stretch) and `test/note-on.test.ts` (a note on any item: listed, in the inbox, answered, refused when the item is not there).
 
-## 8. Baked frames: the whole film, made ahead on the device, heaviest and nearest first
+## 8. Baked frames: removed with the DOM stage
 
 <a id="baked-frames"></a>
-_Proposed 2026-12-06; supersedes #490's draft (lossless zstd frames). Measured on a MacBook Air M3 and in the cloud
-(no GPU), on `moga-promo` 42–46 s (240 frames, 1080p60) and five stress stretches (`scripts/stress-project.ts`)._
-
-**Need.** The preview plays a film at its own frame rate (60 for a 1080p60 film), on the device, after the first time
-everywhere, without the Studio's own UI ever waiting. Baking is never shipped in a project: each device makes its own,
-in its own cache, when it is quiet (`studio/background.ts`), and drops it when an edit changes a frame's key.
-
-### Preview transitions observed at a800903f
-
-```mermaid
-stateDiagram-v2
-    [*] --> Checking: composition, revision or settings change
-    Checking --> Available: matching file in bake_status
-    Checking --> Queued: absent
-    Queued --> Baking: scheduler starts one second
-    Baking --> Queued: interrupted
-    Baking --> Available: published or kept
-    Baking --> LiveOnly: failed or skipped
-    Available --> LiveOnly: evicted
-    Available --> PlayingVideo: play and decoder returns a picture
-    PlayingVideo --> PlayingVideo: late picture or brief hold
-    PlayingVideo --> LivePaint: miss or hold times out
-    Available --> LivePaint: pause or scrub (decoder only warmed)
-    LiveOnly --> LivePaint: play or scrub
-```
-
-The wait counted both Available and LiveOnly. Its track drew Available plus the in-flight fraction, clipped to the visible
-time range ahead of the handle. With four published seconds and eight skipped in a sixteen-second wait, the words
-therefore read 12 / 16 s while four seconds of the track were filled. The screenshot alone does not identify which
-individual attempts failed. A stage that stayed paused also had no notification when its requested frame became decodable.
-
-### Frame selection and coverage
-
-```mermaid
-stateDiagram-v2
-    [*] --> Live: play, pause or seek
-    Live --> Decoding: current variant has a published segment
-    Decoding --> Baked: exact requested frame arrives
-    Decoding --> Live: missing file, decoder failure or new request
-    Baked --> Baked: another exact hit, including a repeated request
-    Baked --> Live: seek miss, edit, view change or eviction
-    Live --> Decoding: segment published, retried or selected again
-```
-
-For each second, the editor checks the current variant's published files, queues what is missing, and associates each
-attempt with a request ID. An interrupted attempt can run again. A completed, kept file adds coverage. A skipped or
-failed attempt releases the wait to play that second live. Decoder failures and recoveries name the segment file so
-a reply from another variant cannot change the current track. A missing or incomplete byte range removes that file
-from usable coverage. A publication notification retries it under a stationary playhead, even with the same filename.
-
-The wait's numerator is the duration covered by usable files **within the requested stretch**, including fractional
-first and last seconds. The denominator is that stretch's duration. The same intervals draw the buffered track in
-its visible time window. The current capture alone has an accent fill. Its frames enter the numerator after publication.
-
-The opened inline composition has its own segment key and camera view. A solo, a hidden element, or a value being
-tuned needs the live view. A view with a transparent ground also stays live because the segment codecs have no alpha.
-A transparent overlay on an opaque composition is captured together with what shows through it. A paused decoder
-redraws only the latest request. Inspection measures live layer geometry at the requested time, including over a
-baked picture.
-
-**Live or baked** (_proposed 2026-12-12, being built on `feature/live-or-bake`_). Only a second this device was seen
-dropping frames on while playing it live is baked unasked: on a Mac mini every second of the five window-size scenarios
-played live in time (95th percentile frame 3–10 ms, at most 19 ms), and baking them all filled 12.6 GiB
-([numbers](../../bench/live-or-bake/README.md)). While the stage plays, it counts the frames it paints itself and those its clock skipped between them
-(`runtime/frame-pace.ts`); a second that skipped more than a tenth is heavy and is baked at once, after what bake, then
-play waits for. Not the gaps between frames: on a 144 Hz display a 60 fps film that keeps up still shows frames two
-refreshes apart, so every second of the promo measured 28–32 ms at the 95th percentile, while the two that dropped
-frames skipped 8–14 of 60 and the rest at most 3. A heavy second counts as light again only after two plays in a
-row keep up (`studio/features/pace-book.ts`). A second not played yet plays live; bake, then play still bakes every
-second it waits for. A trial paint in the bake helper cannot tell them apart (36–400 ms a frame, mostly reading the
-picture back: 2.5–466× the live cost). Past the disk budget, the frames of a second seen playing live in time go
-first, before any farther from the playhead (`frameRank`). Reading a baked frame back is decoded
-on worker threads (`ops/frame-decode.ts`: one thread read 4K at 22 fps); the stage reads six at once and, while
-playing, starts only reads that arrive before their frame is due. A frame is written as MOG2
-(`ops/preview-rgba.ts`): eight chunks of rows, each its own Zstandard frame, so one frame decodes on eight threads at
-once, behind an XXH3-128 instead of a SHA-256. Of the encodings tried on real bakes (bench/live-or-bake section F),
-these two won: 6.4 ms instead of 34 for one 4K frame on free threads at 0.3 % more bytes, and 0.4 ms instead of 6.25
-for its checksum, which only has to find a damaged file in a cache. Other zstd levels, the Paeth predictor and LZ4
-lost on size or time. Frames written before stay readable.
-
-**Order.** What goes first:
-
-1. frames just ahead of the playhead that this device cannot paint live at the film's rate (a frame that took longer
-   than 1000 / fps ms when it was last painted here);
-2. the other stretches it cannot paint live, nearest the playhead first;
-3. everything else, outward from the playhead, until the film is done.
-
-**Store: hardware video segments.** One HEVC (H.264 where HEVC is missing) segment per second of film, 4:2:0, one GOP,
-about 10–20 Mbit/s, encoded and decoded by the platform (VideoToolbox, Media Foundation, WebCodecs). Measured:
-
-| per 1080p frame, worst frame against the captured one | size     | worst PSNR | encode  | decode   |
-| ----------------------------------------------------- | -------- | ---------- | ------- | -------- |
-| zstd-1 bands, lossless (WeftCut's L2)                 | 37–1956K | lossless   | 4–25 ms | 11–17 ms |
-| JPEG q97 4:2:0 (#531's)                               | 58–581K  | 31.6 dB    |         | 10–47 ms |
-| HEVC 4:2:0 20 Mbit/s, VideoToolbox (M3)               | 26K      | 47.3 dB    | 170 fps | 240 fps  |
-| HEVC 4:2:0 10 Mbit/s, VideoToolbox (M3)               | 15K      | 45.3 dB    | 162 fps | 240 fps  |
-
-- A frame's picture is "visually lossless" (decided 2026-12-06 on side-by-side crops): 4:2:0 is accepted, though
-  saturated edges measure 41–42 dB and a 4K test pattern 31 dB. VideoToolbox on the M3 cannot encode 4:4:4 (its rext
-  profile gives 4:2:2 10-bit, no better here).
-- The whole 94 s film is about 85–150 MB, against 550–600 MB as JPEG or zstd.
-- Jumping to any frame in the app's process (AVFoundation, a fresh decode from the keyframe): 20 ms p50, 27 ms p95.
-  A player that keeps its decoder steps on without decoding again; to be measured in the real component.
-- JPEG 4:2:0 at q97 misses 45 dB on colourful detail (41.4 dB on a depth-of-field wall); #531's frames move to the
-  segments.
-
-**Drawing (desktop): the engine** (_decided 2026-12-15, #1501; replaces the WKWebView capture helper, moga-capture,
-and the Chromium bake beside it). A baked frame is drawn by MOGA's engine, `moga-gpu --bake` (`ops/registry/bake.ts`):
-the frames the preview and an export draw, not a second renderer's look-alike. Each frame is kept losslessly as MOG2
-in `out/baked/engine/<key>.rgba.z` under the engine's frame key (`protocol::frame_key`: what the frame draws, the
-engine's version and the project's files, `bakedStamp`), the file and key the engine preview's own bake keeps a frame
-under (`runtime/engine-bake.ts`), so each shows what the other baked. A key is a frame's content, not its place: an
-edit bakes again only the frames it changed, and a still stretch is drawn once. One engine process bakes a run of
-seconds (it compiles, loads its faces and opens the device once); it draws on its own thread while the frames before
-are packed and written on the others. `--keys` lists the keys without drawing, which `bake_status` checks against the
-folder. Only a TSX composition bakes, as only one exports (#1497); one in JSON plays live until it is migrated. The
-DOM stage's seconds therefore no longer bake: its segments and frame preview go with the DOM stage.
-
-The WebKit capture it replaces, for comparison:
-
-| capture on a MacBook Air M3 | waiting 2 animation frames | not waiting |
-| --------------------------- | -------------------------- | ----------- |
-| 1 view                      | 28 fps                     | 62 fps      |
-| 4 views in one process      | 59 fps                     | 98 fps      |
-| 4 processes, one view each  | 104 fps                    | **119 fps** |
-| 8 processes                 | 109 fps                    | 105 fps     |
-
-**The iPad (web).** No capture runs in the page (it would hold the UI), and WebKit has no HTML-in-Canvas yet, so the
-iPad paints live (decision of 2026-12-05: drop frames, never crash) and plays baked segments only where a desktop made
-them. Its WebKit plays 1080p60 HEVC and H.264 segments at 60 fps in Playwright's iPad profile (0 dropped frames).
-
-**Key.** A frame's key is `bakeFrameKeyer` (`core/bake-key.ts`, the render cache's `frameKeyer`); a segment is valid
-while every frame in it keeps its key. The segment also records its encoded scale and motion blur. Frames that draw
-a code element include its drawing-buffer scale. Switching back to a preview setting can therefore reuse its completed
-seconds. The Studio confirms each variant against the files on disk with `bake_status` before showing its coverage or queuing missing seconds.
-
-The preview header shows the encoded dimensions. They follow the whole frame fitted in device pixels, capped at the
-composition's size, multiplied by the chosen resolution and rounded up to a supported bake scale. Panel drags apply
-the new scale on release. Zooming the time axis changes which part of the baked ranges is visible.
-
-The stage fills the panel throughout a panel drag. Letting go leaves its displayed geometry in place. The stage
-draws only the part of the frame inside the preview's canvas, and is told where the whole frame is in it (its top
-left and size, in the viewport size they were measured in: `PreviewFrame` in `runtime/protocol.ts`).
-
-`pnpm verify:panel-resize` checks inner sizing and the presentation of the child surface with TLC. The surface model
-checks that a settled final width survives release, and reproduces the former outer-scale handoff. If a platform still has intermediate layouts queued during a fast reversal, they can arrive after release.
-
-**Cache.** Files in the project's cache directory, beside the render cache; least recently used out, down to 90 % of a
-budget (10 % of the disk, 4–64 GiB); the open composition's current segments go last.
-Frame preview's lossless frames (_changed 2026-12-11_): past the budget (16 GiB on a computer) the frames folder drops
-to 80 % at once, frames no current revision names first, then this revision's farthest from the playhead the Studio
-sends with each bake. It never drops a frame nearer than the second being baked: when only those are left, the bake
-stops and that second plays live. Such a second is baked again once the playhead arrives in it or within two seconds
-before it (`retryNear` in `studio/features/bake-preview.ts`), once per arrival, since the frames the budget drops are
-then the ones farther from the new playhead; a second that failed or that the bake skips is not.
-Frame preview is on by default on macOS (_decided 2026-12-11_): at the window's bake size, 4K at 0.5 and the 1080p,
-code and 60 s scenarios played as much from the cache as segments did, scrubbed 2–12× faster and showed an edited
-frame baked 4–15× sooner, for up to 30 % longer cold bakes and 10–40× the disk
-([numbers](../../bench/preview-frames/README.md#at-the-windows-bake-size-default-on)). 4K baked whole still plays
-mostly live (the read-ahead cannot keep up with 33 MiB frames); the switch in Settings › General turns it off.
-
-**The module.** One owner per platform runs the queue (current > ahead > background): `want(range, priority)`,
-`show(n)`, `pause()`. On the desktop it is a helper process the app starts (the capture processes, the encoder, the
-files), and a native component laid over the stage shows the decoded frame (nsh native components, no JavaScript on the
-way). The stage only asks `show(n)` before it paints and hides the picture on any live draw.
-
-Benches: `scripts/stress-project.ts`; the engine's bake prints its time (`moga-gpu --bake`, `ms`).
+_Proposed 2026-12-06; removed 2026-12-17._ The Studio's DOM stage baked seconds of the film ahead on the device
+(`bake` and `bake_status`, the Studio's bake, then play button, the play bar's buffered stretches and the timeline's
+cache bar), so a heavy stretch played at the film's rate after the first time. On every desktop the preview is now
+drawn natively by MOGA's engine with wgpu, on its own thread at the film's rate (`studio/features/native-stage.tsx`,
+1.0 has no web view and no fallback), so nothing on the desktop bakes, and the Studio no longer asks for it. The web
+version's engine preview keeps its own bake of the frames it cannot draw in time (`runtime/engine-bake.ts`,
+`ops/engine-baked.ts`, [web §7](web.md#baked-frames)). The design and its measurements are in this file's history before the
+removal; `bench/live-or-bake/` keeps the numbers MOG2 was chosen on.
 
 ## 9. No effects to sync state
 
@@ -491,8 +332,8 @@ The canvas picture matches the SVG one but for antialiased edges: 0.009 % of the
 half) and, in JS, the geometry and the key.
 
 **How After Effects does it.** A layer is rasterized into a buffer and the comp is composited from buffers, never one
-live node per layer; a layer whose inputs did not change keeps its buffer; RAM preview keeps whole frames (our baked
-frames, [8](#baked-frames)).
+live node per layer; a layer whose inputs did not change keeps its buffer; RAM preview keeps whole frames (the web preview's
+baked frames, [8](#baked-frames)).
 
 **The decision.**
 

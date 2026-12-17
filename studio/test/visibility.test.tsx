@@ -32,8 +32,8 @@ const row = (app: App) => [
   `tool-row ${app.layout('id:tool-row')!.height}`,
 ];
 /** The controls under the play bar on one line: the loop button level with play. */
-/** The controls on one line at a desktop's size; beside the conversation on an iPad (with bake, then play beside play)
- * the right group wraps under play, and stays there. */
+/** The controls on one line at a desktop's size; beside the conversation on an iPad the right group wraps under play,
+ * and stays there. */
 const oneLine = (app: App, size: string) => {
   const mid = (id: string) => app.layout(`id:${id}`)!.y + app.layout(`id:${id}`)!.height / 2;
   return Math.abs(mid('loop') - mid('play')) < 2 === (size === 'desktop');

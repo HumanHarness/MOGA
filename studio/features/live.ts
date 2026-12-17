@@ -10,8 +10,7 @@ import { here, perScope } from '../scope';
 import { paramWrites } from '../timeline-read';
 import { asset, chat, composition, follow, info, loadVersions, openTab, refresh, reviseProject, tabs, tell, timeline, versions } from '../store';
 import { t as tr } from 'nsh/i18n';
-import { resume as resumeBake } from './bake-buffer';
-import { post, usesStageComponent } from './preview-stage';
+import { usesStageComponent } from './preview-stage';
 import { dropMissing } from './drop-gone';
 import { pickLayer, seek } from './feedback';
 import { startGuide } from './guide';
@@ -27,7 +26,6 @@ import { cloudStatusNow } from './cloud-sync';
 import { joinPresence, myPresenceId, presence, type Participant } from './presence';
 import { followProxies, heardProxy, restoreProxies } from './proxy';
 import type { Job } from '../../core/render-rpc.ts';
-import { heardBake, type BakeProgress } from './bake-status';
 import { givesUp, retryWait } from './live-retry.ts';
 import { keepMessages } from './chat-keep';
 
@@ -227,23 +225,13 @@ export function followProject() {
                 .map((l) => l.slice(6))
                 .join('\n');
               if (!data) continue;
-              const e = JSON.parse(data) as { file?: string; show?: Show; download?: Download; presence?: Participant[]; bake?: BakeProgress; job?: Job };
+              const e = JSON.parse(data) as { file?: string; show?: Show; download?: Download; presence?: Participant[]; job?: Job };
               if (e.job) {
                 w.run(() => heardProxy(e.job!));
                 continue;
               }
               if (e.presence) {
                 w.run(() => presence.set(e.presence!));
-                continue;
-              }
-              if (e.bake) {
-                w.run(() => {
-                  const part = heardBake(e.bake!);
-                  if (part) {
-                    post({ type: 'frame-parts', parts: [part], replace: false });
-                    resumeBake();
-                  }
-                });
                 continue;
               }
               w.run(() =>

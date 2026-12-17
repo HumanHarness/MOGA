@@ -75,6 +75,7 @@ const OWN: Record<string, Key> = {
   end: 'attr.end',
   duration: 'attr.duration',
   speed: 'attr.speed',
+  pitch: 'attr.pitch',
   time: 'attr.time',
   fps: 'attr.fps',
   blend: 'attr.blend',
