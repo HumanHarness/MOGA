@@ -138,3 +138,47 @@ test('a slow library reply and an import failure stay with their project', async
   expect(app.shows('text:rows/new')).toBe(true);
   expect(app.shows('text:notice/')).toBe(true);
 });
+
+test('the import notice switches a clip to its original colours and back, and the picture has its own preset', async () => {
+  const clip = { path: '/tmp/camera.mp4', id: 'clip', name: 'camera.mp4', colour: 'logc4-awg4' as string | null };
+  const photo = { path: 'media/photo.png', id: 'photo', kind: 'image', colour: null as string | null };
+  const app = await open('./file-import-refresh-entry.tsx', {
+    platform: 'macos',
+    network: {
+      ['POST ' + editor + 'import_file']: ok({ ...clip, kind: 'video', autoColour: true }),
+      ['POST ' + editor + 'info']: ok({ id: 'editor', compositions: [] }),
+      ['POST ' + editor + 'browse']: ok(list('loaded')),
+      ['POST ' + editor + 'list_examples']: ok([]),
+      ['POST ' + editor + 'list_templates']: ok([]),
+      ['POST ' + editor + 'list_references']: () => ok([clip]),
+      ['POST ' + editor + 'list_media']: () => ok([photo]),
+      ['POST ' + editor + 'interpret_media']: ({ body }: StubRequest) => {
+        const input = JSON.parse(body!);
+        const file = input.media === 'media:clip' ? clip : photo;
+        file.colour = input.colour;
+        return ok({ ...file, media: input.media });
+      },
+    },
+  });
+  await app.keyboard.press('f6');
+  await app.waitFor('text:rows/loaded');
+  await app.waitFor('text:clip/logc4-awg4 picture/original');
+  await app.keyboard.press('f8');
+  await app.waitFor('text:clip/original picture/original');
+  await app.keyboard.press('f8');
+  await app.waitFor('text:clip/logc4-awg4 picture/original');
+  await app.keyboard.press('f9');
+  await app.press('id:colour-picker');
+  await app.chooseMenuItem('Panasonic · V-Log / V-Gamut');
+  await app.waitFor('text:clip/logc4-awg4 picture/vlog-vgamut');
+  expect(
+    app
+      .requests()
+      .filter((r) => r.url === editor + 'interpret_media')
+      .map((r) => JSON.parse(r.body!)),
+  ).toEqual([
+    { media: 'media:clip', colour: null },
+    { media: 'media:clip', colour: 'logc4-awg4' },
+    { media: 'media:photo', colour: 'vlog-vgamut' },
+  ]);
+});

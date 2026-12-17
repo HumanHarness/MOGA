@@ -23,7 +23,7 @@ function framing({ x = 0, y = 0, width = 0, height = 0, viewportWidth = 0 }: Hos
 }
 
 /** Fit the picture and a reference video to their viewport on the same paint as a resize. */
-export function fitView(video: HTMLVideoElement | null, next?: HostView) {
+export function fitView(video: HTMLVideoElement | HTMLCanvasElement | null, next?: HostView) {
   if (next) requested = next;
   const { x, y, w, h } = framing(requested);
   if (video) video.style.cssText = `position:fixed;left:${x};top:${y};width:${w};height:${h};object-fit:contain;background:#000`;

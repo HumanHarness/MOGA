@@ -7,7 +7,7 @@ import { t as tr } from 'nsh/i18n';
 import { Icon } from '../ui/icon';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
-import { fileUrl } from '../api';
+import { pictureUrl } from './library-cover';
 import { CircularProgress, LinearProgress } from '../ui/progress';
 import { mediaFile, reference } from '../store';
 import { bind, scopedComputed } from '../scope';
@@ -153,7 +153,7 @@ export function MediaStage(props: { path: string }) {
     <If when={!fileWaiting()} else={<MediaWait />}>
       <View class="flex-1 items-center justify-center px-(--space-7) pb-(--space-3)" testID="media-stage">
         {/* a box drawn on it circles the part a comment is about (picture-region.tsx) */}
-        <PictureRegion src={fileUrl(props.path)} name={name()} />
+        <PictureRegion src={pictureUrl(props.path)} name={name()} />
       </View>
     </If>
   );

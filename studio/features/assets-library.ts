@@ -4,6 +4,7 @@
 import { Storage, untracked } from 'nsh';
 import { togglesOne, type Held } from '../ui/held';
 import { type IconName, type Tone } from '../ui/icon';
+import { mediaColour } from './media-colour';
 import { fileIcon } from './labels';
 import { DEFAULT_ICON, LABELS, LOOK, iconOfComposition, isComponentIcon, type Label } from '../ui/labels';
 import { base, rpc, stillInProject, type Ref } from '../api';
@@ -314,6 +315,8 @@ const since = (t: number) => {
 /** A row's detail with what the order is by, when the detail does not say it already: a sound's length, or how long
  * ago it was made or last changed. */
 export function sortedDetail(r: Row, detail: string) {
+  const preset = !r.project && (r.kind === 'reference' || r.kind === 'media') ? mediaColour(r.name) : undefined;
+  if (preset) detail = preset.name + ' · ' + detail;
   const s = sort();
   const t = s === 'created' || s === 'modified' ? r[s] : undefined;
   const note = t ? since(t) : s === 'duration' && r.kind === 'media' && r.duration !== undefined ? `${r.duration.toFixed(1)} s` : '';

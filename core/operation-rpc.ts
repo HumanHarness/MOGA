@@ -410,6 +410,7 @@ export type RpcResults = CurvePresetResults &
     project_cover: ProjectCover;
     set_cover: ProjectCover;
     import_file: ImportedFile;
+    interpret_media: { media: string; path: string; colour: string | null; name?: string };
     upload_part: { upload: string; bytes: number };
     list_branches: { branches: { branch: string; base: string; head: string; paths: string[] }[] };
     adopt_branch: { branch: string; head: string; paths: string[] };
