@@ -94,7 +94,7 @@ export function comingPointer(dir: string, rel: string): { size: number; sha256:
 /** What a file is, by its extension (as import_file says it). */
 export function kindOf(rel: string): 'video' | 'audio' | 'image' {
   const ext = rel.split('.').pop()?.toLowerCase() ?? '';
-  if (/^(mp4|mov|webm|m4v|mkv)$/.test(ext)) return 'video';
+  if (/^(mp4|mov|webm|m4v|mkv|mxf)$/.test(ext)) return 'video';
   if (/^(mp3|wav|m4a|aac|ogg|flac)$/.test(ext)) return 'audio';
   return 'image';
 }

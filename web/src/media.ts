@@ -8,7 +8,7 @@ import { Buffer } from 'buffer';
 import { VideoSampleSink, type Input, type VideoSample } from 'mediabunny';
 import { stillOf, frameShown, inputOf as open, probeMedia, readAhead, readFacts, untagged } from './media-read.ts';
 
-const MEDIA = /\.(mp4|mov|webm|m4v|mkv|mp3|wav|m4a|aac|ogg|flac|png|jpe?g|webp|gif|avif|bmp)$/i;
+const MEDIA = /\.(mp4|mov|webm|m4v|mkv|mxf|mp3|wav|m4a|aac|ogg|flac|png|jpe?g|webp|gif|avif|bmp)$/i;
 
 /** Reads one file's facts for probeMedia and the ffprobe stand-in (a video the tab just exported, which ready() never
  * saw). */

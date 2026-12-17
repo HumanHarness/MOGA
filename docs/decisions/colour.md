@@ -283,7 +283,7 @@ _Accepted (2026-12-17, #1811); the curves, gamuts and interpretations are built 
 GPU decode in `colour.wgsl` and `yuv.rs` (`Planes::codes`), the interpretation handed to every decoder in
 `media::Media::interpret` (the protocol's `interpret`, `moga-gpu --interpret`), the `colour` field in
 `library/media.json` and the `interpret_media` operation that sets it, and the looks baked for desktop and browser stills
-(`camera::cube`, `core/colour-luts/`); the detection at import and the Studio's picker are to come._
+(`camera::cube`, `core/colour-luts/`); import reads camera metadata. The Studio picker is still to come._
 
 Camera Log footage (S-Log3, V-Log, Canon Log, LogC, Apple Log, D-Log, F-Log) is almost never tagged as what it is: the
 files say BT.709 or nothing, so a clip drawn by its tags alone is flat and grey. A **colour interpretation** says what
@@ -371,11 +371,23 @@ curve and one camera gamut, kept with the file. What a clip is drawn as: its int
   The browser loads each table on demand. It reads the same planes as the web engine when WebCodecs exposes
   them, then applies the look before drawing the frame. Pictures and frames without readable planes use the
   decoded RGB pixels, where a decoder may already have clipped highlights.
-- **Interpretations at import.** A file's metadata sets one where it can (an ARRI MXF's capture gamma UL, Fujifilm's
-  MXF transfer UL, Sony's NonRealTimeMeta), shown on the media card where a person can change it; a file whose picture
-  looks like Log (raised blacks, nothing near 0 or 1, low saturation, 10-bit) with no metadata saying so gets a hint,
-  never an interpretation (Vain, 2026-12-17). Test footage for both is in the project's shared files
-  (`log-footage/`: DJI D-Log and Panasonic V-Log with no Log metadata, ARRI LogC3 and LogC4 camera MXFs).
+- **Interpretations at import.** When `import_file` or `link_reference` assigns a video its first id,
+  `ops/camera-metadata.ts` reads explicit camera metadata. The id, fingerprint and interpretation are saved
+  together in the existing media table. Another import of an existing id preserves a manual choice, including
+  clearing the interpretation. No XML or camera serial number is copied into the table.
+  - MXF uses the picture descriptor's transfer characteristic (3210) and colour primaries (3219).
+    [ARRI MXF ProRes, table 2](https://www.arri.com/resource/blob/223768/21fbcf5308b408dccc485db986b37ab5/2020-11-arri-mxfprores-metadata-specification-3-0-0-10-en-data.pdf)
+    and [ARRI's sample clips](https://www.arri.com/en/learn/camera-systems/camera-sample-footage-reference-image)
+    cover LogC3 and LogC4. The header check uses the first 2 MiB of ALEXA Mini LF `F003C013_190925_MN99.mxf`
+    and ALEXA 35 `SM0001C026_231013_150841_p12SO.mxf`. A large fill item after the descriptor is harmless.
+    [FUJIFILM GFX ETERNA, p. 22](https://dl.fujifilm-x.com/support/lut/GFX_ETERNA_WhitePaper_260206_v101.pdf#page=22)
+    gives the labels for F-Log and F-Log2. F-Log2 C shares F-Log2's transfer characteristic, so the gamut is required.
+  - Sony MP4/MOV uses the capture gamma and colour primaries in the same NonRealTimeMeta camera group.
+    A file imported by path can also bring this information from its sibling
+    [M01.XML](https://huggingface.co/marcosprun/videos/blob/31aeb8311ff68bd7a8609a04fc77afe78f5be061/C0765M01.XML).
+    A copied video is checked beside the original, before the link to that folder is lost.
+  - A clip with no recognised metadata keeps its own tags. A future Studio hint based on raised blacks, low
+    saturation and bit depth must never set an interpretation by itself (Vain, 2026-12-17).
 
 ## Backlog (in order)
 
