@@ -251,6 +251,30 @@ The proposal:
 - Compile snaps document times (`"80f"`, seconds, beats) to frames with the same fraction, so a key at `"48f"` lands on
   the frame's boundary.
 
+## 6. A clip's speed is integrated over time
+
+<a id="speed"></a>
+_Accepted (#1794). Built: keyed speed and time remap on `<Video>` and `<Group>` (`Node::own_time`,
+`eval::keys::integral`), set_speed (#1795). Not yet: freeze frames (#1796), sound at another speed (#1797)._
+
+A `<Video>` shows source second `s(t) = offset + ∫ speed(τ) dτ` from its `start` to `t` (on its parent's clock), and a
+`<Group>` gives its children the same. Multiplying the elapsed time by the speed now, as before, made a keyed speed
+jump the picture (#632); the integral makes a ramp ease and a stretch at speed 0 hold a frame, so a freeze is not a
+model of its own. `time`, keyed, says the source second directly instead (After Effects' and EffectCraft's Time Remap).
+
+- **Integral.** Exact for hold and linear segments; any other ease is Simpson's rule with a fixed number of steps (64,
+  or 240 a second if more), so it is the same number on every machine. A spring into the last key settles for 10 s
+  before its value holds. A speed worked out by an expression or read live is taken as it is now over the whole
+  stretch, as before.
+- **Edits.** A head trim or cut moves `offset` on by the source seconds played (elapsed × speed). A clip whose speed is
+  keyed or whose time is remapped keeps a `start` before its group's instead, which the integral reads as it is, so the
+  edit needs no integral in TypeScript. set_speed keeps the stretch of the file shown by default: the clip's time group
+  ends sooner or later and its keyframes are drawn together or apart (After Effects' and EffectCraft's Time Stretch;
+  FilmCraft's Speed/Duration). The Studio's speed field and its 0.5×–5× steps write it.
+- **Compared.** FilmCraft (Premiere's model) keeps a constant speed, reverse, maintain pitch and a whole-clip frame hold,
+  and stores time-remap speed keys without reading them when it picks a frame. EffectCraft (After Effects') has time
+  stretch, time remap and freeze frames as remaps.
+
 ## Ownership
 
 - This work owns `engine/src/media`, `engine/src/encode`, `engine/src/apple_surface.rs`, `engine/src/pictures.wgsl`

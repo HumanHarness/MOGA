@@ -15,6 +15,7 @@ import { mediaUsed } from '../media-used.ts';
 import { TSX_OPERATIONS } from './tsx.ts';
 import { CAMERA_OPERATIONS } from './tsx-camera.ts';
 import { CAMERA_MOVE_OPERATIONS } from './tsx-camera-moves.ts';
+import { SPEED_OPERATIONS } from './tsx-speed.ts';
 
 /** The library's rows for compositions written in TSX (browse). */
 export { tsxRows } from './tsx.ts';
@@ -115,4 +116,5 @@ export const FILE_OPERATIONS: Operation[] = [
   ...TSX_OPERATIONS,
   ...CAMERA_OPERATIONS,
   ...CAMERA_MOVE_OPERATIONS,
+  ...SPEED_OPERATIONS,
 ];
