@@ -7,6 +7,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { interpretation } from '../core/colour-interpretations.ts';
 import type { MediaInfo } from './media-meta.ts';
 import { relPath } from './rel.ts';
 // a picture's blurred placeholder, which the library lists with its media (ops/placeholder.ts)
@@ -328,6 +329,24 @@ export function colourAt(dir: string, p: string): string | undefined {
  * reads no project files hands its engine (protocol `interpret`; the native engine reads library/media.json itself). */
 export function colourTable(dir: string): Record<string, string> {
   return Object.fromEntries(Object.values(mediaTable(dir)).flatMap((e) => (e.colour ? [[e.path, e.colour] as const] : [])));
+}
+
+/** A listed file with its colour interpretation (interpret_media), when it has one. */
+export function withColour<T extends { path: string }>(dir: string, r: T): T & { colour?: string } {
+  const colour = colourAt(dir, r.path);
+  return colour ? { ...r, colour } : r;
+}
+
+/** What a search hit says of a file recorded in camera Log ("· Sony S-Log3 / S-Gamut3.Cine"), or nothing. */
+export function logLine(dir: string, p: string): string {
+  const it = interpretation(colourAt(dir, p) ?? '');
+  return it ? ` · ${it.maker} ${it.name}` : '';
+}
+
+/** The words search finds a file recorded in camera Log by: its maker, its curve and gamut. */
+export function logWords(dir: string, p: string): string[] {
+  const it = interpretation(colourAt(dir, p) ?? '');
+  return it ? ['log', it.id, it.maker, ...it.name.split(/[\s/]+/).filter(Boolean)] : [];
 }
 
 /** Records what the file of an id was recorded in (a colour interpretation's id), or, null, that its tags say. */
