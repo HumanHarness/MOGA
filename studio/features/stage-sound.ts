@@ -84,7 +84,7 @@ export function onStageSound(m: SoundMsg) {
     const clock = ctx.currentTime - (Date.now() - at) / 1000 - late;
     m.voices!.forEach((v, i) => {
       const o = bufs[i];
-      if (o instanceof SoundStream) streams.push(playStream(ctx, o, v as Voice & { stream: string }, clock, levels(ctx, v, clock, outOf(ctx))));
+      if (o instanceof SoundStream) streams.push(playStream(ctx, o, v, clock, levels(ctx, v, clock, outOf(ctx))));
       else {
         const src = o && sing(ctx, v, o, clock, outOf(ctx));
         if (src) playing.push(src);
