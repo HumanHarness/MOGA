@@ -578,6 +578,7 @@ impl Decoder for Clip {
                         cosited: self.cosited,
                         filtered: sixteen || !srgb,
                     },
+                    codes: false,
                 },
             );
             let (layout, planes) = match planes {

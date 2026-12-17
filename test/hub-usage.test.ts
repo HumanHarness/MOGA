@@ -19,6 +19,8 @@ test('the Hub tells each surface apart: remote MCP, MOGA on a computer (by what 
 
 test('a counted route names no package, project or person', () => {
   assert.equal(routeOf('/v1/packages/@acme%2Fthing/1.0.0'), '/v1/packages');
+  assert.equal(routeOf('/v1/builds/sha256-abc'), '/v1/builds');
+  assert.equal(routeOf('/v1/stage/sha256-abc'), '/v1/stage');
   assert.equal(routeOf('/v1/rooms/p0123456789abcdef'), '/v1/rooms');
   assert.equal(routeOf('/v1/p0123456789abcdef'), '/v1/:id');
   assert.equal(routeOf('/m/acme/button.js'), '/m/:id');

@@ -19,7 +19,8 @@ import { dependencies } from '../../core/tsx-dependencies.ts';
 import type { MappingInput } from '../../core/mapping-input.ts';
 import { drivers, earlier, planMapping, readMap } from '../../core/tsx-mapping.ts';
 import { layerRef, valueOf } from '../../core/tsx-values.ts';
-import { isClock } from '../../core/tsx-time.ts';
+import { numberOf } from '../../core/tsx-time.ts';
+import { probeMedia } from '../media-read.ts';
 import { videoPath } from '../media-ids.ts';
 import { tsxCameras, compileTsx, tsxBoxesAt, tsxProps, type TsxProp, type TsxBox, type TsxDiagnostic, type TsxElement } from '../tsx-compile.ts';
 import { parseTsx } from '../tsx-parse.ts';
@@ -422,6 +423,43 @@ const UNFILMED = new Set(['Camera', 'Null', 'Audio']);
  * order written and whether any of its attributes has keyframes. An element with children is a group, and its
  * children's rows name it (layer.group) and follow it. A clip's start and end are on the composition's clock; one whose
  * time is not written as a number runs from its parent's start to its end. */
+/** A video file's length in seconds, read once per change of the file; undefined when it cannot be read here (no
+ * ffprobe on the desktop, not read yet in a browser tab), so its clip is drawn without its held stretch. */
+const lengths = new Map<string, { mtime: number; d: number | undefined }>();
+function fileLength(file: string): number | undefined {
+  let mtime: number;
+  try {
+    mtime = fs.statSync(file).mtimeMs;
+  } catch {
+    return undefined;
+  }
+  const hit = lengths.get(file);
+  if (hit?.mtime === mtime) return hit.d;
+  let d: number | undefined;
+  try {
+    d = probeMedia(file).duration;
+  } catch {
+    d = undefined;
+  }
+  lengths.set(file, { mtime, d });
+  return d;
+}
+
+/** Where a video clip holds a frame on the composition's clock (docs/decisions/media.md#freeze): all of it at speed 0,
+ * and past the end of its file, where the engine keeps its last frame. A keyed speed or a remapped time is not worked
+ * out here. */
+function holdsOf(el: TsxEl, at: number, clip: { start: number; end: number }, length: () => number | undefined): { start: number; end: number }[] {
+  if (el.tag !== 'Video' || el.attrs.time !== undefined) return [];
+  const speed = numberOf(el, 'speed') ?? 1;
+  const offset = numberOf(el, 'offset') ?? 0;
+  if (speed === null || offset === null) return [];
+  if (speed === 0) return [{ start: clip.start, end: clip.end }];
+  const d = length();
+  if (d === undefined) return [];
+  const from = Math.max(clip.start, at + (d - offset) / speed);
+  return from < clip.end - 1e-6 ? [{ start: +from.toFixed(6), end: clip.end }] : [];
+}
+
 export async function tsxTimelineRows(ctx: Context, rel: string): Promise<TimelineRows> {
   const c = (await compiled(ctx, rel)).composition;
   const root = parseTsx(fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8')).root[0]!;
@@ -452,19 +490,20 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
     );
   const walk = (written: TsxEl[], timed: TsxElement[], up: string[], from: number, until: number) => {
     const drawn = written.filter((el) => !UNDRAWN.has(el.tag));
-    for (const clockOrEl of [...drawn].reverse()) {
-      // a clock group (core/tsx-time.ts) is its element's row: its time, the element's name, tag and path
-      const clock = isClock(clockOrEl);
-      const el = clock ? clockOrEl.children[0]! : clockOrEl;
-      const e = timed.find((x) => x.id === clockOrEl.id);
-      const at = clock ? [...up, clockOrEl.id, el.id] : [...up, el.id];
+    for (const el of [...drawn].reverse()) {
+      const e = timed.find((x) => x.id === el.id);
+      const at = [...up, el.id];
       const id = at.slice(1).join('/');
       const parent = up.length > 1 ? up.slice(1).join('/') : undefined;
-      const type = clock ? (e?.children?.[0]?.kind ?? el.tag) : (e?.kind ?? el.tag);
+      const type = e?.kind ?? el.tag;
       const start = from + (e?.start ?? 0);
       const end = e?.duration !== undefined ? start + e.duration : until;
       const src = el.tag === 'Video' && el.attrs.src ? valueOf(el.attrs.src) : null;
-      const clip = { element: id, ...(src?.kind === 'text' ? { src: videoPath(ctx.project.dir, src.text) } : {}), type, start, end: Math.max(start, end) };
+      const file = src?.kind === 'text' ? videoPath(ctx.project.dir, src.text) : undefined;
+      const span = { start, end: Math.max(start, end) };
+      // a video has a time of its own (format 2.0): its file starts where its row does
+      const holds = holdsOf(el, start, span, () => (file ? fileLength(path.resolve(ctx.project.dir, file)) : undefined));
+      const clip = { element: id, ...(file ? { src: file } : {}), type, ...span, ...(holds.length ? { holds } : {}) };
       const kids = el.children.filter((k) => !UNDRAWN.has(k.tag));
       const filmed = written.some((x) => x.tag === 'Camera') && !UNFILMED.has(el.tag);
       const fixed = el.attrs.fixed === undefined ? null : valueOf(el.attrs.fixed);
@@ -482,7 +521,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       rows.push({
         id,
         label: el.id,
-        layer: { type: clip.type, ...(parent ? { group: parent } : {}), ...switches(el), ...(heard(el, clock ? e?.children?.[0] : e) ? { sound: true } : {}) },
+        layer: { type: clip.type, ...(parent ? { group: parent } : {}), ...switches(el), ...(heard(el, e) ? { sound: true } : {}) },
         tsx: {
           path: at.join('/'),
           tag: el.tag,
@@ -497,7 +536,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       });
       if (kids.length) {
         groups.push({ id, name: el.id });
-        walk(kids, (clock ? e?.children?.[0]?.children : e?.children) ?? [], at, start, clip.end);
+        walk(kids, e?.children ?? [], at, start, clip.end);
       }
     }
   };

@@ -24,6 +24,7 @@ export type CameraPlan = {
     local: {
       position: Vec;
       target: Vec | null;
+      orient: 'path' | null;
       rotateX: number;
       rotateY: number;
       roll: number;

@@ -166,7 +166,7 @@ monkey runs `edit_elements`, `undo` and `redo` on a shape, a text, a nested comp
 - **silent:** an edit that must not change a frame (notes, folders, tags, chats). Its keys and composition files are
   unchanged after it.
 - **other:** live sync, the bake status and the media library, checked by their own models (`formal/sync`,
-  `formal/frame-preview`, `formal/held`, `formal/bake-cache`, `formal/media`) and the verify skills
+  `formal/held`, `formal/bake-cache`, `formal/media`) and the verify skills
   (`verify-live-sync`, `verify-media-quota`, `verify-opfs-mirror`).
 
 Ordered by how likely they are to hide a stale frame or a wrong picture: what a frame shows through time mapping,

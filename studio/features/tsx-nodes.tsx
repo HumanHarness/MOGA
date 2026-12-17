@@ -12,7 +12,7 @@ import { controlSections } from '../../core/tool-console.ts';
 import { ConsoleControl } from './control-console';
 import { ParameterControl } from './camera-pad';
 import { viewOnlyNow } from './read-only';
-import { cleanup, type ScrollRef, type ViewRef, computed, List, Scroll, signal, Text, untracked, View } from 'nsh';
+import { cleanup, type ScrollRef, type ViewRef, computed, List, Scroll, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { activeTab, playhead } from '../store';
@@ -24,10 +24,11 @@ import { Button, IconButton } from '../ui/button';
 import { PropertyRow } from './param-rows';
 import { Branch, NODE_HEIGHT } from './preview-branch';
 import { Row } from './tsx-tree-row';
-import { nodeIcon, nodeLabel } from './node-look';
+import { cameraMark, nodeIcon, nodeLabel } from './node-look';
 import { iconsOnly } from './tab-layout';
 import { editTsx, tsxState, tsxOpen, tsxFormat } from './tsx-open';
 import { DrivenField } from './graph-focus';
+import { TextValues, type RowProps } from './text-values';
 import { readMap } from '../../core/tsx-mapping.ts';
 import { rigControls } from '../../core/tsx-inputs.ts';
 import { RigField, showRig } from './rig-field';
@@ -36,14 +37,15 @@ import { valueOf } from '../../core/tsx-values.ts';
 import { byName, focusParam, lookOf, params, stopHere, toggleKey, type Param } from './params';
 import { PARAM_LOOK } from '../ui/param-look';
 import { attributes, keyCounts, layersOf, propertyControl } from './tsx-keys';
-import { cameraLabel, CameraValues, showSection } from './camera-values';
+import { CameraValues, showSection } from './camera-values';
+import { attrLabel } from './attr-labels';
 import { transformOf } from './tsx-transform-3d';
 import { shownPhase } from './tsx-phase';
 import { layersPick, pickedLayer, pickedLayers, pickedNode } from './tsx-pick';
 import { howOf, nextSel } from './graph-gesture';
 import { LayersHeader } from './tsx-layers-header';
 import { pickTsx, tsxPick } from './tsx-picked';
-import { valuesAt } from './stage-values';
+import { engineValueAt } from './tsx-engine-values';
 import { ScaleRow, scaleRowFits } from './scale-row';
 import { SCALE_ATTRS } from '../../core/scale-lock.ts';
 
@@ -153,42 +155,8 @@ export const tsxShown = () => activeTab()?.kind === 'tsx' && !iconsOnly();
 
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 
-/** The engine's own values at a time of the open nodes' values written as keyframes or an expression, by node/attr
- * (stage-values.ts), as last answered, and the time and file revision they are for. A row reads the value at the
- * playhead from here when it is for that time and that file; until then (asked, on its way) or where the engine has
- * none (the DOM stage, a value it does not answer) it works out straight-line keyframes itself, or shows nothing. */
-const engineNow = scoped<{ t: number; revision: number; open: ReadonlySet<string>; values: Record<string, unknown> } | null>(null);
-/** The time, revision and open rows asked for last: a read asks once for them, as a list on screen asks for its rows. */
-let asked: { t: number; revision: number; open: ReadonlySet<string> } | null = null;
-
-function askEngine(t: number, revision: number, open: ReadonlySet<string>) {
-  if (asked && asked.t === t && asked.revision === revision && asked.open === open) return;
-  asked = { t, revision, open };
-  const wants: { id: string; attr: string }[] = [];
-  for (const l of layersOf(untracked(tsxState).tree?.root ?? []))
-    for (const n of l.children)
-      if (open.has(`${l.id}/${n.id}`))
-        for (const [attr, src] of Object.entries(n.attrs)) {
-          const k = valueOf(src).kind;
-          if (k === 'keys' || k === 'source') wants.push({ id: n.id, attr });
-        }
-  if (!wants.length) return;
-  const mine = asked;
-  void valuesAt(wants, t).then((v) => asked === mine && engineNow.set({ t, revision, open, values: v ?? {} }));
-}
-
-/** The engine's value of node/attr at the playhead, or null while there is none for this time and file. */
-function engineValue(node: string, attr: string): unknown {
-  const t = playhead();
-  const revision = tsxState().revision;
-  const open = inspected();
-  const e = engineNow();
-  if (!e || e.t !== t || e.revision !== revision || e.open !== open) {
-    queueMicrotask(() => askEngine(t, revision, open));
-    return null;
-  }
-  return e.values[`${node}/${attr}`] ?? null;
-}
+/** The engine's value of node/attr at the playhead for the rows open now (tsx-engine-values.ts). */
+const engineValue = (node: string, attr: string) => engineValueAt(node, attr, inspected());
 
 export function TsxNodes() {
   return (
@@ -577,6 +545,7 @@ function LayerRow(props: { layer: TsxEl }) {
     <View>
       <Row
         icon={props.layer.tag === 'Layer' ? 'layers' : nodeIcon(props.layer)}
+        tone={props.layer.tag === 'Camera' ? cameraMark.tone : undefined}
         keys={count(props.layer.id)}
         only={keys()}
         onKeys={() => showKeys(props.layer.id)}
@@ -690,28 +659,35 @@ function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: 
         <If
           when={!props.layer && !props.only && props.node.tag === 'Camera'}
           else={
-            <View>
-              {/* a row is made again when its source changes: its field is the kind the new source is */}
-              <Each of={names().map((name) => ({ name, src: sourceOf(name) }))} key={(x: { name: string; src: string }) => `${x.name}=${x.src}`}>
-                {(x: () => { name: string; src: string }) => (
-                  <If
-                    when={x().name === 'scale' && oneScale()}
-                    else={
-                      <ValueRow
-                        last={!props.more && names().at(-1) === x().name}
-                        layer={props.layer}
-                        tag={props.node.tag}
-                        node={props.node.id}
-                        name={x().name}
-                        src={x().src}
-                      />
-                    }
-                  >
-                    <ScaleRow last={!props.more && names().at(-1) === x().name} node={props.node} sources={sources()} />
-                  </If>
-                )}
-              </Each>
-            </View>
+            <If
+              when={!props.layer && props.node.tag === 'Text'}
+              else={
+                <View>
+                  {/* a row is made again when its source changes: its field is the kind the new source is */}
+                  <Each of={names().map((name) => ({ name, src: sourceOf(name) }))} key={(x: { name: string; src: string }) => `${x.name}=${x.src}`}>
+                    {(x: () => { name: string; src: string }) => (
+                      <If
+                        when={x().name === 'scale' && oneScale()}
+                        else={
+                          <ValueRow
+                            last={!props.more && names().at(-1) === x().name}
+                            layer={props.layer}
+                            tag={props.node.tag}
+                            node={props.node.id}
+                            name={x().name}
+                            src={x().src}
+                          />
+                        }
+                      >
+                        <ScaleRow last={!props.more && names().at(-1) === x().name} node={props.node} sources={sources()} />
+                      </If>
+                    )}
+                  </Each>
+                </View>
+              }
+            >
+              <TextValues node={props.node} names={names()} sources={sources()} all={!props.only} more={props.more} row={ValueRow} />
+            </If>
           }
         >
           <CameraValues node={props.node} names={names()} sources={sources()} opened={opened} toggle={toggle} row={ValueRow} />
@@ -721,7 +697,7 @@ function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: 
   );
 }
 
-function ValueRow(props: { last: boolean; tag: string; layer: string; node: string; name: string; src: string }) {
+function ValueRow(props: RowProps) {
   const v = computed(() => (props.src === '' ? { kind: 'ref' as const, ids: [], list: false } : valueOf(props.src)));
   const id = () => `tsx-value-${props.node}-${props.name}`;
   const at = { layer: props.layer, node: props.node, attr: props.name };
@@ -745,7 +721,7 @@ function ValueRow(props: { last: boolean; tag: string; layer: string; node: stri
   return (
     <Branch nested={!!props.layer} last={props.last}>
       <View
-        class="ml-(--space-8) py-(--space-1)"
+        class={(props.step ? 'ml-(--space-12)' : 'ml-(--space-8)') + ' py-(--space-1)'}
         ref={(r) => {
           ref = r;
           state.refs.set(key, r);
@@ -758,10 +734,11 @@ function ValueRow(props: { last: boolean; tag: string; layer: string; node: stri
           p={params() ?? undefined}
           x={x()}
           label={
-            props.tag === 'Camera'
-              ? cameraLabel(props.name) + ((props.name === 'lens' && v().kind !== 'text') || props.name === 'aperture' ? ' px' : '')
-              : props.name
+            props.label ??
+            attrLabel(props.tag, props.name) +
+              (props.tag === 'Camera' && ((props.name === 'lens' && v().kind !== 'text') || props.name === 'aperture') ? ' px' : '')
           }
+          source={props.name}
           id={id()}
           focusId={id() + '-focus'}
           field={x()?.type === 'color' ? 'color' : x()?.type === 'boolean' ? 'boolean' : control().field}

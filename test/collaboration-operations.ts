@@ -17,7 +17,7 @@ export const outputs = {
     'delete_keyframes ease_keyframes set_track add_track move_track delete_track group_elements ungroup_elements set_group paste_elements slip_elements',
     'separate_audio add_elements transform_elements delete_composition write_tsx_nodes set_tsx_attr set_tsx_attrs edit_tsx apply_preset apply_take',
     'apply_tool_console apply_tool_gesture bake_control edit_change review_change restore undo redo revert adopt_branch use_template',
-    'add_camera add_null link_value set_parent move_camera look_at',
+    'add_camera add_null link_value set_parent move_camera look_at set_speed freeze_frame',
   ].join(' '),
   'compositions/main.graph.json': 'place_nodes',
   'pages/card.html pages/card/style.css pages/card/data.json pages/card/icon.png': 'add_code convert_project',
@@ -55,7 +55,7 @@ export const other = {
   'Services and diagnostics': 'share_feedback beta_redeem beta_apply beta_invites beta_sign_out save_curve_preset delete_curve_preset doctor track',
   'Other projects': 'new_project duplicate_project',
   'Exports and jobs':
-    'pack_folder pack_component pack_project_package pack_media export_logs pin cut_still render bake export_html create_proxy proxy_demand jobs cancel export_project pack_project export_feedback export_item',
+    'pack_folder pack_component pack_project_package pack_media export_logs pin cut_still render export_html create_proxy proxy_demand jobs cancel export_project pack_project export_feedback export_item',
   'Device and Studio': [
     'set_orchestration downloads link e2ee_setup e2ee_unlock set_provider add_model remove_model remove_provider set_memory',
     'record_activity set_analytics set_feedback_text set_price proxy_settings open_project index_folder reveal move_project forget_project delete_project project_cover show_in_studio',
@@ -87,7 +87,7 @@ export const remaining = {
     'taste list_styles list_motion used_in element_params timeline_rows read_item timeline search read_tsx list_presets performance_keys',
     'control_bake_target tool_console_target tool_panel tool_gesture_target browse list_templates get_template list_skills list_strings camera_rig',
   ].join(' '),
-  'Inspect and render': 'lint motion elements_at still look profile sheet preview compare bake_status',
+  'Inspect and render': 'lint motion elements_at still look profile sheet preview compare',
   'Device and settings': 'list_engines list_providers memory usage activity logs analytics list_prices list_projects working_projects indexed_folders',
 };
 

@@ -1,11 +1,13 @@
 // A clip's right-click menu on the timeline (docs/decisions/timeline.md §7): its own sound off or on (set_layers muted),
-// and a video's sound split off onto an audio clip under it, the video muted (separate_audio). One change, one undo each.
+// a video's sound split off onto an audio clip under it, the video muted (separate_audio), and the frame a video in a
+// TSX composition shows at the playhead held for two seconds (freeze_frame, docs/decisions/media.md#freeze). One
+// change, one undo each.
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { RowClip } from '../../core/timeline-edit-rpc.ts';
 import { rpc } from '../api';
 import { here } from '../scope';
-import { refresh, tell, timelineComposition } from '../store';
+import { playhead, refresh, tell, timelineComposition } from '../store';
 import type { MenuEntries } from '../ui/menu';
 import { changedSince } from './held-timing';
 import { rows } from './timeline-rows';
@@ -20,9 +22,30 @@ function write(op: string, input: Record<string, unknown>, w = here()) {
   );
 }
 
-/** What a clip's right-click menu holds: nothing for a clip that makes no sound, or one that is locked. */
+/** The seconds a frame is held for, as Premiere's and FilmCraft's frame hold segments are by default. */
+const HOLD = 2;
+
+/** What a clip's right-click menu holds: nothing for a clip that is locked; its sound's entries for one that makes
+ * sound; holding a frame for a video in a TSX composition, which the playhead has to be over. */
 export function clipMenu(c: RowClip, locked: boolean, w = here()): MenuEntries {
-  if (locked || !c.sound) return [];
+  if (locked) return [];
+  const r = untracked(rows);
+  const tsx = !!r?.rows.some((x) => x.tsx?.tag === 'Video' && x.id === c.element);
+  const at = untracked(playhead);
+  const fps = r?.fps ?? 30;
+  return [
+    tsx && {
+      label: tr('timeline.clip_freeze'),
+      icon: 'pause',
+      disabled: at < c.start || at > c.end,
+      onSelect: () => write('freeze_frame', { element: c.element, at: `${Math.round(at * fps)}f`, duration: HOLD }, w),
+      testID: `menu-clip-freeze-${c.element}`,
+    },
+    ...(c.sound ? soundEntries(c, w) : []),
+  ];
+}
+
+function soundEntries(c: RowClip, w = here()): MenuEntries {
   return [
     c.muted
       ? {

@@ -14,8 +14,8 @@
 //   GET /r/<name>.json                    a whole package: each of its components as a dependency
 // The same components as ES modules a page imports with no build (/m/, esm below), and design tokens as CSS, Tailwind or
 // DTCG (/t/, tokens-export.ts).
-// Items are built from the package's bytes and kept in R2 by hash (registry/<FORMAT>/<hash>/<tag>.json), as a live
-// preview is (stage.ts). An item counts a download of its package, like /v1/blobs; a module counts a module load, not a download
+// Items are built from the package's bytes and kept in R2 by hash (registry/<FORMAT>/<hash>/<tag>.json), as component
+// builds are (builds.ts). An item counts a download of its package, like /v1/blobs; a module counts a module load, not a download
 // (counts.ts: it is fetched on every view of the page that imports it).
 import { buildComponent } from '../ops/component-build.ts';
 import { componentFolders, COPYLEFT, readAny } from '../ops/package-format.ts';

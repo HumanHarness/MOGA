@@ -103,7 +103,7 @@ function prebuiltDeckStage(): Plugin {
 }
 
 // ops/render.ts, ops/chromium.ts, ops/ffmpeg.ts and agent/engines.ts start Chromium, ffmpeg and agent processes, ops/media-read.ts
-// runs ffprobe and ffmpeg, and ops/webp.ts
+// runs ffprobe and ffmpeg, ops/sheet.ts tiles stills with ffmpeg, and ops/webp.ts
 // reads its WebAssembly from disk; the tab has its own versions
 function tabModules(): Plugin {
   const swap: Record<string, string> = {
@@ -114,6 +114,7 @@ function tabModules(): Plugin {
     [path.join(repo, 'ops/ffmpeg.ts')]: path.join(web, 'src/ffmpeg.ts'),
     [path.join(repo, 'ops/media-read.ts')]: path.join(web, 'src/media-read.ts'),
     [path.join(repo, 'ops/webp.ts')]: path.join(web, 'src/webp.ts'),
+    [path.join(repo, 'ops/sheet.ts')]: path.join(web, 'src/sheet.ts'),
   };
   return {
     name: 'moga-tab-modules',

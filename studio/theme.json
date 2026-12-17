@@ -150,7 +150,8 @@
       "scrim": "#000000",
       "good": "#b2f0ce",
       "good-foreground": "#205c42",
-      "good-strong": "#2f6a4f"
+      "good-strong": "#2f6a4f",
+      "annotation": "#ff3b30"
     },
     "dark": {
       "label-blue": "#8fabff",
@@ -243,7 +244,8 @@
       "scrim": "#000000",
       "good": "#305b46",
       "good-foreground": "#bfeed3",
-      "good-strong": "#a3d1b7"
+      "good-strong": "#a3d1b7",
+      "annotation": "#ff3b30"
     }
   }
 }

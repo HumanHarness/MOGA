@@ -10,7 +10,6 @@ test/ax-issue.test.ts
 test/backgrounds.test.ts
 test/bake-compression.test.ts
 test/bake-key.test.ts
-test/bake-rpc.test.ts
 test/bench-gpu.test.ts
 test/beta-rpc.test.ts
 test/beta.test.ts
@@ -19,7 +18,6 @@ test/blur-steps.test.ts
 test/branch-sync.test.ts
 test/branches.test.ts
 test/bundles.test.ts
-test/cache-bar.test.ts
 test/cache-store.test.ts
 test/call-touches.test.ts
 test/callouts.test.ts
@@ -125,7 +123,6 @@ test/footage-codec.test.ts
 test/footage.test.ts
 test/format-wasm.test.ts
 test/format.test.ts
-test/frame-budget.test.ts
 test/frame-diff.test.ts
 test/frame-key-reuse.test.ts
 test/frame-keys.test.ts
@@ -193,7 +190,6 @@ test/live-agent-monkey.test.ts
 test/live-delete-tabs.test.ts
 test/live-edit-again.test.ts
 test/live-first-join.test.ts
-test/live-pace.test.ts
 test/live-project-dependencies.test.ts
 test/live-project-files.test.ts
 test/live-project-fonts.test.ts
@@ -236,9 +232,11 @@ test/near.test.ts
 test/node-edits.test.ts
 test/node-look.test.ts
 test/node-places.test.ts
+test/note-frame-files.test.ts
 test/note-on.test.ts
 test/note-where.test.ts
 test/notes.test.ts
+test/operation-words.test.ts
 test/ops-motion.test.ts
 test/ops.test.ts
 test/orchestrate.test.ts
@@ -264,8 +262,6 @@ test/presence.test.ts
 test/presentation-deck-media.test.ts
 test/presentation-deck.test.ts
 test/presets.test.ts
-test/preview-frames-ahead.test.ts
-test/preview-frames-budget.test.ts
 test/preview-framing.test.ts
 test/preview-layout.test.ts
 test/preview-steady-lint.test.ts
@@ -363,6 +359,7 @@ test/transitions.test.ts
 test/tsx-add-more.test.ts
 test/tsx-add.test.ts
 test/tsx-attr.test.ts
+test/tsx-camera-monkey.test.ts
 test/tsx-camera-moves.test.ts
 test/tsx-camera.test.ts
 test/tsx-code.test.ts
@@ -371,11 +368,13 @@ test/tsx-edit-elements.test.ts
 test/tsx-edits.test.ts
 test/tsx-elements.test.ts
 test/tsx-exchange.test.ts
+test/tsx-freeze.test.ts
 test/tsx-history.test.ts
 test/tsx-keys.test.ts
 test/tsx-layers-shared.test.ts
 test/tsx-layers.test.ts
 test/tsx-mapping.test.ts
+test/tsx-migrate.test.ts
 test/tsx-nest.test.ts
 test/tsx-new.test.ts
 test/tsx-nodes.test.ts
@@ -386,6 +385,7 @@ test/tsx-paste.test.ts
 test/tsx-read.test.ts
 test/tsx-refactor-sync.test.ts
 test/tsx-review.test.ts
+test/tsx-speed.test.ts
 test/tsx-sync-monkey.test.ts
 test/tsx-text.test.ts
 test/tsx-time.test.ts

@@ -25,6 +25,7 @@ import layoutGrid from '../icons/layout-grid.svg';
 import list from '../icons/list.svg';
 import listFilter from '../icons/list-filter.svg';
 import fileCode from '../icons/file-code.svg';
+import file from '../icons/file.svg';
 import globe from '../icons/globe.svg';
 import cloud from '../icons/cloud.svg';
 import cloudUpload from '../icons/cloud-upload.svg';
@@ -213,10 +214,14 @@ import lock from '../icons/lock.svg';
 import mousePointer2 from '../icons/mouse-pointer-2.svg';
 import rotate3d from '../icons/rotate-3d.svg';
 import move3d from '../icons/move-3d.svg';
+import arrowRightLeft from '../icons/arrow-right-left.svg';
+import shuffle from '../icons/shuffle.svg';
+import chartSpline from '../icons/chart-spline.svg';
 import trackComposition from '../icons/track-composition.svg';
 import trackRow from '../icons/track-row.svg';
 import starFilled from '../icons/star-filled.svg';
 import diamondFilled from '../icons/diamond-filled.svg';
+import movieCamera from '../icons/movie-camera.svg';
 import keyLinearLinear from '../icons/key-linear-linear.svg';
 import keyLinearEased from '../icons/key-linear-eased.svg';
 import keyLinearHold from '../icons/key-linear-hold.svg';
@@ -261,6 +266,7 @@ export const ICONS = {
   list: list,
   'list-filter': listFilter,
   'file-code': fileCode,
+  file: file,
   globe: globe,
   cloud: cloud,
   'cloud-upload': cloudUpload,
@@ -449,10 +455,14 @@ export const ICONS = {
   'mouse-pointer-2': mousePointer2,
   'rotate-3d': rotate3d,
   'move-3d': move3d,
+  'arrow-right-left': arrowRightLeft,
+  shuffle: shuffle,
+  'chart-spline': chartSpline,
   'track-composition': trackComposition,
   'track-row': trackRow,
   'star-filled': starFilled,
   'diamond-filled': diamondFilled,
+  'movie-camera': movieCamera,
   'key-linear-linear': keyLinearLinear,
   'key-linear-eased': keyLinearEased,
   'key-linear-hold': keyLinearHold,

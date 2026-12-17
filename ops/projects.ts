@@ -6,10 +6,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
+import { forgetMemos } from './memo.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { downloadRefused, type ShareView } from './project.ts';
 
 import type { CoverChoice, ProjectEntry } from '../core/project-info.ts';
+import { FORMAT } from '../core/tsx-migrate.ts';
 export type { ProjectEntry } from '../core/project-info.ts';
 
 export const home = () => process.env.MOGA_HOME || path.join(os.homedir(), '.moga');
@@ -219,7 +221,7 @@ export function newProject(name: string, dir?: string): ProjectEntry {
 export function initProject(name: string, d: string) {
   if (fs.existsSync(path.join(d, 'moga.json'))) throw new Error(`${d} is a project already (open_project opens it)`);
   for (const sub of ['compositions', 'assets', 'media']) fs.mkdirSync(path.join(d, sub), { recursive: true });
-  fs.writeFileSync(path.join(d, 'moga.json'), JSON.stringify({ name, compositionFiles: true }, null, 2) + '\n');
+  fs.writeFileSync(path.join(d, 'moga.json'), JSON.stringify({ name, compositionFiles: true, format: FORMAT }, null, 2) + '\n');
 }
 
 /** The project with this id, from the list. */
@@ -269,6 +271,8 @@ export function duplicateProject(id: string, name: string): ProjectEntry {
  * `moga serve` and the web version drop the handler they keep for it, which ends its live updates (their folder
  * watches) and closes its renderer. */
 export const onClosed = new Set<(id: string, dir: string) => void>();
+// what this process read from its files and kept (ops/memo.ts) is let go with it
+onClosed.add((_, dir) => forgetMemos(dir));
 /** Heard after a project's folder moved (moveProject), with its old and new folder: what MOGA keeps for it by its id in
  * the MOGA home (its cloud project, its live-sync room) follows it to its new id. */
 export const onMoved = new Set<(from: string, to: string) => void>();

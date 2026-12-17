@@ -32,8 +32,7 @@ import { watchForUpdates } from './features/update';
 import { watchForNewBuild } from './features/web-update';
 import { Rail } from './features/rail';
 import { loadCamera } from './features/camera';
-import { BenchBar, PerfRecorder } from './features/perf-recorder';
-import { benchFromLink } from './features/bake-bench';
+import { PerfRecorder } from './features/perf-recorder';
 import {
   dockBack,
   dragAt,
@@ -56,7 +55,6 @@ import {
 } from './panels';
 import { failures, overall, railNote } from './features/imports';
 import { grow, startPerf, watch } from './perf';
-import { bakeAsShown } from './features/bake-preview';
 import { error, info, launching, loadChats, loadProject, uiLangTag } from './store';
 import { beforeProject } from './before-project';
 import { settingsOpen } from './features/settings-open';
@@ -581,7 +579,6 @@ function App() {
       </If>
       {/* 录制: a bar to find the stretch that stutters, then play and record it (Settings › Diagnostics) */}
       <PerfRecorder />
-      <BenchBar />
       {/* what a shortcut just did (撤回了…), for a moment, and an error until it is closed, over the bottom of the window */}
       {/* a phone shows it over its section, above the bar (features/phone.tsx) */}
       <If when={!phone()}>
@@ -682,10 +679,6 @@ settle();
 void start(launchWindow);
 
 startPerf();
-// the preview's seconds baked on this computer while it is quiet (studio/features/bake-preview.ts)
-bakeAsShown();
-// 烘焙测试 started by `?bench=bake` in the web version's address (studio/features/bake-bench.ts)
-benchFromLink();
 // while files come in, the probe watches frames and the UI's redraws (the rail's ring among them)
 const coming = scopedComputed(() => overall() !== undefined);
 scopeEffect(() => (coming() ? watch() : undefined));
