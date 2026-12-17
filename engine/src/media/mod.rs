@@ -143,6 +143,7 @@ impl Layout {
                 sixteen,
                 full_range,
                 chroma: crate::yuv::Chroma::Linear,
+                codes: false,
             },
             sampling: crate::yuv::Sampling::S420,
             alpha: false,
@@ -307,6 +308,15 @@ impl Picture {
         let mut p = Self::new(w as u32, h as u32, layout, Vec::new(), turn);
         p.surface = Some(surface);
         p
+    }
+
+    /// How its Y′CbCr planes are laid out and read into R′G′B′, as its colour wants them read
+    /// ([`crate::yuv::Planes::reading`]); None when it is RGB.
+    pub fn yuv(&self) -> Option<crate::yuv::Packed> {
+        self.layout.yuv().map(|p| crate::yuv::Packed {
+            planes: p.planes.reading(self.colour),
+            ..p
+        })
     }
 
     /// Its rows, packed, as `layout` lays them out: copied off its surface when it is on one.

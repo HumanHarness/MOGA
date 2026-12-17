@@ -174,11 +174,16 @@ const F_LOG2: FujiLog = FujiLog {
 /// by 0.9 so it lands at 0.18, as here.
 const CANON_SCALE: f64 = 0.9;
 
+/// Canon Log 2: `c · log10(a · x + 1) + d`, mirrored about 0 below `d`.
+const CLOG2_A: f64 = 87.099_375;
+const CLOG2_C: f64 = 0.241_360_77;
+const CLOG2_D: f64 = 0.092_864_125;
+
 fn canon_log2_decode(y: f64) -> f64 {
-    let x = if y < 0.092_864_125 {
-        -(10f64.powf((0.092_864_125 - y) / 0.241_360_77) - 1.0) / 87.099_375
+    let x = if y < CLOG2_D {
+        -(10f64.powf((CLOG2_D - y) / CLOG2_C) - 1.0) / CLOG2_A
     } else {
-        (10f64.powf((y - 0.092_864_125) / 0.241_360_77) - 1.0) / 87.099_375
+        (10f64.powf((y - CLOG2_D) / CLOG2_C) - 1.0) / CLOG2_A
     };
     x * CANON_SCALE
 }
@@ -186,19 +191,30 @@ fn canon_log2_decode(y: f64) -> f64 {
 fn canon_log2_encode(x: f64) -> f64 {
     let x = x / CANON_SCALE;
     if x < 0.0 {
-        -0.241_360_77 * (-x * 87.099_375 + 1.0).log10() + 0.092_864_125
+        -CLOG2_C * (-x * CLOG2_A + 1.0).log10() + CLOG2_D
     } else {
-        0.241_360_77 * (x * 87.099_375 + 1.0).log10() + 0.092_864_125
+        CLOG2_C * (x * CLOG2_A + 1.0).log10() + CLOG2_D
     }
 }
 
+/// Canon Log 3: `c · log10(a · x + 1) + d` above, `c · −log10(−a · x + 1) + d_low` below, a straight line `slope · x +
+/// line` between ±0.014 (signals `low` to `high`).
+const CLOG3_A: f64 = 14.983_25;
+const CLOG3_C: f64 = 0.367_268_45;
+const CLOG3_D: f64 = 0.122_405_37;
+const CLOG3_D_LOW: f64 = 0.127_839_01;
+const CLOG3_SLOPE: f64 = 1.975_479_8;
+const CLOG3_LINE: f64 = 0.125_122_19;
+const CLOG3_LOW: f64 = 0.097_465_473;
+const CLOG3_HIGH: f64 = 0.152_778_91;
+
 fn canon_log3_decode(y: f64) -> f64 {
-    let x = if y < 0.097_465_473 {
-        -(10f64.powf((0.127_839_01 - y) / 0.367_268_45) - 1.0) / 14.983_25
-    } else if y <= 0.152_778_91 {
-        (y - 0.125_122_19) / 1.975_479_8
+    let x = if y < CLOG3_LOW {
+        -(10f64.powf((CLOG3_D_LOW - y) / CLOG3_C) - 1.0) / CLOG3_A
+    } else if y <= CLOG3_HIGH {
+        (y - CLOG3_LINE) / CLOG3_SLOPE
     } else {
-        (10f64.powf((y - 0.122_405_37) / 0.367_268_45) - 1.0) / 14.983_25
+        (10f64.powf((y - CLOG3_D) / CLOG3_C) - 1.0) / CLOG3_A
     };
     x * CANON_SCALE
 }
@@ -206,11 +222,11 @@ fn canon_log3_decode(y: f64) -> f64 {
 fn canon_log3_encode(x: f64) -> f64 {
     let x = x / CANON_SCALE;
     if x < -0.014 {
-        -0.367_268_45 * (-x * 14.983_25 + 1.0).log10() + 0.127_839_01
+        -CLOG3_C * (-x * CLOG3_A + 1.0).log10() + CLOG3_D_LOW
     } else if x <= 0.014 {
-        1.975_479_8 * x + 0.125_122_19
+        CLOG3_SLOPE * x + CLOG3_LINE
     } else {
-        0.367_268_45 * (x * 14.983_25 + 1.0).log10() + 0.122_405_37
+        CLOG3_C * (x * CLOG3_A + 1.0).log10() + CLOG3_D
     }
 }
 
@@ -285,6 +301,74 @@ pub fn encode(linear: f64, transfer: Transfer) -> f64 {
         Transfer::FLog2 => F_LOG2.encode(linear),
         Transfer::Srgb | Transfer::Linear | Transfer::Pq | Transfer::Hlg => linear,
     }
+}
+
+/// A curve of the `LogCamera` or `FujiLog` form as the shader decodes it (colour.wgsl `log_curve`): from signal `cut`
+/// up `(base^((y − d) / c) − b) / a`, under it the line `(y − f) / e`.
+fn curve(base: f64, [a, b, c, d]: [f64; 4], cut: f64, e: f64, f: f64) -> String {
+    format!(
+        "log_curve(c, vec4<f32>({base:?}, {a:?}, {b:?}, {c:?}), vec4<f32>({d:?}, {cut:?}, {e:?}, {f:?}))"
+    )
+}
+
+impl LogCamera {
+    fn wgsl(&self) -> String {
+        let (cut, slope) = (self.log_at_break(), self.slope());
+        curve(
+            self.base,
+            [
+                self.lin_slope,
+                self.lin_offset,
+                self.log_slope,
+                self.log_offset,
+            ],
+            cut,
+            slope,
+            cut - slope * self.lin_break,
+        )
+    }
+}
+
+impl FujiLog {
+    fn wgsl(&self) -> String {
+        curve(
+            10.0,
+            [self.a, self.b, self.c, self.d],
+            self.cut2,
+            self.e,
+            self.f,
+        )
+    }
+}
+
+/// The shaders' `camera_decode`, [`decode`] on the GPU, with every curve's numbers written from the ones here.
+pub(crate) fn wgsl() -> String {
+    let case =
+        |t: Transfer, body: String| format!("    case {}u: {{ return {body}; }}\n", t.id() as u32);
+    let mut s = String::from(
+        "// A Log signal, code / 1023, to scene-linear light: colour/camera.rs decode, written by its wgsl\n\
+         fn camera_decode(c: vec3<f32>, transfer: u32) -> vec3<f32> {\n  switch transfer {\n",
+    );
+    s += &case(Transfer::SLog3, S_LOG3.wgsl());
+    s += &case(Transfer::VLog, V_LOG.wgsl());
+    s += &case(Transfer::CanonLog2, "canon_log2(video_range(c))".into());
+    s += &case(Transfer::CanonLog3, "canon_log3(video_range(c))".into());
+    s += &case(Transfer::LogC3, LOGC3_EI800.wgsl());
+    s += &case(Transfer::LogC4, LOGC4.wgsl());
+    s += &case(Transfer::AppleLog, "apple_log(video_range(c))".into());
+    s += &case(Transfer::DLog, D_LOG.wgsl());
+    s += &case(Transfer::FLog, F_LOG.wgsl());
+    s += &case(Transfer::FLog2, F_LOG2.wgsl());
+    s += "    default: { return c; }\n  }\n}\n";
+    s += &format!(
+        "const CANON_SCALE: f32 = {CANON_SCALE:?};\n\
+         const CLOG2: vec3<f32> = vec3<f32>({CLOG2_A:?}, {CLOG2_C:?}, {CLOG2_D:?});\n\
+         const CLOG3: vec4<f32> = vec4<f32>({CLOG3_A:?}, {CLOG3_C:?}, {CLOG3_D:?}, {CLOG3_D_LOW:?});\n\
+         const CLOG3_LINE: vec4<f32> = vec4<f32>({CLOG3_SLOPE:?}, {CLOG3_LINE:?}, {CLOG3_LOW:?}, {CLOG3_HIGH:?});\n\
+         const APPLE: vec3<f32> = vec3<f32>({APPLE_R0:?}, {APPLE_RT:?}, {APPLE_C:?});\n\
+         const APPLE_LOG: vec3<f32> = vec3<f32>({APPLE_BETA:?}, {APPLE_GAMMA:?}, {APPLE_DELTA:?});\n"
+    );
+    s
 }
 
 /// A colour interpretation: what a person (or MOGA, from a file's metadata) says a file was recorded in when its own
