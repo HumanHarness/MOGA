@@ -180,10 +180,9 @@ clip shows at each time stays where it was. A ripple that closes a gap is refuse
 sits in the gap: what comes after it would pass it. Any operation that would change what is on a locked track is
 refused as a whole (I7), whatever it is (`set_param` too); setting the track's own switches is not such a change.
 
-**Cutting by the source** (issue 1865; `core/tsx-cut.ts`, `core/quiet.ts`, `ops/registry/tsx-cut.ts`). Three operations
-let an agent cut a talking head in a few calls. `track_view` is the composition as an editor reads it, as text: each
-track with its switches, then one line a clip (its time, id, tag, and the seconds of its file it plays, the files named
-once in the header) and the gaps, about 40 characters a clip; `from`/`to` and `track` read part of it. `cut` takes many
+**Cutting by the source** (issue 1865; `core/tsx-cut.ts`, `core/quiet.ts`, `ops/registry/tsx-cut.ts`). Beside reading and editing the file, two
+operations let an agent cut a talking head in a few calls: what the file cannot say, and a bulk cut that editing it
+by hand gets wrong (each part's offset worked out anew). `cut` takes many
 ranges of a clip's source out at once, in seconds of its file, so a transcript's word times (`<clip>.words.json`, issue 1871) and `find_silence`'s answer go in as they are. The ranges are cut to what the clip plays, touching or overlapping
 ones joined, and one wholly outside skipped. Each becomes a span of whole frames, taken out of the clip's own track and
 every track that syncs (its sound separated onto a track of its own goes with it), and the gap closed: the ripple delete

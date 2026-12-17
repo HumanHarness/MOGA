@@ -2202,16 +2202,6 @@ tool.separate_audio:
   de: 'Audio trennen'
   fr: 'Séparer l’audio'
   pt: 'Separar áudio'
-tool.track_view:
-  en: 'Read tracks'
-  zh: '查看轨道'
-  zh-Hant: '查看軌道'
-  ja: 'トラックを見る'
-  ko: '트랙 보기'
-  es: 'Ver pistas'
-  de: 'Spuren ansehen'
-  fr: 'Voir les pistes'
-  pt: 'Ver faixas'
 tool.cut:
   en: 'Cut ranges'
   zh: '剪掉片段'

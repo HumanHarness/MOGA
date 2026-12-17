@@ -473,9 +473,9 @@ const SURFACES: Record<string, string[] | undefined> = {
   A: undefined,
   B: ['read', 'edit', 'write', 'grep', 'ls', 'search', 'lookup', 'look', 'lint'],
   C: ['read', 'edit', 'get_composition', 'timeline', 'edit_tsx', 'search', 'lookup', 'look', 'lint'],
-  // B with what a file does not hold (issue #1865): D the clips' source ranges and the pauses, read-only; E those and cut
-  D: ['read', 'edit', 'write', 'grep', 'ls', 'search', 'lookup', 'look', 'lint', 'track_view', 'find_silence'],
-  E: ['read', 'edit', 'write', 'grep', 'ls', 'search', 'lookup', 'look', 'lint', 'track_view', 'find_silence', 'cut'],
+  // B with what a file does not hold (issue #1865): D where a clip's sound is quiet; E that and cut
+  D: ['read', 'edit', 'write', 'grep', 'ls', 'search', 'lookup', 'look', 'lint', 'find_silence'],
+  E: ['read', 'edit', 'write', 'grep', 'ls', 'search', 'lookup', 'look', 'lint', 'find_silence', 'cut'],
 };
 let surface: string[] | undefined;
 let projectDir = '';

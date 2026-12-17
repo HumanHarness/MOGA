@@ -1,6 +1,5 @@
-// What an agent reads and cuts on a track composition written in TSX (issue 1865; docs/decisions/timeline.md §5): the
-// track view, one line a clip with the stretch of its source file it plays, and `cut`, which takes many stretches of a
-// clip's source out at once. Source times are seconds of the file (a transcript's word times are such seconds:
+// `cut` on a track composition written in TSX (issue 1865; docs/decisions/timeline.md §5): many stretches of a clip's
+// source taken out at once. Source times are seconds of the file (a transcript's word times are such seconds:
 // core/transcript.ts), composition times are whole frames, as core/tsx-tracks.ts counts them. A cut takes out the
 // stretch of time each range plays on the clip's own track and, with ripple, on every track that syncs (the clip's own
 // sound separated onto a track of its own is cut with it), and closes the gap: the ripple delete of a range of time, made
@@ -10,7 +9,7 @@ import { findElement } from './tsx-attr.ts';
 import { numberOf } from './tsx-time.ts';
 import type { TsxEl, TsxTree } from './tsx-tree.ts';
 import { valueOf } from './tsx-values.ts';
-import { clipOf, fpsOf, lanes, moves, shiftAfter, switchOf, takeOut, unlocked, type Clip } from './tsx-tracks.ts';
+import { clipOf, fpsOf, lanes, moves, shiftAfter, takeOut, unlocked, type Clip } from './tsx-tracks.ts';
 
 /** What a clip plays: its file, from `offset` seconds in, at a constant `speed`. */
 export type Source = { file: string; offset: number; speed: number };
@@ -34,67 +33,8 @@ const elOf = (tree: TsxTree, c: Clip): TsxEl => {
   return f.el;
 };
 
-/** Seconds as the view writes them: up to the millisecond, without trailing zeros. */
+/** Seconds as an answer gives them: up to the millisecond, without trailing zeros. */
 const sec = (s: number) => String(+s.toFixed(3));
-
-/** The text a clip shows, cut short, so a title can be told from another. */
-function said(el: TsxEl): string {
-  const v = el.attrs.text === undefined ? null : valueOf(el.attrs.text);
-  if (!v || v.kind !== 'text') return '';
-  const t = v.text.replace(/\s+/g, ' ');
-  return ` "${t.length > 24 ? `${t.slice(0, 23)}…` : t}"`;
-}
-
-export type ViewWindow = { from?: number; to?: number; track?: string };
-
-/** The track view: a header, the files clips play (named s1, s2, … in the lines), then each track bottom first (track 1
- * is the main track) with its switches and, in time order, its clips and the gaps between them. A clip's line is its
- * time on the composition's clock, its id and tag, then the file and the stretch of it it plays (and ×speed when not 1),
- * or the text it shows. About 40 characters a clip, so an hour of cuts is some ten thousand tokens; `from`/`to` (seconds)
- * and `track` read part of it. */
-export function trackView(tree: TsxTree, name: string, w: ViewWindow = {}): string {
-  const fps = fpsOf(tree);
-  const root = tree.root[0]!;
-  const ls = lanes(tree).filter((l) => w.track === undefined || l.id === w.track);
-  if (w.track !== undefined && !ls.length)
-    throw new Error(
-      `no track \`${w.track}\` (tracks: ${lanes(tree)
-        .map((l) => l.id)
-        .join(', ')})`,
-    );
-  const [lo, hi] = [w.from === undefined ? -Infinity : Math.round(w.from * fps), w.to === undefined ? Infinity : Math.round(w.to * fps)];
-  const files = new Map<string, string>();
-  const body: string[] = [];
-  const s = (f: number) => sec(f / fps);
-  for (const l of ls) {
-    const t = root.children.find((x) => x.id === l.id)!;
-    const on = ['off', 'solo', 'muted'].filter((k) => switchOf(t, k)).map((k) => ` ${k}`);
-    body.push(`track ${l.number} ${l.id}${l.locked ? ' locked' : ''}${l.sync ? '' : ' nosync'}${on.join('')}`);
-    let end = 0;
-    for (const c of l.clips) {
-      if (c.from > end && c.from > lo && end < hi) body.push(`  gap ${s(Math.max(end, lo))}-${s(Math.min(c.from, hi))}`);
-      end = Math.max(end, c.to);
-      if (c.to <= lo || c.from >= hi) continue;
-      const el = elOf(tree, c);
-      const src = sourceOf(el);
-      let what: string;
-      // a video whose time is remapped or keyframed: its file, without the seconds it plays
-      if ('why' in src) what = el.tag === 'Video' || el.tag === 'Audio' ? ` ${el.attrs.src ?? '?'} (no straight source range)` : said(el);
-      else {
-        if (!files.has(src.file)) files.set(src.file, `s${files.size + 1}`);
-        const played = ((c.to - c.from) / fps) * src.speed;
-        what = ` ${files.get(src.file)} ${sec(src.offset)}-${sec(src.offset + played)}${src.speed !== 1 ? ` ×${sec(src.speed)}` : ''}`;
-      }
-      body.push(`  ${s(c.from)}-${s(c.to)} ${c.id} ${el.tag}${what}${switchOf(el, 'muted') ? ' muted' : ''}`);
-    }
-  }
-  const length = numberOf(root, 'duration');
-  const head = [
-    `${name}: ${fps} fps${typeof length === 'number' ? `, ${sec(length)} s` : ''}; times in seconds on its clock, then the file and the seconds of it each clip plays`,
-    ...(files.size ? [`files: ${[...files].map(([f, k]) => `${k} ${f}`).join(', ')}`] : []),
-  ];
-  return [...head, ...body].join('\n');
-}
 
 /** A stretch of a clip's source to take out, in seconds of its file. */
 export type SourceRange = { from: number; to: number };

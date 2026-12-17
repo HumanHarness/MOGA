@@ -1,10 +1,10 @@
-// What an agent cutting a talking-head video uses on a track composition written in TSX (issue 1865): the track view
-// (track_view), many stretches of a clip's source taken out in one step (cut), and where its sound is quiet
-// (find_silence), to hand to cut. core/tsx-cut.ts and core/quiet.ts do the work. Part of the operation registry (DP6).
+// What an agent cutting a talking-head video uses on a track composition written in TSX (issue 1865), beside reading and
+// editing the file: where a clip's sound is quiet (find_silence), which the file cannot say, and many stretches of its
+// source taken out in one step (cut). core/tsx-cut.ts and core/quiet.ts do the work. Part of the operation registry (DP6).
 import fs from 'node:fs';
 import path from 'node:path';
 import { levelAt, levelsOf, quietLevel, quietRanges } from '../../core/quiet.ts';
-import { cutSource, sourceOf, trackView, type SourceRange } from '../../core/tsx-cut.ts';
+import { cutSource, sourceOf, type SourceRange } from '../../core/tsx-cut.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { clipOf, fpsOf, isTrackTree } from '../../core/tsx-tracks.ts';
 import type { TsxTree } from '../../core/tsx-tree.ts';
@@ -45,32 +45,10 @@ function played(ctx: Context, tree: TsxTree, name: string) {
 
 export const TRACK_CUT_OPERATIONS: Operation[] = [
   {
-    name: 'track_view',
-    fr: 'FR1',
-    description:
-      'A track composition as an editor reads it, as text: each track bottom first (track 1 is the main track) with its switches, then its clips in time order, one line each: start-end on the composition clock, id, tag, and the file (s1, s2… named in the header) with the seconds of it the clip plays (×speed when not 1), or the text it shows; gaps between clips as "gap start-end". from/to (seconds) or track read part of it. Read-only.',
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: {
-        composition: COMPOSITION,
-        from: { type: 'number', description: 'Only what plays after this second' },
-        to: { type: 'number', description: 'Only what plays before this second' },
-        track: { type: 'string', description: 'Only this track, by id' },
-      },
-    },
-    positional: ['composition'],
-    run(ctx, input) {
-      const i = input as { composition: string; from?: number; to?: number; track?: string };
-      const { tree } = trackFile(ctx, i, 'track_view');
-      return { view: trackView(tree, i.composition, i) };
-    },
-  },
-  {
     name: 'cut',
     fr: 'FR1',
     description:
-      "Take many stretches of a clip's source out of a track composition in one step, one undo. ranges are seconds of the file the clip plays (as track_view, find_silence and a transcript's word times give them); they may touch, overlap or run past the clip: each is cut to what the clip plays, and one wholly outside it is skipped. Each stretch goes from the clip's own track and every track that syncs (its sound separated onto a track of its own goes with it), and the gap closes (ripple); ripple false only cuts the clip and leaves the gaps. Refused on a locked track, or where the ripple would change one. Answers the clip's parts left, what was removed, how many clips moved earlier, and the seconds taken out.",
+      "Take many stretches of a clip's source out of a track composition in one step, one undo. ranges are seconds of the file the clip plays (as find_silence and a transcript's word times give them; the file gives each clip's offset and speed); they may touch, overlap or run past the clip: each is cut to what the clip plays, and one wholly outside it is skipped. Each stretch goes from the clip's own track and every track that syncs (its sound separated onto a track of its own goes with it), and the gap closes (ripple); ripple false only cuts the clip and leaves the gaps. Refused on a locked track, or where the ripple would change one. Answers the clip's parts left, what was removed, how many clips moved earlier, and the seconds taken out.",
     mutates: true,
     input: {
       type: 'object',

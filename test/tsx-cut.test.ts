@@ -1,34 +1,11 @@
-// An agent cutting a talking-head video on a track composition (issue 1865): the track view and cut (many stretches of a
-// clip's source in one step; find_silence, which finds them, is in tsx-silence.test.ts). The video's sound is separated
+// An agent cutting a talking-head video on a track composition (issue 1865): cut (many stretches of a clip's source in
+// one step; find_silence, which finds them, is in tsx-silence.test.ts). The video's sound is separated
 // onto a track that syncs (voice), titles do not sync and music is locked. After every cut no two clips of a track
 // overlap (I5), titles and music are where they were (I6, I7), and a refused cut leaves the file as it was.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { project, SOURCE } from './tsx-cut-project.ts';
-
-test('track_view: a line a clip with the stretch of its file it plays, the gaps, and each track with its switches', async () => {
-  const p = project();
-  const { view } = (await p.run('track_view', {})) as { view: string };
-  const lines = view.split('\n');
-  assert.ok(lines.includes('files: s1 media/talk.mp4'), view);
-  assert.ok(
-    lines.some((l) => /^ {2}0-6 talk Video s1 0-6 muted$/.test(l)),
-    view,
-  );
-  assert.ok(
-    lines.some((l) => /^ {2}gap 0-7$/.test(l)),
-    'the stretch before the title is a gap',
-  );
-  assert.ok(
-    lines.some((l) => l.includes('t1 Text "Hello there"')),
-    view,
-  );
-  assert.ok(lines.includes('track 4 music locked nosync'), view);
-  // part of it: what plays after 6.5 s on the main track
-  const part = ((await p.run('track_view', { track: 'main', from: 6.5 })) as { view: string }).view;
-  assert.ok(part.includes(' b Video') && !part.includes(' talk Video') && !part.includes('music'), part);
-});
 
 test("cut: many stretches of a clip's source at once, its separated sound with it, and the gaps closed", async () => {
   const p = project();
@@ -57,8 +34,10 @@ test("cut: many stretches of a clip's source at once, its separated sound with i
   assert.deepEqual(now.t1, was.t1);
   assert.deepEqual(now.m, was.m);
   // the parts play the source on either side of each stretch
-  const { view } = (await p.run('track_view', { track: 'main' })) as { view: string };
-  assert.ok(view.includes('talk Video s1 0-1') && view.includes('talk-2 Video s1 2-3.5') && view.includes('talk-3 Video s1 4-6'), view);
+  assert.deepEqual(
+    ['talk', 'talk-2', 'talk-3'].map((id) => p.read().match(new RegExp(`id="${id}"[^/]*offset=\\{([\\d.]+)\\}`))?.[1]),
+    ['0', '2', '4'],
+  );
   // one change: one undo puts it back
   await registry.run('undo', {}, p.ctx);
   assert.equal(p.read(), SOURCE);
