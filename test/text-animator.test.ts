@@ -19,6 +19,7 @@ import {
   staggerTo,
   unitCount,
   unitDelays,
+  unitMarks,
 } from '../core/text-animator.ts';
 
 /** The engine's delays for 8 units shuffled by staggerSeed 3, 0.1 s apart (format.rs, the same test). */
@@ -129,4 +130,25 @@ test('a text animator added and taken away through set_tsx_attrs, grouped by ele
   await sets(removeAnimator(after.params.map((p) => p.name)));
   const gone = await read();
   assert.deepEqual(gone.params.map((p) => p.name).filter(isAnimatorAttr), []);
+});
+
+test('the preview numbers units in the order they start and marks the ones moving at the playhead', () => {
+  // from the middle out, 5 units 0.5 s apart, keyed from 0 to 1 s on a text starting at 2 s
+  const delays = unitDelays(5, 0.5, 'center');
+  const at = (t: number) => unitMarks(delays, [0, 1], 2, t);
+  assert.deepEqual(
+    at(2.2).map((m) => m.order),
+    [3, 2, 1, 2, 3],
+  );
+  assert.deepEqual(
+    at(2.2).map((m) => m.moving),
+    [false, false, true, false, false],
+  );
+  // at 3.2 s the middle has landed, its neighbours move and the ends have started
+  assert.deepEqual(
+    at(3.2).map((m) => m.moving),
+    [true, true, false, true, true],
+  );
+  // one keyframe alone moves nothing
+  assert.ok(unitMarks(delays, [0.5], 2, 2.5).every((m) => !m.moving));
 });

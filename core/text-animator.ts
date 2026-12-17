@@ -187,3 +187,15 @@ export function addUnitValue(written: ReadonlySet<string>, attr: string, at: num
 
 /** The attributes set_tsx_attrs takes away to remove a text's animator: every one of it written. */
 export const removeAnimator = (written: Iterable<string>) => [...written].filter(isAnimatorAttr).map((attr) => ({ attr, value: null }));
+
+/** What the preview says over each unit at composition time `t` (docs/decisions/text-animators.md §5): its place in
+ * the order the units start (1 the first; units starting together share it), and whether it is moving, between its
+ * own first and last unit keyframe (`times` on the text's clock from `start`, each unit `delays` later). */
+export function unitMarks(delays: readonly number[], times: readonly number[], start: number, t: number): { order: number; moving: boolean }[] {
+  const starts = [...new Set(delays)].sort((a, b) => a - b);
+  const [lo, hi] = times.length ? [Math.min(...times), Math.max(...times)] : [0, 0];
+  return delays.map((d) => {
+    const local = t - start - d;
+    return { order: starts.indexOf(d) + 1, moving: hi > lo && local >= lo && local <= hi };
+  });
+}
