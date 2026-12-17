@@ -281,7 +281,7 @@ mod read_order {
 
 #[cfg(test)]
 mod tests {
-    use super::lines_json;
+    use super::{detailed_lines, lines_json};
     use serde_json::{Value, json};
 
     #[test]
