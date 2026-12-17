@@ -165,6 +165,7 @@
         "core/tsx-inputs.ts",
         "core/tsx-dependencies.ts",
         "core/tsx-time.ts",
+        "core/tsx-tracks.ts",
         "core/tsx-retime.ts",
         "core/tsx-migrate.ts",
         "core/tsx-speed.ts",

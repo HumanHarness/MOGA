@@ -58,6 +58,7 @@
     "verify:graph-held": "node formal/graph-held/check.mjs",
     "verify:export": "node formal/export/check.mjs",
     "verify:timeline-held": "node formal/timeline-held/check.mjs",
+    "verify:timeline-tracks": "node formal/timeline-tracks/check.mjs",
     "verify:camera-gesture": "node formal/camera-gesture/check.mjs",
     "verify:text-edit": "node formal/text-edit/check.mjs",
     "verify:media-ids": "node formal/media-ids/check.mjs",

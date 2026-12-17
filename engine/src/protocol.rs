@@ -26,13 +26,18 @@
 //!   { op: "values", at, wants: [{ id, attr }] } → [value or null, …], in the order asked
 //!   { op: "clip", src, times: [s, …], end }  → {}: a video clip the host decodes itself (the web's WebCodecs driver),
 //!                                              with each frame's time in presentation order (media::Media::feed)
-//!   { op: "frame", src, index, width, height, nv12? } + bytes → {}: frame `index` of such a clip, decoded: RGBA, or
-//!                                              with `nv12: "bt709" | "bt601"` the decoder's own Y′CbCr planes in that
-//!                                              matrix (limited range), turned into RGB by the engine as natively
+//!   { op: "frame", src, index, width, height, ycbcr? } + bytes → {}: frame `index` of such a clip, decoded: RGBA,
+//!                                              or with `ycbcr: { matrix: "bt709" | "bt601" | "bt2020", sixteen?,
+//!                                              fullRange?, sampling?: "420" | "422" | "444" }` the decoder's own
+//!                                              Y′CbCr planes as media::Layout lays them out (NV12 when 8-bit, limited
+//!                                              range and 4:2:0), turned into RGB by the engine as natively
 //!   { op: "picture", src, width, height, colour? } + RGBA bytes → {}: a picture file the host decoded, its values as
 //!                                              stored (no colour conversion), in `colour` (sRGB when none)
 //!   { op: "colour" } + a picture file's bytes → { primaries, transfer }: the colour its ICC profile says
 //!                                              (media::picture_colour), which `picture` then takes
+//!   { op: "interpret", src, colour } → {}: what the file was recorded in when its tags do not say, a colour
+//!                                              interpretation's id (colour::camera, such as "slog3-sgamut3cine"), or
+//!                                              null to go by its tags again; its frames are asked for again
 //!   { op: "sound", src } + samples → {}: a sound file the host decoded, stereo 32-bit floats at 48 kHz, interleaved,
 //!                                              little-endian (none for a video with no sound of its own)
 //!   { op: "mix", sounds: [Sound, …], from, len } → { frames } + the mix of those sounds over the film's seconds
@@ -212,7 +217,7 @@ pub enum Request {
         index: usize,
         width: u32,
         height: u32,
-        nv12: Option<String>,
+        ycbcr: Option<Ycbcr>,
         /// quarter turns clockwise it is shown with (a phone video stored on its side)
         #[serde(default)]
         turn: u8,
@@ -225,6 +230,12 @@ pub enum Request {
         colour: crate::colour::Source,
     },
     Colour,
+    /// What a file was recorded in when its tags do not say: a colour interpretation's id (`colour::camera`, such as
+    /// `slog3-sgamut3cine`), or none to go by its tags again. `src` as the film names the file.
+    Interpret {
+        src: String,
+        colour: Option<String>,
+    },
     /// A file the engine reads as it is, not decoded by the host, in the bytes: an SVG picture (drawn as shapes) or a
     /// grade's `.cube` table. The web's way in for what the files seam reads natively (crate::files).
     File {
@@ -320,6 +331,54 @@ pub struct Session {
 }
 
 /// Pixels handed in, rows packed, as a picture.
+/// How a frame the host decoded lays out its Y′CbCr planes ([`Request::Frame`]).
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Ycbcr {
+    matrix: String,
+    /// 16 bits a sample, little-endian, the value in the top bits; 8 when not
+    #[serde(default)]
+    sixteen: bool,
+    #[serde(default)]
+    full_range: bool,
+    /// "420" (the default), "422" or "444"
+    #[serde(default)]
+    sampling: Option<String>,
+}
+
+impl Ycbcr {
+    fn layout(self) -> Result<crate::media::Layout, String> {
+        use crate::media::{Layout, YuvMatrix};
+        use crate::yuv::{Chroma, Packed, Planes, Sampling};
+        let matrix = match self.matrix.as_str() {
+            "bt709" => YuvMatrix::Bt709,
+            "bt601" => YuvMatrix::Bt601,
+            "bt2020" => YuvMatrix::Bt2020,
+            m => return Err(format!("no Y′CbCr matrix {m}: bt709, bt601 or bt2020")),
+        };
+        let sampling = match self.sampling.as_deref() {
+            None | Some("420") => Sampling::S420,
+            Some("422") => Sampling::S422,
+            Some("444") => Sampling::S444,
+            Some(s) => return Err(format!("no chroma sampling {s}: 420, 422 or 444")),
+        };
+        if !self.sixteen && !self.full_range && sampling == Sampling::S420 {
+            return Ok(Layout::Nv12(matrix));
+        }
+        Ok(Layout::Yuv(Packed {
+            planes: Planes {
+                matrix,
+                sixteen: self.sixteen,
+                full_range: self.full_range,
+                chroma: Chroma::Linear,
+                codes: false,
+            },
+            sampling,
+            alpha: false,
+        }))
+    }
+}
+
 fn pixels(
     bytes: Option<&[u8]>,
     width: u32,
@@ -463,15 +522,12 @@ impl Session {
                 index,
                 width,
                 height,
-                nv12,
+                ycbcr,
                 turn,
             } => {
-                use crate::media::{Layout, YuvMatrix};
-                let layout = match nv12.as_deref() {
-                    None => Layout::Rgba8,
-                    Some("bt709") => Layout::Nv12(YuvMatrix::Bt709),
-                    Some("bt601") => Layout::Nv12(YuvMatrix::Bt601),
-                    Some(m) => return Err(format!("no NV12 matrix {m}: bt709 or bt601")),
+                let layout = match ycbcr {
+                    None => crate::media::Layout::Rgba8,
+                    Some(y) => y.layout()?,
                 };
                 let picture = pixels(bytes, width, height, layout, turn)?;
                 self.media()
@@ -483,6 +539,16 @@ impl Session {
                 let bytes = bytes.ok_or("a picture's colour comes from its file's bytes")?;
                 serde_json::to_value(crate::media::picture_colour(bytes))
                     .map_err(|e| e.to_string())?
+            }
+            Request::Interpret { src, colour } => {
+                let colour = colour
+                    .map(|id| {
+                        crate::colour::Source::interpret(&id)
+                            .ok_or_else(|| format!("no colour interpretation {id}"))
+                    })
+                    .transpose()?;
+                self.media().interpret(&src, colour);
+                json!({})
             }
             Request::Picture {
                 src,
@@ -1049,6 +1115,28 @@ mod tests {
         assert!(again["items"].as_u64().unwrap() >= 1);
     }
 
+    /// A frame the host decoded comes as NV12 where it is 8-bit, limited range and 4:2:0, and otherwise as its planes
+    /// are, at their own depth, range and sampling: a camera Log clip's 10-bit full-range 4:2:2 kept code for code.
+    #[test]
+    fn a_frame_comes_as_its_planes_are() {
+        use crate::media::{Layout, YuvMatrix};
+        let layout = |y: Value| serde_json::from_value::<Ycbcr>(y).unwrap().layout();
+        assert_eq!(
+            layout(json!({ "matrix": "bt601" })),
+            Ok(Layout::Nv12(YuvMatrix::Bt601))
+        );
+        let Ok(Layout::Yuv(p)) = layout(
+            json!({ "matrix": "bt2020", "sixteen": true, "fullRange": true, "sampling": "422" }),
+        ) else {
+            panic!("its own planes")
+        };
+        assert_eq!(p.planes.matrix, YuvMatrix::Bt2020);
+        assert!(p.planes.sixteen && p.planes.full_range && !p.alpha);
+        assert_eq!(Layout::Yuv(p).bytes(4, 2), (8 + 4 * 2) * 2);
+        assert!(layout(json!({ "matrix": "bt709", "sampling": "411" })).is_err());
+        assert!(layout(json!({ "matrix": "smpte240m" })).is_err());
+    }
+
     /// A page bake lays out the frames ahead of the one a resting preview shows (runtime/engine-page-bake.ts). The
     /// clips that frame shows stay as the host handed them in: drawn again (a seek back while paused), it is drawn
     /// from them at once, its clip neither let go as out of view nor asked for again under another key (#1546).
@@ -1065,6 +1153,7 @@ mod tests {
             fn open_clip(
                 &self,
                 _: &std::path::Path,
+                _: Option<crate::colour::Source>,
             ) -> Result<Box<dyn crate::media::Decoder>, crate::media::Error> {
                 panic!("never opened here")
             }

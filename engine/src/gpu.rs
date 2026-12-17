@@ -2782,7 +2782,7 @@ mod tests {
                     continue;
                 }
                 let mut clip = crate::media::windows::MediaFoundation
-                    .open_clip(&path)
+                    .open_clip(&path, None)
                     .unwrap();
                 for i in [10, 11, 25] {
                     let shared = clip.frame(i).unwrap();
@@ -2864,7 +2864,7 @@ mod tests {
         let mut clip = crate::media::libav::Libav {
             hardware: crate::media::libav::Hardware::Auto,
         }
-        .open_clip(&path)
+        .open_clip(&path, None)
         .unwrap();
         let black = [0.0, 0.0, 0.0, 1.0];
         for i in 3..8 {

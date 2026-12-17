@@ -163,7 +163,8 @@ packets give the times, `VideoSampleSink` decodes with `VideoDecoder`. The A/B o
 (VP9 testsrc2, 640×360, untagged) in Chromium against native ffmpeg: the browser's own conversion to RGB 31.0 dB, worst
 channel 146; the decoder's planes as NV12 into the engine's `yuv.wgsl` 64.0 dB, worst 3. So frames go in as NV12, their
 matrix as the file tags it (mediabunny's `getColorSpace`: Chrome fills an untagged frame's `colorSpace` with BT.709,
-where ffmpeg and the native backends take BT.601); anything not 8-bit 4:2:0 limited range goes in as the browser's RGBA.
+where ffmpeg and the native backends take BT.601); anything not 8-bit 4:2:0 limited range goes in as the browser's RGBA,
+except a clip in camera Log (colour.md section 5), whose planes go in at their own depth, range and sampling.
 CI's `engine` job decodes the same clip both ways (`--min-psnr 55`). Still to do: Safari and a real GPU, H.264 and HEVC
 clips (Playwright's Chromium has no H.264), `copyExternalImageToTexture` instead of copying planes through Wasm memory,
 the turn of a phone video, and a web runner for `moga-media`'s forward and shuffled check.
