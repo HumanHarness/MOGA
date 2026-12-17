@@ -44,6 +44,7 @@
     "verify:stage": "node formal/stage/check.mjs",
     "verify:panel-resize": "node formal/stage/resize.mjs",
     "verify:covers": "node formal/covers/check.mjs",
+    "verify:note-files": "node formal/note-files/check.mjs",
     "verify:batch": "node formal/batch/check.mjs",
     "verify:node-lint": "node formal/node-lint/check.mjs",
     "verify:sync": "node formal/sync/check.mjs",
