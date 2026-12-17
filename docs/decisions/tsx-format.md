@@ -253,7 +253,7 @@ order they play; a clip is any element with its own `start` and `duration` (a vi
   switches; the converter compiles with every switch on and writes them as the document has them, in any composition.
   A video's sound stays in its clip. What the document breaks is kept and reported, not dropped: clips that overlap on a
   track go on a track of their own just above it, anything on no track on a track of its own under the others. A
-  track's `name` has no place (a track is named by its place) and is reported, as are a video's sound volume and fades.
+  track's `name` has no place (a track is named by its place) and is reported.
 
 <a id="presets"></a>
 
