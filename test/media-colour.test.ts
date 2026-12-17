@@ -251,12 +251,14 @@ function sonyXml(gamma = 's-log3-cine', gamut = 's-gamut3-cine') {
 }
 
 test('Sony recording metadata follows a linked or copied video, including after a manual reset', async () => {
-  const ctx = project(),
+  const ctx = createContext(tmpProject()),
     dir = ctx.project.dir;
   const file = cameraClip(dir, 'MP4');
   fs.writeFileSync(path.join(dir, 'C0001M01.XML'), sonyXml());
   const linked = await run(ctx, 'link_reference', { path: file });
   assert.equal(linked.colour, 'slog3-sgamut3cine');
+  const listed = await run(ctx, 'list_references', {});
+  assert.equal(listed.find((v: { id: string }) => v.id === linked.id)?.colour, linked.colour);
   const copied = await run(ctx, 'import_file', { path: file, copy: true, name: 'renamed.mp4' });
   assert.equal(copied.colour, linked.colour);
   assert.equal(colourAt(dir, copied.path), linked.colour);
@@ -289,33 +291,29 @@ test('MXF reads transfer and primaries from a picture descriptor and keeps ordin
   const ctx = createContext(tmpProject()),
     dir = ctx.project.dir;
   const file = cameraClip(dir, 'mxf');
-  const ordinary = fs.readFileSync(file);
-  const upload = (name: string, b: Buffer) => run(ctx, 'import_file', { name, data: b.toString('base64') });
-  assert.equal((await upload('ordinary.mxf', ordinary)).colour, undefined);
-  function labelled(gamma: string, gamut: string) {
-    const b = Buffer.from(ordinary);
-    for (const [tag, value] of [
-      ['3210', gamma],
-      ['3219', gamut],
-    ] as const) {
-      const index = b.indexOf(Buffer.from(tag + '0010060e2b34040101', 'hex'));
-      assert.ok(index >= 0);
-      Buffer.from('060e2b340401010d' + value, 'hex').copy(b, index + 4);
-    }
-    return b;
-  }
-  const arri = labelled('0e17040103010201', '0e17040103010301');
-  fs.writeFileSync(file, arri);
   const linked = await run(ctx, 'import_file', { path: file });
   assert.equal(linked.kind, 'video');
-  assert.equal(linked.colour, 'logc3-awg3');
+  assert.equal(linked.colour, undefined);
   const listed = await run(ctx, 'list_references', {});
-  assert.equal(listed.find((v: { id: string }) => v.id === linked.id)?.colour, linked.colour);
+  assert.ok(listed.some((v: { id: string }) => v.id === linked.id));
+
+  // FFmpeg versions differ on whether they write colour tags. Build the relevant KLVs
+  // directly with the ALEXA 35 partition and picture descriptor keys and BER length form.
+  const upload = (name: string, b: Buffer) => run(ctx, 'import_file', { name, data: b.toString('base64') });
+  function labelled(gamma: string, gamut: string) {
+    return Buffer.concat([
+      Buffer.from('060e2b34020501010d0102010102010083000098', 'hex'),
+      Buffer.alloc(0x98),
+      Buffer.from('060e2b34025301010d0101010101280083000028', 'hex'),
+      Buffer.from('32100010060e2b340401010d' + gamma, 'hex'),
+      Buffer.from('32190010060e2b340401010d' + gamut, 'hex'),
+    ]);
+  }
+  const arri = labelled('0e17040103010201', '0e17040103010301');
+  assert.equal((await upload('mini-lf.mxf', arri)).colour, 'logc3-awg3');
   const alexa = labelled('0e17010204020000', '0e17010203020000');
   // The ALEXA 35 original has a 15 MB Fill item after its descriptor, past the header read.
-  const filler = alexa.indexOf(Buffer.from('060e2b34010101020301021001000000', 'hex'), alexa.indexOf(Buffer.from('32100010', 'hex')) + 20);
-  assert.ok(filler > 0);
-  const padded = Buffer.concat([alexa.subarray(0, filler), Buffer.from('060e2b3401010102030102100100000083e6a2bb', 'hex')]);
+  const padded = Buffer.concat([alexa, Buffer.from('060e2b3401010102030102100100000083e6a2bb', 'hex')]);
   const logc4 = await upload('alexa35.mxf', padded);
   assert.equal(logc4.colour, 'logc4-awg4');
   assert.equal((await upload('mismatch.mxf', labelled('0e17010204020000', '0e17010203010000'))).colour, undefined);
