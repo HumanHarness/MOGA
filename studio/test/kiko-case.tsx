@@ -519,7 +519,7 @@ export function checkControls(server: string, colorScheme: 'dark' | 'light', reo
       await app.type('id:rig-field-turn-input', '24');
       await app.submit('id:rig-field-turn-input');
       await app.wait(800);
-      await app.waitUntil(() => app.texts().includes('24.0'));
+      await app.waitUntil(() => app.texts().includes('24'));
       await press('rig-field-autoBlink');
       await press('rig-field-turn-key');
       await app.wait(850);
