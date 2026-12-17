@@ -115,3 +115,31 @@ test("a project's own code rule is a ref too", async () => {
   assert.equal(hit.ref, 'rule:project/brand-share');
   assert.match((await run('lookup', { ref: hit.ref })).detail.source, /至少占一成/);
 });
+
+test('lookup opens a TSX composition found by search without sending the keyframes', async (t) => {
+  const dir = tmpProject();
+  const local = createContext(dir);
+  t.after(async () => {
+    await local.renderer.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const file = 'compositions/part.tsx';
+  fs.writeFileSync(
+    path.join(dir, file),
+    `export const meta = {"title":"Orbit"};
+export default (
+  <Composition id="part" width={640} height={360} fps={30} duration={2}>
+    <Rect id="plate" x={[{at:0,value:10},{at:1,value:320}]} w={80} h={40} />
+  </Composition>
+);`,
+  );
+  const [hit] = await run('search', { kind: 'composition', q: 'Orbit' }, local);
+  assert.equal(hit.ref, 'composition:part');
+  const [part, teaser] = await run('lookup', { ref: [hit.ref, 'composition:teaser'] }, local);
+  assert.equal(part.title, 'Orbit');
+  assert.match(part.summary, /640×360.*30 fps.*2 s/);
+  assert.equal(part.detail.path, file);
+  assert.doesNotMatch(JSON.stringify(part), /get_composition|value:320|plate/);
+  assert.ok(Array.isArray(teaser.detail.elements));
+  await assert.rejects(run('lookup', { ref: 'composition:absent' }, local), /not found/);
+});

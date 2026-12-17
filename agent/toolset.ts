@@ -50,6 +50,8 @@ const INSTEAD: Record<string, string> = {
   ...Object.fromEntries('diff changes show pending_changes'.split(' ').map((n) => [n, 'history'])),
   elements_at: 'timeline',
   get_composition: 'read',
+  nest_composition: 'read on the TSX files, then import the nested composition and place it as an element in the outer file',
+  use_template: 'read on library/templates/<name>.json, then write the matching elements in the composition’s TSX file',
   read_tsx: 'read',
 };
 /** What an agent is told when it names an operation it does not get. */
@@ -73,7 +75,6 @@ export const AREAS: [string, string[]][] = [
       'slip_elements',
       'separate_audio',
       'nest_elements',
-      'nest_composition',
       'convert_text',
       'move_camera',
       'look_at',
@@ -85,7 +86,6 @@ export const AREAS: [string, string[]][] = [
       'list_branches',
       'read_branch',
       'save_preset',
-      'use_template',
       'update_original',
       'rename',
       'put_tool_panel',
