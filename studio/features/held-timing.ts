@@ -15,7 +15,8 @@ import type { Adapter } from './held-value';
 import { held } from './held-param';
 
 /** A clip's edge being dragged: which clip and edge, where that edge was, and the version of the rows it was pressed on. */
-export type EdgeDrag = { composition: string; element: string; edge: 'head' | 'tail'; at: number; fps: number; version: string | null };
+/** `ripple` (track compositions): what comes after moves with the edge (Ctrl/⌘ held, or the magnetic main track). */
+export type EdgeDrag = { composition: string; element: string; edge: 'head' | 'tail'; at: number; fps: number; version: string | null; ripple?: boolean };
 
 /** The edge shown for a clip while it is held or being written (seconds on the composition's clock); null shows the
  * document's. */
@@ -42,7 +43,14 @@ export function edgeHeld(d: EdgeDrag): Adapter {
       if (!by) return Promise.resolve(true);
       return rpc(
         'trim_elements',
-        { composition: d.composition, elements: [d.element], edge: d.edge, by: `${by}f`, ...(d.version ? { base: d.version } : {}) },
+        {
+          composition: d.composition,
+          elements: [d.element],
+          edge: d.edge,
+          by: `${by}f`,
+          ...(d.ripple ? { ripple: true } : {}),
+          ...(d.version ? { base: d.version } : {}),
+        },
         w,
       ).then(
         () => true,

@@ -1,12 +1,13 @@
 // A track's right-click menu on the timeline panel (timeline-panel.tsx, track compositions): a track added above or below
-// it, moved up or down with what is on it, or deleted (docs/decisions/timeline.md#row-header).
+// it, moved up or down with what is on it, its gaps closed, or deleted (docs/decisions/timeline.md#row-header).
 import { t as tr } from 'nsh/i18n';
 import type { TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import { afterYes } from '../ui/ask';
 import type { MenuEntries } from '../ui/menu';
 import { rows } from './timeline-rows';
+import { closeGaps, gapAt } from './timeline-gaps';
 
-/** A track's right-click menu: add a track above or below it, move it up or down, delete it. Its place is counted from
+/** A track's right-click menu: add a track above or below it, move it up or down, close its gaps, delete it. Its place is counted from
  * the bottom as the document keeps them (the rows list the top first). */
 export function trackMenu(r: TimelineRow, write: (op: string, input: Record<string, unknown>) => Promise<unknown>): MenuEntries {
   const all = (rows()?.rows ?? []).filter((x) => !x.layer);
@@ -14,6 +15,8 @@ export function trackMenu(r: TimelineRow, write: (op: string, input: Record<stri
   const at = n - 1 - all.findIndex((x) => x.id === r.id);
   const name = r.name ?? tr('timeline.track_numbered', { n: at + 1 });
   const gone = () => void write('delete_track', { track: r.id });
+  // a gap: a stretch before a clip that no clip covers, from the start
+  const hasGap = r.clips.some((c) => gapAt(r.clips, c.start - 1e-6) !== null);
   return [
     { type: 'separator' },
     {
@@ -36,6 +39,13 @@ export function trackMenu(r: TimelineRow, write: (op: string, input: Record<stri
       disabled: at <= 0,
       onSelect: () => void write('move_track', { track: r.id, to: at - 1 }),
       testID: `menu-timeline-move-down-${r.id}`,
+    },
+    {
+      label: tr('timeline.close_gaps'),
+      icon: 'arrow-left-to-line',
+      disabled: !!r.locked || !hasGap,
+      onSelect: () => void closeGaps(r.id),
+      testID: `menu-timeline-close-gaps-${r.id}`,
     },
     { type: 'separator' },
     {
