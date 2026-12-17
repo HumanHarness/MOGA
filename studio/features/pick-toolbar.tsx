@@ -147,7 +147,8 @@ export function PickToolbar() {
     const by = box ?? { x: h.x, y: h.y, w: 0, h: 0 };
     const x = Math.max(EDGE, Math.min(by.x + by.w / 2 - s.w / 2, a.w - s.w - EDGE));
     const below = by.y + by.h + GAP;
-    const y = below + s.h + EDGE <= a.h ? below : Math.max(EDGE, by.y - GAP - s.h);
+    // A captured drag can end outside the window, even when it started on a visible row.
+    const y = Math.max(EDGE, Math.min(below + s.h + EDGE <= a.h ? below : by.y - GAP - s.h, a.h - s.h - EDGE));
     return { x, y };
   };
   return (

@@ -121,7 +121,7 @@ function sourceUrl(m: Msg): string {
     : m.package
       ? { package: m.package, item: m.item ?? '', ...(m.theme ? { theme: m.theme } : {}) }
       : m.tsx
-        ? { tsx: m.tsx }
+        ? { tsx: m.tsx, ...(m.theme ? { theme: m.theme } : {}) }
         : { composition: m.composition ?? '', ...(m.theme ? { theme: m.theme } : {}) };
   const q = new URLSearchParams({
     ...what,

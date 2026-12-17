@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tmpProject } from './helpers.ts';
+import { tsxPreview } from '../ops/engine-preview.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { timeEdit, windowOf } from '../core/tsx-time.ts';
@@ -150,4 +151,71 @@ test('the timeline operations change a TSX composition and answer as on any othe
       .join(),
     'card,clip,clip-2',
   );
+});
+
+test('the stage previews each timeline edit without writing, then one operation produces the same tree and one undo restores it', async () => {
+  for (const [action, op, args] of [
+    [{ edit: 'move', elements: ['card'], by: 15 }, 'move_elements', { elements: ['card'], by: 15 }],
+    [{ edit: 'trim', elements: ['clip'], edge: 'head', by: 15 }, 'trim_elements', { elements: ['clip'], edge: 'head', by: '15f' }],
+    [{ edit: 'trim', elements: ['clip'], edge: 'tail', by: -15 }, 'trim_elements', { elements: ['clip'], edge: 'tail', by: '-15f' }],
+    [{ edit: 'slip', elements: ['clip'], by: 15 }, 'slip_elements', { elements: ['clip'], by: 15 }],
+  ] as const) {
+    const dir = tmpProject(),
+      rel = 'compositions/film.tsx',
+      file = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, SOURCE);
+    const ctx = createContext(dir);
+    const held = tsxPreview(dir, rel, parseTsx, { $timeline: action });
+    assert.ok('entry' in held);
+    const shown = parseTsx(held.files[held.entry]!);
+    assert.notDeepEqual(shown.root, parseTsx(SOURCE).root);
+    assert.equal(fs.readFileSync(file, 'utf8'), SOURCE);
+    await registry.run(op, { composition: 'film', ...args }, ctx);
+    assert.deepEqual(parseTsx(fs.readFileSync(file, 'utf8')).root, shown.root);
+    await registry.run('undo', {}, ctx);
+    assert.deepEqual(parseTsx(fs.readFileSync(file, 'utf8')).root, parseTsx(SOURCE).root);
+  }
+});
+
+test('Alt-drag keeps the originals, previews both copies, and refuses a collision without changing the file', async () => {
+  const dir = tmpProject(),
+    rel = 'compositions/film.tsx',
+    file = path.join(dir, rel);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, SOURCE);
+  const ctx = createContext(dir);
+  const held = tsxPreview(dir, rel, parseTsx, {
+    plate: {
+      x: {
+        key: [
+          { at: 0, to: 0.5, copy: true },
+          { at: 1, to: 1.5, copy: true },
+        ],
+        still: 333,
+      },
+    },
+  });
+  assert.ok('entry' in held);
+  const shown = stops(parseTsx(held.files[held.entry]!), 'plate', 'x');
+  assert.deepEqual(shown, [
+    [0, 200],
+    [0.5, 200],
+    [1, 600],
+    [1.5, 600],
+    [2, 1000],
+  ]);
+  assert.equal(fs.readFileSync(file, 'utf8'), SOURCE);
+  const copy = (by: number) =>
+    registry.run('move_keyframes', { composition: 'film', keys: [0, 1].map((t) => ({ element: 'plate', value: 'x', t })), by, copy: true }, ctx);
+  await assert.rejects(copy(30), /same time/);
+  assert.equal(fs.readFileSync(file, 'utf8'), SOURCE);
+  await copy(15);
+  assert.deepEqual(stops(parseTsx(fs.readFileSync(file, 'utf8')), 'plate', 'x'), shown);
+  await registry.run('undo', {}, ctx);
+  assert.deepEqual(stops(parseTsx(fs.readFileSync(file, 'utf8')), 'plate', 'x'), [
+    [0, 200],
+    [1, 600],
+    [2, 1000],
+  ]);
 });

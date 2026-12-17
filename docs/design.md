@@ -163,6 +163,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/number-precision.ts`
   - `core/tsx-dependencies.ts`
   - `core/tsx-time.ts`
+  - `core/tsx-clip-edit.ts`
   - `core/tsx-tracks.ts`
   - `core/tsx-cut.ts`
   - `core/quiet.ts`
@@ -265,6 +266,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/pick-box.ts`
   - `runtime/box-frame.ts`
   - `core/preview-boxes.ts`
+  - `core/preview-document.ts`
   - `core/transform-gesture.ts`
   - `core/pen.ts`
   - `core/pen-edit.ts`

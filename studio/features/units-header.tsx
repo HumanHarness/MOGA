@@ -33,6 +33,7 @@ import { MiddleText } from '../ui/middle-text';
 import { menuOpener, RightMenu, type MenuEntries } from '../ui/menu';
 import { NumberField } from '../ui/scrub';
 import { Picker } from '../ui/select';
+import { heldField } from './held-timing';
 import { errorWords } from './error-words';
 
 /** The engine's stagger when a split text writes none (format.rs: one frame at 30 fps). */
@@ -91,8 +92,14 @@ export function unitsWriter(element: string, composition: () => string, w = here
     const c = untracked(composition);
     const path = isTsxPath(c) ? c : `compositions/${c}.tsx`;
     return op('set_tsx_attrs', { path, sets: sets.map((s) => ({ element, ...s })) }, w).then(
-      () => w.run(refresh),
-      (e: unknown) => w.run(() => tell(errorWords(e))),
+      async () => {
+        await w.run(refresh);
+        return true;
+      },
+      (e: unknown) => {
+        w.run(() => tell(errorWords(e)));
+        return false;
+      },
     );
   };
 }
@@ -120,6 +127,16 @@ export const draftDone = (element: string) => {
 };
 
 /** A number of seconds as a TSX attribute's source. */
+export function staggerField(id: string, read: () => Animator | null, write: UnitsWrite) {
+  return heldField<number>(
+    'stagger:' + id,
+    () => read()?.stagger ?? STAGGER_DEFAULT,
+    (n) => (n === null ? draftDone(id) : staggerDraft.set({ ...staggerDraft(), [id]: n })),
+    (n) => ({ [id]: { stagger: Math.round(n * 1000) / 1000 } }),
+    async (n) => (await write([{ attr: 'stagger', value: secondsSource(n) }])) !== false,
+  );
+}
+
 export const secondsSource = (n: number) => `{${Math.round(n * 1000) / 1000}}`;
 
 /** The group's header: its name, then (once the text splits) how, the stagger and the mask, and +. `scope`: its test
@@ -134,10 +151,10 @@ export function UnitsHeader(props: {
   indent: number;
   scope: string;
 }) {
-  const w = here();
   const a = props.animator;
   const id = props.id;
   const write = props.write;
+  const field = staggerField(id, a, write);
   const locked = () => !!props.locked?.();
   const opener = menuOpener();
   const test = (what: string) => `${props.scope}-units-${what}-${id}`;
@@ -249,8 +266,8 @@ export function UnitsHeader(props: {
               min={0}
               max={2}
               step={0.01}
-              onChange={(n) => staggerDraft.set({ ...staggerDraft(), [id]: n })}
-              onEnd={(n) => void write([{ attr: 'stagger', value: secondsSource(n) }]).finally(() => w.run(() => draftDone(id)))}
+              onChange={field.move}
+              onEnd={field.end}
               label={tr('timeline.units_stagger')}
               testID={test('stagger')}
             />

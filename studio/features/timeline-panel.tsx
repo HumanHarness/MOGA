@@ -55,7 +55,7 @@ import type { LaneSlot } from './key-pick';
 import { TimeRuler } from './timeline-ruler';
 import { WorkAreaBand } from './timeline-range';
 import { drawnBox, laneBoxGesture } from './timeline-lane-box';
-import { opened, rows } from './timeline-rows';
+import { opened, rows, type RowEdit } from './timeline-rows';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear, stopAtNeighbours } from './timeline-snap';
 import { sweptRows, type Slot } from './switch-sweep';
@@ -286,7 +286,7 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
   const look = () => lookOfRow(r);
   // picked: its name on its label's container; under the pointer, paler; else no colour behind it
   const picked = () => !track && selection()?.layer === r.id;
-  const write = (op: string, input: Record<string, unknown>) => {
+  const write = (...[op, input]: RowEdit<'set_track' | 'set_layers' | 'edit_elements' | 'add_track' | 'delete_track' | 'move_track'>) => {
     const v = rows()?.version;
     return rpc(op, { composition: timelineComposition(), ...input, ...(v ? { base: v } : {}) }, w).then(
       () => w.run(refresh),

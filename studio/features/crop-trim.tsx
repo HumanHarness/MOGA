@@ -10,6 +10,7 @@ import { PRECISE, scrubCursor } from '../ui/cursors';
 import { inContent } from '../ui/zoom';
 import { composition, playhead, refresh, selection, timeline } from '../store';
 import { here, scoped } from '../scope';
+import { heldField } from './held-timing';
 import { picksOf } from './feedback';
 import { layerFocus } from './layer-focus';
 import { fitOf, type Crop } from './crop-fit';
@@ -143,6 +144,18 @@ export function CropFrame(props: { k: number }) {
       z = P.toFrame(crop.x + crop.w, crop.y + crop.h);
     return { c, b, P, crop, rect: { x: a.x * props.k, y: a.y * props.k, w: (z.x - a.x) * props.k, h: (z.y - a.y) * props.k } };
   });
+  const cropGesture = (n: NonNullable<ReturnType<typeof now>>) =>
+    heldField<Crop>(
+      'crop:' + n.c.element,
+      () => start,
+      held.set,
+      (crop) => ({ $timeline: { edit: 'media', element: n.c.element, props: cropPlacement(n.c, n.b, crop).props } }),
+      async (crop) => {
+        await saveCrop(n.c, n.b, crop);
+        return true;
+      },
+    );
+  let gesture: ReturnType<typeof cropGesture> | undefined;
   let from = { x: 0, y: 0 },
     start: Crop = { x: 0, y: 0, w: 0, h: 0 };
   const drag = (h: (typeof HANDLES)[number]) => ({
@@ -150,7 +163,9 @@ export function CropFrame(props: { k: number }) {
     onResponderGrant: (e: GestureResponderEvent) => {
       const p = inContent(e);
       from = { x: p.pageX, y: p.pageY };
-      start = { ...now()!.crop };
+      const n = now()!;
+      start = { ...n.crop };
+      gesture = cropGesture(n);
       held.set(start);
     },
     onResponderMove: (e: GestureResponderEvent) => {
@@ -170,15 +185,18 @@ export function CropFrame(props: { k: number }) {
       if (h.r) x1 = Math.min(n.P.W, Math.max(x0 + LEAST, x1 + dx));
       if (h.t) y0 = Math.max(0, Math.min(y1 - LEAST, y0 + dy));
       if (h.b) y1 = Math.min(n.P.H, Math.max(y0 + LEAST, y1 + dy));
-      held.set({ x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) });
+      gesture?.move({ x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) });
     },
     onResponderRelease: () => {
-      const n = now(),
-        crop = held();
-      held.set(null);
-      if (n && crop) void saveCrop(n.c, n.b, crop);
+      if (held() === start) held.set(null);
+      void gesture?.commit();
+      gesture = undefined;
     },
-    onResponderTerminate: () => held.set(null),
+    onResponderTerminate: () => {
+      gesture?.cancel();
+      gesture = undefined;
+      held.set(null);
+    },
   });
   return (
     <If when={now()}>
@@ -214,7 +232,7 @@ export function CropFrame(props: { k: number }) {
 }
 
 /** Crops the element to `crop` (picture px), keeping the picture's scale and place: its box becomes the crop's size. */
-export async function saveCrop(c: Nested, drawn: Region, crop: Crop) {
+function cropPlacement(c: Nested, drawn: Region, crop: Crop) {
   const P = placement(c, drawn);
   const whole = crop.x <= 0 && crop.y <= 0 && crop.w >= P.W && crop.h >= P.H;
   const a = P.toFrame(crop.x, crop.y),
@@ -229,6 +247,10 @@ export async function saveCrop(c: Nested, drawn: Region, crop: Crop) {
     x: +(Number(c.props.x ?? 0) + dx).toFixed(2),
     y: +(Number(c.props.y ?? 0) + dy).toFixed(2),
   };
+  return { a, z, props };
+}
+export async function saveCrop(c: Nested, drawn: Region, crop: Crop) {
+  const { a, z, props } = cropPlacement(c, drawn, crop);
   const w = here();
   await rpc('edit_elements', { composition: c.composition, elements: [{ element: c.element, props }] }, w);
   // the pick's outline is the part that stays, until the stage draws it again
@@ -264,13 +286,25 @@ export function TrimBar(props: { from: number; to: number }) {
   const x = (t: number) => ((Math.max(props.from, Math.min(props.to, t)) - props.from) / (props.to - props.from || 1)) * width();
   /** Whether an end of the stretch is on the bar, so its handle shows. */
   const onBar = (t: number) => t >= props.from - 1e-6 && t <= props.to + 1 / 30 + 1e-6;
+  const trimGesture = (c: Nested, which: 'start' | 'end') =>
+    heldField<NonNullable<ReturnType<typeof held>>>(
+      'trim:' + c.element,
+      () => ({ start: c.start, end: c.end, which }),
+      held.set,
+      (h) => ({ $timeline: { edit: 'media', ...trimEntry(c, h.start, h.end) } }),
+      async (h) => {
+        await saveTrim(c, h.start, h.end);
+        return true;
+      },
+    );
+  let gesture: ReturnType<typeof trimGesture> | undefined;
   let x0 = 0;
   const drag = (which: 'start' | 'end') => ({
     onStartShouldSetResponder: () => true,
     onResponderGrant: (e: GestureResponderEvent) => {
       const c = nestedPick()!;
       x0 = inContent(e).pageX;
-      held.set({ start: c.start, end: c.end, which });
+      gesture = trimGesture(c, which);
     },
     onResponderMove: (e: GestureResponderEvent) => {
       const c = nestedPick();
@@ -284,22 +318,23 @@ export function TrimBar(props: { from: number; to: number }) {
       if (which === 'start') {
         // no earlier than its own start (in 0), no later than just before its end
         const t = on(Math.max(c.start - inAt / rate, 0, Math.min(c.end - MIN_LEN, c.start + dt)));
-        held.set({ start: t, end: c.end, which });
+        gesture?.move({ start: t, end: c.end, which });
         playhead.set(t);
       } else {
         const last = endless ? (timeline()?.duration ?? c.end) : c.start + (c.nested.duration - inAt) / rate;
         const t = on(Math.min(last, timeline()?.duration ?? last, Math.max(c.start + MIN_LEN, c.end + dt)));
-        held.set({ start: c.start, end: t, which });
+        gesture?.move({ start: c.start, end: t, which });
         playhead.set(t - 1 / fps);
       }
     },
     onResponderRelease: () => {
-      const h = held(),
-        c = nestedPick();
-      held.set(null);
-      if (h && c) void saveTrim(c, h.start, h.end);
+      void gesture?.commit();
+      gesture = undefined;
     },
-    onResponderTerminate: () => held.set(null),
+    onResponderTerminate: () => {
+      gesture?.cancel();
+      gesture = undefined;
+    },
   });
   return (
     <If when={span()}>
@@ -339,10 +374,13 @@ export function TrimBar(props: { from: number; to: number }) {
 }
 
 /** Trims the element to start–end on its composition's clock; a new start moves its `in` by as much, at its rate. */
-export async function saveTrim(c: Nested, start: number, end: number) {
+function trimEntry(c: Nested, start: number, end: number) {
   const rate = c.props.rate === undefined ? 1 : Number(c.props.rate);
   const inAt = Math.max(0, (Number(c.props.in) || 0) + (start - c.start) * rate);
-  const entry = { element: c.element, start: +start.toFixed(3), end: +end.toFixed(3), ...(start !== c.start ? { props: { in: +inAt.toFixed(3) } } : {}) };
+  return { element: c.element, start: +start.toFixed(3), end: +end.toFixed(3), ...(start !== c.start ? { props: { in: +inAt.toFixed(3) } } : {}) };
+}
+export async function saveTrim(c: Nested, start: number, end: number) {
+  const entry = trimEntry(c, start, end);
   const w = here();
   await rpc('edit_elements', { composition: c.composition, elements: [entry] }, w);
   await w.run(refresh);

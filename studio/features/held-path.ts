@@ -5,7 +5,9 @@
 // write. Design: docs/decisions/timeline.md §7.20, docs/decisions/studio.md#held-values.
 import { invert, type Mat, type Pt } from '../../core/preview-boxes.ts';
 import { rpc } from '../api';
-import { refresh, tell } from '../store';
+import { sampler, type NowStop } from './param-now';
+import type { Tokens } from '../../core/types.ts';
+import { refresh, tell, playhead } from '../store';
 import { here } from '../scope';
 import type { Adapter } from './held-value';
 import { held } from './held-param';
@@ -13,10 +15,18 @@ import { errorWords } from './error-words';
 import { tuneAll, untune } from './preview-stage';
 
 /** One axis's keyframe at a square: its prop, its moment as the source writes it (from the element's start) and value. */
-export type AxisKey = { prop: string; at: number; value: number };
+export type AxisKey = { prop: string; at: number; value: number; insert?: boolean; stops?: NowStop[] };
 /** Where the picked element's anchor travels: a point per frame and its keyframes (composition seconds), in frame
  * pixels, with the x and y keyframes each square stands for. */
-export type MotionPath = { id: string; parent: Mat; points: Pt[]; keys: { t: number; at: Pt; x?: AxisKey; y?: AxisKey }[] };
+export type MotionPath = {
+  id: string;
+  start?: number;
+  tokens?: Tokens;
+  theme?: string;
+  parent: Mat;
+  points: Pt[];
+  keys: { t: number; at: Pt; x?: AxisKey; y?: AxisKey }[];
+};
 
 /** A square pressed: the path as pressed, which keyframe, where the pointer took it, the composition and its rows'
  * version. Its held value is how far it has moved on the frame (frame pixels). */
@@ -35,10 +45,24 @@ export function pathHeld(d: PathDrag, show: (by: Pt) => void): Adapter {
       // the move on the frame in the element's parent space, where its x and y are
       const m = invert(d.path.parent);
       const local: Pt = m ? [m[0] * by[0] + m[2] * by[1], m[1] * by[0] + m[3] * by[1]] : by;
-      const over: Record<string, { key: { at: number; value: number } }> = {};
-      // an axis with no keyframe here gets one when written; until then only the other is drawn moved
-      if (key.x) over[key.x.prop] = { key: { at: key.x.at, value: key.x.value + local[0] } };
-      if (key.y) over[key.y.prop] = { key: { at: key.y.at, value: key.y.value + local[1] } };
+      const over: Record<string, unknown> = {};
+      for (const [axis, delta] of [
+        [key.x, local[0]],
+        [key.y, local[1]],
+      ] as const) {
+        if (!axis || !delta) continue;
+        const value = axis.value + delta;
+        const stops = axis.stops ?? [];
+        if (!stops.length) {
+          over[axis.prop] = value;
+          continue;
+        }
+        const next = axis.insert
+          ? [...stops, { t: axis.at, v: value }].sort((a, b) => a.t - b.t)
+          : stops.map((s) => (s.t === axis.at ? { ...s, v: value } : s));
+        const still = sampler(next, d.path.tokens ?? {}, d.path.theme ?? '')(playhead() - (d.path.start ?? 0));
+        over[axis.prop] = { key: { at: axis.at, value, insert: axis.insert }, still };
+      }
       tuneAll(Object.keys(over).length ? { [d.path.id]: over } : {});
     },
     write: (v) => {

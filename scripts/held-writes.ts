@@ -128,7 +128,7 @@ function isParam(file: FileInfo, n: Node, name: string): boolean {
 export const ENTRY = /^studio\/features\/held-[^/]+\.ts$/;
 
 /** The stage's draw of a held value (studio/features/preview-stage.ts): only the held-value adapters call it. */
-const STAGE = { file: 'studio/features/preview-stage.ts', names: new Set(['tune', 'untune']) };
+const STAGE = { file: 'studio/features/preview-stage.ts', names: new Set(['tune', 'tuneAll', 'untune']) };
 
 /** Names called in a node (`f(…)`, and `f` handed on as an argument or a JSX value), and the operations it runs;
  * parameters left out. */
@@ -235,6 +235,132 @@ export function checkHeldWrites(files: { rel: string; text: string }[], mutating
     });
   }
   const out: HeldFinding[] = [];
+  // Every new continuous picture control must reach a held adapter. Other controls have
+  // an explicit, bounded inventory so another slider in the same file is checked too.
+  const other = new Map(
+    Object.entries({
+      // Playhead, zoom, work area, export and comparison controls.
+      'compare:Slider': 1,
+      'turn-compare:Slider': 1,
+      'preview-time:Slider': 1,
+      'market-player:Slider': 1,
+      'timeline-foot:Slider': 1,
+      'tab-range-header:NumberField': 1,
+      'export-frame:Slider': 1,
+      // Explicit Apply dialogs preview their own curve.
+      'curve-presets-pop:Slider': 2,
+      'key-smooth-pop:Slider': 1,
+      // Live hardware inputs and graph expressions have dedicated preview loops.
+      'camera-pad:Slider': 1,
+      'control-console:Slider': 1,
+      'control-property:Slider': 1,
+      'control-property:NumberField': 1,
+      'graph-focus:Slider': 1,
+      'graph-focus:NumberField': 1,
+      // Forwarded callbacks and scoped holders (member calls).
+      'tokens:NumberField': 1,
+      'tokens:ColorValue': 2,
+      'element-timing:NumberField': 1,
+      'units-header:NumberField': 1,
+      'timeline-keys:NumberField': 2,
+    }),
+  );
+  // These callbacks cross a component boundary or invoke an adapter returned by a factory.
+  // A local draft in place of that callback must still fail, even at an existing site.
+  const routes = new Map<string, RegExp>([
+    ['tokens:NumberField', /\bset\(\w+,\s*false\)/],
+    ['tokens:ColorValue', /props\.onMove\(/],
+    ['element-timing:NumberField', /props\.preview\(/],
+    ['units-header:NumberField', /^field\.move$/],
+    ['timeline-keys:NumberField', /keyHeld\(\)\.hold\(/],
+    ['control-property:NumberField', /^(?:props\.move|set)$/],
+    ['control-property:Slider', /^(?:props\.move|set)$/],
+    ['graph-focus:NumberField', /^change$/],
+    ['graph-focus:Slider', /^change$/],
+  ]);
+  const reaches = (file: FileInfo, node: Node, stage: 'draw' | 'release' | false, seen = new Set<Node>()): boolean => {
+    if (seen.has(node)) return false;
+    seen.add(node);
+    const calls = reach(node, file).calls;
+    const id = nameOf(node);
+    if (id) calls.add(id);
+    for (const name of calls) {
+      const imported = file.imports.get(name);
+      if (
+        imported &&
+        (stage
+          ? imported.file === STAGE.file && (stage === 'draw' ? ['tune', 'tuneAll'] : ['untune']).includes(imported.name)
+          : ENTRY.test(imported.file) && imported.name.startsWith('hold'))
+      )
+        return true;
+      for (const fn of fnsOf(file, name)) if (reaches(infos.get(fn.file)!, fn.body, stage, seen)) return true;
+    }
+    return false;
+  };
+  for (const file of infos.values()) {
+    if (!file.rel.startsWith('studio/features/')) continue;
+    walk(file.root, (n) => {
+      const report = (message: string) =>
+        out.push({
+          rule: 'held/preview',
+          file: file.rel,
+          line: file.text.slice(0, n.start).split('\n').length,
+          message,
+          fix: 'Use a held adapter that tunes the stage during the gesture and releases it on cancellation and settlement.',
+        });
+      const properties = (n.properties ?? []) as Node[];
+      // Handwritten responders can be JSX attributes or a spread object (crop and trim).
+      if (n.type === 'JSXOpeningElement' || n.type === 'ObjectExpression') {
+        const handler = (name: string) => {
+          const p = (n.type === 'ObjectExpression' ? properties : (n.attributes as Node[])).find((a) => nameOf(a.key ?? a.name) === name);
+          if (!isNode(p?.value)) return;
+          return p.value.type === 'JSXExpressionContainer' ? p.value.expression : p.value;
+        };
+        const move = handler('onResponderMove'),
+          end = handler('onResponderRelease');
+        if (isNode(move) && isNode(end)) {
+          const mutation = (e: Node) => (nameOf(e) ? fnsOf(file, nameOf(e)!).some((f) => writes(f.body, infos.get(f.file)!)) : writes(e, file));
+          if (mutation(move) && n.type === 'ObjectExpression')
+            out.push({
+              rule: 'held/write',
+              file: file.rel,
+              line: file.text.slice(0, n.start).split('\n').length,
+              message: 'onResponderMove writes the project while held',
+              fix: 'Commit on release.',
+            });
+          // A connection target and a sweep over row switches are discrete choices made at drop.
+          const body = file.text.slice(move.start, move.end);
+          const discrete =
+            (file.rel === 'studio/features/graph-rig.tsx' && body.includes('hover.set(')) ||
+            (file.rel === 'studio/features/timeline-panel.tsx' && body.includes('sweptRows('));
+          if (!discrete && mutation(end) && !reaches(file, move, false)) report('A drag that writes on release needs a live preview');
+        }
+      }
+      if (n.type === 'ObjectExpression' && properties.some((p) => nameOf(p.key) === 'undraw') && properties.some((p) => nameOf(p.key) === 'frame')) {
+        if (file.rel === 'studio/features/held-graph.ts') return;
+        for (const method of ['draw', 'settle', 'undraw']) {
+          const fn = properties.find((p) => nameOf(p.key) === method)?.value;
+          if (isNode(fn) && reaches(file, fn, method === 'draw' ? 'draw' : 'release')) continue;
+          report(method === 'draw' ? 'The adapter draw does not tune the stage' : 'The adapter ' + method + ' does not release the stage preview');
+          break;
+        }
+      }
+      if (n.type !== 'JSXOpeningElement') return;
+      const tag = nameOf(n.name);
+      if (!tag || !['NumberField', 'Slider', 'ColorValue'].includes(tag)) return;
+      const attr = (name: string) => (n.attributes as Node[]).find((a) => nameOf(a.name) === name);
+      const move = attr(tag === 'ColorValue' ? 'onMove' : 'onChange');
+      const body = isNode(move?.value) ? move.value.expression : null;
+      const key = file.rel.slice('studio/features/'.length, -4) + ':' + tag;
+      if (isNode(body) && reaches(file, body, false)) return;
+      const route = routes.get(key);
+      if (isNode(body) && (other.get(key) ?? 0) > 0 && (!route || route.test(file.text.slice(body.start, body.end)))) {
+        other.set(key, other.get(key)! - 1);
+        return;
+      }
+      report('<' + tag + '> needs a live preview during the gesture');
+    });
+  }
   // held/stage: the stage draws a held value through its adapter alone, so what it draws and when it lets go stay with
   // the held-value table
   for (const file of infos.values()) {

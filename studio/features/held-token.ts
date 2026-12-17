@@ -5,6 +5,7 @@ import { rpc } from '../api';
 import { here, scoped } from '../scope';
 import type { Adapter } from './held-value';
 import { held } from './held-param';
+import { tuneAll, untune } from './preview-stage';
 import { reloadTokens, type Token } from './choices';
 
 /** A token's light and dark values. */
@@ -25,9 +26,12 @@ export function tokenHeld(t: Token): Adapter {
     });
   return {
     key: `token:${t.ref}`,
-    frame: { not: "a project token's value reaches the stage as the source is written, not as a value of an element the stage can set" },
+    frame: 'tuned',
     doc: () => docOf(t),
-    draw: (v) => draft.update((d) => ({ ...d, [t.ref]: v as TokenValue })),
+    draw: (v) => {
+      draft.update((d) => ({ ...d, [t.ref]: v as TokenValue }));
+      w.run(() => tuneAll({ $token: { ref: t.ref, ...(v as TokenValue) } }));
+    },
     write: (v) => {
       const d = v as TokenValue;
       // a colour is sent light and dark together, so setting a kit colour keeps its dark one
@@ -35,12 +39,14 @@ export function tokenHeld(t: Token): Adapter {
         .then(() => w.run(() => (reloadTokens(), true)))
         .catch(() => false);
     },
-    // nothing on the stage: the list shows the token as written once the tokens are read again
-    settle: (written) => written.then(() => undefined),
+    settle: (written) => w.run(() => untune(written)),
     drop: (v) => {
       if (untracked(draft)[t.ref] === v) forget();
     },
-    undraw: forget,
+    undraw: () => {
+      forget();
+      void w.run(() => untune());
+    },
   };
 }
 

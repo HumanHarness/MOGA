@@ -7,8 +7,8 @@ import { setParam, filtered, focusParam, params, shown, type Param } from './par
 import { tsxState } from './tsx-open';
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 import { keyAt, sourceOf, valueAt, valueOf, type Value } from '../../core/tsx-values.ts';
-import { holdTsx, setTsx, tsxDraft, tsxHeld, type TsxValueAt } from './held-tsx';
-import { held as heldValues } from './held-param';
+import { holdTsx, setTsx, tsxDraft, type TsxValueAt } from './held-tsx';
+import { holdParam, setHeldParam } from './held-param';
 import { Chip } from '../ui/chip';
 import { op } from '../api';
 import { here } from '../scope';
@@ -121,9 +121,10 @@ export function Field(props: {
         title={/^\{[^{}]+\}$/.test(now()) ? tokenTitle(now()) : now()}
         presets={[]}
         onMove={(c) => {
-          if (!keyed) holdTsx(held, c);
+          if (keyed) holdParam(params()!, props.param!, c);
+          else holdTsx(held, c);
         }}
-        onChange={(c) => (keyed ? write(c) : void setTsx(held, c))}
+        onChange={(c) => (keyed ? void setHeldParam(params()!, props.param!, c) : void setTsx(held, c))}
         label={name}
         testID={`${props.id}-color`}
       />
@@ -182,18 +183,24 @@ const SPEEDS = [0.5, 1, 2, 3, 4, 5];
  * set_speed, which keeps the stretch of its file it shows, so the clip ends sooner or later. While it is dragged the
  * stage plays the held speed; a speed with keyframes is a number field like any other (Field). */
 function SpeedField(props: { at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>; v: { kind: 'number'; n: number }; id: string }) {
-  const held = numberAt(props.at, props.v, 0);
   const now = () => (tsxDraft(props.at) as number | undefined) ?? props.v.n;
-  const set = (speed: number) => {
-    heldValues().cancel(tsxHeld(held).key);
-    const composition = untracked(timelineComposition);
-    if (!composition || speed === props.v.n) return;
-    const w = here();
-    void op('set_speed', { composition, element: props.at.node, speed }, w).then(
-      () => void w.run(refresh),
-      (e: unknown) => w.run(() => tell(String((e as Error)?.message ?? e))),
-    );
+  const held: TsxValueAt = {
+    ...numberAt(props.at, props.v, 0),
+    write: async (value) => {
+      const composition = untracked(timelineComposition);
+      if (!composition) return false;
+      const w = here();
+      try {
+        await op('set_speed', { composition, element: props.at.node, speed: Number(value) }, w);
+        await w.run(refresh);
+        return true;
+      } catch (e) {
+        w.run(() => tell(String((e as Error)?.message ?? e)));
+        return false;
+      }
+    },
   };
+  const set = (speed: number) => void setTsx(held, speed);
   return (
     <View class="min-w-0 flex-1 gap-(--space-1)">
       <NumberField

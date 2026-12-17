@@ -4,12 +4,12 @@ import { t as tr } from 'nsh/i18n';
 import type { TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import { afterYes } from '../ui/ask';
 import type { MenuEntries } from '../ui/menu';
-import { rows } from './timeline-rows';
+import { rows, type RowEdit } from './timeline-rows';
 import { closeGaps, gapAt } from './timeline-gaps';
 
 /** A track's right-click menu: add a track above or below it, move it up or down, close its gaps, delete it. Its place is counted from
  * the bottom as the document keeps them (the rows list the top first). */
-export function trackMenu(r: TimelineRow, write: (op: string, input: Record<string, unknown>) => Promise<unknown>): MenuEntries {
+export function trackMenu(r: TimelineRow, write: (...args: RowEdit<'add_track' | 'delete_track' | 'move_track'>) => Promise<unknown>): MenuEntries {
   const all = (rows()?.rows ?? []).filter((x) => !x.layer);
   const n = all.length;
   const at = n - 1 - all.findIndex((x) => x.id === r.id);

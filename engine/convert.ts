@@ -8,6 +8,7 @@
 //   (--tune: values the Studio tuned and has not written, drawn in place of the element's own at every time, as the
 //   stage's runtime/props.ts propsOf draws them; --live-components: a project's own components drawn live by the
 //   outside renderer rather than baked; --files: where the clips and pictures it names are, when not in <project>)
+import { previewDocument } from '../core/preview-document.ts';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -35,9 +36,11 @@ const CLI = fs.existsSync(path.join(repo, 'cli', 'moga.ts')) ? path.join(repo, '
 
 const host = nodeHost(dir, repo);
 
+const tune = values.tune ? JSON.parse(values.tune) : undefined;
+const { doc, tokens } = previewDocument(project.stageDoc(composition), project.tokensFor(composition), tune);
 const t0 = performance.now();
 const r = await convertComposition({
-  compiled: convertible(project.stageDoc(composition), project.tokensFor(composition)),
+  compiled: convertible(doc, tokens),
   composition,
   dir: fwd(dir),
   out: fwd(out),
@@ -46,7 +49,7 @@ const r = await convertComposition({
   from: fwd(path.relative(process.cwd(), path.resolve(dir))),
   host,
   ...(values.theme ? { theme: values.theme } : {}),
-  ...(values.tune ? { tune: JSON.parse(values.tune) as Record<string, Record<string, unknown>> } : {}),
+  tune,
   live: !!values['live-components'],
   ...(values.files ? { files: fwd(path.resolve(values.files)) } : {}),
   groups: !!process.env.MOGA_CONVERT_GROUPS,

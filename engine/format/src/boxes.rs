@@ -822,6 +822,12 @@ mod tests {
         assert!(near(mid(&comp, "r", 0.5), [100.0, 50.0]));
         comp.untune(b);
         assert!(near(mid(&comp, "r", 0.5), [50.0, 50.0]));
+        let copy = json!({ "key": [{ "at": 0, "to": 0.5, "copy": true }] });
+        let held = comp.tune("r", &[("x", &copy)]).unwrap();
+        assert!(near(mid(&comp, "r", 0.5), [0.0, 50.0]));
+        assert!(near(mid(&comp, "r", 0.75), [50.0, 50.0]));
+        comp.untune(held);
+        assert!(near(mid(&comp, "r", 0.5), [50.0, 50.0]));
         // a point along a motion path: the square dragged on the frame
         let point = json!({ "key": { "at": 1, "value": [100, 0] } });
         let c = comp.tune("p", &[("position", &point)]).unwrap();

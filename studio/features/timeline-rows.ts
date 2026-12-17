@@ -2,6 +2,7 @@
 // clips on the composition's clock (timeline_rows), read with every refresh of the store. `version` is the project's
 // head as they were read: a trim dragged on them is written against it (held-timing.ts), so a change made meanwhile by
 // an agent or another device is refused rather than written over.
+import type { RpcInput, RpcName } from '../../core/operation-rpc.ts';
 import { rpc } from '../api';
 import type { ElementParams } from '../../core/params.ts';
 import type { TimelineRows } from '../../core/timeline-edit-rpc.ts';
@@ -52,3 +53,6 @@ export function cameraCuts() {
     .sort((a, b) => a - b)
     .map((f) => f / data.fps);
 }
+
+/** A menu supplies the operation and its own arguments. The row adds the composition and its current version. */
+export type RowEdit<N extends RpcName> = { [K in N]: [op: K, input: Omit<RpcInput<K>, 'composition' | 'base'>, window?: ReturnType<typeof here>] }[N];

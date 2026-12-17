@@ -4,11 +4,13 @@ import assert from 'node:assert/strict';
 import { checkHeldWrites } from '../scripts/held-writes.ts';
 
 const MUTATING = new Set(['set_param', 'put_token']);
-const check = (files: Record<string, string>) =>
+const check = (files: Record<string, string>, preview = false) =>
   checkHeldWrites(
     Object.entries(files).map(([rel, text]) => ({ rel, text })),
     MUTATING,
-  ).map((f) => `${f.file}:${f.line} ${f.message}`);
+  )
+    .filter((f) => (preview ? f.rule === 'held/preview' : f.rule !== 'held/preview'))
+    .map((f) => `${f.file}:${f.line} ${f.message}`);
 
 test("a held control's onChange may not write, directly, through the file's functions or another file's", () => {
   const writer = "import { rpc } from '../api';\nexport function setParam(v: number) {\n  return rpc('set_param', { value: v });\n}\n";
@@ -91,4 +93,51 @@ test('only the held-value module draws a held value on the stage (held/stage)', 
       'studio/features/key-edit.ts:4 untune() draws a held value on the stage outside the held-value module',
     ],
   );
+});
+
+test('a draft-only numeric control, a colour without a move, and an adapter that merely imports tune fail preview lint', () => {
+  const bad = check(
+    {
+      'studio/features/preview-stage.ts': 'export function tune() {}',
+      'studio/features/held-fake.ts': "import {tune} from './preview-stage'; const a={frame:'tuned',draw:v=>draft.set(v),undraw:()=>{}};",
+      'studio/features/fake.tsx': 'const a=<NumberField value={n} onChange={n=>draft.set(n)} onEnd={save}/>; const b=<ColorValue onChange={save}/>;',
+    },
+    true,
+  );
+  assert.equal(bad.length, 3);
+  assert.match(bad.join(' '), /adapter draw.*NumberField.*ColorValue/);
+});
+
+test('a numeric control must reach its preview even when its neighbours already do', () => {
+  const findings = check(
+    {
+      'studio/features/held-a.ts': 'export function holdWidth(n:number){}',
+      'studio/features/size.tsx':
+        "import {holdWidth as hold} from './held-a'; const move=(v:number)=>hold(v); const a=<Slider value={w} onChange={move} onEnd={save}/>; const b=<Slider value={h} onChange={v=>draft.set(v)} onEnd={save}/>;",
+    },
+    true,
+  );
+  assert.equal(findings.length, 1);
+  assert.match(findings[0]!, /Slider/);
+});
+
+test('an adapter must release its preview and a scoped field cannot replace the live callback by a draft', () => {
+  const got = check(
+    {
+      'studio/features/preview-stage.ts': 'export function tuneAll(){}',
+      'studio/features/held-size.ts': "import {tuneAll} from './preview-stage'; const a={frame:'tuned',draw:v=>tuneAll(v),settle:async()=>{},undraw:()=>{}};",
+      'studio/features/units-header.tsx': 'const field=<NumberField value={x} onChange={v=>draft.set(v)} onEnd={write}/>;',
+    },
+    true,
+  );
+  assert.equal(got.length, 2);
+  assert.match(got[0]!, /settle/);
+});
+
+test('custom responders must preview edits and cannot write from a spread move handler', () => {
+  const files = {
+    'studio/features/custom.tsx': `const end=()=>rpc('set_param',{}); const a=<View onResponderMove={v=>draft.set(v)} onResponderRelease={end}/>; const b={onResponderMove:v=>rpc('set_param',{}),onResponderRelease:()=>{}};`,
+  };
+  assert.equal(check(files, true).length, 1);
+  assert.equal(check(files).length, 1);
 });
