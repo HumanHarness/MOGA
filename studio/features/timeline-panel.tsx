@@ -80,6 +80,7 @@ import { TimelineFoot } from './timeline-foot';
 import { columnShown } from './timeline-columns';
 import { lanesRoom, pps, scrollPx, scrollTimeBy, shownLength, timeLength, timeWheel, viewFrom, zoomBy } from './timeline-view';
 import { layerName } from './labels';
+import { errorWords } from './error-words';
 
 export const TIMELINE = 'timeline';
 const LANE = 32;
@@ -290,7 +291,7 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
     const v = rows()?.version;
     return rpc(op, { composition: timelineComposition(), ...input, ...(v ? { base: v } : {}) }, w).then(
       () => w.run(refresh),
-      (e: unknown) => w.run(() => tell(String((e as Error)?.message ?? e))),
+      (e: unknown) => w.run(() => tell(errorWords(e))),
     );
   };
   /** A switch as the document has it (a track syncs unless it says not to). */

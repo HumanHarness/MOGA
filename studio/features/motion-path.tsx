@@ -15,13 +15,13 @@ import { playhead, refresh, selection, tell, timeline, timelineComposition } fro
 import type { Point } from '../ui/spot';
 import { DRAG_SLOP } from './double-press';
 import { picksOf } from './feedback';
-import { changedSince } from './held-timing';
 import { valueAt } from './held-key';
 import { params } from './params';
 import { paramsVersion } from '../timeline-read';
 import type { ElementParams } from '../../core/params.ts';
 import { followed } from './stage-follow';
 import { rows } from './timeline-rows';
+import { errorWords } from './error-words';
 
 /** A keyframe's square (screen points). */
 const KEY = 9;
@@ -145,7 +145,7 @@ export function pathRelease(): boolean {
     w,
   ).then(
     () => w.run(refresh),
-    (e: unknown) => w.run(() => tell(changedSince(e) ? tr('timeline.changed_since') : String((e as Error)?.message ?? e))),
+    (e: unknown) => w.run(() => tell(errorWords(e))),
   );
   return true;
 }

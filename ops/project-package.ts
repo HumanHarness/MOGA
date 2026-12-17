@@ -34,6 +34,7 @@ import { normaliseTags, packageTags } from './tags.ts';
 import { openFiles, type ProjectEntry } from './projects.ts';
 import { mediaUsed } from './media-used.ts';
 import { addLater } from './media-later.ts';
+import { coded } from '../core/error-code.ts';
 
 type Files = Record<string, Uint8Array>;
 export type Skipped = { path: string; why: string };
@@ -79,7 +80,7 @@ export function projectContents(p: Project, cover?: string): { files: Record<str
   const all = p.list('compositions');
   if (!all.length) throw new Error('the project has no compositions to publish');
   const first = cover ?? all[0];
-  if (!all.includes(first)) throw new Error(`no composition "${first}": the project has ${all.slice(0, 20).join(', ')}`);
+  if (!all.includes(first)) throw coded('composition/missing', { name: first }, `no composition "${first}": the project has ${all.slice(0, 20).join(', ')}`);
   const bad = all.find((c) => !COMPOSITION_NAME.test(c));
   if (bad) throw new Error(`composition "${bad}" has a name a package cannot carry: rename it (letters, digits, spaces, ., _ and -)`);
   const used = new Set<string>();

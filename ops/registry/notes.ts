@@ -19,6 +19,7 @@ import { MG } from '../project.ts';
 import { keepOf, trail } from '../trail.ts';
 import { S } from './inputs.ts';
 import { tsxOf } from './tsx-read.ts';
+import { coded } from '../../core/error-code.ts';
 import { keepNoteFrames } from './note-frames.ts';
 
 /** One piece of feedback on a composition (or, with on, on another library item), changed by fn and saved; writing on
@@ -92,14 +93,15 @@ function clockOf(
 ): { start: number; id?: string } {
   if (tsxOf(ctx, { composition })) {
     const world = worldIn(ctx.project, composition);
-    for (const l of [...(element ? [element] : []), ...elements]) if (!world.element(l)) throw new Error(`element "${l}" is not in ${composition}`);
+    for (const l of [...(element ? [element] : []), ...elements])
+      if (!world.element(l)) throw coded('element/missing', { id: l }, `element "${l}" is not in ${composition}`);
     if (track) throw new Error(`${composition} is in TSX and has no tracks: name its elements`);
     return element ? { start: world.element(element)!.start } : { start: 0 };
   }
   const c = ctx.project.compiled({ composition });
   const on = element ? MG.timedOf(c, element) : MG.groupAtTime(c, t);
-  if (!on) throw new Error(`element "${element}" is not in ${composition}`);
-  for (const l of elements) if (!MG.timedOf(c, l)) throw new Error(`element "${l}" is not in ${composition}`);
+  if (!on) throw coded('element/missing', { id: element }, `element "${element}" is not in ${composition}`);
+  for (const l of elements) if (!MG.timedOf(c, l)) throw coded('element/missing', { id: l }, `element "${l}" is not in ${composition}`);
   if (track && !trackElements(ctx.project, composition, track).length) throw new Error(`no element in ${composition} is on track "${track}"`);
   return { start: on.start, id: (on as { id?: string }).id };
 }

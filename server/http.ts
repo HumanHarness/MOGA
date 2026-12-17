@@ -44,6 +44,7 @@ import { heard, remoteWrites } from '../ops/live-sync.ts';
 import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
 import { bakedFramePath, bakedStamp, keptFrames, putBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
+import { errorCode } from '../core/error-code.ts';
 
 export { listen };
 
@@ -145,12 +146,13 @@ export function servedProjects(make: (dir: string, id: string) => { handler: Req
 }
 
 /**
- * Answers a request that failed: { ok: false, error, ref } with the code, or, when its answer had already begun (a
- * stream, a file), ends it there, since a second head would throw and take the whole server down.
+ * Answers a request that failed: { ok: false, error, ref } with the status, and the error's code and values when it
+ * has them (core/error-code.ts); or, when its answer had already begun (a stream, a file), ends it there, since a
+ * second head would throw and take the whole server down.
  */
 export function failed(res: ServerResponse, code: number, e: unknown, ref: string) {
   if (res.headersSent) return void res.destroy();
-  json(res, code, { ok: false, error: (e as Error).message, ref });
+  json(res, code, { ok: false, error: (e as Error).message, ref, ...errorCode(e) });
 }
 
 /**

@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isTsxPath } from '../core/tsx-tree.ts';
 import { sourceFiles } from './engine-preview.ts';
+import { coded } from '../core/error-code.ts';
 
 type Full = typeof import('../engine/format/dist/full/moga_format.js');
 let full: Promise<Full> | undefined;
@@ -61,7 +62,8 @@ export type TsxBox = {
 
 function files(dir: string, rel: string) {
   const file = path.resolve(dir, rel);
-  if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || !fs.existsSync(file)) throw new Error(`no TSX composition ${rel}`);
+  if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || !fs.existsSync(file))
+    throw coded('composition/missing', { name: path.basename(rel, '.tsx') }, `no TSX composition ${rel}`);
   return sourceFiles(file);
 }
 

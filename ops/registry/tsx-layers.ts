@@ -7,6 +7,7 @@ import type { TsxTree } from '../../core/tsx-tree.ts';
 import type { Context } from '../context.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, ok } from './tsx-elements.ts';
+import { refused } from '../../core/error-code.ts';
 
 const SWITCHES = ['off', 'solo', 'muted', 'locked'] as const;
 
@@ -19,7 +20,7 @@ export function tsxSetLayers(
   const names: string[] = [];
   for (const name of i.elements) {
     const f = findElement(tree, name);
-    if ('why' in f) throw new Error(f.why);
+    if ('why' in f) throw refused(f);
     if (f.path.length < 2) throw new Error('the composition itself has no layer switches');
     if (f.parent === 'Layer') throw new Error(`\`${f.path.join('/')}\`: a layer's node has no switches: switch its layer`);
     const at = f.path.join('/');

@@ -12,6 +12,7 @@ import { sourceOf, valueOf } from './tsx-values.ts';
 export type { Mapping } from './mapping-input.ts';
 const id = /^[\w-]+$/;
 import { mapSource } from './mapping-input.ts';
+import { refused } from './error-code.ts';
 export { mapSource };
 export function readMap(src: string, tree?: TsxTree): Mapping | null {
   if (Array.from(src.matchAll(/(['"])(.*?)\1/g)).some((match) => /\s/.test(match[2]!))) return null;
@@ -192,7 +193,7 @@ function independentKeys(tree: TsxTree, target: string, m: Mapping) {
 /** A proposal, a graph edit and a batch edit all go through the same checks. */
 export function planMapping(tree: TsxTree, element: string, input: MappingInput): MappingPlan {
   const found = findElement(tree, element);
-  if ('why' in found) throw Error(found.why);
+  if ('why' in found) throw refused(found);
   const path = found.path.slice(1).join('/');
   const target = mapTargets(tree).find((t) => t.element === path && t.attr === input.attr);
   if (!target || target.locked) throw Error('Keep the original expression or keys. Choose an editable numeric target.');

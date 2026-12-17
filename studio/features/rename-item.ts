@@ -7,6 +7,7 @@ import { refresh, tell, tellError } from '../store';
 import { askName } from '../ui/ask';
 import { here } from '../scope';
 import { browse } from './assets-library';
+import { errorWords } from './error-words';
 
 /** What `rename` renames. */
 export const RENAMED = new Set(['composition', 'asset', 'component']);
@@ -21,7 +22,7 @@ export async function renameItem(kind: string, name: string, title = name) {
     await rpc('rename', { kind: kind as RpcInput<'rename'>['kind'], from: name, to }, w);
     w.run(() => tell(tr('menu.library.renamed', { name: to })));
   } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
+    w.run(() => tellError(errorWords(e), e));
   }
   await w.run(refresh);
   await w.run(browse);

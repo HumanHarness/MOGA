@@ -17,6 +17,7 @@ import { info, tell, tellError } from '../store';
 import { here, type Win } from '../scope';
 import { requireSignIn } from './account';
 import { size as bytes } from './imports';
+import { errorWords } from './error-words';
 
 /** What a link may show besides the work, in the order the dialog lists them (ops/package-format.ts SHARE_PARTS). */
 export const PARTS = ['chats', 'history', 'documents', 'feedback'] as const satisfies readonly SharePart[];
@@ -75,7 +76,7 @@ async function act(name: Action, input: { include?: SharePart[]; allow_copy?: bo
       if (name === 'cloud_unshare') sharing.set(null);
     });
   } catch (e) {
-    w.run(() => problem.set((e as Error).message));
+    w.run(() => problem.set(errorWords(e)));
   } finally {
     w.run(() => busy.set(false));
   }
@@ -286,7 +287,7 @@ export function CopySharedDialog(props: { onCopied: (p: CopiedShare) => void }) 
           props.onCopied(p);
         });
       } catch (e) {
-        w.run(() => tellError((e as Error).message, e));
+        w.run(() => tellError(errorWords(e), e));
       } finally {
         w.run(() => copyBusy.set(false));
       }

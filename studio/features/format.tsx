@@ -18,6 +18,7 @@ import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
 import { GuideLayer } from './guide';
 import { editJsonComposition } from './json-composition';
+import { errorWords } from './error-words';
 import { exactFps } from '../../core/rate.ts';
 
 /** Shapes a composition can take; each offers its common sizes (short video is 9:16). */
@@ -189,7 +190,7 @@ export function FormatDialog() {
       }
       w.run(() => formatDialog.set(null));
     } catch (e) {
-      w.run(() => problem.set((e as Error).message));
+      w.run(() => problem.set(errorWords(e)));
     }
   };
   const label = 'text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground';

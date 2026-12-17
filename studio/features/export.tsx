@@ -47,6 +47,7 @@ import {
   transparent,
   typedOk,
 } from './export-encoding';
+import { errorWords } from './error-words';
 
 type Theme = 'light' | 'dark';
 type Status = 'waiting' | 'running' | 'done' | 'failed' | 'cancelled';
@@ -256,7 +257,7 @@ async function addToQueue() {
     const dest = await exportDestination();
     if (dest) await w.run(() => enqueue(dest.to));
   } catch (err) {
-    w.run(() => (exportDialog() ? problem.set((err as Error).message) : tellError((err as Error).message, err)));
+    w.run(() => (exportDialog() ? problem.set(errorWords(err)) : tellError(errorWords(err), err)));
   } finally {
     w.run(() => choosing.set(false));
   }
@@ -504,7 +505,7 @@ async function exportImage() {
     w.run(() => exportDialog.set(false));
     await w.run(() => writeFrame({ ...input, out, ...(!WEB ? { absolute_out: true } : {}) }, titleOf(p.name), filename));
   } catch (err) {
-    w.run(() => (exportDialog() ? problem.set((err as Error).message) : tellError((err as Error).message, err)));
+    w.run(() => (exportDialog() ? problem.set(errorWords(err)) : tellError(errorWords(err), err)));
   } finally {
     w.run(() => choosing.set(false));
   }

@@ -24,6 +24,7 @@ export { actAsMoga, actingAsMoga, adminAuthed, asMoga, asMogaFor, authed, HUB_AS
 import { authed, hubUrl, saveSession, session, surfaceHeader, token, type HubUser } from './hub-session.ts';
 import { mogaAgent } from './user-agent.ts';
 import { Data, Duration, Effect, Schedule } from 'effect';
+import { coded } from '../core/error-code.ts';
 
 export type HubCard = {
   name: string;
@@ -102,7 +103,11 @@ const unreachable = (e: unknown) => {
   // a browser says only "Load failed" or "Failed to fetch": its name and cause, where it gives one, say a little more
   const err = e as Error & { cause?: unknown };
   const cause = err.cause instanceof Error ? err.cause.message : err.cause ? String(err.cause) : '';
-  return new Error(`the online library is unreachable (offline?): ${err.message}${cause ? ` (${cause})` : ''} [${err.name}, ${new URL(hubUrl()).host}]`);
+  return coded(
+    'hub/offline',
+    {},
+    `the online library is unreachable (offline?): ${err.message}${cause ? ` (${cause})` : ''} [${err.name}, ${new URL(hubUrl()).host}]`,
+  );
 };
 /** A request to the Hub, its JSON answer, or the Hub's reason. It has a time (hubCall). One that changes nothing or
  * sets a thing whole (GET, HEAD, PUT, DELETE) is asked again after the network, a timeout or a busy Hub, as
@@ -532,7 +537,7 @@ export type Published = { name: string; version: string; hash: string; latest?: 
  * listed. A bundle's video and sound go first, as pieces kept apart from the package (splitMedia); the package then
  * lists them, and its hash is the same. */
 export async function publish(packed: Uint8Array, o: { request?: boolean; private?: boolean; space?: string } = {}): Promise<Published> {
-  if (!token()) throw new Error('publishing needs an account: sign in first (hub_sign_in)');
+  if (!token()) throw coded('account/signed_out', {}, 'publishing needs an account: sign in first (hub_sign_in)');
   const { bytes, media } = splitMedia(packed);
   if (Object.keys(media).length) await sendPieces(media, readAny(bytes).remote);
   // the covers' placeholders go with them, so a card shows a blurred one at once
@@ -556,7 +561,7 @@ export async function publish(packed: Uint8Array, o: { request?: boolean; privat
 }
 
 export async function yank(ref: string, reason: string) {
-  if (!token()) throw new Error('taking a version down needs an account: sign in first (hub_sign_in)');
+  if (!token()) throw coded('account/signed_out', {}, 'taking a version down needs an account: sign in first (hub_sign_in)');
   const { name, version } = parseRef(ref);
   if (!version) throw new Error('name the version: <name>@<version>');
   return call(`/v1/packages/${enc(name)}/${version}/yank`, {
@@ -640,7 +645,7 @@ export async function me(): Promise<HubUser | null> {
 /** Changes the name shown on their packages and/or the picture (PNG or JPEG bytes; null goes back to none). */
 export async function setProfile(o: { name?: string; avatar?: Uint8Array | null }): Promise<HubUser> {
   const s = session();
-  if (!s) throw new Error('sign in first (hub_sign_in)');
+  if (!s) throw coded('account/signed_out', {}, 'sign in first (hub_sign_in)');
   const user = await call<HubUser>('/v1/me', {
     method: 'POST',
     body: JSON.stringify({ name: o.name, avatar: o.avatar === undefined ? undefined : o.avatar && Buffer.from(o.avatar).toString('base64') }),
@@ -668,19 +673,19 @@ export type HubFavorite = {
 
 /** The packages the signed-in person keeps as favorites, newest first, the ones no longer on the Hub included. */
 export function favorites(): Promise<{ favorites: HubFavorite[] }> {
-  if (!token()) throw new Error('favorites need an account: sign in first (hub_sign_in)');
+  if (!token()) throw coded('account/signed_out', {}, 'favorites need an account: sign in first (hub_sign_in)');
   return call('/v1/me/favorites', { headers: authed() });
 }
 
 /** Keeps a package as a favorite (it must be on the Hub), or stops keeping it (whatever became of it). */
 export function setFavorite(name: string, keep: boolean): Promise<{ name: string; favorited: boolean; favorites: number }> {
-  if (!token()) throw new Error('favorites need an account: sign in first (hub_sign_in)');
+  if (!token()) throw coded('account/signed_out', {}, 'favorites need an account: sign in first (hub_sign_in)');
   return call(`/v1/me/favorites/${enc(name)}`, { method: keep ? 'PUT' : 'DELETE', headers: authed() });
 }
 
 /** The headers of a signed-in request, or an error that says what needs signing in. */
 export const owner = (what: string) => {
-  if (!token()) throw new Error(`${what} needs an account: sign in first (hub_sign_in)`);
+  if (!token()) throw coded('account/signed_out', {}, `${what} needs an account: sign in first (hub_sign_in)`);
   return authed();
 };
 

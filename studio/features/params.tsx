@@ -25,6 +25,7 @@ import { sourceOf, valueOf } from '../../core/tsx-values.ts';
 import { attributes, keyEdit, tsxParams, type KeyAsk } from './tsx-keys';
 
 import type { Params, Param, Stop } from '../param-data';
+import { errorWords } from './error-words';
 export type { Param, Params, ParamType, Stop } from '../param-data';
 
 /** The element in front, at the document's version: what the sync is aimed at (params-sync.ts). */
@@ -384,7 +385,7 @@ function change(input: Omit<RpcInput<'set_param'>, 'composition' | 'element'>, n
     .catch((e: Error) =>
       w.run(() => {
         undraftIf(name, v);
-        tell(e.message);
+        tell(errorWords(e));
         return false;
       }),
     );

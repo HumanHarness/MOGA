@@ -271,16 +271,6 @@ timeline.said_here:
   de: '%{n} Rückmeldungen hier'
   fr: '%{n} retours ici'
   pt: '%{n} comentários aqui'
-timeline.changed_since:
-  en: 'This clip was just changed elsewhere; your trim was not written'
-  zh: '这段刚被别处改过，这次裁剪没有写入'
-  zh-Hant: '這段剛被別處改過，這次裁剪沒有寫入'
-  ja: 'このクリップは他の場所で変更されたため、トリムは書き込まれませんでした'
-  ko: '이 클립이 방금 다른 곳에서 바뀌어 자르기를 쓰지 않았습니다'
-  es: 'Este clip acaba de cambiar en otro lugar; tu recorte no se escribió'
-  de: 'Dieser Clip wurde gerade anderswo geändert; dein Trimmen wurde nicht geschrieben'
-  fr: 'Ce clip vient d’être modifié ailleurs ; votre découpe n’a pas été écrite'
-  pt: 'Este clipe acabou de ser alterado em outro lugar; seu corte não foi gravado'
 timeline.empty_title:
   en: 'No clips yet'
   zh: '还没有片段'

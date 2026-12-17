@@ -3,13 +3,14 @@ import { outUrl, rpc, WEB } from '../api';
 import { here, scoped } from '../scope';
 import { info, tellError } from '../store';
 import { saveFile } from './save-file';
+import { errorWords } from './error-words';
 
 export const exportSuccess = scoped<{ text: string; path?: string } | null>(null);
 export const fileName = (path: string) => path.split(/[\\/]/).pop()!;
 
 export const reveal = (path: string) => {
   const w = here();
-  return rpc('reveal', { path }, w).catch((e: Error) => w.run(() => tellError(e.message, e)));
+  return rpc('reveal', { path }, w).catch((e: Error) => w.run(() => tellError(errorWords(e), e)));
 };
 
 /** The operation has finished writing. In a browser the download must also succeed before showing success. */

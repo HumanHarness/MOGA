@@ -11,6 +11,7 @@ import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { fileOf } from './tsx-camera.ts';
 import { checked } from './tsx-ops.ts';
 import { fpsOf, seconds } from './tsx-timeline.ts';
+import { refused } from '../../core/error-code.ts';
 
 export const SPEED_OPERATIONS: Operation[] = [
   {
@@ -34,10 +35,10 @@ export const SPEED_OPERATIONS: Operation[] = [
       return checked(ctx, rel, () => {
         const { tree } = readTsx(ctx.project.dir, rel);
         const r = setSpeed(tree, i.element as string, Number(i.speed), (i.keep as SpeedKeep | undefined) ?? 'source');
-        if (!r.ok) throw new Error(r.why);
+        if (!r.ok) throw refused(r);
         writeTsxTree(ctx.project.dir, rel, r.tree);
         const f = findElement(r.tree, i.element as string);
-        if ('why' in f) throw new Error(f.why);
+        if ('why' in f) throw refused(f);
         const w = windowOf(r.tree, f.path);
         return { element: f.el.id, speed: Number(i.speed), ...('why' in w ? {} : { start: +w.start.toFixed(6), end: +w.end.toFixed(6) }) };
       });
@@ -65,7 +66,7 @@ export const SPEED_OPERATIONS: Operation[] = [
         const { tree } = readTsx(ctx.project.dir, rel);
         const fps = fpsOf(tree);
         const r = freezeFrame(tree, i.element as string, seconds(i.at as number | string, fps), i.duration === undefined ? 2 : Number(i.duration));
-        if ('why' in r) throw new Error(r.why);
+        if ('why' in r) throw refused(r);
         writeTsxTree(ctx.project.dir, rel, r.tree);
         const g = findElement(r.tree, r.element);
         const w = 'why' in g ? g : windowOf(r.tree, g.path);

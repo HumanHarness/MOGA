@@ -7,6 +7,7 @@ import { base, rpc, server } from '../api';
 import { here, scopedComputed } from '../scope';
 import { tell } from '../store';
 import type { ComboItem } from '../ui/combo';
+import { errorWords } from './error-words';
 
 /** A design token as list_tokens gives it: its value in the scheme and theme asked for, light and dark, whether the
  * project sets it and how many places use it. */
@@ -131,7 +132,7 @@ export async function pickFont(value: string): Promise<boolean> {
     fonts.set({ project: [...untracked(fonts).project, r.family], system });
     return true;
   } catch (e) {
-    tell(String((e as Error).message ?? e));
+    tell(errorWords(e));
     return false;
   }
 }
