@@ -83,6 +83,7 @@ function pickStep(r: () => number, tree: TsxTree): Step {
     () => ({ op: 'add_track', input: { at: Math.floor(r() * (ls.length + 1)) } }),
     () => ({ op: 'move_track', input: { track, to: Math.floor(r() * ls.length) } }),
     () => ({ op: 'delete_track', input: { track } }),
+    () => ({ op: 'close_gaps', input: { track, ...(r() < 0.5 ? { at: +(r() * 12).toFixed(2) } : {}) } }),
     () => ({ op: 'set_track', input: { tracks: [track], [pick(['off', 'solo', 'muted', 'locked', 'sync'])]: r() < 0.5 } }),
     () => ({ op: 'separate_audio', input: { elements: [videos.length ? pick(videos) : clip] } }),
     () => ({ op: 'slip_elements', input: { elements: [clip], by: Math.round(r() * 20 - 10) } }),
