@@ -1,0 +1,140 @@
+diff --git a/crates/nsh-engine/src/lib.rs b/crates/nsh-engine/src/lib.rs
+index 163afbe..45f3bdc 100644
+--- a/crates/nsh-engine/src/lib.rs
++++ b/crates/nsh-engine/src/lib.rs
+@@ -2095,6 +2095,7 @@ enum Message {
+     /// Calls back with the core's work so far
+     /// ([`EngineControl::work_counts`]).
+     WorkCounts(Box<dyn FnOnce(nsh_core::WorkCounts) + Send>),
++    Memory(Box<dyn FnOnce(perf::MemorySample) + Send>),
+     /// Sent by a dropped [`Engine`] (there is none in WebAssembly).
+     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+     Shutdown,
+@@ -2541,6 +2542,13 @@ impl EngineControl {
+         let _ = self.tx.send(Message::WorkCounts(Box::new(done)));
+     }
+ 
++    /// Collects the JS heap's cycles, then calls back with what the app
++    /// holds (diagnostics: leak checks).
++    #[doc(hidden)]
++    pub fn memory(&self, done: impl FnOnce(perf::MemorySample) + Send + 'static) {
++        let _ = self.tx.send(Message::Memory(Box::new(done)));
++    }
++
+     /// The user gave the surface input with `modality`: a pointer, finger
+     /// or pen going down, or a key pressed (not a modifier alone). Called
+     /// for every such event, before the platform acts on it, so it reaches
+@@ -6253,6 +6261,18 @@ fn handle<M: TextEngine>(
+             }
+         }
+         Message::WorkCounts(done) => done(state.core.work_counts()),
++        Message::Memory(done) => {
++            let (js_heap, js_objects) = script.map_or((0, 0), |script| {
++                script.collect_garbage();
++                script.heap_usage()
++            });
++            done(perf::MemorySample {
++                js_heap,
++                js_objects,
++                nodes: state.core.node_count() as u64,
++                node_ids: state.core.node_id_room() as u64,
++            });
++        }
+         // The driver handles it ([`Driver::handle`]), and keeps the ones
+         // sent before it started for after the first frame.
+         Message::Advance(..) | Message::Flush(..) | Message::HoldClock(..) => {
+diff --git a/crates/nsh-testing/src/driver.rs b/crates/nsh-testing/src/driver.rs
+index a7b3210..97f0772 100644
+--- a/crates/nsh-testing/src/driver.rs
++++ b/crates/nsh-testing/src/driver.rs
+@@ -217,6 +217,10 @@ pub(crate) trait Driver: Send {
+     fn work_counts(&mut self) -> Result<nsh_core::WorkCounts, String> {
+         Err(headless_only("`workCounts()`"))
+     }
++    /// What the app holds after a collection (`app.memory()`).
++    fn memory(&mut self) -> Result<nsh_engine::perf::MemorySample, String> {
++        Err(headless_only("`memory()`"))
++    }
+     /// What the app asked of the speaker, in order.
+     fn audio_calls(&mut self) -> Result<Vec<crate::headless::AudioCall>, String> {
+         Err(headless_only("`audio()`"))
+@@ -504,6 +508,10 @@ impl Driver for Headless {
+         self.catch_up();
+         Headless::work_counts(self)
+     }
++    fn memory(&mut self) -> Result<nsh_engine::perf::MemorySample, String> {
++        self.catch_up();
++        Headless::memory(self)
++    }
+     fn audio_calls(&mut self) -> Result<Vec<crate::headless::AudioCall>, String> {
+         self.catch_up();
+         Ok(Headless::audio_calls(self))
+diff --git a/crates/nsh-testing/src/headless/mod.rs b/crates/nsh-testing/src/headless/mod.rs
+index b2289b7..09dd211 100644
+--- a/crates/nsh-testing/src/headless/mod.rs
++++ b/crates/nsh-testing/src/headless/mod.rs
+@@ -1484,6 +1484,15 @@ impl Headless {
+     /// ([`nsh_core::WorkCounts`]), the steps taken so far all of it: counts
+     /// that only the app and the steps decide, which a test holds to a
+     /// number where a timing would vary with the machine.
++    pub fn memory(&self) -> Result<nsh_engine::perf::MemorySample, String> {
++        let (tx, rx) = crossbeam_channel::bounded(1);
++        self.engine.control().memory(move |m| {
++            let _ = tx.send(m);
++        });
++        rx.recv_timeout(WAIT)
++            .map_err(|_| "the app's engine did not answer with its memory".to_string())
++    }
++
+     pub fn work_counts(&self) -> Result<nsh_core::WorkCounts, String> {
+         let (tx, rx) = crossbeam_channel::bounded(1);
+         self.engine.control().work_counts(move |counts| {
+diff --git a/crates/nsh-testing/src/module.rs b/crates/nsh-testing/src/module.rs
+index 1a8dd9d..3789461 100644
+--- a/crates/nsh-testing/src/module.rs
++++ b/crates/nsh-testing/src/module.rs
+@@ -1111,6 +1111,23 @@ pub struct WorkCounts {
+     pub text_measures: f64,
+ }
+ 
++/// What the app holds after a collection, and the process' resident memory.
++#[derive(Debug, Clone, PartialEq, JsObject)]
++pub struct MemoryUse {
++    pub js_heap: f64,
++    pub js_objects: f64,
++    pub nodes: f64,
++    pub node_ids: f64,
++    pub rss: f64,
++}
++
++fn rss_bytes() -> f64 {
++    std::fs::read_to_string("/proc/self/statm")
++        .ok()
++        .and_then(|s| s.split_whitespace().nth(1)?.parse::<f64>().ok())
++        .map_or(0.0, |pages| pages * 4096.0)
++}
++
+ impl From<nsh_core::WorkCounts> for WorkCounts {
+     fn from(counts: nsh_core::WorkCounts) -> Self {
+         WorkCounts {
+@@ -3202,6 +3219,20 @@ impl App {
+         self.with(|app| Ok(app.work_counts()?.into()))
+     }
+ 
++    /// Collects the JS heap, then what the app holds. Headless runs only.
++    pub fn memory(&self) -> Result<MemoryUse, JsError> {
++        self.with(|app| {
++            let m = app.memory()?;
++            Ok(MemoryUse {
++                js_heap: m.js_heap as f64,
++                js_objects: m.js_objects as f64,
++                nodes: m.nodes as f64,
++                node_ids: m.node_ids as f64,
++                rss: rss_bytes(),
++            })
++        })
++    }
++
+     /// What the app asked of the speaker (`Sound`, `AudioPlayer`), in
+     /// order. Headless apps play sound: sounds decode as WAV (their length
+     /// from the header; anything else fails with `decode`), players play a
