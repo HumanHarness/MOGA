@@ -256,6 +256,7 @@ test/param-looks.test.ts
 test/params-sync.test.ts
 test/params.test.ts
 test/path.test.ts
+test/pen.test.ts
 test/perf-lint.test.ts
 test/performance-keys.test.ts
 test/pick-under.test.ts
