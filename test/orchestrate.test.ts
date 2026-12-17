@@ -141,10 +141,7 @@ test('an operation names its elements: element, elements, layer, and the ids in 
 });
 
 test("an orchestrator's toolset is its assignment tools and asking, with reads only in the reads arm: nothing that edits", () => {
-  const all = [
-    ...orchestratorTools(true),
-    ...['get_composition', 'look', 'edit_elements', 'put_composition', 'ask_person', 'search'].map((name) => ({ name, inputSchema: {} })),
-  ];
+  const all = [...orchestratorTools(true), ...['read', 'look', 'edit_elements', 'write', 'ask_person', 'search'].map((name) => ({ name, inputSchema: {} }))];
   const names = () =>
     toolset(all as never, '', undefined, 'orchestrate')
       .functions()
@@ -154,7 +151,7 @@ test("an orchestrator's toolset is its assignment tools and asking, with reads o
   assert.deepEqual(names(), own);
   process.env.MOGA_ORCHESTRATOR_READS = '1';
   try {
-    assert.deepEqual(names(), [...own, 'get_composition', 'look', 'search'].sort());
+    assert.deepEqual(names(), [...own, 'look', 'read', 'search'].sort());
   } finally {
     delete process.env.MOGA_ORCHESTRATOR_READS;
   }

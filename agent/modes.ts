@@ -1,7 +1,7 @@
 // Modes (DP8, experiment): a conversation for a small model that builds and changes a film from the project's
 // components alone (compose), or edits it from its media (edit). The full toolset is design. It sends the file tools
 // that read and change a composition's TSX (issue #1856) and a few of MOGA's operations (an element's values, a
-// camera's plan, shared controls, links), each with a schema cut to what it needs, and a short system prompt
+// camera's plan, links), each with a schema cut to what it needs, and a short system prompt
 // that lists the components, so a turn reads a few thousand tokens instead of tens of thousands and has fewer ways to
 // go wrong. Everything else (look, search, files, presets, taste, feedback) is out of reach. Compositions are TSX
 // files (issue #1375).
@@ -15,7 +15,7 @@ export const MODES = ['compose', 'edit'] as const;
 export const modeOf = (m: unknown): ChatMode | undefined => (m === 'compose' || m === 'lite' ? 'compose' : m === 'edit' || m === 'cut' ? 'edit' : undefined);
 export type ChatMode = (typeof MODES)[number];
 /** The operations a mode's conversation sends, and nothing else. */
-export const MODE_TOOLS = ['read', 'edit', 'write', 'get_composition', 'element_params', 'add_null', 'link_value', 'link'];
+export const MODE_TOOLS = ['read', 'edit', 'write', 'element_params', 'camera_rig', 'link'];
 
 /** The schemas the model reads in a mode, written for it; the operation still checks its own full one. */
 const SCHEMAS: Record<string, { description: string; parameters: unknown }> = {
@@ -33,16 +33,17 @@ const SCHEMAS: Record<string, { description: string; parameters: unknown }> = {
       },
     },
   },
-  get_composition: {
-    description: 'Read a composition in full, or one element of it.',
+  camera_rig: {
+    description:
+      "Which Camera films at a time: with cuts, the active one, the cuts and gaps with their [start,end) frames and each camera's local and world pose; with camera, that one even while another films.",
     parameters: {
       type: 'object',
-      required: ['name'],
+      required: ['composition'],
       properties: {
-        name: { type: 'string', description: 'Composition name' },
-        element: { type: 'string', description: 'Element id' },
-        cameras: { type: 'boolean', description: 'Read Camera layers, cuts, local.orient, local.target and world.forward' },
-        frame: { type: 'integer', minimum: 0 },
+        composition: { type: 'string' },
+        at: { type: 'number', minimum: 0, description: 'Seconds' },
+        camera: { type: 'string', description: 'Camera id' },
+        cuts: { type: 'boolean' },
       },
     },
   },
@@ -84,9 +85,9 @@ const TOOLS = `- A composition is a TSX file, compositions/<name>.tsx: export de
 - Change it with edit: every change in one call (attributes, start and duration, keyframes, elements added or removed, order), each oldText quoted exactly from the file; keep the ids of what you do not remove. write only a new file or a whole rewrite. Each write answers what the compiler refuses in it: fix that next.
 - Use element_params to find an element's values and keys.
 - Reference a property with link {composition, element, attr, t}, or a saved change with link {composition, diff}. For a comparison give link {compare,t} with 2-4 explicit saved versions in order. These open from a chip in chat.
-- For TSX cuts use get_composition {name, cameras:true, frame} for active id, gaps and effective [start,end) frames. Use element to inspect one Camera even while another films. For path orientation give it a moving position and orient="path" with no target. Check world.forward at turns. Rotation offsets remain editable.
+- For TSX cuts use camera_rig {composition, at, cuts:true} for the active camera, gaps and effective [start,end) frames. Add camera to inspect one Camera even while another films. For path orientation give it a moving position and orient="path" with no target. Check world.forward at turns. Rotation offsets remain editable.
 - For an orbit in TSX put a Null at the subject, key its rotateY and parent a Camera to it with local x/y zero and z equal to lens in pixels. scaleZ changes the orbit radius. Link to the Null’s rotateY at a key frame.
-- For shared TSX controls, add_null with controls (type and default), inspect element_params, then link_value with element, attr and source {element, attr}. For several inputs use expression e.g. prop("rig","turn") + prop("rig","bias"). Keep keys, pass expected when replacing a link. Use link to cite the edited attribute.
+- For shared TSX controls write <Null id="rig" controls={{"turn":{"type":"number","default":8}}} /> before what it drives, and drive an attribute with an expression: yaw={t => prop("rig","turn")}; several inputs: prop("rig","turn") + prop("rig","bias"). element_params shows what drives what. Use link to cite the edited attribute.
 - For a TSX control mapping read element_params first, then element_params with proposeMapping (attr, driver, driverAttr from drivers, high, curve): its value is the attribute's new text and expected the text it replaces; write it into the file with edit. Keep the control and its keys. Never replace a driven attribute with a plain value or keyframes.`;
 const CLOSING = `Do the whole request in as few calls as you can. Pass your reply (a line or two, in the person's language: what you made or changed) as reply on the last call. When the turn ends, lint checks what changed and sends back errors: fix them.`;
 

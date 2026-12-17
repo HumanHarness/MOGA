@@ -7,13 +7,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parse } from 'yaml';
 import { OPERATIONS } from '../ops/registry.ts';
-import { STUDIO_ONLY } from '../agent/toolset.ts';
+import { AGENT_OPS } from '../agent/toolset.ts';
 
 const words = (file: string) => parse(fs.readFileSync(new URL(`../studio/locales/${file}.yml`, import.meta.url), 'utf8')) as Record<string, unknown>;
 
 test('an operation an agent can call has a title for its card', () => {
   const tool = words('tool');
-  const missing = OPERATIONS.filter((o) => !STUDIO_ONLY.has(o.name) && !tool[`tool.${o.name}`]).map((o) => o.name);
+  const missing = OPERATIONS.filter((o) => AGENT_OPS.has(o.name) && !tool[`tool.${o.name}`]).map((o) => o.name);
   assert.deepEqual(missing, []);
 });
 

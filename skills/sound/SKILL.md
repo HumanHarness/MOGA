@@ -4,7 +4,7 @@ kind: guide
 description: A film with music, a beat, sound effects or a voice, or a music-led film such as a lyric video, beat-cut edit or visualizer. Read before adding sound, to plan it from the picture's own timeline and land hits on the frame.
 ---
 
-Sound is planned from the same timeline as the picture, never typed as a second list of times. Every sound besides a video's own is an audio element: `add_sound { composition, src, at, in, dur, volume, fadeIn, fadeOut }` with a file under `media/` (`import_file` first; search kind media for what the project has). A video element's own sound plays with it (its props `volume`, `fadeIn`, `fadeOut`, keyframed `volume` for a duck; `muted: true` to silence it): never add a video's file as an audio element too, or it plays twice.
+Sound is planned from the same timeline as the picture, never typed as a second list of times. Every sound besides a video's own is an audio element: `<Audio id="music" src="media/music.wav" start={2} offset={1} duration={6} volume={0.3} fadeIn={0.2} fadeOut={1} />` with a file under `media/` (`import_file` first; search kind media for what the project has). A video element's own sound plays with it (its props `volume`, `fadeIn`, `fadeOut`, keyframed `volume` for a duck; `muted={true}` to silence it): never add a video's file as an audio element too, or it plays twice.
 
 ## 1. Plan the layers
 
@@ -17,8 +17,8 @@ When the person said nothing about sound, music plus a few effects usually help;
 
 ## 2. One timing source
 
-- With a song, the song decides the timing. Set the composition's `meta.bpm` to its tempo so times can be written in beats (`"4b"`); align bar one with `at` and `in`. Timing the person gives (beats, lyric times) is used as given.
-- Without a song, write the cue map from the picture: the times of the section changes and hits come from the composition (`elements_at`, the keyframes you wrote), and each effect's `at` is that time.
+- With a song, the song decides the timing. Convert beats to seconds (60 / BPM per beat) and align bar one with `start` and `offset`. Timing the person gives (beats, lyric times) is used as given.
+- Without a song, write the cue map from the picture: the times of the section changes and hits come from the composition (`timeline`, the keyframes you wrote), and each effect's `start` is that time.
 - A hit lands on its frame: the contact, the cut or the peak of a pop is exactly on the cue; its anticipation starts before.
 
 ## 3. What lands where
