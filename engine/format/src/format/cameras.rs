@@ -1,6 +1,6 @@
 //! Camera layer intervals, in composition frames. Consult the same predicate and stack
 //! as contents(). Static cameras need one sample per cut, not one per frame.
-use super::{At, Comp, Kind, Node, Param, Scope, Value, filming, sample_path};
+use super::{At, Comp, Kind, Node, Param, Scope, Value, filming, sample_path, shifted};
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -98,7 +98,7 @@ impl Comp {
             let mut hi = frames;
             while lo < hi {
                 let m = lo + (hi - lo) / 2;
-                if self.time_of(m) + 1e-9 < time {
+                if self.time_of(m) < time {
                     lo = m + 1
                 } else {
                     hi = m
@@ -114,7 +114,10 @@ impl Comp {
                 .props
                 .contains_key("duration")
                 .then(|| c.num("duration", sample, 0.));
-            let span = [first(start), duration.map_or(frames, |d| first(start + d))];
+            let span = [
+                first(start),
+                duration.map_or(frames, |d| first(shifted(start, d, self.fps))),
+            ];
             edges.extend(span);
             dynamic |= ["start", "duration", "when"]
                 .iter()
@@ -248,6 +251,17 @@ mod tests {
                 .iter()
                 .any(|d| d.code == "camera-orient-target" && d.message.contains("remove target"))
         );
+    }
+
+    #[test]
+    fn camera_spans_match_the_drawn_frame_window() {
+        let c = film(r#"<Camera id="cut" start="3f" duration="6f" lens={600} />"#);
+        let plan = c.cameras(9);
+        assert_eq!(plan.cameras[0].span, [3, 9]);
+        assert_eq!(plan.cameras[0].effective, [[3, 9]]);
+        assert!(plan.active.is_none());
+        let before = c.time_of(9) - 1. / crate::time::TICKS as f64;
+        assert!(super::filming(&c.nodes, before.into()).is_some());
     }
 
     #[test]

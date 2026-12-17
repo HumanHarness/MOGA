@@ -60,17 +60,35 @@ use crate::time::{Rate, TICKS, ticks};
 // ---------------------------------------------------------------------------------------------------------------------
 // what compiles
 
-/// The start of the frame that holds `t`, at `rate`: counted in whole ticks, so 29.97 never drifts and a time a
-/// frame starts at is that frame's (a hair below it, from arithmetic in seconds, still is).
+/// Change clocks in whole ticks when possible. At rates such as 29 fps, frame
+/// boundaries fall between ticks. Add frame indices for two exact frame times.
+/// A sample even one tick earlier must stay earlier. Leave subframes in seconds.
+pub(crate) fn shifted(t: f64, by: f64, fps: f64) -> f64 {
+    if by == 0.0 || t == 0.0 || !by.is_finite() || !t.is_finite() {
+        return t + by;
+    }
+    let seconds = |n: i64| n as f64 / TICKS as f64;
+    let (a, b) = (ticks(t), ticks(by));
+    if seconds(a) == t
+        && seconds(b) == by
+        && let Some(sum) = a.checked_add(b)
+    {
+        return seconds(sum);
+    }
+    let rate = Rate::from_f64(fps);
+    let (i, j) = (rate.nearest_frame(a), rate.nearest_frame(b));
+    if rate.seconds(i) == t && rate.seconds(j) == by {
+        rate.seconds(i + j)
+    } else {
+        t + by
+    }
+}
+
+/// The start of the frame that holds `t`. A nonstandard rate can put an
+/// exact frame boundary between ticks, just after its nearest tick.
 fn on_frame(rate: Rate, t: f64) -> f64 {
     let f = rate.frame_at(ticks(t));
-    // a time within a millionth of a second of the next frame's start is that frame (seconds summed in f64)
-    let f = if rate.tick_of(f + 1) - ticks(t) <= TICKS / 1_000_000 {
-        f + 1
-    } else {
-        f
-    };
-    rate.seconds(f)
+    rate.seconds(if rate.seconds(f + 1) <= t { f + 1 } else { f })
 }
 
 /// A composition, compiled: the engine's own representation, evaluated at any time by [`Comp::frame`].
@@ -2243,6 +2261,8 @@ pub enum Expr {
     LayoutArg(usize, usize),
     /// a keyframed value an instance gave a parameter
     Keys(Arc<Vec<Key>>),
+    /// The expression's own keys, shifted with its element. Referenced inputs keep their clock.
+    LocalKeys(Arc<Vec<Key>>),
     Neg(Box<Expr>),
     Bin(Op, Box<Expr>, Box<Expr>),
     Call(Func, Vec<Expr>),
@@ -2700,16 +2720,28 @@ fn live_index(id: &Arc<str>, field: usize) -> u32 {
     i as u32
 }
 
-/// Keyframes at `t`, their live keys read on this frame.
+#[derive(Clone, Copy)]
+struct Start {
+    seconds: f64,
+    rate: Rate,
+}
+
+impl Start {
+    fn later(self, t: f64) -> f64 {
+        shifted(t, self.seconds, self.rate.fps())
+    }
+}
+
 /// An element's values written in its own time, read on its container's clock from here on: what the engine draws
 /// asks for a value at its container's time, and only what it holds is drawn at its own (`Node::group_time`).
-fn own_time(props: &mut Props) {
-    let Some(&Param::Fixed(Value::Num(s))) = props.get("start") else {
+fn own_time(props: &mut Props, rate: Rate) {
+    let Some(&Param::Fixed(Value::Num(seconds))) = props.get("start") else {
         return;
     };
-    if s == 0.0 {
+    if seconds == 0.0 {
         return;
     }
+    let s = Start { seconds, rate };
     for (k, v) in props.iter_mut() {
         if !matches!(*k, "start" | "duration") && !life_curve(k) {
             *v = retimed(v, s);
@@ -2717,11 +2749,11 @@ fn own_time(props: &mut Props) {
     }
 }
 
-/// Keys each `s` seconds later.
-fn later(keys: &[Key], s: f64) -> Vec<Key> {
+/// Keys on the container clock, shifted by the element's start.
+fn later(keys: &[Key], s: Start) -> Vec<Key> {
     keys.iter()
         .map(|k| Key {
-            at: k.at + s,
+            at: s.later(k.at),
             ..k.clone()
         })
         .collect()
@@ -2729,12 +2761,12 @@ fn later(keys: &[Key], s: f64) -> Vec<Key> {
 
 /// A value written in an element's own time, read on its container's clock: the element starts `s` seconds in, so its
 /// keys are `s` later and its expressions read `t − s` (tsx-format.md, an element's own time).
-fn retimed(p: &Param, s: f64) -> Param {
+fn retimed(p: &Param, s: Start) -> Param {
     let program = |q: &Program| {
         q.written()
             .map_or_else(|| q.clone(), |e| Program::new(&e.retimed(s)))
     };
-    fn colour(c: &ColorExpr, s: f64, program: &dyn Fn(&Program) -> Program) -> ColorExpr {
+    fn colour(c: &ColorExpr, s: Start, program: &dyn Fn(&Program) -> Program) -> ColorExpr {
         match c {
             ColorExpr::Of(p) => ColorExpr::Of(retimed(p, s)),
             ColorExpr::Hsl(p) => ColorExpr::Hsl(p.each_ref().map(program)),
@@ -2759,7 +2791,7 @@ fn retimed(p: &Param, s: f64) -> Param {
                 .keys
                 .iter()
                 .map(|k| PathKey {
-                    at: k.at + s,
+                    at: s.later(k.at),
                     ..k.clone()
                 })
                 .collect(),
@@ -2768,15 +2800,17 @@ fn retimed(p: &Param, s: f64) -> Param {
         Param::Expr(q) => Param::Expr(program(q)),
         Param::Colors(v) => Param::Colors(
             v.iter()
-                .map(|(at, c, e, w)| (at + s, c.clone(), e.clone(), w.clone()))
+                .map(|(at, c, e, w)| (s.later(*at), c.clone(), e.clone(), w.clone()))
                 .collect(),
         ),
-        Param::Steps(v) => Param::Steps(v.iter().map(|(at, x)| (at + s, x.clone())).collect()),
+        Param::Steps(v) => {
+            Param::Steps(v.iter().map(|(at, x)| (s.later(*at), x.clone())).collect())
+        }
         Param::PathOf(f) => f.map(program),
         Param::Outlines(keys) => Param::Outlines(Arc::new(
             keys.iter()
                 .map(|k| OutlineKey {
-                    at: k.at + s,
+                    at: s.later(k.at),
                     ..k.clone()
                 })
                 .collect(),
@@ -2879,6 +2913,8 @@ fn lay(id: &str, x: Option<[f64; 2]>, size: [f64; 2]) {
 pub enum Op {
     Add,
     Sub,
+    /// A change of clock inserted by the compiler. Written subtraction keeps its numeric meaning.
+    Elapsed(Rate),
     Mul,
     Div,
     Rem,
@@ -3131,7 +3167,7 @@ impl Program {
                 | Expr::Text(..)
                 | Expr::Sum(..)
                 | Expr::TextAt(..) => code.push(Inst::Num(0.0)),
-                Expr::Keys(k) => {
+                Expr::Keys(k) | Expr::LocalKeys(k) => {
                     code.push(Inst::Keys(tb.keys.len()));
                     tb.keys.push(k.clone());
                 }
@@ -3315,6 +3351,7 @@ fn bin(op: Op, a: f64, b: f64) -> f64 {
     match op {
         Op::Add => a + b,
         Op::Sub => a - b,
+        Op::Elapsed(rate) => shifted(a, -b, rate.fps()),
         Op::Mul => a * b,
         Op::Div => a / b,
         Op::Rem => a % b,
@@ -3576,10 +3613,15 @@ impl Expr {
     /// The same value read by an element whose own time starts `s` seconds into its container's: `t` (its own time)
     /// is the container's less `s`, and keys looped at `t` are `s` later. A key read at another time (`valueAt`)
     /// keeps its own time, as its argument does.
-    fn retimed(&self, s: f64) -> Expr {
+    fn retimed(&self, s: Start) -> Expr {
         let go = |a: &Expr| Box::new(a.retimed(s));
         match self {
-            Expr::T => Expr::Bin(Op::Sub, Box::new(Expr::T), Box::new(Expr::Num(s))),
+            Expr::T => Expr::Bin(
+                Op::Elapsed(s.rate),
+                Box::new(Expr::T),
+                Box::new(Expr::Num(s.seconds)),
+            ),
+            Expr::LocalKeys(k) => Expr::LocalKeys(Arc::new(later(k, s))),
             Expr::Loop(k, how, out, n) => Expr::Loop(Arc::new(later(k, s)), *how, *out, *n),
             Expr::Neg(a) => Expr::Neg(go(a)),
             Expr::Bin(op, a, b) => Expr::Bin(*op, go(a), go(b)),
@@ -3636,7 +3678,7 @@ impl Expr {
             | Expr::Text(..)
             | Expr::Sum(..)
             | Expr::TextAt(..) => 0.0,
-            Expr::Keys(k) => sample_keys(k, t),
+            Expr::Keys(k) | Expr::LocalKeys(k) => sample_keys(k, t),
             Expr::Size(id, f) => laid_of(id, *f),
             Expr::Measure(id, f) => measure_of(id, *f),
             Expr::Span(id, SpanText::Found(runs), f) => span_of(
@@ -6109,7 +6151,7 @@ impl Compiler<'_, '_> {
             .iter()
             .map(|(_, n)| {
                 let start = fixed(n, "start").unwrap_or(0.0);
-                let stop = fixed(n, "duration").map_or(end, |d| start + d);
+                let stop = fixed(n, "duration").map_or(end, |d| shifted(start, d, self.rate.fps()));
                 (frame(start), frame(stop))
             })
             .collect();
@@ -6276,7 +6318,7 @@ impl Compiler<'_, '_> {
             props.entry(key).or_insert(value);
         }
         if timed_kind(kind) {
-            own_time(&mut props);
+            own_time(&mut props, self.rate);
         }
         let id = id.unwrap_or_default();
         self.remember_inputs(&id, &props, None);
@@ -6322,7 +6364,10 @@ impl Compiler<'_, '_> {
             let clip = match (kind, fixed("start"), fixed("duration")) {
                 (Kind::Group, start, duration) if start.is_some() || duration.is_some() => {
                     let start = start.unwrap_or(0.0);
-                    (start, duration.unwrap_or((outer.1 - start).max(0.0)))
+                    (
+                        start,
+                        duration.unwrap_or(shifted(outer.1, -start, self.rate.fps()).max(0.0)),
+                    )
                 }
                 _ => outer,
             };
@@ -6529,7 +6574,9 @@ impl Compiler<'_, '_> {
             };
             props.insert(
                 "duration",
-                Param::Fixed(Value::Num((clip.1 - start).max(0.0))),
+                Param::Fixed(Value::Num(
+                    shifted(clip.1, -start, self.rate.fps()).max(0.0),
+                )),
             );
         }
         // what it holds counts from its own start too: a group reads it in its own time, anything else on its
@@ -6541,7 +6588,10 @@ impl Compiler<'_, '_> {
             && s != 0.0
         {
             for c in &mut children {
-                c.later(s);
+                c.later(Start {
+                    seconds: s,
+                    rate: self.rate,
+                });
             }
         }
         Some(Node {
@@ -6812,7 +6862,7 @@ impl Compiler<'_, '_> {
             .into_iter()
             .filter(|(k, _)| !c.params.iter().any(|d| d.name == *k))
             .collect();
-        own_time(&mut own);
+        own_time(&mut own, self.rate);
         // its own time: from its `start` for its `duration`, or to the end of the clip it is in
         let fixed = |k: &str| match own.get(k) {
             Some(Param::Fixed(Value::Num(v))) => Some(*v),
@@ -6821,10 +6871,10 @@ impl Compiler<'_, '_> {
         let start = fixed("start").unwrap_or(0.0);
         nums.push(match (fixed("duration"), self.clip.last()) {
             (Some(d), _) => Expr::Num(d),
-            (None, Some(c)) => Expr::Num((c.1 - start).max(0.0)),
+            (None, Some(c)) => Expr::Num(shifted(c.1, -start, self.rate.fps()).max(0.0)),
             // inside another component, outside a group of its own: to the end of that one's instance
             (None, None) => Expr::Bin(
-                Op::Sub,
+                Op::Elapsed(self.rate),
                 Box::new(Expr::Arg(ARG_DURATION)),
                 Box::new(Expr::Num(start)),
             ),
@@ -8620,7 +8670,7 @@ impl Compiler<'_, '_> {
                     .map(|(_, e)| e.clone())
             }
             Expression::Identifier(i) if i.name == "value" && self.own.is_some() => {
-                Some(Expr::Keys(self.own.clone()?))
+                Some(Expr::LocalKeys(self.own.clone()?))
             }
             Expression::Identifier(i)
                 if (i.name == "duration" || i.name == "start")
@@ -8843,7 +8893,7 @@ impl Compiler<'_, '_> {
                 let k = self.keys(arr, spec, el, "");
                 self.out.editable.truncate(before);
                 match k? {
-                    Param::Keys(k) => Some(Expr::Keys(Arc::new(k))),
+                    Param::Keys(k) => Some(Expr::LocalKeys(Arc::new(k))),
                     _ => None,
                 }
             }
@@ -11869,12 +11919,12 @@ impl Node {
     /// Read on a clock `s` seconds earlier than the one it was written on (it is in something that starts `s` into
     /// its container's time): its values, its own start, and what it holds; a group's own time takes what it holds
     /// along with it.
-    fn later(&mut self, s: f64) {
+    fn later(&mut self, s: Start) {
         let timed = timed_kind(self.kind);
         for (k, v) in self.props.iter_mut() {
             match (*k, &*v) {
                 ("start", Param::Fixed(Value::Num(at))) if timed => {
-                    *v = Param::Fixed(Value::Num(at + s));
+                    *v = Param::Fixed(Value::Num(s.later(*at)));
                 }
                 ("start" | "duration", _) if timed => {}
                 _ if life_curve(k) => {}
@@ -11883,7 +11933,8 @@ impl Node {
         }
         if self.kind == Kind::Group {
             if !self.props.contains_key("start") {
-                self.props.insert("start", Param::Fixed(Value::Num(s)));
+                self.props
+                    .insert("start", Param::Fixed(Value::Num(s.seconds)));
             }
         } else {
             for c in &mut self.children {
@@ -11898,18 +11949,18 @@ impl Node {
         // nothing of it outside its own time, from `start` for `duration` (a trim's `start` is a share of its path)
         if self.kind != Kind::Trim
             && let Some(start) = self.window_start()
-            && (t.t < start || t.t >= start + self.num("duration", t, f64::INFINITY))
+            && (t.t < start || t.t >= shifted(start, self.num("duration", t, f64::INFINITY), t.fps))
         {
             return false;
         }
         !self.props.contains_key("when") || truthy(self.num("when", t, 1.0))
     }
 
-    /// Where its own time starts on its container's clock, when it has a time of its own written.
+    /// Groups and cameras start at zero even without an explicit window.
     #[inline(always)]
     fn window_start(&self) -> Option<f64> {
         match (self.prop("start"), self.prop("duration")) {
-            (None, None) => None,
+            (None, None) if !matches!(self.kind, Kind::Group | Kind::Camera) => None,
             (Some(Param::Fixed(Value::Num(s))), _) => Some(*s),
             _ => Some(0.0),
         }
@@ -11924,13 +11975,13 @@ impl Node {
             return self.num("time", t, 0.0);
         }
         let ran = match self.prop("speed") {
-            None => t.t - start,
+            None => shifted(t.t, -start, t.fps),
             Some(Param::Keys(keys)) if keys.iter().all(|k| k.live.is_none()) => {
                 crate::eval::keys::integral(keys, start, t.t)
             }
-            Some(_) => (t.t - start) * self.num("speed", t, 1.0),
+            Some(_) => shifted(t.t, -start, t.fps) * self.num("speed", t, 1.0),
         };
-        self.num("offset", t, 0.0) + ran
+        shifted(ran, self.num("offset", t, 0.0), t.fps)
     }
 
     /// Whether what it holds plays at its own pace: no time remap, and a speed of 1 throughout.
@@ -13529,7 +13580,7 @@ impl Node {
                     || src.starts_with("https://")
                     || src.to_ascii_lowercase().ends_with(".html");
                 // a page plays in its own time, from its start
-                let local = t.t - self.num("start", t, 0.0) + self.num("offset", t, 0.0);
+                let local = self.own_time(t, self.num("start", t, 0.0));
                 if self.str("frames").is_none() && page {
                     items.push(Item::Outside {
                         place,
@@ -13653,20 +13704,7 @@ impl Node {
                 items.push(Item::Pop);
             }
             Kind::Group => {
-                // a group's own time: nothing outside [start, start + duration), its children at
-                // (t − start) · speed + offset
-                let start = self.num("start", t, 0.0);
-                if t.t < start || t.t >= start + self.num("duration", t, f64::INFINITY) {
-                    return;
-                }
-                let inner_t = self.own_time(t, start);
-                let fps = self.num("fps", t, 0.0);
-                let (inner_t, inner_fps) = if fps > 0.0 {
-                    let rate = Rate::from_f64(fps);
-                    (on_frame(rate, inner_t), rate.fps())
-                } else {
-                    (inner_t, t.fps)
-                };
+                let local = self.group_time(t);
                 // a group places its children: T(x, y) · R · S, its opacity over all of them as one
                 let (s, c) = place.rotate.to_radians().sin_cos();
                 let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
@@ -13728,8 +13766,8 @@ impl Node {
                         .then(|| [self.num("displaceX", t, 0.0), self.num("displaceY", t, 0.0)]),
                 });
                 let inner = At {
-                    t: inner_t,
-                    fps: inner_fps,
+                    t: local.t,
+                    fps: local.fps,
                     dx: 0.0,
                     dy: 0.0,
                     size: if size.iter().all(|d| d.is_finite() && *d > 0.0) {
@@ -13741,7 +13779,7 @@ impl Node {
                     cam_prev: through.and(t.cam_prev),
                     particle_shutter: self.particle_shutter(t),
                     // seen through, its scaleZ stretches the depth of what it holds; placed, they are drawn flat
-                    depth: through.and(self.stretched(t).depth),
+                    depth: through.and(local.depth),
                     ..t
                 };
                 contents(&self.children, inner, mask.is_some(), cx, items);
@@ -14730,13 +14768,10 @@ fn stroke_outline(seen: &[(f64, f64, f64)]) -> BezPath {
 
 /// the camera filming a container at `t` (its own time): the last one whose `start` .. `start + duration` holds `t`
 fn filming(children: &[Node], t: At) -> Option<&Node> {
-    children.iter().rev().find(|c| {
-        let start = c.num("start", t, 0.0);
-        c.kind == Kind::Camera
-            && c.drawn(t)
-            && t.t + 1e-9 >= start
-            && t.t + 1e-9 < start + c.num("duration", t, f64::INFINITY)
-    })
+    children
+        .iter()
+        .rev()
+        .find(|c| c.kind == Kind::Camera && c.drawn(t))
 }
 
 /// The centre of the element `"@id"` names among `siblings`, in their container, carried by what it follows.
@@ -14946,6 +14981,154 @@ mod tests {
             let edited = write_back(src, path, 0.75).unwrap();
             assert_eq!(compile(&edited).errors(), 0, "{edited}");
         }
+    }
+
+    fn frame_cases(check: impl Fn(&Comp, i64, i64)) {
+        for fps in (1..=120)
+            .map(f64::from)
+            .chain([23.976, 29.97, 59.94, 119.88, 12.5, 29.5, 47.952])
+        {
+            for (a, b) in [
+                (1, 2),
+                (1, 5),
+                (2, 5),
+                (3, 6),
+                (5, 7),
+                (6, 3),
+                (7, 8),
+                (10, 20),
+                (15, 30),
+                (30, 45),
+                (6, 12),
+                (4, 1),
+            ] {
+                let out = compile(&format!(
+                    r##"export default (
+  <Composition id="c" duration="120f" fps={{{fps}}}>
+    <Rect id="r" start="{a}f" duration="{b}f" w={{50}} h={{50}} fill="#fff" />
+    <Text id="t" start="{a}f" text={{[{{at:0,value:"first"}},{{at:"{b}f",value:"second"}}]}}
+      x={{[{{at:0,value:10}},{{at:"{b}f",value:20,ease:"hold"}}]}}
+      y={{{{keys:[{{at:0,value:10}},{{at:"{b}f",value:20,ease:"hold"}}],expr:(value,t)=>value}}}}
+      size={{{{keys:[{{at:0,value:20}},{{at:"4f",value:100,ease:"linear"}}],expr:(value,t)=>value}}}}
+      rotate={{{{keys:[{{at:0,value:10}},{{at:"{b}f",value:20,ease:"hold"}}],expr:(value,t)=>valueAt(t)}}}} />
+    <Group id="g" start="{a}f">
+      <Text id="child" start="{b}f" duration="6f"
+        text={{[{{at:0,value:"inner first"}},{{at:"2f",value:"inner second"}}]}} />
+    </Group>
+  </Composition>
+);"##
+                ));
+                assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+                let c = out.comp.unwrap();
+                assert_eq!(c.frames(), 120);
+                check(&c, a, b);
+            }
+        }
+    }
+
+    #[test]
+    fn frame_windows_exclude_the_end() {
+        frame_cases(|c, a, b| {
+            let visible = |n| !drawn(&c.frame(c.time_of(n))).is_empty();
+            assert_eq!(
+                [a - 1, a, a + b - 1, a + b].map(visible),
+                [false, true, true, false],
+                "{} fps, {a}f + {b}f",
+                c.rate
+            );
+        });
+    }
+
+    #[test]
+    fn frame_keys_switch_at_the_local_frame() {
+        frame_cases(|c, a, b| {
+            let before = c.time_of(a + b) - 1. / TICKS as f64;
+            assert_eq!(c.value_at("t", "rotate", before), Some(10.0.into()));
+            let quarter = c.time_of(a) + c.time_of(1) / 4.;
+            let size = c.value_at("t", "size", quarter).unwrap().as_f64().unwrap();
+            assert!((size - 25.).abs() < 1e-10, "{} fps, {a}f + 0.25f", c.rate);
+            for (n, word, pos) in [
+                (a + b - 1, "first", 10.),
+                (a + b, "second", 20.),
+                (119, "second", 20.),
+            ] {
+                let frame = c.frame(c.time_of(n));
+                let text = frame.items.iter().find_map(|item| match item {
+                    Item::Text { text, place, .. } => {
+                        Some((text.as_str(), place.x, place.y, place.rotate))
+                    }
+                    _ => None,
+                });
+                assert_eq!(
+                    text,
+                    Some((word, pos, pos, pos)),
+                    "{} fps, {a}f + {b}f at {n}",
+                    c.rate
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn nested_frame_windows_and_keys_use_the_group_clock() {
+        frame_cases(|c, a, b| {
+            for (offset, expected) in [
+                (-1, None),
+                (0, Some("inner first")),
+                (1, Some("inner first")),
+                (2, Some("inner second")),
+                (5, Some("inner second")),
+                (6, None),
+            ] {
+                let frame = c.frame(c.time_of(a + b + offset));
+                let text = frame.items.iter().find_map(|item| match item {
+                    Item::Text { text, .. } if text.starts_with("inner") => Some(text.as_str()),
+                    _ => None,
+                });
+                assert_eq!(text, expected, "{} fps, {a}f + {b}f + {offset}f", c.rate);
+            }
+        });
+    }
+
+    #[test]
+    fn frame_keys_preserve_subframes_and_referenced_inputs() {
+        let src = r##"export default (
+  <Composition id="c" duration="120f" fps={30}>
+    <Rect id="source" w={[{at:0,value:10},{at:"3f",value:20,ease:"hold"}]} h={10} fill="#000" />
+    <Rect id="r" start="3f" w={t => prop("source","w") + 1} h={10} fill="#fff"
+      position={[{at:0,value:[0,0]},{at:"6f",value:[20,40],ease:"hold"}]}
+      opacity={[{at:0,value:0},{at:"6f",value:1,ease:"linear"}]}
+      rotate={{keys:[{at:0,value:5},{at:"6f",value:15,ease:"hold"}],expr:(value,t)=>valueAt(t)}} />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let c = out.comp.unwrap();
+        let at = |name, t| c.value_at("r", name, t).unwrap().as_f64().unwrap();
+        assert_eq!(at("w", c.time_of(3)), 21.);
+        assert_eq!(at("x", c.time_of(9) - 1. / TICKS as f64), 0.);
+        assert_eq!(at("x", c.time_of(9)), 20.);
+        assert_eq!(at("rotate", c.time_of(9)), 15.);
+        // Half a frame past the start is one twelfth of this six-frame move.
+        let halfway = (c.time_of(3) + c.time_of(4)) / 2.;
+        assert!((at("opacity", halfway) - 1. / 12.).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_group_with_its_own_rate_holds_until_the_next_frame() {
+        let src = r##"export default (
+  <Composition id="c" duration="120f" fps={30}>
+    <Group id="g" start="3f" duration="6f" fps={30}>
+      <Text id="t" text={[{at:0,value:"first"},{at:"1f",value:"second"}]} />
+    </Group>
+  </Composition>
+);"##;
+        let c = compile(src).comp.unwrap();
+        let before = c.time_of(4) - 1. / TICKS as f64;
+        assert_eq!(c.value_at("t", "text", before), Some("first".into()));
+        assert_eq!(c.value_at("t", "text", c.time_of(4)), Some("second".into()));
+        assert!(!c.frame(c.time_of(8)).items.is_empty());
+        assert!(c.frame(c.time_of(9)).items.is_empty());
     }
 
     #[test]
