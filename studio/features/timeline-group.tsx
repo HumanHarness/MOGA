@@ -23,7 +23,7 @@ import { secondPress } from './double-press';
 import { pickMany } from './feedback';
 import { cancelMove, dropMove, holdMove, moveDraft, type MoveDrag } from './held-timing';
 import { DRAG_PX } from './param-looks';
-import { opened, rows } from './timeline-rows';
+import { opened, rows, type RowEdit } from './timeline-rows';
 import { treeRows } from './timeline-tree';
 import { errorWords } from './error-words';
 
@@ -59,7 +59,7 @@ export function arrange(r: TimelineRows | null): PanelRow[] {
   return out;
 }
 
-const writeAt = (op: string, input: Record<string, unknown>, w = here()) => {
+const writeAt = (...[op, input, w = here()]: RowEdit<'group_elements' | 'ungroup_elements' | 'set_layers' | 'set_group'>) => {
   const v = untracked(rows)?.version;
   return rpc(op, { composition: untracked(timelineComposition), ...input, ...(v ? { base: v } : {}) }, w).then(
     () => w.run(refresh),

@@ -123,7 +123,7 @@ export const dropPicked = (d: PickedDrag) => held().commit(pickedHeld(d).key);
 export const cancelPicked = (d: PickedDrag) => held().cancel(pickedHeld(d).key);
 
 /** The picked keyframes eased with `ease` into each (the floating toolbar's ease), one change. */
-export function easePicked(ease: unknown, w = here(), picked: ReadonlySet<string> = keyPicked()) {
+export function easePicked(ease: string | number[], w = here(), picked: ReadonlySet<string> = keyPicked()) {
   const r = rows();
   if (!picked.size || !r) return;
   const base = r.version ? { base: r.version } : {};
