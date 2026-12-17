@@ -1,5 +1,5 @@
 // A text's units over the preview (docs/decisions/text-animators.md §5), on the web target with a GPU: in `type`, the
-// title opened on the timeline and picked, the playhead early in its cascade; the preview outlines each unit numbered
+// title opened on the timeline and picked in the element list, the playhead early in its cascade; the preview outlines each unit numbered
 // in the order they start, the moving ones in the primary colour. Pictures land in out/studio-nsh/preview-units-*.png.
 // Against a running `moga serve` with the seeded demo and its text animators (node scripts/studio-seed.ts --units):
 // nsh test --target web test/preview-units.test.tsx. The preview needs a GPU: without one it cannot draw, and no unit
@@ -23,7 +23,7 @@ for (const colorScheme of ['light', 'dark'] as const)
         'moga.launcher': 'off',
       },
     });
-    await app.waitFor('id:rail-timeline', { timeout: 30000 });
+    await app.waitFor('id:stage-ready', { timeout: 30000 });
     await app.keyboard.press('mod+k');
     await app.type('id:palette-input', 'type');
     await app.waitFor('id:palette-row-composition:type', { timeout: 5000 });
@@ -32,7 +32,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:timeline-open-title', { timeout: 10000 });
     await app.press('id:timeline-open-title');
     await app.waitFor('id:timeline-units-head-title', { timeout: 10000 });
-    await app.press('id:timeline-name-title');
+    // picked in the element list, as a click on the preview picks it
+    await app.press('id:element-row-title');
+    await app.waitFor('id:picked-box-title', { timeout: 10000 });
     // early in the cascade: the first units moving, the rest waiting
     const ruler = app.layout('id:timeline-ruler')!;
     await app.drag('id:timeline-ruler', { x: -ruler.width * 0.4 });

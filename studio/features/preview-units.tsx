@@ -30,7 +30,7 @@ export function UnitsOnStage(props: { boxes: FollowedBox[] | null; k: number }) 
   const shown = computed(() => {
     const picks = picksOf(selection());
     return (props.boxes ?? []).flatMap((b) => {
-      const quads = b.frame?.units;
+      const quads = b.frame?.units ?? b.units;
       if (!quads?.length || !picks.some((p) => p.layer === b.layer) || !working(b.layer)) return [];
       const a = animatorFrom(keyParams()[b.layer]);
       const marks = a ? unitMarks(a.delays, a.times, a.start, playhead()) : [];
