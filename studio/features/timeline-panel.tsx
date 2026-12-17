@@ -46,7 +46,6 @@ import {
   slipDraft,
   type EdgeDrag,
   type MoveDrag,
-  type MoveTo,
   type SlipDrag,
 } from './held-timing';
 import { iconOfClip, iconOfRow, isFolder, labelOfClip, labelOfRow, lookOfRow } from './timeline-looks';
@@ -69,6 +68,7 @@ import { FolderStripes, LaneTrack, ROW_GAP } from './timeline-folder';
 import { laneDrop } from './timeline-drop';
 import { magneticOn, trackOfElement } from './timeline-gaps';
 import { GapMark } from './timeline-gap-mark';
+import { NewTrackLine, newTrackLine, placesOf, type TrackTo } from './timeline-new-track';
 import { DRAG_PX } from './param-looks';
 import { arrange, GroupHeader, GroupLane, type PanelRow } from './timeline-group';
 import { KeyRowHeads, KeyRowLanes } from './timeline-key-rows';
@@ -135,31 +135,12 @@ function TimelinePane() {
       ...keyRowsOf(r).map((k) => (typeof k === 'string' ? { h: KEY_ROW } : laneSlotOf(r, k, KEY_ROW))),
     ]);
   const per = () => 1 / pps();
-  // a clip dragged up or down: the track (track composition) or layer row (layer composition, the row it takes in draw
-  // order) under the hand, and how far down its lane is
-  const trackAt = (from: string, dy: number): Pick<MoveTo, 'track' | 'dy'> => {
-    let y = 0;
-    const tops = shown().map((r) => {
-      const top = y;
-      y += LANE + keyRowsOf(r).length * KEY_ROW;
-      return { id: r.id, top, locked: !!r.locked };
-    });
-    const me = tops.find((t) => t.id === from);
-    if (!me) return { track: null, dy: 0 };
-    const at = me.top + LANE / 2 + dy;
-    const to = tops.findLast((t) => t.top <= at) ?? tops[0]!;
-    // a locked track takes nothing: the clip stays on its own (a locked layer's row is still passed: it is not changed)
-    return to.id === from || to.locked ? { track: null, dy: 0 } : { track: to.id, dy: to.top - me.top };
-  };
-  // the row under a point of the lanes, for library items dropped there (timeline-drop.ts)
-  const rowAt = (ly: number) => {
-    let y = 0;
-    for (const r of shown()) {
-      y += LANE + keyRowsOf(r).length * KEY_ROW;
-      if (ly < y) return { row: r.id, locked: !!r.locked || !!r.layer?.locked };
-    }
-    return { row: null, locked: false };
-  };
+  // where a clip dragged up or down, or an item dropped, goes: a track or row, or a new track at a seam
+  const { trackAt, rowAt } = placesOf(
+    () => shown().map((r) => ({ id: r.id, height: LANE + keyRowsOf(r).length * KEY_ROW, locked: !!r.locked, layerLocked: !!r.layer?.locked })),
+    () => rows()?.layout === 'tracks',
+    LANE,
+  );
   // a moment the lanes' window shows
   const inView = (t: number) => t >= viewFrom() && t <= viewFrom() + shownLength();
   const wheel = (e: WheelEvent, at: number) => {
@@ -235,6 +216,7 @@ function TimelinePane() {
                     {(b) => <View class="absolute rounded-(--radius-xs) bg-primary/15" style={{ ...b().at, pointerEvents: 'none' }} testID={b().id} />}
                   </If>
                   <KeyPopover x={x} />
+                  <NewTrackLine />
                 </View>
               </View>
             </View>
@@ -491,7 +473,7 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
   );
 }
 
-type TrackAt = (from: string, dy: number) => Pick<MoveTo, 'track' | 'dy'>;
+type TrackAt = (from: string, dy: number) => TrackTo;
 
 function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => number; trackAt: TrackAt; box: ReturnType<typeof laneBoxGesture> }) {
   const locked = () => !!props.row.locked || !!props.row.layer?.locked;
@@ -557,7 +539,7 @@ function Clip(props: {
   inline: boolean;
   x: (t: number) => number;
   per: () => number;
-  trackAt: (dy: number) => Pick<MoveTo, 'track' | 'dy'>;
+  trackAt: (dy: number) => TrackTo;
   /** The row (track) it is on. */
   row: string;
 }) {
@@ -636,15 +618,16 @@ function Clip(props: {
     // else it stops against the clip it runs into, never covering one (a gap too small for it: it stays)
     const to = props.trackAt(dy);
     // with the magnetic main track on, what lands on track 1 always inserts (timeline-gaps.ts)
-    const insert = togglesOne(e.modifiers) || (drag.tracks && magneticOn(to.track ?? props.row));
+    const insert = to.newTrack === undefined && (togglesOne(e.modifiers) || (drag.tracks && magneticOn(to.track ?? props.row)));
     let at = Math.max(0, c.start + Math.round(by * drag.fps) / drag.fps);
-    if (drag.tracks && !insert) {
+    newTrackLine.set(to.line ?? null);
+    if (drag.tracks && !insert && to.newTrack === undefined) {
       const others = (rows()?.rows.find((r) => r.id === (to.track ?? props.row))?.clips ?? []).filter((x) => x.element !== c.element);
       const stop = stopAtNeighbours(at, c.end - c.start, others, drag.fps);
       if (stop === null) return holdMove(drag, { by: 0, track: null, dy: 0 });
       at = stop;
     }
-    holdMove(drag, { by: at - c.start, ...to, insert });
+    holdMove(drag, { by: at - c.start, track: to.track, dy: to.dy, newTrack: to.newTrack, insert });
   };
   const release = () => {
     if (slip && moving) void dropSlip(slip);
@@ -659,6 +642,7 @@ function Clip(props: {
     drag = null;
     moving = false;
     snapLine.set(null);
+    newTrackLine.set(null);
   };
   const terminate = () => {
     if (slip && moving) cancelSlip(slip);
@@ -667,6 +651,7 @@ function Clip(props: {
     drag = null;
     moving = false;
     snapLine.set(null);
+    newTrackLine.set(null);
   };
   const picked = () => selection()?.layer === c.element;
   const look = () => props.look;

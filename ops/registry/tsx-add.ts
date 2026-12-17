@@ -36,6 +36,7 @@ export async function tsxAddElements(
     layout?: 'after' | 'stack';
     text?: string;
     track?: string;
+    newTrack?: number;
     row?: string;
     overwrite?: boolean;
     insert?: boolean;
@@ -43,8 +44,9 @@ export async function tsxAddElements(
 ) {
   let tree: TsxTree = readTsx(ctx.project.dir, rel).tree;
   const tracks = isTrackTree(tree);
-  if (!tracks && (i.track !== undefined || i.overwrite || i.insert))
-    throw new Error('track, overwrite and insert are for track compositions: in a layer composition give row');
+  if (!tracks && (i.track !== undefined || i.newTrack !== undefined || i.overwrite || i.insert))
+    throw new Error('track, newTrack, overwrite and insert are for track compositions: in a layer composition give row');
+  if (i.track !== undefined && i.newTrack !== undefined) throw new Error('track or newTrack, one of them');
   if (tracks && i.row !== undefined) throw new Error('row is for layer compositions: in a track composition give track');
   if (i.overwrite && i.insert) throw new Error('overwrite or insert, one of them');
   if ((i.overwrite || i.insert) && i.layout === 'stack') throw new Error('stack puts them all at one time: overwrite and insert lay them one after another');
@@ -105,8 +107,12 @@ export async function tsxAddElements(
   if (tracks) {
     const ls = lanes(tree);
     if (i.track !== undefined) unlocked(laneOf(ls, i.track));
-    onto = i.track ?? [...ls].reverse().find((l) => !l.locked)?.id;
-    if (onto === undefined) {
+    onto = i.newTrack !== undefined ? undefined : (i.track ?? [...ls].reverse().find((l) => !l.locked)?.id);
+    if (i.newTrack !== undefined) {
+      onto = trackId(tree, 'v');
+      tree = addTrack(tree, i.newTrack, onto);
+      newTracks.push(onto);
+    } else if (onto === undefined) {
       onto = trackId(tree, 'v');
       tree = addTrack(tree, ls.length, onto);
       newTracks.push(onto);

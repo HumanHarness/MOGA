@@ -438,10 +438,15 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   only) and N, off by default and kept on this device: while on, a clip moved or dropped onto track 1 inserts, a delete
   of clips on track 1 ripples, and an edge trimmed on track 1 ripples; Ctrl/⌘ does the same on any track. Gaps on the
   main track stay normal (a full-frame B-roll above needs one). Still to come: a clip moved off track 1 with the switch
-  on leaves its gap (the move does not ripple yet), dropping between two tracks or above the top one to make a track,
-  stills along a clip and waveforms. `test/tsx-track-ops.test.ts` reads the rows, closes a gap and is refused one that would pass a clip;
+  on leaves its gap (the move does not ripple yet), stills along a clip and waveforms. `test/tsx-track-ops.test.ts` reads the rows, closes a gap and is refused one that would pass a clip;
   `studio/test/timeline-gaps.test.tsx` picks and closes the gap of `engine/fixture/source/tracks.tsx` and deletes
   with the switch on.
+- **Then (#1864, new tracks).** `move_elements` and `add_elements` take `newTrack` (TSX track compositions), a place
+  counted from the bottom as `add_track`'s `at`: the elements go onto a new empty track made there, in the same change
+  (one undo). In the Studio a clip dragged to the seam between two tracks (within 6 points of it) or above the top track
+  goes onto a new track there, with a line on the seam while held; a library item dropped there does the same
+  (`studio/features/timeline-new-track.tsx`). `studio/test/timeline-new-track.test.tsx` drags `shot-b` of `tracks` up
+  onto the seam and undoes it.
 - **Later: the pick's bar folded.** A pick on the frame or the timeline opens the feedback bar over the panels today
   (it covers the timeline's rows). It is to open folded instead: a small bar by the pick with feedback and a few
   everyday actions (hide, solo, crop, adjust, group…), opened into the full bar when asked. Prototype a few versions
@@ -498,6 +503,8 @@ seconds; a vertical line shows where.
 - **Several at once.** Track composition: end to end on the target track, in the order they were picked; with Alt, all
   at the drop time on the tracks above, one each. Layer composition: all at the drop time, each a new row on top, in
   order.
+- **A new track (tracks).** Dropped or dragged to the seam between two tracks, or above the top one, it goes onto a new
+  track made there (_decided 2026-12-17_), a line on the seam showing where while held.
 - **Landing on clips (tracks).** Never covered by default (_decided 2026-12-12_: a drag that runs on too far would cover
   part of a clip unseen): a dropped or dragged clip stops against the clip it runs into, and does not land where no gap
   near enough holds it; to make room, cut, ripple delete or trim the other first. With Ctrl/⌘, insert and ripple the sync

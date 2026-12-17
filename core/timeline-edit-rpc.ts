@@ -83,6 +83,12 @@ export const timelineEditInputs = {
       ...editFields,
       by: { type: 'integer', description: 'Frames to move them by, signed: later (+) or earlier (-); their keyframes go with them' },
       track: { type: 'string', description: 'Track compositions only: the track they go to (its id)' },
+      newTrack: {
+        type: 'integer',
+        minimum: 0,
+        description:
+          'Track compositions (TSX), instead of track: onto a new empty track made at this place, counted from the bottom (0 under every track, the number of tracks on top), in the same change',
+      },
       row: {
         type: 'string',
         description: 'Layer compositions, one element: the element whose row it goes into (drawn above it when moved up, below it when moved down)',
@@ -262,6 +268,12 @@ export const timelineEditInputs = {
       track: {
         type: 'string',
         description: 'Track compositions: the track they go on (default the top unlocked one); up to a free one when it is taken, unless overwrite or insert',
+      },
+      newTrack: {
+        type: 'integer',
+        minimum: 0,
+        description:
+          'Track compositions (TSX), instead of track: onto a new empty track made at this place, counted from the bottom (0 under every track, the number of tracks on top), in the same change',
       },
       overwrite: {
         type: 'boolean',
@@ -537,7 +549,7 @@ export type TimelineEditResults = {
   close_gaps: { moved: TimedElement[] };
   split_element: { elements: TimedElement[]; added: string };
   delete_elements: { elements: string[]; moved?: TimedElement[] };
-  move_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };
+  move_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[]; tracks?: string[] };
   move_keyframes: { keys: number };
   paste_keyframes: { keys: number };
   delete_keyframes: { keys: number };

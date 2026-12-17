@@ -90,13 +90,14 @@ export type MoveDrag = { composition: string; element: string; members?: string[
 /** Where a clip is held: `by` seconds along, and onto `track` (null: its own), drawn `dy` points down to that lane: in a
  * track composition a track, pushing what it lands on later (insert, Ctrl/⌘ held); in a layer composition the row of
  * that element, which it takes in draw order (move_elements row). */
-export type MoveTo = { by: number; track: string | null; dy: number; insert?: boolean };
+/** Where a held clip goes: by how much, onto which track (or a new one made at `newTrack`, counted from the bottom). */
+export type MoveTo = { by: number; track: string | null; dy: number; insert?: boolean; newTrack?: number };
 
 /** Where a clip is drawn while it is held or being written, from where the document has it; null: where it is. */
 export const moveDraft = scoped<({ element: string; members?: string[] } & MoveTo) | null>(null);
 
 const STAY: MoveTo = { by: 0, track: null, dy: 0 };
-const same = (a: MoveTo, b: MoveTo) => a.by === b.by && a.track === b.track && a.dy === b.dy && !!a.insert === !!b.insert;
+const same = (a: MoveTo, b: MoveTo) => a.by === b.by && a.track === b.track && a.dy === b.dy && !!a.insert === !!b.insert && a.newTrack === b.newTrack;
 
 /** The `move` adapter: the clip drawn that far over (and onto that track) while held, one move_elements by whole frames
  * when let go, the rows keeping it there until they have read the move back. The playhead stays where it is. */
@@ -109,17 +110,18 @@ export function moveHeld(d: MoveDrag): Adapter {
     doc: () => STAY,
     draw: (to) => show(to as MoveTo),
     write: (to) => {
-      const { by, track, insert } = to as MoveTo;
+      const { by, track, insert, newTrack } = to as MoveTo;
       const frames = frameOf(by, d.fps);
-      if (!frames && !track) return Promise.resolve(true);
+      const fresh = d.tracks && newTrack !== undefined;
+      if (!frames && !track && !fresh) return Promise.resolve(true);
       return rpc(
         'move_elements',
         {
           composition: d.composition,
           elements: d.members ?? [d.element],
           by: frames,
-          ...(track ? (d.tracks ? { track } : { row: track }) : {}),
-          ...(d.tracks && insert ? { insert: true } : {}),
+          ...(fresh ? { newTrack } : track ? (d.tracks ? { track } : { row: track }) : {}),
+          ...(d.tracks && insert && !fresh ? { insert: true } : {}),
           ...(d.version ? { base: d.version } : {}),
         },
         w,

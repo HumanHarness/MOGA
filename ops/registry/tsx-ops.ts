@@ -113,7 +113,11 @@ export function tsxRouted(ops: Operation[]): Operation[] {
       ...op,
       run: (ctx, i, prepared) => {
         const rel = of(ctx, i as never);
-        if (!rel) return run(ctx, i, prepared);
+        if (!rel) {
+          // a new track (add_elements, move_elements newTrack) is made only in a TSX track composition
+          if ((i as { newTrack?: unknown }).newTrack !== undefined) throw new Error(`newTrack is for a TSX track composition: this one is in JSON`);
+          return run(ctx, i, prepared);
+        }
         return op.mutates ? checked(ctx, rel, () => route.run(ctx, rel, i as never)) : route.run(ctx, rel, i as never);
       },
     };

@@ -65,6 +65,7 @@ function pickStep(r: () => number, tree: TsxTree): Step {
   const steps: (() => Step)[] = [
     () => ({ op: 'move_elements', input: { elements: [clip], by: Math.round(r() * 120 - 60), ...land() } }),
     () => ({ op: 'move_elements', input: { elements: [clip], by: Math.round(r() * 60 - 30), track, ...land() } }),
+    () => ({ op: 'move_elements', input: { elements: [clip], by: Math.round(r() * 60 - 30), newTrack: Math.floor(r() * (ls.length + 1)) } }),
     () => ({ op: 'trim_elements', input: { elements: [clip], edge: pick(['head', 'tail']), by: Math.round(r() * 60 - 30) + 'f', ripple: r() < 0.6 } }),
     () => ({ op: 'split_element', input: { element: clip, at: +(r() * 12).toFixed(2) } }),
     () => ({ op: 'delete_elements', input: { elements: [clip], ripple: r() < 0.6 } }),

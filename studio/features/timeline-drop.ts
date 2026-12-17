@@ -15,7 +15,9 @@ import { rows } from './timeline-rows';
 import { magneticOn } from './timeline-gaps';
 
 /** The timeline's lanes, while the panel shows: where they are, and the time and row under a point inside them. */
-export const laneDrop = scoped<{ ref: ViewRef; at: (x: number, y: number) => { t: number; row: string | null; locked: boolean } } | null>(null);
+export const laneDrop = scoped<{ ref: ViewRef; at: (x: number, y: number) => { t: number; row: string | null; locked: boolean; newTrack?: number } } | null>(
+  null,
+);
 
 /** What of the carried rows can go on a timeline: media that plays or shows, and compositions other than this one. */
 export function droppable(carried: LibraryRow[], into: string) {
@@ -45,7 +47,9 @@ export async function dropOnTimeline(carried: LibraryRow[], p: { x: number; y: n
     return true;
   }
   const at = lanes.at(lx, ly);
-  const where = at.row === null || at.locked ? {} : r.layout === 'tracks' ? { track: at.row } : { row: at.row };
+  // at a seam between tracks, or above the top one, onto a new track made there (timeline-new-track.tsx)
+  const where =
+    at.newTrack !== undefined ? { newTrack: at.newTrack } : at.row === null || at.locked ? {} : r.layout === 'tracks' ? { track: at.row } : { row: at.row };
   // with the magnetic main track on, what is dropped on track 1 pushes what it lands on later (timeline-gaps.ts)
   const insert = r.layout === 'tracks' && at.row !== null && !at.locked && magneticOn(at.row) ? { insert: true } : {};
   await rpc(

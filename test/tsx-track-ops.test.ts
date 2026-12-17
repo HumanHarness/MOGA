@@ -381,3 +381,22 @@ test("the timeline's rows are the tracks, top first, each with its clips by the 
   await p.run('delete_elements', { elements: [main.clips[1]!.element], ripple: true });
   assert.deepEqual(p.where().c, ['main', 4, 6]);
 });
+
+test('a clip moved or added onto a new track gets one made at that place, in the same change', async () => {
+  const p = project();
+  // b moved up onto a new track between main and titles: track 2 from the bottom
+  const moved = (await p.run('move_elements', { elements: ['b'], by: 0, newTrack: 1 })) as { tracks: string[] };
+  const made = moved.tracks[0]!;
+  assert.deepEqual(
+    lanes(parseTsx(p.read())).map((l) => l.id),
+    ['main', made, 'titles', 'music', 'voice'],
+  );
+  assert.deepEqual(p.where().b, [made, 4, 8]);
+  p.kept();
+  // a text added on a new track on top
+  const added = (await p.run('add_elements', { items: [{ kind: 'text' }], start: 1, newTrack: 5 })) as { tracks: string[]; elements: { element: string }[] };
+  assert.equal(lanes(parseTsx(p.read())).at(-1)!.id, added.tracks[0]);
+  assert.equal(p.where()[added.elements[0]!.element]![0], added.tracks[0]);
+  await p.refused('move_elements', { elements: ['c'], by: 0, newTrack: 1, track: 'main' }, /one of them/);
+  await p.refused('move_elements', { elements: ['c'], by: 0, newTrack: 9 }, /not a place/);
+});

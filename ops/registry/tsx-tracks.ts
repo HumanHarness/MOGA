@@ -89,14 +89,18 @@ function others(tree: TsxTree, changed: string[], but: Set<string>, removed: str
   return left.length ? { moved: timed(tree, left) } : {};
 }
 
-export function trackMove(ctx: Context, rel: string, i: TsxTimelineInput & { elements: string[]; by: number }) {
+export function trackMove(ctx: Context, rel: string, i: TsxTimelineInput & { elements: string[]; by: number; newTrack?: number }) {
   if (i.row !== undefined) throw new Error('row is for layer compositions: in a track composition give track');
   if (i.overwrite && i.insert) throw new Error('overwrite or insert, one of them');
   const how = i.overwrite ? 'overwrite' : i.insert ? 'insert' : null;
   let tree = readTsx(ctx.project.dir, rel).tree;
   const els = picked(tree, i.elements);
   if (how && els.length !== 1) throw new Error(`${how} moves one element at a time`);
-  const to = i.track === undefined ? null : laneOf(lanes(tree), i.track);
+  if (i.track !== undefined && i.newTrack !== undefined) throw new Error('track or newTrack, one of them');
+  // onto a new track made for them, in the same change
+  const made = i.newTrack === undefined ? null : trackId(tree, 'v');
+  if (made !== null) tree = addTrack(tree, i.newTrack!, made);
+  const to = made !== null ? laneOf(lanes(tree), made) : i.track === undefined ? null : laneOf(lanes(tree), i.track);
   if (to) unlocked(to);
   for (const { clip, lane } of els) {
     unlocked(lane, clip.id, 'the move');
@@ -115,7 +119,12 @@ export function trackMove(ctx: Context, rel: string, i: TsxTimelineInput & { ele
   }
   tree = finish(ctx, rel, tree, 'move them less, onto a free stretch, or overwrite or insert');
   const ids = new Set(els.map((e) => e.clip.id));
-  return { elements: timed(tree, ids), ...(removed.length ? { removed } : {}), ...others(tree, changed, ids, removed) };
+  return {
+    elements: timed(tree, ids),
+    ...(removed.length ? { removed } : {}),
+    ...others(tree, changed, ids, removed),
+    ...(made !== null ? { tracks: [made] } : {}),
+  };
 }
 
 export function trackTrim(ctx: Context, rel: string, i: TsxTimelineInput & { elements: string[]; edge: 'head' | 'tail' }) {
