@@ -20,9 +20,11 @@ import { motionOf, trailOf } from './pointed-context.ts';
 import * as versions from '../ops/history.ts';
 import { thisDevice, type Device } from '../ops/device.ts';
 import { readOr, throttled, writeWhole } from './chat-files.ts';
-import { mediaKind, probeReference } from '../ops/references.ts';
+import { kindInMedia, probeReference } from '../ops/references.ts';
+import { keptAttrs } from '../ops/kept-files.ts';
 import { filePath } from '../ops/media-ids.ts';
-import { describedLine, descriptionOf, readDescriptions, shownIn } from '../ops/descriptions.ts';
+import { mediaLines } from './media-lines.ts';
+import { describedLine, descriptionOf, shownIn } from '../ops/descriptions.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
 import { CITING, documentRef, GUIDE, siteRef } from './ref-material.ts';
 import { at, pathOf, readOwn, usesOf } from '../ops/tokens.ts';
@@ -574,7 +576,8 @@ export class Chats {
       if (r.kind === 'media') {
         const at = filePath(this.project.dir, r.id); // its id (media:<id>, kept through a move) or its path
         const d = descriptionOf(this.project, at);
-        return `<${tag} kind="media" path="${esc(at)}" type="${mediaKind(at) ?? ''}"${d ? `>${describedLine(d)}</${tag}>` : ' described="no"/>'}`;
+        const attrs = `kind="media" path="${esc(at)}" type="${kindInMedia(at)}"${keptAttrs(this.project.dir, at)}`;
+        return d ? `<${tag} ${attrs}>${describedLine(d)}</${tag}>` : `<${tag} ${attrs} described="no"/>`;
       }
       if (r.kind === 'note' && r.composition) {
         const n = notesOf(this.project, r.composition).find((x) => x.id === r.id);
@@ -593,32 +596,6 @@ export class Chats {
     return `Guides. Before you build a new film or a new part of one, read the one or two guides that fit it, in one call (run lookup { ref: ["skill:<name>", …] }), and follow them. Skip them for an edit to what is there.\n${guides.map((g) => `- ${g.name}: ${g.description}`).join('\n')}`;
   }
 
-  /** The files under media/, one line each: path, length, and what it shows where someone described it. */
-  private mediaLines(): string {
-    const root = path.join(this.project.dir, 'media');
-    const out: string[] = [];
-    const all = readDescriptions(this.project);
-    const walk = (d: string) => {
-      for (const e of fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }) : []) {
-        const f = path.join(d, e.name);
-        if (e.isDirectory()) walk(f);
-        else if (mediaKind(e.name)) {
-          const ref = path.relative(this.project.dir, f).split(path.sep).join('/');
-          let len = '';
-          try {
-            len = mediaKind(e.name) === 'image' ? '' : ` ${+probeReference(this.project.dir, ref).duration.toFixed(1)} s`;
-          } catch {
-            // not a file ffprobe reads: no length
-          }
-          const said = describedLine(descriptionOf(this.project, ref, all));
-          out.push(`- ${ref} (${mediaKind(e.name)}${len})${said ? `: ${said}` : ''}`);
-        }
-      }
-    };
-    walk(root);
-    return out.join('\n');
-  }
-
   /** What the agent is told about the product's codebases, when the project links any. */
   private codeNote(): string {
     const all = codebases(this.project.config);
@@ -633,7 +610,7 @@ export class Chats {
     if (c?.orchestrator) return orchestratorSystem(this.project.name, this.claims);
     // a conversation saved before the rename names its mode lite or cut
     const mode = modeOf(c?.mode);
-    if (mode) return modeSystem(mode, this.project.name, { dir: this.project.dir, media: () => this.mediaLines() });
+    if (mode) return modeSystem(mode, this.project.name, { dir: this.project.dir, media: () => mediaLines(this.project) });
     const parts = [
       `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Read and change the project only through MOGA's tools (they keep its history, its checks and the app in step): search finds or lists anything it holds by kind (compositions, assets, templates, media, references, feedback, rules, tokens, presets, components…), lookup opens one, remove deletes one. Your file tools are for code: the product's codebase and lint/<id>.ts. To change a text file in the project (TASTE.md, a skill, a note), use edit or write, never a shell command: they keep the change readable and wait for the project's lock. Not every MOGA operation is loaded: load_tools lists the others.`,
       `Work quickly, in few steps. Most requests are one or two edits:

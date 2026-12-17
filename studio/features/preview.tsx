@@ -55,7 +55,18 @@ import { PresenceStack } from './presence';
 import { FollowChip } from './follow';
 import { LASSO_STEP, Outline, outlineBox, pickTool } from './preview-pick';
 import { frameCursor, TransformBox, transformCancel, transformCursor, transformMove, transformPress, transformRelease } from './transform-box';
-import { cameraCancel, cameraMiddle, cameraMiddleUp, cameraMove, cameraPress, cameraRelease, cameraTool, cameraWheel, hasCamera } from './camera-tool';
+import {
+  cameraCancel,
+  cameraLeave,
+  cameraMiddle,
+  cameraMiddleUp,
+  cameraMove,
+  cameraPress,
+  cameraRelease,
+  cameraTool,
+  cameraWheel,
+  hasCamera,
+} from './camera-tool';
 import { MotionPathView } from './motion-path';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
@@ -312,7 +323,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
           hover.move(e.position.x, e.position.y);
         })}
         onMouseUp={bind(cameraMiddleUp)}
-        onMouseLeave={bind(() => (frameCursor.set(null), hover.leave()))}
+        onMouseLeave={bind(() => (cameraLeave(), frameCursor.set(null), hover.leave()))}
         style={{ cursor: cameraTool() !== 'select' && hasCamera() ? dragCursor(false) : (frameCursor() ?? ARROW) }}
         onPinch={bind((e: PinchEvent) => props.zoom?.pinch(e))}
         // two fingers sideways, Shift + wheel or a mouse wheel scrub through time (a swipe across the frame's width is the

@@ -117,6 +117,7 @@ pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
                 Param::Steps(k) if matches!(k.first(), Some((_, Value::Bool(_)))) => "switch keys",
                 Param::Steps(_) => "text keys",
                 Param::PathOf(_) => "path expression",
+                Param::Outlines(_) => "outline keys",
                 Param::ColorIf(_) => "colour choice",
                 Param::ColorFn(_) => "colour expression",
                 Param::Pick(_) => "choice expression",
@@ -134,6 +135,7 @@ pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
                         .iter()
                         .map(|(at, _, _, raw)| (*at, raw.clone().into()))
                         .collect(),
+                    Param::Outlines(k) => k.iter().map(|k| (k.at, k.raw.clone().into())).collect(),
                     Param::Steps(k) => k
                         .iter()
                         .filter_map(|(at, v)| {

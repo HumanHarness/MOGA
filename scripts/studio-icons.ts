@@ -34,6 +34,7 @@ export const ICONS = [
   'list',
   'list-filter',
   'file-code',
+  'file',
   'globe',
   'cloud',
   'cloud-upload',
