@@ -98,6 +98,11 @@ pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
             .find_map(|n| (n.id == id).then_some(n).or_else(|| find(&n.children, id)))
     }
     let n = find(&c.nodes, id)?;
+    // its keys are read on its container's clock; they are shown from its own start, as written
+    let own = match n.props.get("start") {
+        Some(Param::Fixed(Value::Num(s))) if n.kind != crate::format::Kind::Trim => *s,
+        _ => 0.0,
+    };
     let mut out: Vec<Prop> = n
         .props
         .iter()
@@ -117,12 +122,13 @@ pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
                 Param::Steps(k) if matches!(k.first(), Some((_, Value::Bool(_)))) => "switch keys",
                 Param::Steps(_) => "text keys",
                 Param::PathOf(_) => "path expression",
+                Param::Outlines(_) => "outline keys",
                 Param::ColorIf(_) => "colour choice",
                 Param::ColorFn(_) => "colour expression",
                 Param::Pick(_) => "choice expression",
             };
             let keys = match p {
-                Param::Keys(k) => k.iter().map(|k| [k.at, k.value]).collect(),
+                Param::Keys(k) => k.iter().map(|k| [k.at - own, k.value]).collect(),
                 _ => vec![],
             };
             Prop {
@@ -132,13 +138,14 @@ pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
                 stops: match p {
                     Param::Colors(k) => k
                         .iter()
-                        .map(|(at, _, _, raw)| (*at, raw.clone().into()))
+                        .map(|(at, _, _, raw)| (*at - own, raw.clone().into()))
                         .collect(),
+                    Param::Outlines(k) => k.iter().map(|k| (k.at, k.raw.clone().into())).collect(),
                     Param::Steps(k) => k
                         .iter()
                         .filter_map(|(at, v)| {
                             Some((
-                                *at,
+                                *at - own,
                                 match v {
                                     Value::Bool(b) => (*b).into(),
                                     Value::Str(s) => s.clone().into(),

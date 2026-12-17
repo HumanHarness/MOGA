@@ -24,7 +24,7 @@ import { Button, IconButton } from '../ui/button';
 import { PropertyRow } from './param-rows';
 import { Branch, NODE_HEIGHT } from './preview-branch';
 import { Row } from './tsx-tree-row';
-import { nodeIcon, nodeLabel } from './node-look';
+import { cameraMark, nodeIcon, nodeLabel } from './node-look';
 import { iconsOnly } from './tab-layout';
 import { editTsx, tsxState, tsxOpen, tsxFormat } from './tsx-open';
 import { DrivenField } from './graph-focus';
@@ -37,7 +37,8 @@ import { valueOf } from '../../core/tsx-values.ts';
 import { byName, focusParam, lookOf, params, stopHere, toggleKey, type Param } from './params';
 import { PARAM_LOOK } from '../ui/param-look';
 import { attributes, keyCounts, layersOf, propertyControl } from './tsx-keys';
-import { cameraLabel, CameraValues, showSection } from './camera-values';
+import { CameraValues, showSection } from './camera-values';
+import { attrLabel } from './attr-labels';
 import { transformOf } from './tsx-transform-3d';
 import { shownPhase } from './tsx-phase';
 import { layersPick, pickedLayer, pickedLayers, pickedNode } from './tsx-pick';
@@ -544,6 +545,7 @@ function LayerRow(props: { layer: TsxEl }) {
     <View>
       <Row
         icon={props.layer.tag === 'Layer' ? 'layers' : nodeIcon(props.layer)}
+        tone={props.layer.tag === 'Camera' ? cameraMark.tone : undefined}
         keys={count(props.layer.id)}
         only={keys()}
         onKeys={() => showKeys(props.layer.id)}
@@ -733,10 +735,10 @@ function ValueRow(props: RowProps) {
           x={x()}
           label={
             props.label ??
-            (props.tag === 'Camera'
-              ? cameraLabel(props.name) + ((props.name === 'lens' && v().kind !== 'text') || props.name === 'aperture' ? ' px' : '')
-              : props.name)
+            attrLabel(props.tag, props.name) +
+              (props.tag === 'Camera' && ((props.name === 'lens' && v().kind !== 'text') || props.name === 'aperture') ? ' px' : '')
           }
+          source={props.name}
           id={id()}
           focusId={id() + '-focus'}
           field={x()?.type === 'color' ? 'color' : x()?.type === 'boolean' ? 'boolean' : control().field}

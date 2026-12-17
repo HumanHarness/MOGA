@@ -25,6 +25,7 @@ import layoutGrid from '../icons/layout-grid.svg';
 import list from '../icons/list.svg';
 import listFilter from '../icons/list-filter.svg';
 import fileCode from '../icons/file-code.svg';
+import file from '../icons/file.svg';
 import globe from '../icons/globe.svg';
 import cloud from '../icons/cloud.svg';
 import cloudUpload from '../icons/cloud-upload.svg';
@@ -217,6 +218,7 @@ import trackComposition from '../icons/track-composition.svg';
 import trackRow from '../icons/track-row.svg';
 import starFilled from '../icons/star-filled.svg';
 import diamondFilled from '../icons/diamond-filled.svg';
+import movieCamera from '../icons/movie-camera.svg';
 import keyLinearLinear from '../icons/key-linear-linear.svg';
 import keyLinearEased from '../icons/key-linear-eased.svg';
 import keyLinearHold from '../icons/key-linear-hold.svg';
@@ -261,6 +263,7 @@ export const ICONS = {
   list: list,
   'list-filter': listFilter,
   'file-code': fileCode,
+  file: file,
   globe: globe,
   cloud: cloud,
   'cloud-upload': cloudUpload,
@@ -453,6 +456,7 @@ export const ICONS = {
   'track-row': trackRow,
   'star-filled': starFilled,
   'diamond-filled': diamondFilled,
+  'movie-camera': movieCamera,
   'key-linear-linear': keyLinearLinear,
   'key-linear-eased': keyLinearEased,
   'key-linear-hold': keyLinearHold,

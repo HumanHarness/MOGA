@@ -342,6 +342,77 @@ pub fn sample_live(keys: &[Key], t: f64, resolve: &dyn Fn(u32, f64) -> f64) -> f
     from + (to - from) * p
 }
 
+/// How long past the last key a spring that arrives there is integrated before it counts as settled.
+const SPRING_TAIL: f64 = 10.0;
+/// Simpson's steps over an eased stretch, at least and per second: the same steps on every machine, so a
+/// clip's source time (`integral` of its speed) is the same number wherever it is drawn.
+const SIMPSON_STEPS: usize = 64;
+const SIMPSON_PER_SECOND: f64 = 240.0;
+
+/// The area under a keyframed number from `t0` to `t1` (negative when `t1 < t0`): a clip's source time is its speed's
+/// integral over the clip's own time (docs/decisions/media.md#speed). Before the first key and after the last the
+/// value holds (a spring into the last key settles first); a hold segment is its first key's value, a linear one the
+/// mean of its ends, exactly; any other ease is Simpson's rule over the segment with a fixed number of steps.
+pub fn integral(keys: &[Key], t0: f64, t1: f64) -> f64 {
+    if t1 < t0 {
+        return -integral(keys, t1, t0);
+    }
+    let (Some(first), Some(last)) = (keys.first(), keys.last()) else {
+        return 0.0;
+    };
+    let settled = if keys.len() > 1 && matches!(last.ease, Ease::Spring { .. }) {
+        last.at + SPRING_TAIL
+    } else {
+        last.at
+    };
+    let mut sum = 0.0;
+    // before the first key: its value
+    if t0 < first.at {
+        sum += first.value * (t1.min(first.at) - t0);
+    }
+    for j in 1..keys.len() {
+        let (a, b) = (&keys[j - 1], &keys[j]);
+        let (x, y) = (t0.max(a.at), t1.min(b.at));
+        if y <= x {
+            continue;
+        }
+        sum += match &b.ease {
+            Ease::Hold => a.value * (y - x),
+            Ease::Linear => (y - x) * (sample(keys, x) + sample(keys, y)) / 2.0,
+            _ => simpson(keys, x, y, steps(x, y)),
+        };
+    }
+    // past the last key: a spring settling into it, then its value
+    if t1 > last.at {
+        let x = t0.max(last.at);
+        let y = t1.min(settled);
+        if y > x {
+            sum += simpson(keys, x, y, steps(x, y));
+        }
+        let x = t0.max(settled);
+        if t1 > x {
+            sum += last.value * (t1 - x);
+        }
+    }
+    sum
+}
+
+/// Simpson's steps over [x, y]: at least [`SIMPSON_STEPS`], and [`SIMPSON_PER_SECOND`] over a long stretch.
+fn steps(x: f64, y: f64) -> usize {
+    SIMPSON_STEPS.max(((y - x) * SIMPSON_PER_SECOND).ceil() as usize)
+}
+
+/// Simpson's rule for `sample` over [x, y] in `steps` steps (rounded up to an even number).
+fn simpson(keys: &[Key], x: f64, y: f64, steps: usize) -> f64 {
+    let n = steps.max(2).next_multiple_of(2);
+    let h = (y - x) / n as f64;
+    let mut sum = sample(keys, x) + sample(keys, y);
+    for i in 1..n {
+        sum += sample(keys, x + h * i as f64) * if i % 2 == 1 { 4.0 } else { 2.0 };
+    }
+    sum * h / 3.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -497,5 +568,49 @@ mod tests {
             Some(Ease::CubicBezier([0.7, 0.0, 0.2, 1.0]))
         );
         assert!(Ease::named("cubic-bezier(1.2, 0, 0.2, 1)").is_none());
+    }
+
+    #[test]
+    fn integral_of_linear_and_hold_segments_is_exact() {
+        // 1 → 3 over 2 s: area 4; then held at 3
+        let keys = [k(0.0, 1.0, Ease::Linear), k(2.0, 3.0, Ease::Linear)];
+        assert_eq!(integral(&keys, 0.0, 2.0), 4.0);
+        assert_eq!(integral(&keys, 2.0, 3.0), 3.0);
+        assert_eq!(integral(&keys, -1.0, 0.0), 1.0);
+        assert_eq!(integral(&keys, 0.0, 1.0), 1.5);
+        assert_eq!(integral(&keys, 1.0, 0.0), -1.5);
+        // a hold: 1 until 1 s, then 0 (a freeze)
+        let freeze = [
+            k(0.0, 1.0, Ease::Linear),
+            k(1.0, 0.0, Ease::Hold),
+            k(3.0, 1.0, Ease::Hold),
+        ];
+        assert_eq!(integral(&freeze, 0.0, 1.0), 1.0);
+        assert_eq!(integral(&freeze, 0.0, 3.0), 1.0);
+        assert_eq!(integral(&freeze, 0.0, 4.0), 2.0);
+        assert_eq!(integral(&[], 0.0, 4.0), 0.0);
+    }
+
+    #[test]
+    fn integral_of_an_eased_segment_matches_a_fine_sum() {
+        for ease in [
+            Ease::Smooth,
+            Ease::CubicBezier([0.4, 0.0, 0.2, 1.0]),
+            Ease::felt(0.3, 0.6),
+        ] {
+            let keys = [k(0.5, 1.0, Ease::Linear), k(2.5, 4.0, ease.clone())];
+            for (t0, t1) in [(0.0, 3.0), (0.7, 1.9), (1.0, 14.0)] {
+                let n = 200_000;
+                let h = (t1 - t0) / n as f64;
+                let fine: f64 = (0..n)
+                    .map(|i| sample(&keys, t0 + h * (i as f64 + 0.5)) * h)
+                    .sum();
+                let got = integral(&keys, t0, t1);
+                assert!(
+                    (got - fine).abs() < 1e-5,
+                    "{ease:?} {t0}..{t1}: {got} vs {fine}"
+                );
+            }
+        }
     }
 }

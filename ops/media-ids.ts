@@ -88,8 +88,23 @@ function rel(dir: string, f: string): string {
   const r = relPath(dir, full);
   return r.startsWith('..') || path.isAbsolute(r) ? full : r;
 }
-/** A readable id from a file name: its stem, lower case, spaces as -, kept short; -2, -3… when taken. */
-function newId(t: Table, f: string): string {
+/** Projects whose other copies name files too (live sync, sync.md#media-ids): a copy only sees its own table when it
+ * names a file, so two copies bringing in files with the same name at once would both take the stem, and the room keeps
+ * one key for both. There each new id carries a part of the file's hash, which no other file's id can. A copy says so
+ * when it starts (live-copy.ts); a project with a room says so through `withCopies`, set by live-sync.ts. Model:
+ * formal/media-ids (ChipKeepsFile). */
+const copied = new Set<string>();
+let roomed: (dir: string) => boolean = () => false;
+export function namesWithCopies(dir: string) {
+  copied.add(path.resolve(dir));
+}
+export function withCopies(has: (dir: string) => boolean) {
+  roomed = has;
+}
+
+/** A readable id from a file name: its stem, lower case, spaces as -, kept short; in a project with other copies, then
+ * the start of its hash (logo-04af); -2, -3… when taken. */
+function newId(dir: string, t: Table, f: string, hash: string): string {
   const stem =
     path
       .basename(f)
@@ -99,8 +114,9 @@ function newId(t: Table, f: string): string {
       .replace(/[^\p{L}\p{N}_-]+/gu, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, 40) || 'file';
-  if (!t[stem]) return stem;
-  for (let k = 2; ; k++) if (!t[`${stem}-${k}`]) return `${stem}-${k}`;
+  const base = copied.has(path.resolve(dir)) || roomed(dir) ? `${stem}-${hash.slice(0, 4)}` : stem;
+  if (!t[base]) return base;
+  for (let k = 2; ; k++) if (!t[`${base}-${k}`]) return `${base}-${k}`;
 }
 
 // each table's ids by path, made once per table read: the library asks for the id of every file it lists
@@ -124,8 +140,9 @@ export function idOf(dir: string, p: string): string | undefined {
   const f = abs(dir, r);
   if (!fs.statSync(f, { throwIfNoEntry: false })?.isFile()) return undefined;
   const t = { ...mediaTable(dir) };
-  const id = newId(t, r);
-  t[id] = { path: r, ...fingerprint(f) };
+  const print = fingerprint(f);
+  const id = newId(dir, t, r, print.hash);
+  t[id] = { path: r, ...print };
   save(dir, t);
   return id;
 }

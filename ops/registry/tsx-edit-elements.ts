@@ -8,7 +8,7 @@ import { planMapping, protectDriven } from '../../core/tsx-mapping.ts';
 import type { MappingInput } from '../../core/mapping-input.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
-import { clocked, windowOf } from '../../core/tsx-time.ts';
+import { windowOf } from '../../core/tsx-time.ts';
 import type { TsxTree } from '../../core/tsx-tree.ts';
 import { valueOf, type Stop } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
@@ -64,12 +64,8 @@ export function edit(tree: TsxTree, x: TsxEditInput): TsxTree {
     tree = ok(editTree(tree, { edit: 'attr', element: at, attr, value: attrSource(stops) }));
   }
   if (x.start !== undefined || x.end !== undefined) {
-    // one with no time of its own is timed by the group that holds it for that (core/tsx-time.ts clocked)
-    const c = clocked(tree, [at]);
-    if ('why' in c) throw new Error(c.why);
-    tree = c.tree;
-    const timed = c.names[0]!;
-    const w = windowOf(tree, timed.split('/'));
+    const timed = f.path.join('/');
+    const w = windowOf(tree, f.path);
     if ('why' in w) throw new Error(w.why);
     const fps = fpsOf(tree);
     const start = x.start !== undefined ? seconds(x.start, fps) : w.start;

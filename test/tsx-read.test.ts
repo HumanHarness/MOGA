@@ -182,22 +182,6 @@ test('used_in finds the TSX compositions that place this one', async () => {
   assert.deepEqual(await registry.run('used_in', { composition: 'film' }, ctx), []);
 });
 
-test("timeline_rows gives an element held by a clock group one row, with the group's time", async () => {
-  const { ctx } = project(
-    SOURCE.replace('<Rect id="ground"', '<Group id="ground@time" start={0.5} duration={1}><Rect id="ground"').replace(
-      'fill="#101820" />',
-      'fill="#101820" /></Group>',
-    ),
-  );
-  const r = (await registry.run('timeline_rows', { composition: 'film' }, ctx)) as TimelineRows;
-  const row = r.rows.find((x) => x.label === 'ground')!;
-  assert.deepEqual(
-    [row.id, row.tsx?.path, row.tsx?.tag, row.clips[0]!.start, row.clips[0]!.end],
-    ['ground@time/ground', 'film/ground@time/ground', 'Rect', 0.5, 1.5],
-  );
-  assert.equal(r.rows.length, 3);
-});
-
 test('timeline_rows gives the markers, and Notes and Markers are not rows', async () => {
   const { ctx } = project(SOURCE.replace('    <Rect id="ground"', '    <Marker id="drop" at={2} text="beat drop" />\n    <Rect id="ground"'));
   const r = (await registry.run('timeline_rows', { composition: 'film' }, ctx)) as TimelineRows;
