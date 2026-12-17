@@ -15,7 +15,6 @@ export function checkKiko(server: string, colorScheme: 'dark' | 'light', reopen:
         height: 1050,
         storage: {
           'moga.server': server,
-          'moga.native-preview': 'true',
           'moga.ask-analytics': 'off',
           'moga.launcher': 'off',
           'moga.settings': JSON.stringify({ ui: 'zh-CN' }),
@@ -199,7 +198,6 @@ export function checkMapping(server: string, colorScheme: 'dark' | 'light', reop
         height: 1050,
         storage: {
           'moga.server': server,
-          'moga.native-preview': 'true',
           'moga.ask-analytics': 'off',
           'moga.launcher': 'off',
           'moga.settings': JSON.stringify({ ui: 'zh-CN' }),
@@ -325,7 +323,6 @@ export function checkTrace(server: string, colorScheme: 'light' | 'dark', reopen
         height: 950,
         storage: {
           'moga.server': server,
-          'moga.native-preview': 'true',
           'moga.launcher': 'off',
           'moga.ask-analytics': 'off',
           'moga.settings': JSON.stringify({ ui: 'zh-CN' }),
@@ -441,7 +438,6 @@ export function checkControls(server: string, colorScheme: 'dark' | 'light', reo
         height: 1100,
         storage: {
           'moga.server': server,
-          'moga.native-preview': 'true',
           'moga.launcher': 'off',
           'moga.ask-analytics': 'off',
           'moga.settings': JSON.stringify({ ui: 'zh-CN' }),
@@ -566,7 +562,6 @@ export function checkOrbit(server: string, colorScheme: 'dark' | 'light', reopen
         storage: {
           ...(multi ? { 'moga.tabs': JSON.stringify({ width: 330 }) } : {}),
           'moga.server': server,
-          'moga.native-preview': 'true',
           'moga.launcher': 'off',
           'moga.ask-analytics': 'off',
           'moga.settings': JSON.stringify({ ui: 'zh-CN' }),

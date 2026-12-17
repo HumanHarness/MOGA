@@ -47,8 +47,6 @@ import {
   supportsFramePreview,
   enginePreview,
   setEnginePreview,
-  nativePreview,
-  setNativePreview,
   supportsNativePreview,
 } from './preview-quality';
 import { ProviderSettings } from './providers';
@@ -428,17 +426,13 @@ export function Page(props: { id: Section }) {
               <Switch checked={framePreview()} onChange={setFramePreview} label={tr('settings.frame_preview')} testID="settings-frame-preview" />
             </Row>
           ) : null}
-          {/* the preview through MOGA's own engine (a beta): the web version hands its stage the document, which the engine page cannot take yet */}
-          {WEB ? null : (
+          {/* the preview through MOGA's own engine (a beta): the web version hands its stage the document, which the engine page
+              cannot take yet; a desktop always draws with the engine, natively */}
+          {WEB || supportsNativePreview ? null : (
             <Row title={tr('settings.engine_preview')} body={tr('settings.engine_preview_body')}>
               <Switch checked={enginePreview()} onChange={setEnginePreview} label={tr('settings.engine_preview')} testID="settings-engine-preview" />
             </Row>
           )}
-          {supportsNativePreview && enginePreview() ? (
-            <Row title={tr('settings.native_preview')} body={tr('settings.native_preview_body')}>
-              <Switch checked={nativePreview()} onChange={setNativePreview} label={tr('settings.native_preview')} testID="settings-native-preview" />
-            </Row>
-          ) : null}
           {/* the memory MOGA's drawing may take (desktop: the web version can only go by what the browser says it has) */}
           {WEB ? null : (
             <Row title={tr('settings.memory')} body={tr('settings.memory_body')}>

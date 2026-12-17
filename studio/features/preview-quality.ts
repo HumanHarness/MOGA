@@ -121,22 +121,9 @@ void Storage.getItem(ENGINE_PREVIEW).then((value) => {
   if (!choseEnginePreview) enginePreview.set(value === 'true');
 });
 
-// The engine's preview drawn natively in a GPU view on the Studio's own device (features/native-stage.tsx, #1499), in
-// place of its page in a web view: on every desktop (macOS, Windows, Linux), on unless turned off in Settings while the
-// two are compared.
+// The engine's preview drawn natively in a GPU view on the Studio's own device (features/native-stage.tsx, #1499), with
+// no web view: on every desktop (macOS, Windows, Linux).
 export const supportsNativePreview = platform.os === 'macos' || platform.os === 'windows' || platform.os === 'linux';
-export const nativePreview = signal(supportsNativePreview);
-const NATIVE_PREVIEW = 'moga.native-preview';
-let choseNativePreview = false;
-export function setNativePreview(on: boolean) {
-  choseNativePreview = true;
-  nativePreview.set(on);
-  void Storage.setItem(NATIVE_PREVIEW, String(on));
-}
-if (supportsNativePreview)
-  void Storage.getItem(NATIVE_PREVIEW).then((value) => {
-    if (!choseNativePreview) nativePreview.set(value !== 'false');
-  });
 
 export const bakeWhilePlaying = signal(platform.os === 'macos');
 
