@@ -24,6 +24,7 @@ import {
   isTsx,
   moreItems,
   openExport,
+  openFrameExport,
   openLayerExport,
   patch,
   pct,
@@ -38,6 +39,7 @@ import {
   type Entry,
 } from './export';
 import { exportFile, files, KIND, retryFrame, type FileEntry } from './export-files';
+import { framesOf } from './export-frame';
 
 /** The Exports panel: its top row renders the composition on screen (渲染当前合成, the menu half every other way
  * out: every open composition, the settings, the picked layer alone, files), then what was asked for in this window in
@@ -151,13 +153,18 @@ function Offers() {
                   aspect(tl()!.width, tl()!.height),
                   `${tl()!.width}×${tl()!.height}`,
                   `${tl()!.fps} fps`,
-                  `${tl()!.duration.toFixed(1)} s`,
+                  // a one-frame composition is a picture: its length is that frame
+                  framesOf(tl()!) === 1 ? tr('export.one_frame') : `${tl()!.duration.toFixed(1)} s`,
                   ...(ls() > 1 ? [tr('export.lang_count', { n: ls() })] : []),
                 ].join(' · ')}
               </Text>
             </View>
             <View class="flex-row flex-wrap items-center gap-(--space-2)">
-              <Button label={tr('export.render_video')} icon="film" size="sm" onPress={() => renderNow()} testID="export-offer-render-now" />
+              {framesOf(tl()!) === 1 ? (
+                <Button label={tr('export.image_start')} icon="image" size="sm" onPress={() => openFrameExport()} testID="export-offer-picture" />
+              ) : (
+                <Button label={tr('export.render_video')} icon="film" size="sm" onPress={() => renderNow()} testID="export-offer-render-now" />
+              )}
               <Button label={tr('export.render_settings')} variant="text" size="sm" onPress={() => openExport()} testID="export-offer-settings" />
             </View>
           </View>

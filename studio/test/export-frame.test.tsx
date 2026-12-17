@@ -1,6 +1,6 @@
-// A frame as a picture, light and dark: a one-frame composition opens the Export dialog on 图片, with
-// PNG and its background left out; the picture is written and listed in the Exports panel. Then a new composition
-// made one frame long with the format dialog's 一帧（封面）.
+// A frame as a picture, light and dark: the Exports panel offers a one-frame composition's picture; the Export dialog
+// opens on 图片, PNG and WebP with the background left out; the picture is written and listed in the Exports panel.
+// Then a new composition made one frame long with the format dialog's 一帧.
 // nsh test --target web test/export-frame.test.tsx, against a running `moga serve` on a project whose first composition
 // is compositions/cover.tsx, one frame long (duration={0.033366} at fps={29.97}).
 import { open, test } from 'nsh/test';
@@ -19,11 +19,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage', { timeout: 15000 });
-    await app.waitFor('id:export-video', { timeout: 15000 });
-    await app.wait(2000);
+    await app.press('id:rail-exports');
+    // a one-frame composition offers its picture, not a video
+    await app.waitFor('id:export-offer-picture', { timeout: 10000 });
+    await app.wait(1000);
+    await app.screenshot(out(`export-frame-offer-${colorScheme}`));
 
-    await app.press('id:export-video');
-    await app.waitFor('id:export-image-format', { timeout: 5000 });
+    await app.press('id:export-offer-picture');
+    await app.waitFor('id:export-image-format-png', { timeout: 5000 });
     await app.wait(600);
     await app.screenshot(out(`export-frame-dialog-${colorScheme}`));
 
@@ -38,6 +41,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(800);
     await app.screenshot(out(`export-frame-done-${colorScheme}`));
 
+    await app.press('id:rail-library');
+    await app.waitFor('id:new-composition', { timeout: 10000 });
     await app.press('id:new-composition');
     await app.waitFor('id:format-dialog', { timeout: 5000 });
     await app.press('id:format-one-frame');

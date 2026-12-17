@@ -1331,3 +1331,13 @@ export.image_start:
   de: 'Bild exportieren'
   fr: 'Exporter l’image'
   pt: 'Exportar imagem'
+export.one_frame:
+  en: '1 frame'
+  zh: '1 帧'
+  zh-Hant: '1 格'
+  ja: '1 フレーム'
+  ko: '1프레임'
+  es: '1 fotograma'
+  de: '1 Frame'
+  fr: '1 image'
+  pt: '1 quadro'
