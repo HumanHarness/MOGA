@@ -232,3 +232,9 @@ export function namedParams<P extends ElementParams>(p: P, locale: string): P {
   named.set(p, { locale, out });
   return out;
 }
+
+/** In depth the same planar rotation is the Z axis. Keep the usual label in 2D. */
+export function rotationLabel(name: string, deep: boolean) {
+  if (!deep || !['rotate', 'rotateX', 'rotateY'].includes(name)) return undefined;
+  return tr('attr.rotate') + ' ' + (name.slice('rotate'.length) || 'Z');
+}

@@ -39,7 +39,7 @@ import { byName, focusParam, lookOf, params, stopHere, toggleKey, type Param } f
 import { PARAM_LOOK } from '../ui/param-look';
 import { attributes, keyCounts, layersOf, propertyControl } from './tsx-keys';
 import { CameraValues, showSection } from './camera-values';
-import { attrLabel } from './attr-labels';
+import { attrLabel, rotationLabel } from './attr-labels';
 import { visibleTransform, inDepth, canSwitchDepth } from '../../core/layer-depth.ts';
 import { transformOf } from './tsx-transform-3d';
 import { shownPhase } from './tsx-phase';
@@ -698,11 +698,7 @@ function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: 
                             tag={props.node.tag}
                             node={props.node.id}
                             name={x().name}
-                            label={
-                              inDepth(tsxState().tree, props.node) && ['rotate', 'rotateX', 'rotateY'].includes(x().name)
-                                ? attrLabel(props.node.tag, 'rotate') + ' ' + (x().name.slice(6) || 'Z')
-                                : undefined
-                            }
+                            label={rotationLabel(x().name, inDepth(tsxState().tree, props.node))}
                             src={x().src}
                           />
                         }
