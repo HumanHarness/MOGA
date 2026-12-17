@@ -74,6 +74,7 @@ pub struct Prims {
     pub height: u32,
     /// The frame's ground, premultiplied; transparent when the composition has none.
     pub ground: Rgba,
+    pub blend_space: scene::BlendSpace,
     pub ops: Vec<Op>,
     /// Every path's and glyph's line segments, in frame pixels: x0, y0, x1, y1.
     pub segments: Vec<[f32; 4]>,
@@ -201,6 +202,7 @@ pub enum Op {
         /// graded as it is laid down
         grade: Option<GradeOp>,
         blend: scene::LayerBlend,
+        blend_space: Option<scene::BlendSpace>,
         mask: Option<scene::MaskMode>,
         /// motion blur, in screen pixels
         streak: Option<[f32; 2]>,
@@ -581,6 +583,7 @@ impl Painter {
         let mut out = Prims {
             width: frame.width.round() as u32,
             height: frame.height.round() as u32,
+            blend_space: frame.blend_space,
             ground: frame.ground.as_deref().and_then(color).unwrap_or([0.0; 4]),
             ops: Vec::with_capacity(self.room.0.max(frame.items.len())),
             segments: Vec::with_capacity(self.room.1),
@@ -617,6 +620,7 @@ impl Painter {
                     corners,
                     grade,
                     blend,
+                    blend_space,
                     mask,
                     streak,
                     blur,
@@ -698,6 +702,7 @@ impl Painter {
                         .filter(|[x, y]| x.hypot(*y) >= 1.0);
                     // a layer only where it changes something: each one costs a pass and a texture
                     let opens = *opacity < 1.0
+                        || blend_space.is_some()
                         || clip.is_some()
                         || *blend != scene::LayerBlend::Normal
                         || mask.is_some()
@@ -720,6 +725,7 @@ impl Painter {
                                 )
                             }),
                             blend: *blend,
+                            blend_space: *blend_space,
                             mask: *mask,
                             streak,
                             blur,
@@ -2019,6 +2025,7 @@ impl Painter {
                                 clip: None,
                                 grade: None,
                                 blend: scene::LayerBlend::Normal,
+                                blend_space: None,
                                 mask: None,
                                 streak: None,
                                 blur,
@@ -2055,6 +2062,7 @@ impl Painter {
                                 clip: None,
                                 grade: None,
                                 blend: scene::LayerBlend::Normal,
+                                blend_space: None,
                                 mask: None,
                                 streak: None,
                                 blur: 0.0,
@@ -2079,6 +2087,7 @@ impl Painter {
                                         clip: None,
                                         grade: None,
                                         blend: *blend,
+                                        blend_space: None,
                                         mask: *mask,
                                         streak: None,
                                         blur: 0.0,
@@ -2363,6 +2372,7 @@ fn draw_svg(out: &mut Prims, m: Affine, svg: Option<&svg::Svg>, src: &str, b: Sv
                 }),
                 grade: None,
                 blend: scene::LayerBlend::Normal,
+                blend_space: None,
                 mask: None,
                 streak: None,
                 blur: 0.0,

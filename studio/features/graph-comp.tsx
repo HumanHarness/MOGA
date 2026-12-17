@@ -258,6 +258,11 @@ export function CompView(props: { ctl: ViewCtl }) {
                 <View class="flex-row items-center gap-(--space-2)">
                   <Icon name={b().tag === 'Camera' ? cameraMark.icon : 'layers'} size={14} tone={b().tag === 'Camera' ? cameraMark.tone : 'muted-foreground'} />
                   <Text class={`flex-1 truncate ${LABEL} font-medium text-foreground`}>{b().id}</Text>
+                  <If when={b().blend}>
+                    <Text class={SMALL + ' text-muted-foreground'} testID={'graph-blend-' + b().id}>
+                      {b().blend}
+                    </Text>
+                  </If>
                   <If
                     when={tsxOpen()?.tree.definitions?.[b().tag]}
                     else={

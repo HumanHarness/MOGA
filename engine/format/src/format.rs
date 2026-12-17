@@ -52,7 +52,7 @@ use oxc_span::{GetSpan, SourceType, Span};
 use serde::Serialize;
 
 use crate::eval::tokens::{self, Scheme, Theme};
-use crate::scene::{Frame, Item, LayerBlend, MaskMode, Place};
+use crate::scene::{BlendSpace, Frame, Item, LayerBlend, MaskMode, Place};
 use crate::time::{Rate, TICKS, ticks};
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -86,6 +86,7 @@ pub struct Comp {
     /// light or dark (`theme`): what a host flips to show the other one, with no compiling again
     pub theme: Theme,
     pub background: Option<String>,
+    pub blend_space: Option<BlendSpace>,
     pub nodes: Vec<Node>,
     /// Component inputs retained for inspection, separate from the enclosing group's attributes.
     pub instance_inputs: HashMap<String, Props>,
@@ -1543,6 +1544,8 @@ fn through(effect: &Node, map: Option<&Node>, mut content: Vec<Node>) -> Vec<Nod
 
 /// The prop a `<Shader in={ref(..)}>` is marked with once it is drawn as its layer's filter.
 const FILTER: &str = "moga:filter";
+/// Set only on the group that holds an imported composition. Absence means inherit.
+const SRGB: &str = "moga:srgb";
 
 impl Node {
     /// Particles: what an `<Emitter>` or a `<Solver>` makes, drawn only by an `<Instances>`.
@@ -3674,6 +3677,7 @@ pub enum Type {
     Orient,
     Align,
     Blend,
+    BlendSpace,
     Mask,
     Fit,
     /// how a sound at another speed sounds: `keep` its pitch (time stretched) or `shift` it with its speed
@@ -4046,6 +4050,7 @@ const COMP: &[Spec] = &[
     p("fps", Type::Number, false, Some((1.0, 120.0))),
     p("duration", Type::Number, false, Some((0.0, 86400.0))),
     p("background", Type::Color, false, None),
+    p("blend", Type::BlendSpace, false, None),
     p("theme", Type::Theme, false, None),
     p("seed", Type::Seed, false, None),
     p("variant", Type::Variant, false, None),
@@ -5646,6 +5651,13 @@ impl Compiler<'_, '_> {
             rate: Rate::from_f64(num("fps", 30.0)),
             duration: num("duration", 5.0),
             background,
+            blend_space: word("blend").map(|b| {
+                if b == "srgb" {
+                    BlendSpace::Srgb
+                } else {
+                    BlendSpace::Linear
+                }
+            }),
             scheme,
             theme,
             nodes,
@@ -7308,6 +7320,7 @@ impl Compiler<'_, '_> {
                 }
             },
             Type::Blend
+            | Type::BlendSpace
             | Type::Mask
             | Type::Fit
             | Type::Pitch
@@ -7319,6 +7332,9 @@ impl Compiler<'_, '_> {
             | Type::Seed
             | Type::Variant => {
                 let (names, what): (&[&str], _) = match spec.ty {
+                    Type::BlendSpace => {
+                        (&["linear", "srgb"], "composition blend is linear or srgb")
+                    }
                     Type::Blend => (BLENDS, "blend is normal, multiply, screen or add"),
                     Type::Theme => (&["light", "dark"], "theme is light or dark"),
                     Type::Seed => (
@@ -10069,6 +10085,7 @@ fn type_name(t: Type) -> &'static str {
         Type::Motion => "a point, [x, y] or [x, y, z], or its keys: [{ at, value: [x, y, z] }]",
         Type::Align => "alignment",
         Type::Blend => "blend mode",
+        Type::BlendSpace => "blending colour space",
         Type::Mask => "mask mode",
         Type::Fit => "fit",
         Type::Pitch => "keep or shift",
@@ -10319,6 +10336,7 @@ impl Comp {
             width: self.width,
             height: self.height,
             ground: self.background.as_deref().map(shown),
+            blend_space: self.blend_space.unwrap_or_default(),
             lang: None,
             items,
         }
@@ -10900,6 +10918,16 @@ impl Comp {
             });
         }
         children.extend(self.nodes);
+        let mut props = Props::from_iter([
+            ("w", num(self.width)),
+            ("h", num(self.height)),
+            ("clip", Param::Fixed(Value::Bool(true))),
+            ("duration", num(self.duration)),
+            ("fps", num(self.fps)),
+        ]);
+        if let Some(space) = self.blend_space {
+            props.insert(SRGB, Param::Fixed(Value::Bool(space == BlendSpace::Srgb)));
+        }
         Component {
             params: vec![],
             filter: false,
@@ -10909,13 +10937,7 @@ impl Comp {
                 memo: Memo::default(),
                 id: self.id,
                 kind: Kind::Group,
-                props: Props::from_iter([
-                    ("w", num(self.width)),
-                    ("h", num(self.height)),
-                    ("clip", Param::Fixed(Value::Bool(true))),
-                    ("duration", num(self.duration)),
-                    ("fps", num(self.fps)),
-                ]),
+                props,
                 children,
             }],
         }
@@ -12809,6 +12831,7 @@ impl Node {
                 corners: None,
                 grade: None,
                 blend,
+                blend_space: None,
                 mask: None,
                 streak: None,
                 blur: 0.0,
@@ -12889,6 +12912,7 @@ impl Node {
                             corners: None,
                             grade: None,
                             blend: Default::default(),
+                            blend_space: None,
                             mask: None,
                             streak: None,
                             blur,
@@ -13063,6 +13087,7 @@ impl Node {
                         .then(|| self.corners(t).unwrap_or([self.num("radius", t, 0.0); 4])),
                     grade: None,
                     blend: Default::default(),
+                    blend_space: None,
                     mask: None,
                     streak: None,
                     blur: 0.0,
@@ -13168,6 +13193,11 @@ impl Node {
                     corners: None,
                     grade: None,
                     blend,
+                    blend_space: match self.prop(SRGB) {
+                        Some(Param::Fixed(Value::Bool(true))) => Some(BlendSpace::Srgb),
+                        Some(Param::Fixed(Value::Bool(false))) => Some(BlendSpace::Linear),
+                        _ => None,
+                    },
                     mask,
                     streak: None,
                     blur: 0.0,
@@ -13204,6 +13234,7 @@ impl Node {
                     corners: None,
                     grade: None,
                     blend: Default::default(),
+                    blend_space: None,
                     mask: None,
                     streak: None,
                     blur: 0.0,
@@ -13222,6 +13253,7 @@ impl Node {
                         corners: None,
                         grade: None,
                         blend: Default::default(),
+                        blend_space: None,
                         mask: None,
                         streak: None,
                         blur: 0.0,
@@ -13271,6 +13303,7 @@ impl Node {
                     corners: None,
                     grade: None,
                     blend: Default::default(),
+                    blend_space: None,
                     mask: None,
                     streak: None,
                     blur: 0.0,
@@ -13363,6 +13396,7 @@ impl Node {
                         corners: None,
                         grade: None,
                         blend: Default::default(),
+                        blend_space: None,
                         mask: None,
                         streak: None,
                         blur: 0.0,
@@ -13389,6 +13423,7 @@ impl Node {
                     corners: None,
                     grade: None,
                     blend: Default::default(),
+                    blend_space: None,
                     mask: None,
                     streak: None,
                     blur: 0.0,
@@ -13757,6 +13792,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             corners: None,
             grade: None,
             blend: Default::default(),
+            blend_space: None,
             mask: None,
             streak: None,
             blur: 0.0,
@@ -13825,6 +13861,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             corners: None,
             grade: (!filter).then(|| g.grade(inner)),
             blend: Default::default(),
+            blend_space: None,
             mask: None,
             streak: None,
             blur: if filter {
@@ -13852,6 +13889,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 corners: None,
                 grade: Some(ch.grade(inner)),
                 blend: Default::default(),
+                blend_space: None,
                 mask: Some(MaskMode::Alpha),
                 streak: None,
                 blur: ch.num("blur", inner, 0.0).max(0.0),
@@ -13883,6 +13921,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 corners: None,
                 grade: None,
                 blend: Default::default(),
+                blend_space: None,
                 mask: None,
                 streak,
                 blur,
@@ -13910,6 +13949,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 corners: None,
                 grade: None,
                 blend: Default::default(),
+                blend_space: None,
                 mask: None,
                 streak: None,
                 blur: 0.0,
@@ -13978,6 +14018,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                         corners: None,
                         grade: None,
                         blend: Default::default(),
+                        blend_space: None,
                         mask: None,
                         streak: None,
                         blur: 0.0,

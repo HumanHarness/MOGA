@@ -50,7 +50,7 @@ fn picture_fs(in: Out) -> @location(0) vec4<f32> {
   } else {
     rgb = to_linear(rgb);
   }
-  let pic = vec4(rgb * c.a, c.a) * inner * dest;
+  let pic = blend_colour(vec4(rgb * c.a, c.a)) * inner * dest;
   var color = pic + b.fill * inner * (1.0 - pic.a);
   if (border > 0.0) {
     let ring = max(outer - inner, 0.0);

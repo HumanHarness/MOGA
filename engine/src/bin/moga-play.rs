@@ -296,6 +296,7 @@ impl App {
                 grade: None,
                 filter: None,
                 blend: Default::default(),
+                blend_space: None,
                 mask: None,
                 warp: None,
                 displace: None,

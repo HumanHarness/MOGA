@@ -34,7 +34,7 @@ pub mod summary;
 #[cfg(feature = "compile")]
 pub mod time;
 
-/// A colour as the GPU blends it: sRGB-encoded channels, premultiplied by alpha (what a browser composites).
+/// A source colour with sRGB-encoded channels premultiplied by alpha.
 #[cfg(feature = "compile")]
 pub type Rgba = [f32; 4];
 

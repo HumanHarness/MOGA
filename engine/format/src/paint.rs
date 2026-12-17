@@ -1,5 +1,5 @@
 //! A gradient fill, written as CSS writes one (`linear-gradient(…)`, `radial-gradient(…)`), laid over an element's box
-//! and interpolated in linear light (the engine blends only in linear light). The GPU reads it as a record after the
+//! and interpolated in linear light in either blending colour space. The GPU reads it as a record after the
 //! path segments: which kind, an affine from frame pixels to the gradient's own space (a linear gradient runs along x
 //! from 0 to 1; a radial one is 1 at its ending shape), then its stops.
 

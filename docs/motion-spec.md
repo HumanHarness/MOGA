@@ -8,6 +8,10 @@ time, props and a small `ctx`. This page is the contract between a component and
 Status: v0, December 2026. The names below are what MOGA ships today; a later version may rename the `x-m3e-*` and
 `x-moga-*` keywords to neutral ones and will keep reading these.
 
+## Blending in a MOGA TSX composition
+
+`<Composition blend="linear">` blends layers in linear light (default). Choose `blend="srgb"` to match browser opacity, layer blend modes and antialiased edges. A nested composition inherits the parent's choice when omitted. An explicit choice applies inside it, then the parent blends the result as one layer. Blur and glow stay in linear light. On a layer, `blend` still selects `normal`, `multiply`, `screen` or `add`.
+
 ## 1. A component is a folder
 
 ```
