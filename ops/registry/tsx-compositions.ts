@@ -17,6 +17,7 @@ import { IMPORT, tsxFiles, tsxOf, tsxUsedIn } from './tsx-read.ts';
 import { printTree } from '../../core/tsx-tree.ts';
 import { tsxCameras } from '../tsx-compile.ts';
 import { layerRef, valueOf } from '../../core/tsx-values.ts';
+import { refused, coded } from '../../core/error-code.ts';
 
 const nameOf = (rel: string) => path.basename(rel, '.tsx');
 
@@ -41,7 +42,7 @@ export function tsxGetComposition(ctx: Context, rel: string, i: { name: string; 
   if (i.frame !== undefined) throw new Error('Use frame with cameras: true');
   if (!i.element) return { path: r.path, text: r.text, tree: r.tree };
   const f = findElement(r.tree, i.element);
-  if ('why' in f) throw new Error(f.why);
+  if ('why' in f) throw refused(f);
   return { path: f.path.join('/'), tsx: { id: f.el.id, tag: f.el.tag, attrs: f.el.attrs, children: f.el.children.map((c) => c.id) } };
 }
 
@@ -80,7 +81,8 @@ export function tsxRenameComposition(ctx: Context, rel: string, i: { kind: strin
   const dir = ctx.project.dir;
   if (!/^[A-Za-z0-9][\w-]*$/.test(i.to)) throw new Error(`"${i.to}" is not a composition's name: letters, digits, - and _`);
   const to = `compositions/${i.to}.tsx`;
-  if (fs.existsSync(path.join(dir, to)) || ctx.project.list('compositions').includes(i.to)) throw new Error(`there is already a composition "${i.to}"`);
+  if (fs.existsSync(path.join(dir, to)) || ctx.project.list('compositions').includes(i.to))
+    throw coded('composition/taken', { name: i.to }, `there is already a composition "${i.to}"`);
   const updated: string[] = [];
   for (const f of tsxFiles(dir)) {
     if (f === rel) continue;

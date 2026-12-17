@@ -7,9 +7,10 @@ import { mutateComposition } from './editing.ts';
 import { MG, type Project } from '../project.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { measureMedia } from '../media-info.ts';
-import { trackLabels } from '../../core/tracks.ts';
+import { trackLabels, trackNumber } from '../../core/tracks.ts';
 import { checkBase, find, placeAll } from './timeline-edit.ts';
 import type { Doc, Layer, Time } from '../../core/types.ts';
+import { coded } from '../../core/error-code.ts';
 
 const SOURCES = new Set(['video', 'audio', 'composition']);
 
@@ -50,8 +51,13 @@ export const TIMELINE_SLIP_OPERATIONS: Operation[] = [
         ids.map(async (id) => {
           const { el, from, to } = placed.get(id)!;
           if (!SOURCES.has(el.type ?? '')) throw new Error(`"${id}" plays no source (a video, a sound or a composition): there is nothing to slip`);
-          if (el.locked) throw new Error(`"${id}" is locked: unlock it first (set_layers locked false)`);
-          if (el.track !== undefined && lockedTrack.has(el.track)) throw new Error(`"${id}" is on ${labels.get(el.track)}, which is locked`);
+          if (el.locked) throw coded('element/locked', { id }, `"${id}" is locked: unlock it first (set_layers locked false)`);
+          if (el.track !== undefined && lockedTrack.has(el.track))
+            throw coded(
+              'element/on_locked_track',
+              { id, n: trackNumber(raw.tracks ?? [], el.track) },
+              `"${id}" is on ${labels.get(el.track)}, which is locked`,
+            );
           if ((el.anim ?? []).some((s) => s.prop === 'in')) throw new Error(`"${id}" has its in keyframed: change those keyframes instead`);
           const rate = Number(el.props?.rate ?? 1);
           const was = Number(el.props?.in ?? 0);

@@ -61,6 +61,7 @@ import { AccountPage } from './account';
 import { OrgPage } from './orgs';
 import { BillingPage } from './billing-page';
 import { indexed, loadIndexed } from './home-nav';
+import { errorWords } from './error-words';
 
 /** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
 function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => void }) {
@@ -182,7 +183,7 @@ function Folders() {
       draft.set('');
       problem.set('');
     } catch (e) {
-      problem.set((e as Error).message);
+      problem.set(errorWords(e));
     }
   };
   return (

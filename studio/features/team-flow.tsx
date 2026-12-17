@@ -21,6 +21,7 @@ import { Enter } from '../ui/motion';
 import { CircularProgress } from '../ui/progress';
 import { SEAT_GB, TEAM_MONTH, TEAM_YEAR } from './team-offer';
 import { loadOrgs, myOrgs, type Org } from './org-data';
+import { errorWords } from './error-words';
 
 /** The steps, in order. */
 export const TEAM_STEPS = ['start', 'pay', 'invite', 'done'] as const;
@@ -107,7 +108,7 @@ export async function openTeamFlow(
       open.set(true);
     });
   } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
+    w.run(() => tellError(errorWords(e), e));
   }
 }
 
@@ -134,7 +135,7 @@ async function toPay() {
       step.set('pay');
     });
   } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
+    w.run(() => tellError(errorWords(e), e));
   } finally {
     w.run(() => busy.set(false));
   }
@@ -161,7 +162,7 @@ async function pay() {
     w.run(() => waiting.set(true));
     poll(w, o.id, Date.now() + POLL_DEADLINE_MS);
   } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
+    w.run(() => tellError(errorWords(e), e));
   } finally {
     w.run(() => busy.set(false));
   }
@@ -223,7 +224,7 @@ async function invite() {
     try {
       latest = await rpc('hub_org_invite', { id: o.id, email }, w);
     } catch (e) {
-      no.push({ email, why: (e as Error).message });
+      no.push({ email, why: errorWords(e) });
     }
   }
   w.run(() => {

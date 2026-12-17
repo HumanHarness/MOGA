@@ -10,8 +10,8 @@ import { rpc } from '../api';
 import { here, scoped } from '../scope';
 import { refresh, tell, timelineComposition } from '../store';
 import { pickLayer } from './feedback';
-import { changedSince } from './held-timing';
 import { rows } from './timeline-rows';
+import { errorWords } from './error-words';
 
 /** The timeline's lanes, while the panel shows: where they are, and the time and row under a point inside them. */
 export const laneDrop = scoped<{ ref: ViewRef; at: (x: number, y: number) => { t: number; row: string | null; locked: boolean } } | null>(null);
@@ -54,7 +54,7 @@ export async function dropOnTimeline(carried: LibraryRow[], p: { x: number; y: n
       await w.run(refresh);
       w.run(() => pickLayer('', out.elements[0]!.element));
     },
-    (e: unknown) => w.run(() => tell(changedSince(e) ? tr('timeline.changed_since') : String((e as Error)?.message ?? e))),
+    (e: unknown) => w.run(() => tell(errorWords(e))),
   );
   return true;
 }

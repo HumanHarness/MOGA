@@ -7,7 +7,7 @@ import path from 'node:path';
 import { mutateComposition } from './editing.ts';
 import { MG } from '../project.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
-import { isTrackComposition, trackIssues, trackLabels } from '../../core/tracks.ts';
+import { isTrackComposition, trackIssues, trackLabels, trackNumber } from '../../core/tracks.ts';
 import { checkBase, find, partId, placeAll, timeOf } from './timeline-edit.ts';
 import { liftFree } from './timeline-paste.ts';
 import { measureMedia } from '../media-info.ts';
@@ -15,6 +15,7 @@ import { mediaTypeOf } from '../media-meta.ts';
 import { mediaTable } from '../media-ids.ts';
 import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import type { Doc, Layer, Props, Time } from '../../core/types.ts';
+import { coded } from '../../core/error-code.ts';
 
 /** How long a new element, a picture or a component lasts unless told (docs/decisions/timeline.md §7.3: 3 s). */
 export const LASTS = 3;
@@ -24,7 +25,7 @@ type Item = { kind?: string; media?: string; composition?: string };
 /** A media file of the project: its element (fitted in the frame, centred) and how long it plays (seconds, null: 3 s). */
 export async function mediaElement(dir: string, id: string, w: number, h: number): Promise<{ el: Omit<Layer, 'id'>; seconds: number | null }> {
   const entry = mediaTable(dir)[id];
-  if (!entry) throw new Error(`no media "${id}" in the project (the library lists them)`);
+  if (!entry) throw coded('media/missing', { name: id }, `no media "${id}" in the project (the library lists them)`);
   const file = path.isAbsolute(entry.path) ? entry.path : path.join(dir, entry.path);
   const type = mediaTypeOf(file);
   if (!type) throw new Error(`media "${id}" is not a picture, video or sound`);
@@ -79,7 +80,8 @@ export const TIMELINE_ADD_OPERATIONS: Operation[] = [
       // a track new elements go on: the given one, else the top one, never a locked one
       const top = [...(raw.tracks ?? [])].reverse().find((t) => !t.locked)?.id;
       const onto = i.track ?? top;
-      if (tracks && onto !== undefined && trackOf.get(onto)?.locked) throw new Error(`${labels.get(onto)} is locked`);
+      if (tracks && onto !== undefined && trackOf.get(onto)?.locked)
+        throw coded('track/locked', { n: trackNumber(raw.tracks ?? [], onto) }, `${labels.get(onto)} is locked`);
       const names = new Set(ctx.project.list('compositions'));
       const made_: string[] = [];
       // each item: its element (no id yet), the id it would like, and how many frames it lasts
@@ -92,7 +94,7 @@ export const TIMELINE_ADD_OPERATIONS: Operation[] = [
             return { el: m.el, want: it.media, frames: m.seconds ? Math.max(1, Math.round(m.seconds * fps)) : LASTS * fps };
           }
           if (it.composition !== undefined) {
-            if (!names.has(it.composition)) throw new Error(`no composition "${it.composition}"`);
+            if (!names.has(it.composition)) throw coded('composition/missing', { name: it.composition }, `no composition "${it.composition}"`);
             if (it.composition === i.composition) throw new Error(`a composition cannot show itself`);
             const nested = ctx.project.compiled({ composition: it.composition });
             const frames = Math.max(1, Math.round((nested.frames / nested.meta.fps) * fps));

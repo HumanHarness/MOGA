@@ -118,6 +118,7 @@ import { tsxRouted } from './registry/tsx-ops.ts';
 import { STILL } from './registry/still.ts';
 import { previewHint } from './component-build.ts';
 import { PROFILE } from './registry/profile.ts';
+import { coded } from '../core/error-code.ts';
 
 export type { In, Operation } from './operation.ts';
 export { UIStream } from './registry/inputs.ts';
@@ -369,7 +370,7 @@ function keepClip(ctx: Context, e: Example) {
 function readElement(ctx: Context, name: string, id: string) {
   const doc = ctx.project.get('compositions', name);
   const f = MG.findElement(doc, id);
-  if (!f) throw new Error(`no element "${id}" in ${name} (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
+  if (!f) throw coded('element/missing', { id }, `no element "${id}" in ${name} (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
   return { path: f.path, element: f.el };
 }
 
@@ -389,7 +390,7 @@ const REMOVE = {
 /** Features of the elements of a compiled composition: one element, every element of a nested composition, or all. */
 function measuredOf(c: Compiled, element?: string): { in: string; element: string; features: Record<string, number | string> }[] {
   const g = element !== undefined ? MG.groupOf(c, element) : undefined;
-  if (element && !g && !MG.layerOf(c, element)) throw new Error(`element "${element}" not found`);
+  if (element && !g && !MG.layerOf(c, element)) throw coded('element/missing', { id: element }, `element "${element}" not found`);
   return c.groups
     .filter((x) => !g || x === g)
     .flatMap((x) => x.layers.filter((l) => g || !element || l.id === element).map((l) => ({ in: x.id, element: l.id, features: features(c, x, l) })));
@@ -808,7 +809,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
           layerId = parts[parts.length - 1];
         if (parts.length < 2 || !comp) throw new Error(`an element is named "<composition>#<element>", not "${i.name}"`);
         const f = MG.findElement(ctx.project.get('compositions', comp), layerId);
-        if (!f) throw new Error(`no element "${layerId}" in "${comp}"`);
+        if (!f) throw coded('element/missing', { id: layerId }, `no element "${layerId}" in "${comp}"`);
         const l = f.el;
         // an element that shows the project's own component opens at its source, where what it draws is written
         const own = l.type === 'component' ? componentFiles(ctx.project.dir, String(l.props?.tag ?? '')).source : null;
@@ -1380,7 +1381,8 @@ export const OPERATIONS: Operation[] = tsxRouted([
       if (ext === '.json') {
         const name = stem.replace(/[^A-Za-z0-9_-]/g, '');
         if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) throw new Error(`an asset is named by its file: letters, digits, - and _ (${base})`);
-        if (ctx.project.list('assets').includes(name) && !i.replace) throw new Error(`asset ${name} exists already (replace=true to replace it)`);
+        if (ctx.project.list('assets').includes(name) && !i.replace)
+          throw coded('asset/taken', { name }, `asset ${name} exists already (replace=true to replace it)`);
         const asset = JSON.parse(bytes.toString('utf8'));
         MG.compile({ meta: { duration: 1 }, elements: [{ id: 'a', use: name }], assets: { [name]: asset } } as Doc, ctx.project.tokens());
         ctx.project.put('assets', name, asset);
@@ -1473,7 +1475,12 @@ export const OPERATIONS: Operation[] = tsxRouted([
       } else {
         const plural = kind === 'composition' ? 'compositions' : 'assets';
         p.get(plural as 'assets', from); // throws, naming what there is, when there is none
-        if (p.list(plural).includes(to)) throw new Error(`there is already ${kind === 'asset' ? 'an' : 'a'} ${kind} "${to}"`);
+        if (p.list(plural).includes(to))
+          throw coded(
+            kind === 'asset' ? 'asset/taken' : 'composition/taken',
+            { name: to },
+            `there is already ${kind === 'asset' ? 'an' : 'a'} ${kind} "${to}"`,
+          );
         p.put(plural, to, p.get(plural as 'assets', from));
         p.remove(plural, from);
       }

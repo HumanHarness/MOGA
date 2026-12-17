@@ -9,6 +9,7 @@ import { Button } from '../ui/button';
 import { dialogBox } from '../ui/dialog';
 import { endDiff, target } from './diff-status';
 import { viewOnlyNow } from './project-access';
+import { errorWords } from './error-words';
 
 export type Branch = { branch: string; head: string; paths: string[] };
 
@@ -29,7 +30,7 @@ export function branchChoices() {
           if (request === id && current()) choices.set({ composition, rows: branches });
         })
         .catch((e: Error) => {
-          if (request === id && current()) w.run(() => tell(e.message));
+          if (request === id && current()) w.run(() => tell(errorWords(e)));
         });
     },
   };

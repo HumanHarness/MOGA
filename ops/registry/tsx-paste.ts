@@ -14,6 +14,7 @@ import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { tsxOf } from './tsx-read.ts';
 import { fpsOf, nodeAttr } from './tsx-timeline.ts';
+import { refused } from '../../core/error-code.ts';
 
 const round = (n: number) => +n.toFixed(4);
 const FROM_TSX = 'a TSX composition takes elements copied from another TSX composition';
@@ -21,7 +22,7 @@ const FROM_TSX = 'a TSX composition takes elements copied from another TSX compo
 /** The top-level element a name stands for on the timeline: the element, or the clock group holding it. */
 function topOf(tree: TsxTree, name: string): { el: TsxEl; path: string[]; leaf: TsxEl } {
   const f = findElement(tree, name);
-  if ('why' in f) throw new Error(f.why);
+  if ('why' in f) throw refused(f);
   if (f.path.length === 2) return { el: f.el, path: f.path, leaf: isClock(f.el) ? f.el.children[0]! : f.el };
   const up = findElement(tree, f.path.slice(0, -1).join('/'));
   if (f.path.length === 3 && !('why' in up) && isClock(up.el)) return { el: up.el, path: up.path, leaf: f.el };
@@ -42,7 +43,7 @@ export function tsxPasteElements(
   const picked = i.elements.map((n) => {
     const t = topOf(source, n);
     const w = windowOf(source, t.path);
-    if ('why' in w) throw new Error(w.why);
+    if ('why' in w) throw refused(w);
     return { ...t, w };
   });
   const first = Math.min(...picked.map((p) => p.w.start));
@@ -60,7 +61,7 @@ export function tsxPasteElements(
     tree = { ...tree, root: [{ ...tree.root[0]!, children: [...tree.root[0]!.children, copy] }] };
     // its time: its own, or that of the group holding it for that
     const c = clocked(tree, [`${root.id}/${copy.id}`]);
-    if ('why' in c) throw new Error(c.why);
+    if ('why' in c) throw refused(c);
     tree = c.tree;
     const start = Math.round((at + p.w.start - first) * fps) / fps;
     tree = ok(editTree(tree, { edit: 'attr', element: c.names[0]!, attr: 'start', value: attrSource(round(start)) }));
@@ -84,7 +85,7 @@ export function tsxPasteKeyframes(ctx: Context, rel: string, i: { keys: CopiedKe
     for (const name of onto(k)) {
       const n = nodeAttr(tree, name, k.value);
       const w = windowOf(tree, n.element.split('/'));
-      if ('why' in w) throw new Error(w.why);
+      if ('why' in w) throw refused(w);
       if (typeof k.v !== 'number' && typeof k.v !== 'string') throw new Error('a keyframe holds a number, a colour or a text');
       const at = round(i.at + k.t - first - w.start);
       const ease = typeof k.ease === 'string' || Array.isArray(k.ease) ? { ease: k.ease as string | number[] } : {};
@@ -95,7 +96,7 @@ export function tsxPasteKeyframes(ctx: Context, rel: string, i: { keys: CopiedKe
     }
   for (const l of lists.values()) {
     const f = findElement(tree, l.element);
-    if ('why' in f) throw new Error(f.why);
+    if ('why' in f) throw refused(f);
     const src = f.el.attrs[l.attr];
     protectDriven(src, l.attr);
     const now = src === undefined ? null : valueOf(src);
@@ -113,7 +114,7 @@ export function tsxSlipElements(ctx: Context, rel: string, i: { elements: string
   const out: { element: string; in: number }[] = [];
   for (const name of i.elements) {
     const f = findElement(tree, name);
-    if ('why' in f) throw new Error(f.why);
+    if ('why' in f) throw refused(f);
     if (f.el.tag !== 'Video' && f.el.tag !== 'Audio') throw new Error(`"${name}" plays no source: only a <Video> or an <Audio> slips`);
     const v = f.el.attrs.offset === undefined ? null : valueOf(f.el.attrs.offset);
     const now = v === null ? 0 : v.kind === 'number' ? v.n : null;

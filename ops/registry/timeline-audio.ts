@@ -4,9 +4,10 @@
 import { mutateComposition } from './editing.ts';
 import { MG } from '../project.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
-import { isTrackComposition, trackLabels } from '../../core/tracks.ts';
+import { isTrackComposition, trackLabels, trackNumber } from '../../core/tracks.ts';
 import { checkBase, find, partId, placeAll } from './timeline-edit.ts';
 import type { Doc, Layer, Props, Time, Track } from '../../core/types.ts';
+import { coded } from '../../core/error-code.ts';
 
 /** The first track below `of` (bottom first) free over [from, to), else a new track put right under it. */
 function trackBelow(d: Doc, of: string, free: (track: string) => boolean): { id: string; added: boolean } {
@@ -38,7 +39,8 @@ export const TIMELINE_AUDIO_OPERATIONS: Operation[] = [
       const trackOf = new Map((raw.tracks ?? []).map((t) => [t.id, t]));
       if (i.track !== undefined && !tracks) throw new Error('track is for track compositions: in a layer composition the sound goes on a row right below');
       if (i.track !== undefined && !trackOf.has(i.track)) throw new Error(`no track "${i.track}" (tracks: ${[...trackOf.keys()].join(', ')})`);
-      if (i.track !== undefined && trackOf.get(i.track)!.locked) throw new Error(`${labels.get(i.track)} is locked`);
+      if (i.track !== undefined && trackOf.get(i.track)!.locked)
+        throw coded('track/locked', { n: trackNumber(raw.tracks ?? [], i.track) }, `${labels.get(i.track)} is locked`);
       const placed = placeAll(raw, fps, bpm, length);
       const ids = [...new Set(i.elements.map((ref) => find(placed, ref).el.id))];
       for (const id of ids) {
@@ -47,8 +49,9 @@ export const TIMELINE_AUDIO_OPERATIONS: Operation[] = [
         if (Number(el.props?.rate ?? 1) !== 1) throw new Error(`"${id}" plays at rate ${el.props?.rate}, so it plays no sound`);
         if (el.muted) throw new Error(`"${id}" is already muted: there is no sound to separate`);
         if ((el.anim ?? []).some((s) => s.prop === 'in')) throw new Error(`"${id}" has its in keyframed, so it plays no sound`);
-        if (el.locked) throw new Error(`"${id}" is locked: unlock it first (set_layers locked false)`);
-        if (el.track !== undefined && trackOf.get(el.track)?.locked) throw new Error(`"${id}" is on ${labels.get(el.track)}, which is locked`);
+        if (el.locked) throw coded('element/locked', { id }, `"${id}" is locked: unlock it first (set_layers locked false)`);
+        if (el.track !== undefined && trackOf.get(el.track)?.locked)
+          throw coded('element/on_locked_track', { id, n: trackNumber(raw.tracks ?? [], el.track) }, `"${id}" is on ${labels.get(el.track)}, which is locked`);
         if (list !== (raw.elements ?? [])) throw new Error(`"${id}" is inside a group: separate it where it is shown, or ungroup it first`);
       }
       const added: string[] = [];

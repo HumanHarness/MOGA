@@ -74,6 +74,7 @@ import { TREE_STEP } from './timeline-tree';
 import { SourceSpans } from './timeline-source';
 import { lit } from './feedback-lit';
 import { layerName } from './labels';
+import { errorWords } from './error-words';
 
 export const TIMELINE = 'timeline';
 const LANE = 32;
@@ -281,7 +282,7 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
     const v = rows()?.version;
     return rpc(op, { composition: timelineComposition(), ...input, ...(v ? { base: v } : {}) }, w).then(
       () => w.run(refresh),
-      (e: unknown) => w.run(() => tell(String((e as Error)?.message ?? e))),
+      (e: unknown) => w.run(() => tell(errorWords(e))),
     );
   };
   /** A switch as the document has it (a track syncs unless it says not to). */

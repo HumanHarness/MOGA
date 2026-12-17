@@ -8,6 +8,7 @@ import type { Doc, Layer } from '../../core/types.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { MG } from '../project.ts';
 import { mutateComposition } from './editing.ts';
+import { coded } from '../../core/error-code.ts';
 
 /** The fields by which one element names another of its composition. */
 const POINTERS = ['on', 'card'] as const;
@@ -37,7 +38,8 @@ export const NEST_ELEMENTS: Operation = rpcOperation('nest_elements', {
   positional: ['composition', 'name'],
   run: (ctx, i) => {
     const p = ctx.project;
-    if (p.list('compositions').includes(i.name)) throw new Error(`composition "${i.name}" exists already: pass another name`);
+    if (p.list('compositions').includes(i.name))
+      throw coded('composition/taken', { name: i.name }, `composition "${i.name}" exists already: pass another name`);
     const doc = p.get('compositions', i.composition) as Doc;
     if (doc.sequence)
       throw new Error(`the elements of ${i.composition} play one after another (sequence): their times follow from their order, so none can be moved out`);
@@ -108,7 +110,8 @@ export const NEST_ELEMENTS: Operation = rpcOperation('nest_elements', {
       mutateComposition(ctx, i.composition, (d) => {
         const at = d.elements!.findIndex((l) => ids.includes(l.id));
         const left = d.elements!.filter((l) => !ids.includes(l.id));
-        if (MG.findElement({ ...d, elements: left }, id)) throw new Error(`${i.composition} has an element "${id}" already: pass another id`);
+        if (MG.findElement({ ...d, elements: left }, id))
+          throw coded('element/taken', { id }, `${i.composition} has an element "${id}" already: pass another id`);
         const before = d.elements!.slice(0, at).filter((l) => !ids.includes(l.id)).length;
         left.splice(before, 0, {
           id,

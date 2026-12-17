@@ -18,6 +18,7 @@ import { Library } from '../library.ts';
 import { lookSheet, type Still } from '../render.ts';
 import { mediaKind, probeReference, referenceFile, referenceFrame } from '../references.ts';
 import { S, langSuffix, needTarget, range, rel, target, toFrame } from './inputs.ts';
+import { coded } from '../../core/error-code.ts';
 
 /** A grid's columns x rows: up to five across and four down. */
 export const GRID = {
@@ -61,7 +62,7 @@ export async function look(ctx: Context, i: In): Promise<{ file: string; frames:
   const e = i.example ? new Library(ctx.project).example(i.example) : undefined;
   // a file under media/: a video is looked at as a reference is, a picture as it is
   const media = i.media === undefined ? undefined : filePath(ctx.project.dir, String(i.media));
-  if (media && !fs.existsSync(path.join(ctx.project.dir, media))) throw new Error(`no media file "${media}" (search kind media)`);
+  if (media && !fs.existsSync(path.join(ctx.project.dir, media))) throw coded('media/missing', { name: media }, `no media file "${media}" (search kind media)`);
   const ref: string | undefined =
     (i.reference && filePath(ctx.project.dir, String(i.reference))) ?? (media && mediaKind(media) === 'video' ? media : undefined) ?? e?.reference;
   let files: Still[];

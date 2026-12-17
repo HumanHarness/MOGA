@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { bindingOf, hashFile, uploadFile, type Progress } from './cloud.ts';
 import { authed, call, token } from './hub.ts';
+import { coded } from '../core/error-code.ts';
 
 export type CloudRender = {
   id: string;
@@ -31,7 +32,7 @@ export type CloudRenders = {
 export const RENDER_EXTS = ['.mp4', '.webm', '.mov', '.gif', '.png'];
 
 const needAccount = () => {
-  if (!token()) throw new Error('cloud renders need an account: sign in first (hub_sign_in)');
+  if (!token()) throw coded('account/signed_out', {}, 'cloud renders need an account: sign in first (hub_sign_in)');
 };
 const q = (space?: string) => (space ? `?space=${encodeURIComponent(space)}` : '');
 const post = (p: string, body?: unknown) =>

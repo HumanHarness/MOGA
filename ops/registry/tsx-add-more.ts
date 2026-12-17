@@ -16,6 +16,7 @@ import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { keepLut } from './grade.ts';
 import { findElement } from '../../core/tsx-attr.ts';
+import { coded, refused } from '../../core/error-code.ts';
 
 type Sound = { src: string; at?: number; in?: number; dur?: number; volume?: number; fadeIn?: number; fadeOut?: number; id?: string };
 
@@ -31,7 +32,7 @@ export function tsxAddSound(ctx: Context, rel: string, i: Sound & { composition:
   const dur = i.dur ?? length - at;
   if (dur <= 0) throw new Error(`at ${at} s is past the end of ${i.composition} (${length} s): give dur`);
   const taken = new Set(root.children.flatMap((c) => [c.id, c.id.replace(/@time(-\d+)?$/, '')]));
-  if (i.id && taken.has(i.id)) throw new Error(`there is already an element "${i.id}"`);
+  if (i.id && taken.has(i.id)) throw coded('element/taken', { id: i.id }, `there is already an element "${i.id}"`);
   const base =
     i.id ||
     file
@@ -53,7 +54,7 @@ export function tsxAddSound(ctx: Context, rel: string, i: Sound & { composition:
   const attrs = Object.fromEntries(Object.entries(own).flatMap(([k, v]) => (v === undefined || (k === 'offset' && v === 0) ? [] : [[k, attrSource(v)]])));
   tree = ok(editTree(tree, { edit: 'add', parent: root.id, element: { tag: 'Audio', id, attrs }, at: root.children.length }));
   const c = clocked(tree, [`${root.id}/${id}`]);
-  if ('why' in c) throw new Error(c.why);
+  if ('why' in c) throw refused(c);
   tree = c.tree;
   for (const [attr, v] of [
     ['start', at],
@@ -72,9 +73,10 @@ export function tsxAddAdjustment(ctx: Context, rel: string, i: Adjustment) {
   let tree: TsxTree = readTsx(ctx.project.dir, rel).tree;
   const root = tree.root[0]!;
   const into = i.into === undefined ? { path: [root.id], el: root } : findElement(tree, i.into);
-  if ('why' in into) throw new Error(into.why);
+  if ('why' in into) throw refused(into);
   const id = i.id ?? 'grade';
-  if (into.el.children.some((c) => c.id === id)) throw new Error(`${i.into ?? i.composition} has an element "${id}" already: pass another id`);
+  if (into.el.children.some((c) => c.id === id))
+    throw coded('element/taken', { id }, `${i.into ?? i.composition} has an element "${id}" already: pass another id`);
   const attrs: Record<string, string> = {};
   for (const k of GRADE) if (typeof i[k] === 'number') attrs[k] = attrSource(i[k]);
   const lut = i.lut === undefined ? undefined : keepLut(ctx.project.dir, i.lut);
@@ -142,7 +144,7 @@ export function tsxAddCode(ctx: Context, rel: string, i: Code) {
   let tree: TsxTree = readTsx(dir, rel).tree;
   const root = tree.root[0]!;
   const into = i.into === undefined ? { path: [root.id], el: root } : findElement(tree, i.into);
-  if ('why' in into) throw new Error(into.why);
+  if ('why' in into) throw refused(into);
   const num = (a: string, d: number) => ((v) => (v.kind === 'number' ? v.n : d))(valueOf(root.attrs[a] ?? `{${d}}`));
   const had = into.el.children.find((c) => c.id === id);
   if (had && had.tag !== 'Html') throw new Error(`${i.into ?? i.composition} has a <${had.tag}> "${id}" already: pass another id`);

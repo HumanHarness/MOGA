@@ -5,6 +5,7 @@ import { rpcOperation, type Operation } from '../operation.ts';
 import * as orgs from '../hub-orgs.ts';
 import * as hub from '../hub.ts';
 import { cloudMove } from '../cloud.ts';
+import { coded } from '../../core/error-code.ts';
 
 const buy = (i: Record<string, any>) => {
   const o: Record<string, unknown> = {};
@@ -109,7 +110,7 @@ export const ORG_OPERATIONS: Operation[] = [
     description: 'Leave an organization. Its owner hands it on first (hub_org_role owner).',
     run: async (_ctx, i) => {
       const me = await hub.me();
-      if (!me) throw new Error('sign in first (hub_sign_in)');
+      if (!me) throw coded('account/signed_out', {}, 'sign in first (hub_sign_in)');
       return orgs.removeMember(i.id, me.id);
     },
   }),

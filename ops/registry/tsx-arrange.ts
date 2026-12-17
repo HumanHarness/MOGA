@@ -12,12 +12,13 @@ import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { edit } from './tsx-edit-elements.ts';
 import { attrSource, ok, tsxSetParam } from './tsx-elements.ts';
 import { fpsOf, seconds } from './tsx-timeline.ts';
+import { refused } from '../../core/error-code.ts';
 
 const ID = /^[A-Za-z][\w-]*$/;
 
 function found(tree: TsxTree, name: string) {
   const f = findElement(tree, name);
-  if ('why' in f) throw new Error(f.why);
+  if ('why' in f) throw refused(f);
   return f;
 }
 
@@ -87,7 +88,7 @@ export function tsxUngroupElements(ctx: Context, rel: string, i: { group: string
       tree,
       g.el.children.filter((x) => !hasTime(x)).map((x) => `${path}/${x.id}`),
     );
-    if ('why' in c) throw new Error(c.why);
+    if ('why' in c) throw refused(c);
     tree = c.tree;
   }
   const held = found(tree, path).el.children;

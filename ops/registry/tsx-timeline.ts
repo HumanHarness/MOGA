@@ -12,6 +12,7 @@ import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import { writeTsxTree, readTsx } from '../tsx-nodes.ts';
+import { refused } from '../../core/error-code.ts';
 
 type Time = number | string;
 const TRACKS = 'is for track compositions: a TSX composition has a row per element';
@@ -31,10 +32,10 @@ function apply(ctx: Context, rel: string, edits: (tree: TsxTree) => TimeEdit[] |
   if (Array.isArray(made))
     for (const e of made) {
       const w = timeEdit(next, e);
-      if (!w.ok) throw new Error(w.why);
+      if (!w.ok) throw refused(w);
       next = w.tree;
     }
-  else if (!made.ok) throw new Error(made.why);
+  else if (!made.ok) throw refused(made);
   else next = made.tree;
   writeTsxTree(ctx.project.dir, rel, next);
   return next;
@@ -47,9 +48,9 @@ function windows(tree: TsxTree, names: string[]): TimedElement[] {
     const parts = n.split('/');
     const clocked = [...parts.slice(0, -1), `${parts.at(-1)}@time`, parts.at(-1)!].join('/');
     const f = parts.length > 1 && 'why' in findElement(tree, n) ? findElement(tree, clocked) : findElement(tree, n);
-    if ('why' in f) throw new Error(f.why);
+    if ('why' in f) throw refused(f);
     const w = windowOf(tree, f.path);
-    if ('why' in w) throw new Error(w.why);
+    if ('why' in w) throw refused(w);
     // where its source shows from: a video's or a sound's offset into its file
     const from = valueOf(f.el.attrs.in ?? (f.el.tag === 'Video' || f.el.tag === 'Audio' ? (f.el.attrs.offset ?? '') : ''));
     return { element: f.el.id, start: +w.start.toFixed(6), end: +w.end.toFixed(6), ...(from.kind === 'number' ? { in: from.n } : {}) };
@@ -63,7 +64,7 @@ type Key = { element: string; value: string; t: number };
 export function nodeAttr(tree: TsxTree, element: string, value: string): { element: string; attr: string; el: TsxEl } {
   const cut = value.lastIndexOf('/');
   const f = findElement(tree, element);
-  if ('why' in f) throw new Error(f.why);
+  if ('why' in f) throw refused(f);
   if (cut < 0) return { element: f.path.join('/'), attr: value, el: f.el };
   const n = findElement(tree, [...f.path, value.slice(0, cut)].join('/'));
   if ('why' in n) throw new Error(`${element} has no node \`${value.slice(0, cut)}\``);
@@ -118,9 +119,9 @@ export function tsxTrimElements(ctx: Context, rel: string, i: TsxTimelineInput &
     const to = seconds(i.to!, fps);
     return i.elements.map((name) => {
       const f = findElement(t, name);
-      if ('why' in f) throw new Error(f.why);
+      if ('why' in f) throw refused(f);
       const w = windowOf(t, f.path);
-      if ('why' in w) throw new Error(w.why);
+      if ('why' in w) throw refused(w);
       return { edit: 'trim' as const, elements: [name], edge: i.edge, by: to - (i.edge === 'head' ? w.start : w.end) };
     });
   });
@@ -130,12 +131,12 @@ export function tsxTrimElements(ctx: Context, rel: string, i: TsxTimelineInput &
 export function tsxSplitElement(ctx: Context, rel: string, i: { element: string; at: Time }) {
   const tree = apply(ctx, rel, (t) => {
     const f = findElement(t, i.element);
-    if ('why' in f) throw new Error(f.why);
+    if ('why' in f) throw refused(f);
     return [{ edit: 'split', element: f.path.join('/'), at: seconds(i.at, fpsOf(t)) }];
   });
   // the new element comes right after the one cut; one timed by a clock group is the copy's element
   const f = findElement(tree, i.element);
-  if ('why' in f) throw new Error(f.why);
+  if ('why' in f) throw refused(f);
   const up = f.path.slice(0, -1);
   const holder = up.length > 1 ? findElement(tree, up.join('/')) : null;
   const clock = holder && !('why' in holder) && isClock(holder.el);
@@ -154,7 +155,7 @@ export function tsxDeleteElements(ctx: Context, rel: string, i: { elements: stri
     const paths: string[] = [];
     for (const n of i.elements) {
       const f = findElement(t, n);
-      if ('why' in f) throw new Error(f.why);
+      if ('why' in f) throw refused(f);
       ids.push(f.el.id);
       // an element held by a clock group for its time goes with it
       const up = f.path.slice(0, -1);

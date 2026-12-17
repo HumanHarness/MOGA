@@ -19,6 +19,7 @@ import { participants, readFiles, reportHere, type Report } from '../presence.ts
 
 import { hasPresenceHost, who } from '../presence-agent.ts';
 import { agentPresence } from '../presence-view.ts';
+import { coded, refused } from '../../core/error-code.ts';
 
 export { callStarts } from '../presence-agent.ts';
 
@@ -30,7 +31,7 @@ export function comparison(project: Project, sources: Source[]): ComparisonSourc
   const latest = head(project);
   const seen = new Set<string>();
   return sources.map(({ composition, branch, title, version }) => {
-    if (!names.has(composition)) throw new Error(`no composition "${composition}"`);
+    if (!names.has(composition)) throw coded('composition/missing', { name: composition }, `no composition "${composition}"`);
     const json = `compositions/${composition}.json`;
     const tsx = `compositions/${composition}.tsx`;
     if (branch !== undefined) {
@@ -74,7 +75,7 @@ export function checkProperty(project: Project, i: Record<string, unknown>) {
     throw Error('Give a composition and an element path for this link');
   const { tree } = readTsx(project.dir, 'compositions/' + i.composition + '.tsx');
   const found = findElement(tree, i.element);
-  if ('why' in found) throw Error(found.why);
+  if ('why' in found) throw refused(found);
   if (i.attr !== undefined && (typeof i.attr !== 'string' || !Object.hasOwn(instanceAttrs(found.el, tree), i.attr))) throw Error('Unknown TSX attribute');
 }
 export const PRESENCE_OPERATIONS: Operation[] = [
@@ -172,8 +173,9 @@ export const PRESENCE_OPERATIONS: Operation[] = [
         if (Object.keys(i).some((key) => key !== 'compare' && key !== 't')) throw new Error('give compare with only an optional t');
         i.compare = comparison(ctx.project, i.compare);
       } else if (!i.composition && !i.asset && !i.guide) throw new Error('say what to show: composition, asset, guide or compare');
-      if (i.composition && !compositionNames(ctx.project).includes(i.composition)) throw new Error(`no composition "${i.composition}"`);
-      if (i.asset && !ctx.project.list('assets').includes(i.asset)) throw new Error(`no asset "${i.asset}"`);
+      if (i.composition && !compositionNames(ctx.project).includes(i.composition))
+        throw coded('composition/missing', { name: i.composition }, `no composition "${i.composition}"`);
+      if (i.asset && !ctx.project.list('assets').includes(i.asset)) throw coded('asset/missing', { name: i.asset }, `no asset "${i.asset}"`);
       // the Studio hears this file change on its event stream; out/ is never versioned
       const show = { ...i, at: new Date().toISOString() };
       fs.mkdirSync(path.join(ctx.project.dir, 'out'), { recursive: true });

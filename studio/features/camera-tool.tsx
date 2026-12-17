@@ -21,6 +21,7 @@ import { DRAG_SLOP } from './double-press';
 import { LINE } from './wheel-scrub';
 import { cancelCamera, dropCamera, holdCamera, type CameraDrag, type Rigged } from './held-camera';
 import { rows } from './timeline-rows';
+import { errorWords } from './error-words';
 
 export type CameraToolName = 'select' | 'orbit' | 'pan' | 'dolly';
 const TOOLS: CameraToolName[] = ['select', 'orbit', 'pan', 'dolly'];
@@ -105,7 +106,7 @@ function begin(tool: CameraDrag['tool'], by: Hand, from: [number, number], k: nu
         // moved before it came: drawn now
         if (drag === d) draw(d);
       }),
-    (err: unknown) => w.run(() => (drag === d && (drag = null), tell(String((err as Error)?.message ?? err)))),
+    (err: unknown) => w.run(() => (drag === d && (drag = null), tell(errorWords(err)))),
   );
   return d;
 }
@@ -198,7 +199,7 @@ export function cameraRelease(): boolean {
       .then((r) => op('move_camera', { composition: d.composition, at: d.at, ...moveOf(d, r, to) }, w))
       .then(
         () => void w.run(refresh),
-        (e: unknown) => w.run(() => tell(String((e as Error)?.message ?? e))),
+        (e: unknown) => w.run(() => tell(errorWords(e))),
       );
   }
   return true;
@@ -220,6 +221,6 @@ export async function lookAtPicked(layers: string[]) {
     await op('look_at', { composition: name, at: +Math.max(0, untracked(playhead)).toFixed(4), elements: layers }, w);
     await w.run(refresh);
   } catch (e) {
-    w.run(() => tell(String((e as Error)?.message ?? e)));
+    w.run(() => tell(errorWords(e)));
   }
 }

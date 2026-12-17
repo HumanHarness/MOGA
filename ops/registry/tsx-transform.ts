@@ -13,6 +13,7 @@ import type { Context } from '../context.ts';
 import { tsxProps } from '../tsx-compile.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, ok } from './tsx-elements.ts';
+import { refused } from '../../core/error-code.ts';
 
 type Point = { x: number; y: number };
 const round = (n: number) => +n.toFixed(4);
@@ -20,7 +21,7 @@ const round = (n: number) => +n.toFixed(4);
 /** The tree with `attr` of the element at `path` set to `value` at local time `t`: a keyframe when it has them. */
 export function setAt(tree: TsxTree, path: string, attr: string, value: number, t: number): TsxTree {
   const f = findElement(tree, path);
-  if ('why' in f) throw new Error(f.why);
+  if ('why' in f) throw refused(f);
   const src = f.el.attrs[attr];
   const now = src === undefined ? null : valueOf(src);
   if (now && now.kind !== 'number' && now.kind !== 'keys') throw new Error(`${f.el.id}'s ${attr} is worked out in the file: change it there`);
@@ -51,9 +52,9 @@ export async function tsxTransformElements(
   const [kx, ky] = [i.stretch?.x ?? 1, i.stretch?.y ?? 1];
   for (const name of i.elements) {
     const f = findElement(tree, name);
-    if ('why' in f) throw new Error(f.why);
+    if ('why' in f) throw refused(f);
     const w = windowOf(tree, f.path);
-    if ('why' in w) throw new Error(w.why);
+    if ('why' in w) throw refused(w);
     const props = await tsxProps(ctx.project.dir, rel, f.el.id, i.at);
     if (!props || 'diagnostics' in props) throw new Error(`${rel} does not compile, or has no element ${f.el.id}`);
     const num = (n: string, d: number) => {

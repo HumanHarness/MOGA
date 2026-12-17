@@ -43,6 +43,7 @@ import {
   transparent,
   typedOk,
 } from './export-encoding';
+import { errorWords } from './error-words';
 
 export const EXPORTS = 'exports';
 
@@ -249,7 +250,7 @@ async function addToQueue() {
     const dest = await exportDestination();
     if (dest) await w.run(() => enqueue(dest.to));
   } catch (err) {
-    w.run(() => (exportDialog() ? problem.set((err as Error).message) : tellError((err as Error).message, err)));
+    w.run(() => (exportDialog() ? problem.set(errorWords(err)) : tellError(errorWords(err), err)));
   } finally {
     w.run(() => choosing.set(false));
   }
@@ -488,7 +489,7 @@ export async function exportFiles(items: { kind: FileKind; name: string }[]) {
     if (!dest) return;
     for (const item of items) await w.run(() => writeFileExport(item.kind, item.name, dest));
   } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
+    w.run(() => tellError(errorWords(e), e));
   }
 }
 

@@ -3,9 +3,10 @@
 // is named by its id, or, where ids repeat under different parents, by the ids from the root down joined with `/`.
 // Pure: ops/tsx-nodes.ts reads the file, writes the tree this answers and prints it.
 import { canonValue, type TsxEl, type TsxTree } from './tsx-tree.ts';
+import type { Refusal } from './error-code.ts';
 
-export type AttrWritten = { ok: true; tree: TsxTree } | { ok: false; why: string };
-const refuse = (why: string): AttrWritten => ({ ok: false, why });
+export type AttrWritten = { ok: true; tree: TsxTree } | ({ ok: false } & Refusal);
+const refuse = (r: string | Refusal): AttrWritten => ({ ok: false, ...(typeof r === 'string' ? { why: r } : r) });
 
 /** A layer's node wires (core/node-edits.ts): link and unlink change them, never a value. */
 const WIRING = new Set(['in', 'of', 'map']);
@@ -20,12 +21,12 @@ function walk(els: TsxEl[], up: string[] = [], parent?: string): { el: TsxEl; pa
 
 /** The element `name` names: an id found once in the tree, or a path of ids from the root (`layers/badge/bar`), or from
  * under the root as timeline_rows names its rows (`badge/bar`). */
-export function findElement(tree: TsxTree, name: string): { path: string[]; parent?: string; el: TsxEl } | { why: string } {
+export function findElement(tree: TsxTree, name: string): { path: string[]; parent?: string; el: TsxEl } | Refusal {
   const all = walk(tree.root);
   const full = all.filter((e) => e.path.join('/') === name);
   const hits = !name.includes('/') ? all.filter((e) => e.el.id === name) : full.length ? full : all.filter((e) => e.path.slice(1).join('/') === name);
   if (hits.length === 1) return hits[0]!;
-  if (hits.length === 0) return { why: `there is no element \`${name}\`` };
+  if (hits.length === 0) return { why: `there is no element \`${name}\``, code: 'element/missing', args: { id: name } };
   return { why: `\`${name}\` is the id of ${hits.length} elements: name one by its path, ${hits.map((h) => `\`${h.path.join('/')}\``).join(' or ')}` };
 }
 
@@ -40,7 +41,7 @@ export function swapAt(els: TsxEl[], path: string[], change: (e: TsxEl) => TsxEl
  * unlink), a name that is not an attribute's, a value that is neither text nor an expression. */
 export function setAttr(tree: TsxTree, element: string, attr: string, src: string | null): AttrWritten {
   const at = findElement(tree, element);
-  if ('why' in at) return refuse(at.why);
+  if ('why' in at) return refuse(at);
   if (attr === 'id') return refuse('`id` names the element: rename it instead');
   if (at.parent === 'Layer' && WIRING.has(attr)) return refuse(`\`${attr}\` is a wire of layer \`${at.path.at(-2)}\`: link or unlink the nodes`);
   // a name, or a namespaced one (`param:speed`, an Html page's parameter: docs/decisions/html-pages.md)

@@ -24,6 +24,7 @@ import { editFrame, emptyFile, keepPlaces, placeNodes, type FrameEdit, type Grap
 import { definitions } from './tsx-definitions.ts';
 import { parseTsx, tsxLines } from './tsx-parse.ts';
 import { writeFileAtomic } from './write-atomic.ts';
+import { refused } from '../core/error-code.ts';
 
 /** The project's compositions written in TSX, by their path from the project's folder. */
 export function tsxCompositions(dir: string): string[] {
@@ -174,7 +175,7 @@ export function writeLayer(
   const found = layerId === null ? compositionOf(tree) : layerOf(tree, layerId);
   if (!found) throw new Error(layerId === null ? `${p} has no <Composition>` : `${p} has no <Layer> "${layerId}"`);
   const w = write(found.layer);
-  if (!w.ok) throw new Error(w.why);
+  if (!w.ok) throw refused(w);
   const next = found.put(w.layer);
   const text = printTree(next);
   writeFileAtomic(path.join(dir, p), text);
@@ -197,7 +198,7 @@ export function writeTsxAttr(
 ): { path: string; tree: TsxTree; text: string; lines: TsxLines[]; places: GraphFile | null; placesWhy?: string } {
   const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
   const w = setAttr(tree, element, attr, value);
-  if (!w.ok) throw new Error(w.why);
+  if (!w.ok) throw refused(w);
   const text = printTree(w.tree);
   writeFileAtomic(path.join(dir, p), text);
   return { path: p, tree: w.tree, text, lines: tsxLines(text), places, ...(placesWhy ? { placesWhy } : {}) };
@@ -247,7 +248,7 @@ export function editTsx(
   e: TsxEdit,
 ): { path: string; tree: TsxTree; text: string; lines: TsxLines[]; places: GraphFile | null; placesWhy?: string } {
   const w = editTree(readTsx(dir, rel).tree, e);
-  if (!w.ok) throw new Error(w.why);
+  if (!w.ok) throw refused(w);
   return writeTsxTree(dir, rel, w.tree);
 }
 

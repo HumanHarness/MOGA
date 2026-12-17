@@ -7,8 +7,8 @@ import { rpc } from '../api';
 import { here } from '../scope';
 import { refresh, tell, timelineComposition } from '../store';
 import type { MenuEntries } from '../ui/menu';
-import { changedSince } from './held-timing';
 import { rows } from './timeline-rows';
+import { errorWords } from './error-words';
 
 function write(op: string, input: Record<string, unknown>, w = here()) {
   const name = untracked(timelineComposition);
@@ -16,7 +16,7 @@ function write(op: string, input: Record<string, unknown>, w = here()) {
   if (!name) return;
   void rpc(op, { composition: name, ...input, ...(v ? { base: v } : {}) }, w).then(
     () => w.run(refresh),
-    (e: unknown) => w.run(() => tell(changedSince(e) ? tr('timeline.changed_since') : String((e as Error)?.message ?? e))),
+    (e: unknown) => w.run(() => tell(errorWords(e))),
   );
 }
 

@@ -19,6 +19,7 @@ import { formatOf } from '../../core/tsx-tree.ts';
 import { tsxWorld } from '../../core/tsx-world.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { tsxTarget } from '../tsx-target.ts';
+import { coded } from '../../core/error-code.ts';
 
 /** An element id, or a list of ids that move as one (a card and its label). */
 export type Unit = string | string[];
@@ -85,7 +86,7 @@ export const range = (ctx: Context, i: In): Range => {
     b = frames;
   if (i.element) {
     const el = tsxWorld(tsx.read, tsx.rel)?.element(i.element);
-    if (!el) throw new Error(`element "${i.element}" not found`);
+    if (!el) throw coded('element/missing', { id: i.element }, `element "${i.element}" not found`);
     a = Math.round(el.start * fps);
     b = Math.round(el.end * fps);
   }

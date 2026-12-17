@@ -141,6 +141,11 @@ export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s: Win = her
   return observeOp<RpcResults[N]>(name, s, signal, (at) => requestOperation(at, name, input, signal));
 }
 
+/** A failed answer as an error: its message, its reference in the log, and its code and values when it has them
+ * (core/error-code.ts), which features/error-words.ts says in the Studio's language. */
+const failure = (b: Extract<Reply<unknown>, { ok: false }>) =>
+  Object.assign(new Error(b.error), b.ref ? { ref: b.ref } : {}, b.code ? { code: b.code, args: b.args ?? {} } : {});
+
 async function observeOp<T>(
   name: string,
   s: Win,
@@ -151,7 +156,7 @@ async function observeOp<T>(
   const at = base.of(s)();
   try {
     const body = await (await request(at)).json();
-    if (!body.ok) throw Object.assign(new Error(body.error), body.ref ? { ref: body.ref } : {});
+    if (!body.ok) throw failure(body);
     // the export carries the Studio's own log: it would only repeat itself
     if (name !== 'export_logs') note('debug', `studio.op.${name}`, { ok: true, ms: Date.now() - t0 });
     afterOp(name);
@@ -170,7 +175,7 @@ async function observeOp<T>(
  * is the caller's to note. */
 export async function rpcIn<N extends RpcName>(id: string, name: N, input: RpcInput<N>, signal?: AbortSignal): Promise<RpcResults[N]> {
   const body = await (await requestOperation(`${server()}/p/${id}`, name, input, signal)).json();
-  if (!body.ok) throw Object.assign(new Error(body.error), body.ref ? { ref: body.ref } : {});
+  if (!body.ok) throw failure(body);
   return body.result;
 }
 

@@ -29,6 +29,7 @@ import { codebases, summarize } from './codebases.ts';
 import { cardOf, getDocument, readDocument } from './documents.ts';
 
 import { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
+import { coded } from '../core/error-code.ts';
 export { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
 
 /** A summary is one line: long text is cut at about this many characters. */
@@ -134,7 +135,7 @@ export function describe(ctx: Context, ref: string): RefBrief {
     }
     case 'asset': {
       const a = p.assets()[id];
-      if (!a) throw new Error(`no asset "${id}"`);
+      if (!a) throw coded('asset/missing', { name: id }, `no asset "${id}"`);
       return one({ title: id, summary: brief(`${a.type} · ${a.description ?? ''}`) });
     }
     case 'template': {
@@ -152,7 +153,7 @@ export function describe(ctx: Context, ref: string): RefBrief {
       const m = listMedia(p.dir).find((x) => x.path === at);
       // a video under media/ is listed as a reference
       if (!m && listReferences(p.dir, p.config.references).some((x) => x.path === at)) return describe(ctx, `reference:${at}`);
-      if (!m) throw new Error(`no media "${id}"`);
+      if (!m) throw coded('media/missing', { name: id }, `no media "${id}"`);
       return one({ title: m.name, summary: m.kind });
     }
     case 'skill': {

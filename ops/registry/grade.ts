@@ -9,6 +9,7 @@ import { ADJUSTMENT_PROPS, parseCube } from '../../core/grade.ts';
 import { relPath } from '../rel.ts';
 import { S } from './inputs.ts';
 import { listOf, mutateComposition } from './editing.ts';
+import { coded } from '../../core/error-code.ts';
 
 /** A .cube LUT kept in the project: one outside it is copied to media/luts/. Its project path and what it is. */
 export function keepLut(dir: string, file: string): { path: string; lut: { title?: string; size: number } } {
@@ -71,7 +72,7 @@ export const GRADE_OPERATIONS: Operation[] = [
         props.lut = '/' + kept.path;
       }
       mutateComposition(ctx, i.composition, (d) => {
-        if (findElement(d, id)) throw new Error(`${i.composition} has an element "${id}" already: pass another id`);
+        if (findElement(d, id)) throw coded('element/taken', { id }, `${i.composition} has an element "${id}" already: pass another id`);
         const list = listOf(d, i.into);
         list.splice(Math.min(i.at ?? list.length, list.length), 0, { id, type: 'adjustment', props: props as Layer['props'] });
       });

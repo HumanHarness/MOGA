@@ -18,6 +18,7 @@ import { pickTsx } from './tsx-picked';
 import { revealMapping } from './tsx-nodes';
 import { pickLayer, seek } from './feedback';
 import { cameraCuts, rows } from './timeline-rows';
+import { errorWords } from './error-words';
 
 /** The layers beside a row (in the same container), which it may follow. */
 export function besideOf(all: TimelineRow[], r: TimelineRow): TimelineRow[] {
@@ -33,7 +34,7 @@ export function DepthSwitches(props: { row: TimelineRow; hidden?: boolean }) {
   const write = (name: string, input: Record<string, unknown>) =>
     op(name, input, w).then(
       () => w.run(refresh),
-      (e: unknown) => w.run(() => tell(String((e as Error)?.message ?? e))),
+      (e: unknown) => w.run(() => tell(errorWords(e))),
     );
   const composition = () => timelineComposition() ?? '';
   const flip = () => {

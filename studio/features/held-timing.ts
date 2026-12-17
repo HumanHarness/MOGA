@@ -7,12 +7,12 @@
 // the hand) while held, one move_elements when let go.
 // Design: docs/decisions/timeline.md#held.
 import { untracked } from 'nsh';
-import { t as tr } from 'nsh/i18n';
 import { rpc } from '../api';
 import { playhead, refresh, tell } from '../store';
 import { here, scoped } from '../scope';
 import type { Adapter } from './held-value';
 import { held } from './held-param';
+import { errorWords } from './error-words';
 
 /** A clip's edge being dragged: which clip and edge, where that edge was, and the version of the rows it was pressed on. */
 export type EdgeDrag = { composition: string; element: string; edge: 'head' | 'tail'; at: number; fps: number; version: string | null };
@@ -22,9 +22,6 @@ export type EdgeDrag = { composition: string; element: string; edge: 'head' | 't
 export const edgeDraft = scoped<{ element: string; edge: 'head' | 'tail'; at: number } | null>(null);
 
 const frameOf = (t: number, fps: number) => Math.round(t * fps + 1e-9);
-
-/** Whether an error is the base check refusing: the clip was changed since the rows were read. */
-export const changedSince = (e: unknown) => /changed since/.test(String((e as Error)?.message ?? e));
 
 export function edgeHeld(d: EdgeDrag): Adapter {
   const w = here();
@@ -47,7 +44,7 @@ export function edgeHeld(d: EdgeDrag): Adapter {
       ).then(
         () => true,
         (e: unknown) => {
-          w.run(() => tell(changedSince(e) ? tr('timeline.changed_since') : String((e as Error)?.message ?? e)));
+          w.run(() => tell(errorWords(e)));
           return false;
         },
       );
@@ -118,7 +115,7 @@ export function moveHeld(d: MoveDrag): Adapter {
       ).then(
         () => true,
         (e: unknown) => {
-          w.run(() => tell(changedSince(e) ? tr('timeline.changed_since') : String((e as Error)?.message ?? e)));
+          w.run(() => tell(errorWords(e)));
           return false;
         },
       );
@@ -163,7 +160,7 @@ export function slipHeld(d: SlipDrag): Adapter {
       return rpc('slip_elements', { composition: d.composition, elements: [d.element], by: frames, ...(d.version ? { base: d.version } : {}) }, w).then(
         () => true,
         (e: unknown) => {
-          w.run(() => tell(changedSince(e) ? tr('timeline.changed_since') : String((e as Error)?.message ?? e)));
+          w.run(() => tell(errorWords(e)));
           return false;
         },
       );

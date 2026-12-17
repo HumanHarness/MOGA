@@ -67,6 +67,7 @@ import type { ElementParams } from './params.ts';
 export type { ElementParams } from './params.ts';
 import { noteInputs, type AddNoteTarget, type ListedNote, type NoteTarget, type NoteThreadOperation } from './note-rpc.ts';
 import { TOKEN_TYPES, type Doc, type Note } from './types.ts';
+import type { ErrorCode } from './error-code.ts';
 
 /** set_param's fit argument. */
 const FIT_INPUT = {
@@ -538,7 +539,7 @@ export type RpcInput<N extends RpcName> = Inputs[N] &
             : N extends NoteThreadOperation | 'feedback_state'
               ? NoteTarget
               : unknown);
-export type Reply<T> = { ok: true; result: T } | { ok: false; error: string; ref?: string };
+export type Reply<T> = { ok: true; result: T } | { ok: false; error: string; ref?: string; code?: ErrorCode; args?: Record<string, string> };
 export type OperationsApp = Hono<
   {},
   {

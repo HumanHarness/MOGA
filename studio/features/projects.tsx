@@ -17,6 +17,7 @@ import { loadAccount, requireSignIn } from './account';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
 import { moved, openProject, windowOf } from '../windows';
+import { errorWords } from './error-words';
 
 /** Moves this window to a project (its start screen does): its tabs, conversation and library are that project's. */
 export async function goTo(id: string) {
@@ -63,7 +64,7 @@ export async function openPackFile(): Promise<boolean> {
     s.run(() => tell(tr('projects.pack_opened', { name: p.name })));
     return true;
   } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
+    w.run(() => tellError(errorWords(e), e));
     return false;
   }
 }
@@ -221,7 +222,7 @@ export async function openLinked(): Promise<boolean> {
     await goTo(id);
     return true;
   } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
+    w.run(() => tellError(errorWords(e), e));
     return false;
   } finally {
     show(null);

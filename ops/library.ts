@@ -19,6 +19,7 @@ import type { Project } from './project.ts';
 import { probeReference } from './references.ts';
 import { relPath, toSlashes } from './rel.ts';
 import { onExists } from './note-on.ts';
+import { coded } from '../core/error-code.ts';
 
 /** The files kept with an example: its frame, clip and strip, and the clip of each fix it was given. */
 const filesOf = (e: Example): string[] => [e.still, e.clip, e.strip, ...(e.attempts ?? []).map((a) => a.clip)].filter((f): f is string => !!f);
@@ -330,7 +331,7 @@ export class Library {
     function judgeElement(): JudgedExample {
       const kl = i.layer ? elementOf(c, i.layer) : undefined;
       const l = kl && all.find((x) => x.id === kl.id);
-      if (!kl || !l) throw new Error(`element "${i.layer}" not found in ${i.composition}`);
+      if (!kl || !l) throw coded('element/missing', { id: i.layer }, `element "${i.layer}" not found in ${i.composition}`);
       const g = shotOf(c, kl.id)!;
       const sc = scene(g);
       // part of the element's time: keep it on the film's clock and on the element's own

@@ -17,6 +17,7 @@ import { openComparison } from './version-grid';
 import { focusedMap } from './graph-focus';
 import { openProperty } from './open-property';
 import { RELEASES } from './download';
+import { errorWords } from './error-words';
 
 /** The address this page was opened at: what it names is opened as the app starts (App.tsx start). */
 export const incoming: Place = WEB ? parsePlace(UrlScheme.url() ?? (globalThis as unknown as { top?: { location: { href: string } } }).top?.location.href) : {};
@@ -85,7 +86,7 @@ export async function goToPlace(p: Place): Promise<boolean> {
       return false;
     }
   } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
+    w.run(() => tellError(errorWords(e), e));
     return false;
   }
   await w.run(() => showPlace(p));

@@ -7,6 +7,10 @@ import type { Doc, Layer, Time, Track } from './types.ts';
 export const isTrackComposition = (d: Pick<Doc, 'timeline'>): boolean => d.timeline === 'tracks';
 
 /** Each track as people read it, by id: its number from the bottom ("track 1"), with its name when it has one. */
+/** A track's number, counted from 1 as the Studio shows it (Track 2): what a refusal's code carries, so the Studio
+ * says it in its language. */
+export const trackNumber = (tracks: readonly Track[], id: string) => tracks.findIndex((t) => t.id === id) + 1;
+
 export function trackLabels(tracks: readonly Track[]): Map<string, string> {
   return new Map(tracks.map((t, k) => [t.id, t.name ? `track ${k + 1} (${t.name})` : `track ${k + 1}`]));
 }

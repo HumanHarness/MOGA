@@ -18,6 +18,7 @@ import { LASTS, mediaElement } from './timeline-add.ts';
 import { mediaTable } from '../media-ids.ts';
 import { tsxOf } from './tsx-read.ts';
 import { fpsOf } from './tsx-timeline.ts';
+import { coded, refused } from '../../core/error-code.ts';
 
 type Item = { kind?: string; media?: string; composition?: string };
 type Made = { tag: string; want: string; attrs: Record<string, unknown>; seconds: number | null; top?: { id: string; src: string } };
@@ -70,7 +71,7 @@ export async function tsxAddElements(
       made.push({ tag: TAGS[m.el.type!]!, want: it.media, attrs: { src: file, ...rest }, seconds: m.el.type === 'image' ? LASTS : (m.seconds ?? LASTS) });
     } else {
       const other = tsxOf(ctx, { composition: it.composition });
-      if (!other) throw new Error(`no TSX composition "${it.composition}": a TSX composition nests only another`);
+      if (!other) throw coded('composition/missing', { name: it.composition }, `no TSX composition "${it.composition}": a TSX composition nests only another`);
       if (other === rel) throw new Error('a composition cannot show itself');
       const s = await compileTsx(ctx.project.dir, other);
       if (!s.composition) throw new Error(`${other} does not compile`);
@@ -95,7 +96,7 @@ export async function tsxAddElements(
     tree = ok(editTree(tree, { edit: 'add', parent: root.id, element: { tag: m.tag, id, attrs }, at: at++ }));
     // its time: its own, or the group's that holds it for that (core/tsx-time.ts clocked)
     const c = clocked(tree, [`${root.id}/${id}`]);
-    if ('why' in c) throw new Error(c.why);
+    if ('why' in c) throw refused(c);
     tree = c.tree;
     for (const [attr, v] of [
       ['start', start],

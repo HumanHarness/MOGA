@@ -18,6 +18,7 @@ import { tsxOf } from './tsx-read.ts';
 import { checked } from './tsx-ops.ts';
 import { reparent, type Place, type Vec } from '../../core/parent-space.ts';
 import { S } from './inputs.ts';
+import { coded, refused } from '../../core/error-code.ts';
 
 const PLACED = ['x', 'y', 'z', 'rotate', 'scale', 'rotateX', 'rotateY', 'scaleZ'] as const;
 const DEFAULT: Place = { x: 0, y: 0, z: 0, rotate: 0, scale: 1, rotateX: 0, rotateY: 0, scaleZ: 1 };
@@ -27,7 +28,12 @@ const tidy = (n: number) => +n.toFixed(4);
 /** The composition's TSX file, or why there is none. */
 export function fileOf(ctx: Context, composition: string): string {
   const rel = tsxOf(ctx, { composition });
-  if (!rel) throw new Error(`no TSX composition "${composition}": cameras and nulls are layers of a composition written in TSX`);
+  if (!rel)
+    throw coded(
+      'composition/missing',
+      { name: composition },
+      `no TSX composition "${composition}": cameras and nulls are layers of a composition written in TSX`,
+    );
   return rel;
 }
 
@@ -44,7 +50,7 @@ function addLayer(ctx: Context, rel: string, tag: string, want: string, id: stri
   let tree: TsxTree = readTsx(ctx.project.dir, rel).tree;
   const root = tree.root[0]!;
   const taken = new Set(root.children.map((c) => c.id));
-  if (id !== undefined && taken.has(id)) throw new Error(`there is already an element "${id}"`);
+  if (id !== undefined && taken.has(id)) throw coded('element/taken', { id }, `there is already an element "${id}"`);
   const length = rootNumber(root, 'duration', 0);
   if (time.at !== undefined && length && time.at >= length) throw new Error(`at ${time.at} s is past the end of the composition (${length} s)`);
   if (time.dur !== undefined && time.dur <= 0) throw new Error('dur must be above 0');
@@ -142,7 +148,7 @@ export function setParent(ctx: Context, i: { composition: string; element: strin
   const rel = fileOf(ctx, i.composition);
   let tree: TsxTree = readTsx(ctx.project.dir, rel).tree;
   const found = findElement(tree, i.element);
-  if ('why' in found) throw new Error(found.why);
+  if ('why' in found) throw refused(found);
   const el = found.el;
   // the container it is in, whose layers it may follow
   let siblings = tree.root;

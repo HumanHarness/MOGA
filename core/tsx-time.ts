@@ -10,6 +10,7 @@ import { canonValue, freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { isDiscrete, trackKind } from './tsx-inputs.ts';
 import { findElement, setAttr, swapAt, type AttrWritten } from './tsx-attr.ts';
 import { sourceOf, valueOf, type Stop } from './tsx-values.ts';
+import type { Refusal } from './error-code.ts';
 
 /** One timeline edit. Times are seconds on the composition's clock; `by` is signed seconds. */
 export type TimeEdit =
@@ -21,7 +22,7 @@ export type TimeEdit =
 /** An element's window on the composition's clock, and where its parent's clock starts. */
 export type Window = { start: number; end: number; parentStart: number };
 
-const refuse = (why: string): AttrWritten => ({ ok: false, why });
+const refuse = (r: string | Refusal): AttrWritten => ({ ok: false, ...(typeof r === 'string' ? { why: r } : r) });
 /** Times are the same within half a frame at 120 fps. */
 export const SAME = 1 / 240;
 export const round = (t: number) => +t.toFixed(6);
@@ -157,11 +158,11 @@ function found(tree: TsxTree, names: string[]): { path: string[]; el: TsxEl }[] 
 
 function move(tree: TsxTree, e: Extract<TimeEdit, { edit: 'move' }>): AttrWritten {
   const els = found(tree, e.elements);
-  if ('why' in els) return refuse(els.why);
+  if ('why' in els) return refuse(els);
   let root = tree.root;
   for (const { path, el } of els) {
     const w = windowOf(tree, path);
-    if ('why' in w) return refuse(w.why);
+    if ('why' in w) return refuse(w);
     if (w.start + e.by < -SAME) return refuse(`\`${el.id}\` would start before the composition`);
     const start = w.start - w.parentStart + e.by;
     root = swapAt(root, path, (x) => ({ ...x, attrs: { ...x.attrs, start: clipTime(el, start) } }));
@@ -171,12 +172,12 @@ function move(tree: TsxTree, e: Extract<TimeEdit, { edit: 'move' }>): AttrWritte
 
 function trim(tree: TsxTree, e: Extract<TimeEdit, { edit: 'trim' }>): AttrWritten {
   const els = found(tree, e.elements);
-  if ('why' in els) return refuse(els.why);
+  if ('why' in els) return refuse(els);
   const frame = 1 / fpsOf(tree);
   let root = tree.root;
   for (const { path, el } of els) {
     const w = windowOf(tree, path);
-    if ('why' in w) return refuse(w.why);
+    if ('why' in w) return refuse(w);
     const [start, end] = e.edge === 'head' ? [w.start + e.by, w.end] : [w.start, w.end + e.by];
     if (end - start < frame - SAME) return refuse(`\`${el.id}\` would last less than a frame`);
     if (start < -SAME) return refuse(`\`${el.id}\` would start before the composition`);
@@ -196,10 +197,10 @@ function trim(tree: TsxTree, e: Extract<TimeEdit, { edit: 'trim' }>): AttrWritte
 
 function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWritten {
   const f = found(tree, [e.element]);
-  if ('why' in f) return refuse(f.why);
+  if ('why' in f) return refuse(f);
   const { path, el } = f[0]!;
   const w = windowOf(tree, path);
-  if ('why' in w) return refuse(w.why);
+  if ('why' in w) return refuse(w);
   const frame = 1 / fpsOf(tree);
   if (e.at - w.start < frame - SAME || w.end - e.at < frame - SAME) return refuse(`a cut is inside \`${el.id}\`, at least a frame from either end`);
   const parent = path.slice(0, -1);
@@ -228,7 +229,7 @@ function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWrit
 
 function keys(tree: TsxTree, e: Extract<TimeEdit, { edit: 'keys' }>): AttrWritten {
   const f = findElement(tree, e.element);
-  if ('why' in f) return refuse(f.why);
+  if ('why' in f) return refuse(f);
   const src = f.el.attrs[e.attr];
   const v = src === undefined ? null : valueOf(src);
   if (!v || v.kind !== 'keys') return refuse(`\`${f.path.join('/')}\`'s ${e.attr} has no keyframes`);
@@ -269,7 +270,7 @@ function keys(tree: TsxTree, e: Extract<TimeEdit, { edit: 'keys' }>): AttrWritte
 export function timeEdit(tree: TsxTree, e: TimeEdit): AttrWritten {
   if (e.edit === 'move' || e.edit === 'trim' || e.edit === 'split') {
     const c = clocked(tree, e.edit === 'split' ? [e.element] : e.elements);
-    if ('why' in c) return refuse(c.why);
+    if ('why' in c) return refuse(c);
     tree = c.tree;
     e = e.edit === 'split' ? { ...e, element: c.names[0]! } : { ...e, elements: c.names };
   }
