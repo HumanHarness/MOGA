@@ -211,8 +211,8 @@ try {
           [90, null],
         ] as const) {
           const plan = (await registry.run(
-            'get_composition',
-            { name: 'acceptance', cameras: true, frame },
+            'camera_rig',
+            { composition: 'acceptance', cuts: true, at: frame / 30 },
             ctx,
           )) as import('../core/parent-space.ts').CameraPlan;
           assert.equal(plan.active, active);

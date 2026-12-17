@@ -129,11 +129,10 @@ For a path Camera edit its position or rotation offsets directly. Orbit, pan,
 dolly and look_at require switching to manual or target first. The camera
 layer uses the movie camera icon and red label unless the author chose a label.
 
-`get_composition {name, cameras:true, frame, element}` reads the selected layer
+`camera_rig {composition, cuts:true, at, camera}` reads the selected camera
 even under another camera. `local.orient` is "path" or null, and `world.forward`
-is the final direction. `edit_elements` takes `props: {orient:"path",target:null}`
-to follow position, `{orient:null,target:[540,270,0]}` for a target and both null
-for manual rotation. A single undo takes back the switch.
+is the final direction. In the TSX file, use `orient="path"` to follow position,
+`target={[540,270,0]}` to aim at a point, or omit both for manual rotation. A single undo takes back the switch.
 
 ### 3. Lens
 
@@ -450,11 +449,11 @@ As of 2026-12-16 (issues 1637 and 1639):
   static reparent, apply the inverse chain in reverse order. A zero scale has no inverse. For animated
   parents use `keep: false` to retain local keys or parent before adding keys. Studio and operations use
   `core/parent-space.ts`. Its projection tests compare against the format engine.
-- **Camera cuts (#1746, #1642).** Use `get_composition {name, cameras: true, frame}` for the composition's
-  Camera layers, in source order. Add `element` to inspect one without changing which one films.
+- **Camera cuts (#1746, #1642).** Use `camera_rig {composition, cuts: true, at}` for the composition's
+  Camera layers, in source order. Pass `at` in seconds, rounded to the nearest frame. Add `camera` to inspect one without changing which one films.
   `start` and `duration` are seconds. The authored `span`, its `effective` intervals and the composition's
   `gaps` are half-open frame ranges. `local` samples the layer at the requested frame, with lens in pixels.
-  `world` gives its eye, direction and roll after parenting. Read the element without `cameras` for authored keys.
+  `world` gives its eye, direction and roll after parenting. Read the TSX file for authored keys.
   The format engine's filming predicate selects the last enabled camera at each cut. The timeline uses those same
   intervals for dimming and cut jumps. Select a dimmed clip to edit that layer in the preview tab. Moving it up
   or down changes source order. The motion blur column preserves the authored shutter or blur angle with

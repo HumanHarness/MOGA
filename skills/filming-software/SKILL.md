@@ -15,7 +15,7 @@ operator's, shots joined by hard cuts. Fast, confident, no decoration.
 ## In MOGA
 
 The film is one composition at the brief's size and frame rate. The screen, device, room and lens are
-one code element (`add_code`, a page whose `window.seek = (t) => { … }` draws time `t`, three.js for
+one code element (`<Html id="scene" src="media/scene.html" w={1920} h={1080} />`, a page whose `window.seek = (t) => { … }` draws time `t`, three.js for
 the 3D: read the `three-d` guide) or the `device-3d` component (`product-ui` guide) when its device fits;
 each shot is its own stretch of that page or its own nested composition, cut end to start with no
 transition. Captures are pictures in the project (`import_file`; a site the person @-mentioned brings its

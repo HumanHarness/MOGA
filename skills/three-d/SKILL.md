@@ -4,7 +4,7 @@ kind: guide
 description: Any 3D in a film - an object, product, logo or set in 3D, a camera move through space, an exploded view, a 3D data or science scene. Read before writing a three.js code layer.
 ---
 
-3D in MOGA is a code layer (`add_code`) whose page draws with three.js. `three` and its addons are already there: import them by name, never import_file them. Words, buttons and UI stay ordinary MOGA layers above the code layer (lint reads them; it cannot read pixels in a canvas).
+3D in MOGA is a code layer (`<Html id="scene" src="media/scene.html" w={1920} h={1080} />`) whose page draws with three.js. `three` and its addons are already there: import them by name, never import_file them. Words, buttons and UI stay ordinary MOGA layers above the code layer (lint reads them; it cannot read pixels in a canvas).
 
 A 3D shot is judged on three things before materials: the object reads by its silhouette, the camera does what was asked (direction, extent, start and end framing), and nothing pops, slides or clips. Build in that order.
 

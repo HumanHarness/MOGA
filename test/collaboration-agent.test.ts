@@ -92,7 +92,7 @@ test('desktop chat and external MCP see a peer working, its project changes and 
     for (const op of ['presence_set', 'get_chat']) {
       const r = await client.call('run', { name: op, input: {} });
       assert.equal(r.ok, false, op);
-      assert.match(r.text, /for the person/);
+      assert.match(r.text, /the person's/);
     }
     const [c] = await read('history', { composition: 'main' });
     assert.ok(c.synced);

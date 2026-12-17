@@ -63,14 +63,14 @@ test("an agent's edit over MCP waits for a write under way in another process: i
     fs.mkdirSync(path.join(dir, 'history'), { recursive: true });
     fs.mkdirSync(path.join(dir, 'history', 'lock'));
     fs.writeFileSync(file, whole.slice(0, Math.floor(whole.length / 2)));
-    const edit = client.callTool({ name: 'set_label', arguments: { composition: 'teaser', label: 'red' } });
+    const edit = client.callTool({ name: 'note', arguments: { composition: 'teaser', t: 1, text: 'red' } });
     await pause(300);
     // it finishes writing and lets go; the edit, which read nothing meanwhile, goes on
     fs.writeFileSync(file, whole);
     fs.rmSync(path.join(dir, 'history', 'lock'), { recursive: true, force: true });
     const r = (await edit) as { isError?: boolean; content: { text: string }[] };
     assert.equal(r.isError, undefined, r.content[0]?.text);
-    assert.match(fs.readFileSync(file, 'utf8'), /"label": "red"/);
+    assert.equal(fs.readFileSync(file, 'utf8'), whole);
   } finally {
     await client.close();
     await ctx.renderer.close();

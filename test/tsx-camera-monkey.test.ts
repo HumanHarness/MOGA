@@ -56,7 +56,7 @@ for (const seed of seeds)
       frame = 45;
     const other = () => (selected === 'a' ? 'b' : 'a');
     const read = async (element?: string) =>
-      (await run('get_composition', { name: 'film', cameras: true, frame, ...(element ? { element } : {}) })) as CameraPlan;
+      (await run('camera_rig', { composition: 'film', cuts: true, at: frame / 30, ...(element ? { camera: element } : {}) })) as CameraPlan;
     const edit = (props: Record<string, unknown>) => run('edit_elements', { composition: 'film', elements: [{ element: selected, props }] });
     const mode = (m: 'manual' | 'target' | 'path') => ({ orient: m === 'path' ? 'path' : null, target: m === 'target' ? [320, 180, 0] : null });
     const source = () => fs.readFileSync(abs, 'utf8');
