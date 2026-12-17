@@ -107,7 +107,7 @@ function selection(tree: TsxTree, id: string) {
     ],
     root: [{ id: frame, tag: 'Group', attrs, children: nodes }],
   };
-  return { top, start, preview, layers: layers.filter((l) => selected.has(l.id)).map((l) => l.id) };
+  return { top, meta, start, preview, layers: layers.filter((l) => selected.has(l.id)).map((l) => l.id) };
 }
 
 function checkedPath(dir: string, rel: string) {
@@ -136,7 +136,7 @@ function read(dir: string, rel: string) {
 async function prepare(dir: string, pick: PickLayer, name?: string) {
   await loadFormat();
   const rel = 'compositions/' + pick.composition + '.tsx';
-  const { top, start, preview, layers } = selection(parseTsx(read(dir, rel)), pick.element);
+  const { top, meta, start, preview, layers } = selection(parseTsx(read(dir, rel)), pick.element);
   const tag =
     pick.element
       .toLowerCase()
@@ -216,7 +216,7 @@ async function prepare(dir: string, pick: PickLayer, name?: string) {
   for (const [file, text] of files) hash.update(JSON.stringify([file, text.replaceAll('packages/' + scoped + '/deps/', 'packages/@local/' + tag + '/deps/')]));
   for (const [file, bytes] of resources) hash.update(JSON.stringify([file, crypto.createHash('sha256').update(bytes).digest('hex')]));
   const revision = hash.digest('hex');
-  return { files, resources, plan: { tag, start, ...preview, layers, dependencies: [...seen].slice(1).concat([...assets]), revision } };
+  return { top, meta, files, resources, plan: { tag, start, ...preview, layers, dependencies: [...seen].slice(1).concat([...assets]), revision } };
 }
 
 export async function layerDependencies(dir: string, pick: PickLayer) {
@@ -224,7 +224,7 @@ export async function layerDependencies(dir: string, pick: PickLayer) {
 }
 
 export async function packLayer(ctx: Context, i: Options) {
-  const { files, resources, plan } = await prepare(ctx.project.dir, i, i.name);
+  const { top, meta, files, resources, plan } = await prepare(ctx.project.dir, i, i.name);
   if (i.expected !== undefined && i.expected !== plan.revision) throw new Error('The layer changed. Check layer_dependencies again.');
   if ((plan.layers.length > 1 || plan.dependencies.length) && !i.expected)
     throw new Error(
@@ -233,6 +233,11 @@ export async function packLayer(ctx: Context, i: Options) {
   const name = i.name ?? '@local/' + plan.tag,
     version = i.version ?? '1.0.0';
   if (!name.startsWith('@') || !NAME.test(name) || !VERSION.test(version)) throw new Error('Expected @scope/name and a semantic version');
+  // Hub addresses blobs by file content. Give the placed definition its publication
+  // identity so republishing the same graph cannot replace another archive's manifest.
+  const placement = { ...meta.placement, package: name, version };
+  top.tops.find((t) => t.id === 'export:meta')!.src = 'export const meta = ' + JSON.stringify({ ...meta, placement }) + ';';
+  files.set(plan.tag + '.tsx', printTree(top));
   const tmp = path.join(ctx.outDir, 'tmp', 'layer-' + crypto.randomUUID());
   const folder = path.join(tmp, 'packages', name);
   fs.mkdirSync(tmp, { recursive: true });

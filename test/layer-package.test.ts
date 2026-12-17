@@ -150,3 +150,20 @@ test('a local image follows the package name and stale or linked media is refuse
     await assert.rejects(run(ctx, 'pack_layer', args), /linked/);
   }
 });
+test('Hub can retrieve identical placements under two package names and versions', async () => {
+  const ctx = project(graph);
+  const light = { ...spec, name: '@demo/card-light' };
+  const dark = { ...spec, name: '@demo/card-dark' };
+  const a = await run(ctx, 'hub_publish', light);
+  const b = await run(ctx, 'hub_publish', dark);
+  const patch = await run(ctx, 'pack_layer', { ...light, version: '1.0.1' });
+  const user = createContext(tmpProject());
+  for (const sent of [a, b]) {
+    const { source } = await marketSource(sent.name, 'component:badge', 'light');
+    assert.ok(!('skipped' in source));
+    const imported = await run(user, 'hub_import', { name: sent.name });
+    assert.equal(imported.hash, sent.hash);
+    assert.ok(fs.existsSync(path.join(user.project.dir, 'packages', sent.name, 'badge.tsx')));
+  }
+  assert.equal(new Set([a.hash, b.hash, patch.hash]).size, 3);
+});
