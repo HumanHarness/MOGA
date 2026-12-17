@@ -205,7 +205,7 @@ export const reviewed = {
       'rename_folder remove_folder tag remove rename mark_example remove_example guard_example promote_example describe',
       'add_site delete_site delete_document',
     ].join(' '),
-    external: 'ci',
+    external: 'ci layer_dependencies pack_layer',
   },
   save: {
     both: 'cloud_pull snapshot cloud_save cloud_sync cloud_open',
@@ -288,13 +288,13 @@ export const reviewed = {
 export const prior = {
   both: [
     'cloud_render cloud_render_delete hub_request_public hub_creator hub_review hub_trust hub_plan doctor pack_folder',
-    'pack_layer pack_component pack_project_package pack_media pin render export_html create_proxy export_item downloads link',
+    'pack_component pack_project_package pack_media pin render export_html create_proxy export_item downloads link',
     'proxy_settings show_in_studio cloud_sync_status cloud_projects cloud_renders cloud_render_link hub_users',
     'market_preview hub_search hub_hot_tags hub_items hub_info hub_outdated curve_presets list_branches history diff',
     'changes lookup show list_feedback_tags list_notes features list_features cases distill check_lint_rule recall_feedback',
     'trail list_examples get_example check_examples media_credits list_references list_media find_media source_uses media_state',
     'missing_references missing_media list_codebases list_sites read_document reference_frame list_assets get_asset',
-    'list_compositions get_composition list_tokens layer_dependencies folder_bundle package_tags list_packages taste',
+    'list_compositions get_composition list_tokens folder_bundle package_tags list_packages taste',
     'list_styles list_motion used_in element_params read_item timeline search read_tsx list_presets performance_keys',
     'find_silence',
     'control_bake_target tool_console_target tool_panel tool_gesture_target browse list_templates get_template camera_rig',
