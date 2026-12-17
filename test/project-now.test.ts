@@ -44,8 +44,8 @@ test('a new project with only its empty main composition: build there, no new co
   );
   // its ground is transparent: the agent knows to give the film one
   assert.match(s, /Its background "transparent" paints nothing behind its elements \(an MP4 shows black there\)/);
-  assert.match(s, /do not call get_composition, search or look before you build\./);
-  assert.match(s, /build it in main: write it whole with put_composition \{ name: "main", tsx \}/);
+  assert.match(s, /do not read, search or look before you build\./);
+  assert.match(s, /build it in main: write compositions\/main\.tsx whole with write/);
   assert.match(s, /Do not call new_composition\./);
   // once main has an element, or something else is in the project, it is listed as any composition
   const doc = p.get('compositions', 'main') as { elements: unknown[] };
@@ -89,5 +89,5 @@ test('a new project opened in TSX: its empty main composition is shown as its so
   );
   assert.ok(s.includes(fs.readFileSync(path.join(e.dir, 'compositions', 'main.tsx'), 'utf8').trimEnd()));
   assert.match(s, /Its background "transparent" paints nothing/);
-  assert.match(s, /build it in main: write it whole with put_composition \{ name: "main", tsx \}/);
+  assert.match(s, /build it in main: write compositions\/main\.tsx whole with write/);
 });

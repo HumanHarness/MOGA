@@ -28,7 +28,7 @@ function edited(v: unknown): unknown {
   const o = v as Record<string, unknown>;
   if (!Array.isArray(o.elements) || !('lint' in o || 'reminder' in o)) return v;
   const { elements, meta: _meta, version: _version, camera: _camera, ...rest } = o;
-  return { saved: `${elements.length} elements (get_composition reads it)`, ...rest };
+  return { saved: `${elements.length} elements (read its file)`, ...rest };
 }
 
 /** A reply said with the edit that finishes the request (toolset.ts REPLY) is written before that edit has made its

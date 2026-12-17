@@ -26,6 +26,7 @@ import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 import type { Context } from '../context.ts';
 import type { Operation } from '../operation.ts';
 import { tsxProps, tsxCameras } from '../tsx-compile.ts';
+import { layerRef } from '../../core/tsx-values.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { chainOf, fileOf, parentId, tripleOf } from './tsx-camera.ts';
 import { ok } from './tsx-elements.ts';
@@ -177,8 +178,9 @@ export async function lookAtElements(ctx: Context, rel: string, i: { composition
 }
 
 /** The camera's rig at `at`, for the preview's camera tool to move it as move_camera will (core/camera-moves.ts). */
-export async function cameraRig(ctx: Context, rel: string, i: { composition: string; camera?: string; at?: number }) {
+export async function cameraRig(ctx: Context, rel: string, i: { composition: string; camera?: string; at?: number; cuts?: boolean }) {
   const at = i.at ?? 0;
+  if (i.cuts) return cameraCuts(ctx, rel, i.camera, at);
   const f = await cameraOf(ctx, rel, readTsx(ctx.project.dir, rel).tree, i.camera, at);
   if (f.el.attrs.orient !== undefined) {
     if (f.path.length !== 2) throw new Error('Inspect this path Camera in its own composition.');
@@ -203,6 +205,24 @@ export async function cameraRig(ctx: Context, rel: string, i: { composition: str
   return { camera: f.path.slice(1).join('/'), id: f.el.id, position, ...rig };
 }
 
+/** Which Camera films at `at`, the cuts and gaps, and each camera's local and world pose (one camera: even while
+ * another films). */
+async function cameraCuts(ctx: Context, rel: string, id: string | undefined, at: number) {
+  const tree = readTsx(ctx.project.dir, rel).tree;
+  const plan = await tsxCameras(ctx.project.dir, rel, Math.round(at * fpsOf(tree)));
+  const root = tree.root[0]!;
+  if (id) {
+    const chosen = plan.cameras.find((c) => c.id === id || root.id + '/' + c.id === id);
+    if (!chosen) throw new Error(`No Camera "${id}". Choose ${plan.cameras.map((c) => c.id).join(', ') || 'one after adding a <Camera> to the file'}.`);
+    plan.cameras = [chosen];
+  }
+  for (const c of plan.cameras) {
+    const parent = layerRef(root.children.find((x) => x.id === c.id)?.attrs.parent);
+    if (parent) c.parent = parent;
+  }
+  return plan;
+}
+
 const COMMON = {
   composition: S.composition,
   camera: { type: 'string', description: 'The camera: its id (default: the one filming at `at`)' },
@@ -214,9 +234,19 @@ export const CAMERA_MOVE_OPERATIONS: Operation[] = [
     name: 'camera_rig',
     fr: 'FR1',
     description:
-      "Where a camera stands at a moment, as move_camera works it out: its pose in its container (eye [x, y, z], rotateY, rotateX, target or null), the layers it follows nearest first (each x, y, z, rotateX, rotateY, rotate, scale, scaleZ), local angles, its roll as the frame shows it and its lens (px); position is true when it writes its eye as position. For orient=path the pose follows the path. Edit position or offsets with edit_elements instead of move_camera or look_at. The preview's camera tool reads it once per drag (core/camera-moves.ts moves it).",
+      "Where a camera stands at a moment, as move_camera works it out: its pose in its container (eye [x, y, z], rotateY, rotateX, target or null), the layers it follows nearest first (each x, y, z, rotateX, rotateY, rotate, scale, scaleZ), local angles, its roll as the frame shows it and its lens (px); position is true when it writes its eye as position. For orient=path the pose follows the path. Edit position or offsets in the file instead of move_camera or look_at. The preview's camera tool reads it once per drag (core/camera-moves.ts moves it).",
     mutates: false,
-    input: { type: 'object', required: ['composition'], properties: { ...COMMON } },
+    input: {
+      type: 'object',
+      required: ['composition'],
+      properties: {
+        ...COMMON,
+        cuts: {
+          type: 'boolean',
+          description: 'Instead: which camera films at `at` (active), the cuts and gaps with their [start, end) frames, and each camera\'s local and world pose (world.forward); with camera, that one even while another films',
+        },
+      },
+    },
     positional: ['composition'],
     run: (ctx, i) => cameraRig(ctx, fileOf(ctx, i.composition as string), i as Parameters<typeof cameraRig>[2]),
   },

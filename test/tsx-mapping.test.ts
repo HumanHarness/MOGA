@@ -54,15 +54,16 @@ test('Kiko on the real MCP server and built-in toolsets: propose, guard, apply t
     }),
   );
   const { tools } = await c.listTools();
+  const ops = registry.operations.map((o) => ({ name: o.name, description: o.description, inputSchema: o.input }));
   for (const mode of [undefined, 'compose', 'edit'] as const) {
-    const list = toolset(tools, '', undefined, mode).functions();
+    const list = toolset(ops, '', undefined, mode).functions();
     if (mode) assert.ok(JSON.stringify(list.find((x) => x.function.name === 'link')?.function.parameters).includes('"compare"'));
     // every conversation edits the file; a mode's compact schemas still read cameras and propose mappings
     assert.ok(!list.some((x) => x.function.name === 'edit_elements'));
     if (!mode) continue;
     for (const [name, key] of [
-      ['get_composition', '"cameras"'],
-      ['get_composition', '"frame"'],
+      ['camera_rig', '"cuts"'],
+      ['camera_rig', '"at"'],
       ['element_params', '"proposeMapping"'],
     ] as const) {
       assert.ok(JSON.stringify(list.find((x) => x.function.name === name)?.function.parameters).includes(key));
@@ -104,7 +105,7 @@ test('Kiko on the real MCP server and built-in toolsets: propose, guard, apply t
     assert.equal(source(), before);
   }
   // an agent applies the proposal by writing its value over the text it replaces
-  await call('put_composition', { name: target.composition, tsx: before.replace(plan.expected!, plan.value) });
+  fs.writeFileSync(path.join(dir, file), before.replace(plan.expected!, plan.value));
   await assert.rejects(change({ element: 'twin', mapping: proposed }), /changed/);
   for (const t of [0, 0.5, 1]) {
     assert.equal((await read({ t })).now?.yaw, t * 31);
@@ -155,15 +156,20 @@ test('an MCP connection answering a compact conversation can link a Kiko attribu
       await server.connect(a);
       await client.connect(b);
       const { tools } = await client.listTools();
+      // the mode's prompt says how: a Null with controls before what it drives, and the attribute as an expression of it
       const element = 'rig_' + mode;
-      const added = await client.callTool({
-        name: 'add_null',
-        arguments: { composition: 'acceptance', id: element, controls: { turn: { type: 'number', default: 13 } } },
-      });
-      assert.ok(!added.isError, JSON.stringify(added.content));
       const attr = mode === 'compose' ? 'pitch' : 'roll';
-      const wired = await client.callTool({ name: 'link_value', arguments: { ...target, attr, source: { element, attr: 'turn' } } });
-      assert.ok(!wired.isError, JSON.stringify(wired.content));
+      const f = path.join(dir, file);
+      const rig = `<Null id="${element}" controls={{"turn":{"type":"number","default":13}}} />`;
+      fs.writeFileSync(
+        f,
+        fs
+          .readFileSync(f, 'utf8')
+          .replace(/(<Composition[^>]*>)/, `$1\n${rig}`)
+          .replace('<Kiko id="twin"', `<Kiko id="twin" ${attr}={t => prop("${element}","turn")}`),
+      );
+      const read = await client.callTool({ name: 'element_params', arguments: { ...target, t: 0 } });
+      assert.equal(JSON.parse((read.content as { text: string }[])[0]!.text).now[attr], 13);
       const values = await tsxProps(dir, file, 'twin', 0);
       assert.ok(Array.isArray(values));
       assert.equal(values.find((p) => p.name === attr)?.value, 13);
@@ -208,7 +214,7 @@ test('Kiko guarded conversion rejects stale source keys and clipping without los
   assert.throws(make, /clipping/);
   await assert.rejects(write('twin', { mapping: { attr: 'yaw', max: 0 } }), /Invalid range/);
 });
-test('Seven controls, a shared expression and a safe disconnect through MCP', async (t) => {
+test("Seven controls, a shared expression and a safe disconnect: the Studio's operations, read over MCP", async (t) => {
   const { dir, source } = project();
   const c = new Client({ name: 'rig', version: '1' });
   t.after(async () => {
@@ -223,13 +229,15 @@ test('Seven controls, a shared expression and a safe disconnect through MCP', as
     }),
   );
   const { tools } = await c.listTools();
-  // the person keys the rig's controls in the Studio; the agent changes the file
+  // the person adds the rig, links and keys its controls in the Studio; an agent writes the same into the file and reads
+  // what it drives over MCP
   const studio = createContext(dir);
   t.after(() => studio.renderer.close());
   const key = (elements: object[]) => registry.run('edit_elements', { composition: 'acceptance', elements }, studio);
+  const op = (name: string, args: object) => registry.run(name, { composition: 'acceptance', ...args }, studio) as Promise<Record<string, unknown>>;
   for (const mode of [undefined, 'compose', 'edit'] as const) {
     const s = toolset(tools, '', undefined, mode);
-    for (const name of ['link_value', 'add_null']) assert.ok(mode ? s.functions().find((x) => x.function.name === name) : s.has(name), name);
+    for (const name of ['link_value', 'add_null']) assert.ok(!s.has(name), name);
   }
   async function call(name: string, args: object) {
     const r = await c.callTool({ name, arguments: { composition: 'acceptance', ...args } });
@@ -246,20 +254,19 @@ test('Seven controls, a shared expression and a safe disconnect through MCP', as
     pose: { type: 'choice', options: ['a', 'b'], default: 'b' },
     subject: { type: 'element', default: 'kiko' },
   };
-  await call('add_null', { id: 'rig', controls });
+  await op('add_null', { id: 'rig', controls });
   const read = (element: string, t = 0) => call('element_params', { element, t }) as Promise<ElementParams>;
   const rig = await read('rig');
   assert.equal(rig.params.filter((p) => p.control).length, 7);
   assert.deepEqual(rig.now!.aim, [1, 2, 3]);
-  const link = (attr: string, name: string, element = 'twin') => call('link_value', { element, attr, source: { element: 'rig', attr: name } });
+  const link = (attr: string, name: string, element = 'twin') => op('link_value', { element, attr, source: { element: 'rig', attr: name } });
   await link('blink', 'blinkOn');
   await link('glassesColor', 'accent');
   await link('pitch', 'gaze.x');
   await link('yaw', 'turn', 'kiko');
   const sum = 'prop("rig","turn") + prop("rig","aim.z") * 2';
   const edit = { element: 'twin', attr: 'yaw', expression: sum };
-  const done = await call('link_value', edit);
-  assert.ok(!done.tree);
+  await op('link_value', edit);
   const info = await read('twin');
   assert.equal(info.now!.yaw, 14);
   assert.equal(info.now!.pitch, 4);
@@ -273,9 +280,9 @@ test('Seven controls, a shared expression and a safe disconnect through MCP', as
     { ...edit, expected: yaw.expected, expression: 'prop("twin","yaw")' },
     { ...edit, expected: yaw.expected, expression: 'prop("rig","blinkOn")*2' },
   ])
-    await assert.rejects(call('link_value', change));
+    await assert.rejects(op('link_value', change));
   assert.equal(source(), kept);
-  await call('link_value', { element: 'twin', attr: 'yaw', expected: yaw.expected, detachAt: 0 });
+  await op('link_value', { element: 'twin', attr: 'yaw', expected: yaw.expected, detachAt: 0 });
   assert.equal((await read('twin')).now!.yaw, 14);
   await key([
     {
@@ -314,8 +321,7 @@ test('Seven controls, a shared expression and a safe disconnect through MCP', as
   assert.equal(driven.mapping?.max, 60);
   const narrow = (await call('element_params', { element: 'kiko', proposeMapping: { attr: 'yaw', expected: driven.expected, high: 30, low: -30 } }))
     .proposal as { expected: string; value: string };
-  const put = await c.callTool({ name: 'put_composition', arguments: { name: 'acceptance', tsx: source().replace(narrow.expected, narrow.value) } });
-  assert.ok(!put.isError, JSON.stringify(put.content));
+  fs.writeFileSync(path.join(dir, file), source().replace(narrow.expected, narrow.value));
   assert.equal((await read('kiko', 1)).now!.yaw, 12.5);
   assert.equal((await read('twin', 1)).now!.yaw, 14);
   await assert.rejects(link('turn', 'turn', 'rig'));

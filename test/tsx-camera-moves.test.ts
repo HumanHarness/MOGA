@@ -255,7 +255,7 @@ test('Camera cuts share the timeline and named edits leave the filming camera al
 <Camera id="a" parent="pivot" duration={3} position={[0,0,600]} rotateY={[{at:0,value:0},{at:2,value:20}]} lens={600} focusDistance={440}/>
 <Camera id="b" start={1} duration={1} target={[640,360,0]} lens="50mm" shutter={120}/>
 `);
-  const read = (frame: number, element?: string) => run('get_composition', { name: 'film', cameras: true, frame, ...(element ? { element } : {}) });
+  const read = (frame: number, element?: string) => run('camera_rig', { composition: 'film', cuts: true, at: frame / 30, ...(element ? { camera: element } : {}) });
   for (const [frame, id] of [
     [29, 'a'],
     [30, 'b'],
@@ -324,13 +324,13 @@ test('Camera cuts share the timeline and named edits leave the filming camera al
 test('a one-frame trim resumes the lower camera and a hidden layer cannot catch a move', async () => {
   const { run } = project('<Camera id="wide" lens={640}/><Camera id="close" lens={1000} start={1} duration={1}/>');
   await run('trim_elements', { composition: 'film', elements: ['close'], edge: 'tail', to: '59f' });
-  const plan = await run('get_composition', { name: 'film', cameras: true, frame: 59 });
+  const plan = await run('camera_rig', { composition: 'film', cuts: true, at: 59 / 30 });
   assert.equal(plan.active, 'wide');
   assert.deepEqual(plan.cameras[1].effective, [[30, 59]]);
   await run('set_layers', { composition: 'film', elements: ['close'], off: true });
   const rig = await run('camera_rig', { composition: 'film', at: 1.5 });
   assert.equal(rig.camera, 'wide');
-  const detail = await run('get_composition', { name: 'film', cameras: true, element: 'close', frame: 45 });
+  const detail = await run('camera_rig', { composition: 'film', cuts: true, camera: 'close', at: 45 / 30 });
   assert.equal(detail.cameras[0].off, true);
   assert.deepEqual(detail.cameras[0].effective, []);
 });
@@ -348,7 +348,7 @@ test('a path Camera rejects conflicting edits and manual moves without dropping 
   near(pose.pose.rotateY, 45);
   const { path, ...set } = input;
   await run('set_tsx_attrs', { path, sets: [set, { element: 'auto', attr: 'orient', value: null }] });
-  const switched = await run('get_composition', { name: 'film', cameras: true, frame: 15 });
+  const switched = await run('camera_rig', { composition: 'film', cuts: true, at: 15 / 30 });
   assert.equal(switched.cameras[0].local.orient, null);
   assert.deepEqual(switched.cameras[0].local.target, [640, 360, 0]);
   await run('undo', {});
@@ -377,12 +377,10 @@ test('MCP and all built-in modes can switch a covered camera to path and link it
       };
       const element = 'walk',
         composition = 'film';
-      // every agent changes the composition as its file: an outside one writes it whole, a conversation with its file tools
+      // every agent changes the composition as its file, with its own file tools
       const file = path.join(dir, 'compositions', 'film.tsx');
-      const tsx = fs.readFileSync(file, 'utf8').replace('target={[640,360,0]}', 'orient="path"');
-      if (mode === 'external') await call('put_composition', { name: composition, tsx });
-      else fs.writeFileSync(file, tsx);
-      const plan = JSON.parse(await call('get_composition', { name: composition, frame: 45, element, cameras: true })) as CameraPlan;
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('target={[640,360,0]}', 'orient="path"'));
+      const plan = JSON.parse(await call('camera_rig', { composition, at: 45 / 30, camera: element, cuts: true })) as CameraPlan;
       assert.equal(plan.active, 'cut');
       assert.deepEqual(
         plan.cameras.map((c) => c.id),

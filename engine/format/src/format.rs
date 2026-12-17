@@ -5575,6 +5575,25 @@ impl Compiler<'_, '_> {
             Some(Param::Fixed(Value::Num(v))) => *v,
             _ => d,
         };
+        // a video's encoders take whole, even sides: a size that is not stops a render, so it is refused as it is written
+        for side in ["width", "height"] {
+            let n = num(side, 2.0);
+            if n.fract() != 0.0 || n as u64 % 2 != 0 {
+                let even = (n / 2.0).round().max(1.0) * 2.0;
+                let span = attr_span(e, side).unwrap_or(e.opening_element.span);
+                self.error(
+                    "odd-size",
+                    &format!(
+                        "`{side}` is {} here; a composition's sides are whole and even (1920 × 1080, vertical 1080 × 1920, square 1080 × 1080, 4k 3840 × 2160)",
+                        fmt_num(n)
+                    ),
+                    span,
+                    id.as_deref(),
+                    Some(side),
+                    Some(format!("{side}={{{}}}", fmt_num(even))),
+                );
+            }
+        }
         // what `start` and `duration` read in an expression of an element directly in it
         self.clip = vec![(0.0, num("duration", 5.0))];
         let background = match props.get("background") {
@@ -14254,6 +14273,24 @@ mod tests {
 
     fn codes(out: &Output) -> Vec<&'static str> {
         out.diagnostics.iter().map(|d| d.code).collect()
+    }
+
+    #[test]
+    fn a_composition_with_an_odd_or_fractional_side_is_refused_with_the_even_one() {
+        let sized = |w: &str, h: &str| {
+            compile(&format!(
+                "export default (<Composition id=\"a\" width={{{w}}} height={{{h}}} fps={{30}} duration={{2}}></Composition>);"
+            ))
+        };
+        assert!(sized("1920", "1080").diagnostics.is_empty());
+        let odd = sized("1081", "1080");
+        assert_eq!(codes(&odd), ["odd-size"]);
+        assert_eq!(odd.diagnostics[0].param.as_deref(), Some("width"));
+        assert_eq!(
+            odd.diagnostics[0].suggestion.as_deref(),
+            Some("width={1082}")
+        );
+        assert_eq!(codes(&sized("1920", "1079.5")), ["odd-size"]);
     }
 
     #[test]

@@ -15,7 +15,7 @@ import * as seal from '../ops/seal.ts';
 import * as web from '../web/src/node/crypto.ts';
 import { tmpProject } from './helpers.ts';
 import { seedPerson, seedSession } from '../hub/people.ts';
-import { STUDIO_ONLY } from '../agent/toolset.ts';
+import { AGENT_OPS } from '../agent/toolset.ts';
 import { redact } from '../core/log.ts';
 
 const laptopHome = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -94,7 +94,7 @@ test("the browser's node:crypto seals and opens exactly as Node's", () => {
 });
 
 test('the key and its recovery key are for the person only: no agent tool, and hidden in the log', () => {
-  for (const op of ['e2ee_status', 'e2ee_setup', 'e2ee_unlock', 'e2ee_project']) assert.ok(STUDIO_ONLY.has(op), op);
+  for (const op of ['e2ee_status', 'e2ee_setup', 'e2ee_unlock', 'e2ee_project']) assert.ok(!AGENT_OPS.has(op), op);
   assert.equal((redact({ recovery_key: 'X' }) as { recovery_key: string }).recovery_key, '[redacted]');
 });
 
