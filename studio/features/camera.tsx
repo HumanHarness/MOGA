@@ -1,23 +1,25 @@
 // The camera panel: a camera's live picture in a panel a person drags anywhere, so a screen recording that shows MOGA
 // can show the person explaining it too. Off until turned on in Settings (Panels); it only shows, it records nothing.
 //
-// NSH has no camera view of its own, so the picture comes from a web view's getUserMedia (granted by
-// `capabilities.webview.media` in nsh.json, which also writes the macOS camera usage string and entitlement), on a page
-// the server serves (runtime/camera.html) so it has a real origin. The page shows the picture and nothing else; the
-// choice of camera, mirroring, zoom and every message are native, the controls in the panel's header. Desktop only:
-// the web version's web views are frames without the camera. At 1× the picture keeps its own aspect: its tile is
+// On the desktop the picture is a GPU view of the Studio's own native code (`moga/camera`,
+// studio/ext/moga-native/src/camera): AVFoundation on macOS, Media Foundation on Windows, each frame drawn on the
+// Studio's wgpu device with no web view (#1503). In a browser (the web version, and the web target of `nsh run` and
+// `nsh test`) it is the page's own getUserMedia into the panel's Video. Both say the same things in the same words
+// (`Msg`), so the panel cannot tell them apart. The choice of camera, mirroring, zoom and every message are native,
+// the controls in the panel's header. At 1× the picture keeps its own aspect: its tile is
 // fitted to the room the panel has, by width and by height, so it is always whole and never letterboxed, however the
 // panel is sized; or, with fill on, it is cropped to the body's own aspect and fills it. Zoom scales either, and wherever
 // the picture is larger than the body it is cut to it and dragged to choose the part shown (camera-view.ts). Fill is
 // kept with the mirror, zoom and pan per camera. They change only what the panel shows: MOGA records nothing from the
 // camera.
-//   Studio → page  { type: "start", device } | { type: "stop" } | { type: "mirror", on }
-//   page → Studio  { type: "ready" } | { type: "devices", devices: [{ id, label }] } | { type: "live", width, height, device }
-//                  | { type: "error", name }
+//   Studio → camera  start (a device, or the default) | stop | mirror on or off
+//   camera → Studio  { type: "devices", devices: [{ id, label }] } | { type: "live", width, height, device }
+//                    | { type: "error", name }
 import {
   cleanup,
   computed,
   effect,
+  gpuView,
   platform,
   signal,
   Storage,
@@ -25,13 +27,10 @@ import {
   untracked,
   Video,
   View,
-  WebView,
   type GestureResponderEvent,
   type PinchEvent,
-  type WebViewRef,
   type WheelEvent,
 } from 'nsh';
-import { base } from '../api';
 import { hide, registerPanel, unregisterPanel } from '../panels';
 import { Picker } from '../ui/select';
 import { Button, IconButton } from '../ui/button';
@@ -132,7 +131,7 @@ const SAY = {
 } satisfies Record<Problem, () => string[]>;
 
 // The web version's camera: the page's own getUserMedia, into the <video> of the panel's Video (found by its testID);
-// the same messages as runtime/camera.html, so the panel cannot tell them apart.
+// the same messages as the native view, so the panel cannot tell them apart.
 type Track = { stop(): void; getSettings?(): { deviceId?: string; width?: number; height?: number }; onended: (() => void) | null };
 type Stream = { getTracks(): Track[]; getVideoTracks(): Track[] };
 type Media = {
@@ -152,8 +151,18 @@ type VideoEl = {
   play(): Promise<void>;
 };
 type PageWindow = { navigator: { mediaDevices?: Media }; document: { querySelector(s: string): VideoEl | null } };
-/** In a browser (the web version, or the web target of `nsh run` and `nsh test`), where web views get no camera. */
+/** In a browser (the web version, or the web target of `nsh run` and `nsh test`): the page's own camera. */
 const IN_BROWSER = platform.os === 'web';
+
+type Live = { width: number; height: number; device: string };
+const makeFeed = () =>
+  gpuView<{ run: number; device: string | null; mirror: boolean }, { devices: { devices: Device[] }; live: Live; error: { name: string } }>('moga/camera', {
+    props: ['run', 'device', 'mirror'],
+    events: ['devices', 'live', 'error'],
+  });
+/** Made the first time the panel shows on the desktop, never in a browser. */
+let made: ReturnType<typeof makeFeed> | null = null;
+const Feed = (props: Parameters<ReturnType<typeof makeFeed>>[0]) => (made ??= makeFeed())(props);
 /** A stream a closed panel let go of, kept a moment: a panel dragged to another place mounts again at once and takes
  * it over, so the camera does not turn off and on (its light would blink). Stopped if nobody takes it. */
 let kept: { stream: Stream; id: string | null; timer: ReturnType<typeof setTimeout> } | null = null;
@@ -319,17 +328,20 @@ const WHEEL_ZOOM = 0.004;
 const zoomWord = (z: number) => String(Math.round(z * 10) / 10);
 
 function CameraPane() {
-  let web: WebViewRef | undefined;
   const problem = signal<Problem | null>(null);
   let started = false;
-  const inPage = IN_BROWSER ? pageCamera((m) => onMessage(JSON.stringify(m)), 'camera-video') : null;
-  const tell = (m: { type: string; device?: string | null; on?: boolean }) => (inPage ? inPage(m) : web?.postMessage(JSON.stringify(m)));
+  /** The native view's starts: each one a press of 重试 or another camera chosen (0 until the panel starts it). */
+  const run = signal(0);
+  const inPage = IN_BROWSER ? pageCamera((m) => onMessage(m), 'camera-video') : null;
+  // the native view takes the camera and the mirror as props, and lets the camera go when it is taken down
+  const tell = (m: { type: string; device?: string | null; on?: boolean }) => inPage?.(m);
   const start = () => {
     started = true;
     live.set(null);
     problem.set(null);
     tell({ type: 'mirror', on: mirror() });
     tell({ type: 'start', device: device() });
+    if (!inPage) run.set(untracked(run) + 1);
   };
   // another camera chosen in the header: start it; the mirror turned there: tell the page
   effect(() => {
@@ -340,10 +352,11 @@ function CameraPane() {
     const on = mirror();
     untracked(() => started && tell({ type: 'mirror', on }));
   });
+  // the desktop's camera starts with the panel; the page's says it is ready first
+  if (!inPage) start();
   // the camera's light goes off with the panel: closed, moved behind a tab, or turned off in Settings
   cleanup(() => tell({ type: 'stop' }));
-  const onMessage = (data: string) => {
-    const m = JSON.parse(data) as Msg;
+  const onMessage = (m: Msg) => {
     if (m.type === 'ready' && !started) start();
     else if (m.type === 'devices') devices.set(m.devices);
     else if (m.type === 'live') {
@@ -415,19 +428,20 @@ function CameraPane() {
               when={!IN_BROWSER}
               else={<Video src="" muted paused={false} class="absolute inset-0" accessibilityLabel={tr('camera.device')} testID="camera-video" />}
             >
-              <WebView
-                ref={(r) => (web = r)}
-                // a page of the server's own: a real origin on localhost, the secure context getUserMedia needs
-                src={`${base()}/runtime/camera.html`}
-                scrollable={false}
-                onLoad={() => !started && start()}
-                onMessage={(e) => onMessage(e.data)}
+              <Feed
+                run={run()}
+                device={device()}
+                mirror={mirror()}
+                onDevices={(d: { devices: Device[] }) => onMessage({ type: 'devices', devices: d.devices })}
+                onLive={(d: Live) => onMessage({ type: 'live', ...d })}
+                onError={(d: { name: string }) => onMessage({ type: 'error', name: d.name })}
                 class="absolute inset-0"
-                testID="camera-page"
+                accessibilityLabel={tr('camera.device')}
+                testID="camera-feed-view"
               />
             </If>
           </View>
-          {/* over the picture (a web view takes no drag of the Studio's): zoomed in, a drag moves it; a wheel or a pinch
+          {/* over the picture: zoomed in, a drag moves it; a wheel or a pinch
               zooms about the pointer, two fingers on a touchpad move it */}
           <View
             class="absolute inset-0"

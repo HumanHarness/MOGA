@@ -1,9 +1,11 @@
 //! The Studio's own native code, an nshm of its own (`studio/nsh.json` `"dependencies"`, linked on macOS, Windows and
 //! Linux): the app icon the Dock and the taskbar show while MOGA runs, its pictures drawn by `scripts/app-icons.ts` into
-//! `icons/` and built into the app; and the preview drawn natively by MOGA's engine (`stage`).
+//! `icons/` and built into the app; the preview drawn natively by MOGA's engine (`stage`); and the camera panel's
+//! picture (`camera`).
 
 use nsh_core::prelude::*;
 
+mod camera;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod sound;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
@@ -17,6 +19,8 @@ fn native(registry: &mut Registry) {
     // the preview drawn by MOGA's engine on the Studio's device (#1499)
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     nsh_gpu::GpuRegistry::gpu_renderer(registry, "moga/stage", stage::Stage::new);
+    // the camera panel's picture (#1503)
+    nsh_gpu::GpuRegistry::gpu_renderer(registry, "moga/camera", camera::Camera::new);
 }
 
 /// The app's icon in the Dock (macOS) and on its windows and taskbar button (Windows), while it runs.
