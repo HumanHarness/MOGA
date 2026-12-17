@@ -18,7 +18,7 @@ import { closed, reopenWindows } from './windows';
 import { Head } from 'nsh/web';
 import { besideMark, follow, H_HANDLE, nearPoint, Panel, PanelBody, PanelHeader, refs, V_HANDLE, windowSize } from './ui/panel';
 import { Icon } from './ui/icon';
-import { IconButton } from './ui/button';
+import { onHub } from './features/assets-library';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
 import { ProjectMenu } from './features/cloud';
 import { ProjectSettingsDialog } from './features/project-settings';
@@ -119,12 +119,10 @@ onScope(() => {
     note: railNote,
     // the control bar: what is done with the whole project, and how the library lists (its cloud sync is the rail's,
     // features/cloud-panel.tsx)
-    actions: () => (
-      <View class="flex-row items-center gap-(--space-1)">
-        <ProjectMenu />
-        <LibraryViewSwitch />
-      </View>
-    ),
+    header: [
+      { priority: 2, render: () => <ProjectMenu /> },
+      { priority: 1, when: () => !onHub(), render: () => <LibraryViewSwitch /> },
+    ],
   });
   registerPanel({
     id: EXPORTS,
@@ -183,15 +181,7 @@ function Shown(props: { s: Stack; id: string }) {
   return (
     <InPanel.Provider value={p.id}>
       <Panel testID={`panel-${p.id}`}>
-        <PanelHeader icon={p.icon} title={p.title} handle={p.id} stack={tabsOf(props.s)} front={p.id}>
-          {p.lead?.()}
-          {p.actions ? (
-            <>
-              <View class="flex-1" />
-              {p.actions()}
-            </>
-          ) : null}
-        </PanelHeader>
+        <PanelHeader icon={p.icon} title={p.title} handle={p.id} groups={p.header} stack={tabsOf(props.s)} />
         <PanelBody>{p.render()}</PanelBody>
       </Panel>
     </InPanel.Provider>
@@ -631,12 +621,7 @@ function FloatingPanel(props: { id: string; s: Win }) {
             p.render()
           ) : (
             <Panel testID={`panel-${p.id}`}>
-              <PanelHeader icon={p.icon} title={p.title} handle={p.id}>
-                {p.lead?.()}
-                <View class="flex-1" />
-                {p.actions?.()}
-                <IconButton icon="panels-top-left" label={tr('layout.dock_back')} size="sm" onPress={() => dockBack(props.id)} testID={`dock-${p.id}`} />
-              </PanelHeader>
+              <PanelHeader icon={p.icon} title={p.title} handle={p.id} groups={p.header} floating />
               <PanelBody>{p.render()}</PanelBody>
             </Panel>
           )}
