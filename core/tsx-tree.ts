@@ -21,8 +21,8 @@ export type TsxEl = {
 /** A statement other than the default export (an import, `export const params`, `export const meta`), by key. */
 export type TsxTop = { id: string; src: string; lead?: string[] };
 /** Which lines of a file write one element of its tree (from 1, both ends written on): its path of ids from the root,
- * its tag, and each attribute's lines by name, `id` too (ops/tsx-parse.ts tsxLines; the Studio's code panel). */
-export type TsxLines = { path: string[]; tag: string; from: number; to: number; attrs: Record<string, [number, number]> };
+ * its tag, UTF-8 byte span [start, end), and each attribute's lines by name, `id` too (ops/tsx-parse.ts tsxLines; the Studio's code panel). */
+export type TsxLines = { path: string[]; tag: string; from: number; to: number; bytes: [number, number]; attrs: Record<string, [number, number]> };
 /** A whole file. form: how the default export holds its element: as a value (a composition) or as what a function
  * answers (a component). */
 export type Input = {
