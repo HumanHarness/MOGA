@@ -31,7 +31,7 @@ import { DeckOptions, ExportKind, deckBusy, exportDeck, exportKind, resetDeck } 
 import { afterRender, type CloudFields } from './export-cloud';
 import { fpsLabel as fpsLabelOf } from '../../core/rate.ts';
 import { clock, EXPORTS, exportFile, files, nextKey, titleOf, writeFrame } from './export-files';
-import { clearGround, FrameOptions, frameIndex, framesOf, IMAGE_EXT, imageFormat, resetFrame } from './export-frame';
+import { chosenFrame, clearGround, FrameOptions, frameAt, framesOf, IMAGE_EXT, imageFormat, resetFrame } from './export-frame';
 import {
   Advanced,
   advanced,
@@ -164,9 +164,9 @@ function prepare(names?: string[]) {
   alone.set(single() && !written() ? pickedLayer() : '');
   pickFormat('mp4');
   resetDeck();
-  resetFrame();
-  // a one-frame composition is a picture: the dialog opens on 图片
+  // a one-frame composition is a picture: the dialog opens on 图片, on the playhead's frame
   const d = list.length === 1 ? formatOf(list[0]) : undefined;
+  resetFrame(d ? playheadFrame(d) : 0);
   if (d && framesOf(d) === 1) exportKind.set('image');
   theme.set(mode());
   advanced.set(false);
@@ -458,16 +458,28 @@ export const clearFinished = () => {
   files.update((q) => q.filter((e) => e.status === 'running'));
 };
 
+/** The playhead's frame: only the composition on screen has a playhead in it. */
+const playheadFrame = (d: { duration: number; fps: number }) => (single() ? frameAt(playhead(), d.fps, framesOf(d)) : 0);
+
 /** The picture the dialog's 图片 makes: which frame, its size, and its file. */
 const picture = () => {
   const name = targets()[0];
   const d = name ? formatOf(name) : undefined;
   if (!name || !d) return null;
   const frames = framesOf(d);
-  // only the composition on screen has a playhead in it
-  const frame = frameIndex(single() ? playhead() : 0, d.fps, frames);
+  const frame = Math.min(frames - 1, chosenFrame());
   const k = size() === 'half' ? 0.5 : 1;
-  return { name, frame, frames, fps: d.fps, width: Math.max(1, Math.round(d.width * k)), height: Math.max(1, Math.round(d.height * k)), scale: k };
+  return {
+    name,
+    frame,
+    frames,
+    fps: d.fps,
+    at: single() ? playheadFrame(d) : undefined,
+    full: { width: d.width, height: d.height },
+    width: Math.max(1, Math.round(d.width * k)),
+    height: Math.max(1, Math.round(d.height * k)),
+    scale: k,
+  };
 };
 
 async function exportImage() {
@@ -634,7 +646,17 @@ export function ExportDialog() {
           <DeckOptions note={note} />
         </If>
         <If when={image() && picture()}>
-          <FrameOptions label={label} note={note} frame={picture()!.frame} fps={picture()!.fps} frames={picture()!.frames} />
+          <FrameOptions
+            label={label}
+            note={note}
+            name={picture()!.name}
+            frame={picture()!.frame}
+            fps={picture()!.fps}
+            frames={picture()!.frames}
+            width={picture()!.full.width}
+            height={picture()!.full.height}
+            playhead={picture()!.at}
+          />
           <View class="gap-(--space-2)">
             <Text class={label}>{tr('export.size')}</Text>
             <Segmented
