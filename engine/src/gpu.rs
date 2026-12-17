@@ -523,7 +523,7 @@ impl Renderer {
         let opened = crate::windows_surface::enable(&device).then(HashMap::new);
         #[cfg(all(feature = "libav", target_os = "linux"))]
         let cuda = crate::linux_surface::Link::new(&device);
-        let staging = crate::media::staging::share(&device);
+        let staging = crate::media::staging::share(&device, &queue);
         Self {
             staging,
             device,
@@ -1335,7 +1335,6 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("moga-gpu pictures"),
             });
-        let mut staged = Vec::new();
         for pic in &prims.pictures {
             if let Some(t) = self.textures.get_mut(&pic.id) {
                 t.used = frame;
@@ -1345,9 +1344,7 @@ impl Renderer {
                 Some(t) => t,
                 None => {
                     let taken = crate::media::staging::take(pic, &self.staging);
-                    let texture = self.uploaded(&mut enc, pic, taken.as_ref());
-                    staged.extend(taken);
-                    (texture, true)
+                    (self.uploaded(&mut enc, pic, taken.as_ref()), true)
                 }
             };
             let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1382,9 +1379,6 @@ impl Renderer {
         if let Some(yuv) = self.yuv.as_mut() {
             yuv.submitted();
         }
-        staged
-            .into_iter()
-            .for_each(crate::media::staging::Taken::recycle);
         for id in small_pictures(prims) {
             if self.textures.get(&id).is_some_and(|t| t.mips.is_none()) {
                 let mips = self.mipped(id);
@@ -2489,12 +2483,14 @@ mod tests {
         assert!(gpu[(w - 1) * 4..w * 4].iter().take(3).any(|&c| c > 20));
     }
 
-    /// A frame its decoder staged (`media::staging`), its rows padded in the buffer, draws as the same frame uploaded
-    /// from its pixels; its buffer comes back once the GPU has read it, and the next frame is staged in it rather than
-    /// in a new one.
+    /// A frame its decoder staged (`media::staging`), its rows padded in the buffer, gives its pixels back to its pool
+    /// and draws as the same frame uploaded from them, again once its texture was let go; the CPU reads its pixels
+    /// from the buffer, before and after the GPU took it; once it is dropped its buffer comes back, and the next frame
+    /// is staged in it rather than in a new one.
     #[test]
     fn a_staged_frame_draws_as_its_pixels_and_its_buffer_comes_back() {
-        use crate::media::{Layout, Picture, YuvMatrix};
+        use crate::media::{Layout, Picture, Pool, YuvMatrix};
+        use std::sync::Arc;
         // 100 wide: no row is a multiple of the 256 bytes a copy's rows start at
         let (w, h) = (100u32, 30u32);
         let nv12: Vec<u8> = (0..Layout::Nv12(YuvMatrix::Bt709).bytes(w, h))
@@ -2506,6 +2502,7 @@ mod tests {
         let instance = wgpu::Instance::default();
         let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
         let mut r = Renderer::new(device, queue);
+        let ground = [0.0, 0.0, 0.0, 1.0];
         for (layout, px) in [
             (Layout::Nv12(YuvMatrix::Bt709), nv12),
             (Layout::Rgba8, rgba),
@@ -2515,28 +2512,51 @@ mod tests {
                 p.opaque = true;
                 p
             };
-            let ground = [0.0, 0.0, 0.0, 1.0];
             let plain = drawn_by(&mut r, picture(), 1.0, w, ground);
+            let pool = Pool::default();
             let mut staged = picture();
+            staged.pool = Some(pool.clone());
             r.staging.stage(&mut staged);
             assert!(staged.staged.is_some(), "{layout:?} was not staged");
+            assert!(staged.pixels.is_empty(), "{layout:?} kept its pixels");
+            assert_eq!(pool.kept(), 1, "{layout:?}'s pixels went back");
+            assert_eq!(*staged.packed(), px[..], "{layout:?} read while mapped");
             // the buffers the frames before were staged in, free
-            let (before, _) = r.staging.kept();
+            let (before, bytes) = r.staging.kept();
+            let staged = Arc::new(staged);
             assert_eq!(
-                drawn_by(&mut r, staged, 1.0, w, ground),
+                drawn_by(&mut r, staged.clone(), 1.0, w, ground),
                 plain,
                 "{layout:?}"
             );
+            assert_eq!(*staged.packed(), px[..], "{layout:?} read back");
+            // two frames without it let go of its texture: it is copied from its buffer again
+            for _ in 0..2 {
+                drawn_by(&mut r, picture(), 1.0, w, ground);
+            }
+            assert_eq!(
+                drawn_by(&mut r, staged.clone(), 1.0, w, ground),
+                plain,
+                "{layout:?} again"
+            );
+            for _ in 0..2 {
+                drawn_by(&mut r, picture(), 1.0, w, ground);
+            }
+            drop(staged);
             r.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-            let (free, bytes) = r.staging.kept();
-            assert_eq!(free, before + 1, "{layout:?}'s buffer came back");
+            assert_eq!(
+                r.staging.kept().0,
+                before + 1,
+                "{layout:?}'s buffer came back"
+            );
             let mut next = picture();
             r.staging.stage(&mut next);
             assert_eq!(
-                r.staging.kept(),
-                (before, bytes),
+                r.staging.kept().0,
+                before,
                 "{layout:?} staged in the same buffer"
             );
+            assert_eq!(r.staging.kept().1, bytes, "{layout:?} made no new buffer");
         }
     }
 

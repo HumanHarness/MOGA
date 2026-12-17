@@ -185,7 +185,7 @@ pub struct Picture {
     pub width: u32,
     pub height: u32,
     pub layout: Layout,
-    /// Its rows, packed; empty when it is on a `surface` (read it through [`Picture::packed`]).
+    /// Its rows, packed; empty when it is on a `surface` or `staged` (read it through [`Picture::packed`]).
     pub pixels: Vec<u8>,
     /// Quarter turns clockwise it is shown with (a phone video recorded upright is stored on its side).
     pub turn: u8,
@@ -233,7 +233,7 @@ impl Pool {
         }
     }
 
-    fn give(&self, buffer: Vec<u8>) {
+    pub(super) fn give(&self, buffer: Vec<u8>) {
         let mut kept = self.0.lock().unwrap();
         if kept.len() < Self::KEEP {
             kept.push(buffer);
@@ -248,7 +248,8 @@ impl Pool {
 
 impl Drop for Picture {
     fn drop(&mut self) {
-        if let Some(pool) = self.pool.take() {
+        // a staged picture's pixels went back when they were staged
+        if let Some(pool) = self.pool.take().filter(|_| !self.pixels.is_empty()) {
             pool.give(std::mem::take(&mut self.pixels));
         }
     }
@@ -322,6 +323,10 @@ impl Picture {
         #[cfg(all(feature = "libav", target_os = "linux"))]
         if let Some(f) = &self.cuda {
             return Cow::Owned(f.packed(self.width, self.height));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(s) = self.staged.as_ref().filter(|_| self.pixels.is_empty()) {
+            return Cow::Owned(s.read());
         }
         Cow::Borrowed(&self.pixels)
     }
