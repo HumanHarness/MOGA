@@ -14,6 +14,8 @@ import { setSpeed } from '../core/tsx-speed.ts';
 import { findElement } from '../core/tsx-attr.ts';
 import type { TsxTree } from '../core/tsx-tree.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
+import { attributes } from '../studio/features/tsx-keys.ts';
+import { keyable, trackKind } from '../core/tsx-inputs.ts';
 
 const film = (video: string) => `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={8}>
@@ -82,6 +84,9 @@ test('a clip with no clock group of its own gets one; refusals say why', () => {
   assert.match(why(setSpeed(parseTsx(film('<Video id="clip" src="a.mp4" speed={[{ at: 0, value: 1 }, { at: 1, value: 2 }]} />')), 'clip', 2)), /keyed/);
   assert.match(why(setSpeed(parseTsx(film('<Video id="clip" src="a.mp4" time={[{ at: 0, value: 1 }, { at: 1, value: 2 }]} />')), 'clip', 2)), /remapped/);
   assert.match(why(setSpeed(parseTsx(film('<Rect id="clip" w={1} h={1} />')), 'clip', 2)), /Video/);
+  // a sound plays at a speed of its own as a video does
+  const sound = ok(setSpeed(parseTsx(film('<Audio id="clip" src="media/a.wav" />')), 'clip', 2));
+  assert.deepEqual(win(sound, 'clip@time'), { start: 1, end: 3, parentStart: 0 });
 });
 
 test('set_speed through the operations: one change, one undo, a refusal writes nothing', async () => {
@@ -98,4 +103,15 @@ test('set_speed through the operations: one change, one undo, a refusal writes n
   assert.equal(fs.readFileSync(file, 'utf8'), before);
   await registry.run('undo', {}, ctx);
   assert.equal(el(parseTsx(fs.readFileSync(file, 'utf8')), 'clip').el.attrs.speed, '{2}');
+});
+
+test('a clip at another speed shows whether its sound keeps its pitch, a choice that is not keyed', () => {
+  const at = (video: string) => el(parseTsx(film(video)), 'clip').el;
+  assert.equal(attributes(at('<Video id="clip" src="media/a.mp4" />')).pitch, undefined);
+  assert.equal(attributes(at('<Video id="clip" src="media/a.mp4" speed={2} />')).pitch, '"keep"');
+  const sound = at('<Audio id="clip" src="media/a.wav" speed={0.5} pitch="shift" />');
+  assert.deepEqual([attributes(sound).speed, attributes(sound).pitch], ['{0.5}', '"shift"']);
+  const tree = parseTsx(film('<Audio id="clip" src="media/a.wav" speed={0.5} pitch="shift" />'));
+  assert.equal(trackKind(tree, sound, 'pitch', '"shift"'), 'choice');
+  assert.equal(keyable('Audio', 'pitch'), false);
 });

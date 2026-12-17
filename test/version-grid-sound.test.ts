@@ -66,14 +66,17 @@ test('a pinned stage hands over only its own timed mix, never a current nested f
   assert.equal(replies.length, 1);
 });
 
-test('the engine source contributes literal audio elements and video at normal speed with the group clock and switches', () => {
+test('the engine source contributes literal audio elements and video with the group clock and switches, at a constant speed along a time map', () => {
   const tree = parseTsx(`export default (
     <Composition id="c" width={640} height={360} fps={30} duration={9}>
       <Group id="g" start={2} duration={4} solo={true}>
         <Audio id="song" src="media/old.wav" start={1} offset={2} volume={0.4} fadeOut={0.2} />
         <Video id="footage" src="media/old.mp4" start={0.5} />
         <Audio id="mute" src="media/no.wav" muted={true} />
-        <Video id="fast" src="media/no.mp4" speed={2} />
+        <Video id="fast" src="media/fast.mp4" speed={2} />
+        <Audio id="slow" src="media/slow.wav" speed={0.5} pitch="shift" />
+        <Video id="held" src="media/no.mp4" speed={0} />
+        <Audio id="ramp" src="media/no.wav" speed={[{ at: 0, value: 1 }, { at: 1, value: 2 }]} />
         <Group id="remap" offset={1}><Audio id="skip" src="media/no.wav" /></Group>
         <Audio id="expression" src="media/no.wav" volume={(t) => t} />
       </Group>
@@ -83,6 +86,37 @@ test('the engine source contributes literal audio elements and video at normal s
   assert.deepEqual(tsxSounds(tree), [
     { id: 'song', src: 'media/old.wav', at: 3, dur: 3, in: 2, volume: 0.4, fadeIn: 0, fadeOut: 0.2 },
     { id: 'footage', src: 'media/old.mp4', video: true, at: 2.5, dur: 3.5, in: 0, volume: 1, fadeIn: 0, fadeOut: 0 },
+    // 4 s of the group at 2×: 8 s of its file; at half speed with its pitch moved with it
+    {
+      id: 'fast',
+      src: 'media/fast.mp4',
+      video: true,
+      at: 2,
+      dur: 4,
+      in: 0,
+      volume: 1,
+      fadeIn: 0,
+      fadeOut: 0,
+      map: [
+        [0, 0],
+        [4, 8],
+      ],
+    },
+    {
+      id: 'slow',
+      src: 'media/slow.wav',
+      at: 2,
+      dur: 4,
+      in: 0,
+      volume: 1,
+      fadeIn: 0,
+      fadeOut: 0,
+      map: [
+        [0, 0],
+        [4, 2],
+      ],
+      pitch: 'shift',
+    },
   ]);
 });
 

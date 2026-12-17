@@ -9,9 +9,12 @@
 //! further in. Its volume is read on its parent's clock: a still one is its `volume`, a keyed or worked-out one its
 //! curve sampled [`GAIN_RATE`] times a second and joined by straight lines (core/sound-track.ts `volumeEnvelope`).
 //!
-//! A sound inside a group whose clock runs at another speed (`speed` other than 1, or a `time` remap) is not heard,
-//! as core does not hear a video at another rate (core/sound-track.ts `videoSound`): played at its own speed it would
-//! leave the picture behind. Those are named in [`Track::unheard`], so a host can say so.
+//! An `<Audio>` at another speed of its own (`speed`, keyed or not, or a `time` remap) plays its file along a time map
+//! (docs/decisions/media.md#speed): its file's second sampled [`GAIN_RATE`] times a second as `Node::own_time` works
+//! it out (a keyed speed integrated stretch by stretch), joined by straight lines, so the mixer reads no curve of its
+//! own (engine/src/mix.rs `Stretch`); its `pitch` says whether it keeps its pitch. A sound inside a group whose clock
+//! runs at another speed is not heard yet: its map would be the group's on top of its own. Those are named in
+//! [`Track::unheard`], so a host can say so.
 
 use serde::Serialize;
 
@@ -41,6 +44,12 @@ pub struct Sound {
     /// a keyed volume: [seconds from `at`, level] points, in place of `volume`
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub gain: Vec<(f64, f64)>,
+    /// at another speed: [seconds from `at`, its file's second] points, in place of `in + t`
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub map: Vec<(f64, f64)>,
+    /// `shift` when its pitch moves with its speed; kept when not written
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pitch: Option<String>,
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -134,7 +143,14 @@ fn sound(n: &Node, clock: Clock) -> Option<Sound> {
         fade_in: fade_in.filter(|_| cut == 0.0),
         fade_out,
         gain: vec![],
+        map: vec![],
+        pitch: None,
     };
+    if !n.same_speed() {
+        s.map = time_map(n, clock, at, dur);
+        s.skip = s.map.first()?.1;
+        s.pitch = n.str("pitch").filter(|p| p == "shift");
+    }
     // a fade in that a cut at the front leaves part of is part of the curve, as is a volume that changes
     let partial_fade = fade_in.filter(|f| cut > 0.0 && cut < *f);
     let still = match n.props.get("volume") {
@@ -167,12 +183,45 @@ fn sound(n: &Node, clock: Clock) -> Option<Sound> {
 fn curve(level: impl Fn(f64) -> f64, dur: f64) -> Vec<(f64, f64)> {
     let n = (dur * GAIN_RATE).ceil().max(1.0) as usize;
     let at = |k: usize| (k as f64 / GAIN_RATE).min(dur);
-    let vs: Vec<f64> = (0..=n).map(|k| level(at(k))).collect();
+    thin((0..=n).map(|k| (at(k), level(at(k)))).collect())
+}
+
+/// The points, without those that lie on the line of their neighbours, rounded to a ten-thousandth.
+fn thin(p: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
+    let n = p.len().saturating_sub(1);
     let round = |v: f64| (v * 1e4).round() / 1e4;
     (0..=n)
-        .filter(|&k| k == 0 || k == n || (vs[k] - (vs[k - 1] + vs[k + 1]) / 2.0).abs() >= 1e-4)
-        .map(|k| (round(at(k)), round(vs[k])))
+        .filter(|&k| k == 0 || k == n || (p[k].1 - (p[k - 1].1 + p[k + 1].1) / 2.0).abs() >= 1e-4)
+        .map(|k| (round(p[k].0), round(p[k].1)))
         .collect()
+}
+
+/// An `<Audio>`'s file second from `at` (on the film's clock) for `dur` seconds: its own time (`Node::own_time`)
+/// [`GAIN_RATE`] times a second, a keyed speed integrated from one point to the next rather than from its start each
+/// time. Empty when it lasts forever (nothing ends it).
+fn time_map(n: &Node, clock: Clock, at: f64, dur: f64) -> Vec<(f64, f64)> {
+    if !dur.is_finite() {
+        return vec![];
+    }
+    let parent = |t: f64| at + t - clock.zero;
+    let start = n.num("start", 0.0, 0.0);
+    let steps = (dur * GAIN_RATE).ceil().max(1.0) as usize;
+    let time = |k: usize| (k as f64 / GAIN_RATE).min(dur);
+    match n.props.get("speed") {
+        Some(Param::Keys(keys))
+            if !n.props.contains_key("time") && keys.iter().all(|k| k.live.is_none()) =>
+        {
+            let mut s =
+                n.num("offset", 0.0, 0.0) + crate::eval::keys::integral(keys, start, parent(0.0));
+            let mut points = vec![(0.0, s)];
+            for k in 1..=steps {
+                s += crate::eval::keys::integral(keys, parent(time(k - 1)), parent(time(k)));
+                points.push((time(k), s));
+            }
+            thin(points)
+        }
+        _ => curve(|t| n.own_time(At::from(parent(t)), start), dur),
+    }
 }
 
 #[cfg(test)]
@@ -211,6 +260,8 @@ mod tests {
                 fade_in: Some(1.0),
                 fade_out: Some(2.0),
                 gain: vec![],
+                map: vec![],
+                pitch: None,
             }]
         );
         let json = serde_json::to_value(&t).unwrap();
@@ -267,5 +318,31 @@ mod tests {
         );
         assert_eq!(t.unheard, vec!["fast".to_string()]);
         assert_eq!(t.sounds.len(), 1);
+    }
+
+    #[test]
+    fn a_sound_at_a_speed_of_its_own_plays_along_its_time_map() {
+        let t = track_of(
+            r#"<Audio id="fast" src="a.wav" start={1} offset={0.5} speed={2} pitch="shift" />
+<Group id="g" duration={4}><Audio id="ramp" src="a.wav" speed={[{ at: 0, value: 1 }, { at: 2, value: 3, ease: "linear" }, { at: 3, value: 0, ease: "hold" }]} /></Group>"#,
+        );
+        let fast = &t.sounds[0];
+        assert_eq!(fast.map, vec![(0.0, 0.5), (9.0, 18.5)]);
+        assert_eq!((fast.skip, fast.pitch.as_deref()), (0.5, Some("shift")));
+        let ramp = &t.sounds[1];
+        // along the straight lines between its points
+        let at = |t: f64| {
+            let k = ramp
+                .map
+                .partition_point(|p| p.0 <= t)
+                .clamp(1, ramp.map.len() - 1);
+            let ((a, sa), (b, sb)) = (ramp.map[k - 1], ramp.map[k]);
+            sa + (sb - sa) * (t - a) / (b - a)
+        };
+        // 1 to 3 over 2 s: 4 s of file; then 3 for a second; then held at 0
+        assert!((at(2.0) - 4.0).abs() < 1e-3, "{}", at(2.0));
+        assert!((at(3.0) - 7.0).abs() < 1e-3, "{}", at(3.0));
+        assert_eq!(ramp.map.last(), Some(&(4.0, 7.0)));
+        assert_eq!(ramp.pitch, None);
     }
 }

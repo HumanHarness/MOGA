@@ -3557,6 +3557,8 @@ pub enum Type {
     Blend,
     Mask,
     Fit,
+    /// how a sound at another speed sounds: `keep` its pitch (time stretched) or `shift` it with its speed
+    Pitch,
     /// light or dark
     Theme,
     /// a scheme's seed colour, one of `eval::tokens::SEEDS`
@@ -3762,6 +3764,8 @@ const HTML: &[Spec] = &[
     p("frames", Type::String, false, None),
 ];
 const FITS: &[&str] = &["cover", "contain", "fill", "none", "scale-down"];
+/// how a sound at another speed sounds (engine/src/mix.rs `Pitch`)
+const PITCHES: &[&str] = &["keep", "shift"];
 const IMAGE: &[Spec] = &[
     p("src", Type::String, false, None),
     p("w", Type::Number, true, Some((0.0, 1e5))),
@@ -3798,6 +3802,8 @@ const VIDEO: &[Spec] = &[
     p("speed", Type::Number, true, Some((0.0, 100.0))),
     // the source time it shows, as a value of its own (a time remap), in place of speed and offset
     p("time", Type::Number, true, Some((0.0, 1e6))),
+    // its own sound at another speed: its pitch kept (the default) or moved with its speed
+    p("pitch", Type::Pitch, false, None),
     // the track composition's track it is on: what a real-time preview holds while it is not decoded yet
     p("track", Type::String, false, None),
 ];
@@ -4050,6 +4056,9 @@ const AUDIO: &[Spec] = &[
     p("offset", Type::Number, false, Some((0.0, 1e6))),
     p("fadeIn", Type::Number, false, Some((0.0, 1e4))),
     p("fadeOut", Type::Number, false, Some((0.0, 1e4))),
+    // keyed, the file's second it plays is its integral (`Node::own_time`); 0 holds still, silent
+    p("speed", Type::Number, true, Some((0.0, 100.0))),
+    p("pitch", Type::Pitch, false, None),
 ];
 
 fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
@@ -6820,6 +6829,7 @@ impl Compiler<'_, '_> {
             Type::Blend
             | Type::Mask
             | Type::Fit
+            | Type::Pitch
             | Type::Split
             | Type::Orient
             | Type::On
@@ -6840,6 +6850,7 @@ impl Compiler<'_, '_> {
                     Type::Mask => (MASKS, "mask is alpha, luma or inverse"),
                     Type::Split => (SPLITS, "split is chars, words, auto or lines"),
                     Type::Orient => (&["path"], "orient is path"),
+                    Type::Pitch => (PITCHES, "pitch is keep or shift"),
                     Type::On => (&["area", "edge"], "on is area or edge"),
                     _ => (FITS, "fit is cover, contain, fill, none or scale-down"),
                 };
@@ -9577,6 +9588,7 @@ fn type_name(t: Type) -> &'static str {
         Type::Blend => "blend mode",
         Type::Mask => "mask mode",
         Type::Fit => "fit",
+        Type::Pitch => "keep or shift",
         Type::Split => "split",
         Type::Orient => "path",
         Type::On => "area or edge",
