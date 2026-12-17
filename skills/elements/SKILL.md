@@ -122,6 +122,30 @@ Every drawn element also takes `start` and `duration`, the placement above and t
 | `Html`                            | `src` (a page), `w`, `h`, `param:<name>` for each value the page declares                                                                                                                      |
 | `Grade`, `Blur`, `Glow`, `Shadow` | effects: in a `<Layer>`, see below                                                                                                                                                             |
 
+### Shape strokes
+
+On `Rect`, `Ellipse`, `Polygon`, `Star`, `Path` and the result of `Morph`, `Outline`, `Trim`, `Union`, `Intersect`, `Subtract` or `Xor`, set `stroke` and `strokeWidth` on the element that draws the outline.
+
+- `lineCap` sets each open end and dash end to `round` (default), `butt` (flush) or `square` (extends half a stroke width). `lineJoin` sets corners to `round` (default), `bevel` or `miter`. A miter becomes a bevel when the ratio of miter length to stroke width exceeds `miterLimit` (default 4, minimum 1).
+- `dash={[24, 12]}` alternates 24 px of stroke with a 12 px gap. Use finite, non-negative lengths. An odd list repeats twice to make one cycle. An empty or all-zero list draws a solid stroke. For dots, use `dash={[0, 12]}` with round caps. If a dashed outline exceeds 100,000 path commands, the engine reports it as missing. Increase the lengths or shorten the path.
+- Keyframe `dashOffset` in local pixels. A positive value starts that far into the pattern, a negative one moves the other way. This line travels one cycle in a second.
+
+```tsx
+<Path
+  id="route"
+  d="M50 160 L180 40 L260 160"
+  stroke="#fff"
+  strokeWidth={16}
+  lineCap="butt"
+  lineJoin="miter"
+  dash={[24, 12]}
+  dashOffset={[
+    { at: 0, value: 0 },
+    { at: 1, value: 36 },
+  ]}
+/>
+```
+
 ## A layer's nodes and effects
 
 A `<Layer>` holds nodes, not a tree: shapes and texts first, then `<Draw in={[ref("a"), ref("b")]}>` naming what is drawn (bottom first), then the effects, each taking the picture before it in `in`, then `<Output in={ref(…)}>` naming what the layer shows (Draw, or the last effect).

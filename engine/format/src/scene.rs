@@ -83,7 +83,7 @@ pub enum Item {
         path: std::sync::Arc<kurbo::BezPath>,
         fill: Option<String>,
         stroke: Option<String>,
-        stroke_width: f64,
+        style: kurbo::Stroke,
     },
     /// An SVG path in its w × h box (a shape's kind or its `d`), its stroke centred on the outline as SVG draws it.
     #[serde(rename_all = "camelCase")]

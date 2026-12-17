@@ -479,13 +479,13 @@ fn paint(item: &Item) -> f64 {
             stroke: s,
             stroke_width,
             ..
-        }
-        | Item::Geometry {
+        } => a(fill).max(stroke(s, *stroke_width)),
+        Item::Geometry {
             fill,
             stroke: s,
-            stroke_width,
+            style,
             ..
-        } => a(fill).max(stroke(s, *stroke_width)),
+        } => a(fill).max(stroke(s, style.width)),
         Item::Text { color, units, .. } => {
             let c = crate::color(color).map_or(0.0, |c| c[3] as f64);
             if units.is_empty() {
@@ -528,10 +528,8 @@ fn stroked_only(item: &Item) -> Option<f64> {
     match item {
         Item::Box {
             fill, stroke_width, ..
-        }
-        | Item::Geometry {
-            fill, stroke_width, ..
         } if bare(fill) => Some(*stroke_width),
+        Item::Geometry { fill, style, .. } if bare(fill) => Some(style.width),
         _ => None,
     }
 }
