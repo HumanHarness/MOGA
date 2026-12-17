@@ -107,7 +107,7 @@ export function tsxParams(path: string, tree: TsxTree, includeResting = false): 
       const v = valueOf(src);
       const type = trackKind(tree, n, attr, src);
       if (!type || (!includeResting && v.kind !== 'keys')) continue;
-      const offset = layer ? (offsets.get(layer) ?? 0) : attributeOffset(tree, n.id, attr);
+      const offset = layer ? (offsets.get(layer) ?? 0) : attributeOffset(tree, n.id);
       const node: NodeAt = layer ? { layer, node: n.id, attr, ...(offset ? { offset } : {}) } : { element: n.id, node: n.id, attr, offset };
       const stops = v.kind === 'keys' ? v.stops : [];
       if (bound.get(n)?.has(attr)) continue;

@@ -118,11 +118,13 @@ fn sound(n: &Node, clock: Clock) -> Option<Sound> {
     let src = n.str("src").filter(|s| !s.is_empty())?;
     let begin = clock.zero + n.num("start", 0.0, 0.0);
     let at = begin.max(clock.lo);
-    if at >= clock.hi {
+    // it plays for its own `duration`, or to the end of what it is in
+    let hi = clock.hi.min(begin + n.num("duration", 0.0, f64::INFINITY));
+    if at >= hi {
         return None;
     }
     let cut = at - begin;
-    let dur = clock.hi - at;
+    let dur = hi - at;
     let positive = |k: &str| Some(n.num(k, 0.0, 0.0)).filter(|v| *v > 0.0);
     let (fade_in, fade_out) = (positive("fadeIn"), positive("fadeOut"));
     let mut s = Sound {
@@ -219,6 +221,13 @@ mod tests {
             json["sounds"][0],
             serde_json::json!({ "id": "song", "src": "song.mp3", "at": 2.0, "in": 1.5, "dur": 8.0, "volume": 0.5, "fadeIn": 1.0, "fadeOut": 2.0 })
         );
+    }
+
+    #[test]
+    fn a_sound_plays_for_its_own_duration() {
+        let t = track_of(r#"<Audio id="a" src="a.wav" start={1} duration={3} />"#);
+        let s = &t.sounds[0];
+        assert_eq!((s.at, s.skip, s.dur), (1.0, 0.0, 3.0));
     }
 
     #[test]

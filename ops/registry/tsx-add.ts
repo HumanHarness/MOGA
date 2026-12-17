@@ -6,7 +6,6 @@
 // undo. Part of the operation registry (DP6).
 import path from 'node:path';
 import { editTree } from '../../core/tsx-edits.ts';
-import { clocked } from '../../core/tsx-time.ts';
 import { freeId, type TsxTree } from '../../core/tsx-tree.ts';
 import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import { valueOf } from '../../core/tsx-values.ts';
@@ -87,21 +86,17 @@ export async function tsxAddElements(
   const answer: TimedElement[] = [];
   for (const m of made) {
     if (m.top && !tree.tops.some((t) => t.id === m.top!.id)) tree = { ...tree, tops: [...tree.tops, m.top] };
-    const taken = new Set(tree.root[0]!.children.flatMap((c) => [c.id, c.id.replace(/@time(-\d+)?$/, '')]));
+    const taken = new Set(tree.root[0]!.children.map((c) => c.id));
     const id = freeId(m.want.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^[^A-Za-z]+/, '') || m.tag.toLowerCase(), taken);
     const start = round(Math.round((i.layout === 'stack' ? i.start : next) * fps) / fps);
     const length = round(Math.max(1, Math.round((m.seconds ?? LASTS) * fps)) / fps);
     const attrs = Object.fromEntries(Object.entries(m.attrs).map(([k, v]) => [k, attrSource(v)]));
     tree = ok(editTree(tree, { edit: 'add', parent: root.id, element: { tag: m.tag, id, attrs }, at: at++ }));
-    // its time: its own, or the group's that holds it for that (core/tsx-time.ts clocked)
-    const c = clocked(tree, [`${root.id}/${id}`]);
-    if ('why' in c) throw new Error(c.why);
-    tree = c.tree;
     for (const [attr, v] of [
       ['start', start],
       ['duration', length],
     ] as const)
-      tree = ok(editTree(tree, { edit: 'attr', element: c.names[0]!, attr, value: attrSource(v) }));
+      tree = ok(editTree(tree, { edit: 'attr', element: `${root.id}/${id}`, attr, value: attrSource(v) }));
     next = start + length;
     answer.push({ element: id, start, end: round(start + length) } as TimedElement);
   }

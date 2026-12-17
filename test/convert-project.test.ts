@@ -198,7 +198,7 @@ test('a JSON project becomes TSX: the library as packages, the JSON kept aside, 
     t: number;
     placed: { lapsed?: boolean; targets: { gone?: boolean }[] };
   }[];
-  assert.equal(note!.targets[0]!.element, 'showcase/logo/logo-look/logo-frame/logo-world/logo-el');
+  assert.equal(note!.targets[0]!.element, 'showcase/logo/logo-look/logo-frame/logo-world/logo-el@time/logo-el');
   assert.equal(note!.t, 6);
   assert.equal(note!.placed.targets[0]!.gone, undefined);
   assert.equal(note!.placed.lapsed, false);

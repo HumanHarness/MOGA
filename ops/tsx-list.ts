@@ -42,8 +42,8 @@ const read = (project: Project, name: string): TsxTree | null => {
     return null;
   }
 };
-/** Every element under the root, a clock group (`<id>@time`) not counted. */
-const elementsOf = (els: TsxEl[]): TsxEl[] => els.flatMap((e) => [...(e.id.endsWith('@time') ? [] : [e]), ...elementsOf(e.children)]);
+/** Every element under the root. */
+const elementsOf = (els: TsxEl[]): TsxEl[] => els.flatMap((e) => [e, ...elementsOf(e.children)]);
 /** The compositions a file nests: the ones it imports from beside it. */
 const nestsOf = (t: TsxTree) => t.tops.flatMap((x) => IMPORT.exec(x.src)?.[1] ?? []);
 

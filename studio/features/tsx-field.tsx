@@ -52,7 +52,7 @@ export function Field(props: {
   const name = props.at.attr;
   if (v.kind === 'number' || (v.kind === 'keys' && v.numeric)) {
     const tree = untracked(tsxState).tree;
-    const offset = props.param?.node?.offset ?? (tree ? attributeOffset(tree, props.at.node, name) : 0);
+    const offset = props.param?.node?.offset ?? (tree ? attributeOffset(tree, props.at.node) : 0);
     const focus = () => {
       if (props.param && filtered() !== props.param.name) focusParam(props.param.name);
     };

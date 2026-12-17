@@ -1,0 +1,186 @@
+// The TSX format's 1.0 → 2.0 step (docs/decisions/tsx-format.md#versions, issue #1815): every layer has a time of its
+// own, and its values count from its own start.
+//
+// In 1.0 only a group, a layer, a camera, a null, a video, a sound and a placed composition had a `start`, and what
+// they wrote of themselves (their place, opacity and keys) was read on their container's clock; a shape, a text or a
+// picture was timed by a group around it (`<Group id="<id>@time">`, as the timeline and engine/convert.ts wrote it),
+// and what a group held was read on the group's own clock. In 2.0 every layer has `start` and `duration`, and
+// everything it writes counts from its own start. So:
+//
+// - a `<Group>` that only places its children in time (start, duration and offset; no speed, time remap or rate)
+//   gives its time to each of them: each child starts where it showed, for as long as the group let it, and its keys
+//   and expressions are read on its own clock. A clock group (`<id>@time`, `<id>@sound`) left with nothing is
+//   taken away;
+// - everything else with a time of its own keeps it, its keys moved to count from its start;
+// - a group that still changes its children's speed is kept, its children read on its clock as before.
+//
+// The picture does not change: test/tsx-migrate.test.ts draws every case with the 1.0 rules (the engine before this
+// step, built by hand) and with 2.0's. What cannot be carried over is named in `notes`. Pure.
+
+import type { TsxEl, TsxTree } from './tsx-tree.ts';
+import { freeId } from './tsx-tree.ts';
+import { earlier } from './tsx-retime.ts';
+import { valueOf } from './tsx-values.ts';
+
+/** The format a project is written in when moga.json says none (tsx-format.md#versions). */
+export const FIRST_FORMAT = '1.0';
+/** The format this MOGA writes. */
+export const FORMAT = '2.0';
+
+/** The engine's built-in elements (engine/format/src/format.rs `tag_kind`): any other tag is a placed component. */
+const BUILT_IN = new Set(
+  'Composition Rect Ellipse Polygon Star Path Morph Camera Null Audio Repeat Units Outline Trim Image Shader Video Html Union Intersect Subtract Xor Text Group Layer Row Column Grade Blur Glow Displace Emitter Solver Instances Shadow Draw Output Note Section Marker'.split(
+    ' ',
+  ),
+);
+/** What had a time of its own in 1.0. */
+const TIMED_1 = new Set(['Group', 'Layer', 'Camera', 'Null', 'Video', 'Audio']);
+/** Never drawn: kept as they are. */
+const NOT_DRAWN = new Set(['Note', 'Section', 'Marker', 'Draw', 'Output']);
+/** What a time is written with, not read on a clock. */
+const TIME = new Set(['start', 'duration']);
+/** A placed component's own attributes (a group's, tsx-format.md#refs); the rest are its parameters, read on its own
+ * clock already. */
+const INSTANCE_OWN = new Set(
+  'x y position rotate rotateX rotateY scale scaleX scaleY scaleZ opacity z fixed front when motionBlur motionBlurOff blur parent off solo muted locked label start duration speed offset blend mask time fps w h clip perspective originZ'.split(
+    ' ',
+  ),
+);
+
+const isInstance = (el: TsxEl) => !BUILT_IN.has(el.tag);
+const timed1 = (el: TsxEl) => TIMED_1.has(el.tag) || isInstance(el);
+const round = (n: number) => +n.toFixed(6);
+const num = (n: number) => `{${round(n)}}`;
+
+/** A number written as one, undefined when not written, null when written another way. */
+function numberOf(el: TsxEl, attr: string): number | undefined | null {
+  const src = el.attrs[attr];
+  if (src === undefined) return undefined;
+  const v = valueOf(src);
+  return v.kind === 'number' ? v.n : null;
+}
+
+/** Where what is being read stands: a time τ on the new clock of its container is `τ − k` on the old one; and the
+ * window it may show in, on the new clock. */
+type Frame = { k: number; lo: number; hi: number };
+const OPEN: Frame = { k: 0, lo: -Infinity, hi: Infinity };
+
+/** A group that only places its children in time: its time can be given to them. */
+function givesTime(el: TsxEl): boolean {
+  if (el.tag !== 'Group') return false;
+  if (el.attrs.time !== undefined || el.attrs.fps !== undefined) return false;
+  const speed = numberOf(el, 'speed');
+  return speed === undefined || speed === 1;
+}
+
+/** A clock group: one element held for its time, as the timeline and the converter wrote it. */
+const isClock = (el: TsxEl) => el.tag === 'Group' && el.children.length === 1 && /@(time|sound)(-\d+)?$/.test(el.id);
+
+type Ctx = { notes: string[]; path: string[] };
+
+/** Each attribute read on the new clock: written for τ where it was for τ + d. */
+function retimeAttrs(el: TsxEl, d: number, only: (k: string) => boolean, ctx: Ctx): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  for (const [k, src] of Object.entries(el.attrs)) {
+    if (TIME.has(k) || !only(k)) {
+      attrs[k] = src;
+      continue;
+    }
+    const r = earlier(src, d);
+    if ('why' in r) {
+      ctx.notes.push(`${[...ctx.path, el.id].join('/')}: ${k} is kept as written, ${round(d)} s off its time, as ${r.why}`);
+      attrs[k] = src;
+    } else attrs[k] = r.src;
+  }
+  return attrs;
+}
+
+/** One element read on the new clock, and what it holds; a clock group answers what it held. */
+function element(el: TsxEl, f: Frame, ctx: Ctx): TsxEl[] {
+  if (NOT_DRAWN.has(el.tag)) return [el];
+  const here = { ...ctx, path: [...ctx.path, el.id] };
+  const start = numberOf(el, 'start');
+  const duration = numberOf(el, 'duration');
+  const offset = numberOf(el, 'offset');
+  const speed = numberOf(el, 'speed');
+  if (start === null || duration === null || (timed1(el) && (offset === null || speed === null))) {
+    ctx.notes.push(`${here.path.join('/')}: its time is not written as numbers, so it is kept as written`);
+    return [el];
+  }
+  const own = timed1(el);
+  // where its own time began on the new clock in 1.0, and the window it is seen in now
+  const base = (own ? (start ?? 0) : 0) + f.k;
+  // 1.0 drew a clip before its start, still at `offset`: it shows from where it was first seen, its picture held there
+  const from = Number.isFinite(f.lo) ? f.lo : f.k;
+  const held = el.tag === 'Video' && base > from + 1e-9 && el.attrs.time === undefined;
+  const lo = held ? from : own ? Math.max(base, f.lo) : f.lo;
+  const hi = Math.min(f.hi, own && duration !== undefined ? base + duration : Infinity);
+  const gives = givesTime(el);
+  // a group that gives its time away has none left; anything else starts where it is first seen
+  const newStart = gives ? 0 : Number.isFinite(lo) ? lo : own ? base : 0;
+  const late = gives ? 0 : newStart - base;
+  const d = newStart - f.k;
+  const attrs = retimeAttrs(el, d, (k) => !isInstance(el) || INSTANCE_OWN.has(k), here);
+  for (const k of ['start', 'duration', 'offset', 'speed']) if (gives) delete attrs[k];
+  if (!gives) {
+    if (Math.abs(newStart) > 1e-9 || el.attrs.start !== undefined) attrs.start = num(newStart);
+    if (Number.isFinite(hi)) attrs.duration = num(Math.max(0, hi - newStart));
+    if (hi - newStart <= 1e-9 && Number.isFinite(hi)) ctx.notes.push(`${here.path.join('/')}: it is never seen inside what holds it`);
+    // shown from further in, when what held it began after it did: a clip, a sound, what a group holds
+    if (
+      late > 1e-9 &&
+      (el.tag === 'Video' || el.tag === 'Audio' || ((el.tag === 'Group' || el.tag === 'Layer' || isInstance(el)) && el.attrs.time === undefined))
+    )
+      attrs.offset = num((offset ?? 0) + late * (speed ?? 1));
+    if (held) {
+      // seconds into its file at each moment of its own time: held at `offset` until 1.0's start, then at its speed
+      delete attrs.offset;
+      delete attrs.speed;
+      const wait = round(base - newStart);
+      const sp = speed ?? 1;
+      const at0 = round(offset ?? 0);
+      attrs.time = `{(t) => ${at0 ? `${at0} + ` : ''}max(0, t - ${wait})${sp === 1 ? '' : ` * ${round(sp)}`}}`;
+    }
+    // a page plays in its own time: from as far in as it was
+    if (el.tag === 'Html' && Math.abs(d) > 1e-9) attrs.offset = num((numberOf(el, 'offset') ?? 0) + d);
+  }
+  const out: TsxEl = { ...el, attrs };
+  if (el.tag === 'Layer') return [out];
+  let inner: Frame;
+  if (gives) {
+    // what it holds was read on its clock: 1.0's `t − start + offset`
+    const s = start ?? 0;
+    inner = { k: s + f.k - (offset ?? 0), lo: start === undefined ? f.lo : Math.max(f.lo, s + f.k), hi };
+  } else if (own) inner = OPEN;
+  else inner = { k: -d, lo: -Infinity, hi: Infinity };
+  out.children = el.children.flatMap((c) => element(c, inner, here));
+  if (gives && isClock(el) && Object.keys(attrs).every((k) => k === 'id')) {
+    const [only] = out.children;
+    if (only && /@sound(-\d+)?$/.test(el.id)) {
+      const name = el.id.replace(/@sound(-\d+)?$/, '-sound');
+      return [{ ...only, id: name }];
+    }
+    return out.children;
+  }
+  return [out];
+}
+
+/** A tree in format 1.0 written in 2.0, and what could not be carried over. */
+export function migrateTree(tree: TsxTree): { tree: TsxTree; notes: string[] } {
+  const ctx: Ctx = { notes: [], path: [] };
+  const root = tree.root.map((r) => {
+    const children = r.children.flatMap((c) => element(c, OPEN, { ...ctx, path: [] }));
+    return { ...r, children: unique(children) };
+  });
+  return { tree: { ...tree, root }, notes: ctx.notes };
+}
+
+/** Siblings with one id each: a clock group's element taking its place keeps its id unless a sibling has it. */
+function unique(els: TsxEl[]): TsxEl[] {
+  const taken = new Set<string>();
+  return els.map((e) => {
+    const id = taken.has(e.id) ? freeId(e.id, taken) : e.id;
+    taken.add(id);
+    return { ...e, id, children: unique(e.children) };
+  });
+}

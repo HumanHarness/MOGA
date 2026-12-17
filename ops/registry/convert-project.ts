@@ -40,13 +40,13 @@ export type Converted = {
 };
 
 /** Each element id of a converted composition and its path from under the root (`intro/intro-look/kicker`), the
- * first where an id repeats; a clock group (`<id>@time`) is passed through, as the paths of notes pass it. */
+ * first where an id repeats. */
 function pathsOf(text: string): Map<string, { path: string; tag: string }> {
   const out = new Map<string, { path: string; tag: string }>();
   const walk = (els: TsxEl[], at: string[]) => {
     for (const el of els) {
-      const here = el.id.endsWith('@time') ? at : [...at, el.id];
-      if (!el.id.endsWith('@time') && !out.has(el.id)) out.set(el.id, { path: here.join('/'), tag: el.tag });
+      const here = [...at, el.id];
+      if (!out.has(el.id)) out.set(el.id, { path: here.join('/'), tag: el.tag });
       walk(el.children, here);
     }
   };
