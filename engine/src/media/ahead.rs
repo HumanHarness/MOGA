@@ -256,6 +256,8 @@ impl Reader {
         let w = wanted.clone();
         let turns = backend.turns();
         let thread = crate::parallel::spawn("moga-decode".into(), move || {
+            // below the drawing thread, with every thread a decoder starts from here (`cpu`)
+            super::cpu::lower();
             let open = |file: &std::path::Path| {
                 if overlap && project.is_some() {
                     backend.open_preroll(file)
@@ -291,6 +293,7 @@ impl Reader {
             .map(|k| {
                 let (f, w, put) = (frames.clone(), wanted.clone(), put.clone());
                 crate::parallel::spawn(format!("moga-decode-{k}"), move || {
+                    super::cpu::lower();
                     work(f.decoder(), &w, &Turns::shared(), &put)
                 })
                 .map_err(|e| err(format!("decode thread: {e}")))

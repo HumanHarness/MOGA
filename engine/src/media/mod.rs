@@ -32,6 +32,7 @@ mod android;
 #[cfg(target_vendor = "apple")]
 pub mod apple;
 pub mod baked;
+pub mod cpu;
 #[cfg(all(
     not(target_arch = "wasm32"),
     not(target_os = "ios"),
