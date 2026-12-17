@@ -10,11 +10,11 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Context } from '../context.ts';
 import { runOperation, type Operation } from '../operation.ts';
-import { MG, REPO } from '../project.ts';
+import { REPO } from '../project.ts';
 import type { Doc } from '../../core/types.ts';
 import { packSource, importSource } from '../source-packages.ts';
 import { compileTsx } from '../tsx-compile.ts';
-import { convertComposition, type Bake } from '../../engine/convert-core.ts';
+import { convertComposition, convertible, type Bake } from '../../engine/convert-core.ts';
 import { nodeHost } from '../../engine/convert-host.ts';
 import { createContext } from '../context.ts';
 import { feedbackShape, idOfPath, pathOf, type FeedbackShape, type Look } from '../../core/feedback-targets.ts';
@@ -267,7 +267,7 @@ export async function convertProject(
       // The converter also asks for the raw props when preserving a custom component as a page.
       const raw = posix(path.resolve(source.dir, 'compositions', name + '.json'));
       const r = await convertComposition({
-        compiled: preview ? MG.compile(preview, source.tokens()) : ctx.project.compiled({ composition: name }),
+        compiled: convertible(preview ?? ctx.project.stageDoc(name), preview ? source.tokens() : ctx.project.tokensFor(name)),
         composition: name,
         dir: posix(source.dir),
         out: posix(dir),

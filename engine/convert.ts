@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { Project } from '../ops/project.ts';
-import { convertComposition } from './convert-core.ts';
+import { convertComposition, convertible } from './convert-core.ts';
 import { nodeHost } from './convert-host.ts';
 
 const { values, positionals } = parseArgs({
@@ -37,7 +37,7 @@ const host = nodeHost(dir, repo);
 
 const t0 = performance.now();
 const r = await convertComposition({
-  compiled: project.compiled({ composition }),
+  compiled: convertible(project.stageDoc(composition), project.tokensFor(composition)),
   composition,
   dir: fwd(dir),
   out: fwd(out),
