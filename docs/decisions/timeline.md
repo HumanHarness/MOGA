@@ -484,7 +484,8 @@ seconds; a vertical line shows where.
   there, or 定格 with `hold`, or a mark at each repeat with `loop`.
 - **Track compositions (Premiere).** Only the part played; while an edge is dragged, the rest of the source shows
   translucent to say how far it can go.
-- **Colour and icon.** A layer's bar is its row's layer label colour, its type icon on the row header. A clip on a
+- **Colour and icon.** A layer's bar is its row's layer label colour, with its type icon before its name, as on the row
+  header (_Vain, 2026-12-17_). A clip on a
   track is its own: its `label`, else its kind's (or the composition it shows), with its kind's icon before its name,
   whatever track it is on, since any kind goes on any track; the track's header has no type icon.
 - **Shades (the person chose D, no borders).** A layer row's lane is a quiet track of its own, 4 px from the next ([§7.12](#row-header)); keyframe rows have no colour behind them; colour is on
@@ -668,7 +669,6 @@ track of its own (`surface-container` at 60%), so neighbouring bars never touch.
   - `locked`: refuses every edit to the layer (`I7` for layers), and does not change the picture.
   - `muted`: its sound is not heard ([own sound](#own-sound)).
   - A drag down one column sets the same switch on every row it passes, as in After Effects.
-- **Label strip**: a thin bar in the row's layer label colour.
 - The row's step in for each element it is in (a composition in TSX), then the **chevron** (`chevron-right`,
   `chevron-down` when open; every collapsible in the Studio uses the chevron). Opens the layer to a keyframe row for
   each value it can animate ([§7.13](#keyframe-rows)), and a group to its rows.

@@ -373,8 +373,6 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
           class={`flex-1 flex-row items-center gap-(--space-1) rounded-(--radius-sm) ${r.layer?.off || r.off ? 'opacity-60' : ''} ${picked() ? look().fill : track ? '' : look().hover}`}
         >
           {states}
-          {/* its layer label colour, a strip beside its name (a track holds anything: none) */}
-          <View class={`rounded-(--radius-full) ${track ? '' : look().solid}`} style={{ width: 3, height: LANE - ROW_GAP - 10 }} />
           {/* a composition in TSX: a step in for each element it is in (timeline-tree.ts); a group layer's members one step */}
           <View style={{ width: r.tsx ? (r.depth ?? 0) * TREE_STEP : r.layer?.group ? TREE_STEP : 0 }} />
           <If when={!!r.layer} else={<View class="h-6 w-6" />}>
@@ -513,7 +511,7 @@ function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => nu
             clip={c}
             look={props.row.layer ? lookOfRow(props.row) : LOOK[labelOfClip(c)]}
             folder={isFolder(props.row) ? props.row : null}
-            icon={props.row.layer ? null : iconOfClip(c)}
+            icon={props.row.layer ? iconOfRow(props.row) : iconOfClip(c)}
             locked={locked()}
             inline={!!props.row.layer?.inline}
             x={props.x}
@@ -537,7 +535,7 @@ function Clip(props: {
   /** A group's row (a folder): its members' spans are drawn along its bar, and a double press on the bar folds or opens
    * it. */
   folder: TimelineRow | null;
-  /** Its kind's icon, drawn before its name on a track, where any kind goes; a layer's row header has it instead. */
+  /** Its kind's icon, drawn before its name, as its row header has it (on a track, where any kind goes, its own). */
   icon: IconName | null;
   locked: boolean;
   inline: boolean;
