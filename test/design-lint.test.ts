@@ -12,7 +12,10 @@ const writeRule = async (id: string, code: string) => {
   const fs = await import('node:fs');
   const path = await import('node:path');
   fs.mkdirSync(path.join(ctx.project.dir, 'lint'), { recursive: true });
-  fs.writeFileSync(path.join(ctx.project.dir, 'lint', id + '.ts'), code);
+  const file = path.join(ctx.project.dir, 'lint', id + '.ts');
+  fs.writeFileSync(file, code);
+  // Subsequent edits must load even when the filesystem reports the same modification time.
+  fs.utimesSync(file, 1700000000, 1700000000);
 };
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
@@ -152,10 +155,8 @@ test('a rule written as code runs on every lint, is checked before it is trusted
   assert.ok(
     (await run('lint', { composition: 'teaser', render: false })).issues.some((x: any) => x.rule === 'project/two-hues' && /does not load/.test(x.message)),
   );
-  await new Promise((r) => setTimeout(r, 5));
   await writeRule('two-hues', "export default { description: 'x', check() { throw new Error('boom'); } };");
   await assert.rejects(run('check_lint_rule', { id: 'two-hues' }), /does not work yet: .*boom/);
-  await new Promise((r) => setTimeout(r, 5));
   await writeRule('two-hues', code);
   assert.deepEqual(await run('check_lint_rule', {}), [{ id: 'two-hues', description: '一个画面最多两种色相', severity: 'warn', frames: false }]);
 

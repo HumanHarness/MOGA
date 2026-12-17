@@ -147,3 +147,10 @@ Without shadcn, `npx -y https://hub.trymoga.app/cli.tgz add moga/motion/title-ca
 `show` and `tokens` find and read them. An agent reaches them through the Hub's MCP server
 (`claude mcp add --transport http moga https://hub.trymoga.app/mcp`) or `https://hub.trymoga.app/llms.txt`
 ([decision](decisions/hub.md#agents)).
+
+## 8. Camera framing in MOGA TSX
+
+A flat or perspective `<Camera>` centres its view in the nearest enclosing `<Group>` with positive `w` and `h`.
+An intervening group without both dimensions inherits that frame. If no group supplies a frame, the camera uses
+the composition. A 400 × 300 group at (100, 100) puts the centre at (200, 150) locally, or (300, 250) in the
+composition. `clip` only cuts off what lies outside the box.

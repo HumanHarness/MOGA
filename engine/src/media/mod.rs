@@ -940,6 +940,8 @@ pub struct Media {
     pictures: HashMap<String, Result<Arc<Picture>, Error>>,
     /// colour interpretations the host said ([`Media::interpret`]), by the file's path
     interpretations: HashMap<PathBuf, crate::colour::Source>,
+    /// The reference preview alone may bypass the project interpretation while a press lasts.
+    original: Option<PathBuf>,
     /// the project's own, from its media table ([`ProjectColours`]); None until first read
     project_colours: Option<ProjectColours>,
     /// frames drawn so far, counted by [`Media::next_frame`]
@@ -1006,6 +1008,7 @@ impl Media {
             frame: 0,
             pictures: HashMap::new(),
             interpretations: HashMap::new(),
+            original: None,
             project_colours: None,
             given: HashMap::new(),
             luts: HashMap::new(),
@@ -1070,6 +1073,24 @@ impl Media {
         if before == colour {
             return;
         }
+        self.forget_source(path);
+    }
+
+    pub(crate) fn preview_original(&mut self, src: &str, held: bool) {
+        let next = held.then(|| self.path(src));
+        if self.original == next {
+            return;
+        }
+        if let Some(previous) = self.original.take() {
+            self.forget_source(previous);
+        }
+        if let Some(path) = next {
+            self.forget_source(path.clone());
+            self.original = Some(path);
+        }
+    }
+
+    fn forget_source(&mut self, path: PathBuf) {
         // the file by any src that names it
         let root = self.root.clone();
         let hit = |s: &str| path_in(&root, s) == path;
@@ -1091,6 +1112,9 @@ impl Media {
     /// ([`ProjectColours`]).
     fn colour_of(&self, src: &str) -> Option<crate::colour::Source> {
         let path = self.path(src);
+        if self.original.as_ref() == Some(&path) {
+            return None;
+        }
         self.interpretations.get(&path).copied().or_else(|| {
             let colours = self.project_colours.as_ref()?;
             colours.by_path.get(&path).copied()
@@ -1395,10 +1419,15 @@ impl Media {
         self.backend.has_room(h.finish(), software)
     }
 
+    fn proxy_project(&self, path: &Path) -> Option<PathBuf> {
+        (self.pace == Pace::Live && self.original.as_deref() != Some(path))
+            .then(|| self.root.clone())
+    }
+
     fn start_open(&mut self, key: Stream, overlap: bool) {
         let (done, opened) = std::sync::mpsc::channel();
         let (backend, path) = (self.backend.clone(), self.path(&key.src));
-        let project = (self.pace == Pace::Live).then(|| self.root.clone());
+        let project = self.proxy_project(&path);
         let colour = self.colour_for(&key.src);
         let opening = move || {
             let _ = done.send(ahead::Reader::open(backend, path, colour, project, overlap));
@@ -1692,9 +1721,9 @@ impl Media {
                         .unwrap_or_else(|_| Err(err("the thread opening the clip ended"))),
                     None => ahead::Reader::open(
                         self.backend.clone(),
-                        path,
+                        path.clone(),
                         colour,
-                        (self.pace == Pace::Live).then(|| self.root.clone()),
+                        self.proxy_project(&path),
                         false,
                     ),
                 }
@@ -2686,6 +2715,20 @@ mod tests {
             vec![slog3, None, crate::colour::Source::interpret("logc4-awg4")]
         );
         assert!(m.picture("media/still.png").unwrap().colour.is_srgb());
+        let saved = std::fs::read(root.join("library/media.json")).unwrap();
+        m.preview_original("media/clip.mp4", true);
+        let _ = m.timing("/media/clip.mp4");
+        assert_eq!(opened.lock().unwrap().last(), Some(&None));
+        m.preview_original("media/clip.mp4", false);
+        let _ = m.timing("/media/clip.mp4");
+        assert_eq!(
+            opened.lock().unwrap().last(),
+            Some(&crate::colour::Source::interpret("logc4-awg4"))
+        );
+        assert_eq!(
+            std::fs::read(root.join("library/media.json")).unwrap(),
+            saved
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 

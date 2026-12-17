@@ -55,7 +55,7 @@ export class FfmpegError extends Error {
 export function runFfmpeg(
   cmd: string,
   args: string[],
-  o: { signal?: AbortSignal; stallMs?: number; progress?: (frame: number) => void; background?: boolean } = {},
+  o: { signal?: AbortSignal; stallMs?: number; firstFrameMs?: number; progress?: (frame: number) => void; background?: boolean } = {},
 ): Promise<string> {
   if (!exitHooked) {
     exitHooked = true;
@@ -81,6 +81,9 @@ export function runFfmpeg(
       p.kill('SIGKILL');
     };
     const timer = setTimeout(() => end(new FfmpegError(cmd, `no progress for ${(o.stallMs ?? STALL_MS) / 1000} s, ended`)), o.stallMs ?? STALL_MS);
+    // A hardware driver can hang before it accepts the first frame. Only that startup
+    // has a shorter deadline. A running encoder still gets the full stall window.
+    const startup = o.firstFrameMs === undefined ? undefined : setTimeout(() => end(new FfmpegError(cmd, 'encoder did not start')), o.firstFrameMs);
     const moved = () => timer.refresh();
     const stop = () => end(o.signal!.reason ?? new Error('stopped'));
     o.signal?.addEventListener('abort', stop, { once: true });
@@ -95,6 +98,7 @@ export function runFfmpeg(
       if (frame && Number(frame[1]) > lastFrame) {
         moved();
         lastFrame = Number(frame[1]);
+        if (lastFrame > 0) clearTimeout(startup);
         if (!why) o.progress?.(lastFrame);
       } else if (time && Number(time[1]) > lastTime) {
         moved();
@@ -114,6 +118,7 @@ export function runFfmpeg(
     p.on('close', (code, sig) => {
       if (partial) line(partial);
       clearTimeout(timer);
+      clearTimeout(startup);
       live.delete(p);
       o.signal?.removeEventListener('abort', stop);
       if (why) fail(why);

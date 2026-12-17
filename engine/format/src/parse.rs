@@ -66,6 +66,7 @@ pub struct Mark {
     pub start: u32,
     pub end: u32,
     pub attrs: Vec<(String, u32, u32)>,
+    pub keys: Vec<(String, Vec<KeySpan>)>,
 }
 
 struct Reader<'s> {
@@ -73,6 +74,7 @@ struct Reader<'s> {
     comments: Vec<Comment>,
     ci: usize,
     marks: Vec<Mark>,
+    focused: &'s [u32],
 }
 
 type R<T> = Result<T, TsxError>;
@@ -131,6 +133,7 @@ impl Reader<'_> {
             start: n.span.start,
             end: n.span.end,
             attrs: vec![],
+            keys: vec![],
         });
         let mut id: Option<String> = None;
         let mut attrs = Attrs::default();
@@ -151,6 +154,11 @@ impl Reader<'_> {
             self.marks[mark]
                 .attrs
                 .push((name.clone(), a.span.start, a.span.end));
+            if self.focused.binary_search(&(mark as u32)).is_ok()
+                && let Some(keys) = key_spans(a)
+            {
+                self.marks[mark].keys.push((name.clone(), keys));
+            }
             if name == "id" {
                 let lit = match &a.value {
                     Some(JSXAttributeValue::StringLiteral(s)) => {
@@ -209,6 +217,7 @@ impl Reader<'_> {
                             start: x.span.start,
                             end: x.span.end,
                             attrs: vec![],
+                            keys: vec![],
                         });
                         let inner = match body {
                             Expression::JSXFragment(f) => {
@@ -338,18 +347,66 @@ fn mapped<'b, 'a>(x: &'b Expression<'a>) -> Option<(String, String, &'b Expressi
     Some((list.name.to_string(), names.join(", "), body))
 }
 
+pub(crate) fn number(x: &Expression) -> Option<f64> {
+    match x {
+        Expression::NumericLiteral(n) => Some(n.value),
+        Expression::UnaryExpression(u) if u.operator == UnaryOperator::UnaryNegation => {
+            number(unparen(&u.argument)).map(|n| -n)
+        }
+        Expression::ParenthesizedExpression(p) => number(&p.expression),
+        _ => None,
+    }
+}
+
+type KeySpan = (f64, u32, u32);
+
+/// Keep the original object boundaries, including strings, comments and nested easing data.
+fn key_spans(a: &JSXAttribute) -> Option<Vec<KeySpan>> {
+    let JSXAttributeValue::ExpressionContainer(c) = a.value.as_ref()? else {
+        return None;
+    };
+    let Expression::ArrayExpression(list) = unparen(c.expression.as_expression()?) else {
+        return None;
+    };
+    if list.elements.is_empty() {
+        return None;
+    }
+    list.elements
+        .iter()
+        .map(|item| {
+            let Expression::ObjectExpression(obj) = unparen(item.as_expression()?) else {
+                return None;
+            };
+            let mut at = None;
+            let mut value = false;
+            for p in &obj.properties {
+                let ObjectPropertyKind::ObjectProperty(p) = p else {
+                    return None;
+                };
+                match p.key.static_name()?.as_str()? {
+                    "at" => at = number(&p.value),
+                    "value" => value = true,
+                    _ => {}
+                }
+            }
+            let time = at?;
+            (value && time.is_finite()).then_some((time, obj.span.start, obj.span.end))
+        })
+        .collect()
+}
+
 /// A file read into its tree, or why it is not the format.
 pub fn parse(text: &str) -> Result<Tree, TsxError> {
-    read(text).map(|(t, _)| t)
+    read(text, &[]).map(|(t, _)| t)
 }
 
 /// A file read into its tree with where each element is written: one [`Mark`] for each element, in the order a walk
 /// of the tree depth first meets them (the root's first, then its children's, each before its own children).
 pub fn marks(text: &str) -> Result<(Tree, Vec<Mark>), TsxError> {
-    read(text)
+    read(text, &[])
 }
 
-fn read(text: &str) -> Result<(Tree, Vec<Mark>), TsxError> {
+pub(crate) fn read(text: &str, focused: &[u32]) -> Result<(Tree, Vec<Mark>), TsxError> {
     let alloc = Allocator::default();
     let parsed = oxc_parser::Parser::new(&alloc, text, SourceType::tsx()).parse();
     let comments: Vec<Comment> = parsed
@@ -368,6 +425,7 @@ fn read(text: &str) -> Result<(Tree, Vec<Mark>), TsxError> {
         comments,
         ci: 0,
         marks: vec![],
+        focused,
     };
     if let Some(e) = parsed
         .diagnostics

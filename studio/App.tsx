@@ -13,6 +13,7 @@ import { ResizablePanel, ResizablePanelGroup, type ResizeHandleContext } from 'n
 import { ClosingHint, handleState } from './ui/collapse';
 import { Window } from 'nsh/desktop';
 import { InPanel } from './ui/spot';
+import { previewOriginal } from './features/hold-original';
 import { bind, focusScope, here, onScope, perScope, scoped, scopedComputed, scopeEffect, scopes, ScopeContext, settle, type Win } from './scope';
 import { closed, reopenWindows } from './windows';
 import { Head } from 'nsh/web';
@@ -610,7 +611,7 @@ function FloatingPanel(props: { id: string; s: Win }) {
       defaultSize={{ width: 480, height: 640 }}
       defaultPosition="parentCenter"
       restoreBounds
-      onFocusChange={(e) => e.focused && focusScope(s)}
+      onFocusChange={(e) => (e.focused ? focusScope(s) : s.run(() => previewOriginal(false)))}
       onOpenChange={(e) => {
         if (!e.open && e.reason !== 'parentClose') s.run(() => dockBack(props.id));
       }}
@@ -642,7 +643,7 @@ function ProjectWindow(props: { s: Win }) {
         defaultSize={{ width: 1440, height: 900 }}
         // the first window opens where the system puts it; a project's own where it was last
         restoreBounds={s.win !== 'main'}
-        onFocusChange={(e) => e.focused && focusScope(s)}
+        onFocusChange={(e) => (e.focused ? focusScope(s) : s.run(() => previewOriginal(false)))}
         onOpenChange={(e) => !e.open && e.reason !== 'parentClose' && closed(s)}
       >
         {/* on the web the window is the browser tab: its title */}

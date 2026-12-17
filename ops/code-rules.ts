@@ -15,6 +15,7 @@
 //
 // A rule runs with MOGA's own permissions, like any code in the project; only the project's own lint/ folder is
 // loaded, and import_item never copies a rule's code from another project.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -95,7 +96,10 @@ export function hexOf(c: Color): string {
 /** The rule's module. Node imports the file (stripping its types); the web version's files live in browser storage,
  * which import() cannot reach, so it imports the file's text instead, as JavaScript: a tab has no TypeScript. */
 async function importRule(file: string): Promise<{ default?: any }> {
-  if (import.meta.url.startsWith('file:')) return import(/* @vite-ignore */ pathToFileURL(file).href + '?v=' + fs.statSync(file).mtimeMs);
+  if (import.meta.url.startsWith('file:')) {
+    const version = createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+    return import(/* @vite-ignore */ pathToFileURL(file).href + '?v=' + version);
+  }
   const url = URL.createObjectURL(new Blob([fs.readFileSync(file, 'utf8')], { type: 'text/javascript' }));
   try {
     return await import(/* @vite-ignore */ url);

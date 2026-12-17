@@ -78,11 +78,13 @@ const CHANGE = {
   ),
 };
 
+const DETAILS = ['overview', 'graph', 'properties', 'keyframes', 'full'];
+
 export const FILE_TOOLS: Tool[] = [
   {
     name: 'read',
     description:
-      'Numbered source. Dense TSX and filtered reads default to timeline overview with keyframes folded. Use detail="full" for exact text. Combine filters.',
+      'Read source. Complex TSX and filters show the timeline. Select elements for graph, properties or keyframes. For an edit try {"path":"compositions/main.tsx","elements":["badge/dot"],"attrs":["x"],"localAt":2.5}. Use returned oldText directly. Omit localAt for static attributes. full gives numbered source.',
     inputSchema: obj(
       {
         path: str(PATH),
@@ -90,7 +92,11 @@ export const FILE_TOOLS: Tool[] = [
         track: str('Track id'),
         from: num('Start seconds inclusive'),
         to: num('End seconds exclusive'),
-        detail: { type: 'string', enum: ['overview', 'full'] },
+        detail: { type: 'string', enum: DETAILS },
+        attrs: ids(
+          'Only these attributes, e.g. x, start or param:look. With from/to and no elements find all having these attributes. Overrides detail and paging.',
+        ),
+        localAt: num('Show nearby keys in seconds from each layer start, including on its nodes'),
         offset: num('First source line (1-based)'),
         column: num('First column at offset (1-based)'),
         limit: num('Number of source lines'),
@@ -255,12 +261,14 @@ function run(name: string, a: Record<string, any>, cwd: string, chat?: string): 
       const source = buf.toString('utf8');
       const filtered = ['elements', 'track', 'from', 'to'].some((k) => a[k] !== undefined);
       const paged = ['offset', 'limit', 'column'].some((k) => a[k] !== undefined);
-      if (a.detail !== undefined && !['full', 'overview'].includes(a.detail)) throw new Error('detail is overview or full');
+      if (a.detail !== undefined && !DETAILS.includes(a.detail)) throw new Error('detail must be one of ' + DETAILS.join(', '));
+      const focused = a.attrs !== undefined || a.localAt !== undefined;
+      const summary = focused || (a.detail !== undefined && a.detail !== 'full');
       const composition = tsxCompositionOf(cwd, file);
-      if ((filtered || a.detail === 'overview') && !composition) throw new Error('Timeline filters require compositions/<name>.tsx');
-      if (a.detail === 'overview' && paged) throw new Error('Use detail="full" for source lines or omit offset, column and limit for overview.');
-      if (a.detail === 'overview' || (filtered && !paged && !a.detail)) return overview(source, a, FILE_MAX);
-      const tree = composition && !a.detail && !paged && denseTree(source);
+      if ((filtered || summary) && !composition) throw new Error('Timeline filters require compositions/<name>.tsx');
+      // The most specific request wins. Only source reads use line and column pagination.
+      if (summary || (filtered && !paged && !a.detail)) return overview(source, a, FILE_MAX);
+      const tree = composition && !a.detail && !paged && denseTree(source, undefined, true);
       if (tree) {
         try {
           return overview(source, a, FILE_MAX, tree);

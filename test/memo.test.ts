@@ -56,3 +56,31 @@ test('a project opened fresh compiles one composition, so its first bake is not 
   const c = ctx.project.compiled({ composition: 'moga-promo' });
   assert.equal(ctx.project.compiled({ composition: 'moga-promo' }), c);
 });
+
+test('a same-size edit within one filesystem tick reaches the memo and live sync even after the tick ends', async (t) => {
+  const { FileStamps } = await import('../ops/live-stamps.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tick-'));
+  const file = path.join(dir, 'doc.json');
+  fs.writeFileSync(file, 'one');
+  const stat = fs.statSync(file, { bigint: true });
+  const original = fs.statSync;
+  t.mock.method(fs, 'statSync', (f: string, options: { bigint?: boolean }) => (f === file && options?.bigint ? stat : original(f, options)));
+  const clock = t.mock.method(Date, 'now', () => Number(stat.ctimeMs));
+  const stamps = new FileStamps(() => [dir, ['doc.json']]);
+  stamps.start(() => {});
+  t.after(() => stamps.stop());
+  const memo = fileMemo<string>();
+  const read = () => memo(file, [file], () => fs.readFileSync(file, 'utf8'));
+  assert.equal(read(), 'one');
+  fs.writeFileSync(file, 'two');
+  clock.mock.mockImplementation(() => Number(stat.ctimeMs) + 2000);
+  assert.equal(read(), 'two');
+  assert.deepEqual(
+    stamps.changed(() => false),
+    ['doc.json'],
+  );
+  assert.deepEqual(
+    stamps.changed(() => false),
+    [],
+  );
+});

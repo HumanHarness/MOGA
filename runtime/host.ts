@@ -84,6 +84,7 @@ type Msg = {
   asset?: string;
   reference?: string;
   colour?: string;
+  held?: boolean;
   /** The reference's bytes, as a data: URL (the web, where the stage's frame has no origin to fetch from). */
   src?: string;
   /** "files": the web version's media by path, as data: URLs, kept as blob: URLs for the loads after it */
@@ -458,6 +459,10 @@ function playVideo(from: number) {
 }
 const comparison = comparisonSound(reply);
 async function handle(m: Msg) {
+  if (m.type === 'previewOriginal') {
+    if (interpreted) interpreted.style.visibility = m.held ? 'hidden' : 'visible';
+    return;
+  }
   if (m.type === 'proxy-settings') return window.MOGA.refreshProxy();
   if (m.type === 'compare-sound') return comparison.sync(m);
   if (m.type === 'load') comparison.load();
