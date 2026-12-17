@@ -22,6 +22,7 @@ import { reloadTokens, tokenList } from './choices';
 import { easeStops, type Target } from './params';
 import { progressAt, specInto, type CurveStop } from './curve-maths';
 import { asOwn, asToken, CURVE_GROUPS, DRAFT_SPRING, easeRef, sameEase, type CurvePreset } from './curve-presets';
+import { errorWords } from './error-words';
 
 /** The kinds of token a keyframe can be eased by. */
 const EASE_TYPES = new Set(['spring', 'cubicBezier', 'curve', 'transition']);
@@ -93,7 +94,7 @@ export function CurvePresets(props: {
           tell(tr('curve.saved_project', { name: label }));
         }),
       )
-      .catch((e: Error) => w.run(() => tell(e.message)));
+      .catch((e: Error) => w.run(() => tell(errorWords(e))));
   };
   const saveMine = () => {
     const ease = asOwn(eases()[0], props.tokens());
@@ -107,7 +108,7 @@ export function CurvePresets(props: {
           tell(tr('curve.saved_mine', { name: label }));
         }),
       )
-      .catch((e: Error) => w.run(() => tell(e.message)));
+      .catch((e: Error) => w.run(() => tell(errorWords(e))));
   };
   const loadMine = () => {
     const request = ++listRequest;
@@ -121,7 +122,7 @@ export function CurvePresets(props: {
   const deleteMine = (id: string) =>
     void rpc('delete_curve_preset', { id }, w)
       .then((r) => w.run(() => keepWrite(r)))
-      .catch((e: Error) => w.run(() => tell(e.message)));
+      .catch((e: Error) => w.run(() => tell(errorWords(e))));
   const saver = menuOpener();
   const saveItems = (): MenuEntries => [
     { label: tr('curve.save_mine'), icon: 'user', onSelect: saveMine, testID: 'curve-save-mine' },

@@ -15,6 +15,7 @@ import { loadOrgs, myOrgs, type Org } from './org-data';
 import { PlanSection } from './plan';
 import { openTeamFlow } from './team-flow';
 import { TEAM_MONTH, TEAM_YEAR } from './team-offer';
+import { errorWords } from './error-words';
 
 type RowProps = { title: string; body?: string; children?: JSX.Element };
 
@@ -31,7 +32,7 @@ async function act<T>(key: string, run: (w: Win) => Promise<T>, done?: (r: T) =>
     if (done) w.run(() => tell(done(r)));
     return r;
   } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
+    w.run(() => tellError(errorWords(e), e));
   } finally {
     busy.set('');
   }

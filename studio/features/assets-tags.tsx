@@ -15,6 +15,7 @@ import { spot } from '../ui/spot';
 import { here, scoped } from '../scope';
 import { FilterSection } from './assets-filters';
 import { browse, listing, type Row } from './assets-library';
+import { errorWords } from './error-words';
 
 /** Which editor is open ('' none): the id of the button it opens from. */
 export const tagging = scoped('');
@@ -39,7 +40,7 @@ async function describe(r: Row, text: string) {
     await rpc('describe', { ref: describedRef(r), text: text.trim() }, at);
     await at.run(browse);
   } catch (e) {
-    at.run(() => tellError(tr('library.describe.error', { why: (e as Error).message }), e));
+    at.run(() => tellError(tr('library.describe.error', { why: errorWords(e) }), e));
   }
 }
 
@@ -49,7 +50,7 @@ async function change(rows: Row[], c: { add?: string[]; remove?: string[] }) {
     await rpc('tag', { items: rows.map((r) => ({ kind: r.kind, name: r.name })), ...c });
     await browse();
   } catch (e) {
-    tellError(tr('library.tags.error', { why: (e as Error).message }), e);
+    tellError(tr('library.tags.error', { why: errorWords(e) }), e);
   }
 }
 

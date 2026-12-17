@@ -18,6 +18,7 @@ import { LASTS, mediaElement } from './timeline-add.ts';
 import { mediaTable } from '../media-ids.ts';
 import { tsxOf } from './tsx-read.ts';
 import { fpsOf } from './tsx-timeline.ts';
+import { coded } from '../../core/error-code.ts';
 import { addTrack, freeClipId, inOrder, isTrackTree, land, lanes, laneOf, overlapIn, trackId, unlocked } from '../../core/tsx-tracks.ts';
 
 type Item = { kind?: string; media?: string; composition?: string };
@@ -86,7 +87,7 @@ export async function tsxAddElements(
       made.push({ tag: TAGS[m.el.type!]!, want: it.media, attrs: { src: file, ...rest }, seconds: m.el.type === 'image' ? LASTS : (m.seconds ?? LASTS) });
     } else {
       const other = tsxOf(ctx, { composition: it.composition });
-      if (!other) throw new Error(`no TSX composition "${it.composition}": a TSX composition nests only another`);
+      if (!other) throw coded('composition/missing', { name: it.composition }, `no TSX composition "${it.composition}": a TSX composition nests only another`);
       if (other === rel) throw new Error('a composition cannot show itself');
       const s = await compileTsx(ctx.project.dir, other);
       if (!s.composition) throw new Error(`${other} does not compile`);

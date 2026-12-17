@@ -8,6 +8,7 @@ import { browse, rememberImported } from './assets-library';
 import { onImported } from './imports';
 // the media a project opened from the web still lacks come in through media-state.ts
 import './media-state';
+import { errorWords } from './error-words';
 
 /** What came in shows first in the library, marked new; the project's summary is read again too (an imported
  * composition's tab is named by its title, as its row is). Told by the import module once a batch is in. */
@@ -49,7 +50,7 @@ export async function linkCodebase() {
       codePath.set('');
     });
   } catch (e) {
-    at.run(() => tellError((e as Error).message, e));
+    at.run(() => tellError(errorWords(e), e));
   }
   await at.run(browse);
 }

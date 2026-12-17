@@ -226,7 +226,8 @@ test('base: a trim worked out on an older version is refused when what it reads 
       by: 1,
       base: again,
     }),
-    /was changed since/,
+    // the Studio says it in the person's language by its code (studio/features/error-words.ts)
+    (e: Error & { code?: string; args?: unknown }) => /was changed since/.test(e.message) && e.code === 'timeline/changed',
   );
   assert.equal(el('based', 's1').end, 2);
 });

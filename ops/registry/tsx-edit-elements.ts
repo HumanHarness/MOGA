@@ -16,6 +16,7 @@ import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { fpsOf, seconds } from './tsx-timeline.ts';
 import { arranged, type Arrange } from './tsx-align.ts';
+import { refused } from '../../core/error-code.ts';
 
 type Time = number | string;
 type Key = { t: number; v: number | string | boolean; ease?: string | number[] };
@@ -38,7 +39,7 @@ export function edit(tree: TsxTree, x: TsxEditInput): TsxTree {
   const odd = ONLY_JSON.filter((k) => x[k] !== undefined);
   if (odd.length) throw new Error(`${odd.join(', ')}: not for a TSX composition (${x.element})`);
   const f = findElement(tree, x.element);
-  if ('why' in f) throw new Error(f.why);
+  if ('why' in f) throw refused(f);
   const at = f.path.join('/');
   for (const attr of [...Object.keys(x.props ?? {}), ...Object.keys(x.keyframes ?? {})]) {
     if (attr === x.mapping?.attr) throw Error('Set a mapping or its value in one edit, not both');
@@ -66,7 +67,7 @@ export function edit(tree: TsxTree, x: TsxEditInput): TsxTree {
   if (x.start !== undefined || x.end !== undefined) {
     const timed = f.path.join('/');
     const w = windowOf(tree, f.path);
-    if ('why' in w) throw new Error(w.why);
+    if ('why' in w) throw refused(w);
     const fps = fpsOf(tree);
     const start = x.start !== undefined ? seconds(x.start, fps) : w.start;
     const end = x.end !== undefined ? seconds(x.end, fps) : w.end;

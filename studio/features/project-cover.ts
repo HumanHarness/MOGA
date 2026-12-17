@@ -9,6 +9,7 @@ import { info, refresh, tell, tellError } from '../store';
 import { here } from '../scope';
 import type { MenuEntry } from '../ui/menu';
 import { freshCover } from './home-cards';
+import { errorWords } from './error-words';
 
 /** Whether `what` is the cover picked now (a composition's whole, not a frame picked in the preview). */
 const isCover = (what: CoverChoice) => {
@@ -37,7 +38,7 @@ async function pick(input: CoverChoice | { clear: true }, done: string) {
       tell(done);
     });
   } catch (e) {
-    if (current()) w.run(() => tellError((e as Error).message, e));
+    if (current()) w.run(() => tellError(errorWords(e), e));
   }
 }
 

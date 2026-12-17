@@ -32,6 +32,7 @@ import { ok } from './tsx-elements.ts';
 import { checked } from './tsx-ops.ts';
 import { setAt } from './tsx-transform.ts';
 import { S } from './inputs.ts';
+import { refused } from '../../core/error-code.ts';
 
 const tidy = (n: number) => +n.toFixed(4);
 type Found = { tree: TsxTree; el: TsxEl; path: string[]; siblings: TsxEl[] };
@@ -40,7 +41,7 @@ type Found = { tree: TsxTree; el: TsxEl; path: string[]; siblings: TsxEl[] };
 async function cameraOf(ctx: Context, rel: string, tree: TsxTree, name: string | undefined, at: number): Promise<Found> {
   if (name !== undefined) {
     const f = findElement(tree, name);
-    if ('why' in f) throw new Error(f.why);
+    if ('why' in f) throw refused(f);
     if (f.el.tag !== 'Camera') throw new Error(`"${f.el.id}" is a ${f.el.tag}, not a camera`);
     let siblings = tree.root;
     for (const id of f.path.slice(0, -1)) siblings = siblings.find((e) => e.id === id)!.children;
@@ -101,7 +102,7 @@ async function rigOf(ctx: Context, rel: string, f: Found, at: number) {
   );
   const rig: Rig = { pose, chain, roll, lens, local: localAngles };
   const w = windowOf(f.tree, f.path);
-  if ('why' in w) throw new Error(w.why);
+  if ('why' in w) throw refused(w);
   const local = at - w.start;
   const path = f.path.join('/');
   const write = (next: Pose): TsxTree => {

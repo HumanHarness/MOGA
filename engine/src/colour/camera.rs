@@ -756,4 +756,31 @@ mod tests {
         }
         assert_eq!(Source::interpret("srgb"), None);
     }
+
+    /// The project, its operations and the Studio read the interpretations from `core/colour-interpretations.json`
+    /// (TypeScript cannot read this table): it lists every one here, in order, by its id, maker and name.
+    #[test]
+    fn the_projects_list_of_interpretations_is_this_one() {
+        #[derive(serde::Deserialize, Debug, PartialEq)]
+        struct Listed {
+            id: String,
+            maker: String,
+            name: String,
+        }
+        let listed: Vec<Listed> =
+            serde_json::from_str(include_str!("../../../core/colour-interpretations.json"))
+                .unwrap();
+        let here: Vec<Listed> = INTERPRETATIONS
+            .iter()
+            .map(|i| Listed {
+                id: i.id.into(),
+                maker: i.maker.into(),
+                name: i.name.into(),
+            })
+            .collect();
+        assert_eq!(
+            listed, here,
+            "core/colour-interpretations.json lists another set"
+        );
+    }
 }

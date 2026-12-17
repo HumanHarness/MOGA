@@ -125,6 +125,30 @@ test('the engine draws a Hub item from its source, converted in the throwaway co
   await assert.rejects(marketSource('plain-card', 'skill:x'), /component:<tag> or composition:<name>/);
 });
 
+test('a source layer opens with the same local clock and node graph as its market preview', async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-clock-'));
+  const layer = `export const meta = {"preview":{"duration":4,"fps":24}};
+export const params = {};
+export default function Orbit() {
+  return <Layer id="orbit" rotate={[{at:0,value:0},{at:3,value:270}]}>
+    <Star id="star" points={4} radius={60} inner={0.3} fill="#ff9900" />
+    <Draw id="ink" in={[ref('star')]} />
+    <Output id="out" in={ref('ink')} />
+  </Layer>;
+}`;
+  fs.writeFileSync(path.join(folder, 'orbit.tsx'), layer);
+  const { bytes } = packSource(folder, { name: '@demo/orbit', version: '1.0.0', title: 'Orbit', description: 'Orbit' });
+  await publish(bytes);
+  const { source } = await marketSource('@demo/orbit', 'component:orbit', 'dark');
+  assert.ok(!('skipped' in source));
+  assert.ok(source.files[source.entry]!.includes('duration={4} fps={24} theme="dark"'));
+  assert.ok(Object.values(source.files).includes(layer));
+  const opened = await run(createContext(tmpProject()), 'open_pack', { data: Buffer.from(bytes).toString('base64') });
+  const text = (f: string) => fs.readFileSync(path.join(opened.dir, f), 'utf8');
+  assert.ok(text('compositions/orbit.tsx').includes('duration={4} fps={24}'));
+  assert.equal(text('packages/@demo/orbit/orbit.tsx'), layer);
+});
+
 test('native market previews a source package in isolation and keeps each theme', async () => {
   const { bytes } = packSource(path.resolve(import.meta.dirname, '../engine/library/callouts'), {
     name: '@demo/notes',

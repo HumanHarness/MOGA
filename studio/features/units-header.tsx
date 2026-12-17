@@ -33,6 +33,7 @@ import { MiddleText } from '../ui/middle-text';
 import { menuOpener, RightMenu, type MenuEntries } from '../ui/menu';
 import { NumberField } from '../ui/scrub';
 import { Picker } from '../ui/select';
+import { errorWords } from './error-words';
 
 /** The engine's stagger when a split text writes none (format.rs: one frame at 30 fps). */
 const STAGGER_DEFAULT = 1 / 30;
@@ -91,7 +92,7 @@ export function unitsWriter(element: string, composition: () => string, w = here
     const path = isTsxPath(c) ? c : `compositions/${c}.tsx`;
     return op('set_tsx_attrs', { path, sets: sets.map((s) => ({ element, ...s })) }, w).then(
       () => w.run(refresh),
-      (e: unknown) => w.run(() => tell(String((e as Error)?.message ?? e))),
+      (e: unknown) => w.run(() => tell(errorWords(e))),
     );
   };
 }

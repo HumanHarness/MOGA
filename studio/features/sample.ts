@@ -8,6 +8,7 @@ import { rpc, type ProjectEntry } from '../api';
 import { info, switchProject, timeline, uiLocale, tellError } from '../store';
 import { here } from '../scope';
 import { openProjectFromHub } from './imports';
+import { errorWords } from './error-words';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -54,7 +55,7 @@ export async function openSample(): Promise<boolean> {
     for (let k = 0; k < 100 && !(info.of(w)()?.id === p.id && timeline.of(w)()); k++) await wait(100);
     return true;
   } catch (e) {
-    w.run(() => tellError(tr('guide.sample_failed', { why: (e as Error).message }), e));
+    w.run(() => tellError(tr('guide.sample_failed', { why: errorWords(e) }), e));
     return false;
   } finally {
     sampling.set(false);

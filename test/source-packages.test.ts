@@ -11,7 +11,22 @@ import { records } from '../ops/packages.ts';
 import { Project } from '../ops/project.ts';
 import { importSource, packSource, sourceRecords, sourceStatus } from '../ops/source-packages.ts';
 import { PACKS, sourcePackage } from '../scripts/official-package.ts';
+import { previewTiming } from '../ops/tsx-components.ts';
+import { parseTsx } from '../ops/tsx-parse.ts';
 import { tmpProject } from './helpers.ts';
+
+test('a definition defaults missing or invalid clock fields independently', () => {
+  const timing = (preview: unknown) =>
+    previewTiming(
+      parseTsx(`export const meta = ${JSON.stringify({ preview })};
+export default function Box() {return <Rect id="box" w={100} h={100} />;}`),
+    );
+  assert.deepEqual(timing(undefined), { duration: 2, fps: 30 });
+  assert.deepEqual(timing(null), { duration: 2, fps: 30 });
+  assert.deepEqual(timing({ duration: '4', fps: 23.976 }), { duration: 2, fps: 23.976 });
+  assert.deepEqual(timing({ duration: 0, fps: 48 }), { duration: 2, fps: 48 });
+  assert.deepEqual(timing({ duration: 3.5, fps: 241 }), { duration: 3.5, fps: 30 });
+});
 
 const CALLOUTS = path.join(import.meta.dirname, '../engine/library/callouts');
 const meta = { name: '@moga/callouts', version: '2.0.0', title: 'Callouts', description: 'Notes that point.' };

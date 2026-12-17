@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describedRef, descriptionOf } from './descriptions.ts';
-import { givenOf, idOf } from './media-ids.ts';
+import { colourAt, givenOf, idOf } from './media-ids.ts';
 import { probeMedia, samplesOf, soundClip, stillOf, stripOf } from './media-read.ts';
 import { checkMediaInfo, encodePeaks, mediaTypeOf, PEAKS, type MediaInfo } from './media-meta.ts';
 import { isMediaName, type ManifestItem } from './package-format.ts';
@@ -94,7 +94,8 @@ export async function mediaItem(p: Project, name: string): Promise<ManifestItem>
   if (!fs.existsSync(file)) throw new Error(`${rel} is not in this project`);
   const id = idOf(p.dir, rel);
   const given = id ? givenOf(p.dir, id) : {};
-  const media = checkMediaInfo(name, { ...(await measureMedia(file)), ...given } satisfies MediaInfo);
+  const colour = colourAt(p.dir, rel);
+  const media = checkMediaInfo(name, { ...(await measureMedia(file)), ...given, ...(colour ? { colour } : {}) } satisfies MediaInfo);
   const d = id ? descriptionOf(p, describedRef(`media:${id}`, p.dir).ref) : undefined;
   return {
     kind: 'media',

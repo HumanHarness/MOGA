@@ -333,6 +333,20 @@ export const timelineEditInputs = {
       to: { type: 'integer', minimum: 0, description: 'Its place after the move, counted from the bottom (0: the bottom track)' },
     },
   },
+  close_gaps: {
+    type: 'object',
+    required: ['composition', 'track'],
+    properties: {
+      composition: editFields.composition,
+      base: editFields.base,
+      track: { type: 'string', description: 'The track (id) whose gaps close' },
+      at: {
+        ...timeFields.time,
+        description:
+          'A time inside the gap to close, on the composition\'s clock (seconds, "80f" or "4b"); left out: every gap on the track, from the start of the composition to its last clip',
+      },
+    },
+  },
   delete_track: {
     type: 'object',
     required: ['composition', 'track'],
@@ -520,6 +534,7 @@ export type TimelineEditResults = {
   add_track: { track: string; tracks: string[] };
   move_track: { tracks: string[] };
   delete_track: { tracks: string[]; removed: string[] };
+  close_gaps: { moved: TimedElement[] };
   split_element: { elements: TimedElement[]; added: string };
   delete_elements: { elements: string[]; moved?: TimedElement[] };
   move_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };

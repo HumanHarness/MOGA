@@ -1,5 +1,6 @@
 // The timeline panel's header and column heads (timeline-panel.tsx, #1814). The search field sits in the panel header
-// right after its title. The magnet, the cut buttons and the add button sit at the header's right end. The room above
+// right after its title. The magnet, the magnetic main track (track compositions), the cut buttons and the add button
+// sit at the header's right end. The room above
 // the row headers names the switch columns, as After Effects does: the state switches (visible, solo, lock, sound, and
 // a track's sync) at the left, the 3D, motion blur and parent switches of a composition in TSX at the right.
 import { View } from 'nsh';
@@ -9,7 +10,7 @@ import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import type { IconName } from '../ui/icons';
 import { scoped } from '../scope';
-import { setParamsView, snapping } from './params';
+import { magnetic, setParamsView, snapping } from './params';
 import { AddButton } from './timeline-add';
 import { CutButtons } from './timeline-depth';
 import { rows } from './timeline-rows';
@@ -47,6 +48,17 @@ export function TimelineTools() {
         onPress={() => setParamsView({ snap: !snapping() })}
         testID="timeline-snap"
       />
+      {/* the magnetic main track (N, track compositions): track 1 edits without leaving gaps (timeline-gaps.ts) */}
+      <If when={rows()?.layout === 'tracks'}>
+        <IconButton
+          icon="arrow-left-to-line"
+          label={magnetic() ? tr('timeline.magnetic_off') : tr('timeline.magnetic_on')}
+          size="sm"
+          selected={magnetic()}
+          onPress={() => setParamsView({ magnetic: !magnetic() })}
+          testID="timeline-magnetic"
+        />
+      </If>
       <If when={rows()?.rows.some((r) => r.tsx?.filming)}>
         <CutButtons />
       </If>

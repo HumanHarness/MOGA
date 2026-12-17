@@ -1,8 +1,10 @@
 // What a media item says about itself (FR1.2), on its own so the Hub checks it exactly as MOGA writes it: its type
 // (picture, video, sound), what it is for (music, a sound effect, footage, a photo…), what was measured from the file
-// (duration, size, frame rate, a waveform's peaks) and what a person gave it (loop points, tempo, key, who made it).
+// (duration, size, frame rate, a waveform's peaks) and what a person gave it (loop points, tempo, key, who made it,
+// what a camera Log file was recorded in).
 // It travels in a package manifest's items, outside the content hash: a new waveform or credit line never makes the
 // file a new version, and a MOGA that does not read it ignores it.
+import { interpretation, INTERPRETATION_IDS } from '../core/colour-interpretations.ts';
 
 export const MEDIA_FILE_TYPES = ['image', 'video', 'audio'] as const;
 export type MediaFileType = (typeof MEDIA_FILE_TYPES)[number];
@@ -46,6 +48,8 @@ export type MediaInfo = {
   /** sound: PEAKS min/max pairs across the file, each a signed byte, base64; a waveform drawn without the file */
   peaks?: string;
   credit?: MediaCredit;
+  /** picture, video: what it was recorded in when its tags do not say (a colour interpretation's id, interpret_media) */
+  colour?: string;
 };
 
 /** How many min/max pairs a waveform's peaks hold. */
@@ -108,6 +112,11 @@ export function checkMediaInfo(name: string, v: unknown): MediaInfo {
     out.peaks = i.peaks as string;
   }
   if (i.credit !== undefined) out.credit = checkCredit(name, i.credit);
+  if (i.colour !== undefined) {
+    if (type === 'audio' || typeof i.colour !== 'string' || !interpretation(i.colour))
+      fail(`colour is a colour interpretation (${INTERPRETATION_IDS.join(', ')}), for a picture or a video`);
+    out.colour = i.colour as string;
+  }
   return out;
 }
 

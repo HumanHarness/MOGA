@@ -2,6 +2,7 @@
 import { Clipboard } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { tell, tellError } from '../store';
+import { errorWords } from './error-words';
 
 /** Puts `text` on the clipboard and says so: `what` names it ("teaser", "the message"). */
 export async function copy(text: string, what: string) {
@@ -10,7 +11,7 @@ export async function copy(text: string, what: string) {
     tell(tr('menu.copied', { what }));
     return true;
   } catch (e) {
-    tellError((e as Error).message, e);
+    tellError(errorWords(e), e);
     return false;
   }
 }

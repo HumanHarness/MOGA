@@ -9,6 +9,7 @@ import { membersOf, newGroupId } from '../../core/group-layers.ts';
 import { MG } from '../project.ts';
 import { checkBase } from './timeline-edit.ts';
 import type { Doc, Layer } from '../../core/types.ts';
+import { coded } from '../../core/error-code.ts';
 
 /** The composition, refused unless it is a layer composition. */
 function layerDoc(ctx: Context, composition: string, op: string): Doc {
@@ -27,7 +28,7 @@ function groupOf(d: Doc, id: string) {
 /** Refuses a locked layer among `els`, saying what it would do to it. */
 function unlocked(els: Layer[], doing: string) {
   const l = els.find((el) => el.locked);
-  if (l) throw new Error(`"${l.id}" is locked: unlock it first (set_layers locked false) to ${doing}`);
+  if (l) throw coded('element/locked', { id: l.id }, `"${l.id}" is locked: unlock it first (set_layers locked false) to ${doing}`);
 }
 
 /** What a group's change reads: the groups, and each layer's place and group. */

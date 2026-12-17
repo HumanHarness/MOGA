@@ -25,6 +25,7 @@ import { cancelMove, dropMove, holdMove, moveDraft, type MoveDrag } from './held
 import { DRAG_PX } from './param-looks';
 import { opened, rows } from './timeline-rows';
 import { treeRows } from './timeline-tree';
+import { errorWords } from './error-words';
 
 /** A group layer as the panel draws it: its row over its members' rows. */
 export type Band = { id: string; name: string; label?: string; members: TimelineRow[] };
@@ -62,7 +63,7 @@ const writeAt = (op: string, input: Record<string, unknown>, w = here()) => {
   const v = untracked(rows)?.version;
   return rpc(op, { composition: untracked(timelineComposition), ...input, ...(v ? { base: v } : {}) }, w).then(
     () => w.run(refresh),
-    (e: unknown) => w.run(() => tell(String((e as Error)?.message ?? e))),
+    (e: unknown) => w.run(() => tell(errorWords(e))),
   );
 };
 

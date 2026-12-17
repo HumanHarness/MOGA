@@ -26,6 +26,7 @@ import { groupAtTime, groupOf, layerOf, shots } from '../core/core.ts';
 import type { Project, Target } from './project.ts';
 import { CODE_RULE_ID as ID, codeRuleDir as dirOf, describeRules, ruleFile } from './taste.ts';
 import type { Renderer, Theme } from './render.ts';
+import { coded } from '../core/error-code.ts';
 
 export { ruleFile as fileOf, describeRules };
 
@@ -198,7 +199,7 @@ export async function runCodeRules(
       const g = groupOf(c, id);
       if (g) return compositionFeatures(c, g);
       const l = layerOf(c, id);
-      if (!l) throw new Error(`no element "${id}"`);
+      if (!l) throw coded('element/missing', { id }, `no element "${id}"`);
       return features(c, groupOf(c, l.group)!, l);
     },
     color: {

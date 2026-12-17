@@ -281,8 +281,9 @@ frame. The one SDR change is light pushed past white by an exposure grade: `exam
 <a id="camera-log"></a>
 _Accepted (2026-12-17, #1811); the curves, gamuts and interpretations are built in `engine/src/colour/camera.rs`, the
 GPU decode in `colour.wgsl` and `yuv.rs` (`Planes::codes`), the interpretation handed to every decoder in
-`media::Media::interpret` (the protocol's `interpret`, `moga-gpu --interpret`); the field in `media.json`, the
-operation that sets it and the Studio's picker are to come._
+`media::Media::interpret` (the protocol's `interpret`, `moga-gpu --interpret`), the `colour` field in
+`library/media.json` and the `interpret_media` operation that sets it; the baked looks for thumbnails, the detection
+at import and the Studio's picker are to come._
 
 Camera Log footage (S-Log3, V-Log, Canon Log, LogC, Apple Log, D-Log, F-Log) is almost never tagged as what it is: the
 files say BT.709 or nothing, so a clip drawn by its tags alone is flat and grey. A **colour interpretation** says what
@@ -341,6 +342,16 @@ curve and one camera gamut, kept with the file. What a clip is drawn as: its int
   ACES output transform, which would wash out brand colours and bring pure-white text to about 0.8. Reading arbitrary
   `.ocio` configs and the ACES 2.0 output transforms stay out until a person needs them; then OpenColorIO's code is
   copied in under its licence rather than added as a dependency.
+- **Kept with the file's id.** A file's interpretation is its entry's `colour` in `library/media.json`, set by
+  `interpret_media` (a linked video too), so it follows the file when it moves or is renamed. A native engine reads
+  the table itself (`media::ProjectColours`, read again when the file changes), so the Studio's stage, `moga-gpu serve`
+  and every render and export draw what the project says with nothing passed along. A web engine reads its clips
+  through its driver, so the page tells it (`/api/engine-source` answers `colours`; `web/src/engine-draw.ts` reads the
+  table), and only what changed since it last heard (`runtime/engine-colours.ts`), since each change lets go of the
+  clip. The ids the operations take are `core/colour-interpretations.json`, which a Rust test holds to
+  `camera::INTERPRETATIONS`. A media package carries a file's interpretation (`MediaInfo.colour`), and one brought
+  into a project keeps it unless the project already says otherwise; `list_media`, `list_references` and `search`
+  show it, and search finds a file by its camera and curve.
 - **Interpretations at import.** A file's metadata sets one where it can (an ARRI MXF's capture gamma UL, Fujifilm's
   MXF transfer UL, Sony's NonRealTimeMeta), shown on the media card where a person can change it; a file whose picture
   looks like Log (raised blacks, nothing near 0 or 1, low saturation, 10-bit) with no metadata saying so gets a hint,

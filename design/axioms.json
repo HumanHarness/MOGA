@@ -49,6 +49,7 @@
         "ops/separate-compositions.ts",
         "core/eases.ts",
         "core/types.ts",
+        "core/error-code.ts",
         "core/chat-ref.ts",
         "core/labels.ts",
         "ops/labels.ts",
@@ -103,6 +104,8 @@
         "ops/tags.ts",
         "ops/item-tags.ts",
         "ops/media-ids.ts",
+        "core/colour-interpretations.ts",
+        "core/colour-interpretations.json",
         "ops/placeholder.ts",
         "ops/thumb.ts",
         "ops/thumb-file.ts",
@@ -297,6 +300,7 @@
         "runtime/engine-page-bake.ts",
         "runtime/engine-page-frames.ts",
         "runtime/engine-media.ts",
+        "runtime/engine-colours.ts",
         "runtime/engine-pages.ts",
         "runtime/engine-export.ts",
         "runtime/engine-worker.ts",
@@ -553,7 +557,7 @@
       "fr": "Let a person watch, scrub, judge and talk about a video.",
       "dp": "DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations.",
       "level": 8,
-      "modules": ["studio/", "runtime/camera.html"],
+      "modules": ["studio/"],
       "dependsOn": ["DP1", "DP2", "DP6"]
     },
     {

@@ -30,6 +30,7 @@ import type { HubCard, HubSort } from './online';
 import { OFFICIAL_SAMPLES, officialSample } from './sample';
 import { RightMenu } from '../ui/menu';
 import { cloudMenu, exploreMenu } from './launch-menus';
+import { errorWords } from './error-words';
 
 type License = 'CC-BY-4.0' | 'CC-BY-NC-4.0' | 'CC0-1.0' | 'view-only';
 export type ProjectCard = {
@@ -279,7 +280,7 @@ export function ProjectShelves(props: {
       if (!p) return;
       await w.run(() => props.enter(p.id));
     } catch (e) {
-      w.run(() => tellError((e as Error).message, e));
+      w.run(() => tellError(errorWords(e), e));
     } finally {
       w.run(() => (morphNext(), opening.set('')));
     }
@@ -297,7 +298,7 @@ export function ProjectShelves(props: {
     if (!p.dir) return void open(p.id);
     void rpc('open_project', { dir: p.dir }).then(
       (e) => props.enter(e.id),
-      (e: Error) => tellError(e.message, e),
+      (e: Error) => tellError(errorWords(e), e),
     );
   };
   // the projects of the space picked above them (one's own, or an organization's)

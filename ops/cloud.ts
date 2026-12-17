@@ -30,6 +30,7 @@ import type { Bytes } from '../core/sync-patch.ts';
 import { mogaAgent } from './user-agent.ts';
 import { Effect } from 'effect';
 import { hubTime, inParallel, Transient, withRetry } from './cloud-parallel.ts';
+import { coded } from '../core/error-code.ts';
 export { inParallel };
 
 export const CHUNK = 32 * 1024 * 1024;
@@ -146,7 +147,7 @@ export function changesHere(dir: string, name: string): { any: boolean; work: bo
 }
 
 const needAccount = (what: string) => {
-  if (!token()) throw new Error(`${what} needs an account: sign in first (hub_sign_in)`);
+  if (!token()) throw coded('account/signed_out', {}, `${what} needs an account: sign in first (hub_sign_in)`);
 };
 
 /** What an upload leaves out, by path relative to the project. */
@@ -573,14 +574,13 @@ export async function reserveFile(project: string, f: ManifestFile): Promise<voi
       body: JSON.stringify({ sha256: f.sha256, size: f.size, chunks: f.chunks }),
     });
   } catch (e) {
-    throw new Error(`the online library is unreachable (offline?): ${(e as Error).message}`);
+    throw coded('hub/offline', {}, `the online library is unreachable (offline?): ${(e as Error).message}`);
   }
   if (res.ok || res.status === 404) return;
   const b = (await res.json().catch(() => ({}))) as { error?: string; used?: number; quota?: number | null; need?: number };
-  throw Object.assign(
-    new Error(b.error ?? `the online library answered ${res.status}`),
-    res.status === 413 ? { full: { used: b.used, quota: b.quota, need: b.need } } : {},
-  );
+  const message = b.error ?? `the online library answered ${res.status}`;
+  if (res.status === 413) throw Object.assign(coded('cloud/full', {}, message), { full: { used: b.used, quota: b.quota, need: b.need } });
+  throw new Error(message);
 }
 
 /** Sends one file's chunks the Hub lacks (none again after a cut: it resumes at the next chunk); sealed, in a sealed

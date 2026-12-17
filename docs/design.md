@@ -39,6 +39,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/separate-compositions.ts`
   - `core/eases.ts`
   - `core/types.ts`
+  - `core/error-code.ts`
   - `core/chat-ref.ts`
   - `core/labels.ts`
   - `ops/labels.ts`
@@ -93,6 +94,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/tags.ts`
   - `ops/item-tags.ts`
   - `ops/media-ids.ts`
+  - `core/colour-interpretations.ts`
+  - `core/colour-interpretations.json`
   - `ops/placeholder.ts`
   - `ops/thumb.ts`
   - `ops/thumb-file.ts`
@@ -248,6 +251,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/engine-page-bake.ts`
   - `runtime/engine-page-frames.ts`
   - `runtime/engine-media.ts`
+  - `runtime/engine-colours.ts`
   - `runtime/engine-pages.ts`
   - `runtime/engine-export.ts`
   - `runtime/engine-worker.ts`
@@ -426,7 +430,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 - **FR7** Let a person watch, scrub, judge and talk about a video.
   DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations.
   - `studio/`
-  - `runtime/camera.html`
 - **FR14** Let people find, take and share pieces others made, beyond one computer.
   DP14 Shared library: an edge service that lists packages, serves each by its content hash, and accepts new versions from writers it trusts; it reads a package exactly as a project does.
   - `hub/`
