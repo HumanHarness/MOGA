@@ -1,8 +1,8 @@
 // ops/speech/files.ts in the tab: the speech model's files kept in the browser's cache (Cache Storage, `moga-speech`)
 // rather than the MOGA home, which the tab holds in memory. Each is fetched once, checked against its size and sha256
-// before it is kept, and read from the cache after. Progress is told as it arrives; the signal stops it.
-import { SPEECH_FILES, type SpeechFile } from '../../ops/speech/files-list.ts';
-import type { Download } from '../../core/library.ts';
+// before it is kept, and read from the cache after.
+import { SPEECH_FILES, speechUrl, type SpeechFile } from '../../ops/speech/files-list.ts';
+import { download, type Download } from '../../ops/download.ts';
 
 export { SPEECH_FILES, SPEECH_MODEL, SPEECH_BYTES, type SpeechFile } from '../../ops/speech/files-list.ts';
 
@@ -21,11 +21,6 @@ export async function speechBytesMissing(): Promise<number> {
   return n;
 }
 
-async function sha256(b: Uint8Array) {
-  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', b as Uint8Array<ArrayBuffer>));
-  return Array.from(d, (x) => x.toString(16).padStart(2, '0')).join('');
-}
-
 export async function speechFile(f: SpeechFile, o: { signal?: AbortSignal; onProgress?: (d: Download) => void } = {}): Promise<Uint8Array> {
   const cache = await caches.open(CACHE);
   const hit = await cache.match(keyOf(f));
@@ -37,33 +32,9 @@ export async function speechFile(f: SpeechFile, o: { signal?: AbortSignal; onPro
     }
     await cache.delete(keyOf(f));
   }
-  const res = await fetch(f.url, o.signal ? { signal: o.signal } : {});
-  if (!res.ok || !res.body) throw new Error(`${f.name}: the download failed (${res.status})`);
-  const b = new Uint8Array(f.size);
-  let at = 0;
-  const reader = res.body.getReader();
-  const started = new Date().toISOString();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (at + value.length > f.size) throw new Error(`${f.name} is larger than ${f.size} bytes: refused`);
-    b.set(value, at);
-    at += value.length;
-    o.onProgress?.({
-      id: f.name,
-      url: f.url,
-      label: f.name,
-      status: 'downloading',
-      received: at,
-      total: f.size,
-      attempt: 1,
-      rate: 0,
-      resumedFrom: 0,
-      started,
-    } as Download);
-  }
-  if (at !== f.size) throw new Error(`${f.name} arrived with ${at} of ${f.size} bytes`);
-  if ((await sha256(b)) !== f.sha256) throw new Error(`${f.name} is not the file asked for (its sha256 differs)`);
+  // the same download every other file takes (ops/download.ts): listed with its progress, retried, resumed and
+  // cancellable, and handed over only once its size and sha256 are right
+  const b = await download(speechUrl(f), { label: f.name, size: f.size, sha256: f.sha256, key: `speech-${f.sha256.slice(0, 16)}`, ...o });
   await cache.put(keyOf(f), new Response(b as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'application/octet-stream' } }));
   here.add(f.sha256);
   return b;

@@ -7,16 +7,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { download, type Download } from '../download.ts';
 import { home } from '../projects.ts';
-import { SPEECH_FILES, type SpeechFile } from './files-list.ts';
+import { SPEECH_FILES, speechUrl, type SpeechFile } from './files-list.ts';
 
 export { SPEECH_BYTES, SPEECH_FILES, SPEECH_MODEL, type SpeechFile } from './files-list.ts';
 
 export const speechDir = () => path.join(home(), 'speech');
-
-const urlOf = (f: SpeechFile) => {
-  const mirror = process.env.MOGA_SPEECH_MIRROR?.replace(/\/+$/, '');
-  return mirror ? `${mirror}/${f.name}` : f.url;
-};
 
 /** Whether a file is here already, so nothing needs fetching. */
 function here(f: SpeechFile): boolean {
@@ -36,7 +31,7 @@ export async function speechFile(f: SpeechFile, o: { signal?: AbortSignal; onPro
   const p = path.join(speechDir(), f.name);
   if (!here(f)) {
     fs.mkdirSync(speechDir(), { recursive: true });
-    await download(urlOf(f), { label: f.name, size: f.size, sha256: f.sha256, to: p, key: `speech-${f.sha256.slice(0, 16)}`, ...o });
+    await download(speechUrl(f), { label: f.name, size: f.size, sha256: f.sha256, to: p, key: `speech-${f.sha256.slice(0, 16)}`, ...o });
   }
   return new Uint8Array(fs.readFileSync(p));
 }

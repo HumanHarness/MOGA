@@ -325,8 +325,9 @@ The model is SenseVoice-Small (FunAudioLLM, 2024-07-17, int8 ONNX, 239 MB) with 
 FLEURS sentences per language it heard zh 8.9 % CER, ja 8.0 %, en 6.6 % WER at about a thirtieth of real time on 4 CPU
 cores in native sherpa-onnx, ahead of Whisper small on all three and of Whisper turbo on Chinese at a tenth of its cost (#1860). Nothing
 ships in the installer, and nothing is fetched unasked: `transcribe` first answers how many megabytes the model needs
-and runs only when called again with `download: true`, which downloads the three files by size and sha256 (to `<home>/speech/` on
-desktop, to Cache Storage in the browser; `MOGA_SPEECH_MIRROR` points at a mirror).
+and runs only when called again with `download: true`, which downloads the three files by size and sha256 through the one download module
+(`ops/download.ts`: progress, retries, resume, cancel), from MOGA's own copy on download.trymoga.app (R2), into
+`<home>/speech/` on desktop and Cache Storage in the browser (`MOGA_SPEECH_MIRROR` points at another copy).
 
 Operations run in TypeScript on both surfaces (Node on desktop, the engine worker in the browser), so the pipeline is
 one TypeScript module set, `ops/speech/`, on `onnxruntime-web`'s WASM backend: Kaldi fbank and low-frame-rate stacking,
