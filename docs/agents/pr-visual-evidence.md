@@ -33,7 +33,10 @@ pnpm evidence:publish --file out/pr/after-light.png --source-sha <full sha it wa
 It uploads with Wrangler (`npx wrangler`, logged in on the machine, or `CLOUDFLARE_API_TOKEN` in a cloud
 environment; never paste a token in chat or an argument), to `pr/<sha12>/<sha256>.<ext>` on
 `https://media.botharness.ai`, reads the URL back and checks it, then writes `<file>.r2.json`. A Before picture
-uses the base commit's SHA. PNG, JPEG, WebP, GIF, MP4, WebM and MOV, up to 100 MiB each.
+uses the base commit's SHA. PNG, JPEG, WebP, GIF, MP4, WebM and MOV, up to 100 MiB each. A PNG goes up as lossless
+WebP when that is smaller (36–64% on Studio screenshots), after decoding it back to check every pixel matches, so the
+URL it prints ends in `.webp`; embed that one. Evidence is never re-encoded lossily: it is for checking thin strokes
+and text.
 
 ## Put it in the PR
 
@@ -51,7 +54,7 @@ Embed the returned URL as `<img>` on its own line, or in a table whose header na
 - Keep each URL at 150 characters or fewer; some GitHub clients wrap longer ones in backticks and the picture
   shows as text.
 - After every edit, read the body back and check that each `src="…"` is a bare URL and that one returns
-  `200 image/png` (`curl -sIL -o /dev/null -w '%{http_code} %{content_type}' <url>`). A PR whose pictures do not
+  `200 image/webp` (or the type it was published as; `curl -sIL -o /dev/null -w '%{http_code} %{content_type}' <url>`). A PR whose pictures do not
   show is not ready for review.
 - If a cloud session's GitHub writes turn `<img>` into text, use plain links instead and say so in the body.
 
