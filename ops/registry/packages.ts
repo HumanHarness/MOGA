@@ -7,6 +7,7 @@ import type { Context } from '../context.ts';
 import { rpcOperation, runOperation, type Operation } from '../operation.ts';
 import * as packages from '../packages.ts';
 import * as bundles from '../bundles.ts';
+import { layerDependencies, packLayer } from '../layer-package.ts';
 import { importSource } from '../source-packages.ts';
 import { LICENSES, readAny } from '../package-format.ts';
 import { previewHint } from '../component-build.ts';
@@ -36,6 +37,21 @@ const contentsOf = (ctx: Context, i: { folder?: string; items?: { kind: string; 
 };
 
 export const PACKAGE_OPERATIONS: Operation[] = [
+  rpcOperation('layer_dependencies', {
+    fr: 'FR1',
+    description:
+      'Check a TSX composition layer before export. List the layers and source files it needs, start, duration, fps and revision. Pass that revision as expected to pack_layer or hub_publish to include the listed dependencies.',
+    positional: ['composition', 'element'],
+    run: (ctx, i) => layerDependencies(ctx.project.dir, i),
+  }),
+  rpcOperation('pack_layer', {
+    fr: 'FR1',
+    writes: true,
+    description:
+      'Export a TSX layer with its node graph, timing, keys and dependencies to a reusable source .mogapkg. Review layer_dependencies first. Open the file using open_pack or install it with import_package.',
+    positional: ['composition', 'element'],
+    run: packLayer,
+  }),
   {
     name: 'pack_folder',
     writes: true,
@@ -279,10 +295,12 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Publish a project component (tag), a library folder as a bundle (folder: its compositions, components, skills, rules, colour looks, tokens and media), the library items picked as a bundle (items, with name), media alone as a media package (media: true with folder or files, as pack_media: pictures, video and sound with what each is, each with a cover, a video's frames or a sound to hear on its card) or the whole project (whole_project: true, as pack_project_package: its compositions and what they need, its cover from composition) to MOGA Hub: packs it (pack_component, pack_folder or pack_project_package: version, name, title, description, license, with light and dark previews) and sends it, the video and sound of a bundle first, in pieces the Hub keeps apart from the package (hub_import fetches and checks them); it goes into your private space under your name (in no list, opened by its link; the answer's visibility and review say where it is) until MOGA approves a request to list it (request_public, or hub_request_public later; only a Marketplace creator asks: hub_creator); a trusted publisher's is public at once. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in); as: moga publishes as MOGA (a person who runs the Hub), as a name under @moga/ does.",
+      "Publish a TSX layer (composition, element, @scope/name and expected from layer_dependencies), a project component (tag), a library folder as a bundle (folder: its compositions, components, skills, rules, colour looks, tokens and media), the library items picked as a bundle (items, with name), media alone as a media package (media: true with folder or files, as pack_media: pictures, video and sound with what each is, each with a cover, a video's frames or a sound to hear on its card) or the whole project (whole_project: true, as pack_project_package: its compositions and what they need, its cover from composition) to MOGA Hub: packs it (pack_component, pack_folder or pack_project_package: version, name, title, description, license, with light and dark previews) and sends it, the video and sound of a bundle first, in pieces the Hub keeps apart from the package (hub_import fetches and checks them); it goes into your private space under your name (in no list, opened by its link; the answer's visibility and review say where it is) until MOGA approves a request to list it (request_public, or hub_request_public later; only a Marketplace creator asks: hub_creator); a trusted publisher's is public at once. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in); as: moga publishes as MOGA (a person who runs the Hub), as a name under @moga/ does.",
     positional: ['tag', 'version'],
     run: (ctx, i) =>
       hub.asMoga(i.as, i.name, async () => {
+        if (i.element && (!i.composition || !i.name || i.media || i.files))
+          throw new Error('Publishing a layer needs composition, element and @scope/name alone');
         if (i.media) {
           if (i.tag || i.whole_project) throw new Error('media: true publishes media alone: give folder or files, not tag or whole_project');
           const packed = await packMediaFile(ctx, { ...i, license: i.license === 'MIT' || !i.license ? 'CC0-1.0' : i.license });
@@ -291,10 +309,16 @@ export const PACKAGE_OPERATIONS: Operation[] = [
           const previews = i.preview !== false ? await publishMediaPreviews(ctx, r.hash, packed.items, warnings) : 0;
           return { ...r, file: packed.file, items: packed.items.length, previews, ...(warnings.length ? { warnings } : {}) };
         }
-        if ([i.tag, i.folder, i.items, i.whole_project].filter(Boolean).length !== 1)
-          throw new Error('give tag (a component), folder or items (a bundle), media: true with folder or files, or whole_project: true, one of them');
+        if ([i.element, i.tag, i.folder, i.items, i.whole_project].filter(Boolean).length !== 1)
+          throw new Error(
+            'give element (a layer), tag (a component), folder or items (a bundle), media: true with folder or files, or whole_project: true, one of them',
+          );
         const bundle = !!(i.folder || i.items);
-        const packed = (await runOperation(i.whole_project ? 'pack_project_package' : bundle ? 'pack_folder' : 'pack_component', i, ctx)) as {
+        const packed = (await runOperation(
+          i.element ? 'pack_layer' : i.whole_project ? 'pack_project_package' : bundle ? 'pack_folder' : 'pack_component',
+          i,
+          ctx,
+        )) as {
           file: string;
           items?: { kind: string; name: string }[];
           warnings?: string[];

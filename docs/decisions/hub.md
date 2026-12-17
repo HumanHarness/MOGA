@@ -541,3 +541,11 @@ Old TypeScript components still need a prebuilt module in the browser. A bundle'
 uses the same placement in its preview cache. The Hub's stage endpoint still serves 0.x clients.
 
 Enforced by [opening a package](../../test/open-package.test.ts) and [market previews](../../test/market-preview.test.ts).
+
+## Exporting a placed layer
+
+In Studio, open a TSX composition and right-click a layer in the preview tree to export it or publish it. Both routes use a source package. For example, call `layer_dependencies { composition: "shot", element: "badge" }`, review the returned layers and files, then give its `revision` as `expected` to `pack_layer` or `hub_publish` with the same selection. For publishing also give `name` such as `@demo/badge` and a `version`. A stale review fails before upload. The defaults for a local file are `@local/<tag>` and `1.0.0`.
+
+The entry draws relative to the original frame centre. Its preview begins when the selected layer first appears and lasts for its visible duration. Keys keep their local times. The source records the original start and frame dimensions in `meta.placement`. It keeps referenced layers, including parents, group masks and controls, in source order. Inspect those dependencies before sharing. A visible parent still draws. The package carries selected node positions and frames beside the definition when available. The installation keeps a copy in `packages/<name>/`. Opening the package creates an editable composition that places that definition. Two placements have independent clocks.
+
+Only referenced TSX definitions and supported local pictures and colour looks travel. Use a project package for video, sound, browser pages and dependencies requiring a project. Unsupported paths, missing files, retimed ancestor groups or an invalid standalone definition stop export. Opening a Marketplace preview uses a separate temporary project.

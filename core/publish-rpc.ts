@@ -21,7 +21,29 @@ export const BUNDLE_ITEMS = {
   description:
     'Instead of folder: the library items to bundle, as browse names them ({ kind, name }; a media file by its path, media/<file>). What a bundle cannot carry is left out (skipped, with why)',
 } as const;
+const pickLayer = {
+  composition: { type: 'string', minLength: 1, description: 'Name of the TSX composition' },
+  element: { type: 'string', minLength: 1, description: 'Layer id in that composition' },
+} as const;
+const expected = { type: 'string', description: 'Revision from layer_dependencies, required to include dependencies' } as const;
 export const publishInputs = {
+  layer_dependencies: { type: 'object', required: ['composition', 'element'], properties: pickLayer },
+  pack_layer: {
+    type: 'object',
+    required: ['composition', 'element'],
+    properties: {
+      ...pickLayer,
+      expected,
+      name: { type: 'string', description: '@scope/name' },
+      version: { type: 'string' },
+      title: { type: 'string' },
+      description: { type: 'string' },
+      license: { type: 'string', enum: [...LICENSES] },
+      tags: PACKAGE_TAGS,
+      preview: { type: 'boolean', default: true },
+      to: { type: 'string' },
+    },
+  },
   hub_import: {
     type: 'object',
     required: ['name'],
@@ -62,7 +84,9 @@ export const publishInputs = {
       whole_project: { type: 'boolean', description: 'Publish the whole project (pack_project_package), instead of tag or folder' },
       media: { type: 'boolean', description: "Publish media alone as a media package (pack_media): folder's media, or files" },
       files: { type: 'array', items: { type: 'string' }, description: 'media: true: the media files (media/… paths), instead of folder' },
-      composition: { type: 'string', description: 'whole_project: the composition its cover shows (default the first)' },
+      composition: { type: 'string', description: 'Composition for element, or the cover for whole_project' },
+      element: pickLayer.element,
+      expected,
       cover: {
         type: 'string',
         description: 'A picture file for its card, in place of the packed covers (as hub_cover)',
@@ -146,7 +170,10 @@ export type Skipped = { kind: string; name: string; why: string };
 /** ops/hub.ts's Published: what the Hub says of a package sent to it. */
 export type Published = { name: string; version: string; hash: string; latest?: string; already?: boolean; visibility?: 'public' | 'private'; review?: string };
 
+export type LayerPlan = { tag: string; start: number; duration: number; fps: number; layers: string[]; dependencies: string[]; revision: string };
 export type PublishResults = {
+  layer_dependencies: LayerPlan;
+  pack_layer: LayerPlan & { file: string; bytes: number; name: string; version: string; hash: string; files: string[]; previews: string[]; warnings: string[] };
   hub_import: ImportResult | BundleImport | ProjectOpened | SourceImport;
   hub_outdated: Outdated[];
   folder_bundle: { items: { kind: BundleKind; name: string }[]; skipped: Skipped[]; brought?: string[] };

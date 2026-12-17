@@ -24,3 +24,8 @@ Rail → 素材 → right-click a composition (or Shift-pick it with a skill and
 - A bundle of picked items needs a name: there is no folder to take one from. The dialog keeps 发布 off until it has one.
 - A bundle holding a composition needs a Hub that knows the kind (deployed with this change); an older MOGA refuses it with its "this MOGA imports …" error.
 - The whole project still goes through 工程 › 发布到素材市场（工程包）…, which opens as a new project.
+
+### A layer of a TSX composition
+
+- Run `node --test test/layer-package.test.ts` for the isolated Hub round trip, graph, timing, masks, nested imports, changed files and instance clocks.
+- Serve a temporary project with `engine/fixture/source/layers.tsx` in compositions against a local Hub with `--sign-in-as Demo`. In studio run `nsh test --target web test/layer-package.test.tsx`. Set MOGA_TEST_LAYER_PUBLISH=local only with that local Hub to submit the dialog. The native menu belongs to macOS, so use the web test host to click its entries.

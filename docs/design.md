@@ -424,6 +424,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/presence-view.ts`
   - `core/clients.ts`
   - `ops/item-covers.ts`
+  - `ops/layer-package.ts`
   - `ops/refs.ts`
   - `cli/`
   - `mcp/`

@@ -202,7 +202,7 @@ export const reviewed = {
       'link_codebase put_token import_tokens put_tool_panel remove_tool_panel save_preset accept_rule',
       'rename mark_example guard_example promote_example describe add_site',
     ].join(' '),
-    external: 'ci',
+    external: 'ci layer_dependencies pack_layer',
     person: [
       'rename_project project_settings set_cover e2ee_project unlink_codebase delete_token add_code',
       'convert_project put_asset delete_asset delete_lint_rule folder make_folder move_to_folder',
