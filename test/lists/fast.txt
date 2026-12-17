@@ -141,6 +141,7 @@ test/graph-find.test.ts
 test/graph-gesture.test.ts
 test/graph-layout.test.ts
 test/graph-model.test.ts
+test/header-fit.test.ts
 test/held-value.test.ts
 test/held-writes-lint.test.ts
 test/held.test.ts
