@@ -29,7 +29,18 @@ const opName = (name: string) => name.replace(/^mcp__moga__/, '');
 /** Operations that only look: the elements they name were read. */
 const READS = new Set(['look', 'get_composition', 'element_params', 'preview', 'render', 'still', 'motion', 'mark_example', 'add_note']);
 /** Operations that change the elements they name. */
-const EDITS = new Set(['set_props', 'set_motion', 'set_keyframe', 'set_param', 'stagger_layers', 'move_element', 'edit_elements', 'set_parent', 'set_speed']);
+const EDITS = new Set([
+  'set_props',
+  'set_motion',
+  'set_keyframe',
+  'set_param',
+  'stagger_layers',
+  'move_element',
+  'edit_elements',
+  'set_parent',
+  'set_speed',
+  'freeze_frame',
+]);
 /** Operations that add the element their id names. */
 const ADDS = new Set(['add_code', 'add_sound', 'add_adjustment', 'nest_composition', 'add_camera', 'add_null']);
 /** Operations that may change elements they do not name (a whole composition written, a script run, an element added
@@ -208,7 +219,7 @@ export type Item = { kind: ItemKind; name: string; change: TouchKind; t?: number
 const MAKES = new Set(['new_composition']);
 const DROPS = new Set(['delete_composition']);
 const CHANGES = new Set(
-  'set_props set_motion set_keyframe set_param stagger_layers move_element edit_elements patch_composition put_composition set_format nest_composition add_code add_sound add_adjustment paste_elements set_label add_camera add_null link_value set_parent move_camera look_at set_speed'.split(
+  'set_props set_motion set_keyframe set_param stagger_layers move_element edit_elements patch_composition put_composition set_format nest_composition add_code add_sound add_adjustment paste_elements set_label add_camera add_null link_value set_parent move_camera look_at set_speed freeze_frame'.split(
     ' ',
   ),
 );

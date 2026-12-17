@@ -5,7 +5,19 @@
 // in its container's space through the layers it follows (parent), then written back in its own; its target is in its
 // container's space, as the engine reads it. The geometry is core/camera-moves.ts. Part of the operation registry
 // (DP6).
-import { lookAt, moved, ownOf, toWorld, worldView, type Move as RigMove, type Place, type Pose, type Rig, type Vec } from '../../core/camera-moves.ts';
+import {
+  anglesOf,
+  lookAt,
+  moved,
+  ownOf,
+  toWorld,
+  worldView,
+  type Move as RigMove,
+  type Place,
+  type Pose,
+  type Rig,
+  type Vec,
+} from '../../core/camera-moves.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { fpsOf } from './tsx-timeline.ts';
@@ -75,6 +87,8 @@ async function chainAt(ctx: Context, rel: string, f: { el: TsxEl; siblings: TsxE
 /** The camera's rig at `at` (its pose in its container, what it follows, its roll and lens), how its eye is written,
  * and how to write a new pose back. */
 async function rigOf(ctx: Context, rel: string, f: Found, at: number) {
+  if (f.el.attrs.orient !== undefined)
+    throw new Error('This Camera follows its path. Edit position or rotation offsets with edit_elements, or clear orient before using a manual camera move.');
   const num = await propsAt(ctx, rel, f.el.id, at);
   const lens = num('lens', 0);
   const chain = await chainAt(ctx, rel, f, at);
@@ -167,6 +181,25 @@ export async function lookAtElements(ctx: Context, rel: string, i: { composition
 export async function cameraRig(ctx: Context, rel: string, i: { composition: string; camera?: string; at?: number }) {
   const at = i.at ?? 0;
   const f = await cameraOf(ctx, rel, readTsx(ctx.project.dir, rel).tree, i.camera, at);
+  if (f.el.attrs.orient !== undefined) {
+    if (f.path.length !== 2) throw new Error('Inspect this path Camera in its own composition.');
+    const plan = await tsxCameras(ctx.project.dir, rel, Math.round(at * fpsOf(f.tree)));
+    const camera = plan.cameras.find((c) => c.id === f.el.id);
+    if (!camera) throw new Error('No path Camera with id ' + f.el.id);
+    const { local, world } = camera;
+    const { yaw, pitch } = anglesOf(world.forward);
+    return {
+      camera: camera.id,
+      id: camera.id,
+      position: f.el.attrs.position !== undefined,
+      orient: local.orient,
+      pose: { eye: world.eye, target: null, rotateX: pitch, rotateY: yaw },
+      chain: await chainAt(ctx, rel, f, plan.at),
+      roll: world.roll,
+      lens: local.lens,
+      local: { rotateX: local.rotateX, rotateY: local.rotateY, roll: local.roll },
+    };
+  }
   const { rig, position } = await rigOf(ctx, rel, f, at);
   return { camera: f.path.slice(1).join('/'), id: f.el.id, position, ...rig };
 }
@@ -182,7 +215,7 @@ export const CAMERA_MOVE_OPERATIONS: Operation[] = [
     name: 'camera_rig',
     fr: 'FR1',
     description:
-      "Where a camera stands at a moment, as move_camera works it out: its pose in its container (eye [x, y, z], rotateY, rotateX, target or null), the layers it follows nearest first (each x, y, z, rotateX, rotateY, rotate, scale, scaleZ), local angles, its roll as the frame shows it and its lens (px); position is true when it writes its eye as position. The preview's camera tool reads it once per drag (core/camera-moves.ts moves it).",
+      "Where a camera stands at a moment, as move_camera works it out: its pose in its container (eye [x, y, z], rotateY, rotateX, target or null), the layers it follows nearest first (each x, y, z, rotateX, rotateY, rotate, scale, scaleZ), local angles, its roll as the frame shows it and its lens (px); position is true when it writes its eye as position. For orient=path the pose follows the path. Edit position or offsets with edit_elements instead of move_camera or look_at. The preview's camera tool reads it once per drag (core/camera-moves.ts moves it).",
     mutates: false,
     input: { type: 'object', required: ['composition'], properties: { ...COMMON } },
     positional: ['composition'],

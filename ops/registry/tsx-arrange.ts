@@ -4,7 +4,6 @@
 // keyframe set at a moment, as set_param with t). Part of the operation registry (DP6).
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
-import { clocked, hasTime } from '../../core/tsx-time.ts';
 import { freeId, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
@@ -81,16 +80,8 @@ export function tsxUngroupElements(ctx: Context, rel: string, i: { group: string
   const path = g.path.join('/');
   const parent = g.path.slice(0, -1);
   const at = children(tree, parent).findIndex((c) => c.id === g.el.id);
-  // a child with no time of its own takes it from a clock group, when the group's time has to be carried into it
+  // every layer has a time of its own: the group's is carried into each
   const carried = start !== 0 || length !== undefined;
-  if (carried) {
-    const c = clocked(
-      tree,
-      g.el.children.filter((x) => !hasTime(x)).map((x) => `${path}/${x.id}`),
-    );
-    if ('why' in c) throw refused(c);
-    tree = c.tree;
-  }
   const held = found(tree, path).el.children;
   const ids = held.map((c) => c.id);
   for (const c of carried ? held : []) {

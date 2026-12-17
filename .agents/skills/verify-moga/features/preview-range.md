@@ -97,3 +97,16 @@ edit its lens to 780 px (26 mm in dark), jump to the cut at 60 and undo. Check t
 120 degrees, fold Transform and Lens, change camera order, trim detail and undo. Reopen the project
 and step to the gap. Compare 29/30, 59/60 and 89/90 against the orbit, detail and camera-free frames.
 Run test/tsx-camera-moves.test.ts for the corresponding operation and timeline assertions.
+
+### Kiko camera path
+
+Run `node scripts/test-kiko.ts --path` in both themes (add `--dark`). Select orbit while detail films.
+Expand Transform, switch target → path, undo and check the target returns. Switch to manual and compare
+frame 15 with path enabled. Reopen, seek to frame 60 then back to 15. Check the movie camera mark and
+red label in the layer rows, along with the dimmed span from 30 to 60. Capture files under out/studio-nsh/kiko-path-*.
+Read the same Camera through get_composition and edit_elements by id in the external client and Design,
+Compose and Edit. Compare local.orient and world.forward, and reject simultaneous orient and target.
+
+Run `pnpm verify:camera` for the bounded TLA+ model (formal/camera) and
+`CAMERA_SEED=1641 CAMERA_STEPS=300 node scripts/tests.ts fast test/tsx-camera-monkey.test.ts`
+for registry and Studio edit replay. The action set and invariants are in that test.

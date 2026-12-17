@@ -167,7 +167,13 @@ export function setParent(ctx: Context, i: { composition: string; element: strin
     };
     const own = read(el);
     const camera = el.tag === 'Camera';
-    const local = reparent(own, chainOf(siblings, before ?? undefined, el.id).map(read), next.map(read), camera, el.attrs.target !== undefined);
+    const local = reparent(
+      own,
+      chainOf(siblings, before ?? undefined, el.id).map(read),
+      next.map(read),
+      camera,
+      el.attrs.target !== undefined || el.attrs.orient !== undefined,
+    );
     if (el.attrs.position !== undefined) {
       const eye = [local.x, local.y, local.z].map(tidy);
       if (eye.some((v, k) => v !== tidy([own.x, own.y, own.z][k]!))) {
@@ -203,7 +209,7 @@ export const CAMERA_OPERATIONS: Operation[] = [
     name: 'add_camera',
     fr: 'FR1',
     description:
-      "Add a camera layer (<Camera>) to a TSX composition, as After Effects' New › Camera: a one-node camera whose eye is over the frame's centre, `lens` mm on a 36 mm film (default 50) ahead of the plane drawn at life size, so it frames the composition exactly as drawn now and changes nothing until it moves. It goes on top of the other cameras, so it is the one filming while its time (at, dur) holds; with it every layer not `fixed` is in depth: placed by its z, turned in depth by rotateX and rotateY. Move it with set_props/edit_elements (x, y, z, rotateX, rotateY, roll, target, focusDistance, aperture) or follow a null with set_parent (docs/decisions/camera.md). Answers its id.",
+      "Add a camera layer (<Camera>) to a TSX composition, as After Effects' New › Camera: a one-node camera whose eye is over the frame's centre, `lens` mm on a 36 mm film (default 50) ahead of the plane drawn at life size, so it frames the composition exactly as drawn now and changes nothing until it moves. It goes on top of the other cameras, so it is the one filming while its time (at, dur) holds; with it every layer not `fixed` is in depth: placed by its z, turned in depth by rotateX and rotateY. Move it with set_props/edit_elements (x, y, z, rotateX, rotateY, roll, orient or target, focusDistance, aperture) or follow a null with set_parent (docs/decisions/camera.md). Answers its id.",
     mutates: true,
     input: {
       type: 'object',

@@ -79,7 +79,7 @@ function moveOf(d: CameraDrag, r: Rigged, [x, y]: [number, number]): Move {
 
 /** The drag drawn as it stands, once the rig is read. */
 function draw(d: CameraDrag) {
-  if (!d.rig || !d.to) return;
+  if (!d.rig || !d.to || d.rig.orient === 'path') return;
   d.move = moveOf(d, d.rig, d.to);
   holdCamera(d, d.move);
 }
@@ -196,7 +196,10 @@ export function cameraRelease(): boolean {
     const [w, to] = [here(), d.to];
     rigs
       .get(d)!
-      .then((r) => op('move_camera', { composition: d.composition, at: d.at, ...moveOf(d, r, to) }, w))
+      .then((r) => {
+        if (r.orient === 'path') throw new Error(tr('timeline.camera_path_edit'));
+        return op('move_camera', { composition: d.composition, at: d.at, ...moveOf(d, r, to) }, w);
+      })
       .then(
         () => void w.run(refresh),
         (e: unknown) => w.run(() => tell(errorWords(e))),

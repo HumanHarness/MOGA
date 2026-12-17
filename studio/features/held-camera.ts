@@ -14,7 +14,7 @@ import { errorWords } from './error-words';
 const KEY = 'camera-tool';
 
 /** The rig as read for this drag: its camera, and how it stands (null until camera_rig answers). */
-export type Rigged = Rig & { id: string; camera: string; position: boolean };
+export type Rigged = Rig & { id: string; camera: string; position: boolean; orient?: string | null };
 export type CameraDrag = {
   composition: string;
   at: number;

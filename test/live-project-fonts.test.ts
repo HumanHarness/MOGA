@@ -18,7 +18,7 @@ import { memoryRoom, project, settle } from './live-room.ts';
 const sheet = 'fonts/fonts.css';
 const face = 'fonts/Field-Regular.ttf';
 const css = '@font-face { font-family: "Field"; src: url("Field-Regular.ttf"); }\r\n';
-const config = { 'moga.json': { name: 'Test', format: '1.0' }, 'components/card.tsx': 'export default 1' };
+const config = { 'moga.json': { name: 'Test', format: '2.0' }, 'components/card.tsx': 'export default 1' };
 const files = { ...config, [sheet]: css, [face]: 'font data' };
 const read = (dir: string, file: string) => fs.readFileSync(path.join(dir, file));
 

@@ -18,7 +18,7 @@ import {
   type NodeEdit,
   type Written,
 } from '../core/node-edits.ts';
-import { setAttr } from '../core/tsx-attr.ts';
+import { findElement, setAttr } from '../core/tsx-attr.ts';
 import { editTree, type TsxEdit } from '../core/tsx-edits.ts';
 import { editFrame, emptyFile, keepPlaces, placeNodes, type FrameEdit, type GraphFile } from '../core/node-places.ts';
 import { definitions } from './tsx-definitions.ts';
@@ -186,6 +186,16 @@ export function writeLayer(
   return { path: p, tree: next, text, lines, places: kept };
 }
 
+// Validate the final pair, not the intermediate states of a multi-attribute mode switch.
+function checkOrientation(tree: TsxTree, element: string, attr: string) {
+  if (attr !== 'orient' && attr !== 'target') return;
+  const found = findElement(tree, element);
+  if ('why' in found || found.el.tag !== 'Camera') return;
+  const { orient, target } = found.el.attrs;
+  if (orient !== undefined && target !== undefined) throw new Error('Remove target to follow the path or remove orient to aim at the target.');
+  if (orient !== undefined && orient !== '"path"') throw new Error('Camera orient must be "path" or removed.');
+}
+
 /** set_tsx_attr: one attribute of any element (core/tsx-attr.ts), written to the file printed canonically; refused,
  * with why, and the file left as it was, when it cannot be. The graph view's places do not change: no node is added,
  * renamed or deleted. */
@@ -199,6 +209,7 @@ export function writeTsxAttr(
   const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
   const w = setAttr(tree, element, attr, value);
   if (!w.ok) throw refused(w);
+  checkOrientation(w.tree, element, attr);
   const text = printTree(w.tree);
   writeFileAtomic(path.join(dir, p), text);
   return { path: p, tree: w.tree, text, lines: tsxLines(text), places, ...(placesWhy ? { placesWhy } : {}) };
@@ -225,6 +236,7 @@ export function prepareTsxAttrs(dir: string, rel: string, changes: (tree: TsxTre
     if (!w.ok) throw new Error(`${x.element}.${x.attr}: ${w.why}`);
     now = w.tree;
   }
+  for (const x of sets) checkOrientation(now, x.element, x.attr);
   const text = printTree(now);
   const lines = tsxLines(text);
   return {

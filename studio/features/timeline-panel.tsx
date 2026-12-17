@@ -72,6 +72,7 @@ import { arrange, GroupHeader, GroupLane, type PanelRow } from './timeline-group
 import { KeyRowHeads, KeyRowLanes } from './timeline-key-rows';
 import { TREE_STEP } from './timeline-tree';
 import { SourceSpans } from './timeline-source';
+import { HoldSpans } from './timeline-hold';
 import { lit } from './feedback-lit';
 import { layerName } from './labels';
 import { errorWords } from './error-words';
@@ -714,6 +715,7 @@ function Clip(props: {
         class={`text-(length:--type-label-small) leading-(--type-label-small-line) ${picked() ? 'font-semibold text-background' : look().on}`}
       />
       <CameraShade clip={c} filming={props.filming} x={props.x} />
+      <HoldSpans clip={c} x={props.x} label={props.label} picked={picked()} />
       {/* its own sound turned off (set_layers muted): a crossed speaker at its right end */}
       <If when={c.muted}>
         <View class="pl-(--space-1)" accessibilityLabel={tr('timeline.clip_muted')} testID={`timeline-clip-muted-${c.element}`}>
