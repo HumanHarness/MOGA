@@ -1,27 +1,26 @@
 // A note keeps a picture of the frame it was written on (a stretch: its first and last frame), so its thread still
 // shows what was meant after the video changed, and an agent reading it later sees what the person saw. Kept with the
 // note as a mark keeps its judged frame (library/examples/<id>.webp, <id>-end.webp), not in the library's media, and
-// gone with it. A WebP at QUALITY is about a seventeenth of the PNG the render gives (160 KB for a 1080p frame, not
-// 2.7 MB), and every note a person writes keeps one. The circled region stays the note's data, drawn over the picture where it is shown, as for a mark.
+// gone with it. The WebP is lossless: the frame is what a person judged, colours included, and a lossy one shifts them
+// (at quality 85, by up to 50 levels a channel at a saturated edge); it is still about half the PNG the render gives
+// (0.9–1.6 MB for a 1080p frame of the demo, not 1.6–2.6 MB). The circled region stays the note's data, drawn over the
+// picture where it is shown, as for a mark.
 import fs from 'node:fs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
 import { stillOf } from '../media-read.ts';
-import { encodeWebp } from '../webp.ts';
+import { encodeWebpLossless } from '../webp.ts';
 import type { Context } from '../context.ts';
 import { Library, type Example } from '../library.ts';
 import { operation } from '../operation.ts';
 import { relPath } from '../rel.ts';
 import { keeping } from './background.ts';
 
-/** libwebp's quality: small text and thin edges in the frame stay readable at full size. */
-const QUALITY = 85;
-
-/** The rendered PNG (or, if the renderer gave another format, the picture read as one) as a WebP. */
+/** The rendered PNG (or, if the renderer gave another format, the picture read as one) as a lossless WebP. */
 async function webpOf(file: string): Promise<Uint8Array> {
   const bytes = fs.readFileSync(file);
   const png = PNG.sync.read(bytes[0] === 0x89 && bytes[1] === 0x50 ? bytes : Buffer.from(await stillOf({ bytes }, { format: 'png' })));
-  return encodeWebp(new Uint8ClampedArray(png.data.buffer, png.data.byteOffset, png.data.length), png.width, png.height, QUALITY);
+  return encodeWebpLossless(new Uint8ClampedArray(png.data.buffer, png.data.byteOffset, png.data.length), png.width, png.height);
 }
 
 /** Renders the note's frame (and a stretch's last) after it is saved, and adds them to the note if it is still there. */
