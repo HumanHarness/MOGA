@@ -1,5 +1,5 @@
 // Values kept from files (ops/memo.ts): a computation that writes one of its own files, as reading a project brings
-// an old file up to date, keeps one value, so a bake's capture finds the composition it compiled (ops/registry/bake.ts).
+// an old file up to date, keeps one value.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
