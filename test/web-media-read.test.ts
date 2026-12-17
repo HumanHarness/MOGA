@@ -60,7 +60,26 @@ ff('-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25', '-f', 'lavfi', '-i', 's
 // a sound whose loudness rises and falls, so its waveform has a shape to compare
 // prettier-ignore
 ff('-f', 'lavfi', '-i', "aevalsrc='0.8*sin(2*PI*220*t)*abs(sin(PI*t/3))|0.4*sin(2*PI*330*t)':s=44100:d=6", '-c:a', 'pcm_s16le', path.join(media, 'tone.wav'));
-const FILES = ['pic.jpg', 'clip.webm', 'tone.wav'];
+// Two flat patches with known Log codes, independent of the moving pattern in testsrc2.
+ff(
+  '-f',
+  'lavfi',
+  '-i',
+  "nullsrc=s=96x48:r=4,geq=lum='if(lt(X,48),105,125)':cb='if(lt(X,24),128,110)':cr='if(lt(X,24),128,150)'",
+  '-t',
+  '1',
+  '-c:v',
+  'libvpx-vp9',
+  '-lossless',
+  '1',
+  '-color_range',
+  'tv',
+  '-colorspace',
+  'bt709',
+  path.join(media, 'log.webm'),
+);
+ff('-f', 'lavfi', '-i', 'color=c=0x866f59:s=96x48', '-frames:v', '1', path.join(media, 'log.png'));
+const FILES = ['pic.jpg', 'clip.webm', 'tone.wav', 'log.webm', 'log.png'];
 
 /** Raw RGB of an encoded picture, with its size. */
 function rgb(bytes: Uint8Array): { w: number; h: number; data: Buffer } {
@@ -165,6 +184,43 @@ test('the tab reads pictures, videos and sounds as the desktop does, and its ope
     seen[`${name} ${JSON.stringify(o)}`] = +db.toFixed(1);
     assert.ok(db >= 35, `${name} ${JSON.stringify(o)}: ${db.toFixed(1)} dB from the desktop's`);
   }
+  const colour = 'slog3-sgamut3cine';
+  for (const name of ['log.webm', 'log.png']) {
+    const o = { format: 'png' as const, colour };
+    const desk = rgb(await stillOf({ file: path.join(media, name) }, o));
+    const tab = rgb((await inTab(w, 'stillOf', { file: at(name) }, o)) as Uint8Array);
+    assert.deepEqual([tab.w, tab.h], [96, 48]);
+    for (const x of [24, 72]) {
+      const i = 3 * (24 * desk.w + x);
+      const got = tab.data.subarray(i, i + 3),
+        want = desk.data.subarray(i, i + 3);
+      assert.ok(
+        got.every((v, k) => Math.abs(v - want[k]!) <= 3),
+        `${name} at ${x}: ${got.toString('hex')} vs ${want.toString('hex')}`,
+      );
+    }
+  }
+  // A saturated red bar exposes a source Y′CbCr matrix accidentally kept on the RGB output.
+  const red = { at: 1.5, format: 'png' as const, colour };
+  for (const bytes of [
+    await stillOf({ file: path.join(media, 'clip.webm') }, red),
+    (await inTab(w, 'stillOf', { file: at('clip.webm') }, red)) as Uint8Array,
+  ]) {
+    const { w, data } = rgb(bytes);
+    const i = (251 * w + 51) * 3;
+    assert.ok(data[i]! >= 250 && data[i + 1]! <= 3 && data[i + 2]! <= 3, data.subarray(i, i + 3).toString('hex'));
+  }
+  const logStrip = { frames: 2, width: 96, duration: 1, colour };
+  const strip = rgb((await inTab(w, 'stripOf', at('log.webm'), logStrip)) as Uint8Array);
+  const expected = rgb(await stripOf(path.join(media, 'log.webm'), logStrip));
+  assert.deepEqual([strip.w, strip.h], [192, 48]);
+  for (const x of [24, 72, 120, 168]) {
+    const i = 3 * (24 * strip.w + x);
+    assert.ok(
+      strip.data.subarray(i, i + 3).every((v, k) => Math.abs(v - expected.data[i + k]!) <= 6),
+      `Log strip at ${x}`,
+    );
+  }
   // a frame off is another picture: the frame before 1.5 s is far from the desktop's frame at 1.5 s
   const off = (await inTab(w, 'stillOf', { file: at('clip.webm') }, { at: 1.46, width: 320, format: 'png' })) as Uint8Array;
   const offDb = psnr(off, await stillOf({ file: path.join(media, 'clip.webm') }, { at: 1.5, width: 320, format: 'png' }));
@@ -215,6 +271,33 @@ test('the tab reads pictures, videos and sounds as the desktop does, and its ope
     );
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ stills: seen, offFrame: +offDb.toFixed(1), strip: +stripDb.toFixed(1), peaks: +worst.toFixed(4) }));
+});
+
+test('the web stage shows the interpreted video frame and removes the look on reset', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(new URL('stage.html', base).href);
+    const src = 'data:video/webm;base64,' + fs.readFileSync(path.join(media, 'clip.webm')).toString('base64');
+    const load = (colour: string | null) =>
+      page.evaluate(({ src, colour }) => window.postMessage(JSON.stringify({ type: 'load', reference: 'media/clip.webm', src, colour }), '*'), { src, colour });
+    await load('logc4-awg4');
+    await page.waitForFunction(
+      () => {
+        const canvas = document.querySelector<HTMLCanvasElement>('video + canvas');
+        return canvas && canvas.getContext('2d')!.getImageData(0, 0, 1, 1).data[3] === 255;
+      },
+      null,
+      { timeout: 15000 },
+    );
+    const interpreted = await page.evaluate(() => document.querySelector<HTMLCanvasElement>('video + canvas')!.toDataURL());
+    const expected = await stillOf({ file: path.join(media, 'clip.webm') }, { at: 0, format: 'png', colour: 'logc4-awg4' });
+    const pixels = Buffer.from(interpreted.split(',')[1]!, 'base64');
+    assert.ok(psnr(pixels, expected) > 25, 'interpreted frame matches the desktop still');
+    await load(null);
+    await page.waitForFunction(() => document.querySelector('video') && !document.querySelector('video + canvas'));
+  } finally {
+    await page.close();
+  }
 });
 
 test('the desktop makes a sound clip of the length asked for', async () => {

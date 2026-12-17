@@ -98,7 +98,7 @@ export const elementLabel = (layer: string): Label => elementLook(layer).label;
 export const elementIcon = (layer: string): IconName => elementLook(layer).icon;
 const SOUND = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i;
 /** A file MOGA shows or plays itself (a picture, sound, subtitles, a look); any other under media/ is kept as a file. */
-const SHOWN = /\.(png|jpe?g|gif|webp|svg|avif|mp3|wav|m4a|aac|ogg|flac|opus|srt|vtt|ass|ssa|cube|mp4|mov|webm|m4v|mkv)$/i;
+const SHOWN = /\.(png|jpe?g|gif|webp|svg|avif|mp3|wav|m4a|aac|ogg|flac|opus|srt|vtt|ass|ssa|cube|mp4|mov|webm|m4v|mkv|mxf)$/i;
 const MODEL = /\.(glb|gltf|vrm|pmx|pmd|fbx|obj|usdz|stl|ply)$/i;
 /** A kept file's icon: a cube for a 3D model, else a file. */
 export const fileIcon = (name: string): IconName => (MODEL.test(name) ? 'box' : 'file');

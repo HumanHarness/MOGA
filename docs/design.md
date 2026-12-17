@@ -16,7 +16,188 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 ## Requirements and design parameters
 
 - **FR1** Describe a video as editable data.
-  DP1 Document model: compositions (nested in compositions), elements, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/rate.ts`, `core/compiled-layers.ts`, `core/layer-switches.ts`, `core/placement.ts`, `core/sound-track.ts`, `core/pointer-path.ts`, `core/performance-keys.ts`, `core/bake-key.ts`, `core/bake-scale.ts`, `core/frame-keyer.ts`, `core/formats.ts`, `core/relative.ts`, `core/depth.ts`, `core/collapse.ts`, `core/fit.ts`, `core/migrate.ts`, `core/separate-compositions.ts`, `core/composition-transitions.ts`, `ops/separate-compositions.ts`, `core/eases.ts`, `core/types.ts`, `core/error-code.ts`, `core/chat-ref.ts`, `core/labels.ts`, `ops/labels.ts`, `core/props.ts`, `core/params.ts`, `core/mapping-input.ts`, `core/shapes.ts`, `core/sampler.ts`, `core/fit-keys.ts`, `core/grade.ts`, `core/lut-fit.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/components.ts`, `ops/component-build.ts`, `core/component-builds.ts`, `ops/market-component.ts`, `ops/ink.ts`, `ops/rel.ts`, `ops/taste.ts`, `ops/motion-presets.ts`, `ops/script.ts`, `tokens/`, `styles/`, `ops/library.ts`, `ops/note-frame-files.ts`, `ops/feedback.ts`, `core/feedback-targets.ts`, `core/feedback-place.ts`, `core/feedback-carry.ts`, `ops/feedback-carry.ts`, `ops/composition-note-addresses.ts`, `ops/note-on.ts`, `ops/references.ts`, `ops/media-read.ts`, `ops/browse-media.ts`, `ops/kept-files.ts`, `ops/footage-cache.ts`, `ops/disk-budget.ts`, `ops/proxy.ts`, `ops/proxy-work.ts`, `ops/proxy-variants.ts`, `ops/proxy-settings.ts`, `ops/sound-conform.ts`, `ops/ffmpeg.ts`, `ops/codebases.ts`, `ops/sites.ts`, `ops/documents.ts`, `ops/site-style.ts`, `core/library.ts`, `ops/organize.ts`, `ops/tags.ts`, `ops/item-tags.ts`, `ops/media-ids.ts`, `core/colour-interpretations.ts`, `core/colour-interpretations.json`, `ops/placeholder.ts`, `ops/thumb.ts`, `ops/thumb-file.ts`, `ops/webp.ts`, `ops/jpeg.ts`, `ops/library-compositions.ts`, `ops/library-sort.ts`, `core/history.ts`, `ops/history.ts`, `ops/history-recovery.ts`, `ops/branch-migrate.ts`, `ops/branch-packages.ts`, `ops/write-signal.ts`, `ops/element-history.ts`, `ops/history-check.ts`, `ops/revert.ts`, `core/sequence.ts`, `core/tracks.ts`, `core/isolate.ts`, `core/ground.ts`, `ops/trail.ts`, `ops/where.ts`, `ops/tsx-where.ts`, `core/tsx-reader.ts`, `ops/inbox.ts`, `ops/projects.ts`, `core/project-info.ts`, `ops/memory.ts`, `ops/trash.ts`, `ops/write-atomic.ts`, `ops/disk-guard.ts`, `ops/exchange.ts`, `ops/packages.ts`, `ops/bundles.ts`, `ops/source-packages.ts`, `ops/market-preview.ts`, `ops/bundle-compositions.ts`, `ops/media-meta.ts`, `ops/media-info.ts`, `ops/media-package.ts`, `ops/media-import.ts`, `ops/project-package.ts`, `ops/package-format.ts`, `ops/hub.ts`, `ops/user-agent.ts`, `ops/hub-covers.ts`, `ops/hub-review.ts`, `ops/curve-presets.ts`, `ops/curve-preset-format.ts`, `core/branch-file.ts`, `core/source-package-file.ts`, `core/sync-patch.ts`, `core/tsx-refactor.ts`, `core/keyframe-merge.ts`, `core/tsx-tree.ts`, `core/node-edits.ts`, `core/presets.ts`, `core/tsx-attr.ts`, `core/tsx-edits.ts`, `core/tsx-values.ts`, `core/tsx-inputs.ts`, `core/number-precision.ts`, `core/tsx-dependencies.ts`, `core/tsx-time.ts`, `core/tsx-tracks.ts`, `core/tsx-cut.ts`, `core/quiet.ts`, `core/tsx-retime.ts`, `core/tsx-migrate.ts`, `core/tsx-speed.ts`, `core/tsx-freeze.ts`, `core/tsx-world.ts`, `core/node-places.ts`, `core/machine.ts`, `ops/media-used.ts`, `ops/media-missing.ts`, `ops/open-link.ts`, `ops/review.ts`, `core/change-review.ts`, `ops/change-conflicts.ts`, `ops/plays.ts`, `ops/search-text.ts`, `ops/search-index.ts`, `core/element-search.ts`, `ops/element-search.ts`, `ops/search-words.ts`, `ops/search-rank.ts`, `ops/memo.ts`, `ops/descriptions.ts`, `ops/fonts.ts`, `ops/font-file.ts`, `ops/project-fonts.ts`, `ops/tokens.ts`, `ops/device.ts`, `ops/hub-session.ts`, `ops/download.ts`, `ops/media-later.ts`, `ops/seal.ts`, `ops/media-away.ts`)
+  DP1 Document model: compositions (nested in compositions), elements, assets and design tokens, compiled into one evaluable form.
+  - `core/core.ts`
+  - `core/rate.ts`
+  - `core/compiled-layers.ts`
+  - `core/layer-switches.ts`
+  - `core/placement.ts`
+  - `core/sound-track.ts`
+  - `core/pointer-path.ts`
+  - `core/performance-keys.ts`
+  - `core/bake-key.ts`
+  - `core/bake-scale.ts`
+  - `core/frame-keyer.ts`
+  - `core/formats.ts`
+  - `core/relative.ts`
+  - `core/depth.ts`
+  - `core/collapse.ts`
+  - `core/fit.ts`
+  - `core/migrate.ts`
+  - `core/separate-compositions.ts`
+  - `core/composition-transitions.ts`
+  - `ops/separate-compositions.ts`
+  - `core/eases.ts`
+  - `core/types.ts`
+  - `core/error-code.ts`
+  - `core/chat-ref.ts`
+  - `core/labels.ts`
+  - `ops/labels.ts`
+  - `core/props.ts`
+  - `core/params.ts`
+  - `core/mapping-input.ts`
+  - `core/shapes.ts`
+  - `core/sampler.ts`
+  - `core/fit-keys.ts`
+  - `core/grade.ts`
+  - `core/lut-fit.ts`
+  - `core/i18n.ts`
+  - `ops/project.ts`
+  - `ops/components.ts`
+  - `ops/component-build.ts`
+  - `core/component-builds.ts`
+  - `ops/market-component.ts`
+  - `ops/ink.ts`
+  - `ops/rel.ts`
+  - `ops/taste.ts`
+  - `ops/motion-presets.ts`
+  - `ops/script.ts`
+  - `tokens/`
+  - `styles/`
+  - `ops/library.ts`
+  - `ops/note-frame-files.ts`
+  - `ops/feedback.ts`
+  - `core/feedback-targets.ts`
+  - `core/feedback-place.ts`
+  - `core/feedback-carry.ts`
+  - `ops/feedback-carry.ts`
+  - `ops/composition-note-addresses.ts`
+  - `ops/note-on.ts`
+  - `ops/references.ts`
+  - `ops/media-read.ts`
+  - `ops/camera-metadata.ts`
+  - `ops/speech/`
+  - `core/transcript.ts`
+  - `ops/browse-media.ts`
+  - `ops/kept-files.ts`
+  - `ops/footage-cache.ts`
+  - `ops/disk-budget.ts`
+  - `ops/proxy.ts`
+  - `ops/proxy-work.ts`
+  - `ops/proxy-variants.ts`
+  - `ops/proxy-settings.ts`
+  - `ops/sound-conform.ts`
+  - `ops/ffmpeg.ts`
+  - `ops/codebases.ts`
+  - `ops/sites.ts`
+  - `ops/documents.ts`
+  - `ops/site-style.ts`
+  - `core/library.ts`
+  - `ops/organize.ts`
+  - `ops/tags.ts`
+  - `ops/item-tags.ts`
+  - `ops/media-ids.ts`
+  - `core/colour-interpretations.ts`
+  - `core/colour-interpretations.json`
+  - `ops/placeholder.ts`
+  - `ops/thumb.ts`
+  - `ops/thumb-file.ts`
+  - `ops/webp.ts`
+  - `ops/jpeg.ts`
+  - `ops/library-compositions.ts`
+  - `ops/library-sort.ts`
+  - `core/history.ts`
+  - `ops/history.ts`
+  - `ops/history-recovery.ts`
+  - `ops/branch-migrate.ts`
+  - `ops/branch-packages.ts`
+  - `ops/write-signal.ts`
+  - `ops/element-history.ts`
+  - `ops/history-check.ts`
+  - `ops/revert.ts`
+  - `core/sequence.ts`
+  - `core/tracks.ts`
+  - `core/isolate.ts`
+  - `core/ground.ts`
+  - `ops/trail.ts`
+  - `ops/where.ts`
+  - `ops/tsx-where.ts`
+  - `core/tsx-reader.ts`
+  - `ops/inbox.ts`
+  - `ops/projects.ts`
+  - `core/project-info.ts`
+  - `ops/memory.ts`
+  - `ops/trash.ts`
+  - `ops/write-atomic.ts`
+  - `ops/disk-guard.ts`
+  - `ops/exchange.ts`
+  - `ops/packages.ts`
+  - `ops/bundles.ts`
+  - `ops/source-packages.ts`
+  - `ops/market-preview.ts`
+  - `ops/bundle-compositions.ts`
+  - `ops/media-meta.ts`
+  - `ops/media-info.ts`
+  - `ops/media-package.ts`
+  - `ops/media-import.ts`
+  - `ops/project-package.ts`
+  - `ops/package-format.ts`
+  - `ops/hub.ts`
+  - `ops/user-agent.ts`
+  - `ops/hub-covers.ts`
+  - `ops/hub-review.ts`
+  - `ops/curve-presets.ts`
+  - `ops/curve-preset-format.ts`
+  - `core/branch-file.ts`
+  - `core/source-package-file.ts`
+  - `core/sync-patch.ts`
+  - `core/tsx-refactor.ts`
+  - `core/keyframe-merge.ts`
+  - `core/tsx-tree.ts`
+  - `core/node-edits.ts`
+  - `core/presets.ts`
+  - `core/tsx-attr.ts`
+  - `core/tsx-edits.ts`
+  - `core/tsx-values.ts`
+  - `core/tsx-inputs.ts`
+  - `core/number-precision.ts`
+  - `core/tsx-dependencies.ts`
+  - `core/tsx-time.ts`
+  - `core/tsx-tracks.ts`
+  - `core/tsx-cut.ts`
+  - `core/quiet.ts`
+  - `core/tsx-retime.ts`
+  - `core/tsx-migrate.ts`
+  - `core/tsx-speed.ts`
+  - `core/tsx-freeze.ts`
+  - `core/tsx-world.ts`
+  - `core/node-places.ts`
+  - `core/machine.ts`
+  - `ops/media-used.ts`
+  - `ops/media-missing.ts`
+  - `ops/open-link.ts`
+  - `ops/review.ts`
+  - `core/change-review.ts`
+  - `ops/change-conflicts.ts`
+  - `ops/plays.ts`
+  - `ops/search-text.ts`
+  - `ops/search-index.ts`
+  - `core/element-search.ts`
+  - `ops/element-search.ts`
+  - `ops/search-words.ts`
+  - `ops/search-rank.ts`
+  - `ops/memo.ts`
+  - `ops/descriptions.ts`
+  - `ops/fonts.ts`
+  - `ops/font-file.ts`
+  - `ops/project-fonts.ts`
+  - `ops/tokens.ts`
+  - `ops/device.ts`
+  - `ops/hub-session.ts`
+  - `ops/download.ts`
+  - `ops/media-later.ts`
+  - `ops/seal.ts`
+  - `ops/media-away.ts`
   - **FR1.1** Place elements on a timeline and change them over time.
     DP1.1 Scenes, layers and keyframe segments.
   - **FR1.2** Reuse an element, a part of a timeline or a whole video in other videos.
@@ -38,35 +219,213 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - **FR1.10** Find a picture, clip, sound or part by what it shows, without looking at it again.
     DP1.10 Descriptions: words and timed marks an agent writes once it has seen a media file, component, motion preset, asset or composition, kept by ref with a fingerprint of what they describe (stale when it changes) and searched with the rest.
 - **FR2** Show any moment of a video, the same way every time.
-  DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.ts`, `runtime/stage-load.ts`, `runtime/batch.ts`, `runtime/props.ts`, `runtime/fonts-load.ts`, `runtime/window-dom.ts`, `runtime/clip-video.ts`, `runtime/preview-clips.ts`, `runtime/app-fetch.ts`, `runtime/footage.ts`, `runtime/transitions.ts`, `runtime/depth.ts`, `runtime/typing.ts`, `runtime/text-zoom.ts`, `runtime/component-ctx.ts`, `runtime/component-host.ts`, `runtime/own-components.ts`, `runtime/code.ts`, `runtime/adjust.ts`, `runtime/sound.ts`, `runtime/compare-sound.ts`, `runtime/sound-stream.ts`, `runtime/diag.ts`, `runtime/protocol.ts`, `runtime/host.ts`, `runtime/engine-stage.ts`, `runtime/engine-sound.ts`, `runtime/engine-client.ts`, `runtime/engine-serve.ts`, `runtime/engine-bake.ts`, `runtime/engine-page-bake.ts`, `runtime/engine-page-frames.ts`, `runtime/engine-media.ts`, `runtime/engine-colours.ts`, `runtime/engine-pages.ts`, `runtime/engine-export.ts`, `runtime/engine-worker.ts`, `runtime/engine-stage.html`, `runtime/engine-tune.ts`, `runtime/host-view.ts`, `runtime/paint-order.ts`, `runtime/pick-box.ts`, `runtime/box-frame.ts`, `core/preview-boxes.ts`, `core/transform-gesture.ts`, `core/camera-moves.ts`, `core/parent-space.ts`, `core/scale-lock.ts`, `runtime/reference.ts`, `runtime/quiet-menu.ts`, `runtime/region.ts`, `core/near.ts`, `core/pick-under.ts`, `core/tsx-text.ts`, `core/place-link.ts`, `core/element-colors.ts`, `ops/stage-server.ts`, `ops/preview-rgba.ts`, `ops/frame-decode.ts`, `ops/stage-query.ts`)
+  DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it.
+  - `runtime/stage.html`
+  - `runtime/runtime.ts`
+  - `runtime/stage-load.ts`
+  - `runtime/batch.ts`
+  - `runtime/props.ts`
+  - `runtime/fonts-load.ts`
+  - `runtime/window-dom.ts`
+  - `runtime/clip-video.ts`
+  - `runtime/preview-clips.ts`
+  - `runtime/app-fetch.ts`
+  - `runtime/footage.ts`
+  - `runtime/transitions.ts`
+  - `runtime/depth.ts`
+  - `runtime/typing.ts`
+  - `runtime/text-zoom.ts`
+  - `runtime/component-ctx.ts`
+  - `runtime/component-host.ts`
+  - `runtime/own-components.ts`
+  - `runtime/code.ts`
+  - `runtime/adjust.ts`
+  - `runtime/sound.ts`
+  - `runtime/compare-sound.ts`
+  - `runtime/sound-stream.ts`
+  - `runtime/diag.ts`
+  - `runtime/protocol.ts`
+  - `runtime/host.ts`
+  - `runtime/engine-stage.ts`
+  - `runtime/engine-sound.ts`
+  - `runtime/engine-client.ts`
+  - `runtime/engine-serve.ts`
+  - `runtime/engine-bake.ts`
+  - `runtime/engine-page-bake.ts`
+  - `runtime/engine-page-frames.ts`
+  - `runtime/engine-media.ts`
+  - `runtime/engine-colours.ts`
+  - `runtime/engine-pages.ts`
+  - `runtime/engine-export.ts`
+  - `runtime/engine-worker.ts`
+  - `runtime/engine-stage.html`
+  - `runtime/engine-tune.ts`
+  - `runtime/host-view.ts`
+  - `runtime/paint-order.ts`
+  - `runtime/pick-box.ts`
+  - `runtime/box-frame.ts`
+  - `core/preview-boxes.ts`
+  - `core/transform-gesture.ts`
+  - `core/camera-moves.ts`
+  - `core/parent-space.ts`
+  - `core/scale-lock.ts`
+  - `runtime/reference.ts`
+  - `runtime/quiet-menu.ts`
+  - `runtime/region.ts`
+  - `core/near.ts`
+  - `core/pick-under.ts`
+  - `core/tsx-text.ts`
+  - `core/place-link.ts`
+  - `core/element-colors.ts`
+  - `ops/stage-server.ts`
+  - `ops/preview-rgba.ts`
+  - `ops/frame-decode.ts`
+  - `ops/stage-query.ts`
 - **FR3** Find craft problems before a person looks.
-  DP3 Rule set: data rules on the document (including motion audited from each preset's measured curve) and layout rules on a painted frame, each with an id, a severity and a fix hint. (`core/lint.ts`, `runtime/inspect.ts`, `core/taste-rules.ts`, `core/design-features.ts`, `core/inertia.ts`, `core/flight-lint.ts`, `core/component-lint.ts`)
+  DP3 Rule set: data rules on the document (including motion audited from each preset's measured curve) and layout rules on a painted frame, each with an id, a severity and a fix hint.
+  - `core/lint.ts`
+  - `runtime/inspect.ts`
+  - `core/taste-rules.ts`
+  - `core/design-features.ts`
+  - `core/inertia.ts`
+  - `core/flight-lint.ts`
+  - `core/component-lint.ts`
   - **FR3.1** Learn what a person wants from what they keep and what they reject.
     DP3.1 Taste rules: good and bad notes measured as features of their layer or scene (motion, text, and colour and layout read from the document), bounds that separate them proposed as rules, accepted rules kept in TASTE.md and checked against the cases they came from.
 - **FR4** Turn a video into pictures and footage without a screen.
-  DP4 Headless renderer: stage pages, stills, contact sheets and parallel video encode. (`ops/render.ts`, `ops/sheet.ts`, `ops/engine-render.ts`, `ops/engine-draw.ts`, `ops/tsx-target.ts`, `ops/cef.ts`, `ops/engine-history.ts`, `ops/engine-preview.ts`, `ops/tsx-compile.ts`, `ops/frame-keys.ts`, `ops/render-jobs.ts`, `ops/proxy-jobs.ts`, `ops/proxy-service.ts`, `ops/render-outputs.ts`, `ops/encode.ts`, `ops/sound-mix.ts`, `ops/sound-tracks.ts`, `ops/frame-grab.ts`, `ops/engine-baked.ts`, `ops/page-frames.ts`, `ops/cache-store.ts`, `ops/covers.ts`, `ops/engine-session.ts`, `ops/engine-page.ts`, `ops/memory-lease.ts`, `ops/chromium.ts`, `ops/presentation-deck.ts`, `ops/presentation-deck-media.ts`, `ops/presentation-deck-components.ts`, `runtime/deck-player.ts`, `runtime/deck-input.ts`, `ops/still-cut.ts`)
+  DP4 Headless renderer: stage pages, stills, contact sheets and parallel video encode.
+  - `ops/render.ts`
+  - `ops/sheet.ts`
+  - `ops/engine-render.ts`
+  - `ops/engine-draw.ts`
+  - `ops/tsx-target.ts`
+  - `ops/cef.ts`
+  - `ops/engine-history.ts`
+  - `ops/engine-preview.ts`
+  - `ops/tsx-compile.ts`
+  - `ops/frame-keys.ts`
+  - `ops/render-jobs.ts`
+  - `ops/proxy-jobs.ts`
+  - `ops/proxy-service.ts`
+  - `ops/render-outputs.ts`
+  - `ops/encode.ts`
+  - `ops/sound-mix.ts`
+  - `ops/sound-tracks.ts`
+  - `ops/frame-grab.ts`
+  - `ops/engine-baked.ts`
+  - `ops/page-frames.ts`
+  - `ops/cache-store.ts`
+  - `ops/covers.ts`
+  - `ops/engine-session.ts`
+  - `ops/engine-page.ts`
+  - `ops/memory-lease.ts`
+  - `ops/chromium.ts`
+  - `ops/presentation-deck.ts`
+  - `ops/presentation-deck-media.ts`
+  - `ops/presentation-deck-components.ts`
+  - `runtime/deck-player.ts`
+  - `runtime/deck-input.ts`
+  - `ops/still-cut.ts`
   - **FR4.1** Look at any part of a video within seconds.
     DP4.1 Ranged preview: a scene or time range at reduced pixel scale, fast encode, plus a strip of frames.
   - **FR4.2** Produce final footage of the whole video or one part.
     DP4.2 Ranged full render: frame-exact, full size, parallel pages.
 - **FR5** Tell whether a project is ready for a person, and catch unintended visual change.
-  DP5 Verification: rules (built in, the taste's, and the project's own written as code over the document and its painted frames) over every composition and asset in both themes, golden frames, one report. (`ops/verify.ts`, `ops/golden.ts`, `ops/frame-diff.ts`, `ops/compare.ts`, `ops/code-rules.ts`)
+  DP5 Verification: rules (built in, the taste's, and the project's own written as code over the document and its painted frames) over every composition and asset in both themes, golden frames, one report.
+  - `ops/verify.ts`
+  - `ops/golden.ts`
+  - `ops/frame-diff.ts`
+  - `ops/compare.ts`
+  - `ops/code-rules.ts`
   - **FR5.2** Never let a failure a person pointed out come back unnoticed.
     DP5.2 Bad examples as regression cases: each guarded by a rule proven to catch it when run on its own, and an error when the judged element reappears unchanged.
   - **FR5.3** Say in numbers how far a stretch of video is from a reference.
     DP5.3 Frame comparison: both reduced to small grey frames, each measured for how much is on screen, where and how sharp; the curves lined up and their arrival, lag and softness compared.
 - **FR8** Let a person direct an agent in conversation, pointing at moments, regions, elements and examples.
-  DP8 Conversations: a store of chats whose messages carry quotes and mentions as data, skills invoked by name, and engines that run a subscribed coding agent or a model on the project's operations through the agent tool server. (`agent/`, `skills/`)
+  DP8 Conversations: a store of chats whose messages carry quotes and mentions as data, skills invoked by name, and engines that run a subscribed coding agent or a model on the project's operations through the agent tool server.
+  - `agent/`
+  - `skills/`
 - **FR10** Show a person what the agents' model calls used and what they cost, by service and model, over time, and how they spent their own time making films.
-  DP10 Usage ledger: one line per model call (engine, service, model, and how much input, cached input and output it took) kept in the MOGA home, and a price per model (built in, overridden by the person) that turns those amounts into money when they are read; beside it, a line per stretch of the person's own time editing or conversing (activity.jsonl), read back a day at a time with those tokens. (`ops/usage.ts`, `ops/pricing.ts`, `ops/activity.ts`)
+  DP10 Usage ledger: one line per model call (engine, service, model, and how much input, cached input and output it took) kept in the MOGA home, and a price per model (built in, overridden by the person) that turns those amounts into money when they are read; beside it, a line per stretch of the person's own time editing or conversing (activity.jsonl), read back a day at a time with those tokens.
+  - `ops/usage.ts`
+  - `ops/pricing.ts`
+  - `ops/activity.ts`
 - **FR11** Let a person see what happened, step by step, when something goes wrong, and hand it to whoever helps them.
-  DP11 Event log: one entry per step (an operation, an agent's turn, tool call or question, an error) with its time, level, the call and turn it belongs to, how long it took and, for an error, a short reference shown beside the message; kept in a ring in each process and a week of daily records in the MOGA home, read back by reference and packed for a bug report with secrets and the home folder taken out. (`core/log.ts`, `ops/log-store.ts`, `ops/log-traces.ts`)
+  DP11 Event log: one entry per step (an operation, an agent's turn, tool call or question, an error) with its time, level, the call and turn it belongs to, how long it took and, for an error, a short reference shown beside the message; kept in a ring in each process and a week of daily records in the MOGA home, read back by reference and packed for a bug report with secrets and the home folder taken out.
+  - `core/log.ts`
+  - `ops/log-store.ts`
+  - `ops/log-traces.ts`
 - **FR12** Learn which parts people use and where they get stuck, only from people who agreed.
-  DP12 Usage analytics: a fixed list of events, each with the names and numbers it may carry (never words a person wrote, a file or a project), derived from the event log and a few the app reports itself; sent anonymously, only after the person said yes once, the answer kept in the MOGA home for every process. (`ops/analytics.ts`)
+  DP12 Usage analytics: a fixed list of events, each with the names and numbers it may carry (never words a person wrote, a file or a project), derived from the event log and a few the app reports itself; sent anonymously, only after the person said yes once, the answer kept in the MOGA home for every process.
+  - `ops/analytics.ts`
 - **FR13** Let only invited people use the released app during the beta, and let anyone without an invitation ask for one.
-  DP13 Beta pass: an invitation code and an email traded with the beta service for a signed pass, kept in the MOGA home with the key that signed it, checked offline until it runs out and traded for a fresh one every few hours (where a revoked member is turned away); the waitlist application sent from the app after a proof of work solved on the person's computer; and the member's own invitation codes to give on. (`ops/beta.ts`, `ops/hub-creator.ts`)
+  DP13 Beta pass: an invitation code and an email traded with the beta service for a signed pass, kept in the MOGA home with the key that signed it, checked offline until it runs out and traded for a fresh one every few hours (where a revoked member is turned away); the waitlist application sent from the app after a proof of work solved on the person's computer; and the member's own invitation codes to give on.
+  - `ops/beta.ts`
+  - `ops/hub-creator.ts`
 - **FR6** Let any actor perform every action through one contract.
-  DP6 Operation registry, and the command line, agent tool server and web interface generated from it. (`ops/registry.ts`, `ops/open-chats.ts`, `ops/market-source.ts`, `core/operation-rpc.ts`, `core/library-rpc.ts`, `core/curve-preset-rpc.ts`, `core/performance-rpc.ts`, `core/missing-media-rpc.ts`, `core/download-rpc.ts`, `core/file-import-rpc.ts`, `core/project-cover-rpc.ts`, `core/render-rpc.ts`, `core/proxy-rpc.ts`, `core/account-rpc.ts`, `core/beta-rpc.ts`, `core/cloud-rpc.ts`, `core/share-rpc.ts`, `core/cloud-renders-rpc.ts`, `core/usage-rpc.ts`, `core/org-rpc.ts`, `core/billing-rpc.ts`, `core/market-rpc.ts`, `core/publish-rpc.ts`, `core/export-rpc.ts`, `core/diagnostics-rpc.ts`, `core/composition-rpc.ts`, `core/edit-rpc.ts`, `core/frame-rpc.ts`, `core/chat-rpc.ts`, `core/chat-turn-rpc.ts`, `core/model-rpc.ts`, `core/tool-panel.ts`, `core/tool-mapping.ts`, `core/tool-recording.ts`, `core/tool-bindings.ts`, `core/tsx-mapping.ts`, `ops/tsx-graph.ts`, `core/tool-functions.ts`, `core/tool-sources.ts`, `core/tool-console.ts`, `core/settings-rpc.ts`, `core/note-rpc.ts`, `core/example-rpc.ts`, `core/change-rpc.ts`, `core/timeline-rpc.ts`, `core/timeline-edit-rpc.ts`, `core/key-shape.ts`, `core/text-animator.ts`, `core/text-convert.ts`, `core/group-layers.ts`, `ops/registry/`, `ops/operation.ts`, `ops/context.ts`, `ops/presence-agent.ts`, `ops/presence-view.ts`, `core/clients.ts`, `ops/item-covers.ts`, `ops/layer-package.ts`, `ops/refs.ts`, `cli/`, `mcp/`, `server/`)
+  DP6 Operation registry, and the command line, agent tool server and web interface generated from it.
+  - `ops/registry.ts`
+  - `ops/open-chats.ts`
+  - `ops/market-source.ts`
+  - `core/operation-rpc.ts`
+  - `core/library-rpc.ts`
+  - `core/curve-preset-rpc.ts`
+  - `core/performance-rpc.ts`
+  - `core/missing-media-rpc.ts`
+  - `core/download-rpc.ts`
+  - `core/file-import-rpc.ts`
+  - `core/project-cover-rpc.ts`
+  - `core/render-rpc.ts`
+  - `core/proxy-rpc.ts`
+  - `core/account-rpc.ts`
+  - `core/beta-rpc.ts`
+  - `core/cloud-rpc.ts`
+  - `core/share-rpc.ts`
+  - `core/cloud-renders-rpc.ts`
+  - `core/usage-rpc.ts`
+  - `core/org-rpc.ts`
+  - `core/billing-rpc.ts`
+  - `core/market-rpc.ts`
+  - `core/publish-rpc.ts`
+  - `core/export-rpc.ts`
+  - `core/diagnostics-rpc.ts`
+  - `core/composition-rpc.ts`
+  - `core/edit-rpc.ts`
+  - `core/frame-rpc.ts`
+  - `core/chat-rpc.ts`
+  - `core/chat-turn-rpc.ts`
+  - `core/model-rpc.ts`
+  - `core/tool-panel.ts`
+  - `core/tool-mapping.ts`
+  - `core/tool-recording.ts`
+  - `core/tool-bindings.ts`
+  - `core/tsx-mapping.ts`
+  - `ops/tsx-graph.ts`
+  - `core/tool-functions.ts`
+  - `core/tool-sources.ts`
+  - `core/tool-console.ts`
+  - `core/settings-rpc.ts`
+  - `core/note-rpc.ts`
+  - `core/example-rpc.ts`
+  - `core/change-rpc.ts`
+  - `core/timeline-rpc.ts`
+  - `core/timeline-edit-rpc.ts`
+  - `core/key-shape.ts`
+  - `core/text-animator.ts`
+  - `core/text-convert.ts`
+  - `core/group-layers.ts`
+  - `ops/registry/`
+  - `ops/operation.ts`
+  - `ops/context.ts`
+  - `ops/presence-agent.ts`
+  - `ops/presence-view.ts`
+  - `core/clients.ts`
+  - `ops/item-covers.ts`
+  - `ops/layer-package.ts`
+  - `ops/refs.ts`
+  - `cli/`
+  - `mcp/`
+  - `server/`
   - **FR6.3** Let people and agents create controls whose edits stay within the chosen project, selection and permission.
     DP6.3 Tool panels: an isolated evaluator returns only a validated control description. The host owns input and checks the panel revision and selection before a single edit.
   - **FR6.1** Let an agent find what bears on a change, read only what matters, and show a person what each change was based on.
@@ -74,17 +433,102 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - **FR6.2** Let several people or agents change the same project independently from one recorded starting point and revisit any earlier result.
     DP6.2 Project branches: operations read a recorded tree with local changes by content hash. An edit advances one named head only if its expected version still holds.
 - **FR7** Let a person watch, scrub, judge and talk about a video.
-  DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations. (`studio/`)
+  DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations.
+  - `studio/`
 - **FR14** Let people find, take and share pieces others made, beyond one computer.
-  DP14 Shared library: an edge service that lists packages, serves each by its content hash, and accepts new versions from writers it trusts; it reads a package exactly as a project does. (`hub/`)
+  DP14 Shared library: an edge service that lists packages, serves each by its content hash, and accepts new versions from writers it trusts; it reads a package exactly as a project does.
+  - `hub/`
 - **FR15** Let people who paid use what their plan includes, and keep people who did not pay from using it.
-  DP15 Accounts and plans: sign-in sessions, each space's plan, seats and quota with the payments applied to it, and the device seat (sign-in session, fingerprint and network) that a plan's device limit counts. (`hub/base.ts`, `hub/audit.ts`, `hub/who.ts`, `hub/workos.ts`, `hub/space.ts`, `hub/space-projects.ts`, `hub/space-renders.ts`, `hub/space-personal.ts`, `hub/people.ts`, `hub/space-audit.ts`, `hub/legacy.ts`, `hub/ledger.ts`, `hub/billing.ts`, `hub/billing-live.ts`, `hub/billing-dodo.ts`, `hub/billing-pay.ts`, `hub/org-life.ts`, `hub/org-pay.ts`, `hub/sub-life.ts`, `hub/orgs.ts`, `hub/plans.ts`, `ops/hub-billing.ts`, `ops/hub-orgs.ts`, `hub/room-seat.ts`)
+  DP15 Accounts and plans: sign-in sessions, each space's plan, seats and quota with the payments applied to it, and the device seat (sign-in session, fingerprint and network) that a plan's device limit counts.
+  - `hub/base.ts`
+  - `hub/audit.ts`
+  - `hub/who.ts`
+  - `hub/workos.ts`
+  - `hub/space.ts`
+  - `hub/space-projects.ts`
+  - `hub/space-renders.ts`
+  - `hub/space-personal.ts`
+  - `hub/people.ts`
+  - `hub/space-audit.ts`
+  - `hub/legacy.ts`
+  - `hub/ledger.ts`
+  - `hub/billing.ts`
+  - `hub/billing-live.ts`
+  - `hub/billing-dodo.ts`
+  - `hub/billing-pay.ts`
+  - `hub/org-life.ts`
+  - `hub/org-pay.ts`
+  - `hub/sub-life.ts`
+  - `hub/orgs.ts`
+  - `hub/plans.ts`
+  - `ops/hub-billing.ts`
+  - `ops/hub-orgs.ts`
+  - `hub/room-seat.ts`
 - **FR16** Keep a person's projects and media safe beyond one computer, within the space their plan gives.
-  DP16 Cloud storage: media in content-addressed chunks, a reservation before each upload, cloud saves, cloud renders (a render's video kept in a space to download), a project's life from live to gone, and read-only public links. (`hub/projects.ts`, `hub/renders.ts`, `hub/project-life.ts`, `hub/at-rest.ts`, `hub/keyring.ts`, `hub/shares.ts`, `hub/project-delete.ts`, `hub/carry-over.ts`, `hub/room-meta.ts`, `hub/room-share.ts`, `ops/cloud.ts`, `ops/sync-kinds.ts`, `ops/sync-source-kinds.ts`, `ops/cloud-parallel.ts`, `ops/cloud-renders.ts`, `ops/cloud-share.ts`, `ops/media-state.ts`, `ops/media-machine.ts`)
+  DP16 Cloud storage: media in content-addressed chunks, a reservation before each upload, cloud saves, cloud renders (a render's video kept in a space to download), a project's life from live to gone, and read-only public links.
+  - `hub/projects.ts`
+  - `hub/renders.ts`
+  - `hub/project-life.ts`
+  - `hub/at-rest.ts`
+  - `hub/keyring.ts`
+  - `hub/shares.ts`
+  - `hub/project-delete.ts`
+  - `hub/carry-over.ts`
+  - `hub/room-meta.ts`
+  - `hub/room-share.ts`
+  - `ops/cloud.ts`
+  - `ops/sync-kinds.ts`
+  - `ops/sync-source-kinds.ts`
+  - `ops/cloud-parallel.ts`
+  - `ops/cloud-renders.ts`
+  - `ops/cloud-share.ts`
+  - `ops/media-state.ts`
+  - `ops/media-machine.ts`
 - **FR17** Let several devices and people edit one project at once without losing anyone's change.
-  DP17 Live sync: one room per project that orders every change, the copy on each device that keeps its own changes on top of the room's, who is on the project now, the Hub's signed-in MCP server through which an agent with no MOGA of its own reaches a cloud project, and the edge entry that routes every request to the Hub. (`hub/room.ts`, `hub/room-access.ts`, `hub/room-asks.ts`, `hub/oauth.ts`, `hub/mcp-projects.ts`, `hub/engine.ts`, `hub/room-apply.ts`, `hub/room-check.ts`, `hub/room-keep.ts`, `hub/edge.ts`, `hub/local.ts`, `hub/worker.ts`, `ops/live-sync.ts`, `ops/live-copy.ts`, `ops/live-asks.ts`, `ops/live-tsx.ts`, `ops/tsx-parse.ts`, `ops/format-load.ts`, `ops/tsx-exchange.ts`, `ops/tsx-meta.ts`, `core/tsx-meta.ts`, `ops/tsx-list.ts`, `ops/tsx-components.ts`, `ops/tsx-nodes.ts`, `ops/tsx-definitions.ts`, `ops/tsx-presets.ts`, `ops/live-link.ts`, `ops/live-answer.ts`, `ops/live-files.ts`, `ops/live-stamps.ts`, `ops/live-options.ts`, `ops/live-over.ts`, `ops/live-undo.ts`, `ops/live-keep.ts`, `ops/live-turn.ts`, `ops/presence.ts`, `ops/presence-live.ts`, `ops/project-link.ts`, `ops/cloud-sync.ts`)
+  DP17 Live sync: one room per project that orders every change, the copy on each device that keeps its own changes on top of the room's, who is on the project now, the Hub's signed-in MCP server through which an agent with no MOGA of its own reaches a cloud project, and the edge entry that routes every request to the Hub.
+  - `hub/room.ts`
+  - `hub/room-access.ts`
+  - `hub/room-asks.ts`
+  - `hub/oauth.ts`
+  - `hub/mcp-projects.ts`
+  - `hub/engine.ts`
+  - `hub/room-apply.ts`
+  - `hub/room-check.ts`
+  - `hub/room-keep.ts`
+  - `hub/edge.ts`
+  - `hub/local.ts`
+  - `hub/worker.ts`
+  - `ops/live-sync.ts`
+  - `ops/live-copy.ts`
+  - `ops/live-asks.ts`
+  - `ops/live-tsx.ts`
+  - `ops/tsx-parse.ts`
+  - `ops/format-load.ts`
+  - `ops/tsx-exchange.ts`
+  - `ops/tsx-meta.ts`
+  - `core/tsx-meta.ts`
+  - `ops/tsx-list.ts`
+  - `ops/tsx-components.ts`
+  - `ops/tsx-nodes.ts`
+  - `ops/tsx-definitions.ts`
+  - `ops/tsx-presets.ts`
+  - `ops/live-link.ts`
+  - `ops/live-answer.ts`
+  - `ops/live-files.ts`
+  - `ops/live-stamps.ts`
+  - `ops/live-options.ts`
+  - `ops/live-over.ts`
+  - `ops/live-undo.ts`
+  - `ops/live-keep.ts`
+  - `ops/live-turn.ts`
+  - `ops/presence.ts`
+  - `ops/presence-live.ts`
+  - `ops/project-link.ts`
+  - `ops/cloud-sync.ts`
 - **FR9** Let someone try the whole loop (ask for a video, watch it change, take it home) with nothing to install.
-  DP9 Browser trial: the operation registry, the stage and the export running in one tab on an in-memory copy of the project kept in browser storage, driven by an agent on the person's own model key, served by a stateless edge worker that only relays providers browsers cannot reach; and the same registry in the Hub's Worker, on an in-memory copy of a cloud project's files, for the signed-in MCP server. (`web/`, `hub/engine/`)
+  DP9 Browser trial: the operation registry, the stage and the export running in one tab on an in-memory copy of the project kept in browser storage, driven by an agent on the person's own model key, served by a stateless edge worker that only relays providers browsers cannot reach; and the same registry in the Hub's Worker, on an in-memory copy of a cloud project's files, for the signed-in MCP server.
+  - `web/`
+  - `hub/engine/`
 
 ## Design matrix
 

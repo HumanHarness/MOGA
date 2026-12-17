@@ -41,10 +41,24 @@ The last two rows are the same idea, and the last one runs MOGA's own merge code
 
 ## Who writes it
 
-People in an editor, agents through MCP or a file tool, the Studio's timeline (as splices, [write-back](gpu-engine.md#how-write-back-finds-the-source-spans-not-a-reprint)),
+People in an editor, agents with file tools, the Studio's timeline (as splices, [write-back](gpu-engine.md#how-write-back-finds-the-source-spans-not-a-reprint)),
 and converters. All four write the same files and get the same errors. Everything a project draws is written in it:
 films, compositions nested in films, components, and reusable elements; "everything is code" means there is no second,
 hidden representation a person or agent must also edit.
+
+### Reading a timeline in a conversation
+
+MOGA’s built-in `read` accepts `detail: "overview"` on composition files. A long keyframe list switches the
+default read and the source in the opening message to this view. It gives source lines, times on the composition
+clock, element paths and attributes, with a count in place of each list of keys. The file stays unchanged.
+
+- Combine `track`, `elements` (ids or paths, including clips) and `from` or `to` in seconds. The interval includes
+  its first frame and excludes its last boundary. An overlap is enough. Children use the clock of their parent.
+  Keep uncertain timing in the results with a question mark so an expression cannot silently hide a possible match.
+- `detail: "full"` returns source for the selected elements. The parser’s UTF-8 byte spans separate siblings even
+  if they share a line. To page through long source, keep the filters and pass the returned line and column
+  (`offset` and `column`, both starting at one, columns in UTF-16 units). An unfiltered read by line works even
+  when a file has a syntax error. Only quote original source in an edit.
 
 <a id="layout"></a>
 
@@ -435,8 +449,8 @@ migrating it.
   in their own editor; `moga check`, `moga preview compositions/launch.tsx --at 2.5`, `moga render`. The Studio opens
   the same folder.
 - **An agent**: the spec, the element table and the error codes are served where agents already look: `read_spec`
-  on the Hub's MCP server, `/llms.txt`, and the `component` skill; `moga mcp` gives them `check_source` and `look`.
-  An agent edits files with its own file tools or through operations; both land in the same files and the same sync.
+  on the Hub's MCP server, `/llms.txt`, and the `component` skill. With local `moga mcp`, agents use their own file
+  tools to read and edit the composition, then call `lint` to check the change and `look` to inspect frames.
 - **Sharing**: a component or a composition is published as a package, as today ([packages](../../AGENTS.md)); the
   Hub's page for it shows it playing from the same source.
 
@@ -581,7 +595,7 @@ of layout or of anything that compiles the same keeps every cached frame.
 - `core/tsx-tree.ts`: the tree's types and the canonical printer (width 120; attributes id first, then by name, until
   the engine declares an order per element). Pure: the room and every copy can load it.
 - `ops/tsx-parse.ts`: reads a file into its tree with the engine's own reader, the `moga-format` crate
-  (`engine/format`) as Wasm, committed in `engine/format/dist/` and checked against the crate by CI's format job.
+  (`engine/format`) as Wasm in `engine/format/dist/`, built by `pnpm install` (`scripts/format-wasm.ts`) and not committed.
   Node, the CLI bundle and the web version run the same module; `printTsx` is the engine's printer, byte for byte
   `printTree`. `test/format-wasm.test.ts` checks it gives the tree and the errors oxc's ESTree read gave in TypeScript
   (`test/oxc-tsx-oracle.ts`) on every TSX file in the repo and on 600 broken ones. The web version loads it (926 KB,

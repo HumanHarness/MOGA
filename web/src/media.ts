@@ -6,9 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Buffer } from 'buffer';
 import { VideoSampleSink, type Input, type VideoSample } from 'mediabunny';
-import { frameShown, inputOf as open, probeMedia, readAhead, readFacts, untagged } from './media-read.ts';
+import { stillOf, frameShown, inputOf as open, probeMedia, readAhead, readFacts, untagged } from './media-read.ts';
 
-const MEDIA = /\.(mp4|mov|webm|m4v|mkv|mp3|wav|m4a|aac|ogg|flac|png|jpe?g|webp|gif|avif|bmp)$/i;
+const MEDIA = /\.(mp4|mov|webm|m4v|mkv|mxf|mp3|wav|m4a|aac|ogg|flac|png|jpe?g|webp|gif|avif|bmp)$/i;
 
 /** Reads one file's facts for probeMedia and the ffprobe stand-in (a video the tab just exported, which ready() never
  * saw). */
@@ -134,10 +134,12 @@ async function frameAt(f: string, c: Cursor, fps: number, n: number): Promise<Ui
 export async function mediaStill(
   f: string,
   out: string,
-  o: { t?: number; region?: { x: number; y: number; w: number; h: number }; crop?: boolean } = {},
+  o: { colour?: string; t?: number; region?: { x: number; y: number; w: number; h: number }; crop?: boolean } = {},
 ): Promise<string> {
   if (o.t === undefined) return f;
-  const jpg = await footage(f, 1000, Math.round(o.t * 1000));
+  const jpg = o.colour
+    ? await stillOf({ file: f }, { at: o.t, width: 1920, format: 'jpeg', colour: o.colour })
+    : await footage(f, 1000, Math.round(o.t * 1000));
   let bytes: Uint8Array = jpg;
   const r = o.region;
   if (r) {

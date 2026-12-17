@@ -62,7 +62,8 @@ test('desktop chat and external MCP see a peer working, its project changes and 
     ],
     'private-computer',
   );
-  const input = { repo: REPO, projectDir: b.dir, conversation: 'mychat', system: '', prompt: '' };
+  const conversation = b.ctx.chats.create('api', 'main').id;
+  const input = { repo: REPO, projectDir: b.dir, conversation, system: '', prompt: '' };
   const chat = mcpTools({ ...input, turn: 'm1' });
   const external = mcpTools(input);
   t.after(() => {
@@ -82,7 +83,8 @@ test('desktop chat and external MCP see a peer working, its project changes and 
     };
     const active = await read('presence');
     assert.equal(active.scope, 'studio');
-    assert.doesNotMatch(JSON.stringify(active), /private-|mychat/);
+    assert.doesNotMatch(JSON.stringify(active), /private-/);
+    assert.ok(!JSON.stringify(active).includes(conversation));
     assert.ok(active.participants.some((p: { kind: string; where?: { t: number } }) => p.kind === 'person' && p.where?.t === 0));
     assert.ok(
       active.participants.some((p: { state: string; where?: { elements: string[] } }) => p.state === 'editing' && p.where?.elements?.[0] === 'layer/bar'),
@@ -90,7 +92,7 @@ test('desktop chat and external MCP see a peer working, its project changes and 
     for (const op of ['presence_set', 'get_chat']) {
       const r = await client.call('run', { name: op, input: {} });
       assert.equal(r.ok, false, op);
-      assert.match(r.text, /for the person/);
+      assert.match(r.text, /the person's/);
     }
     const [c] = await read('history', { composition: 'main' });
     assert.ok(c.synced);

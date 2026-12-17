@@ -115,7 +115,9 @@ function scrollToParam(key: string) {
     .then(([box, at]) => {
       if (!box || !at || state.pending !== key || state.refs.get(key) !== row) return;
       state.pending = '';
-      view.scrollTo({ y: Math.max(0, state.offset + at.pagePosition.y - box.pagePosition.y - (key.endsWith('/lens') ? 116 : 28)), animated: false });
+      // Center a linked row in the available space, with room for its group and neighboring values.
+      const inset = Math.max(0, (box.bounds.size.height - at.bounds.size.height) / 2);
+      view.scrollTo({ y: Math.max(0, state.offset + at.pagePosition.y - box.pagePosition.y - inset), animated: false });
     })
     .catch(() => {});
 }

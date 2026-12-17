@@ -260,8 +260,8 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
       settingSources: ['user', 'project', 'local'],
       ...(i.model ? { model: i.model } : {}),
       allowedTools: ['mcp__moga'],
-      // a conversation in a mode (compose, edit) has MOGA's few tools alone, none of Claude Code's own
-      ...(i.mode === 'compose' || i.mode === 'edit' ? { tools: [] } : {}),
+      // In compose and edit, MCP supplies the reads and Claude Code edits the composition's file.
+      ...(i.mode === 'compose' || i.mode === 'edit' ? { tools: ['Read', 'Edit', 'Write'] } : {}),
       // the product's codebases are part of the workspace: reading its components and tokens needs no question
       ...(i.dirs?.length ? { additionalDirectories: i.dirs } : {}),
       permissionMode: 'default',
@@ -537,7 +537,7 @@ export const DEEPSEEK = {
 /** MOGA's operations as functions, from the MCP server a person's own agent would use, the file tools, and asking the
  * person (ask.ts). */
 export const desktopTools = (i: TurnInput): Tools => {
-  const all = joinTools(joinTools(mcpTools(i), fileTools(i, { shell: true })), askTools(i));
+  const all = joinTools(joinTools(mcpTools(i), fileTools(i, { shell: false })), askTools(i));
   return i.tools ? joinTools(i.tools, all) : all;
 };
 /** MOGA's operations as functions, from the MCP server a person's own agent would use. */

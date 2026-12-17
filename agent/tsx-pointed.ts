@@ -4,6 +4,7 @@
 // own). Only the elements the person picked bring their lines; the others on screen are one line each, so the agent can
 // act without reading the file and is not sent what it does not need. How much each part gives is POINT_STYLE, measured
 // live by scripts/agent-pointed-ab.ts.
+import { denseTree, overview } from './tsx-read.ts';
 import { elementTimeAttrs } from '../ops/where.ts';
 import type { WhereElement } from '../core/types.ts';
 import { tsxLive, tsxPlaceOf, type TsxPlace, type TsxWhere } from '../ops/tsx-where.ts';
@@ -65,11 +66,12 @@ const linesAttr = (e: TsxPlace) => (e.to > e.from ? `${e.from}-${e.to}` : `${e.f
 
 /** The lines that write an element, numbered as the style says, cut at style.lines. */
 function sourceOf(w: TsxWhere, e: TsxPlace, style: PointStyle): string {
+  if (denseTree(w.source, w.tree)) return overview(w.source, { elements: [e.path.join('/')] }, 4000, w.tree);
   const all = w.source.split('\n');
   const until = Math.min(e.to, e.from + style.lines - 1);
   const width = String(until).length;
   const out = all.slice(e.from - 1, until).map((l, i) => (style.numbered ? `${String(e.from + i).padStart(width)}|${l}` : l));
-  if (until < e.to) out.push(`… (to line ${e.to}: read_tsx reads the rest)`);
+  if (until < e.to) out.push(`… (to line ${e.to}: read the remaining lines with offset)`);
   return out.join('\n');
 }
 

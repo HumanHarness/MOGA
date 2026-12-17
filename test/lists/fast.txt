@@ -23,6 +23,7 @@ test/cache-store.test.ts
 test/call-touches.test.ts
 test/callouts.test.ts
 test/camera-pad.test.ts
+test/camera-tools-monkey.test.ts
 test/camera-view.test.ts
 test/carry-over.test.ts
 test/cef-download.test.ts
@@ -140,6 +141,7 @@ test/graph-find.test.ts
 test/graph-gesture.test.ts
 test/graph-layout.test.ts
 test/graph-model.test.ts
+test/header-fit.test.ts
 test/held-value.test.ts
 test/held-writes-lint.test.ts
 test/held.test.ts
@@ -165,7 +167,6 @@ test/hub-review.test.ts
 test/hub-shares.test.ts
 test/hub-sign-out.test.ts
 test/hub-source.test.ts
-test/layer-package.test.ts
 test/hub-space.test.ts
 test/hub-tags.test.ts
 test/hub-thumbs.test.ts
@@ -185,6 +186,7 @@ test/keyframe-sync.test.ts
 test/kinetic-type.test.ts
 test/labels.test.ts
 test/launch.test.ts
+test/layer-package.test.ts
 test/ledger.test.ts
 test/library-sort.test.ts
 test/library.test.ts
@@ -328,6 +330,7 @@ test/source-packages.test.ts
 test/space-audit.test.ts
 test/space-personal.test.ts
 test/space-projects.test.ts
+test/speech.test.ts
 test/stage-look.test.ts
 test/state-tables.test.ts
 test/studio-base64.test.ts

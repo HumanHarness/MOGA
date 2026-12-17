@@ -63,7 +63,7 @@ import { pickClip, DepthSwitches, CameraShade, cameraMenu } from './timeline-dep
 import { GAP, HeaderGap, headWidth } from './timeline-gap';
 import { LaneCurves } from './timeline-curves';
 import { clipMenu } from './timeline-clip-menu';
-import { ColumnHeads, query, TimelineSearch, TimelineTools } from './timeline-header';
+import { ColumnHeads, query, timelineHeader } from './timeline-header';
 import { trackMenu } from './timeline-track-menu';
 import { FolderStripes, LaneTrack, ROW_GAP } from './timeline-folder';
 import { laneDrop } from './timeline-drop';
@@ -107,8 +107,7 @@ onScope(() => {
     place: 'sub',
     order: 5,
     render: () => <TimelinePane />,
-    lead: () => <TimelineSearch />,
-    actions: () => <TimelineTools />,
+    header: timelineHeader,
   });
 });
 

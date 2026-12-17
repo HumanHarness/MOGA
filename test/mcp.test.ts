@@ -8,10 +8,10 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { registry } from '../ops/registry.ts';
 import { REPO, tmpProject } from './helpers.ts';
-import { REPLACED, STUDIO_ONLY } from '../agent/toolset.ts';
+import { AGENT_OPS, OUTSIDE_OPS } from '../agent/toolset.ts';
 import { MCP_CORE } from '../mcp/server.ts';
 
-test('MCP lists one tool per job: every operation but the Studio-only ones and those another covers, with its schema and what it does to the world', async () => {
+test('MCP lists exactly the allowed operations with their schemas and annotations', async () => {
   const dir = tmpProject();
   const client = new Client({ name: 'moga-test', version: '0' });
   await client.connect(
@@ -25,24 +25,23 @@ test('MCP lists one tool per job: every operation but the Studio-only ones and t
     const { tools } = await client.listTools();
     assert.deepEqual(
       tools.map((t) => t.name).sort(),
-      ['use_project', ...registry.operations.filter((o) => !STUDIO_ONLY.has(o.name) && !(o.name in REPLACED)).map((o) => o.name)].sort(),
+      ['use_project', ...registry.operations.filter((o) => AGENT_OPS.has(o.name) || OUTSIDE_OPS.has(o.name)).map((o) => o.name)].sort(),
     );
     const hints = (name: string) => tools.find((t) => t.name === name)!.annotations;
-    assert.deepEqual(hints('get_composition'), { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    assert.deepEqual(hints('timeline'), { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     assert.equal(hints('history')!.readOnlyHint, true);
-    assert.equal(hints('snapshot')!.readOnlyHint, false);
-    assert.equal(hints('snapshot')!.idempotentHint, false);
+    assert.equal(hints('note')!.readOnlyHint, false);
     // writes outside the history (a job, a file in out/) is not read-only either
     assert.equal(hints('jobs')!.readOnlyHint, false);
     assert.equal(hints('export_item')!.readOnlyHint, false);
-    assert.deepEqual(hints('remove'), { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false });
-    assert.equal(hints('put_composition')!.idempotentHint, true);
-    // the element-by-element edits are the person's: an agent edits the composition's file
-    assert.ok(!tools.some((t) => t.name === 'edit_elements'));
+    // the element-by-element edits and whole-file writes are the person's: an agent edits the composition's file
+    for (const n of ['edit_elements', 'put_composition', 'get_composition', 'new_composition']) assert.ok(!tools.some((t) => t.name === n), n);
     assert.equal(hints('hub_import')!.openWorldHint, true);
     assert.equal(hints('search')!.readOnlyHint, true);
-    // one that another covers still runs when named
-    assert.equal((await client.callTool({ name: 'list_compositions', arguments: {} })).isError, undefined);
+    // one that another covers answers with that one
+    const covered = await client.callTool({ name: 'list_compositions', arguments: {} });
+    assert.equal(covered.isError, true);
+    assert.match((covered.content as { text: string }[])[0].text, /use search/);
     // the person's own operations are not reachable by name either
     const studio = await client.callTool({ name: 'review_change', arguments: {} });
     assert.equal(studio.isError, true);
@@ -50,14 +49,11 @@ test('MCP lists one tool per job: every operation but the Studio-only ones and t
     assert.deepEqual(JSON.parse(((await client.callTool({ name: 'pending_changes', arguments: {} })).content as { text: string }[])[0].text), []);
     const lint = await client.callTool({ name: 'lint', arguments: { composition: 'teaser', render: false } });
     assert.equal(JSON.parse((lint.content as { text: string }[])[0].text).errors, 0);
-    const bad = await client.callTool({ name: 'get_asset', arguments: { name: 'missing' } });
+    const bad = await client.callTool({ name: 'lookup', arguments: { ref: 'asset:missing' } });
     assert.equal(bad.isError, true);
-    // what it changes waits for review as one batch, named after the program that connected
+    // what it changes in the file waits for review as one batch, named after the program that connected
     const teaser = path.join(dir, 'compositions/teaser.tsx');
-    await client.callTool({
-      name: 'put_composition',
-      arguments: { name: 'teaser', tsx: fs.readFileSync(teaser, 'utf8').replace('Tobs teaser', 'Tobs teaser!') },
-    });
+    fs.writeFileSync(teaser, fs.readFileSync(teaser, 'utf8').replace('Tobs teaser', 'Tobs teaser!'));
     const waiting = await client.callTool({ name: 'pending_changes', arguments: {} });
     const history = await client.callTool({ name: 'history', arguments: { pending: true } });
     assert.deepEqual(history.content, waiting.content);
@@ -89,13 +85,24 @@ test("by default MCP lists the core tools, with load_tools and run for the rest,
     assert.deepEqual([placement.now.x, placement.now.y], [960, 540]);
     assert.ok(placement.params.some((p: { prop: string; keyable: boolean }) => p.prop === 'x' && p.keyable));
     const load = tools.find((t) => t.name === 'load_tools')!;
-    assert.match(load.description!, /Versions: history, snapshot, restore, undo, redo/);
+    assert.match(load.description!, /Versions: history, pin/);
     assert.match(
-      text(await client.callTool({ name: 'load_tools', arguments: { names: ['undo', 'nope'] } })),
-      /^undo: Take back[\s\S]*input: \{[\s\S]*no such operation: nope/,
+      text(await client.callTool({ name: 'load_tools', arguments: { names: ['pin', 'undo', 'nope'] } })),
+      /^pin: Freeze[\s\S]*input: \{[\s\S]*undo is the person's[\s\S]*no such operation: nope/,
     );
-    const undo = await client.callTool({ name: 'run', arguments: { name: 'history', input: {} } });
-    assert.equal(undo.isError, undefined);
+    const history = await client.callTool({ name: 'run', arguments: { name: 'history', input: {} } });
+    assert.equal(history.isError, undefined);
+    for (const name of ['get_composition', 'put_composition', 'new_composition', 'edit_elements', 'nest_composition', 'use_template']) {
+      const direct = await client.callTool({ name, arguments: {} });
+      assert.equal(direct.isError, true);
+      assert.match(text(direct), /use read|change the composition's file/);
+      const indirect = await client.callTool({ name: 'run', arguments: { name, input: {} } });
+      assert.equal(indirect.isError, true);
+      assert.match(text(indirect), /use read|change the composition's file/);
+      const batch = await client.callTool({ name: 'run', arguments: { calls: [{ name: 'info' }, { name, input: {} }] } });
+      assert.equal(batch.isError, true);
+      assert.match(text(batch), /^2\/2 .*: nothing ran\. .*?(use read|change the composition's file)/);
+    }
     // a listed-later tool still runs when called by its own name
     assert.equal((await client.callTool({ name: 'info', arguments: {} })).isError, undefined);
     assert.equal((await client.callTool({ name: 'run', arguments: { name: 'run', input: {} } })).isError, true);
@@ -122,9 +129,16 @@ test("by default MCP lists the core tools, with load_tools and run for the rest,
     });
     assert.equal(batch.isError, true);
     const parts = (batch.content as { text: string }[]).map((c) => c.text);
-    assert.match(parts[0], /^1\/3 info: \{/);
-    assert.match(parts[1], /^2\/3 nope: /);
-    assert.equal(parts[2], 'stopped: history did not run');
+    assert.equal(parts.length, 1);
+    assert.match(parts[0], /^2\/3 nope: nothing ran/);
+    // A valid request may still fail at runtime, for example on a missing item.
+    const runtime = await client.callTool({
+      name: 'run',
+      arguments: { calls: [{ name: 'info' }, { name: 'camera_rig', input: { composition: 'missing' } }, { name: 'history' }] },
+    });
+    assert.ok(runtime.isError);
+    assert.match(text(runtime), /^1\/3 info: /);
+    assert.equal((runtime.content as { text: string }[])[2]!.text, 'stopped: history did not run');
   } finally {
     await client.close();
   }
@@ -149,19 +163,17 @@ test('one MCP server, set up anywhere, picks a project, makes one and imports in
   };
   try {
     // no project anywhere yet: it says how to pick one
-    assert.match((await call('list_compositions')).error!, /use_project/);
+    assert.match((await call('search', { kind: 'composition' })).error!, /use_project/);
     // a project it is pointed at by folder
     const demo = tmpProject();
     const used = (await call('use_project', { project: demo })).value;
     assert.ok(used.compositions.includes('teaser'));
-    assert.ok((await call('list_compositions')).value.some((c: any) => (c.name ?? c) === 'teaser'));
+    const names = async () => (await call('search', { kind: 'composition' })).value.map((c: any) => c.name ?? c.id);
+    assert.ok((await names()).includes('teaser'));
     // a new one, with its main composition: the tools after it work there
     const made = (await call('new_project', { name: 'Promo', dir: path.join(home, 'promo') })).value;
     assert.equal(made.composition, 'main');
-    assert.deepEqual(
-      (await call('list_compositions')).value.map((c: any) => [c.name, c.title, c.elements]),
-      [['main', 'Main', 0]],
-    );
+    assert.deepEqual(await names(), ['main']);
     // a file on this computer, imported by its path
     const png = path.join(nowhere, 'shot.png');
     fs.writeFileSync(png, Buffer.from('89504e470d0a1a0a', 'hex'));
@@ -246,19 +258,23 @@ test('an edit answers an outside agent with ok and what it needs next, never the
     const text = (r: Record<string, unknown>) => (r.content as { text: string }[])[0].text;
     // the project opens in TSX with the first call
     await client.callTool({ name: 'lint', arguments: { composition: 'teaser', render: false } });
+    // the agent edits the file with its own tools; its next call (lint) records that as its version and names it, so
+    // a reply can cite it (<mention kind="commit" id="…"/>)
     const file = path.join(project, 'compositions/teaser.tsx');
-    const res = await client.callTool({
-      name: 'put_composition',
-      arguments: { name: 'teaser', tsx: fs.readFileSync(file, 'utf8').replace('Tobs teaser', 'Tobs teaser!') },
-    });
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('Tobs teaser', 'Tobs teaser!'));
+    const res = await client.callTool({ name: 'lint', arguments: { composition: 'teaser', render: false } });
     const answer = JSON.parse(text(res));
-    assert.equal(answer.ok, true);
-    assert.ok(text(res).length < 600, text(res));
-    // it names the version it made, so a reply can cite it (<mention kind="commit" id="…"/>)
+    assert.equal(answer.errors, 0);
     const made = await client.callTool({ name: 'history', arguments: {} });
-    assert.equal(answer.commit, (JSON.parse(text(made)) as { id: string }[])[0]!.id);
-    const bad = await client.callTool({ name: 'put_composition', arguments: { name: 'teaser', tsx: '<Composition' } });
-    assert.equal(bad.isError, true);
+    const [last] = JSON.parse(text(made)) as { id: string; op: string; author: { client?: string } }[];
+    assert.equal(answer.commit, last!.id);
+    assert.equal(last!.op, 'files');
+    assert.equal(last!.author.client, 'moga-test');
+    // a file that does not compile: lint says what to fix
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('width={1920}', 'width={1921}'));
+    const odd = JSON.parse(text(await client.callTool({ name: 'lint', arguments: { composition: 'teaser', render: false } })));
+    assert.equal(odd.errors, 1);
+    assert.match(JSON.stringify(odd.issues), /odd-size/);
   } finally {
     await client.close();
   }

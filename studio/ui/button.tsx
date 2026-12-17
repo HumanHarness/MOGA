@@ -1,7 +1,7 @@
 // M3 buttons on nsh/base Button: filled, tonal, outlined and text; icon buttons standard, tonal and filled.
 // Pill shaped (M3 Expressive), 40 pt tall, label-large type. Pages pick a variant; they never style a button.
 import { DISABLED } from './cursors';
-import { LayoutAnimation, signal, Text, View, type Accessor } from 'nsh';
+import { context, LayoutAnimation, signal, Text, View, type Accessor } from 'nsh';
 import { Button as BaseButton, Tooltip } from 'nsh/base';
 import { menuShowing } from './menu';
 import { Icon, type IconName, type Tone } from './icon';
@@ -166,6 +166,9 @@ export function Hint(props: { children: string; off?: boolean }) {
   );
 }
 
+/** A single icon action moved into a menu shows its existing accessible name beside the icon. */
+export const ButtonWords = context(false);
+
 export function IconButton(props: {
   icon: IconName;
   label: string;
@@ -202,7 +205,8 @@ export function IconButton(props: {
         : v() === 'danger'
           ? 'bad-foreground'
           : (props.tone ?? 'muted-foreground');
-  const box = props.size === 'sm' ? 'h-8 w-8' : props.size === 'lg' ? 'h-11 w-11' : 'h-10 w-10';
+  const words = ButtonWords();
+  const box = words ? 'h-9 flex-row gap-(--space-3) px-(--space-3)' : props.size === 'sm' ? 'h-8 w-8' : props.size === 'lg' ? 'h-11 w-11' : 'h-10 w-10';
   return (
     <BaseButton
       ref={spot(props.testID, () => (props.disabled ? undefined : props.onPress))}
@@ -220,6 +224,13 @@ export function IconButton(props: {
       <View>
         <Icon name={props.icon} size={props.size === 'sm' ? 16 : 20} tone={tone()} />
       </View>
+      {words ? (
+        <Text
+          class={`text-(length:--type-body-medium) ${props.selected || v() === 'filled' ? 'text-primary-foreground' : v() === 'tonal' ? 'text-secondary-foreground' : 'text-foreground'}`}
+        >
+          {props.label}
+        </Text>
+      ) : null}
     </BaseButton>
   );
 }

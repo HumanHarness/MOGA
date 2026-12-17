@@ -716,3 +716,67 @@ export function checkOrbit(server: string, colorScheme: 'dark' | 'light', reopen
     120000,
   );
 }
+
+export function checkCameraAgent(server: string, colorScheme: 'dark' | 'light', reopen: boolean, replyId: string) {
+  test('Kiko · camera links ' + (reopen ? 'reopen' : 'undo and redo'), async () => {
+    const app = await open('./kiko-entry.tsx', {
+      platform: 'macos',
+      locale: 'zh-CN',
+      colorScheme,
+      network: 'live',
+      width: 1540,
+      height: 1050,
+      storage: {
+        'moga.server': server,
+        'moga.ask-analytics': 'off',
+        'moga.launcher': 'off',
+        'moga.settings': JSON.stringify({ ui: 'zh-CN' }),
+        'moga.tabs': JSON.stringify({ width: 330 }),
+        'moga.layout.v2': JSON.stringify({
+          layout: {
+            t: 'split',
+            id: 'root',
+            axis: 'row',
+            kids: [stack('chat'), { t: 'split', id: 'work', axis: 'col', kids: [stack('preview'), stack('timeline')] }],
+          },
+          fronts: {},
+          sizes: { root: [390, 1115], work: [630, 350] },
+          homes: {},
+          floating: [],
+        }),
+      },
+    });
+    const shot = async (name: string) => {
+      await app.wait(750);
+      await app.screenshot('../out/studio-nsh/kiko-' + name + '.png');
+    };
+
+    await app.waitFor('id:rail-chat', { timeout: 60000 });
+    await app.keyboard.press('f6');
+    await app.waitFor('id:timeline-head-row-orbit', { timeout: 30000 });
+    await app.wait(1400);
+    if (app.shows('id:error-notice-close')) await app.press('id:error-notice-close');
+    const prefix = 'camera-agent-' + colorScheme + '-';
+    await shot(prefix + 'chat');
+    await app.waitFor('id:reply-place-' + replyId + '-0', { timeout: 10000 });
+    await app.press('id:reply-place-' + replyId + '-0');
+    await app.wait(950);
+    await shot(prefix + 'lens');
+    expect(app.shows('id:tsx-value-orbit-lens-field')).toBe(true);
+    await app.press('id:reply-place-' + replyId + '-1');
+    await app.wait(950);
+    await shot(prefix + (reopen ? 'reopen' : 'key'));
+    expect(app.shows('id:tsx-value-pivot-rotateY-field')).toBe(true);
+    expect(app.texts()).toContain('30');
+    expect(app.shows('id:graph-show-trace')).toBe(false);
+    if (reopen) return;
+    await app.press('id:playbar-undo');
+    await app.wait(1300);
+    await shot(prefix + 'undo');
+    expect(app.shows('id:timeline-head-row-orbit')).toBe(false);
+    expect(app.shows('id:timeline-head-row-pivot')).toBe(false);
+    await app.press('id:playbar-redo');
+    await app.waitFor('id:timeline-head-row-orbit', { timeout: 10000 });
+    await shot(prefix + 'redo');
+  });
+}

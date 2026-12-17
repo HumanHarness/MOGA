@@ -59,7 +59,7 @@ const runningReply = (): Message | undefined => {
   return m?.role === 'agent' && m.status === 'running' ? m : undefined;
 };
 /** Whom the preview follows: the one picked in the list, otherwise the open chat's agent while its reply runs. */
-const followedNow = (): Participant | undefined => {
+export const followedNow = (): Participant | undefined => {
   const id = followedId() ?? (followOn() && runningReply() && chat() ? `chat-${chat()!.id}` : null);
   return id ? presence().find((p) => p.id === id) : undefined;
 };

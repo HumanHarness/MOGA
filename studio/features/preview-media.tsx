@@ -7,7 +7,7 @@ import { t as tr } from 'nsh/i18n';
 import { Icon } from '../ui/icon';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
-import { fileUrl } from '../api';
+import { pictureUrl } from './library-cover';
 import { CircularProgress, LinearProgress } from '../ui/progress';
 import { mediaFile, reference } from '../store';
 import { bind, scopedComputed } from '../scope';
@@ -22,7 +22,7 @@ const pct = (v: number) => `${Math.floor(Math.min(1, Math.max(0, v)) * 100)}%`;
  * refresh ring (stage-refresh.tsx), never a note over the frame, so the frame keeps its place while they come and go.
  * Coming, a ring fills with how far they have got; failed, a press downloads them again (a missing file opens the list
  * of missing files to relink it); only on another device, where. The whole sentence is its hint. */
-export function MediaChip() {
+export function MediaChip(props: { compact?: boolean }) {
   const w = waiting;
   const shows = () => w().coming.length > 0 || w().failed.length > 0 || w().elsewhere.length > 0;
   const missing = () => w().failed.filter((s) => s.phase === 'missing');
@@ -58,7 +58,7 @@ export function MediaChip() {
       tone={w().failed.length ? 'bad' : away() ? 'neutral' : 'secondary'}
       icon={w().failed.length ? 'circle-exclamation-point' : away() ? 'cloud-off' : undefined}
       mark={<CircularProgress size={14} value={() => w().progress} track={() => 'surface-container-lowest'} testID="media-chip-progress" />}
-      label={label()}
+      label={props.compact ? '' : label()}
       hint={action() ? tr('preview.media_chip_hint', { what: sentence(), action: action() }) : sentence()}
       onPress={actionable ? press : undefined}
       testID={broke().length ? 'media-retry' : missing().length ? 'media-relink' : 'media-chip'}
@@ -153,7 +153,7 @@ export function MediaStage(props: { path: string }) {
     <If when={!fileWaiting()} else={<MediaWait />}>
       <View class="flex-1 items-center justify-center px-(--space-7) pb-(--space-3)" testID="media-stage">
         {/* a box drawn on it circles the part a comment is about (picture-region.tsx) */}
-        <PictureRegion src={fileUrl(props.path)} name={name()} />
+        <PictureRegion src={pictureUrl(props.path)} name={name()} />
       </View>
     </If>
   );

@@ -3,7 +3,9 @@
 // sit at the header's right end. The room above
 // the row headers names the switch columns, as After Effects does: the state switches (visible, solo, lock, sound, and
 // a track's sync) at the left, the 3D, motion blur and parent switches of a composition in TSX at the right.
-import { View } from 'nsh';
+import { signal, View } from 'nsh';
+import { Popover } from 'nsh/base';
+import type { HeaderGroup } from '../panels';
 import { t as tr } from 'nsh/i18n';
 import { IconButton } from '../ui/button';
 import { TextField } from '../ui/field';
@@ -18,12 +20,16 @@ import { columnShown } from './timeline-columns';
 
 /** What the search field holds: rows whose name has it show. */
 export const query = scoped('');
+const editingSearch = scoped(false);
 
 /** The search field, in the panel header after its title. */
-export function TimelineSearch() {
+function TimelineSearch(props: { focus?: boolean }) {
   return (
     <View style={{ width: 240 }}>
       <TextField
+        autoFocus={props.focus || editingSearch()}
+        onFocus={() => editingSearch.set(true)}
+        onBlur={() => editingSearch.set(false)}
         value={query()}
         onChange={(v) => query.set(v)}
         icon="search"
@@ -35,11 +41,40 @@ export function TimelineSearch() {
   );
 }
 
-/** The magnet, the cut buttons of a composition with a camera that films, and the add button, at the header's right. */
-export function TimelineTools() {
+function SearchButton() {
+  const open = signal(editingSearch());
   return (
-    <View class="flex-row items-center gap-(--space-1)">
-      {/* the magnet, the play bar's too: drags stop at the playhead, edges, keyframes and whole seconds */}
+    <Popover
+      open={open()}
+      onOpenChange={({ open: o }) => {
+        open.set(o);
+        if (!o) editingSearch.set(false);
+      }}
+      placement="bottom"
+      align="start"
+      offset={6}
+      popupClass="rounded-(--radius-lg) bg-surface-container-high p-(--space-3) shadow-lg"
+      trigger={
+        <View
+          accessibilityLabel={tr('timeline.search_layers')}
+          testID="timeline-search-button"
+          class={`h-8 w-8 items-center justify-center rounded-(--radius-full) ${query() || open() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
+        >
+          <Icon name="search" size={18} tone={query() || open() ? 'on-secondary-container' : 'muted-foreground'} />
+        </View>
+      }
+    >
+      <TimelineSearch focus />
+    </Popover>
+  );
+}
+
+export const timelineHeader: HeaderGroup[] = [
+  { leading: true, priority: 4, render: () => <TimelineSearch />, compact: { width: 32, render: () => <SearchButton /> } },
+  {
+    priority: 3,
+    words: true,
+    render: () => (
       <IconButton
         icon="magnet"
         label={snapping() ? tr('timeline.snap_off') : tr('timeline.snap_on')}
@@ -48,24 +83,26 @@ export function TimelineTools() {
         onPress={() => setParamsView({ snap: !snapping() })}
         testID="timeline-snap"
       />
-      {/* the magnetic main track (N, track compositions): track 1 edits without leaving gaps (timeline-gaps.ts) */}
-      <If when={rows()?.layout === 'tracks'}>
-        <IconButton
-          icon="arrow-left-to-line"
-          label={magnetic() ? tr('timeline.magnetic_off') : tr('timeline.magnetic_on')}
-          size="sm"
-          selected={magnetic()}
-          onPress={() => setParamsView({ magnetic: !magnetic() })}
-          testID="timeline-magnetic"
-        />
-      </If>
-      <If when={rows()?.rows.some((r) => r.tsx?.filming)}>
-        <CutButtons />
-      </If>
-      <AddButton />
-    </View>
-  );
-}
+    ),
+  },
+  {
+    priority: 2,
+    when: () => rows()?.layout === 'tracks',
+    words: true,
+    render: () => (
+      <IconButton
+        icon="arrow-left-to-line"
+        label={magnetic() ? tr('timeline.magnetic_off') : tr('timeline.magnetic_on')}
+        size="sm"
+        selected={magnetic()}
+        onPress={() => setParamsView({ magnetic: !magnetic() })}
+        testID="timeline-magnetic"
+      />
+    ),
+  },
+  { priority: 1, when: () => !!rows()?.rows.some((r) => r.tsx?.filming), render: () => <CutButtons /> },
+  { priority: 5, words: true, render: () => <AddButton /> },
+];
 
 /** One column's head: its switch's icon, as wide as the switch under it. */
 function Head(props: { icon: IconName; label: string; id: string }) {

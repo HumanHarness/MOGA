@@ -14,6 +14,7 @@ import { mode } from '../store';
 import { later, rushWhile } from '../background';
 import { here, perScope } from '../scope';
 import { iconOf, inkOf, keyOf, type Row } from './assets-library';
+import { mediaColour } from './media-colour';
 import { PICTURE_RADIUS } from './library-tile';
 
 /** What an asset draws on its frame, when that is less than the frame: its box and the frame's size. */
@@ -104,26 +105,38 @@ export function Wanted(props: { r: Row | null }) {
 }
 
 /** The key a row's frame is kept under: its picture in the Studio's own light or dark, as the preview shows it. */
-export const frameKey = (r: Row) => JSON.stringify([base(), keyOf(r), r.kind === 'reference' ? null : mode()]);
+export const frameKey = (r: Row) =>
+  JSON.stringify([
+    base(),
+    keyOf(r),
+    r.kind === 'reference' ? null : mode(),
+    !r.project && (r.kind === 'reference' || r.kind === 'media') ? mediaColour(r.name)?.id : null,
+  ]);
 
 /** A row's picture: its own file, or a frame of it (asked for the first time this is read, '' until it is in). */
 export function frameOf(r: Row): string {
   return coverFrame(r)?.url ?? '';
 }
 
+export function pictureUrl(name: string) {
+  return frameOf({ kind: 'media', media: 'image', name, title: name, folder: '', tags: [], detail: '' });
+}
+
 function coverFrame(r: Row): CoverFrame | undefined {
   if (r.inline) return;
   const w = here();
-  if (r.kind === 'media' && r.media === 'image') return { url: fileUrl(r.name) };
+  const picture = r.kind === 'media' && r.media === 'image';
+  const interpreted = !r.project && (picture || r.kind === 'reference') && mediaColour(r.name);
+  if (picture && !interpreted) return { url: fileUrl(r.name) };
   // a frame part way in, where something is usually on screen
   const t = r.duration ? +(r.duration * 0.4).toFixed(2) : 1;
   // the web version runs no ffmpeg (reference_frame): the tab decodes the video's still itself (web/src/serve.ts /footage)
-  if (r.kind === 'reference' && WEB && !r.project)
+  if (r.kind === 'reference' && WEB && !r.project && !interpreted)
     return { url: `${base()}/footage?${new URLSearchParams({ src: r.name, fps: '30', n: String(Math.round(t * 30)) })}` };
   // a composition or asset in the Studio's own light or dark, as the preview shows it
   const theme = r.kind === 'reference' ? undefined : mode();
   const k = frameKey(r);
-  if (r.project || (r.kind !== 'composition' && r.kind !== 'asset' && r.kind !== 'reference' && r.kind !== 'component')) return;
+  if (r.project || (!picture && r.kind !== 'composition' && r.kind !== 'asset' && r.kind !== 'reference' && r.kind !== 'component')) return;
   const cache = frames();
   const got = cache.get(k);
   if (got) return got();
@@ -132,42 +145,44 @@ function coverFrame(r: Row): CoverFrame | undefined {
   const at = base();
   let cut: Cut | undefined;
   const run = () =>
-    (r.kind === 'reference'
-      ? rpc('reference_frame', { reference: r.name, t }, w)
-      : r.kind === 'component'
-        ? // perf: background (ask queues one card at a time, three frames share one crop)
-          rpc('still', { component: r.name, theme, t: [0, (r.duration ?? 2) / 2, r.duration ?? 2], cover: true, width: 640 }, w).then((x) => x[1] ?? x[0])
-        : r.kind === 'asset'
-          ? // what it draws then, to cut it out when it is small on its frame
-            Promise.all([
-              // perf: background (ask: the queue, one at a time while the Studio is quiet)
-              rpc('still', { asset: r.name, theme, t: [t], cover: true }, w),
-              rpc('elements_at', { asset: r.name, t }, w).catch(() => ({ elements: [] })),
-              rpc('timeline', { asset: r.name }, w).catch(() => null),
-            ]).then(([x, at, tl]) => {
-              const frame = tl ? { w: tl.width, h: tl.height } : null;
-              const box =
-                frame &&
-                cutOfAsset(
-                  at.elements.map((e) => e.box),
-                  frame,
-                );
-              if (box && frame) cut = { box, ...frame };
-              return x[0];
-            })
-          : // perf: background (ask: the queue, one at a time while the Studio is quiet)
-            rpc(
-              'still',
-              {
-                composition: r.name,
-                theme,
-                t: [t],
-                cover: true,
-                // a card's picture, shrunk where it is kept (an asset stays whole: it may be cut and enlarged)
-                width: 640,
-              },
-              w,
-            ).then((x) => x[0])
+    (picture
+      ? rpc('reference_frame', { picture: r.name }, w)
+      : r.kind === 'reference'
+        ? rpc('reference_frame', { reference: r.name, t }, w)
+        : r.kind === 'component'
+          ? // perf: background (ask queues one card at a time, three frames share one crop)
+            rpc('still', { component: r.name, theme, t: [0, (r.duration ?? 2) / 2, r.duration ?? 2], cover: true, width: 640 }, w).then((x) => x[1] ?? x[0])
+          : r.kind === 'asset'
+            ? // what it draws then, to cut it out when it is small on its frame
+              Promise.all([
+                // perf: background (ask: the queue, one at a time while the Studio is quiet)
+                rpc('still', { asset: r.name, theme, t: [t], cover: true }, w),
+                rpc('elements_at', { asset: r.name, t }, w).catch(() => ({ elements: [] })),
+                rpc('timeline', { asset: r.name }, w).catch(() => null),
+              ]).then(([x, at, tl]) => {
+                const frame = tl ? { w: tl.width, h: tl.height } : null;
+                const box =
+                  frame &&
+                  cutOfAsset(
+                    at.elements.map((e) => e.box),
+                    frame,
+                  );
+                if (box && frame) cut = { box, ...frame };
+                return x[0];
+              })
+            : // perf: background (ask: the queue, one at a time while the Studio is quiet)
+              rpc(
+                'still',
+                {
+                  composition: r.name,
+                  theme,
+                  t: [t],
+                  cover: true,
+                  // a card's picture, shrunk where it is kept (an asset stays whole: it may be cut and enlarged)
+                  width: 640,
+                },
+                w,
+              ).then((x) => x[0])
     )
       .then((f) => {
         if (f?.file) frame.set({ url: `${at}/${outPath(f.file)}`, cut });

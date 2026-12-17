@@ -11,12 +11,15 @@
 //   BENCH_MODELS=deepseek-v4.1-flash,deepseek-v4-pro,glm-5.3-flash   BENCH_TASKS=review,words   BENCH_TIMEOUT=300
 //   Tasks: review, words, build, other on the tobs teaser; section, nodes, arc, range, keys, cut on teaser-slash; nested
 //   (a moment in a nested composition) and media (a library picture) on examples/sample; pauses and retake on a
-//   talking-head track composition (issue #1865). BENCH_CHECK=1 runs no model:
+//   talking-head track composition (issue #1865). dense-range, dense-key, dense-media, dense-track and dense-pair
+//   edit a four-track timeline with 2,160 baked keys. dense-insert and dense-tail add a 2,160-key line. BENCH_CHECK=1 runs no model:
 //   it checks each task against the unchanged fixture, which must come out not done.
 //   BENCH_PROVIDER=openrouter (OPENROUTER_API_KEY) with OpenRouter's ids: deepseek/deepseek-v4.1-flash,deepseek/deepseek-v4-pro,z-ai/glm-5.3-flash
 // Writes out/bench/agent-context-ab.json: per conversation done, why not, and per message seconds, requests, tool
 // calls, input, cached and output tokens and its price.
 import { execFileSync } from 'node:child_process';
+import { denseFixture, denseTasks } from './bench-dense.ts';
+import { benchKey } from './bench-key.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -39,7 +42,7 @@ const REPO = path.resolve(import.meta.dirname, '..');
 const VIA = PROVIDERS.find((p) => p.id === (process.env.BENCH_PROVIDER || 'opencode-go'))!;
 // BENCH_CHECK=1 checks the tasks against their fixtures, BENCH_CHECK=<project dir> against that project, and runs no model
 const CHECK = process.env.BENCH_CHECK;
-const key = process.env[VIA.env!] ?? '';
+const key = CHECK ? '' : benchKey(VIA.env!);
 if (!key && !CHECK) throw new Error(`set ${VIA.env}`);
 const REPS = Number(process.argv[2]) || 2;
 const ARMS = (process.argv[3] || 'whole,outline,bare,auto').split(',');
@@ -108,7 +111,7 @@ type Task = {
   id: string;
   /** the project it works on: examples/tobs or examples/sample, converted to TSX; talk, a talking-head track
    * composition (talkFixture) */
-  project?: 'tobs' | 'sample' | 'talk';
+  project?: 'tobs' | 'sample' | 'talk' | 'dense' | 'long';
   /** the composition open in the Studio */
   open?: string;
   /** the compositions its check reads, after the conversation and (base) in the fixture */
@@ -135,6 +138,7 @@ const texts = (r: Read, has: string) => r.all.filter((p) => p.tag === 'Text' && 
 const inChip = (r: Read, id: string) => r.all.find((p) => p.id === id && p.parent === 'chip-world');
 const KICKER = 'teaser-slash/intro/intro-look/intro-frame/intro-world/kicker';
 const TASKS: Task[] = [
+  ...denseTasks,
   {
     // a review: each message points at something
     id: 'review',
@@ -500,6 +504,8 @@ async function compiledAfter(before: Map<string, number>): Promise<string> {
   }
   return out.join('\n');
 }
+// This bench supplies its own transport and key. Check the selected service, including when it is OpenRouter.
+ENGINES.deepseek.available = () => ({ ok: !!key, detail: VIA.label });
 ENGINES.deepseek.turn = (i, on) => {
   if (process.env.BENCH_CALLS) console.log('  prompt', i.prompt.slice(0, 600).replace(/\n/g, '\n  '), '…', i.prompt.slice(-300).replace(/\n/g, '\n  '));
   const full = desktopTools(i);
@@ -547,13 +553,24 @@ ENGINES.deepseek.turn = (i, on) => {
 
 // each example project once converted to TSX, as a person's project is after the migration
 const FIXTURES = {
+  dense: 'moga-dense-fixture',
+  long: 'moga-long-fixture',
   tobs: 'moga-pointed-ab-fixture',
   sample: 'moga-scenes-sample',
   talk: 'moga-talk-fixture',
 } as const;
-const MADE = { tobs: 'teaser-slash.tsx', sample: 'moga-promo.tsx', talk: 'talk.tsx' };
+const MADE = { long: 'dense.tsx', dense: 'dense.tsx', tobs: 'teaser-slash.tsx', sample: 'moga-promo.tsx', talk: 'talk.tsx' };
+const generated = new Map<string, string>();
 async function fixtureOf(project: keyof typeof FIXTURES): Promise<string> {
   const dir = path.join(os.tmpdir(), FIXTURES[project]);
+  if (project === 'dense' || project === 'long') {
+    const existing = generated.get(project);
+    if (existing) return existing;
+    const fixture = fs.mkdtempSync(dir + '-');
+    process.once('exit', () => fs.rmSync(fixture, { recursive: true, force: true }));
+    generated.set(project, denseFixture(fixture, REPO, project === 'long'));
+    return fixture;
+  }
   if (fs.existsSync(path.join(dir, 'compositions', MADE[project]))) return dir;
   if (project === 'talk') return talkFixture(dir);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -689,6 +706,7 @@ for (let rep = 0; rep < REPS; rep++)
         } catch (e) {
           done = `check threw: ${e instanceof Error ? e.message : e}`;
         }
+        if (done === true && (!turns.length || turns.some((t) => t.status !== 'done' || !Number(t.requests)))) done = 'No completed model turn';
         const sum = (k: string) => turns.reduce((a, t) => a + (t[k] as number), 0);
         report.push({
           rep,
