@@ -1,8 +1,7 @@
 // A track composition read on the Studio's side (docs/decisions/tsx-format.md, track compositions): a clip on a track has
-// its own time, as it would straight in the composition, and a track's switches decide what is heard.
+// its own time, as it would straight in the composition (what a track's switches let be heard: engine/format/src/sounds.rs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tsxSounds } from '../core/tsx-sounds.ts';
 import { findElement } from '../core/tsx-attr.ts';
 import { windowOf } from '../core/tsx-time.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
@@ -35,13 +34,4 @@ test('a clip on a track keeps its own time, and the track spans its clips', () =
   assert.deepEqual(at('a2'), [4, 10]);
   assert.deepEqual(at('vo'), [2, 5]);
   assert.deepEqual(at('voice'), [2, 5]);
-});
-
-test("a track's switches decide which of its clips are heard", () => {
-  const heard = (music = '', voice = '') => tsxSounds(film(music, voice)).map((s) => s.id);
-  assert.deepEqual(heard(), ['a1', 'a2', 'bgm', 'vo']);
-  assert.deepEqual(heard(' muted={true}'), ['a1', 'a2', 'vo']);
-  assert.deepEqual(heard('', ' off={true}'), ['a1', 'a2', 'bgm']);
-  assert.deepEqual(heard('', ' solo={true}'), ['vo']);
-  assert.deepEqual(heard(' locked={true} sync={false}'), ['a1', 'a2', 'bgm', 'vo']);
 });

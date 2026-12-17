@@ -7,7 +7,7 @@
 //!   { op: "faces", css }                       → [CssFace, …]: the faces a stylesheet declares (fonts::faces_in)
 //!   { op: "load", entry, files: { path: text } } → the compile's output: { diagnostics, editable, params? }
 //!   { op: "meta" }                             → { width, height, rate: { num, den }, frames, duration } or null
-//!   { op: "sounds" }                           → { sounds: [Sound, …], unheard?: [id, …] }: what the loaded
+//!   { op: "sounds" }                           → { sounds: [Sound, …] }: what the loaded
 //!                                              composition plays, on the film's clock (moga_format::sounds), as
 //!                                              `mix` takes it; null when none is loaded
 //!   { op: "shown", solo: [id], hidden: [id] }  → {}: what later frames draw, as the Studio's solo and hide ask

@@ -101,9 +101,6 @@ struct Source {
     pickable: Option<JsonValue>,
     skipped: Option<String>,
     error: Option<String>,
-    /// the composition's sounds (core/tsx-sounds.ts), played on the stage's clock (sound.rs)
-    #[serde(default)]
-    sounds: Vec<moga_gpu::mix::Sound>,
 }
 
 /// A source compiled, with the faces it may use and the folder its clips are opened from: what the loader thread
@@ -472,6 +469,12 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
     let mut compiled = format::compile_files(&entry, &|p| files.get(p).cloned());
     errors_of(&compiled)?;
     let comp = compiled.comp.take().ok_or("nothing compiled")?;
+    // the composition's sound track as an export mixes it (moga_format::sounds), played on the stage's clock (sound.rs)
+    let sounds = moga_gpu::sounds::track(&comp)
+        .sounds
+        .iter()
+        .map(moga_gpu::mix::Sound::from)
+        .collect();
     let dir = got.dir.unwrap_or_else(|| {
         std::path::Path::new(&entry)
             .parent()
@@ -497,7 +500,7 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
             faces,
             dir,
             pickable: got.pickable.unwrap_or_else(|| json!({})),
-            sounds: got.sounds,
+            sounds,
         },
         base,
     ))
