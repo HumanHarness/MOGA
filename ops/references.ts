@@ -9,7 +9,7 @@ import { addedToClip, onClipGone, usedClip } from './footage-cache.ts';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { relPath } from './rel.ts';
+import { halfCopy, relPath } from './rel.ts';
 import { ffmpeg, runFfmpeg } from './ffmpeg.ts';
 import { probeMedia } from './media-read.ts';
 import { fpsLabel, nearestFrame, rateArg } from '../core/rate.ts';
@@ -37,17 +37,24 @@ export const mediaKind = (name: string): MediaKind | null => {
             : null;
 };
 
-/** The images, sounds, subtitles and colour looks under media/ (videos are listReferences'): path, kind and size in bytes. */
+/** What a file under media/ is: by its extension, and a file kept as it is (a model, its textures) for any other. */
+export const kindInMedia = (name: string): MediaKind => mediaKind(name) ?? 'file';
+
+/** The images, sounds, subtitles, colour looks and other files under media/ (videos are listReferences'): path, kind and size in bytes. */
 export function listMedia(dir: string): Media[] {
   const root = path.join(dir, 'media');
   const out: Media[] = [];
   const walk = (d: string) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const f = path.join(d, e.name);
+      // a copy still being written, file or folder, is not one yet (halfCopy)
+      if (halfCopy(e.name)) continue;
       if (e.isDirectory()) walk(f);
       else {
-        const k = mediaKind(e.name);
-        if (k && k !== 'video') out.push({ path: relPath(dir, f), name: e.name, kind: k, bytes: fs.statSync(f).size });
+        // what MOGA does not read itself is kept as a file (a model, its textures)
+        if (e.name.startsWith('.')) continue;
+        const k = kindInMedia(e.name);
+        if (k !== 'video') out.push({ path: relPath(dir, f), name: e.name, kind: k, bytes: fs.statSync(f).size });
       }
     }
   };

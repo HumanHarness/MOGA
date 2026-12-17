@@ -216,6 +216,12 @@ web-time = "1.1.0"
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "0.3.80"
 
+# the reference answer for colour/camera.rs's Log curves and camera gamuts in `cargo test`: a pure-Rust port of
+# OpenColorIO (BSD-3-Clause) with the ACES studio config built in. Tests only, pinned: never in a build MOGA ships,
+# nor in Wasm (docs/decisions/colour.md#camera-log)
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+ocio = "=0.3.1"
+
 # libav's CUDA frames copied into Vulkan memory on the GPU (src/linux_surface.rs): ash as wgpu-hal 31 binds it, and
 # libcuda opened at run time, as libav opens it, so a machine without NVIDIA's driver still starts
 [target.'cfg(target_os = "linux")'.dependencies]
