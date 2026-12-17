@@ -1,4 +1,4 @@
-// The iPad's fingers on the preview: a tap on the empty space around the frame plays or pauses; a finger that slides
+// The iPad's fingers on the preview: a tap on the empty space of its lower part (around the play bar) plays or pauses; a finger that slides
 // past the slop, sideways or not, does not; a tap on the frame never plays. Light and dark.
 // Headless (touches at a point): nsh test test/preview-tap-play-touch.test.tsx, against a freshly seeded demo
 // (node scripts/studio-seed.ts). The mouse, with what is picked: preview-tap-play.test.tsx (web target).
@@ -11,7 +11,7 @@ const seconds = (v: string | null) => {
 };
 
 for (const colorScheme of ['light', 'dark'] as const)
-  test(`a finger's tap around the frame plays and pauses; a slide does not (${colorScheme})`, async () => {
+  test(`a finger's tap below the canvas plays and pauses; a slide does not (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       width: 1180,
       height: 820,
@@ -30,11 +30,11 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(300);
     const playingNow = () => app.shows('label:暂停');
     expect(playingNow()).toBe(false);
-    const around = app.layout('id:preview-around')!;
+    const below = app.layout('id:preview-below')!;
     const frame = app.layout('id:stage-frame')!;
-    const at = { x: frame.x - around.x - 12, y: frame.y - around.y + frame.height / 2 };
-    expect(at.x > 0).toBe(true);
-    const tap = (id: number) => app.touch([{ id, actions: [{ type: 'down', target: 'id:preview-around', position: at }, { type: 'up' }] }]);
+    // the lower part's padding left of the play bar: empty space
+    const at = { x: 8, y: below.height / 2 };
+    const tap = (id: number) => app.touch([{ id, actions: [{ type: 'down', target: 'id:preview-below', position: at }, { type: 'up' }] }]);
 
     await tap(1);
     await app.waitUntil(playingNow, { timeout: 3000 });
@@ -47,7 +47,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       {
         id: 3,
         actions: [
-          { type: 'down', target: 'id:preview-around', position: at },
+          { type: 'down', target: 'id:preview-below', position: at },
           { type: 'move', position: { x: at.x + 4, y: at.y } },
           { type: 'move', position: { x: at.x + frame.width / 8, y: at.y } },
           { type: 'move', position: { x: at.x + frame.width / 4, y: at.y } },
@@ -64,7 +64,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       {
         id: 4,
         actions: [
-          { type: 'down', target: 'id:preview-around', position: at },
+          { type: 'down', target: 'id:preview-below', position: at },
           { type: 'move', position: { x: at.x, y: at.y + 30 } },
           { type: 'move', position: at },
           { type: 'up' },
@@ -78,7 +78,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.touch([
       {
         id: 5,
-        actions: [{ type: 'down', target: 'id:preview-around', position: at }, { type: 'move', position: { x: at.x + 3, y: at.y + 2 } }, { type: 'up' }],
+        actions: [{ type: 'down', target: 'id:preview-below', position: at }, { type: 'move', position: { x: at.x + 3, y: at.y + 2 } }, { type: 'up' }],
       },
     ]);
     await app.waitUntil(playingNow, { timeout: 3000 });

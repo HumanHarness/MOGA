@@ -219,7 +219,7 @@ export const reviewed = {
     person: 'clip_height clean',
   },
   // an agent in a MOGA conversation edits the composition's file: these are the Studio's, the modes' and an outside agent's
-  refactor: { external: 'edit_tsx move_element' },
+  refactor: { both: 'convert_text', external: 'edit_tsx move_element' },
   structure: {
     both: [
       'separate_compositions put_composition new_composition set_format set_label nest_composition nest_elements',

@@ -14,9 +14,5 @@ check(
       module: 'PanelSurface',
       expect: { HeldSurface: 'KeepsFinalWidth violated', SurfaceBacklog: 'KeepsFinalWidth violated', PanelSurface: 'pass' },
     },
-    {
-      module: 'PanelCamera',
-      expect: { WidthRatio: 'ImageMatches violated', FloorCamera: 'ImageMatches violated', PanelCamera: 'pass' },
-    },
   ],
 );

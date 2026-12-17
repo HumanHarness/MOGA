@@ -147,6 +147,7 @@ export const AREAS: [string, string[]][] = [
       'set_tsx_attr',
       'set_tsx_attrs',
       'edit_tsx',
+      'convert_text',
       'place_nodes',
       'list_presets',
       'save_preset',

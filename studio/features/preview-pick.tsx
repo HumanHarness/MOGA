@@ -1,16 +1,18 @@
 // How a drag on the preview circles what to pick: a box (the marquee) or freehand (the lasso), for elements whose
 // shape a box cannot follow. Either way the stage takes what it touches, but not what covers all of it (runtime/region.ts).
+// The hand picks nothing: a drag moves the canvas, as Space held does (preview-zoom.tsx); it is not kept across launches,
+// so the Studio never opens with a canvas that will not pick.
 import { Canvas, signal, Storage, token } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { Region } from '../api';
 import { Segmented } from '../ui/tabs';
 
-export type PickToolName = 'box' | 'lasso';
+export type PickToolName = 'box' | 'lasso' | 'hand';
 export const pickTool = signal<PickToolName>('box');
 void Storage.getItem('moga.pickTool').then((v) => (v === 'box' || v === 'lasso') && pickTool.set(v));
 export const setPickTool = (v: PickToolName) => {
   pickTool.set(v);
-  void Storage.setItem('moga.pickTool', v);
+  if (v !== 'hand') void Storage.setItem('moga.pickTool', v);
 };
 
 /** The lasso's edge, as thick as the marquee's; while drawing, the least step between two points kept. */
@@ -59,6 +61,7 @@ export function PickTool(props: { words?: boolean }) {
       items={[
         { value: 'box', label: tr('preview.tool_box'), icon: props.words ? undefined : 'square-dashed' },
         { value: 'lasso', label: tr('preview.tool_lasso'), icon: props.words ? undefined : 'lasso' },
+        { value: 'hand', label: tr('preview.tool_hand'), icon: props.words ? undefined : 'hand' },
       ]}
       onChange={setPickTool}
       testID="pick-tool"

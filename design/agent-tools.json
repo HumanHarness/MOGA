@@ -37,6 +37,7 @@
     "compare",
     "control_bake_target",
     "convert_project",
+    "convert_text",
     "create_proxy",
     "curve_presets",
     "delete_asset",

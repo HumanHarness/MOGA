@@ -20,6 +20,7 @@ import { TextField } from '../ui/field';
 import { ColorValue } from '../ui/color';
 import { ReferenceField } from './tsx-reference';
 import { attributeOffset } from '../../core/tool-bindings.ts';
+import { numberPrecision } from '../../core/number-precision.ts';
 /** A number's held value: written as the number, or as a keyframe at the playhead when it has keyframes. */
 export function numberAt(at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>, v: Value, offset: number): TsxValueAt {
   const keys = v.kind === 'keys' ? v.stops : null;
@@ -65,6 +66,7 @@ export function Field(props: {
     const local = () => Math.max(0, playhead() - offset);
     const held = numberAt(props.at, v, offset);
     const keys = v.kind === 'keys' ? v.stops : null;
+    const precision = () => numberPrecision(name, props.control().declared?.step);
     const sampled = () => (props.param && params() ? Number(shown(params()!, props.param)) : null);
     const now = () => (tsxDraft(props.at) as number | undefined) ?? sampled() ?? (keys ? valueAt(keys, local()) : (v as { n: number }).n);
     return (
@@ -93,7 +95,8 @@ export function Field(props: {
           value={now()}
           min={props.control().declared?.min ?? -1e6}
           max={props.control().declared?.max ?? 1e6}
-          step={props.control().declared?.step ?? 0.01}
+          step={precision().step}
+          decimals={precision().decimals}
           onChange={(n) => {
             focus();
             holdTsx(held, n);
@@ -198,6 +201,7 @@ function SpeedField(props: { at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>; v:
         min={0}
         max={MAX_SPEED}
         step={0.05}
+        decimals={numberPrecision('speed', 0.05).decimals}
         onChange={(n) => holdTsx(held, n)}
         onEnd={set}
         label={props.at.attr}
