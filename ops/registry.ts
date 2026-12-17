@@ -2809,7 +2809,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('undo', {
     fr: 'FR1',
     description:
-      'Take back the last change to the project made here, whoever made it (the person, an agent, an edit outside MOGA): its files go back to just before it. With live sync, a change from another device is never undone here, and one changed since on another device goes back property by property, keeping their change. Recorded as a commit, so redo puts it back. Undo again takes back the one before.',
+      'Take back the last change to the project made here, whoever made it (the person, an agent, an edit outside MOGA): its files go back to just before it. With live sync, a change from another device is never undone here, and one changed since on another device goes back property by property, keeping their change. Recorded as a commit, so redo puts it back. Undo again takes back the one before. It stops at a migration MOGA made of the project files (convert_project, separate_compositions): restore with before goes back over one.',
     mutates: true,
     keepsHistory: true,
     run: (ctx) => {

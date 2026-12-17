@@ -415,8 +415,10 @@ migrating it.
    source and schema. If that source cannot build, stop the conversion and name the affected placement.
    Check the conversion report for missing sources and unsupported behavior before accepting the result.
 2. **Verify each placement.** Compare ids, default and overridden values, timing, animated values and frames
-   before and after conversion. The original JSON is kept in `archive/json/`. Undo the conversion as one change
-   if the result differs. Keep the original source and package files until the converted copy works on its own.
+   before and after conversion. The original JSON is kept in `archive/json/`. If the result differs, go back to
+   before the conversion from the history (`restore` with `before`): undo stops at it, as at any migration MOGA makes
+   (`convert_project`, `separate_compositions`), so a few quick undos never take a project back to an older format.
+   Keep the original source and package files until the converted copy works on its own.
 3. **Move the remaining callers.** The 0.x DOM writer has been removed. Move listing, preview and parameter inspection to TSX
    definitions and instances. Move package import, export, Hub previews and sample projects off the DOM folder
    contract. Verify old packages can still be converted on import, including on a clean machine.

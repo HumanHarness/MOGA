@@ -14,10 +14,11 @@ import { PickTool, pickTool } from './preview-pick';
 import { PickLabels, pickLabels } from './pick-labels';
 import { CompareScope } from './compare';
 import { CameraTools, cameraTool, hasCamera } from './camera-tool';
+import { ZoomMenu } from './preview-zoom';
 
 /** How wide the switches are in the header, side by side (two icon segments each, the labels button, and the gaps
  * between), with a little air: they show inline only when the header's free space holds them. */
-const INLINE_W = 240;
+const INLINE_W = 280;
 /** And the camera tools' four segments beside them, when the composition has a camera. */
 const CAMERA_W = 150;
 
@@ -58,6 +59,10 @@ export function PreviewTools(props: { on: boolean }) {
         row of its own like the switches, so it sits on the header's middle line */}
         <View class="flex-row items-center">
           <CompareScope />
+        </View>
+        {/* how far the canvas is zoomed, always in sight (preview-zoom.tsx) */}
+        <View class="ml-(--space-2) flex-row items-center">
+          <ZoomMenu />
         </View>
       </View>
       <If when={any() && !fits()}>

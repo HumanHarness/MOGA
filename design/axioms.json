@@ -164,6 +164,7 @@
         "core/tsx-edits.ts",
         "core/tsx-values.ts",
         "core/tsx-inputs.ts",
+        "core/number-precision.ts",
         "core/tsx-dependencies.ts",
         "core/tsx-time.ts",
         "core/tsx-tracks.ts",
