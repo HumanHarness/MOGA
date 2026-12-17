@@ -588,7 +588,7 @@ export class Chats {
   private guidesNote(): string {
     const guides = this.skills().filter((s) => s.kind === 'guide');
     if (!guides.length) return '';
-    return `Guides. Before you build a new film or a new part of one, read the one or two guides that fit it, in one call (run lookup { ref: ["skill:<name>", …] }), and follow them. Skip them for an edit to what is there.\n${guides.map((g) => `- ${g.name}: ${g.description}`).join('\n')}`;
+    return `Guides. Before you build a new film or a new part of one, or write a kind of element, node or effect this project does not use yet, read the one or two guides that fit it, in one call (run lookup { ref: ["skill:<name>", …] }), and follow them. Skip them for a change to what is there.\n${guides.map((g) => `- ${g.name}: ${g.description}`).join('\n')}`;
   }
 
   /** The files under media/, one line each: path, length, and what it shows where someone described it. */
