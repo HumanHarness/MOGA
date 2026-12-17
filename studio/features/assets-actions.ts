@@ -23,6 +23,7 @@ import { browse, importing, keyOf, picked, refOf, type Row } from './assets-libr
 import { tagging, taggable } from './assets-tags';
 import { importTokens } from './assets-tokens';
 import { openExport } from './export';
+import { colourChoices } from './media-colour';
 import { coverEntry } from './project-cover';
 import { importFromProject } from './imports';
 import { exportVia, outOf } from './library-export';
@@ -71,7 +72,7 @@ function openPreview(t: Parameters<typeof openTab>[0]) {
  * file itself once it is in (preview-media.tsx). */
 export function openComing(j: { path?: string }) {
   if (!j.path) return;
-  openPreview({ kind: /\.(mp4|mov|webm|m4v|mkv)$/i.test(j.path) ? 'reference' : 'media', name: j.path });
+  openPreview({ kind: /\.(mp4|mov|webm|m4v|mkv|mxf)$/i.test(j.path) ? 'reference' : 'media', name: j.path });
 }
 export function open(r: Row) {
   if (r.project) return void importRow(r);
@@ -154,6 +155,8 @@ export const menuOf = (r: Row) => (): MenuEntries => {
     if (lost.from) out.push({ label: tr('missing.refetch'), icon: 'download', onSelect: () => void refetch(lost), testID: `menu-refetch-${r.name}` });
   }
   if (!many && opens(r) && !r.missing) out.push({ label: tr('library.menu_open'), icon: 'app-window', onSelect: () => open(r) });
+  if (!many && !r.missing && !r.cloud && !r.inline && (r.kind === 'reference' || (r.kind === 'media' && (r.media === 'image' || r.media === 'video'))))
+    out.push({ label: tr('library.log_menu'), icon: 'palette', testID: 'menu-colour-' + r.name, submenu: colourChoices(r.name) });
   // the project's cover: a composition's frame, or a picture or a video kept with it
   if (!many && !r.missing && !r.inline && (r.kind === 'composition' || (r.kind === 'media' && (r.media === 'image' || r.media === 'video'))))
     out.push(coverEntry(r.kind === 'composition' ? { composition: r.name } : { media: r.name }, r.title, `menu-cover-${r.kind}-${r.name}`));

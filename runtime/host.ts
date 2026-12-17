@@ -83,6 +83,7 @@ type Msg = {
   composition?: string;
   asset?: string;
   reference?: string;
+  colour?: string;
   /** The reference's bytes, as a data: URL (the web, where the stage's frame has no origin to fetch from). */
   src?: string;
   /** "files": the web version's media by path, as data: URLs, kept as blob: URLs for the loads after it */
@@ -158,7 +159,10 @@ function colorsNow() {
   return colors;
 }
 
-const fit = () => fitView(video);
+const fit = () => {
+  fitView(video);
+  if (interpreted) fitView(interpreted);
+};
 addEventListener('resize', fit);
 visualViewport?.addEventListener('resize', fit);
 
@@ -302,6 +306,8 @@ function withFiles<T>(v: T): T {
 }
 // a reference video, shown in place of the stage: frames are its own, picking finds no layers
 let video: HTMLVideoElement | null = null;
+let interpreted: HTMLCanvasElement | undefined;
+type ReferenceLook = (video: HTMLVideoElement, id: string, canvas: HTMLCanvasElement, signal: AbortSignal) => Promise<void>;
 /** Stops the reference's sound following the listening volume. */
 let unhear = () => {};
 function showVideo(on: boolean) {
@@ -315,7 +321,7 @@ function showVideo(on: boolean) {
     video = null;
   }
 }
-async function loadReference(ref: string, signal: AbortSignal, src?: string, seq?: number) {
+async function loadReference(ref: string, signal: AbortSignal, src?: string, seq?: number, colour?: string) {
   const clip = await prepareReference(ref, src, signal, filesIn, files, ownUrl, () => {
     showVideo(true);
     if (!video) {
@@ -328,6 +334,15 @@ async function loadReference(ref: string, signal: AbortSignal, src?: string, seq
   });
   if (!clip || signal.aborted || video !== clip) return;
   clip.currentTime = Math.min(t, clip.duration);
+  const paint = (window as Window & { mogaReferenceLook?: ReferenceLook }).mogaReferenceLook;
+  if (colour && paint) {
+    const canvas = document.createElement('canvas');
+    interpreted = canvas;
+    clip.after(canvas);
+    fitView(canvas);
+    await paint(clip, colour, canvas, signal);
+    if (signal.aborted) return;
+  }
   reply({ type: 'loaded', duration: clip.duration, fps: 30, width: clip.videoWidth, height: clip.videoHeight, seq });
 }
 // Scrubbing sends a frame per pointer move. Like WeftCut's scrub coalescer, only the latest time counts: the stage
@@ -453,14 +468,12 @@ async function handle(m: Msg) {
   if (m.type === 'load' || m.type === 'solo') window.MOGA.viewGroup(m.group ?? '');
   if (m.type === 'load') {
     referenceLoad?.abort();
+    interpreted?.remove();
+    interpreted = undefined;
     if (m.reference) {
       const controller = new AbortController();
       referenceLoad = controller;
-      try {
-        await loadReference(m.reference, controller.signal, m.src, m.seq);
-      } finally {
-        if (referenceLoad === controller) referenceLoad = undefined;
-      }
+      await loadReference(m.reference, controller.signal, m.src, m.seq, m.colour);
       return;
     }
   }
@@ -485,7 +498,11 @@ async function handle(m: Msg) {
       m.type === 'pick' ? { type: 'pick', hover: !!m.hover, seq: m.seq, scene: '', layers: [] } : { type: 'hit', seq: m.seq, scene: '', layers: [] },
     );
   // where the frame is in this page: it moves and zooms the stage, or a reference video in its place (fit)
-  if (m.type === 'view') return fitView(video, m);
+  if (m.type === 'view') {
+    fitView(video, m);
+    if (interpreted) fitView(interpreted);
+    return;
+  }
   if (video && m.type !== 'load') return;
   if (m.type === 'load') {
     const key = m.asset ? 'asset=' + encodeURIComponent(m.asset) : 'composition=' + encodeURIComponent(m.composition || '');

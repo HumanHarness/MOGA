@@ -1,3 +1,4 @@
+import { activeSource, ColourPicker } from './media-colour';
 import { canvasZoom, ZoomMenu } from './preview-zoom';
 import { composition, lint, reference } from '../store';
 import { ReadOnlyChip } from './read-only';
@@ -44,6 +45,7 @@ export function Toolbar(props: { still: () => boolean }) {
         },
         { leading: true, priority: 3, when: () => !!followedNow(), render: () => <FollowChip /> },
         { leading: true, priority: 11, when: readerNow, render: () => <ReadOnlyChip />, compact: { width: 32, render: () => <ReadOnlyChip compact /> } },
+        { priority: 9, when: () => !!activeSource(), render: () => <ColourPicker /> },
         { leading: true, priority: 1, when: () => others().length > 0, render: () => <PresenceStack /> },
         {
           priority: 6,
