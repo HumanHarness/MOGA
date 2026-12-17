@@ -18,7 +18,7 @@ import path from 'node:path';
 import { Chats, type Quote } from '../agent/chat.ts';
 import { ENGINES, desktopTools, DEEPSEEK } from '../agent/engines.ts';
 import { apiTurn, type Tools } from '../agent/api-chat.ts';
-import { POINT_STYLE, type PointStyle } from '../agent/tsx-pointed.ts';
+import { POINT_STYLE } from '../agent/tsx-pointed.ts';
 import type { Ref } from '../core/chat-ref.ts';
 import { Project } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
