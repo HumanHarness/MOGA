@@ -33,7 +33,7 @@ export function treeRows(rows: readonly TimelineRow[], open: (id: string) => boo
 /** A row's children as the panel shows them: a layer's in the order written (its `tsx.children`), others as given. */
 function childrenOf(r: TimelineRow, kids: TimelineRow[]): TimelineRow[] {
   if (r.tsx?.tag !== 'Layer') return kids;
-  // a child row's id is its parent's and its own id (through a clock group: `<id>@time/<id>`)
+  // a child row's id is its parent's and its own id
   const at = (c: TimelineRow) => {
     const own = c.id.slice(r.id.length + 1).split('/')[0]!;
     const i = r.tsx!.children.indexOf(own);

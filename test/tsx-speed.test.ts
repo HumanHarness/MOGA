@@ -1,7 +1,7 @@
 // A clip's speed in a TSX composition (core/tsx-speed.ts, core/tsx-time.ts, ops/registry/tsx-speed.ts): a head trim or a
-// cut of a clip at 2× moves its offset on twice as far; one with a keyed speed keeps a start before its group's, which
-// the engine integrates from; set_speed keeping the source shortens or lengthens the clip and draws its keyframes with
-// it, keeping its duration it changes only the speed; and what cannot be done is refused with why.
+// cut of a clip at 2× moves its offset on twice as far; one with a keyed speed moves it on by its speed integrated over
+// what is trimmed; set_speed keeping the source shortens or lengthens the clip and draws its keyframes with it, keeping
+// its duration it changes only the speed; and what cannot be done is refused with why.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -15,11 +15,10 @@ import { findElement } from '../core/tsx-attr.ts';
 import type { TsxTree } from '../core/tsx-tree.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 
+// the clip starts at 1 s for 4 s (format 2.0: its own time)
 const film = (video: string) => `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={8}>
-    <Group id="clip@time" start={1} duration={4}>
-      ${video}
-    </Group>
+    ${video.replace('<Video ', '<Video start={1} duration={4} ').replace('<Rect ', '<Rect start={1} duration={4} ')}
   </Composition>
 );
 `;
@@ -43,31 +42,36 @@ test('a head trim of a clip at 2× shows it from twice as far in', () => {
   assert.equal(el(cut, 'clip-2').el.attrs.offset, '{3}');
 });
 
-test('a clip with a keyed speed keeps a start before its group when trimmed, so what it shows stays', () => {
+test('a clip with a keyed speed trimmed shows from as far in as it played, so what it shows stays', () => {
   const keyed = '<Video id="clip" src="media/a.mp4" speed={[{ at: 0, value: 1 }, { at: 2, value: 3, ease: "linear" }]} />';
   const t = ok(timeEdit(parseTsx(film(keyed)), { edit: 'trim', elements: ['clip'], edge: 'head', by: 1 }));
   const v = el(t, 'clip').el;
-  assert.equal(v.attrs.start, '{-1}');
-  assert.equal(v.attrs.offset, undefined);
+  assert.equal(v.attrs.start, '{2}');
+  // its speed ramps 1 → 2 over the second trimmed: 1.5 source seconds
+  assert.equal(v.attrs.offset, '{1.5}');
   assert.equal(v.attrs.speed, "{[{at: -1, value: 1}, {at: 1, value: 3, ease: 'linear'}]}");
+  // a ramp on a curve where it is cut is refused with why
+  const curved = film('<Video id="clip" src="media/a.mp4" speed={[{ at: 0, value: 1 }, { at: 2, value: 3, ease: "outCubic" }]} />');
+  const r = timeEdit(parseTsx(curved), { edit: 'trim', elements: ['clip'], edge: 'head', by: 1 });
+  assert.match(r.ok ? '' : r.why, /ramps on a curve/);
 });
 
 test('a new speed keeping the source changes the length and draws its keyframes together', () => {
   const src = film('<Video id="clip" src="media/a.mp4" opacity={[{ at: 0, value: 0 }, { at: 4, value: 1 }]} />');
   const t = ok(setSpeed(parseTsx(src), 'clip', 2));
-  assert.deepEqual(win(t, 'clip@time'), { start: 1, end: 3, parentStart: 0 });
+  assert.deepEqual(win(t, 'clip'), { start: 1, end: 3, parentStart: 0 });
   assert.equal(el(t, 'clip').el.attrs.speed, '{2}');
   assert.equal(el(t, 'clip').el.attrs.opacity, '{[{at: 0, value: 0}, {at: 2, value: 1}]}');
   // back to 1× brings it back
   const back = ok(setSpeed(t, 'clip', 1));
-  assert.deepEqual(win(back, 'clip@time'), { start: 1, end: 5, parentStart: 0 });
+  assert.deepEqual(win(back, 'clip'), { start: 1, end: 5, parentStart: 0 });
   // keeping its duration only the speed changes; 0 holds one frame for it
   const same = ok(setSpeed(parseTsx(src), 'clip', 0, 'duration'));
-  assert.deepEqual(win(same, 'clip@time'), { start: 1, end: 5, parentStart: 0 });
+  assert.deepEqual(win(same, 'clip'), { start: 1, end: 5, parentStart: 0 });
   assert.equal(el(same, 'clip').el.attrs.speed, '{0}');
 });
 
-test('a clip with no clock group of its own gets one; refusals say why', () => {
+test('a clip that runs to the end of its parent gets a duration of its own; refusals say why', () => {
   const bare = `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={6}>
     <Video id="clip" src="media/a.mp4" start={1} />
@@ -75,7 +79,7 @@ test('a clip with no clock group of its own gets one; refusals say why', () => {
 );
 `;
   const t = ok(setSpeed(parseTsx(bare), 'clip', 4));
-  assert.deepEqual(win(t, 'clip@time'), { start: 0, end: 2.25, parentStart: 0 });
+  assert.deepEqual(win(t, 'clip'), { start: 1, end: 2.25, parentStart: 0 });
   const why = (r: ReturnType<typeof setSpeed>) => (r.ok ? '' : r.why);
   assert.match(why(setSpeed(parseTsx(bare), 'clip', 101)), /from 0/);
   assert.match(why(setSpeed(parseTsx(bare), 'clip', 0)), /keep its duration/);

@@ -46,7 +46,6 @@ export type Binding = {
   tracks: Map<string, Track>;
 };
 const structural = new Set(['id', 'in', 'of', 'map', 'start', 'duration', 'end', 'fps', 'time', '__proto__', 'constructor', 'prototype']);
-const placement = new Set(['x', 'y', 'z', 'scale', 'scaleX', 'scaleY', 'rotate', 'rotateX', 'rotateY', 'opacity', 'blur', 'anchorX', 'anchorY']);
 
 function destination(tree: TsxTree, element: string) {
   const found = findElement(tree, element);
@@ -66,10 +65,11 @@ function destination(tree: TsxTree, element: string) {
   return { el, span, tune, imported, signature: [found.path, el.tag, imported?.src, span] };
 }
 
-// Placement runs on the parent clock. Imported parameters run inside the instance.
-export function attributeOffset(tree: TsxTree, element: string, attr: string) {
+// Every value of an element counts from its own start (a node's from its layer's): its place, its look and what an
+// instance is given alike.
+export function attributeOffset(tree: TsxTree, element: string) {
   const target = destination(tree, element);
-  return target ? (target.imported && !placement.has(attr) ? target.span.start : target.span.parentStart) : 0;
+  return target ? target.span.start : 0;
 }
 
 export const axisKey = (a: Axis) => (a.element === undefined ? a.attr : a.element + '/' + a.attr);
@@ -130,7 +130,7 @@ export function numericTarget(path: string, tree: TsxTree, element: string, inde
   for (const ch of channels) {
     const { attr, input, by, to } = ch;
     const name = ch.element ?? element;
-    const { el, span, imported, signature, tune } = targets.get(name)!;
+    const { el, span, signature, tune } = targets.get(name)!;
     const identity = JSON.stringify([tune, attr]);
     if (
       typeof attr !== 'string' ||
@@ -145,8 +145,8 @@ export function numericTarget(path: string, tree: TsxTree, element: string, inde
     sources.push([signature, attr, el.attrs[attr]]);
     const v = valueOf(el.attrs[attr]!);
     if (v.kind !== 'number' && !(v.kind === 'keys' && v.numeric)) return null;
-    // Project the common start onto the clock that actually evaluates this attribute.
-    const local = start - (imported && !placement.has(attr) ? span.start : span.parentStart);
+    // Project the common start onto the element's own clock.
+    const local = start - span.start;
     const stops = v.kind === 'keys' ? v.stops : [];
     const base = v.kind === 'number' ? v.n : valueAt(stops, local);
     const map = transforms(ch.map);
