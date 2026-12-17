@@ -88,7 +88,10 @@ buffer then holds the frame in place of its pixels, which go back to the decoder
 is held once (#1822: staged alongside its pixels, it had cost 300–600 MB more on BEAR-PC); a frame drawn again after its
 texture was let go is copied from it again, and the CPU, which never reads a preview frame, reads it back from the GPU.
 The buffer is mapped again once the picture is dropped and the GPU has read it. The buffers are bounded by the read-ahead
-budget (`AHEAD_BYTES`); a frame past it keeps its pixels and is uploaded from them as before.
+budget (`AHEAD_BYTES`); a frame past it keeps its pixels and is uploaded from them as before. A decoder that packs its frames row by row
+(craft's ProRes and DNx, libav's NV12 and 4:2:0 frames) packs them straight into such a buffer (`staging::pack`), one
+pass over the frame instead of a pack and a copy: 4K ProRes HQ from 39.5 to 34.2 ms a frame decoded, packed and staged
+on a 4-core Linux container (#1822).
 
 **Below in priority, never on slower cores (#1822).** On a computer with performance and efficiency cores the system
 sends work it judges to be in the background to the efficiency cores: Windows 11 throttles (EcoQoS) a process with no
@@ -298,10 +301,12 @@ default to; FilmCraft's `maintain_pitch` defaults off): `mix::Stretch` lays 30 m
 where the map puts it to the place that best continues the grain before. Grains are laid afresh every 16 (240 ms)
 from where the map puts the one before, so a stretch mixed alone is the same as in the whole mix, and a player that
 jumps lays at most 16 grains to start again. `pitch="shift"` reads the file along the map instead, higher when faster.
-Where the map holds still (speed 0, a frozen frame) the sound is silent. The Studio's preview reads a constant speed
-of a video's own sound or an `<Audio>` (core/tsx-sounds.ts); a keyed speed or a remapped time is heard in an export
-and is silent in the preview for now, as is a sound in a group at another speed anywhere, and any sound at another
-speed in the browser tab, whose Web Audio player cannot keep its pitch.
+Where the map holds still (speed 0, a frozen frame) the sound is silent. A clock at another speed above a sound (a
+group's `speed` or `time`) is part of its map: each group's own time is applied on the way down, sampled 60 times a
+second where it does not run at the film's pace. That track (`sounds::track`, a video's own sound marked `video`) is
+the only one: an export mixes it, the native preview takes it from the composition it compiled, and the browser tab
+asks its engine (`sounds`) and has its engine mix each sound at another speed a window at a time
+(runtime/engine-sound.ts), so a keyed speed, a remap and a kept pitch sound the same while editing as exported.
 
 <a id="freeze"></a>
 **Freeze frames.** freeze_frame holds the frame a video shows at a moment (two seconds by default, as Premiere's and
