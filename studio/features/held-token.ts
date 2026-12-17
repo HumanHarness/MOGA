@@ -25,6 +25,7 @@ export function tokenHeld(t: Token): Adapter {
     });
   return {
     key: `token:${t.ref}`,
+    frame: { not: "a project token's value reaches the stage as the source is written, not as a value of an element the stage can set" },
     doc: () => docOf(t),
     draw: (v) => draft.update((d) => ({ ...d, [t.ref]: v as TokenValue })),
     write: (v) => {

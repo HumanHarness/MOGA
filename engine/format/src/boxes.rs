@@ -754,6 +754,64 @@ mod tests {
     }
 
     #[test]
+    fn a_tune_moves_one_keyframe_or_sets_its_value() {
+        use serde_json::json;
+        let src = r##"export default (
+  <Composition id="c" width={400} height={200} fps={30} duration={2}>
+    <Rect id="r" x={[{ at: 0, value: 0 }, { at: 1, value: 100 }]} y={50} w={10} h={10} fill="#000" />
+    <Rect id="p" position={[{ at: 0, value: [0, 0] }, { at: 1, value: [100, 100] }]} w={10} h={10} fill="#000" />
+  </Composition>
+);"##;
+        let mut comp = compile(src).comp.unwrap();
+        let mid = |c: &crate::format::Comp, id: &str, t: f64| {
+            let q = c.boxes(t, &[id], None)[0].quad;
+            [
+                q.iter().map(|p| p[0]).sum::<f64>() / 4.0,
+                q.iter().map(|p| p[1]).sum::<f64>() / 4.0,
+            ]
+        };
+        assert!(near(mid(&comp, "r", 0.5), [50.0, 50.0]));
+        // the last keyframe's value set to 200: half way is at 100
+        let set = json!({ "key": { "at": 1, "value": 200 } });
+        let a = comp.tune("r", &[("x", &set)]).unwrap();
+        assert!(
+            near(mid(&comp, "r", 0.5), [100.0, 50.0]),
+            "{:?}",
+            mid(&comp, "r", 0.5)
+        );
+        comp.untune(a);
+        // the last keyframe moved to 0.5: there by then
+        let moved = json!({ "key": { "at": 1, "to": 0.5 } });
+        let b = comp.tune("r", &[("x", &moved)]).unwrap();
+        assert!(near(mid(&comp, "r", 0.5), [100.0, 50.0]));
+        comp.untune(b);
+        assert!(near(mid(&comp, "r", 0.5), [50.0, 50.0]));
+        // a point along a motion path: the square dragged on the frame
+        let point = json!({ "key": { "at": 1, "value": [100, 0] } });
+        let c = comp.tune("p", &[("position", &point)]).unwrap();
+        assert!(
+            near(mid(&comp, "p", 1.0), [100.0, 0.0]),
+            "{:?}",
+            mid(&comp, "p", 1.0)
+        );
+        comp.untune(c);
+        // both keyframes a second later, as the timeline's picked keyframes dragged: each named as it was
+        let both = json!({ "key": [{ "at": 0, "to": 1 }, { "at": 1, "to": 2 }] });
+        let d = comp.tune("r", &[("x", &both)]).unwrap();
+        assert!(
+            near(mid(&comp, "r", 1.5), [50.0, 50.0]),
+            "{:?}",
+            mid(&comp, "r", 1.5)
+        );
+        comp.untune(d);
+        // no keyframe at that moment, or a point of the wrong size: set in the source instead
+        let none = json!({ "key": { "at": 0.3, "value": 1 } });
+        assert!(comp.tune("r", &[("x", &none)]).is_none());
+        let short = json!({ "key": { "at": 1, "value": [1] } });
+        assert!(comp.tune("p", &[("position", &short)]).is_none());
+    }
+
+    #[test]
     fn a_box_turned_in_depth_is_where_its_plane_is_seen() {
         let src = |turn: &str| {
             format!(

@@ -41,6 +41,7 @@ function cameraHeld(d: CameraDrag): Adapter {
   const w = here();
   return {
     key: KEY,
+    frame: 'tuned',
     doc: () => null,
     draw: (v) => {
       const r = d.rig;

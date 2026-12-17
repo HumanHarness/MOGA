@@ -16,6 +16,7 @@ export function paramHeld(p: Params, x: Param): Adapter {
   const name = draftName(p, x);
   return {
     key: 'param:' + name,
+    frame: 'tuned',
     doc: () => {
       const now = untracked(params);
       const y = now?.element === p.element ? now.params.find((o) => o.name === x.name) : undefined;

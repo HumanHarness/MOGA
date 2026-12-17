@@ -10706,7 +10706,8 @@ pub struct Tuned {
 impl Comp {
     /// Sets params of element `id` to still values in the compiled composition, as written in the source they would
     /// read: a held drag on the frame or a value dragged in a panel is drawn on the next frame with nothing compiled
-    /// again. A value is a number (in the param's range), true or false, a plain colour or a point, for a param that can be
+    /// again. A value is a number (in the param's range), true or false, a plain colour or a point, or one keyframe
+    /// changed or several (`{ key: { at, value?, to? } }` or a list of them: its value, its moment), for a param that can be
     /// keyed or a colour, so that every frame reads it again. What it replaced comes back for `untune`. None, with nothing
     /// changed, when there is no such element or one value is not of that kind: the host then sets the values in the
     /// source and compiles it.
@@ -10725,6 +10726,11 @@ impl Comp {
                 // a component's input is read inside it, not off the element
                 if inputs.is_some_and(|i| i.contains_key(k)) {
                     return None;
+                }
+                // one keyframe of a keyed param changed: its value, or its moment
+                if let serde_json::Value::Object(o) = v {
+                    let edit = o.get("key")?;
+                    return Some((spec.name, edit_key(n.props.get(spec.name)?, edit)?));
                 }
                 let param = match (spec.ty, v) {
                     (Type::Number, serde_json::Value::Number(n)) => {
@@ -10788,6 +10794,77 @@ impl Comp {
                 };
             }
         });
+    }
+}
+
+/// `keys` with keyframes changed: `edit` is one change or a list of them (`{ at, value?, to? }`: the keyframe at moment
+/// `at` on the element's own clock as the source writes it, given `value` and moved to `to`; each `at` names a keyframe
+/// as it was, before any of them moved). None when one has no keyframe there or its value does not fit it.
+fn edit_key(keys: &Param, edit: &serde_json::Value) -> Option<Param> {
+    let edits: Vec<&serde_json::Value> = match edit {
+        serde_json::Value::Array(list) => list.iter().collect(),
+        one => vec![one],
+    };
+    // (keyframe at, moved to, value) for each change
+    let mut changes = vec![];
+    for e in edits {
+        let at = e.get("at")?.as_f64()?;
+        let to = match e.get("to") {
+            Some(t) => Some(t.as_f64().filter(|t| t.is_finite())?),
+            None => None,
+        };
+        changes.push((at, to, e.get("value")));
+    }
+    // each change's keyframe, found among the keyframes as they were
+    fn which(
+        times: &[f64],
+        changes: &[(f64, Option<f64>, Option<&serde_json::Value>)],
+    ) -> Option<Vec<usize>> {
+        let found: Vec<usize> = changes
+            .iter()
+            .map(|(at, ..)| times.iter().position(|t| (t - at).abs() < 1e-6))
+            .collect::<Option<_>>()?;
+        let mut seen = found.clone();
+        seen.sort_unstable();
+        seen.dedup();
+        (seen.len() == found.len()).then_some(found)
+    }
+    match keys {
+        Param::Keys(keys) => {
+            let mut keys = keys.clone();
+            let times: Vec<f64> = keys.iter().map(|k| k.at).collect();
+            for (i, (_, to, value)) in which(&times, &changes)?.into_iter().zip(&changes) {
+                let k = &mut keys[i];
+                if let Some(v) = value {
+                    k.value = v.as_f64().filter(|v| v.is_finite())?;
+                    k.live = None;
+                }
+                if let Some(to) = to {
+                    k.at = *to;
+                }
+            }
+            keys.sort_by(|a, b| a.at.total_cmp(&b.at));
+            Some(Param::Keys(keys))
+        }
+        Param::Path(m) => {
+            let mut m = (**m).clone();
+            let times: Vec<f64> = m.keys.iter().map(|k| k.at).collect();
+            for (i, (_, to, value)) in which(&times, &changes)?.into_iter().zip(&changes) {
+                let k = &mut m.keys[i];
+                if let Some(v) = value {
+                    let p = v.as_array().filter(|p| p.len() == m.dims)?;
+                    for (c, n) in p.iter().enumerate() {
+                        k.value[c] = n.as_f64().filter(|n| n.is_finite())?;
+                    }
+                }
+                if let Some(to) = to {
+                    k.at = *to;
+                }
+            }
+            m.keys.sort_by(|a, b| a.at.total_cmp(&b.at));
+            Some(Param::Path(Arc::new(m)))
+        }
+        _ => None,
     }
 }
 

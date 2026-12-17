@@ -22,6 +22,7 @@ function layersHeld(s: () => Shared, mode: 'add' | 'set'): Adapter {
   const each = (v: number) => (mode === 'add' ? addedTo(s(), v) : s().values.map((x) => ({ layer: x.layer, n: v })));
   return {
     key: `layers:${mode}:${attr}`,
+    frame: 'tuned',
     // nothing added, or every layer at the number already: letting go there writes nothing
     doc: () => (mode === 'add' ? 0 : s().same ? s().values[0]!.n : Number.NaN),
     draw: (v) => {

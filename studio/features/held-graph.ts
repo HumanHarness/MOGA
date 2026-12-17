@@ -28,6 +28,7 @@ export function graphHeld(layer: string, node: string, shown: () => At, rest: ()
     });
   return {
     key: `graph:${key}`,
+    frame: { not: 'a box of the graph view is placed in graph.json, which draws nothing' },
     doc: () => untracked(tsxState).places?.layers[layer]?.nodes[node] ?? shown(),
     draw: (v) => placeDrafts.update((d) => ({ ...d, [key]: v as At })),
     write: (v) => placeTsx(layer, { at: { ...rest(), [node]: v as At } }),
@@ -53,6 +54,7 @@ export function graphHeldMany(layer: string, nodes: string[], shown: () => Recor
     });
   return {
     key: `graph:${layer}/${nodes.join('+')}`,
+    frame: { not: 'a box of the graph view is placed in graph.json, which draws nothing' },
     doc: () => {
       const p = untracked(tsxState).places?.layers[layer]?.nodes ?? {};
       const s = shown();

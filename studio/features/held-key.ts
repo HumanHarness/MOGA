@@ -38,6 +38,7 @@ export function keyAdapter(composition: string, element: string, name: string, a
   };
   return {
     key: `timeline-key:${k}`,
+    frame: 'tuned',
     doc: () => {
       const p = untracked(keyParams)[element];
       return p ? valueAt(p, name, at()) : undefined;

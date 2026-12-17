@@ -15,6 +15,7 @@ function value(key: string, doc: unknown) {
     adapter(): Adapter {
       return {
         key,
+        frame: 'tuned',
         doc: () => v.doc,
         draw: (x) => void (v.drawn = x),
         write: (x) =>
@@ -188,4 +189,19 @@ test('the project turning read-only lets go of every value held, in every window
   x.writes[0].done(false);
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(x.drawn, 0);
+});
+
+test('an adapter that says the picture follows it tunes the stage, and one that does not says why', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const dir = path.join(import.meta.dirname, '../studio/features');
+  for (const f of fs.readdirSync(dir).filter((f) => /^held-.*\.ts$/.test(f) && f !== 'held-value.ts')) {
+    const text = fs.readFileSync(path.join(dir, f), 'utf8');
+    const tuned = (text.match(/frame: 'tuned'/g) ?? []).length;
+    const not = (text.match(/frame: \{ not: (?:'[^']{20,}'|"[^"]{20,}"|`[^`]{20,}`) \}/g) ?? []).length;
+    // each adapter has one undraw
+    const adapters = (text.match(/^\s+undraw[:(]/gm) ?? []).length;
+    assert.equal(tuned + not, adapters, `${f}: every adapter says what holding it does to the picture`);
+    if (tuned) assert.match(text, /import \{[^}]*\b(tune|tuneAll)\b[^}]*\} from '\.\/preview-stage'/, `${f}: says tuned, so it tunes the stage`);
+  }
 });

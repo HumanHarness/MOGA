@@ -30,6 +30,7 @@ export function tsxHeld(at: TsxValueAt): Adapter {
     });
   return {
     key: `tsx:${key}`,
+    frame: 'tuned',
     // the value as the file has it: letting go at it writes nothing
     doc: () => {
       if (!at.layer) {

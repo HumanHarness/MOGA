@@ -24,6 +24,7 @@ export function transformHeld(d: TransformDrag): Adapter {
   const w = here();
   return {
     key: 'transform-box',
+    frame: 'tuned',
     doc: () => ({}),
     draw: (v) => {
       const change = v as Change;
