@@ -115,7 +115,7 @@ import { describedLine, describedWords, descriptionOf, readDescriptions } from '
 import { elementsAt } from './registry/elements-at.ts';
 import { placeFrame } from './registry/place.ts';
 import { tsxRouted } from './registry/tsx-ops.ts';
-import { STILL } from './registry/still.ts';
+import { PICTURES } from './registry/still.ts';
 import { previewHint } from './component-build.ts';
 import { PROFILE } from './registry/profile.ts';
 
@@ -2238,7 +2238,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     positional: ['composition', 't'],
     run: elementsAt,
   }),
-  STILL,
+  ...PICTURES,
   LOOK,
   PROFILE,
   {

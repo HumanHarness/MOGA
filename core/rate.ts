@@ -48,6 +48,23 @@ export const rateArg = (fps: number): string => {
   return r.den === 1 ? String(r.num) : `${r.num}/${r.den}`;
 };
 
+/** How long `n` frames last at `fps`, in seconds as a TSX composition's duration is written: to a microsecond, rounded
+ * down, so the engine counts exactly `n` frames (one more microsecond past 1001/30000 s would be a second frame at 29.97). */
+export const framesSeconds = (n: number, fps: number): number => {
+  const r = rateOf(fps);
+  return Math.floor((n * r.den * 1e6) / r.num + 1e-6) / 1e6;
+};
+
+/** A composition's duration as new_composition and set_format take it (seconds, "2.5s" or whole frames, "1f") in
+ * seconds at `fps`: frames by framesSeconds, so a one-frame composition is exactly one frame. */
+export function durationSeconds(v: number | string, fps: number): number {
+  const m = typeof v === 'number' ? null : /^\s*(\d+(?:\.\d+)?)\s*([fs]?)\s*$/.exec(v);
+  if (typeof v === 'string' && !m) throw new Error(`bad duration ${JSON.stringify(v)}: use seconds (5) or frames ("1f")`);
+  const s = m ? (m[2] === 'f' ? framesSeconds(Math.round(Number(m[1])), fps) : Number(m[1])) : (v as number);
+  if (!(s > 0)) throw new Error(`a composition lasts at least one frame: ${JSON.stringify(v)}`);
+  return s;
+}
+
 /** The rate as a person reads it: 29.97, 23.976, 30. */
 export const fpsLabel = (fps: number): string => String(+fps.toFixed(3));
 

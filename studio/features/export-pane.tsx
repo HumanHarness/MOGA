@@ -19,14 +19,12 @@ import { aspect, Offer } from './export-offer';
 import { CloudAction, cloudLine } from './export-cloud';
 import {
   clearFinished,
-  exportFile,
   exportVia,
-  files,
   formatOf,
   isTsx,
-  KIND,
   moreItems,
   openExport,
+  openFrameExport,
   openLayerExport,
   patch,
   pct,
@@ -39,8 +37,9 @@ import {
   titleOf,
   waiting,
   type Entry,
-  type FileEntry,
 } from './export';
+import { exportFile, files, KIND, retryFrame, type FileEntry } from './export-files';
+import { framesOf } from './export-frame';
 
 /** The Exports panel: its top row renders the composition on screen (渲染当前合成, the menu half every other way
  * out: every open composition, the settings, the picked layer alone, files), then what was asked for in this window in
@@ -154,13 +153,18 @@ function Offers() {
                   aspect(tl()!.width, tl()!.height),
                   `${tl()!.width}×${tl()!.height}`,
                   `${tl()!.fps} fps`,
-                  `${tl()!.duration.toFixed(1)} s`,
+                  // a one-frame composition is a picture: its length is that frame
+                  framesOf(tl()!) === 1 ? tr('export.one_frame') : `${tl()!.duration.toFixed(1)} s`,
                   ...(ls() > 1 ? [tr('export.lang_count', { n: ls() })] : []),
                 ].join(' · ')}
               </Text>
             </View>
             <View class="flex-row flex-wrap items-center gap-(--space-2)">
-              <Button label={tr('export.render_video')} icon="film" size="sm" onPress={() => renderNow()} testID="export-offer-render-now" />
+              {framesOf(tl()!) === 1 ? (
+                <Button label={tr('export.image_start')} icon="image" size="sm" onPress={() => openFrameExport()} testID="export-offer-picture" />
+              ) : (
+                <Button label={tr('export.render_video')} icon="film" size="sm" onPress={() => renderNow()} testID="export-offer-render-now" />
+              )}
               <Button label={tr('export.render_settings')} variant="text" size="sm" onPress={() => openExport()} testID="export-offer-settings" />
             </View>
           </View>
@@ -249,7 +253,7 @@ function FileRow(props: { f: FileEntry }) {
     >
       <View class="h-9 w-16 shrink-0 items-center justify-center rounded-(--radius-sm) bg-surface-container-highest">
         <Icon
-          name={f().status === 'failed' ? 'circle-exclamation-point' : 'file-code'}
+          name={f().status === 'failed' ? 'circle-exclamation-point' : f().kind === 'frame' ? 'image' : 'file-code'}
           size={16}
           tone={f().status === 'failed' ? 'bad-foreground' : 'muted-foreground'}
         />
@@ -267,8 +271,10 @@ function FileRow(props: { f: FileEntry }) {
           label={tr('export.retry')}
           size="sm"
           onPress={() => {
+            const was = f();
+            if (was.kind === 'frame') return retryFrame(was);
             files.update((q) => q.filter((x) => x.key !== props.f.key));
-            void exportFile(f().kind, f().name);
+            void exportFile(was.kind, was.name);
           }}
           testID={`export-file-retry-${props.f.key}`}
         />

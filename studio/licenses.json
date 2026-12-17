@@ -128,6 +128,12 @@
       "url": "https://github.com/ThomasAribart/json-schema-to-ts"
     },
     {
+      "name": "@jsquash/jpeg",
+      "version": "1.6.0",
+      "license": "Apache-2.0",
+      "url": "https://github.com/jamsinclair/jSquash"
+    },
+    {
       "name": "@jsquash/webp",
       "version": "1.5.0",
       "license": "Apache-2.0",
