@@ -8,7 +8,7 @@ import { connectProxies } from './proxy-service.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Server } from 'node:http';
-import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { Browser, Page } from 'playwright';
 import { Effect, Exit, Cause, Schedule, Scope } from 'effect';
 import { createStageHandler, listen } from './stage-server.ts';
@@ -20,6 +20,9 @@ import { MATTE, openGrabber } from './frame-grab.ts';
 import * as diag from '../runtime/diag.ts';
 import type { Compiled, Range } from '../core/types.ts';
 import { ffmpeg } from './ffmpeg.ts';
+// the contact sheet and look's sheet (the tab's are web/src/sheet.ts)
+import { contactSheet, type Still } from './sheet.ts';
+export { contactSheet, lookSheet, type Still } from './sheet.ts';
 import { mixSounds } from './sound-mix.ts';
 import { ENCODE_DEFAULTS, encodeArgs, frameCrop, pixelFormat, rateArg, type Crop, type Encode } from './encode.ts';
 import { checkGrading, launchChromium } from './chromium.ts';
@@ -32,7 +35,6 @@ export type { Job, JobStatus, Progress } from './render-jobs.ts';
 export type Theme = 'light' | 'dark';
 export type StillOptions = { theme?: Theme; outDir: string; scale?: number; width?: number; componentPage?: string };
 export type StagePage = Page & { errors: string[] };
-export type Still = { frame: number; t: number; file: string; /** words before its time in a sheet's band */ label?: string; noGlyph?: string };
 export type VideoResult = {
   out: string;
   /** The video's size in pixels. */
@@ -667,86 +669,6 @@ export class Renderer extends JobRunner {
     this.server = null;
     this.serving = null;
   }
-}
-
-// Contact sheet: label each still with its time and frame, and tile them (ffmpeg xstack).
-export async function contactSheet(files: Still[], out: string, cols = 4): Promise<string> {
-  const rows = Math.ceil(files.length / cols),
-    cells = rows * cols,
-    pad = cells - files.length;
-  const inputs = files.flatMap((f) => ['-i', f.file]);
-  // an ffmpeg built without freetype has no drawtext: the sheet is then made without the labels
-  const lbl = (labels: boolean) =>
-    files.map(
-      (f, i) =>
-        `[${i}:v]scale=480:-1${labels ? `,drawtext=text='${f.t.toFixed(2)}s  f${f.frame}':x=10:y=10:fontsize=22:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=6` : ''}[v${i}]`,
-    );
-  const fill = Array.from({ length: pad }, (_, i) => `color=c=gray:s=480x270:d=1[p${i}]`);
-  const all = files.map((_, i) => `[v${i}]`).join('') + Array.from({ length: pad }, (_, i) => `[p${i}]`).join('');
-  const layout = Array.from({ length: cells }, (_, i) => `${(i % cols) * 480}_${Math.floor(i / cols) * 270}`).join('|');
-  fs.mkdirSync(path.dirname(out), { recursive: true });
-  const tile = (labels: boolean) =>
-    spawnSync(ffmpeg(), [
-      '-y',
-      '-v',
-      'error',
-      ...inputs,
-      '-filter_complex',
-      [...lbl(labels), ...fill, `${all}xstack=inputs=${cells}:layout=${layout}:fill=gray`].join(';'),
-      '-frames:v',
-      '1',
-      out,
-    ]);
-  let r = tile(true);
-  if (r.status && r.stderr.toString().includes('drawtext')) r = tile(false);
-  if (r.status) throw new Error(r.stderr.toString());
-  return out;
-}
-
-/** A PNG's width and height, from its header. */
-function pngSize(file: string): { w: number; h: number } {
-  const b = fs.readFileSync(file).subarray(16, 24);
-  return { w: b.readUInt32BE(0), h: b.readUInt32BE(4) };
-}
-/** What `look` returns: frames tiled cols × rows into one JPEG whose longer side is maxEdge, each with a band under it
- * that names its time and frame (as a video call names each person under their picture: nothing drawn over the frame).
- * One frame alone is that frame, scaled, without a band (its time is in the answer). */
-export async function lookSheet(files: Still[], out: string, o: { cols: number; rows: number; maxEdge: number }): Promise<string> {
-  const one = files.length === 1;
-  const cols = one ? 1 : o.cols,
-    rows = one ? 1 : o.rows;
-  const { w, h } = pngSize(files[0].file);
-  const band = one ? 0 : 0.14;
-  const even = (n: number) => Math.max(2, Math.floor(n / 2) * 2);
-  // tiles a few pixels apart, so two frames of the same background do not run into one
-  const gap = one ? 0 : 4;
-  const cw = even((o.maxEdge - gap * Math.max(cols - 1, rows - 1)) / Math.max(cols, ((rows * h) / w) * (1 + band)));
-  const ch = even((cw * h) / w);
-  const bh = one ? 0 : even(Math.max(20, ch * band));
-  const font = Math.round(bh * 0.55);
-  fs.mkdirSync(path.dirname(out), { recursive: true });
-  const cells = cols * rows;
-  const inputs = files.flatMap((f) => ['-i', f.file]);
-  const filter = (labels: boolean) => {
-    const tiles = files.map((f, k) => {
-      const caption = `${f.label ? f.label + '  ' : ''}${f.t.toFixed(2)}s  f${f.frame}`;
-      return `[${k}:v]scale=${cw}:${ch}${bh ? `,pad=${cw}:${ch + bh}:0:0:color=0x1c1b1f` : ''}${
-        bh && labels ? `,drawtext=text='${caption}':x=(w-text_w)/2:y=${ch}+(${bh}-text_h)/2:fontsize=${font}:fontcolor=0xe6e1e5` : ''
-      }[v${k}]`;
-    });
-    if (one) return tiles[0].replace(/\[v0\]$/, '');
-    const pad = Array.from({ length: cells - files.length }, (_, k) => `color=c=0x1c1b1f:s=${cw}x${ch + bh}:d=1[p${k}]`);
-    const all = files.map((_, k) => `[v${k}]`).join('') + pad.map((_, k) => `[p${k}]`).join('');
-    const layout = Array.from({ length: cells }, (_, k) => `${(k % cols) * (cw + gap)}_${Math.floor(k / cols) * (ch + bh + gap)}`).join('|');
-    return [...tiles, ...pad, `${all}xstack=inputs=${cells}:layout=${layout}:fill=0x1c1b1f`].join(';');
-  };
-  const tile = (labels: boolean) =>
-    spawnSync(ffmpeg(), ['-y', '-v', 'error', ...inputs, '-filter_complex', filter(labels), '-frames:v', '1', '-q:v', '4', out]);
-  let r = tile(true);
-  // an ffmpeg built without freetype has no drawtext: the grid is then made without the captions
-  if (r.status && r.stderr.toString().includes('drawtext')) r = tile(false);
-  if (r.status) throw new Error(r.stderr.toString());
-  return out;
 }
 
 // Writes the frozen parts under <outDir>/html/ and brings what they point at home: every picture they load goes to

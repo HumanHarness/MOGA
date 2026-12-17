@@ -233,6 +233,7 @@ test/near.test.ts
 test/node-edits.test.ts
 test/node-look.test.ts
 test/node-places.test.ts
+test/note-frame-files.test.ts
 test/note-on.test.ts
 test/note-where.test.ts
 test/notes.test.ts

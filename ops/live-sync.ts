@@ -32,6 +32,7 @@ import { checkedPath } from './branch-migrate.ts';
 import { onWritten, WRITTEN } from './write-signal.ts';
 import { LiveSync, type Agreed, type CopyRecord, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
 import { presenceLink, type PresenceLink } from './presence-live.ts';
+import { dropFramesOfGoneNotes } from './note-frame-files.ts';
 import { keptLink, linkOf, markUnmade, moveLink, unmade, type LinkState } from './project-link.ts';
 import { coded } from '../core/error-code.ts';
 
@@ -170,6 +171,7 @@ export function liveShow<C extends { id: string; messages: unknown[] }>(dir: str
 /** Told when another copy's change was written into a project here. */
 export const remoteWrites = new Set<(dir: string, files: string[]) => void>();
 export function reportRemote(dir: string, files: string[]) {
+  dropFramesOfGoneNotes(dir, files);
   remoteWrites.forEach((f) => f(dir, files));
   for (const file of files) if (!file.endsWith('.json')) heard.forEach((f) => f(path.resolve(dir), file));
 }

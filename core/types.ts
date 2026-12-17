@@ -308,6 +308,9 @@ export type Note = {
   track?: string;
   /** A region drawn on the frame, in composition pixels. */
   region?: { x: number; y: number; w: number; h: number };
+  /** The frame as it was when the note was written, its region boxed (a stretch: its first and last), relative to the
+   * project; kept with the note, seen with look { example }. None until it is rendered, just after the note is saved. */
+  frames?: string[];
   verdict?: 'good' | 'bad';
   tags?: string[];
   /** What else it points at (@ in the Studio), each kind:id: element:<composition>/<id>, note:<id>, … */
@@ -532,6 +535,11 @@ export type Sound = {
   fadeOut?: number;
   /** A keyframed volume, in place of volume: [seconds from its start, level] points, joined by straight lines. */
   gain?: [number, number][];
+  /** At another speed: [seconds from its start, its file's second] points joined by straight lines, in place of
+   * `in + t` (engine/src/mix.rs `Sound::source`; docs/decisions/media.md#speed). */
+  map?: [number, number][];
+  /** At another speed, whether its pitch moves with it; kept when not said (engine/src/mix.rs `Pitch`). */
+  pitch?: 'keep' | 'shift';
 };
 /** A sound's level t seconds from its start, along its gain points (or its volume). */
 export function gainAt(s: Pick<Sound, 'gain' | 'volume'>, t: number): number {

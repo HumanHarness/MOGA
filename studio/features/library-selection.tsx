@@ -184,7 +184,7 @@ export function LibrarySelection(props: { children: JSX.Element; viewport: () =>
         {props.children}
         <View class="grow" testID="library-empty-space" />
         <If when={box()}>
-          <View class="absolute bg-primary/20" style={{ ...box(), pointerEvents: 'none' }} testID="library-marquee">
+          <View class="absolute" style={{ ...box(), pointerEvents: 'none' }} testID="library-marquee">
             <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
             <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
             <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />

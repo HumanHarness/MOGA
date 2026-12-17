@@ -16,7 +16,7 @@
 //   POST /api/ops/<name>   body = input JSON      → { ok, result } | { ok: false, error }
 //                                                  (chat_send with stream: an AI SDK UI message stream instead)
 //   GET  /files/*                                 → the project's out/ folder
-//   GET  /library/examples/<id>.png | .mp4 | -strip.png → the frame, clip and strip an example was judged on
+//   GET  /library/examples/<id>.png | .mp4 | -strip.png → the frame, clip and strip an example was judged on; <id>.webp, <id>-end.webp a note's kept frames
 //   GET  /*                                       → studio-web/ (the Studio, packaged for the browser: pnpm studio:web)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -419,7 +419,7 @@ export function createHandler(
       if (u.pathname.startsWith('/library/')) {
         const lib = path.join(project.dir, 'library');
         const f = path.join(lib, path.normalize(decodeURIComponent(u.pathname.slice('/library/'.length))));
-        if (f.startsWith(lib + path.sep) && /\.(png|mp4)$/.test(f) && sendFile(res, f, req.headers.range)) return;
+        if (f.startsWith(lib + path.sep) && /\.(png|webp|mp4)$/.test(f) && sendFile(res, f, req.headers.range)) return;
       }
       if (u.pathname.startsWith('/files/') && ctx && ctx.outDir) {
         // names with spaces or Chinese come percent-encoded

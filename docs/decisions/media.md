@@ -258,7 +258,7 @@ The proposal:
 
 <a id="speed"></a>
 _Accepted (#1794). Built: keyed speed and time remap on `<Video>` and `<Group>` (`Node::own_time`,
-`eval::keys::integral`), set_speed (#1795), freeze frames (#1796). Not yet: sound at another speed (#1797)._
+`eval::keys::integral`), set_speed (#1795), freeze frames (#1796), sound at another speed (#1797)._
 
 A `<Video>` shows source second `s(t) = offset + ∫ speed(τ) dτ` from its `start` to `t` (on its parent's clock), and a
 `<Group>` gives its children the same. Multiplying the elapsed time by the speed now, as before, made a keyed speed
@@ -278,6 +278,22 @@ model of its own. `time`, keyed, says the source second directly instead (After 
 - **Compared.** FilmCraft (Premiere's model) keeps a constant speed, reverse, maintain pitch and a whole-clip frame hold,
   and stores time-remap speed keys without reading them when it picks a frame. EffectCraft (After Effects') has time
   stretch, time remap and freeze frames as remaps.
+
+<a id="speed-sound"></a>
+**Sound at another speed.** A sound at another speed plays its file along a time map: [seconds from its start, its
+file's second] points joined by straight lines (`Sound.map`), in place of `in + t`. The compiler samples it 60 times a
+second from the same integral the picture uses (`engine/format` `sounds::time_map`, a keyed speed integrated point to
+point), so the two mixers (the export's `engine/src/mix.rs` and the Studio's native `sound.rs`) read no curve of
+their own and cannot disagree with the picture. Its pitch is kept by default (`pitch="keep"`, as Final Cut and CapCut
+default to; FilmCraft's `maintain_pitch` defaults off): `mix::Stretch` lays 30 ms grains along the map by WSOLA
+(storytold's `craft-audio-dsp`, MIT or Apache, pure Rust, so the web build mixes it too), each moved within 8 ms of
+where the map puts it to the place that best continues the grain before. Grains are laid afresh every 16 (240 ms)
+from where the map puts the one before, so a stretch mixed alone is the same as in the whole mix, and a player that
+jumps lays at most 16 grains to start again. `pitch="shift"` reads the file along the map instead, higher when faster.
+Where the map holds still (speed 0, a frozen frame) the sound is silent. The Studio's preview reads a constant speed
+of a video's own sound or an `<Audio>` (core/tsx-sounds.ts); a keyed speed or a remapped time is heard in an export
+and is silent in the preview for now, as is a sound in a group at another speed anywhere, and any sound at another
+speed in the browser tab, whose Web Audio player cannot keep its pitch.
 
 <a id="freeze"></a>
 **Freeze frames.** freeze_frame holds the frame a video shows at a moment (two seconds by default, as Premiere's and

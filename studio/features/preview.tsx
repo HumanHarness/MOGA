@@ -144,20 +144,20 @@ function PickedRegion(props: { width: number }) {
         when={s()!.path}
         else={
           <View
-            class="absolute bg-primary/12"
+            class="absolute"
             style={{ left: s()!.region!.x * k(), top: s()!.region!.y * k(), width: s()!.region!.w * k(), height: s()!.region!.h * k(), pointerEvents: 'none' }}
             testID="picked-region"
           >
-            {/* the marquee's own solid 2 pt edge, so it stays as drawn while the playhead moves through its stretch */}
-            <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
-            <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
-            <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
-            <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
+            {/* the marquee's own solid 2 pt edge in the annotation red, so it stays as drawn while the playhead moves through its stretch */}
+            <View class="absolute inset-x-0 top-0 h-0.5 bg-annotation" />
+            <View class="absolute inset-x-0 bottom-0 h-0.5 bg-annotation" />
+            <View class="absolute inset-y-0 left-0 w-0.5 bg-annotation" />
+            <View class="absolute inset-y-0 right-0 w-0.5 bg-annotation" />
           </View>
         }
       >
-        {/* the region stays as it was drawn (a box, or a lasso), in the same fill and edge */}
-        <Outline points={s()!.path!.map(([x, y]) => [x * k(), y * k()] as [number, number])} fill={0.12} testID="picked-region" />
+        {/* the region stays as it was drawn (a box, or a lasso), in the same edge */}
+        <Outline points={s()!.path!.map(([x, y]) => [x * k(), y * k()] as [number, number])} testID="picked-region" />
       </If>
     </If>
   );
@@ -354,19 +354,15 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
         testID="inspector"
       >
         <If when={trail().length >= 2}>
-          <Outline points={trail()} fill={0.2} testID="lasso" />
+          <Outline points={trail()} testID="lasso" />
         </If>
         <If when={!trail().length && box() && (box()!.w >= DRAG_SLOP || box()!.h >= DRAG_SLOP)}>
-          {/* a clear fill with a solid 2 pt edge, so it reads over any frame, light or dark */}
-          <View
-            class="absolute bg-primary/20"
-            style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h, pointerEvents: 'none' }}
-            testID="marquee"
-          >
-            <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
-            <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
-            <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
-            <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
+          {/* a solid 2 pt edge in the annotation red and nothing inside: a tint over it would change the colours being judged */}
+          <View class="absolute" style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h, pointerEvents: 'none' }} testID="marquee">
+            <View class="absolute inset-x-0 top-0 h-0.5 bg-annotation" />
+            <View class="absolute inset-x-0 bottom-0 h-0.5 bg-annotation" />
+            <View class="absolute inset-y-0 left-0 w-0.5 bg-annotation" />
+            <View class="absolute inset-y-0 right-0 w-0.5 bg-annotation" />
           </View>
         </If>
       </View>

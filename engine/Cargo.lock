@@ -846,6 +846,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-audio-dsp"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=7d318385bc28770d45c5da2f2e5d1a82eed6ee95#7d318385bc28770d45c5da2f2e5d1a82eed6ee95"
+
+[[package]]
 name = "craft-media"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=7d318385bc28770d45c5da2f2e5d1a82eed6ee95#7d318385bc28770d45c5da2f2e5d1a82eed6ee95"
@@ -2089,6 +2094,7 @@ dependencies = [
  "cef",
  "color",
  "console_error_panic_hook",
+ "craft-audio-dsp",
  "craft-media",
  "craft-video",
  "ffmpeg-sys-next",

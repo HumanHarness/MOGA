@@ -20,9 +20,10 @@ import { probeReference } from './references.ts';
 import { relPath, toSlashes } from './rel.ts';
 import { onExists } from './note-on.ts';
 import { coded } from '../core/error-code.ts';
+import { framesOf } from './note-frame-files.ts';
 
 /** The files kept with an example: its frame, clip and strip, and the clip of each fix it was given. */
-const filesOf = (e: Example): string[] => [e.still, e.clip, e.strip, ...(e.attempts ?? []).map((a) => a.clip)].filter((f): f is string => !!f);
+const filesOf = (e: Example): string[] => [e.still, e.stillEnd, e.clip, e.strip, ...(e.attempts ?? []).map((a) => a.clip)].filter((f): f is string => !!f);
 
 /** A mark: feedback that keeps a snapshot of what it judged (a comment has none). */
 export const isMark = (e: Example) => e.snapshot !== undefined && e.snapshot !== null;
@@ -229,7 +230,14 @@ export class Library {
     const e = this.example(id);
     fs.rmSync(this.exampleFile(id));
     for (const f of filesOf(e)) if (f) fs.rmSync(path.join(this.project.dir, f), { force: true });
+    // a note's frames go by their names, also when this copy of it does not name them yet (ops/note-frame-files.ts)
+    for (const p of framesOf(this.dir('examples'), id)) fs.rmSync(p, { force: true });
   }
+  /** A note's frame as it was written (suffix -end: a stretch's last), a WebP (ops/registry/note-frames.ts). */
+  framePath(id: string, suffix = '') {
+    return framesOf(this.dir('examples'), id)[suffix ? 1 : 0];
+  }
+  /** An example's judged frame. */
   stillPath(id: string) {
     return path.join(this.dir('examples'), id + '.png');
   }
