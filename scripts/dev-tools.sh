@@ -43,7 +43,7 @@ fi
 # wasm-bindgen at the version engine/Cargo.lock names: `pnpm install` builds the TSX format's Wasm with it
 # (scripts/format-wasm.ts), which Git does not carry
 bindgen=$(grep -A1 '^name = "wasm-bindgen"$' engine/Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
-have=$(wasm-bindgen --version 2>/dev/null | cut -d' ' -f2)
+have=$(wasm-bindgen --version 2>/dev/null | cut -d' ' -f2) || have=
 if [[ "$have" != "$bindgen" ]]; then
   echo "wasm-bindgen: ${have:-not installed}, needed $bindgen"
   behind=1
