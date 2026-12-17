@@ -313,6 +313,12 @@ mod tests {
         assert_eq!(sample(Pace::Live), 1);
         let folder = publish(720, "h264", "libx264", 100, true);
         assert_eq!(sample(Pace::Live), 101);
+        let mut preview = Media::new(Box::new(Files), &root).pace(Pace::Live);
+        for (held, first_byte) in [(false, 101), (true, 1), (false, 101)] {
+            preview.preview_original(src, held);
+            assert_eq!(preview.still(src, 1, 4.).unwrap().pixels[0], first_byte);
+        }
+        drop(preview);
         assert_eq!(sample(Pace::Asked), 1);
         assert_eq!(sample(Pace::Every), 1);
         publish(540, "h264", "libx264", 110, true);
