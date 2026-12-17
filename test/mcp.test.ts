@@ -122,9 +122,16 @@ test("by default MCP lists the core tools, with load_tools and run for the rest,
     });
     assert.equal(batch.isError, true);
     const parts = (batch.content as { text: string }[]).map((c) => c.text);
-    assert.match(parts[0], /^1\/3 info: \{/);
-    assert.match(parts[1], /^2\/3 nope: /);
-    assert.equal(parts[2], 'stopped: history did not run');
+    assert.equal(parts.length, 1);
+    assert.match(parts[0], /^2\/3 nope: nothing ran/);
+    // A valid request may still fail at runtime, for example on a missing item.
+    const runtime = await client.callTool({
+      name: 'run',
+      arguments: { calls: [{ name: 'info' }, { name: 'get_asset', input: { name: 'missing' } }, { name: 'history' }] },
+    });
+    assert.ok(runtime.isError);
+    assert.match(text(runtime), /^1\/3 info: /);
+    assert.equal((runtime.content as { text: string }[])[2]!.text, 'stopped: history did not run');
   } finally {
     await client.close();
   }

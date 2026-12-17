@@ -30,6 +30,7 @@ export function openProperty(composition: string, element: string, attr?: string
       focusParam(path.join('/') + '/' + attr);
       if (readMap(item.el.attrs[attr] ?? '')) return showMapping(path.join('/'), attr);
     } else reveal(layer, node, true);
-    open('graph');
+    // A Camera or Null has its own property rows. A mapped property already opened its graph above.
+    if (item.el.tag !== 'Camera' && item.el.tag !== 'Null') open('graph');
   });
 }
