@@ -2,6 +2,7 @@
 // at once and report back when their turn ends (orchestrate.ts). Chats (chat.ts) keeps the conversations; this keeps
 // what an orchestrator does with them: starting, following up, listing, reading and resolving them, the claims on
 // elements (claims.ts), its reports, and what the person said to an assignment directly.
+import { tsxIds } from './tsx-guard.ts';
 import type { Project } from '../ops/project.ts';
 import * as versions from '../ops/history.ts';
 import { log, logError } from '../core/log.ts';
@@ -219,10 +220,11 @@ export class Assignments {
     // an element goes to one open assignment: a second claim on it is refused, naming the owner
     if (owns.length) {
       const on = a.composition || o.composition;
-      const ids = new Set<string>();
+      // a composition in TSX by its elements' ids, one still in JSON by its elements'
+      const ids = (on && tsxIds(this.host.project.dir, on)) || new Set<string>();
       const walk = (els: Layer[] = []) => els.forEach((e) => (ids.add(e.id), walk((e as { elements?: Layer[] }).elements)));
       try {
-        if (on) walk(migrate(this.host.project.get('compositions', on)).elements as Layer[]);
+        if (on && !ids.size) walk(migrate(this.host.project.get('compositions', on)).elements as Layer[]);
       } catch {
         // a composition not made yet has nothing to own
       }

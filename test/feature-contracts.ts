@@ -212,25 +212,28 @@ export const reviewed = {
   },
   media: {
     both: [
-      'import_package hub_import import_item update_original set_media_info interpret_media link_reference',
+      'import_package hub_import import_item update_original set_media_info link_reference',
       'move_media fetch_media relink_reference relink_media refetch_media import_file delete_reference',
     ].join(' '),
     external: 'add_font',
-    person: 'clip_height clean',
+    person: 'clip_height clean interpret_media',
   },
-  refactor: { both: 'edit_tsx move_element convert_text' },
+  // an agent edits the composition's file (issue #1856): the element-by-element edits are the person's, in the Studio
+  refactor: { both: 'convert_text', person: 'edit_tsx move_element' },
   structure: {
     both: [
       'separate_compositions put_composition new_composition set_format set_label nest_composition nest_elements',
-      'add_adjustment add_sound add_camera add_null link_value set_parent move_camera look_at set_speed freeze_frame set_props edit_elements trim_elements move_elements delete_elements',
+      'add_adjustment add_sound add_camera add_null link_value set_parent move_camera look_at set_speed freeze_frame trim_elements move_elements delete_elements',
       'split_element set_layers set_track add_track move_track delete_track group_elements ungroup_elements set_group',
-      'paste_elements slip_elements separate_audio add_elements transform_elements delete_composition write_tsx_nodes',
-      'set_tsx_attr set_tsx_attrs apply_preset apply_tool_console apply_tool_gesture bake_control use_template',
+      'paste_elements slip_elements separate_audio add_elements transform_elements delete_composition',
+      'apply_preset apply_tool_console apply_tool_gesture bake_control use_template',
       'place_nodes cut',
     ].join(' '),
+    person: 'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps',
   },
   keyframes: {
-    both: 'set_param set_keyframe move_keyframes paste_keyframes delete_keyframes ease_keyframes apply_take',
+    person: 'set_param set_keyframe',
+    both: 'move_keyframes paste_keyframes delete_keyframes ease_keyframes apply_take',
   },
   history: {
     person: 'edit_change review_change',

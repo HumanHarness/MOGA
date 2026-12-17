@@ -3,6 +3,7 @@
 // ordinary composition and paint it the way they paint any other.
 import { resolveSequences } from './sequence.ts';
 import type { Doc, Layer } from './types.ts';
+import { coded } from './error-code.ts';
 
 /** The doc with only `id` left in it: the element (with all it holds), the groups it sits in (their cameras and
  * transitions, which move it) and nothing else, sound included. Times are kept: a sequence's are written out first,
@@ -23,7 +24,8 @@ export function isolate(doc: Doc, id: string): Doc {
     return null;
   };
   const kept = keep(out.elements ?? []);
-  if (!kept) throw new Error(`element "${id}" not found in this composition (an element inside a composition it nests is that composition's)`);
+  if (!kept)
+    throw coded('element/missing', { id }, `element "${id}" not found in this composition (an element inside a composition it nests is that composition's)`);
   delete out.sequence;
   const { sounds: _s, ...meta } = out.meta ?? {};
   return { ...out, meta, elements: kept };

@@ -528,6 +528,12 @@ bundle's next version (2.0.0) is its source package, under the same name. The Hu
 and refuses every other change of kind. A MOGA from before 1.0 searches with no kind and so never lists a source
 package, as it never lists projects or media packages; `--stage` still packs a pack's 0.x bundle for projects the
 stage draws. They are published when 1.0 is released, not before ([gpu-engine](gpu-engine.md#moga-100-what-it-takes-desktop-and-web-phones-later)). Opening a component package (`open_pack`) creates an editable TSX composition per component in a new project.
+A TSX definition can set its standalone clock in JSON, for example
+`export const meta = {"preview":{"duration":4,"fps":24}};`. The market preview, the composition created by
+`open_pack` and the component form of `still` and `look` use it. Duration in seconds (positive, at most 86400)
+and fps (1 to 240) default independently to 2 and 30 when absent or invalid. An explicit `dur` overrides
+the duration for that request. A composition that places the definition chooses its own timing.
+
 A source package stays pinned. For a 0.x package the converter places matching library components, preserves custom
 code in HTML pages and keeps the original files. In a browser, comparison uses the example hashes from the Web
 build. Checking the package against its own hash would lose edits made before a component was repacked.

@@ -3,7 +3,7 @@
 // (note-mentions.tsx) and the pictures they brought. An agent's words are Markdown with its <mention/>s drawn as chips
 // in the line, as the chat draws its replies (reply-mentions.tsx), whether it answered from MOGA's own chat or over MCP.
 import { computed, Scroll, Text, View, type JSX } from 'nsh';
-import { fileUrl, type Who } from '../api';
+import { fileUrl, type Note, type Who } from '../api';
 import { Picture } from '../ui/surface';
 import { ago } from './home-cards';
 import { NoteMentions, pictureFiles } from './note-mentions';
@@ -37,6 +37,8 @@ export function ThreadMessage(props: {
   at?: string;
   text?: string;
   mentions?: readonly string[];
+  /** The note it is in: resting on a reference shows what the agent reads of it. */
+  note?: Pick<Note, 'id' | 'on'>;
   /** A line in place of words, for a message that only did something (fixed it, opened it again). */
   did?: string;
   /** What comes after the words: what the note is about, its tags, the change a fix made. */
@@ -60,7 +62,7 @@ export function ThreadMessage(props: {
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{props.did}</Text>
         </If>
         <If when={props.text}>{props.side === 'agent' ? <ReplyText markdown={props.text!} class={WORDS} /> : <Text class={WORDS}>{props.text}</Text>}</If>
-        <NoteMentions keys={props.mentions} />
+        <NoteMentions keys={props.mentions} note={props.note} />
         <Pictures keys={props.mentions} />
         {props.children}
       </View>

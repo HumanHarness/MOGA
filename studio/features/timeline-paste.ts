@@ -9,14 +9,12 @@ import { rpc } from '../api';
 import { here, scoped } from '../scope';
 import { playhead, refresh, selection, tell, timelineComposition } from '../store';
 import { deletable } from './delete-elements';
-import { changedSince } from './held-timing';
 import { copyPickedKeys, keyClip } from './held-picked';
 import { rows } from './timeline-rows';
+import { errorWords } from './error-words';
 
 /** The elements ⌘C copied, and the composition they are in, for ⌘V. */
 export const elementClip = scoped<{ from: string; elements: string[] } | null>(null);
-
-const said = (e: unknown) => (changedSince(e) ? tr('timeline.changed_since') : String((e as Error)?.message ?? e));
 
 function paste(input: { from: string; elements: string[]; at?: number }, w = here()) {
   const name = untracked(timelineComposition);
@@ -33,7 +31,7 @@ function paste(input: { from: string; elements: string[]; at?: number }, w = her
         tell(tr('timeline.pasted', { count: out.elements.length }));
         return refresh();
       }),
-    (e: unknown) => w.run(() => tell(said(e))),
+    (e: unknown) => w.run(() => tell(errorWords(e))),
   );
 }
 

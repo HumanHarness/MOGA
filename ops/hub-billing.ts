@@ -2,6 +2,7 @@
 // docs/decisions/hub.md#billing-live), open once the Hub opens sales, and Test Mode (hub/billing.ts, #billing-test),
 // which the Hub refuses unless WAFFO_TEST_MODE is enabled on the server.
 import { authed, call, token } from './hub.ts';
+import { coded } from '../core/error-code.ts';
 
 export type TestCheckoutPlan = 'plus' | 'pro' | 'studio';
 export type TestCheckoutInterval = 'monthly' | 'yearly';
@@ -30,7 +31,7 @@ const look = (o: Look) => ({
   ...(o.language ? { language: o.language } : {}),
 });
 const post = <T>(p: string, body: unknown) => {
-  if (!token()) throw new Error('checkout needs an account: sign in first (hub_sign_in)');
+  if (!token()) throw coded('account/signed_out', {}, 'checkout needs an account: sign in first (hub_sign_in)');
   return call<T>(p, { method: 'POST', headers: { ...authed(), 'content-type': 'application/json' }, body: JSON.stringify(body) });
 };
 

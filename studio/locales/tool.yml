@@ -2152,6 +2152,16 @@ tool.add_track:
   de: 'Spur hinzufügen'
   fr: 'Ajouter une piste'
   pt: 'Adicionar faixa'
+tool.close_gaps:
+  en: 'Close gaps'
+  zh: '删除空隙'
+  zh-Hant: '刪除空隙'
+  ja: '隙間を詰める'
+  ko: '빈 곳 없애기'
+  es: 'Cerrar huecos'
+  de: 'Lücken schließen'
+  fr: 'Fermer les vides'
+  pt: 'Fechar lacunas'
 tool.delete_track:
   en: 'Delete track'
   zh: '删除轨道'

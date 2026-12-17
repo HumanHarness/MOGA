@@ -11,6 +11,7 @@ import type { Context } from '../context.ts';
 import { tsxBoxesAt } from '../tsx-compile.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { fpsOf, seconds } from './tsx-timeline.ts';
+import { refused } from '../../core/error-code.ts';
 
 type Unit = string | string[];
 type Box = { x: number; y: number; w: number; h: number };
@@ -102,7 +103,7 @@ async function moves(ctx: Context, rel: string, tree: TsxTree, i: Arrange) {
 export async function arranged(ctx: Context, rel: string, tree: TsxTree, i: Arrange): Promise<TsxTree> {
   for (const [id, d] of await moves(ctx, rel, tree, i)) {
     const f = findElement(tree, id);
-    if ('why' in f) throw new Error(f.why);
+    if ('why' in f) throw refused(f);
     for (const [attr, by] of [['x', d.x] as const, ['y', d.y] as const]) {
       if (!Math.round(by)) continue;
       const v = valueOf(f.el.attrs[attr] ?? '{0}');

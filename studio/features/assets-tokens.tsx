@@ -13,6 +13,7 @@ import { reloadTokens } from './choices';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
 import { browse, importing, keyOf, picked, type Row } from './assets-library';
+import { errorWords } from './error-words';
 
 /** Copies tokens of another project's into this one's own, as files are copied. Ones this project has with another
  * value are asked about first: theirs in place of this project's, or both kept (theirs as brand.red-2). */
@@ -41,7 +42,7 @@ export async function importTokens(rows: Row[], conflicts?: RpcInput<'import_tok
       tell(tr('library.tokens_copied', { n: got.imported.length + got.shared.length }));
     });
   } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
+    w.run(() => tellError(errorWords(e), e));
   } finally {
     w.run(() => importing.set(''));
   }

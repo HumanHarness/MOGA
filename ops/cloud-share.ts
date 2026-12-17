@@ -10,6 +10,7 @@ import { addLater, comesLater, mediaLater, type Later } from './media-later.ts';
 import type { Progress } from './cloud.ts';
 import type { ShareView } from './project.ts';
 import { SHARE_PARTS, type SharePart } from './package-format.ts';
+import { coded } from '../core/error-code.ts';
 
 /** Where a link opens: the web version's viewer. */
 export const SHARE_APP = 'https://app.trymoga.app';
@@ -42,7 +43,7 @@ export type ShareInfo = {
 export type SharePolicy = { id: string; public_share: 'off' | 'admins' | 'members'; plan: string | null };
 
 const send = async <T>(p: string, method: string, body?: unknown) => {
-  if (!token()) throw new Error('public links need an account: sign in first (hub_sign_in)');
+  if (!token()) throw coded('account/signed_out', {}, 'public links need an account: sign in first (hub_sign_in)');
   return call<T>(p, {
     method,
     headers: { ...authed(), ...(body ? { 'content-type': 'application/json' } : {}) },

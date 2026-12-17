@@ -73,6 +73,7 @@ function LimitNotice(props: { m: Message }) {
 }
 import { repliedWith } from './model-menu';
 import { money } from './usage';
+import { errorWords } from './error-words';
 
 // replies taken back with 回到这条之前: the version to return to if that is undone
 export const undo = scoped<Record<string, string>>({});
@@ -405,7 +406,7 @@ export function Questions(props: { a: NonNullable<Message['asks']>[number]; ques
     await rpc('answer_agent', { chat: c.id, ask: a.id, allow: !skip, ...(answers ? { answers } : {}) }, w).catch((e: Error) =>
       w.run(() => {
         sent.set(false);
-        tellError(e.message, e);
+        tellError(errorWords(e), e);
       }),
     );
   };
@@ -502,7 +503,7 @@ export function Asked(props: { a: NonNullable<Message['asks']>[number]; running:
     const c = chat();
     if (!c) return;
     const w = here();
-    await rpc('answer_agent', { chat: c.id, ask: a.id, allow }, w).catch((e: Error) => w.run(() => tellError(e.message, e)));
+    await rpc('answer_agent', { chat: c.id, ask: a.id, allow }, w).catch((e: Error) => w.run(() => tellError(errorWords(e), e)));
   };
   const open = a.allow === undefined && props.running;
   // set like a tool call's row (features/calls.tsx): the tool's icon and name, then what it asks; while it waits, on a

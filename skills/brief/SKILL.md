@@ -49,7 +49,7 @@ Before building, have these settled (say them in two or three lines when you rep
 
 ## 5. Build it in passes
 
-- One composition per section, nested in the film (each with its own background, camera or transition), built with `put_composition` in few calls. Build each section finished, with its real content, the first time: a plain placeholder pass is never improved later.
+- One composition per section, nested in the film (each with its own background, camera or transition), written as files in few calls. Build each section finished, with its real content, the first time: a plain placeholder pass is never improved later.
 - Fill the frame: at every moment one clear subject fills half to four fifths of the frame's width (scale it up, or zoom the camera in), and supporting details sit around it. A small line of text alone in a big empty frame, or a frame where the last thing has left and the next has not arrived, is a failure.
 - Carry, do not cut: each section grows out of the last (a shape that stays and becomes the next frame, a camera that keeps moving), not a fade to a new slide. Vary shot lengths a lot (the longest several times the shortest).
 - Reading time: hold a line after it has arrived for about letters / 15 + 1.5 s (Chinese: characters / 4.5 + 1.5 s). Never shrink text below about 28 px at 1080p to fit.

@@ -9,6 +9,7 @@ import { here } from '../scope';
 import { composition, info, loadProject, openComposition, refresh, selection, tell, tellError } from '../store';
 import { picksOf } from './feedback';
 import { clearHover } from './element-hover';
+import { errorWords } from './error-words';
 
 /** The element ids 预合成 would move: the picked elements, when every one is the composition's own. */
 export function precomposable(): string[] {
@@ -41,7 +42,7 @@ export async function precomposePicked() {
   try {
     await rpc('nest_elements', { composition: from, elements: ids, name }, w);
   } catch (e) {
-    return w.run(() => tellError((e as Error).message, e));
+    return w.run(() => tellError(errorWords(e), e));
   }
   w.run(() => {
     clearHover();

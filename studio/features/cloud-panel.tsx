@@ -22,6 +22,7 @@ import { myOrgs } from './org-data';
 import { spot } from '../ui/spot';
 import { busy, cloudStatusNow, keepMine, lastLine, openTheirs, syncAction, syncStatus, type LiveStatus, type SyncStatus } from './cloud-sync';
 import { movedNow, readReason, toPlan } from './read-only';
+import { errorWords } from './error-words';
 
 /** A media file live sync has not got everywhere yet, as media_state says (only: on one device alone, and why). */
 type Waiting = Pick<MediaState, 'path' | 'size' | 'error' | 'only'> & (Pick<MediaState, 'phase' | 'kind'> | { phase: 'ready' });
@@ -366,7 +367,7 @@ async function deleteCloud() {
     await rpc('cloud_delete', { id: s.project }, w);
     w.run(() => space.set(null));
   } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
+    w.run(() => tellError(errorWords(e), e));
   } finally {
     w.run(() => busy.set(false));
     cloudStatusNow();

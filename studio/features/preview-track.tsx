@@ -11,6 +11,7 @@ import { composition, selection, refresh, tell } from '../store';
 import { IconButton } from '../ui/button';
 import { rows, rowsOf } from './timeline-rows';
 import { liveWidth } from './tab-layout';
+import { errorWords } from './error-words';
 
 type Section = 'fold' | 'settings' | 'animated' | 'element-animated';
 const toggles = scoped<ReadonlySet<string>>(new Set());
@@ -87,7 +88,7 @@ function TrackSettings(props: { id: string }) {
     if (!r) return;
     void rpc('set_track', { composition: composition(), tracks: [r.id], ...(base ? { base } : {}), [k]: k === 'sync' ? r.sync === false : !r[k] }, w).then(
       () => w.run(refresh),
-      (e: Error) => w.run(() => tell(e.message)),
+      (e: Error) => w.run(() => tell(errorWords(e))),
     );
   }
   return (

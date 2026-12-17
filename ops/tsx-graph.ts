@@ -11,6 +11,7 @@ import { sourceFiles } from './engine-preview.ts';
 import { parseTsx } from './tsx-parse.ts';
 import { prepareTsxAttrs, readTsx, tsxCompositions } from './tsx-nodes.ts';
 import { writeFileAtomic } from './write-atomic.ts';
+import { refused } from '../core/error-code.ts';
 
 type Change = {
   path: string;
@@ -33,7 +34,7 @@ export async function graphChange(dir: string, i: Change) {
     const file = path.resolve(dir, def.file);
     if (def.revision !== i.expected) throw Error(changed);
     const result = setAttr(parseTsx(def.source), element, attr, value);
-    if (!result.ok) throw Error(result.why);
+    if (!result.ok) throw refused(result);
     const proposed = printTree(result.tree);
     const key = file.split(path.sep).join('/');
     const seen = new Map<string, string>();
@@ -51,7 +52,7 @@ export async function graphChange(dir: string, i: Change) {
   }
   const plan = prepareTsxAttrs(dir, i.path, (tree) => {
     const found = findElement(tree, element);
-    if ('why' in found) throw Error(found.why);
+    if ('why' in found) throw refused(found);
     const el = found.el,
       prev = el.attrs[attr] ?? null;
     if (prev !== i.expected) throw Error(changed);

@@ -8,6 +8,7 @@ import { NumberField } from '../ui/scrub';
 import { openGroup } from './layer-focus';
 import { editJsonComposition } from './json-composition';
 import { findElement } from '../../core/core.ts';
+import { errorWords } from './error-words';
 
 type Field = 'start' | 'end' | 'position';
 type WindowProps = { element: string; start: number; end: number; sound?: boolean };
@@ -107,7 +108,7 @@ export function ElementTiming(props: WindowProps) {
       }
       await win.run(refresh);
     } catch (error) {
-      win.run(() => tellError((error as Error).message, error));
+      win.run(() => tellError(errorWords(error), error));
     } finally {
       if (draft() === submitted) draft.set(null);
     }

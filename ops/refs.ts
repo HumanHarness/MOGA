@@ -14,7 +14,10 @@ import { tsxDefinition } from './tsx-components.ts';
 import { filePath } from './media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Context } from './context.ts';
+import type { Project } from './project.ts';
+import type { Chats } from '../agent/chat.ts';
+/** What finding a ref needs: the project, and its conversations for a skill (an operation's context is one). */
+export type RefScope = { project: Project; chats: Chats };
 import * as history from './history.ts';
 import { Library, type Example } from './library.ts';
 import { statusOf } from './feedback.ts';
@@ -29,6 +32,7 @@ import { codebases, summarize } from './codebases.ts';
 import { cardOf, getDocument, readDocument } from './documents.ts';
 
 import { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
+import { coded } from '../core/error-code.ts';
 export { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
 
 /** A summary is one line: long text is cut at about this many characters. */
@@ -65,7 +69,7 @@ const commitBrief = (c: history.Commit): RefBrief => ({
 });
 
 /** Every lint rule and taste rule, in brief. */
-export function rules(ctx: Context): RefBrief[] {
+export function rules(ctx: RefScope): RefBrief[] {
   const taste = readTaste(ctx.project.dir);
   return [
     ...Object.entries(RULES).map(([id, r]) => ({
@@ -107,10 +111,10 @@ export function rules(ctx: Context): RefBrief[] {
 }
 
 /** The history, newest first, in brief. */
-export const commits = (ctx: Context): RefBrief[] => history.commits(ctx.project).reverse().map(commitBrief);
+export const commits = (ctx: RefScope): RefBrief[] => history.commits(ctx.project).reverse().map(commitBrief);
 
 /** One ref in brief; throws when it names nothing. */
-export function describe(ctx: Context, ref: string): RefBrief {
+export function describe(ctx: RefScope, ref: string): RefBrief {
   const { kind, id } = parseRef(ref);
   const p = ctx.project;
   const one = (b: Omit<RefBrief, 'ref' | 'kind' | 'id'>): RefBrief => ({ ref: id ? `${kind}:${id}` : kind, kind, id, ...b });
@@ -134,7 +138,7 @@ export function describe(ctx: Context, ref: string): RefBrief {
     }
     case 'asset': {
       const a = p.assets()[id];
-      if (!a) throw new Error(`no asset "${id}"`);
+      if (!a) throw coded('asset/missing', { name: id }, `no asset "${id}"`);
       return one({ title: id, summary: brief(`${a.type} · ${a.description ?? ''}`) });
     }
     case 'template': {
@@ -152,7 +156,7 @@ export function describe(ctx: Context, ref: string): RefBrief {
       const m = listMedia(p.dir).find((x) => x.path === at);
       // a video under media/ is listed as a reference
       if (!m && listReferences(p.dir, p.config.references).some((x) => x.path === at)) return describe(ctx, `reference:${at}`);
-      if (!m) throw new Error(`no media "${id}"`);
+      if (!m) throw coded('media/missing', { name: id }, `no media "${id}"`);
       return one({ title: m.name, summary: m.kind });
     }
     case 'skill': {
@@ -199,14 +203,14 @@ export function describe(ctx: Context, ref: string): RefBrief {
 }
 
 /** A token of the project's own file, by its id (brand.primary or {brand.primary}). */
-function ownToken(p: Context['project'], id: string) {
+function ownToken(p: Project, id: string) {
   const n = tokens.at(tokens.readOwn(p), tokens.pathOf(id));
   if (!n) throw new Error(`no token "${id}"`);
   return n;
 }
 
 /** The refs that name nothing (an id made up would link the change to nothing). */
-export function missing(ctx: Context, refs: string[]): string[] {
+export function missing(ctx: RefScope, refs: string[]): string[] {
   return refs.filter((r) => {
     try {
       describe(ctx, r);
@@ -218,7 +222,7 @@ export function missing(ctx: Context, refs: string[]): string[] {
 }
 
 /** The same refs, in brief; a ref whose thing is gone since (a deleted asset) stays, saying so. */
-export const describeAll = (ctx: Context, refs: string[]): (RefBrief & { gone?: true })[] =>
+export const describeAll = (ctx: RefScope, refs: string[]): (RefBrief & { gone?: true })[] =>
   refs.map((r) => {
     try {
       return describe(ctx, r);
@@ -229,7 +233,7 @@ export const describeAll = (ctx: Context, refs: string[]): (RefBrief & { gone?: 
   });
 
 /** One ref in full: what lookup returns. Text is capped at max characters, saying how much was left out. */
-export function open(ctx: Context, ref: string, max = 4000): RefBrief & { detail: unknown } {
+export function open(ctx: RefScope, ref: string, max = 4000): RefBrief & { detail: unknown } {
   const b = describe(ctx, ref);
   const p = ctx.project;
   const cap = (s: string, n = max) => (s.length > n ? `${s.slice(0, n)}\n… (${s.length - n} more characters)` : s);

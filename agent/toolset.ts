@@ -1,12 +1,12 @@
 // Which tools an agent turn sends the model (DP8). MOGA has some 150 operations; their schemas are ~43k tokens, and an
 // API model reads every one of them again on every step of a turn, so a turn of ten steps read ~450k tokens of schemas
-// alone. A conversation sends the operations that editing a composition needs (CORE) and the file tools; every other
-// operation is one line in load_tools' description, which answers with its schema, and run calls it. The functions sent
+// alone. A conversation sends the file tools, with which it reads and edits a composition's TSX, and the operations it
+// reaches for on almost every turn (CORE); every other operation is one line in load_tools' description, which answers with its schema, and run calls it. The functions sent
 // never change within a conversation: they come before the messages, so a change would void the provider's cache of
 // everything after them.
 // Operations that belong to the app rather than to the work (chats, engines, beta, analytics, projects) are left out.
 /** A tool as a source lists it (the same shape as api-chat.ts's Tool). */
-import { EDITS } from './endlint.ts';
+import { endsWith } from './endlint.ts';
 import { HANDOUTS, ORCH_READS, ORCH_TOOLS, orchestratorReads } from './orchestrate.ts';
 import { MODE_TOOLS, modeFunction, type ChatMode } from './modes.ts';
 
@@ -16,21 +16,23 @@ const ASK_TOOL = 'ask_person';
 /** An assignment's report to its orchestrator (assignments.ts): sent whenever the turn has it. */
 const REPORT_TOOL = 'report_to_orchestrator';
 
-/** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
-export const CORE = [
-  'get_composition',
-  'timeline',
-  'trail',
-  'element_params',
+/** What the agent reaches for on almost every turn besides the file tools: find, look, check, find feedback. A
+ * composition is changed as its file, with edit and write (issue #1856), each write answering the compiler's errors. */
+export const CORE = ['search', 'lookup', 'look', 'lint', 'describe', 'inbox', 'trail'];
+/** The operations that change a TSX composition's elements, attributes or nodes one by one. An agent edits the
+ * composition's file instead (issue #1856), so these are the person's, in the Studio's panels or on the command line,
+ * and no agent gets them (STUDIO_ONLY); naming one tells it to edit the file. */
+export const FILE_EDITED = new Set([
   'edit_elements',
-  'add_null',
-  'link_value',
   'edit_tsx',
-  'look',
-  'search',
-  'describe',
-  'inbox',
-];
+  'set_tsx_attr',
+  'set_tsx_attrs',
+  'write_tsx_nodes',
+  'set_props',
+  'set_keyframe',
+  'set_param',
+  'move_element',
+]);
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (
@@ -65,10 +67,14 @@ export const STUDIO_ONLY = new Set(
     'hub_orgs hub_org hub_org_create hub_org_checkout hub_org_cancel hub_org_rename hub_org_delete hub_org_invite hub_org_revoke hub_org_role hub_org_remove hub_org_leave cloud_move cloud_share_info cloud_share cloud_unshare cloud_share_reset hub_org_share_policy share_open copy_shared ' +
     // their end-to-end encryption key and its recovery key, which no agent should ever read
     'e2ee_status e2ee_setup e2ee_unlock e2ee_project ' +
+    // a timeline's ripple and a file's colour interpretation: set in the Studio, or by an agent through the file (issue #1856)
+    'close_gaps interpret_media ' +
     // what the person does with their own files and machine: a picture dropped on the Studio, a Hub card's cover, the
     // memory MOGA may use on it, the folders they keep projects in and their projects' covers there, a .moga file they open, a bug report they send
     'read_picture hub_cover indexed_folders index_folder memory set_memory open_pack export_logs rename_project project_settings duplicate_project move_project forget_project delete_project project_cover set_cover'
-  ).split(' '),
+  )
+    .split(' ')
+    .concat(...FILE_EDITED),
 );
 /** Operations another one already covers for an agent: search finds and lists every kind, lookup opens any ref, remove
  * deletes any kind. They stay operations (the Studio, the CLI and a person's own agent use them) and still run when an
@@ -88,10 +94,6 @@ export const REPLACED: Record<string, string> = {
   move_to_folder: 'folder',
   rename_folder: 'folder',
   cancel: 'jobs',
-  set_props: 'edit_elements',
-  set_keyframe: 'edit_elements',
-  set_param: 'edit_elements',
-  move_element: 'edit_elements',
   still: 'look',
   preview: 'look',
   sheet: 'look',
@@ -119,8 +121,10 @@ export const REPLACED: Record<string, string> = {
   remove_example: 'remove',
   delete_lint_rule: 'remove',
 };
-/** The file tools (files.ts): read is always sent; the rest when the message points at code or a code rule, or on demand. */
+/** The file tools (files.ts): those that read and change a composition are always sent; find and bash when the
+ * message points at code or a code rule, or on demand. */
 const FILE = new Set(['read', 'write', 'edit', 'ls', 'find', 'grep', 'bash']);
+const FILE_ALWAYS = new Set(['read', 'edit', 'write', 'grep', 'ls']);
 const CODE = /<(mention|looking-at) kind="(code|code-folder|codebase)"|lint\/[\w-]+\.ts|check_lint_rule|kind="code"/;
 export const LOAD = 'load_tools';
 
@@ -170,6 +174,7 @@ export const AREAS: [string, string[]][] = [
       'add_track',
       'move_track',
       'delete_track',
+      'close_gaps',
       'group_elements',
       'ungroup_elements',
       'set_group',
@@ -202,6 +207,7 @@ export const AREAS: [string, string[]][] = [
       'use_template',
     ],
   ],
+  ['Read a composition', ['get_composition', 'element_params', 'timeline']],
   ['Design tokens', ['put_token', 'delete_token', 'import_tokens', 'curve_presets']],
   [
     'Feedback and examples',
@@ -349,15 +355,16 @@ export type Toolset = {
  * load_tools (which answers with their schemas) and run. Given the names an earlier turn sent, exactly those. */
 export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMode | 'orchestrate'): Toolset {
   if (mode === 'orchestrate') return orchestratorToolset(all);
-  const byName = new Map(all.filter((t) => !APP_ONLY.has(t.name) && !STUDIO_ONLY.has(t.name)).map((t) => [t.name, t]));
-  if (mode) return modeToolset(byName, mode);
+  const usable = all.filter((t) => !APP_ONLY.has(t.name) && !STUDIO_ONLY.has(t.name));
+  if (mode) return modeToolset(new Map(usable.map((t) => [t.name, t])));
+  const byName = new Map(usable.map((t) => [t.name, t]));
   const on = new Set<string>();
   if (sent) {
     for (const n of sent) if (byName.has(n)) on.add(n);
   } else {
     const code = CODE.test(prompt);
     for (const t of byName.values())
-      if (CORE.includes(t.name) || t.name === 'read' || t.name === ASK_TOOL || t.name === REPORT_TOOL || (code && FILE.has(t.name))) on.add(t.name);
+      if (CORE.includes(t.name) || FILE_ALWAYS.has(t.name) || t.name === ASK_TOOL || t.name === REPORT_TOOL || (code && FILE.has(t.name))) on.add(t.name);
     // a skill or a message that names an operation will use it: send it from the start
     for (const name of byName.keys()) if (!on.has(name) && !(name in REPLACED) && name.includes('_') && new RegExp(`\\b${name}\\b`).test(prompt)) on.add(name);
   }
@@ -388,7 +395,7 @@ export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMo
         const parameters = lean(t.inputSchema);
         return {
           type: 'function' as const,
-          function: { name: t.name, description: t.description, parameters: EDITS.test(t.name) ? withReply(parameters) : parameters },
+          function: { name: t.name, description: t.description, parameters: endsWith(t.name) ? withReply(parameters) : parameters },
         };
       }),
       ...(rest.length
@@ -400,13 +407,15 @@ export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMo
     ],
     has: (name) => byName.has(name),
     load(names) {
+      const file = names.filter((n) => FILE_EDITED.has(n));
       const known = names.filter((n) => byName.has(n));
-      const unknown = names.filter((n) => !byName.has(n));
+      const unknown = names.filter((n) => !byName.has(n) && !FILE_EDITED.has(n));
       return [
         ...known.map((n) => {
           const t = byName.get(n)!;
           return `${n}${on.has(n) ? ' (one of your functions: call it directly)' : ''}: ${t.description ?? ''}\ninput: ${JSON.stringify(lean(t.inputSchema))}`;
         }),
+        ...(file.length ? [`${file.join(', ')}: change the composition's file with edit instead`] : []),
         ...(unknown.length ? [`no such operation: ${unknown.join(', ')}`] : []),
       ].join('\n\n');
     },
@@ -416,15 +425,15 @@ export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMo
 }
 
 /** A mode's toolset (modes.ts): its few operations with their cut schemas, and no way to the rest. */
-function modeToolset(byName: Map<string, Tool>, mode: ChatMode): Toolset {
+function modeToolset(byName: Map<string, Tool>): Toolset {
   const on = [...MODE_TOOLS, REPORT_TOOL].filter((n) => byName.has(n));
   return {
     functions: () =>
       on.map((name) => {
-        const f = modeFunction(name, mode) ?? { description: byName.get(name)!.description ?? '', parameters: byName.get(name)!.inputSchema };
+        const f = modeFunction(name) ?? { description: byName.get(name)!.description ?? '', parameters: byName.get(name)!.inputSchema };
         return {
           type: 'function' as const,
-          function: { name, description: f.description, parameters: EDITS.test(name) ? withReply(f.parameters) : f.parameters },
+          function: { name, description: f.description, parameters: endsWith(name) ? withReply(f.parameters) : f.parameters },
         };
       }),
     has: (name) => on.includes(name),

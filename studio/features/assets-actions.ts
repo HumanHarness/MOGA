@@ -27,6 +27,7 @@ import { coverEntry } from './project-cover';
 import { importFromProject } from './imports';
 import { exportVia, outOf } from './library-export';
 import { kindOf, openTokens } from './tokens';
+import { errorWords } from './error-words';
 
 /** What a double click (or 打开) does: compositions, assets and references open in a tab; a mark opens its video. */
 /** Puts a row into the conversation's message: a skill as the /skill it asks for, anything else as a reference. */
@@ -126,7 +127,7 @@ export async function importRow(r: Row) {
       tell(tr('library.copied_in', { title: r.title }));
     });
   } catch (e) {
-    if (!(e as { cancelled?: boolean }).cancelled) w.run(() => tellError((e as Error).message, e));
+    if (!(e as { cancelled?: boolean }).cancelled) w.run(() => tellError(errorWords(e), e));
   } finally {
     w.run(() => importing.set(''));
   }
@@ -254,7 +255,7 @@ async function deleteRows(rows: Row[], w: Win) {
     }
     w.run(() => tell(rows.length > 1 ? tr('menu.library.deleted_n', { n: rows.length }) : tr('menu.library.deleted', { name: rows[0]!.title })));
   } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
+    w.run(() => tellError(errorWords(e), e));
   }
   await w.run(refresh);
   await w.run(browse);

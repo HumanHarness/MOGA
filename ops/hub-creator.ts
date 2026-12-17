@@ -5,6 +5,7 @@
 // computer (ops/beta.ts, what unlocks the app) is left as it is.
 import { call as betaCall, keptToken } from './beta.ts';
 import { authed, call, me, token } from './hub.ts';
+import { coded } from '../core/error-code.ts';
 
 type Answer = { token: string };
 
@@ -44,7 +45,7 @@ async function pass(i: { code?: string; email?: string }): Promise<string> {
 
 /** Makes the account signed in a Marketplace creator with an invite code (or the pass this computer keeps). */
 export async function becomeCreator(i: { code?: string; email?: string } = {}) {
-  if (!token()) throw new Error('becoming a creator needs an account: sign in first (hub_sign_in)');
+  if (!token()) throw coded('account/signed_out', {}, 'becoming a creator needs an account: sign in first (hub_sign_in)');
   const p = await pass(i);
   const r = await call<{ creator: true; since: string }>('/v1/me/creator', {
     method: 'POST',

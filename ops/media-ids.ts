@@ -10,6 +10,7 @@ import path from 'node:path';
 import { interpretation } from '../core/colour-interpretations.ts';
 import type { MediaInfo } from './media-meta.ts';
 import { relPath } from './rel.ts';
+import { coded } from '../core/error-code.ts';
 import { placeholders } from './placeholder.ts';
 
 /** What a person said about a file, kept with its id (set_media_info): what it is for, its loop, tempo and key, and
@@ -228,7 +229,7 @@ export function filePath(dir: string, x: string): string {
 /** Records that the file of an id now lives at `to` (after MOGA moved or renamed it). */
 export function moved(dir: string, id: string, to: string) {
   const t = mediaTable(dir);
-  if (!t[id]) throw new Error(`no media "${id}"`);
+  if (!t[id]) throw coded('media/missing', { name: id }, `no media "${id}"`);
   save(dir, { ...t, [id]: { ...t[id], path: rel(dir, to) } });
 }
 
@@ -236,7 +237,7 @@ export function moved(dir: string, id: string, to: string) {
  * fingerprint are that file's, and what a person said about it stays. */
 export function repoint(dir: string, id: string, to: string) {
   const t = mediaTable(dir);
-  if (!t[id]) throw new Error(`no media "${id}"`);
+  if (!t[id]) throw coded('media/missing', { name: id }, `no media "${id}"`);
   const r = rel(dir, to);
   save(dir, { ...t, [id]: { ...t[id], path: r, ...fingerprint(abs(dir, r)) } });
 }
@@ -305,7 +306,7 @@ export const givenOf = (dir: string, id: string): MediaGiven => mediaTable(dir)[
 export function setGiven(dir: string, id: string, patch: { [K in keyof MediaGiven]?: MediaGiven[K] | null }): MediaGiven {
   const t = { ...mediaTable(dir) };
   const e = t[id];
-  if (!e) throw new Error(`no media ${id}`);
+  if (!e) throw coded('media/missing', { name: id }, `no media ${id}`);
   const info: Record<string, unknown> = { ...e.info };
   for (const [k, v] of Object.entries(patch))
     if (v === null) delete info[k];
@@ -360,7 +361,7 @@ export function setColour(dir: string, id: string, colour: string | null): void 
 /** Records the package the file of an id came in from. */
 export function setFrom(dir: string, id: string, from: MediaFrom): void {
   const t = { ...mediaTable(dir) };
-  if (!t[id]) throw new Error(`no media ${id}`);
+  if (!t[id]) throw coded('media/missing', { name: id }, `no media ${id}`);
   t[id] = { ...t[id], from };
   save(dir, t);
 }

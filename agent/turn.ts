@@ -69,5 +69,23 @@ export type TurnInput = {
   /** What the person sent while the turn runs (steer): taken before the next step, so the turn goes on with it. An
    * engine without it leaves those messages to a turn of their own once this one ends. */
   steer?: () => string | undefined;
+  /** Runs a write of the agent's file tools as one change in the project's history: under its lock, attributed to this
+   * turn, with what the write says it answers and follows. Without it, a write only waits for the lock and the turn's
+   * end records what it changed (history.settle). */
+  record?: <T>(c: FileChange, write: () => T) => Promise<T>;
+  /** The compile errors of a TSX composition a file tool just wrote, as lines to act on; '' when it compiles or the
+   * path is no composition (WriteChecks.compiled). */
+  compiled?: (path: string) => Promise<string>;
 };
+/** What a conversation's file writes ask of MOGA's compiler and its refs, which conversations do not import (the
+ * registry and the renderer depend on them, not they on those: design/axioms.json); given by whoever opens the
+ * conversations (ops/context.ts, web/src/moga.ts). */
+export type WriteChecks = {
+  /** The compile errors of the TSX composition at `path`, as lines to act on; '' when it compiles or is none. */
+  compiled(projectDir: string, path: string): Promise<string>;
+  /** Throws when a feedback id or a basis ref names nothing; turns the basis into full refs. */
+  refs(w: FileChange): void;
+};
+/** What a file write says about itself, as MOGA's own operations do: why, the feedback it answers and what it follows. */
+export type FileChange = { path: string; message?: string; feedback?: string[]; basis?: string[] };
 export type TurnResult = { text: string; session?: string; tools: ToolCall[]; model?: string; transcript?: Transcript };
