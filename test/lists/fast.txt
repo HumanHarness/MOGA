@@ -364,6 +364,7 @@ test/transitions.test.ts
 test/tsx-add-more.test.ts
 test/tsx-add.test.ts
 test/tsx-attr.test.ts
+test/tsx-camera-monkey.test.ts
 test/tsx-camera-moves.test.ts
 test/tsx-camera.test.ts
 test/tsx-code.test.ts
@@ -372,6 +373,7 @@ test/tsx-edit-elements.test.ts
 test/tsx-edits.test.ts
 test/tsx-elements.test.ts
 test/tsx-exchange.test.ts
+test/tsx-freeze.test.ts
 test/tsx-history.test.ts
 test/tsx-keys.test.ts
 test/tsx-layers-shared.test.ts
