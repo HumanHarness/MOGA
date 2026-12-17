@@ -375,3 +375,65 @@ test('project-scoped HTTP parts assemble in order and only the completed import 
   assert.equal(head(target.project)?.parent, before);
   assert.equal(head(target.project)?.message, asset.message);
 });
+
+test('import_file with folder files what is new in that library folder, and leaves what the library had where it was', async () => {
+  const shot = await run('import_file', {
+    name: 'say-shot.png',
+    data: b64('shot'),
+    folder: '反馈',
+  });
+  const filedIn = async (folder: string, file: string) =>
+    (
+      (await run('browse', { kind: ['media'], folder })) as {
+        items: { name: string }[];
+      }
+    ).items.some((r) => r.name === file);
+  assert.ok(await filedIn('反馈', shot.path));
+  // the folder is an ordinary one: renamed, the next file added in a message makes a new one in the interface's language
+  await run('rename_folder', { folder: '反馈', to: '参考' });
+  const again = await run('import_file', {
+    name: 'say-shot.png',
+    data: b64('shot'),
+    folder: '反馈',
+  });
+  assert.equal(again.id, shot.id, 'the same bytes are the file already there');
+  assert.ok(await filedIn('参考', shot.path), 'what the library had stays where it is filed');
+  const tone = await run('import_file', {
+    name: 'say-tone.wav',
+    data: b64('RIFF'),
+    folder: '反馈',
+  });
+  assert.ok(await filedIn('反馈', tone.path));
+  // a folder that cannot be made is refused before anything comes in
+  await assert.rejects(run('import_file', { name: 'say-bad.png', data: b64('x'), folder: '..' }), /invalid folder/);
+  assert.equal(fs.existsSync(path.join(ctx.project.dir, 'media/say-bad.png')), false);
+  // list_media names each file by the id a message or a note keeps
+  assert.equal((await run('list_media', {})).find((m: { path: string }) => m.path === shot.path)?.id, shot.id);
+});
+
+test('a file a message or a note names by its id is found where it is now, after it moved', async () => {
+  const c = ctx.chats.create('deepseek', 'teaser');
+  const pic = await run('import_file', {
+    name: 'mood.png',
+    data: b64('mood'),
+  });
+  await run('move_media', { media: pic.src, to: 'media/refs/' });
+  const n = await run('add_note', {
+    composition: 'teaser',
+    t: 1,
+    text: '照这张图',
+    mentions: [pic.src],
+  });
+  const words = ctx.chats.compose(c, {
+    id: 'm',
+    role: 'user',
+    text: '改',
+    at: new Date().toISOString(),
+    quotes: [{ kind: 'note', composition: 'teaser', id: n.id }],
+    refs: [{ kind: 'media', id: pic.id }],
+  });
+  // the note's picture is still a picture to look at, by the id look takes
+  assert.match(words, new RegExp(`Reference pictures the person attached to the notes \\(${pic.src}\\)`));
+  // the message's mention says where the file is now
+  assert.match(words, /kind="media" path="media\/refs\/mood\.png" type="image"/);
+});

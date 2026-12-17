@@ -37,6 +37,10 @@ impl Backend for Ffmpeg {
     }
 
     fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
+        // ProRes and DNx decode in this process, with no ffmpeg to start
+        if let Some(clip) = super::craft::open(path) {
+            return clip;
+        }
         let probe = |args: &[&str]| -> Result<serde_json::Value, Error> {
             let out = Command::new(self.tool("ffprobe"))
                 .args(["-v", "error", "-select_streams", "v:0"])

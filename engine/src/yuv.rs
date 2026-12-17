@@ -40,6 +40,11 @@ pub enum Chroma {
     /// chroma is `cosited` with the row's first pixel, as H.264 and HEVC site it) and down the picture at the row's
     /// centre.
     Held { cosited: bool, filtered: bool },
+    /// as ffmpeg's scaler spreads it when told to interpolate chroma at full resolution (`full_chroma_int`, which the
+    /// ffmpeg backend's conversion asked for): filtered from the samples around each pixel, bicubic (swscale's),
+    /// centre sited along the row and down the picture alike. Every pixel gets its own chroma. ProRes and DNx planes
+    /// are spread so (`media::craft`), to look as they did when that conversion made their RGB.
+    Bicubic,
 }
 
 impl Planes {
@@ -55,7 +60,7 @@ impl Planes {
 
     /// The constants `yuv.wgsl` reads: Kr, Kb, the factor turning a sampled value (0 to 1) into code values, 0; Y′'s
     /// offset and span and Cb, Cr's offset and span in those code values; how chroma is spread (0 linear, 1 held, 2
-    /// filtered) and how far past a sample a pair of pixels lies, in samples, 0, 0. Limited range is 16–235 and
+    /// filtered, 3 bicubic) and how far past a sample a pair of pixels lies, in samples, 0, 0. Limited range is 16–235 and
     /// 16–240 whatever the depth (a 10-bit value in the top bits of 16, or a 16-bit one, is read in 8-bit steps of
     /// 256); full range is 0–255 or 0–1023, chroma centred on 128 or 512.
     pub fn constants(self) -> [f32; 12] {
@@ -72,6 +77,7 @@ impl Planes {
                 filtered: false, ..
             } => (1.0, 0.0),
             Chroma::Held { cosited, .. } => (2.0, if cosited { 0.25 } else { 0.0 }),
+            Chroma::Bicubic => (3.0, 0.0),
         };
         [
             kr as f32, kb as f32, scale, 0.0, y[0], y[1], c[0], c[1], spread, past, 0.0, 0.0,
@@ -90,6 +96,45 @@ impl Planes {
         let b = luma + 2.0 * (1.0 - kb) * cb;
         let g = (luma - kr * r - kb * b) / (1.0 - kr - kb);
         [r, g, b].map(|v| v.clamp(0.0, 1.0))
+    }
+}
+
+/// How a picture's chroma is sampled against its Y′: at half width and height (4:2:0), half width (4:2:2) or every
+/// pixel (4:4:4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sampling {
+    S420,
+    S422,
+    S444,
+}
+
+impl Sampling {
+    /// The chroma plane's size for a picture of `w` × `h`.
+    pub fn chroma(self, w: u32, h: u32) -> (u32, u32) {
+        match self {
+            Self::S420 => (w.div_ceil(2), h.div_ceil(2)),
+            Self::S422 => (w.div_ceil(2), h),
+            Self::S444 => (w, h),
+        }
+    }
+}
+
+/// A Y′CbCr picture as its bytes lay it out ([`crate::media::Layout::Nv12`] and [`crate::media::Layout::Yuv`]): Y′
+/// rows, then Cb and Cr interleaved at the size `sampling` gives, then, with `alpha`, an alpha plane at full size
+/// (its whole range, 0 to 255 or 65535, not premultiplied); each sample 8 or 16 bits as `planes` says, rows packed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Packed {
+    pub planes: Planes,
+    pub sampling: Sampling,
+    pub alpha: bool,
+}
+
+impl Packed {
+    /// Bytes a picture of `w` × `h` takes.
+    pub fn bytes(self, w: u32, h: u32) -> usize {
+        let (cw, ch) = self.sampling.chroma(w, h);
+        let samples = w * h * (1 + u32::from(self.alpha)) + cw * ch * 2;
+        (samples * (1 + u32::from(self.planes.sixteen))) as usize
     }
 }
 
@@ -144,7 +189,13 @@ pub fn to_rgb(
             } else if spread == 1.0 {
                 at((x as f64 * sx).floor(), (y as f64 * sy).floor())
             } else {
-                let fx = (x as f64 * sx).floor() + if sx < 1.0 { past } else { 0.0 };
+                // between the samples around: a pair's (held, filtered) or the pixel's own place (bicubic) along the
+                // row, the row's place down the picture
+                let fx = if spread == 3.0 && sx < 1.0 {
+                    (x as f64 + 0.5) * sx - 0.5
+                } else {
+                    (x as f64 * sx).floor() + if sx < 1.0 { past } else { 0.0 }
+                };
                 let fy = if sy < 1.0 {
                     (y as f64 + 0.5) * sy - 0.5
                 } else {
@@ -168,22 +219,24 @@ pub fn to_rgb(
     }
 }
 
-/// A Y′CbCr 4:2:0 picture packed as NV12 lays it out (`w` × `h`, 8 or 16 bits a sample as `planes` says) turned into
-/// 16-bit RGBA (rgba64le) on the CPU by the sums the GPU does: for a reader of its pixels, or a GPU without 16-bit
-/// textures to upload its planes into.
-pub fn rgba16(planes: Planes, (w, h): (usize, usize), packed: &[u8]) -> Vec<u8> {
-    let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
-    let wide = planes.sixteen;
+/// A Y′CbCr picture laid out as `packed` says (`w` × `h`) turned into 16-bit RGBA (rgba64le, alpha not premultiplied)
+/// on the CPU by the sums the GPU does: for a reader of its pixels, or a GPU without 16-bit textures to upload its
+/// planes into.
+pub fn rgba16(packed: Packed, (w, h): (usize, usize), bytes: &[u8]) -> Vec<u8> {
+    let (cw, ch) = packed.sampling.chroma(w as u32, h as u32);
+    let (cw, ch) = (cw as usize, ch as usize);
+    let wide = packed.planes.sixteen;
     let at = |i: usize| {
         if wide {
-            u16::from_le_bytes([packed[2 * i], packed[2 * i + 1]]) as f64 / 65535.0
+            u16::from_le_bytes([bytes[2 * i], bytes[2 * i + 1]]) as f64 / 65535.0
         } else {
-            packed[i] as f64 / 255.0
+            bytes[i] as f64 / 255.0
         }
     };
+    let alpha = w * h + cw * ch * 2;
     let mut out = vec![0u8; w * h * 8];
     to_rgb(
-        planes,
+        packed.planes,
         (w, h),
         (cw, ch),
         |x, y| at(y * w + x),
@@ -192,8 +245,13 @@ pub fn rgba16(planes: Planes, (w, h): (usize, usize), packed: &[u8]) -> Vec<u8> 
             [at(i), at(i + 1)]
         },
         |x, y, rgb| {
+            let a = if packed.alpha {
+                at(alpha + y * w + x)
+            } else {
+                1.0
+            };
             let px = &mut out[(y * w + x) * 8..(y * w + x + 1) * 8];
-            for (k, v) in rgb.into_iter().chain([1.0]).enumerate() {
+            for (k, v) in rgb.into_iter().chain([a]).enumerate() {
                 let v = (v * 65535.0).round() as u16;
                 px[k * 2..k * 2 + 2].copy_from_slice(&v.to_le_bytes());
             }
@@ -212,7 +270,9 @@ pub struct Yuv {
     /// the constants of each kind of planes converted
     constants: Vec<(Planes, wgpu::Buffer)>,
     /// planes of frames already converted, to upload the next of their size into
-    planes: Vec<(wgpu::Texture, wgpu::Texture)>,
+    planes: Vec<PlaneTextures>,
+    /// a white texel standing for the alpha plane of a picture without one
+    opaque: Option<wgpu::TextureView>,
 }
 
 impl Yuv {
@@ -236,6 +296,7 @@ impl Yuv {
             entries: &[
                 texture(0),
                 texture(1),
+                texture(4),
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -273,6 +334,7 @@ impl Yuv {
             sampler,
             constants: Vec::new(),
             planes: Vec::new(),
+            opaque: None,
         }
     }
 
@@ -330,22 +392,23 @@ impl Yuv {
         .union(wgpu::TextureUsages::RENDER_ATTACHMENT)
         .union(wgpu::TextureUsages::COPY_DST);
 
-    /// Uploads `pic` (Y′CbCr 4:2:0 packed as NV12 lays it out, 8 or 16 bits a sample as `planes` says: its bytes or its
-    /// surface's) and converts it into `target` (its size, [`Yuv::TARGET`]); submitted before anything submitted after,
-    /// so a frame drawn next samples it converted. 16-bit planes need `TEXTURE_FORMAT_16BIT_NORM`.
+    /// Uploads `pic` (laid out as `packed` says: its bytes or its surface's) and converts it into `target` (its size,
+    /// [`Yuv::TARGET`]); submitted before anything submitted after, so a frame drawn next samples it converted. 16-bit
+    /// planes need `TEXTURE_FORMAT_16BIT_NORM`.
     pub fn convert(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         pic: &Picture,
-        planes: Planes,
+        packed: Packed,
         target: &wgpu::Texture,
     ) {
         let (w, h) = (pic.width, pic.height);
-        let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
-        let b = 1 + u32::from(planes.sixteen);
-        let (y, uv) = self.plane_textures(device, w, h, planes.sixteen);
+        let (cw, ch) = packed.sampling.chroma(w, h);
+        let b = 1 + u32::from(packed.planes.sixteen);
+        let planes = self.plane_textures(device, w, h, packed);
         let luma = (w * h * b) as usize;
+        let chroma = luma + (cw * ch * 2 * b) as usize;
         let write = |t: &wgpu::Texture, bytes: &[u8], row, w, h| {
             queue.write_texture(
                 t.as_image_copy(),
@@ -363,11 +426,26 @@ impl Yuv {
             )
         };
         let pixels = pic.packed();
-        write(&y, &pixels[..luma], w * b, w, h);
-        write(&uv, &pixels[luma..], cw * 2 * b, cw, ch);
-        self.convert_planes(device, queue, &y, &uv, planes, target);
+        write(&planes.y, &pixels[..luma], w * b, w, h);
+        write(&planes.uv, &pixels[luma..chroma], cw * 2 * b, cw, ch);
+        if let Some(a) = &planes.alpha {
+            write(a, &pixels[chroma..chroma + luma], w * b, w, h);
+        }
+        let alpha = planes
+            .alpha
+            .as_ref()
+            .map(|a| a.create_view(&Default::default()));
+        self.convert_views(
+            device,
+            queue,
+            &planes.y.create_view(&Default::default()),
+            &planes.uv.create_view(&Default::default()),
+            alpha.as_ref(),
+            packed.planes,
+            target,
+        );
         // the planes are free again once that is submitted: a later write to them is ordered after it
-        self.keep_planes(y, uv);
+        self.keep_planes(planes);
     }
 
     /// Converts an NV12 frame of `w`×`h` held in a GPU buffer (`rows` says where its planes are) into `target`, as
@@ -384,11 +462,16 @@ impl Yuv {
         matrix: YuvMatrix,
         target: &wgpu::Texture,
     ) -> Option<wgpu::SubmissionIndex> {
-        let (y, uv) = self.plane_textures(device, w, h, false);
+        let nv12 = Packed {
+            planes: Planes::nv12(matrix),
+            sampling: Sampling::S420,
+            alpha: false,
+        };
+        let planes = self.plane_textures(device, w, h, nv12);
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("moga-gpu yuv planes"),
         });
-        for (texture, offset) in [(&y, 0), (&uv, rows.uv)] {
+        for (texture, offset) in [(&planes.y, 0), (&planes.uv, rows.uv)] {
             enc.copy_buffer_to_texture(
                 wgpu::TexelCopyBufferInfo {
                     buffer,
@@ -403,49 +486,54 @@ impl Yuv {
             );
         }
         let read = queue.submit([enc.finish()]);
-        self.convert_planes(device, queue, &y, &uv, Planes::nv12(matrix), target);
-        self.keep_planes(y, uv);
+        self.convert_planes(device, queue, &planes.y, &planes.uv, nv12.planes, target);
+        self.keep_planes(planes);
         read
     }
 
     /// Keeps a frame's planes, submitted, for the next frame of their size: a few, the oldest. One let go is destroyed
     /// at once rather than dropped: on WebGPU a dropped texture holds its memory until the page's garbage collector
     /// finds it (wgpu's web backend does nothing on drop), which at 1080p planes a frame piled up hundreds of MB.
-    fn keep_planes(&mut self, y: wgpu::Texture, uv: wgpu::Texture) {
-        self.planes.push((y, uv));
+    fn keep_planes(&mut self, planes: PlaneTextures) {
+        self.planes.push(planes);
         if self.planes.len() > 4 {
-            for (y, uv) in self.planes.drain(4..) {
-                y.destroy();
-                uv.destroy();
+            for p in self.planes.drain(4..) {
+                p.y.destroy();
+                p.uv.destroy();
+                if let Some(a) = p.alpha {
+                    a.destroy();
+                }
             }
         }
     }
 
-    /// Spare Y′ and CbCr textures for a `w`×`h` frame (R8, and RG8 at half size; R16 and RG16 when `sixteen`), or new
-    /// ones.
+    /// Spare textures for the planes of a `w`×`h` frame laid out as `packed` says (R8 for Y′ and alpha, RG8 for CbCr
+    /// at its size; R16 and RG16 when 16 bits a sample), or new ones.
     fn plane_textures(
         &mut self,
         device: &wgpu::Device,
         w: u32,
         h: u32,
-        sixteen: bool,
-    ) -> (wgpu::Texture, wgpu::Texture) {
+        packed: Packed,
+    ) -> PlaneTextures {
         use wgpu::TextureFormat as F;
         let size = |w, h| wgpu::Extent3d {
             width: w,
             height: h,
             depth_or_array_layers: 1,
         };
-        let (yf, uvf) = if sixteen {
+        let (yf, uvf) = if packed.planes.sixteen {
             (F::R16Unorm, F::Rg16Unorm)
         } else {
             (F::R8Unorm, F::Rg8Unorm)
         };
-        if let Some(i) = self
-            .planes
-            .iter()
-            .position(|(y, _)| y.size() == size(w, h) && y.format() == yf)
-        {
+        let (cw, ch) = packed.sampling.chroma(w, h);
+        if let Some(i) = self.planes.iter().position(|p| {
+            p.y.size() == size(w, h)
+                && p.y.format() == yf
+                && p.uv.size() == size(cw, ch)
+                && p.alpha.is_some() == packed.alpha
+        }) {
             return self.planes.swap_remove(i);
         }
         let plane = |w, h, format| {
@@ -461,7 +549,11 @@ impl Yuv {
                 texture_binding_view_dimension: None,
             })
         };
-        (plane(w, h, yf), plane(w.div_ceil(2), h.div_ceil(2), uvf))
+        PlaneTextures {
+            y: plane(w, h, yf),
+            uv: plane(cw, ch, uvf),
+            alpha: packed.alpha.then(|| plane(w, h, yf)),
+        }
     }
 
     /// Converts a picture's two planes, Y′ and Cb Cr interleaved (any size, as [`Planes`] reads them), into `target`
@@ -480,24 +572,53 @@ impl Yuv {
             queue,
             &y.create_view(&Default::default()),
             &uv.create_view(&Default::default()),
+            None,
             planes,
             target,
         );
     }
 
     /// As [`Yuv::convert_planes`], from views of the planes: those of one two-plane texture (an NV12 frame shared by a
-    /// decoder, `crate::windows_surface`) are views of its plane aspects.
+    /// decoder, `crate::windows_surface`) are views of its plane aspects. With an `alpha` plane (full size) the colour
+    /// is written multiplied by it, as every picture's texture holds it ([`Picture::premultiplied`]); without one the
+    /// picture is opaque.
+    #[allow(clippy::too_many_arguments)]
     pub fn convert_views(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         y: &wgpu::TextureView,
         uv: &wgpu::TextureView,
+        alpha: Option<&wgpu::TextureView>,
         planes: Planes,
         target: &wgpu::Texture,
     ) {
         let pipeline = self.pipeline(device, target.format());
         let constants = self.constants(device, planes);
+        let opaque = self.opaque.get_or_insert_with(|| {
+            let white = wgpu::util::DeviceExt::create_texture_with_data(
+                device,
+                queue,
+                &wgpu::TextureDescriptor {
+                    label: Some("moga-gpu yuv opaque"),
+                    size: wgpu::Extent3d {
+                        width: 1,
+                        height: 1,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::R8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                },
+                wgpu::util::TextureDataOrder::LayerMajor,
+                &[255],
+            );
+            white.create_view(&Default::default())
+        });
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &self.layout,
@@ -517,6 +638,10 @@ impl Yuv {
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: self.constants[constants].1.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(alpha.unwrap_or(opaque)),
                 },
             ],
         });
@@ -547,6 +672,13 @@ impl Yuv {
         }
         queue.submit([enc.finish()]);
     }
+}
+
+/// The textures one frame's planes are uploaded into ([`Yuv::convert`]).
+struct PlaneTextures {
+    y: wgpu::Texture,
+    uv: wgpu::Texture,
+    alpha: Option<wgpu::Texture>,
 }
 
 #[cfg(test)]
@@ -614,7 +746,12 @@ mod tests {
                 full_range: false,
                 chroma: Chroma::Linear,
             };
-            let out = rgba16(planes, (2, 2), &packed);
+            let packed_as = Packed {
+                planes,
+                sampling: Sampling::S420,
+                alpha: false,
+            };
+            let out = rgba16(packed_as, (2, 2), &packed);
             assert!(out.chunks(8).all(|px| px == &out[..8]), "every pixel alike");
             std::array::from_fn(|k| u16::from_le_bytes([out[k * 2], out[k * 2 + 1]]))
         };
