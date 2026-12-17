@@ -68,6 +68,29 @@ pub struct Sound {
     pub pitch: Pitch,
 }
 
+impl From<&moga_format::sounds::Sound> for Sound {
+    /// A TSX composition's sound as its track places it (moga_format::sounds), as the mixer takes it.
+    fn from(s: &moga_format::sounds::Sound) -> Sound {
+        Sound {
+            src: s.src.clone(),
+            video: s.video,
+            at: s.at,
+            skip: s.skip,
+            dur: Some(s.dur),
+            volume: s.volume,
+            fade_in: s.fade_in,
+            fade_out: s.fade_out,
+            gain: s.gain.clone(),
+            map: s.map.clone(),
+            pitch: if s.pitch.as_deref() == Some("shift") {
+                Pitch::Shift
+            } else {
+                Pitch::Keep
+            },
+        }
+    }
+}
+
 impl Sound {
     /// Its file's second `t` seconds from its start: `in + t`, or along its map (the first or last straight line
     /// carried on before or after it).

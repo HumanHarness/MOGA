@@ -133,7 +133,9 @@ geometry. The DOM stage says no units, so nothing is drawn over it.
 
 - **Presets.** **+** also lists named animators (上升, 弹出, 模糊聚焦, 翻转, 打字, 解码), the kinetic-type pack's moves
   written as a text's own split, stagger and unit keyframes at the playhead, so they can be changed afterwards like any
-  keyframes. _Phase 3._
+  keyframes. A preset takes the text's animator's place (`core/text-animator.ts` `PRESETS`, `presetSets`): what it does
+  not write is taken away, so applying one after another never mixes them. Decode keys `unitGlyph` through the
+  preset's own `glyphs`, then to -1 (the character itself). _Phase 3, done._
 - **To nodes.** The group's menu offers 转为逐字节点: the text becomes a `<Units>` over it with the same moves as node
   keyframes, for per-unit fonts, fills, rotation or anything else a node takes; and 转为轮廓 wraps it in `<Outline>`.
   `<Units>` and `<Outline>` already show on the timeline as child rows of the tree and in the graph view as boxes; an
