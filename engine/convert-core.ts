@@ -39,6 +39,7 @@ import {
 } from '../examples/industrial-ui/components/hud-chrome/kit.ts';
 import { authoredKeys, sampleKeys, writeKeys, type Key } from './convert-keys.ts';
 import { explicitLayers } from './explicit.ts';
+import { migrateTree } from '../core/tsx-migrate.ts';
 import { stageLook } from './stage-look.ts';
 import { codePage, declare, htmlPage } from './convert-pages.ts';
 import { printTree } from '../core/tsx-tree.ts';
@@ -359,8 +360,10 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
       return typeof r === 'string' ? r : undefined;
     };
     const looked = stageLook(tree, colourOf);
+    // written in today's format (core/tsx-migrate.ts): every layer with its own time
+    const timed = migrateTree(looked).tree;
     // the form before this one, which test/explicit-frames.test.ts draws to compare
-    const after = o.groups ? looked : explicitLayers(looked);
+    const after = o.groups ? timed : explicitLayers(timed);
     return JSON.stringify(after) === JSON.stringify(tree) ? text : printTree(after);
   }
 

@@ -21,7 +21,7 @@ const source = `export default (
 type Room = ReturnType<typeof memoryRoom>;
 
 export function member(t: TestContext, room: Room, name: string, initial = false) {
-  const dir = project(initial ? { 'moga.json': { name: 'Test', format: '1.0', lang: 'zh' }, [file]: source } : { 'moga.json': { name: 'Empty' } });
+  const dir = project(initial ? { 'moga.json': { name: 'Test', format: '2.0', lang: 'zh' }, [file]: source } : { 'moga.json': { name: 'Empty' } });
   const ctx = createContext(dir);
   const p = ctx.project;
   const token = 'person:' + name;

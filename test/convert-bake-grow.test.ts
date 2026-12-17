@@ -7,6 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { PNG } from 'pngjs';
+import { parseTsx } from '../ops/tsx-parse.ts';
+import type { TsxEl } from '../core/tsx-tree.ts';
 
 test('a baked component whose box grows is baked on a canvas of its largest size, the component centred at each size', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-grow-'));
@@ -35,14 +37,12 @@ test('a baked component whose box grows is baked on a canvas of its largest size
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-grow-out-'));
   const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'showcase', '--out', out], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  const page = fs
-    .readFileSync(path.join(out, 'showcase.tsx'), 'utf8')
-    .split('\n')
-    .find((l) => l.includes('src="components/arrow-note"'));
-  assert.ok(page, 'an <Html> of the baked component');
+  const walk = (els: TsxEl[]): TsxEl | undefined => els.map((e) => (e.id === 'arrow-el' ? e : walk(e.children))).find(Boolean);
+  const page = walk(parseTsx(fs.readFileSync(path.join(out, 'showcase.tsx'), 'utf8')).root)!;
+  assert.equal(page?.attrs.src, '"components/arrow-note"', 'an <Html> of the baked component');
   // the canvas is the largest size, and so is the box the engine shows it in
-  assert.match(page, /\bw=\{800\} h=\{400\}/);
-  const frames = path.join(out, /frames="([^"]+)"/.exec(page)![1]!);
+  assert.deepEqual([page.attrs.w, page.attrs.h], ['{800}', '{400}']);
+  const frames = path.join(out, JSON.parse(page.attrs.frames!) as string);
   const first = PNG.sync.read(fs.readFileSync(frames.replace('{n}', '00000')));
   assert.deepEqual([first.width, first.height], [800, 400]);
 });

@@ -269,11 +269,12 @@ model of its own. `time`, keyed, says the source second directly instead (After 
   or 240 a second if more), so it is the same number on every machine. A spring into the last key settles for 10 s
   before its value holds. A speed worked out by an expression or read live is taken as it is now over the whole
   stretch, as before.
-- **Edits.** A head trim or cut moves `offset` on by the source seconds played (elapsed × speed). A clip whose speed is
-  keyed or whose time is remapped keeps a `start` before its group's instead, which the integral reads as it is, so the
-  edit needs no integral in TypeScript. set_speed keeps the stretch of the file shown by default: the clip's time group
-  ends sooner or later and its keyframes are drawn together or apart (After Effects' and EffectCraft's Time Stretch;
-  FilmCraft's Speed/Duration). The Studio's speed field and its 0.5×–5× steps write it.
+- **Edits.** A clip has a time of its own (format 2.0, tsx-format.md#versions). A head trim or cut moves `offset` on by
+  the source seconds played: elapsed × speed, or a keyed speed integrated over what is cut, exactly where it is held or
+  ramps straight there; a cut or trim inside a ramp on another ease is refused with why (put a key there, or make that
+  ramp linear). A remapped time keeps its keys, which move with the clip. set_speed keeps the stretch of the file shown
+  by default: the clip's own duration changes and its keyframes are drawn together or apart (After Effects' and
+  EffectCraft's Time Stretch; FilmCraft's Speed/Duration). The Studio's speed field and its 0.5×–5× steps write it.
 - **Compared.** FilmCraft (Premiere's model) keeps a constant speed, reverse, maintain pitch and a whole-clip frame hold,
   and stores time-remap speed keys without reading them when it picks a frame. EffectCraft (After Effects') has time
   stretch, time remap and freeze frames as remaps.

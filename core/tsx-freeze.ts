@@ -6,18 +6,18 @@
 // ripple. Pure: ops/registry/tsx-speed.ts reads and writes the file.
 import { freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { findElement, swapAt } from './tsx-attr.ts';
-import { clocked, isClock, numberOf, round, SAME, shiftChildren, shiftKeys, timeEdit, windowOf } from './tsx-time.ts';
+import { numberOf, playedIn, round, SAME, shiftKeys, timeEdit, windowOf } from './tsx-time.ts';
 
 /** The longest hold, in seconds. */
 export const MAX_HOLD = 3600;
 
 const num = (n: number) => `{${round(n)}}`;
 
-/** Where a hold went: the held clip's element and its time group, and the clip that came on later (none at its end). */
-export type Frozen = { tree: TsxTree; element: string; group: string; later: string | null };
+/** Where a hold went: the held clip, and the clip that came on later (none at its end). */
+export type Frozen = { tree: TsxTree; element: string; later: string | null };
 
 /** The tree with the frame the video `element` shows at `at` (seconds on the composition's clock) held for `duration`
- * seconds, or why it cannot be. */
+ * seconds, or why it cannot be. A clip has a time of its own (format 2.0): the held one is a copy of it beside it. */
 export function freezeFrame(tree: TsxTree, element: string, at: number, duration: number): Frozen | { why: string } {
   const fps = numberOf(tree.root[0]!, 'fps') ?? 30;
   const frame = 1 / fps;
@@ -27,49 +27,37 @@ export function freezeFrame(tree: TsxTree, element: string, at: number, duration
   if (f.el.tag !== 'Video') return { why: `\`${f.el.id}\` is a <${f.el.tag}>: only a <Video> holds a frame` };
   if (f.el.attrs.time !== undefined) return { why: `\`${f.el.id}\`'s time is remapped (time): hold a frame with two keyframes of the same time` };
   if (numberOf(f.el, 'speed') === null) return { why: `\`${f.el.id}\`'s speed is keyed: hold a frame with a stretch of speed 0 in its keyframes` };
-  const c = clocked(tree, [f.path.join('/')]);
-  if ('why' in c) return c;
-  tree = c.tree;
-  const g = findElement(tree, c.names[0]!);
-  if ('why' in g) return g;
-  if (!isClock(g.el)) return { why: `\`${f.el.id}\` shares its time with what is beside it in \`${g.el.id}\`: group it alone first` };
-  const w = windowOf(tree, g.path);
+  const w = windowOf(tree, f.path);
   if ('why' in w) return w;
   if (at < w.start - SAME || at > w.end + SAME) return { why: `\`${f.el.id}\` runs ${round(w.start)}–${round(w.end)} s: hold a frame inside it` };
   // the frame it shows at `at`; at its end, the last one it shows
   const where = at - w.start < frame - SAME ? 'first' : w.end - at < frame - SAME ? 'last' : 'inside';
   const cut = where === 'first' ? 0 : where === 'last' ? w.end - w.start - frame : at - w.start;
   const from = where === 'first' ? w.start : where === 'last' ? w.end : at;
-  const parent = g.path.slice(0, -1);
+  const parent = f.path.slice(0, -1);
   const siblings = (list: TsxTree['root']) =>
     parent.length > 1 ? (findElement({ ...tree, root: list }, parent.join('/')) as { el: TsxEl }).el.children : list[0]!.children;
   let later: string | null = null;
   if (where === 'inside') {
-    const r = timeEdit(tree, { edit: 'split', element: g.path.join('/'), at });
+    const r = timeEdit(tree, { edit: 'split', element: f.path.join('/'), at });
     if (!r.ok) return r;
     tree = r.tree;
     const list = siblings(tree.root);
-    later = list[list.findIndex((s) => s.id === g.el.id) + 1]!.id;
-  } else if (where === 'first') later = g.el.id;
+    later = list[list.findIndex((s) => s.id === f.el.id) + 1]!.id;
+  } else if (where === 'first') later = f.el.id;
   if (later) {
     const r = timeEdit(tree, { edit: 'move', elements: [[...parent, later].join('/')], by: duration });
     if (!r.ok) return r;
     tree = r.tree;
   }
-  // named as a cut is (core/tsx-time.ts split), after the cut has taken its own name: its element under a name of its own, its group after it
-  const names = new Set(siblings(tree.root).map((s) => s.id.replace(/@time(-\d+)?$/, '')));
-  const id = freeId(g.el.children[0]!.id, names);
-  const video = shiftChildren(g.el, -cut)[0]!;
-  const held: TsxEl = {
-    ...g.el,
-    id: `${id}@time`,
-    attrs: { ...shiftKeys(g.el, -cut), start: num(from - w.parentStart), duration: num(duration) },
-    children: [{ ...video, id, attrs: { ...video.attrs, speed: '{0}' } }],
-  };
+  // named as a cut is (core/tsx-time.ts split), after the cut has taken its own name
+  const id = freeId(f.el.id, new Set(siblings(tree.root).map((s) => s.id)));
+  const shown = playedIn(f.el, shiftKeys(f.el, -cut), cut) as Record<string, string>;
+  const held: TsxEl = { ...f.el, id, attrs: { ...shown, start: num(from - w.parentStart), duration: num(duration), speed: '{0}' } };
   // in after the clip it is cut from, before what comes on later
-  const before = where === 'first' ? null : g.el.id;
+  const before = where === 'first' ? null : f.el.id;
   const place = (list: TsxEl[]) =>
     before ? list.flatMap((s) => (s.id === before ? [s, held] : [s])) : list.flatMap((s) => (s.id === later ? [held, s] : [s]));
   const root = swapAt(tree.root, parent, (p) => ({ ...p, children: place(p.children) }));
-  return { tree: { ...tree, root }, element: id, group: held.id, later: later && (later === g.el.id ? g.el.children[0]!.id : later.replace(/@time$/, '')) };
+  return { tree: { ...tree, root }, element: id, later };
 }

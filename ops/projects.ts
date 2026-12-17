@@ -11,6 +11,7 @@ import { writeFileAtomic } from './write-atomic.ts';
 import { downloadRefused, type ShareView } from './project.ts';
 
 import type { CoverChoice, ProjectEntry } from '../core/project-info.ts';
+import { FORMAT } from '../core/tsx-migrate.ts';
 export type { ProjectEntry } from '../core/project-info.ts';
 
 export const home = () => process.env.MOGA_HOME || path.join(os.homedir(), '.moga');
@@ -220,7 +221,7 @@ export function newProject(name: string, dir?: string): ProjectEntry {
 export function initProject(name: string, d: string) {
   if (fs.existsSync(path.join(d, 'moga.json'))) throw new Error(`${d} is a project already (open_project opens it)`);
   for (const sub of ['compositions', 'assets', 'media']) fs.mkdirSync(path.join(d, sub), { recursive: true });
-  fs.writeFileSync(path.join(d, 'moga.json'), JSON.stringify({ name, compositionFiles: true }, null, 2) + '\n');
+  fs.writeFileSync(path.join(d, 'moga.json'), JSON.stringify({ name, compositionFiles: true, format: FORMAT }, null, 2) + '\n');
 }
 
 /** The project with this id, from the list. */

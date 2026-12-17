@@ -23,9 +23,7 @@ export default (
     <Group id="card" start={1} duration={4}>
       <Rect id="plate" w={200} h={100} x={[{ at: 0, value: 200 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
     </Group>
-    <Group id="dot@time" start={2} duration={3}>
-      <Ellipse id="dot" w={40} h={40} x={[{ at: 0, value: 100 }, { at: 1, value: 400 }]} y={500} fill="#ffcc00" />
-    </Group>
+    <Ellipse id="dot" w={40} h={40} x={[{ at: 0, value: 100 }, { at: 1, value: 400 }]} y={500} fill="#ffcc00" start={2} duration={3} />
     <EndCard id="end" start={6} duration={2} />
   </Composition>
 );

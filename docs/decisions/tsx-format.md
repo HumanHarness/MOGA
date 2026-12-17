@@ -280,8 +280,10 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and s
 
 ## Versions
 
-- **`moga.json` says which version of the format the project is written in**: `"format": "1.0"`. A package's
-  manifest says the same for what it carries.
+- **`moga.json` says which version of the format the project is written in**: `"format": "2.0"` (a project that says
+  none is in 1.0, written before the version was recorded). A package's manifest says the same for what it carries
+  (`engine`). A project, a bundle or a source package of an earlier major is written in today's as it comes in:
+  opened (`convert_project`, once, one change of the history), copied from (`import_item`) or imported.
 - **A minor version only adds** (an element, an attribute, a function). Every built-in in the engine's table carries
   the minor it came in. A file using something newer than its project's format is fixed by lint (the project's format
   is raised, and lint says so); an engine older than a project's format reads what it knows and names what it does not
@@ -291,7 +293,7 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and s
 - **Migrations are a chain, each step checked over its format's space, not over samples** (#1345). A project
   written in any earlier format reaches today's through every step after it, in order, as a project file of Adobe's
   2024 opens in 2026: JSON version 1 (scenes) → JSON version 2 (`core/migrate.ts`) → TSX 1.0 (`engine/convert.ts`) →
-  each later major. A step is accepted on what it does to the whole format it reads, so each comes with:
+  TSX 2.0 (`core/tsx-migrate.ts`: every layer has a time of its own, #1815) → each later major. A step is accepted on what it does to the whole format it reads, so each comes with:
   - **its space**: the dimensions of what its input format can hold, generated from that format's own table of
     props and kinds (for JSON, `core/props.ts`, `engine/space.ts`), so a prop the format gains is a dimension the
     check covers (a test fails until it has a value that shows);
