@@ -239,6 +239,10 @@ pub enum Request {
         colour: crate::colour::Source,
     },
     Colour,
+    PreviewOriginal {
+        src: String,
+        held: bool,
+    },
     /// What a file was recorded in when its tags do not say: a colour interpretation's id (`colour::camera`, such as
     /// `slog3-sgamut3cine`), or none to go by its tags again. `src` as the film names the file.
     Interpret {
@@ -554,6 +558,10 @@ impl Session {
                 let bytes = bytes.ok_or("a picture's colour comes from its file's bytes")?;
                 serde_json::to_value(crate::media::picture_colour(bytes))
                     .map_err(|e| e.to_string())?
+            }
+            Request::PreviewOriginal { src, held } => {
+                self.media().preview_original(&src, held);
+                json!({})
             }
             Request::Interpret { src, colour } => {
                 let colour = colour

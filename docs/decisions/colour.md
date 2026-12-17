@@ -415,8 +415,11 @@ curve and one camera gamut, kept with the file. What a clip is drawn as: its int
     a notice with an action to use the original colours. A batch gets one summary. Importing the same
     file again never describes a manual choice as automatic.
   - The choice belongs to the media id. Clearing it with `interpret_media` and `colour: null` lets the
-    file's tags determine the colours again, with sRGB as the fallback. Comparing a frame this way changes
-    every use of that file in the project. Restore writes the previous preset back to the same id.
+    file's tags determine the colours again, with sRGB as the fallback. This changes every use of that file
+    in the project. Restore writes the previous preset back to the same id.
+  - **Hold for original** affects only the current preview. The Studio shows the source picture or reveals
+    the video beneath the web stage's canvas. The native reference session bypasses the interpretation
+    and any proxy while held. Releasing the button resumes the project's interpretation without a write.
     See the [Studio walkthrough](../../README.md#compare-camera-log-footage-with-its-original-colours)
     and [中文说明](../../README.zh-CN.md#对比-log-还原前后的色彩).
   - The Studio keys stills by interpretation. `reference_frame` reads a project picture with `picture`

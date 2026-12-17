@@ -52,6 +52,7 @@ use oxc_span::{GetSpan, SourceType, Span};
 use serde::Serialize;
 
 use crate::eval::tokens::{self, Scheme, Theme};
+use crate::parse::number;
 use crate::scene::{BlendSpace, Frame, Item, LayerBlend, MaskMode, Place};
 use crate::time::{Rate, TICKS, ticks};
 
@@ -10080,17 +10081,6 @@ fn key_name(k: &PropertyKey) -> String {
     }
 }
 
-fn number(x: &Expression) -> Option<f64> {
-    match x {
-        Expression::NumericLiteral(n) => Some(n.value),
-        Expression::UnaryExpression(u) if u.operator == UnaryOperator::UnaryNegation => {
-            number(unparen(&u.argument)).map(|n| -n)
-        }
-        Expression::ParenthesizedExpression(p) => number(&p.expression),
-        _ => None,
-    }
-}
-
 fn type_name(t: Type) -> &'static str {
     match t {
         Type::Number => "number",
@@ -10496,7 +10486,7 @@ pub struct At {
     pub dy: f64,
     /// the composition's frame rate, which picks a video's still
     pub fps: f64,
-    /// the composition's size, where a camera's centre of view lands
+    /// the nearest sized group's frame, or the composition's, for a camera here
     pub size: [f64; 2],
     /// the camera an element is seen through, when its container has one with perspective
     pub cam: Option<Cam>,
@@ -10516,6 +10506,8 @@ impl At {
 /// A container's camera, as core/depth.ts has it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cam {
+    /// Keep the frame where this camera films, even when it sees through a smaller group.
+    pub frame: [f64; 2],
     pub x: f64,
     pub y: f64,
     pub z: f64,
@@ -10537,6 +10529,7 @@ const AHEAD: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]
 impl Default for Cam {
     fn default() -> Self {
         Cam {
+            frame: [0.0; 2],
             x: 0.0,
             y: 0.0,
             z: 0.0,
@@ -10613,19 +10606,14 @@ impl Cam {
     }
 
     /// The plane at depth z, as a projective map (row by row) from its (x, y) to the frame.
-    fn plane(&self, z: f64, size: [f64; 2]) -> [f64; 9] {
-        self.plane_through([0.0, 0.0, z], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], size)
+    fn plane(&self, z: f64) -> [f64; 9] {
+        self.plane_through([0.0, 0.0, z], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0])
     }
 
     /// The plane through `origin` whose x and y run along `u` and `v` (unit vectors in its container), as a projective
     /// map (row by row) from its (x, y) to the frame: a point (x, y) of it is `origin + x·u + y·v`.
-    fn plane_through(
-        &self,
-        origin: [f64; 3],
-        u: [f64; 3],
-        v: [f64; 3],
-        [w, h]: [f64; 2],
-    ) -> [f64; 9] {
+    fn plane_through(&self, origin: [f64; 3], u: [f64; 3], v: [f64; 3]) -> [f64; 9] {
+        let [w, h] = self.frame;
         let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
         // the view axes read along the plane's own: how far right, down and ahead one step along u and along v goes
         let [r, d, f] = self.axes.map(|a| [dot(a, u), dot(a, v)]);
@@ -10673,7 +10661,8 @@ impl Cam {
 
     /// where a point at depth z lands: its centre on screen, its scale, and how much of it shows (none once it has
     /// passed the camera)
-    fn project(&self, x: f64, y: f64, z: f64, [w, h]: [f64; 2]) -> (f64, f64, f64, f64) {
+    fn project(&self, x: f64, y: f64, z: f64) -> (f64, f64, f64, f64) {
+        let [w, h] = self.frame;
         let [vx, vy, d] = self.view(x, y, z);
         let s = self.lens / d * self.zoom;
         let (sn, cs) = (-self.roll).to_radians().sin_cos();
@@ -11538,7 +11527,7 @@ impl Node {
             let seen: Vec<(f64, f64, f64)> = piece
                 .iter()
                 .map(|q| {
-                    let (x, y, s, v) = cam.project(q[0], q[1], q[2], t.size);
+                    let (x, y, s, v) = cam.project(q[0], q[1], q[2]);
                     (x, y, if v > 0.0 { half * s } else { 0.0 })
                 })
                 .collect();
@@ -12161,7 +12150,7 @@ impl Node {
         if let Some(cam) = t.cam
             && !self.bool("fixed")
         {
-            let (x, y, s, seen) = cam.project(p.x, p.y, z, t.size);
+            let (x, y, s, seen) = cam.project(p.x, p.y, z);
             p = Place {
                 x,
                 y,
@@ -13272,9 +13261,8 @@ impl Node {
                     Some("displace") => Some(MaskMode::Displace),
                     _ => None,
                 };
-                let clip = self
-                    .bool("clip")
-                    .then(|| [self.num("w", t, 0.0), self.num("h", t, 0.0)]);
+                let size = [self.num("w", t, 0.0), self.num("h", t, 0.0)];
+                let clip = self.bool("clip").then_some(size);
                 // a group that is not placed itself (no x, y, z, rotate or scale) is only a container of time, mask
                 // or blend: what it holds is still seen by the camera outside it
                 let through = t.cam.filter(|_| !self.placed());
@@ -13322,6 +13310,11 @@ impl Node {
                     fps: inner_fps,
                     dx: 0.0,
                     dy: 0.0,
+                    size: if size.iter().all(|d| d.is_finite() && *d > 0.0) {
+                        size
+                    } else {
+                        t.size
+                    },
                     cam: through,
                     cam_prev: through.and(t.cam_prev),
                     // seen through, its scaleZ stretches the depth of what it holds; placed, they are drawn flat
@@ -13888,7 +13881,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
     if let Some(cam) = flat {
         let (s, c) = (-cam.roll).to_radians().sin_cos();
         let (cs, sn) = (c * cam.zoom, s * cam.zoom);
-        let [w, h] = inner.size;
+        let [w, h] = cam.frame;
         items.push(Item::Push {
             matrix: [
                 cs,
@@ -14045,7 +14038,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
         let undo = flat.filter(|_| ch.bool("fixed")).map(|cam| {
             let (s, c) = cam.roll.to_radians().sin_cos();
             let (cs, sn) = (c / cam.zoom.max(1e-9), s / cam.zoom.max(1e-9));
-            let [w, h] = inner.size;
+            let [w, h] = cam.frame;
             let (ex, ey) = (
                 cam.x - (cs * w - sn * h) / 2.0,
                 cam.y - (sn * w + cs * h) / 2.0,
@@ -14098,7 +14091,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
         match plane {
             Some(cam) => {
                 let [x, y, z] = ch.world(inner);
-                let (sx, sy, s, seen) = cam.project(x, y, z, inner.size);
+                let (sx, sy, s, seen) = cam.project(x, y, z);
                 if seen > 0.0 && s > 0.0 {
                     // the flat layer: the element at the scale its centre is seen, its centre where it is seen
                     let m = kurbo::Affine::translate((sx, sy))
@@ -14110,9 +14103,9 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                         let axis = |v| ch.parent_vector(inner, tilt_plane(spin(v, -roll), rx, ry));
                         let (u, v) = (axis([1., 0., 0.]), axis([0., 1., 0.]));
                         let origin = [0, 1, 2].map(|i| [x, y, z][i] - x * u[i] - y * v[i]);
-                        cam.plane_through(origin, u, v, inner.size)
+                        cam.plane_through(origin, u, v)
                     } else {
-                        cam.plane(z, inner.size)
+                        cam.plane(z)
                     };
                     let mi = m.inverse().as_coeffs();
                     let mi = [mi[0], mi[2], mi[4], mi[1], mi[3], mi[5], 0.0, 0.0, 1.0];
@@ -14306,6 +14299,7 @@ fn camera(c: &Node, siblings: &[Node], t: At) -> Cam {
     }
     let lens = c.num("lens", t, 0.0);
     Cam {
+        frame: t.size,
         x: eye[0],
         y: eye[1],
         // the depth that is life size, `lens` ahead of the eye
@@ -17158,7 +17152,7 @@ export default (
         drop(scope);
         assert!(cam.turned());
         // what it aims at is at the frame's centre, and in focus
-        let (x, y, _, seen) = cam.project(1400.0, 360.0, -300.0, [1280.0, 720.0]);
+        let (x, y, _, seen) = cam.project(1400.0, 360.0, -300.0);
         assert!(
             (x - 640.0).abs() < 1e-6 && (y - 360.0).abs() < 1e-6 && seen == 1.0,
             "{x} {y}"

@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { changedFiles, reaches, reachesUi, SKIP } from './changes.ts';
 import { PROJECTS, reached } from './scene-ci.ts';
+import { remaining, retryFiles } from './check-report.ts';
 import { testArgs, testFiles } from './tests.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
@@ -30,7 +31,9 @@ const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-check-'));
 function testScript(script: string): { flags: string[]; files: string[] } {
   const list = ({ test: 'fast', 'test:render': 'render' } as const)[script as 'test' | 'test:render'];
   if (!list) throw new Error(`check: ${script} is not a test list`);
-  return { flags: testArgs(list, []), files: testFiles(list) };
+  const files = testFiles(list);
+  const workers = Math.min(list === 'fast' ? 6 : 3, Math.max(1, os.availableParallelism() - 1));
+  return { flags: [...testArgs(list, []), `--test-concurrency=${workers}`], files };
 }
 
 /** Retry a whole file, since its tests can share setup and earlier steps. */
@@ -40,33 +43,10 @@ function testCmd(t: { flags: string[] }, files: string[], report: string): strin
     ...t.flags,
     '--test-reporter=spec',
     '--test-reporter-destination=stdout',
-    '--test-reporter=junit',
+    '--test-reporter=./scripts/check-report.ts',
     `--test-reporter-destination=${report}`,
     ...files,
   ];
-}
-
-const xml = (v: string) =>
-  v
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&');
-/** The tests a JUnit report says failed, with their files. */
-function failedIn(report: string): { name: string; file: string }[] {
-  let text = '';
-  try {
-    text = fs.readFileSync(report, 'utf8');
-  } catch {
-    return [];
-  }
-  const out: { name: string; file: string }[] = [];
-  for (const m of text.matchAll(/<testcase ([^>]*)>/g)) {
-    const a = Object.fromEntries([...m[1].matchAll(/(\w+)="([^"]*)"/g)].map((x) => [x[1], xml(x[2])]));
-    if ('failure' in a && a.name && a.file) out.push({ name: a.name, file: path.relative(REPO, a.file) });
-  }
-  return out;
 }
 
 type Step = { name: string; cmd: string[]; run: boolean; why?: string; limit: number; tests?: string };
@@ -123,8 +103,8 @@ const steps: Step[] = [
   },
 ];
 
-/** Runs a command with the terminal as its output; past `limit` ms it is killed with every process it started. */
-function run(cmd: string[], limit: number): Promise<{ code: number; timedOut: boolean }> {
+/** Kill a stalled step and its children. Only the first fast suite can extend its deadline by completing files. */
+function run(cmd: string[], limit: number, progress?: string): Promise<{ code: number; timedOut: boolean }> {
   return new Promise((done) => {
     const win = process.platform === 'win32';
     // its own process group, so a kill reaches the pnpm, node and Chromium processes below it
@@ -139,24 +119,39 @@ function run(cmd: string[], limit: number): Promise<{ code: number; timedOut: bo
         // already gone
       }
     };
-    const timer = setTimeout(() => {
+    const start = Date.now();
+    let timer = setTimeout(expire, limit);
+    function expire() {
+      if (progress) {
+        const report = fs.statSync(progress, { throwIfNoEntry: false });
+        const left = remaining(start, Date.now(), report?.size ? report.mtimeMs : start, limit);
+        if (left > 0) {
+          console.log(`check: test files are still finishing, checking again in ${Math.ceil(left / 1000)}s`);
+          timer = setTimeout(expire, left);
+          return;
+        }
+      }
       timedOut = true;
       kill('SIGTERM');
       setTimeout(() => kill('SIGKILL'), 5000).unref();
-    }, limit);
+    }
     // Ctrl-C on the push stops the step too
-    const stop = () => kill('SIGTERM');
+    const stop = () => {
+      interrupted = true;
+      kill('SIGTERM');
+    };
     process.once('SIGINT', stop);
     // a program that is not installed (cargo without Rust) fails the step by its name instead of throwing
     child.on('error', (e) => console.log(`\ncheck: ${cmd[0]}: ${e.message}`));
     child.on('close', (code) => {
       clearTimeout(timer);
       process.off('SIGINT', stop);
-      done({ code: timedOut ? 124 : (code ?? 1), timedOut });
+      done({ code: interrupted ? 130 : timedOut ? 124 : (code ?? 1), timedOut });
     });
   });
 }
 
+let interrupted = false;
 const t0 = Date.now();
 const done: string[] = [];
 for (const s of steps) {
@@ -170,27 +165,31 @@ for (const s of steps) {
   if (!s.tests) r = await run(s.cmd, s.limit);
   else {
     const ts = testScript(s.tests);
-    const first = path.join(scratch, `${s.tests}-1.xml`);
-    r = await run(testCmd(ts, ts.files, first), s.limit);
-    const failed = r.code !== 0 && !r.timedOut ? failedIn(first) : [];
-    if (r.code !== 0 && !r.timedOut) {
-      // A wrapper such as test/slow-test.ts gets reported as the test's file by Node. Running just that file
-      // executes no assertions. Retry the suite when JUnit cannot identify the actual test entry point.
-      const targeted = failed.length > 0 && failed.every((f) => ts.files.includes(f.file));
-      const files = [...new Set(failed.map((f) => f.file))];
-      console.log(
-        `\ncheck: ${s.name}: ${failed.length ? failed.map((f) => `${f.file} › ${f.name}`).join('; ') : 'a test file'} failed; running ${targeted ? 'the affected files' : 'the whole suite'} once more to tell a flaky test from a real failure\n`,
-      );
-      const again = path.join(scratch, `${s.tests}-2.xml`);
-      r = await run(testCmd(ts, targeted ? files : ts.files, again), s.limit);
-      if (r.code === 0)
-        note = ` (flaky, failed once and passed on a second run: ${failed.length ? failed.map((f) => `${f.file} › ${f.name}`).join('; ') : 'see above'})`;
+    const first = path.join(scratch, `${s.tests}-1.json`);
+    r = await run(testCmd(ts, ts.files, first), s.limit, s.tests === 'test' ? first : undefined);
+    const pending = r.timedOut || interrupted ? [] : retryFiles(first, ts.files, r.code);
+    if (pending.length) {
+      const which = pending.length === ts.files.length ? 'the whole suite' : pending.join(', ');
+      const reason = r.code === 0 ? 'incomplete report' : 'test failure';
+      console.log(`\ncheck: ${s.name}: ${reason}, running ${which} once more\n`);
+      const again = path.join(scratch, `${s.tests}-2.json`);
+      // A synchronous file can exit before its last events reach the parent under --test-force-exit.
+      // Let those files drain naturally on retry, still bounded by the step timeout.
+      const retry = r.code === 0 ? { flags: ts.flags.filter((flag) => flag !== '--test-force-exit') } : ts;
+      r = await run(testCmd(retry, pending, again), s.limit);
+      if (r.code === 0) {
+        const missing = retryFiles(again, pending, r.code);
+        if (missing.length) {
+          console.error(`check: no successful result after retry for ${missing.join(', ')}`);
+          r.code = 1;
+        } else note = ` (${reason}, passed on a second run: ${which})`;
+      }
     }
   }
   const secs = ((Date.now() - t) / 1000).toFixed(1);
-  done.push(`  ${r.code === 0 ? '✓' : '✗'} ${s.name.padEnd(13)} ${secs}s${r.timedOut ? ` timed out after ${s.limit / MIN} min (killed)` : ''}${note}`);
+  done.push(`  ${r.code === 0 ? '✓' : '✗'} ${s.name.padEnd(13)} ${secs}s${r.timedOut ? ` timed out (killed)` : ''}${note}`);
   if (r.code !== 0) {
-    console.log(`\ncheck: ${s.name} ${r.timedOut ? `hung: still running after ${s.limit / MIN} min, killed` : 'failed'}\n${done.join('\n')}`);
+    console.log(`\ncheck: ${s.name} ${r.timedOut ? `timed out after ${secs}s, killed` : 'failed'}\n${done.join('\n')}`);
     fs.rmSync(scratch, { recursive: true, force: true });
     process.exit(r.code);
   }

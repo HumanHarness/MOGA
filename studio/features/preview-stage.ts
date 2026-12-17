@@ -1,5 +1,5 @@
 // The preview's bridge to its stage page: loading, playback, diagnostics and picking.
-import { mediaColour } from './media-colour';
+import { mediaColour, showingOriginal } from './media-colour';
 import { proxyFeedback } from './proxy-demand';
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import type { PreviewFrame } from '../../runtime/protocol.ts';
@@ -506,6 +506,7 @@ export function onMessage(data: string) {
     if (untracked(trace)?.error) trace.set({ ...untracked(trace)!, error: undefined });
     ready.set(true);
     drawnRevision.set(st().loadSeq);
+    if (reference() && showingOriginal()) post({ type: 'previewOriginal', held: true });
     if (playing()) post({ type: 'play', t: playhead() });
     else post({ type: 'frame', t: playhead() });
   } else if (m.type === 'shown') {

@@ -37,12 +37,13 @@ export function bindProxyQueue(dir: string, queue: Queue, onError: (event: strin
 async function encode(v: ProxyVariant, tmp: string, control: ProxyControl, source: Awaited<ReturnType<typeof proxyProbe>>): Promise<Encoder> {
   const { signal, progress } = control;
   const total = source.times.length;
-  const run = async (encoder: Encoder) => {
+  const run = async (encoder: Encoder, firstFrameMs?: number) => {
     signal.throwIfAborted();
     progress('encoding', 0, total);
     await runFfmpeg('ffmpeg', proxyArgs(v.source, tmp, source.timeBase, encoder, v.spec.size, source.fullRange), {
       signal,
       background: true,
+      firstFrameMs,
       progress: (n) => progress('encoding', n, total),
     });
     return encoder;
@@ -50,7 +51,8 @@ async function encode(v: ProxyVariant, tmp: string, control: ProxyControl, sourc
   if (v.spec.format === 'h264') {
     for (const encoder of encoders)
       try {
-        return await run(encoder);
+        // Leave time for software even if both hardware drivers hang during initialization.
+        return await run(encoder, 10_000);
       } catch (e) {
         signal.throwIfAborted();
         if (/no progress|no space left|permission denied|not on the PATH/i.test(String(e))) throw e;

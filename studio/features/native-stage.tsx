@@ -77,6 +77,7 @@ type Msg = {
   realTime?: boolean | null;
   /** a reference video, drawn as a composition of its own (/api/engine-source?reference=) */
   reference?: string;
+  held?: boolean;
   t?: number;
   to?: number;
   request?: number;
@@ -253,6 +254,10 @@ export function EngineView(props: {
     }
     if (!meta) return;
     const { width, height } = meta;
+    if (m.type === 'previewOriginal' && loaded?.reference) {
+      await ask({ op: 'previewOriginal', src: loaded.reference, held: !!m.held });
+      return;
+    }
     if (m.type === 'solo') {
       solo = Array.isArray(m.layers) ? m.layers : m.layer ? [m.layer] : [];
       hidden = Array.isArray(m.hidden) ? m.hidden : [];

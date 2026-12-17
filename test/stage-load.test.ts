@@ -84,6 +84,44 @@ async function load(page: Page, src: string, seq: number): Promise<Answer> {
   return (await h.jsonValue()) as Answer;
 }
 
+test('holding for original colours reveals the same paused video underneath the camera look', async () => {
+  const { page } = await host();
+  try {
+    const bytes = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=blue:s=64x64:d=1', '-c:v', 'libvpx', '-f', 'webm', 'pipe:1']);
+    await page.evaluate(
+      (src) => {
+        const stage = (document.getElementById('stage') as HTMLIFrameElement).contentWindow!;
+        Object.assign(stage, {
+          mogaReferenceLook(video: HTMLVideoElement, _id: string, canvas: HTMLCanvasElement) {
+            video.id = 'original';
+            canvas.id = 'look';
+            const g = canvas.getContext('2d')!;
+            g.fillStyle = 'red';
+            g.fillRect(0, 0, canvas.width, canvas.height);
+          },
+        });
+        const w = window as unknown as { send(m: object): void };
+        w.send({ type: 'load', reference: 'sample.webm', src, colour: 'logc4-awg4', seq: 9 });
+      },
+      'data:video/webm;base64,' + bytes.toString('base64'),
+    );
+    await page.waitForFunction(() => (window as unknown as { answers: Answer[] }).answers.some((a) => a.type === 'loaded' && a.seq === 9), undefined, {
+      timeout: 10000,
+    });
+    const video = await page.frames()[1]!.waitForSelector('#original');
+    await video.evaluate((v) => {
+      (v as HTMLVideoElement).currentTime = 0.4;
+    });
+    for (const held of [true, false]) {
+      await page.evaluate((held) => (window as unknown as { send(m: object): void }).send({ type: 'previewOriginal', held }), held);
+      await page.frames()[1]!.waitForSelector('#look', { state: held ? 'hidden' : 'visible', timeout: 3000 });
+      assert.deepEqual(await video.evaluate((v) => [v.isConnected, (v as HTMLVideoElement).paused, (v as HTMLVideoElement).currentTime]), [true, true, 0.4]);
+    }
+  } finally {
+    await page.close();
+  }
+});
+
 test('a clip whose bytes do not decode does not hold the load', async () => {
   const { page } = await host();
   const a = await load(page, 'data:video/webm;base64,AAAAAAAAAAAAAAAA', 1);

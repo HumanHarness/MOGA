@@ -10,4 +10,12 @@
 # second) fail only on CI or a hardware GPU; a cloud sandbox drawing through a software GPU reports them as SLOW
 # (scripts/ui-perf/machine.ts). Counts and memory fail anywhere.
 set -e
+# Git launched outside a login shell may resolve a different Node than the terminal.
+if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 26 ? 0 : 1)'; then
+  if command -v fnm >/dev/null && fnm exec --using=26 node -v >/dev/null 2>&1; then
+    exec fnm exec --using=26 sh -c 'exec pnpm check'
+  fi
+  echo "MOGA requires Node >=26 for pre-push. Select it in Git's PATH or install Node 26 with fnm." >&2
+  exit 1
+fi
 exec pnpm check
