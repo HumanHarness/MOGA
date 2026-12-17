@@ -25,7 +25,12 @@ export const componentFields = {
     description: 'Exact from returned by search kind component, e.g. ../components/title.tsx or @moga/motion/title-card.tsx. A 0.x package uses its tag.',
   },
   attrs: { type: 'object', description: 'Standalone parameter values (numbers, strings or booleans for TSX). Omitted values use its defaults.' },
-  dur: { type: 'number', minimum: 1 / 30, maximum: 30, description: 'Standalone component duration in seconds (TSX defaults to 2 seconds at 30 fps).' },
+  dur: {
+    type: 'number',
+    minimum: 1 / 30,
+    maximum: 30,
+    description: 'Override the standalone duration in seconds. TSX uses meta.preview.duration and meta.preview.fps, defaulting to 2 seconds and 30 fps.',
+  },
 } as const;
 
 export const frameInputs = {
