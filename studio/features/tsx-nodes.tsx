@@ -5,7 +5,7 @@ import { onFrame, previewTime } from './time-source';
 import { TRANSFORM } from './tsx-layers';
 import { Picker } from '../ui/select';
 import { findElement } from '../../core/tsx-attr.ts';
-import { isClock, windowOf } from '../../core/tsx-time.ts';
+import { windowOf } from '../../core/tsx-time.ts';
 import { rows as timelineData, rowsOf } from './timeline-rows';
 import { cameraAt } from '../../core/tool-mapping.ts';
 import { controlSections } from '../../core/tool-console.ts';
@@ -525,8 +525,7 @@ function LayerValues(props: { only?: boolean; layer: TsxEl; more: boolean }) {
           </Each>
         </View>
       </If>
-      {/* a clock group (`<id>@time`) only times the element it holds: the row shows that element's values */}
-      <NodeValues only={props.only} layer="" node={isClock(props.layer) ? props.layer.children[0]! : props.layer} more={props.more} />
+      <NodeValues only={props.only} layer="" node={props.layer} more={props.more} />
     </View>
   );
 }

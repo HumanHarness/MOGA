@@ -1,0 +1,178 @@
+// A value of a TSX file read on another clock (docs/decisions/tsx-format.md#versions, the 1.0 → 2.0 step): what was
+// written for time τ + d is written for τ. Keyframes' `at` move d earlier and an expression's `t` reads `t + d`; a
+// text, a colour or a number does not change. Pure, and with no parser: MOGA's expressions are a small subset of
+// JavaScript (tsx-format.md, the language), read here token by token, so the web version runs it too.
+
+/** One token of an expression: where it is in the source and what it is. */
+type Token = { at: number; end: number; kind: 'id' | 'num' | 'str' | 'tpl' | 'punct' | 'space'; text: string };
+
+/** The tokens of an expression; a template literal is one token (its `${…}` parts are retimed on their own). */
+function tokens(src: string): Token[] | null {
+  const out: Token[] = [];
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i]!;
+    const start = i;
+    if (/\s/.test(c)) {
+      while (i < src.length && /\s/.test(src[i]!)) i++;
+      out.push({ at: start, end: i, kind: 'space', text: src.slice(start, i) });
+    } else if (/[A-Za-z_$]/.test(c)) {
+      while (i < src.length && /[\w$]/.test(src[i]!)) i++;
+      out.push({ at: start, end: i, kind: 'id', text: src.slice(start, i) });
+    } else if (/\d/.test(c) || (c === '.' && /\d/.test(src[i + 1] ?? ''))) {
+      while (i < src.length && /[\d.eE]/.test(src[i]!)) {
+        if (/[eE]/.test(src[i]!) && /[+-]/.test(src[i + 1] ?? '')) i++;
+        i++;
+      }
+      out.push({ at: start, end: i, kind: 'num', text: src.slice(start, i) });
+    } else if (c === '"' || c === "'") {
+      i++;
+      while (i < src.length && src[i] !== c) i += src[i] === '\\' ? 2 : 1;
+      if (i >= src.length) return null;
+      i++;
+      out.push({ at: start, end: i, kind: 'str', text: src.slice(start, i) });
+    } else if (c === '`') {
+      i++;
+      let depth = 0;
+      while (i < src.length) {
+        if (src[i] === '\\') i += 2;
+        else if (depth === 0 && src[i] === '`') break;
+        else if (src[i] === '$' && src[i + 1] === '{') {
+          depth += 1;
+          i += 2;
+        } else if (depth > 0 && src[i] === '{') {
+          depth += 1;
+          i += 1;
+        } else if (depth > 0 && src[i] === '}') {
+          depth -= 1;
+          i += 1;
+        } else i++;
+      }
+      if (i >= src.length) return null;
+      i++;
+      out.push({ at: start, end: i, kind: 'tpl', text: src.slice(start, i) });
+    } else if (c === '/' && (src[i + 1] === '/' || src[i + 1] === '*')) {
+      return null;
+    } else {
+      const two = src.slice(i, i + 3);
+      const op = ['===', '!==', '**='].includes(two)
+        ? two
+        : (['=>', '<=', '>=', '==', '!=', '&&', '||', '??', '**', '?.'].find((o) => src.startsWith(o, i)) ?? c);
+      i += op.length;
+      out.push({ at: start, end: i, kind: 'punct', text: op });
+    }
+  }
+  return out;
+}
+
+const fmt = (n: number) => String(+n.toFixed(6));
+
+/** Why an expression cannot be read on another clock here, or null when it can. */
+const UNRETIMABLE = new Set(['valueAt', 'loopOut', 'loopIn']);
+
+/** `src`, an expression (without its braces), written for τ where it was for τ + d: or why it cannot be. */
+export function earlierExpr(src: string, d: number): { src: string } | { why: string } {
+  if (Math.abs(d) < 1e-9) return { src };
+  const ts = tokens(src);
+  if (!ts) return { why: 'it is not an expression MOGA reads' };
+  const sig = ts.map((t, k) => k).filter((k) => ts[k]!.kind !== 'space');
+  const prev = (k: number) => {
+    const p = sig.indexOf(k);
+    return p > 0 ? ts[sig[p - 1]!] : undefined;
+  };
+  const next = (k: number) => {
+    const p = sig.indexOf(k);
+    return p >= 0 && p < sig.length - 1 ? ts[sig[p + 1]!] : undefined;
+  };
+  // which `(`… `)` lists are an arrow's parameters: their names are bound there, not read
+  const params = new Set<number>();
+  const stack: { k: number; c: string }[] = [];
+  const close: Record<number, number> = {};
+  for (const k of sig) {
+    const tk = ts[k]!;
+    if (tk.kind !== 'punct') continue;
+    if ('([{'.includes(tk.text)) stack.push({ k, c: tk.text });
+    else if (')]}'.includes(tk.text)) {
+      const open = stack.pop();
+      if (!open) return { why: 'its brackets do not match' };
+      close[open.k] = k;
+    }
+  }
+  if (stack.length) return { why: 'its brackets do not match' };
+  for (const [o, c] of Object.entries(close)) {
+    if (ts[+o]!.text === '(' && next(c)?.text === '=>') for (let k = +o; k <= c; k++) params.add(k);
+  }
+  // the brackets each token is in: an object literal's key is `name:` right after `{` or `,`
+  const objectAt = (k: number) => {
+    let depth = 0;
+    for (let j = k - 1; j >= 0; j--) {
+      const tk = ts[j]!;
+      if (tk.kind !== 'punct') continue;
+      if (')]}'.includes(tk.text)) depth++;
+      else if ('([{'.includes(tk.text)) {
+        if (depth === 0) return tk.text === '{';
+        depth--;
+      }
+    }
+    return false;
+  };
+  let out = '';
+  for (const [k, tk] of ts.entries()) {
+    let text = tk.text;
+    if (tk.kind === 'id' && UNRETIMABLE.has(tk.text) && next(k)?.text === '(') return { why: `\`${tk.text}\` reads its keyframes at another time` };
+    const key = tk.kind === 'id' && next(k)?.text === ':' && ['{', ','].includes(prev(k)?.text ?? '') && objectAt(k);
+    if (tk.kind === 'num' && prev(k)?.text === ':') {
+      // a keyframe's time: `{ at: 1.5, value: … }`
+      const name = prev(sig[sig.indexOf(k) - 1]!);
+      if (name?.text === 'at' && objectAt(k)) text = fmt(Number(tk.text) - d);
+    } else if (tk.kind === 'id' && tk.text === 'at' && key) {
+      const value = next(sig[sig.indexOf(k) + 1]!);
+      if (value && value.kind !== 'num' && !(value.text === '-' && next(sig[sig.indexOf(k) + 2]!)?.kind === 'num'))
+        return { why: "a keyframe's time is not a number" };
+    } else if (tk.kind === 'punct' && tk.text === '-' && next(k)?.kind === 'num' && prev(k)?.text === ':') {
+      const name = prev(sig[sig.indexOf(k) - 1]!);
+      if (name?.text === 'at' && objectAt(k)) {
+        const n = next(k)!;
+        out += fmt(-Number(n.text) - d);
+        // the number itself is written already
+        ts[ts.indexOf(n)] = { ...n, text: '' };
+        continue;
+      }
+    } else if (tk.kind === 'id' && tk.text === 't' && !params.has(k) && prev(k)?.text !== '.' && !key && next(k)?.text !== '=>') {
+      text = `(t ${d < 0 ? '-' : '+'} ${fmt(Math.abs(d))})`;
+    } else if (tk.kind === 'tpl') {
+      // each `${…}` of a template is an expression of its own
+      let r = '';
+      let i = 0;
+      const s = tk.text;
+      while (i < s.length) {
+        if (s[i] === '\\') {
+          r += s.slice(i, i + 2);
+          i += 2;
+        } else if (s[i] === '$' && s[i + 1] === '{') {
+          let depth = 1;
+          let j = i + 2;
+          while (j < s.length && depth) {
+            if (s[j] === '{') depth++;
+            else if (s[j] === '}') depth--;
+            j++;
+          }
+          const inner = earlierExpr(s.slice(i + 2, j - 1), d);
+          if ('why' in inner) return inner;
+          r += '${' + inner.src + '}';
+          i = j;
+        } else r += s[i++];
+      }
+      text = r;
+    }
+    out += text;
+  }
+  return { src: out };
+}
+
+/** An attribute's source (`"text"` or `{expression}`) written for τ where it was for τ + d, or why it cannot be. */
+export function earlier(src: string, d: number): { src: string } | { why: string } {
+  if (!src.startsWith('{')) return { src };
+  const r = earlierExpr(src.slice(1, -1), d);
+  return 'why' in r ? r : { src: `{${r.src}}` };
+}

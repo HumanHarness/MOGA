@@ -13,7 +13,7 @@ import { projectSource, syncedNow, syncedBytes } from '../ops/sync-kinds.ts';
 import { listStyles } from '../ops/taste.ts';
 import { memoryRoom, project, settle } from './live-room.ts';
 
-const files = { 'moga.json': { name: 'Sources', format: '1.0' } };
+const files = { 'moga.json': { name: 'Sources', format: '2.0' } };
 const style = 'styles/field/STYLE.md';
 const badge = 'components/my-card/badge.png';
 const icon = 'pages/box/图片/徽章.png';
