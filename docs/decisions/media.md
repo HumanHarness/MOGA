@@ -290,10 +290,12 @@ default to; FilmCraft's `maintain_pitch` defaults off): `mix::Stretch` lays 30 m
 where the map puts it to the place that best continues the grain before. Grains are laid afresh every 16 (240 ms)
 from where the map puts the one before, so a stretch mixed alone is the same as in the whole mix, and a player that
 jumps lays at most 16 grains to start again. `pitch="shift"` reads the file along the map instead, higher when faster.
-Where the map holds still (speed 0, a frozen frame) the sound is silent. The Studio's preview reads a constant speed
-of a video's own sound or an `<Audio>` (core/tsx-sounds.ts); a keyed speed or a remapped time is heard in an export
-and is silent in the preview for now, as is a sound in a group at another speed anywhere, and any sound at another
-speed in the browser tab, whose Web Audio player cannot keep its pitch.
+Where the map holds still (speed 0, a frozen frame) the sound is silent. A clock at another speed above a sound (a
+group's `speed` or `time`) is part of its map: each group's own time is applied on the way down, sampled 60 times a
+second where it does not run at the film's pace. That track (`sounds::track`, a video's own sound marked `video`) is
+the only one: an export mixes it, the native preview takes it from the composition it compiled, and the browser tab
+asks its engine (`sounds`) and has its engine mix each sound at another speed a window at a time
+(runtime/engine-sound.ts), so a keyed speed, a remap and a kept pitch sound the same while editing as exported.
 
 <a id="freeze"></a>
 **Freeze frames.** freeze_frame holds the frame a video shows at a moment (two seconds by default, as Premiere's and

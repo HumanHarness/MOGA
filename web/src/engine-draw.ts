@@ -23,7 +23,7 @@ import { baseOf } from './stage-doc.ts';
 import { hasPage, page } from './page-link.ts';
 import { CANNOT_DRAW_PAGES, drawPagesHere, pagesDoneHere } from './pages-host.ts';
 import { heardFor, type PlacedSound } from '../../core/sound-track.ts';
-import { fileSource, floatSamplesOf } from './media-read.ts';
+import { fileSource, floatSamplesOf, inputOf } from './media-read.ts';
 import { probe } from './media.ts';
 import { Renderer, type Progress, type Still, type Theme, type VideoResult } from './render.ts';
 
@@ -235,13 +235,14 @@ export function engineVideo(project: string, rel: string, o: VideoItem['options'
     const range = o.range;
     const size = sized(meta.width, meta.height, o.scale ?? 1);
     // each sound's file decoded once, at the mixer's 48 kHz stereo, and heard until it ends
-    const track = (await e.ask({ op: 'sounds' })).answer as { sounds: PlacedSound[]; unheard?: string[] };
-    if (track.unheard?.length) console.warn(`not heard in ${rel}, as its clock runs at another speed: ${track.unheard.join(', ')}`);
+    const track = (await e.ask({ op: 'sounds' })).answer as { sounds: PlacedSound[] };
     const decoded = new Map<string, Float32Array>();
-    const sounds = await heardFor(track.sounds, async (src) => {
+    const sounds = await heardFor(track.sounds, async ({ src, video }) => {
       let pcm = decoded.get(src);
       if (!pcm) {
         if (!fs.existsSync(fileOf(src))) throw new Error(`sound ${src} not found`);
+        // a video's own sound: its file may have none
+        if (video && !(await inputOf(fileOf(src)).getPrimaryAudioTrack())) return 0;
         pcm = await floatSamplesOf(fileOf(src), { rate: 48_000, channels: 2 });
         decoded.set(src, pcm);
       }

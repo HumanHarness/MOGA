@@ -118,12 +118,27 @@ export function volumeEnvelope(
 export type PlacedSound = Sound & { id: string; at: number; dur: number };
 
 /** The sounds, each for as long as it is heard: until its group or the composition ends, or its file does, whichever
- * is first, so a fade out ends where it stops. `length` answers a sound's file's seconds. */
-export async function heardFor(sounds: PlacedSound[], length: (src: string) => Promise<number>): Promise<PlacedSound[]> {
+ * is first, so a fade out ends where it stops; a sound along a time map ends where the map reaches its file's end.
+ * `length` answers a sound's file's seconds (0 for a video's own sound when its file has none). */
+export async function heardFor(sounds: PlacedSound[], length: (s: PlacedSound) => Promise<number>): Promise<PlacedSound[]> {
   const out: PlacedSound[] = [];
   for (const s of sounds) {
-    const dur = Math.min(s.dur, (await length(s.src)) - (s.in ?? 0));
+    const len = await length(s);
+    const dur = Math.min(s.dur, s.map ? reaches(s.map, len) : len - (s.in ?? 0));
     if (dur > 0) out.push({ ...s, dur });
   }
   return out;
+}
+
+/** The first second along a time map ([seconds, file second] points joined by straight lines) at which it reaches the
+ * file's second `end`: infinite when it never does. */
+export function reaches(map: [number, number][], end: number): number {
+  if (!map.length) return Infinity;
+  if (map[0]![1] >= end) return map[0]![0];
+  for (let k = 1; k < map.length; k++) {
+    const [a, sa] = map[k - 1]!,
+      [b, sb] = map[k]!;
+    if (sb >= end) return a + ((b - a) * (end - sa)) / (sb - sa);
+  }
+  return Infinity;
 }

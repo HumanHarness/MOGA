@@ -14,7 +14,7 @@ import { engineCommand, engineEncodeArgs, hasPages } from './engine-render.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { heardFor, type PlacedSound } from '../core/sound-track.ts';
 import { RATE, conformSound } from './sound-conform.ts';
-import { mixSounds } from './sound-mix.ts';
+import { hasSound, mixSounds } from './sound-mix.ts';
 import type { Target } from './project.ts';
 import { RenderError, Renderer, type Still, type StillOptions, type Theme, type VideoOptions, type VideoResult } from './render.ts';
 import { componentPixels } from './engine-page.ts';
@@ -38,7 +38,7 @@ const gpu = (args: string[], pages = false, project?: string): Promise<Ran> =>
   });
 const lastLine = (r: Ran) => (r.err || r.out).trim().split('\n').at(-1) ?? `exit ${r.code}`;
 
-type Format = { width: number; height: number; fps: number; frames: number; pages: boolean; sounds: PlacedSound[]; unheard: string[] };
+type Format = { width: number; height: number; fps: number; frames: number; pages: boolean; sounds: PlacedSound[] };
 
 /** The composition's format, as the engine compiles it; an error names what does not compile. */
 async function formatOf(file: string): Promise<Format> {
@@ -51,7 +51,6 @@ async function formatOf(file: string): Promise<Format> {
       duration: number;
       elements?: { kind?: string }[];
       sounds?: PlacedSound[];
-      unheard?: string[];
     } | null;
     diagnostics: { message: string }[];
   };
@@ -70,7 +69,6 @@ async function formatOf(file: string): Promise<Format> {
     frames: Math.round(c.duration * c.fps),
     pages: hasPages(c.elements),
     sounds: c.sounds ?? [],
-    unheard: c.unheard ?? [],
   };
 }
 
@@ -183,10 +181,11 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
       if (s) throw new Error(`ffmpeg could not scale the video (${s})`);
       fs.renameSync(small, partial);
     }
-    if (f.unheard.length) console.warn(`not heard in ${rel}, as its clock runs at another speed: ${f.unheard.join(', ')}`);
-    const sounds = await heardFor(f.sounds, async (src) => {
-      const file = path.resolve(dir, src.replace(/^\//, ''));
-      if (!fs.existsSync(file)) throw new Error(`sound ${src} not found`);
+    const sounds = await heardFor(f.sounds, async (s) => {
+      const file = path.resolve(dir, s.src.replace(/^\//, ''));
+      if (!fs.existsSync(file)) throw new Error(`sound ${s.src} not found`);
+      // a video's own sound: its file may have none
+      if (s.video && !hasSound(file)) return 0;
       return (await conformSound(dir, file)).frames / RATE;
     });
     if (sounds.length) await mixSounds(dir, partial, sounds, range.fromFrame / f.fps, total / f.fps, e.audio ?? d.audio);

@@ -1,0 +1,60 @@
+// A sound at another speed as the stage's own engine mixes it (engine/src/mix.rs `Stretch`: its pitch kept, or moved
+// with its speed), so the browser hears what an export mixes (docs/decisions/media.md#speed-sound). Its file is
+// fetched and decoded once at the mixer's 48 kHz stereo and handed to the engine (`sound`); the engine then mixes it a
+// window at a time (`mix`) on the film's clock from the sound's `at`, at volume 1: its voice fades and gains it
+// (runtime/sound.ts), as every other sound's.
+import { reaches } from '../core/sound-track.ts';
+import type { Sound } from '../core/types.ts';
+import type { EngineClient } from './engine-client.ts';
+import type { Mixer } from './sound.ts';
+
+const RATE = 48_000;
+const CHANNELS = 2;
+
+/** The mixer of the engine `engine()` answers, reading each file from `url(src)`. */
+export function engineMixer(engine: () => EngineClient | null, url: (src: string) => string): Mixer {
+  // each file's seconds once handed to the engine; null when it has no sound
+  const files = new Map<string, Promise<number | null>>();
+  return {
+    clear: () => files.clear(),
+    async mix(s: Sound) {
+      const e = engine();
+      if (!e || !s.map) return null;
+      let handed = files.get(s.src);
+      if (!handed) files.set(s.src, (handed = hand(e, s.src, url(s.src))));
+      const seconds = await handed;
+      if (seconds === null) return null;
+      const dur = Math.min(s.dur ?? Infinity, reaches(s.map, seconds));
+      if (!(dur > 0 && Number.isFinite(dur))) return null;
+      const one = { src: s.src, video: s.video, in: s.in, dur: s.dur, map: s.map, pitch: s.pitch };
+      return {
+        meta: { frames: Math.round(dur * RATE), rate: RATE, channels: CHANNELS },
+        read: async (a: number, b: number) => {
+          const got = await e.ask<{ frames: number }>({ op: 'mix', sounds: [one], from: a / RATE, len: (b - a) / RATE });
+          // no frames: silent there (held, or past its file)
+          if (!got.answer.frames || !got.bytes) return new Float32Array((b - a) * CHANNELS);
+          const { buffer, byteOffset, byteLength } = got.bytes;
+          return new Float32Array(buffer.slice(byteOffset, byteOffset + byteLength));
+        },
+      };
+    },
+  };
+}
+
+/** Decodes the file at `url` and hands its samples to the engine as `src`: its seconds, or null when it has no sound. */
+async function hand(e: EngineClient, src: string, url: string): Promise<number | null> {
+  const bytes = await fetch(url)
+    .then((r) => (r.ok ? r.arrayBuffer() : null))
+    .catch(() => null);
+  if (!bytes) return null;
+  // a video with no sound of its own does not decode
+  const buf = await new OfflineAudioContext(CHANNELS, 1, RATE).decodeAudioData(bytes).catch(() => null);
+  if (!buf) return null;
+  const pcm = new Float32Array(buf.length * CHANNELS);
+  for (let c = 0; c < CHANNELS; c++) {
+    const from = buf.getChannelData(Math.min(c, buf.numberOfChannels - 1));
+    for (let i = 0; i < buf.length; i++) pcm[i * CHANNELS + c] = from[i]!;
+  }
+  await e.ask({ op: 'sound', src }, new Uint8Array(pcm.buffer));
+  return buf.duration;
+}
