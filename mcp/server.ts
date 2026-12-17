@@ -14,7 +14,7 @@ import { createContext, type Context } from '../ops/context.ts';
 import { findProject, REPO } from '../ops/project.ts';
 import * as projects from '../ops/projects.ts';
 import { logError, type LoggedError } from '../core/log.ts';
-import { APP_ONLY, CORE, LOAD, REPLACED, RUN, STUDIO_ONLY, catalog } from '../agent/toolset.ts';
+import { APP_ONLY, CORE, FILE_EDITED, LOAD, REPLACED, RUN, STUDIO_ONLY, catalog } from '../agent/toolset.ts';
 import { MODE_TOOLS, modeFunction, modeOf } from '../agent/modes.ts';
 import type { Operation } from '../ops/registry.ts';
 import { compositionNow, pickLists } from '../agent/composition-index.ts';
@@ -114,13 +114,6 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
     { name: 'moga', version: '0.1.0' },
     { capabilities: { tools: {} }, ...(by ? {} : { instructions: start ? overview(start) : guide() }) },
   );
-  // an agent answering in a MOGA conversation (by) works on its project: the app's own operations stay out of its tools;
-  // what another tool covers (REPLACED) still runs when named, but is not listed: one tool per job
-  const offered = registry.operations.filter(
-    (o) => !(fixedProject && SWITCHES.has(o.name)) && !STUDIO_ONLY.has(o.name) && !(o.name in REPLACED) && (!by || !APP_ONLY.has(o.name)),
-  );
-  const tool = (o: Operation) => ({ name: o.name, description: o.description, inputSchema: o.input, annotations: annotations(o) });
-  // MOGA's own agents (by) choose their tools from the whole list themselves
   // a conversation in a mode (compose, edit), answered by Claude Code or Codex: its few tools, as the api engines send them
   const mode = (() => {
     try {
@@ -129,6 +122,19 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
       return undefined;
     }
   })();
+  // an agent answering in a MOGA conversation (by) works on its project: the app's own operations stay out of its tools,
+  // and outside a mode so do the element-by-element edits, since it edits the composition's file (FILE_EDITED); what
+  // another tool covers (REPLACED) still runs when named, but is not listed: one tool per job
+  const offered = registry.operations.filter(
+    (o) =>
+      !(fixedProject && SWITCHES.has(o.name)) &&
+      !STUDIO_ONLY.has(o.name) &&
+      !(o.name in REPLACED) &&
+      (!by || !APP_ONLY.has(o.name)) &&
+      (!by || !!mode || !FILE_EDITED.has(o.name)),
+  );
+  const tool = (o: Operation) => ({ name: o.name, description: o.description, inputSchema: o.input, annotations: annotations(o) });
+  // MOGA's own agents (by) choose their tools from the whole list themselves
   const modeTools = mode
     ? offered
         .filter((o) => MODE_TOOLS.includes(o.name))
@@ -264,6 +270,7 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
         };
       }
       if (mode && !MODE_TOOLS.includes(name)) throw new Error(`this conversation (${mode}) has only ${MODE_TOOLS.join(', ')}`);
+      if (by && !mode && FILE_EDITED.has(name)) throw new Error(`${name}: change the composition's file with your Edit tool instead`);
       if (STUDIO_ONLY.has(name)) throw new Error(`${name} is for the person, in the Studio or with the moga command line, not for an agent`);
       if (!ctx && !ANY_PROJECT.has(name)) throw new Error('no project picked yet: search kind project then use_project, or new_project to make one');
       // the project operations read no project of their own

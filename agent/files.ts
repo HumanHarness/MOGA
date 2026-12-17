@@ -11,7 +11,7 @@ import type { Tool, Tools } from './api-chat.ts';
 import type { FileChange, TurnInput, WriteChecks } from './turn.ts';
 import { around, exclusive, exclusiveDir } from '../ops/history.ts';
 import type { Project } from '../ops/project.ts';
-import { tsxCompositionOf, tsxRefusal } from './tsx-guard.ts';
+import { tsxClaimRefusal, tsxCompositionOf, tsxRefusal } from './tsx-guard.ts';
 
 const WRITES = new Set(['write', 'edit']);
 const MAX_LINES = 2000;
@@ -189,14 +189,15 @@ function* walk(dir: string): Generator<string> {
 const rel = (root: string, p: string) => path.relative(root, p).split(path.sep).join('/') || '.';
 const isText = (b: Uint8Array) => !b.subarray(0, 8000).includes(0);
 
-/** A composition written in TSX is written only as text the engine reads (tsx-guard.ts). */
-function refuseBroken(cwd: string, file: string, text: string) {
+/** A composition written in TSX is written only as text the engine reads, and not over an element another open
+ * assignment owns (tsx-guard.ts). */
+function refuseBroken(cwd: string, file: string, text: string, chat?: string) {
   const name = tsxCompositionOf(cwd, file);
-  const why = name ? tsxRefusal(name, text) : '';
+  const why = name ? tsxRefusal(name, text) || tsxClaimRefusal(cwd, chat, file, text) : '';
   if (why) throw new Error(why);
 }
 
-function run(name: string, a: Record<string, any>, cwd: string): string {
+function run(name: string, a: Record<string, any>, cwd: string, chat?: string): string {
   const at = (p: unknown) => resolve(cwd, p);
   switch (name) {
     case 'read': {
@@ -218,7 +219,7 @@ function run(name: string, a: Record<string, any>, cwd: string): string {
     }
     case 'write': {
       const file = at(a.path);
-      refuseBroken(cwd, file, String(a.content ?? ''));
+      refuseBroken(cwd, file, String(a.content ?? ''), chat);
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, String(a.content ?? ''));
       return `wrote ${a.path} (${String(a.content ?? '').length} characters)`;
@@ -237,7 +238,7 @@ function run(name: string, a: Record<string, any>, cwd: string): string {
           );
         text = text.replace(old, () => String(e.newText ?? ''));
       });
-      refuseBroken(cwd, file, text);
+      refuseBroken(cwd, file, text, chat);
       fs.writeFileSync(file, text);
       return `edited ${a.path} (${edits.length} change${edits.length > 1 ? 's' : ''})`;
     }
@@ -356,7 +357,7 @@ export function fileTools(i: TurnInput, opts: { shell?: boolean } = {}): Tools {
         // a write in the project waits for its lock, as MOGA's own changes do, so it never lands over one made meanwhile,
         // and is a change of its own in the history where the turn keeps one (TurnInput.record)
         const target = resolve(i.projectDir, args.path);
-        const write = () => run(name, args, i.projectDir);
+        const write = () => run(name, args, i.projectDir, i.conversation);
         const text =
           !WRITES.has(name) || !within(i.projectDir, target)
             ? write()

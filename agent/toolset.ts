@@ -6,7 +6,7 @@
 // everything after them.
 // Operations that belong to the app rather than to the work (chats, engines, beta, analytics, projects) are left out.
 /** A tool as a source lists it (the same shape as api-chat.ts's Tool). */
-import { EDITS } from './endlint.ts';
+import { EDITS, endsWith } from './endlint.ts';
 import { HANDOUTS, ORCH_READS, ORCH_TOOLS, orchestratorReads } from './orchestrate.ts';
 import { MODE_TOOLS, modeFunction, type ChatMode } from './modes.ts';
 
@@ -20,10 +20,20 @@ const REPORT_TOOL = 'report_to_orchestrator';
  * composition is changed as its file, with edit and write (issue #1856), each write answering the compiler's errors. */
 export const CORE = ['search', 'lookup', 'look', 'lint', 'describe', 'inbox', 'trail'];
 /** The operations that change a TSX composition's elements, attributes or nodes one by one: a conversation edits the
- * file instead, so they are neither sent nor listed in load_tools, and loading one says to edit the file; one named
- * still runs, as a REPLACED one does (an earlier conversation's call). They stay operations: the Studio, the CLI, the
- * modes (modes.ts) and an agent over MCP use them. */
-export const FILE_EDITED = new Set(['edit_elements', 'edit_tsx', 'set_tsx_attr', 'set_tsx_attrs', 'write_tsx_nodes']);
+ * file instead, so they are neither sent, listed nor run for it, and loading one says to edit the file. They stay
+ * operations: the Studio, the CLI, the modes (modes.ts) and an agent outside MOGA over MCP use them. */
+export const FILE_EDITED = new Set([
+  'edit_elements',
+  'edit_tsx',
+  'set_tsx_attr',
+  'set_tsx_attrs',
+  'write_tsx_nodes',
+  // the older names edit_elements covers (REPLACED)
+  'set_props',
+  'set_keyframe',
+  'set_param',
+  'move_element',
+]);
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (
@@ -343,7 +353,7 @@ export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMo
   if (mode === 'orchestrate') return orchestratorToolset(all);
   const usable = all.filter((t) => !APP_ONLY.has(t.name) && !STUDIO_ONLY.has(t.name));
   if (mode) return modeToolset(new Map(usable.map((t) => [t.name, t])), mode);
-  const byName = new Map(usable.map((t) => [t.name, t]));
+  const byName = new Map(usable.filter((t) => !FILE_EDITED.has(t.name)).map((t) => [t.name, t]));
   const on = new Set<string>();
   if (sent) {
     for (const n of sent) if (byName.has(n)) on.add(n);
@@ -352,11 +362,10 @@ export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMo
     for (const t of byName.values())
       if (CORE.includes(t.name) || FILE_ALWAYS.has(t.name) || t.name === ASK_TOOL || t.name === REPORT_TOOL || (code && FILE.has(t.name))) on.add(t.name);
     // a skill or a message that names an operation will use it: send it from the start
-    for (const name of byName.keys())
-      if (!on.has(name) && !(name in REPLACED) && !FILE_EDITED.has(name) && name.includes('_') && new RegExp(`\\b${name}\\b`).test(prompt)) on.add(name);
+    for (const name of byName.keys()) if (!on.has(name) && !(name in REPLACED) && name.includes('_') && new RegExp(`\\b${name}\\b`).test(prompt)) on.add(name);
   }
   // written from the full list, so the text is the same whatever was sent
-  const rest = [...byName.keys()].filter((n) => !on.has(n) && !(n in REPLACED) && !FILE_EDITED.has(n));
+  const rest = [...byName.keys()].filter((n) => !on.has(n) && !(n in REPLACED));
   const loader = {
     name: LOAD,
     description: `Read the input schemas of more of MOGA's operations, then call them with ${RUN}. The others, by area: ${catalog(rest)}.`,
@@ -382,7 +391,7 @@ export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMo
         const parameters = lean(t.inputSchema);
         return {
           type: 'function' as const,
-          function: { name: t.name, description: t.description, parameters: EDITS.test(t.name) ? withReply(parameters) : parameters },
+          function: { name: t.name, description: t.description, parameters: endsWith(t.name) ? withReply(parameters) : parameters },
         };
       }),
       ...(rest.length
@@ -395,8 +404,8 @@ export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMo
     has: (name) => byName.has(name),
     load(names) {
       const file = names.filter((n) => FILE_EDITED.has(n));
-      const known = names.filter((n) => byName.has(n) && !FILE_EDITED.has(n));
-      const unknown = names.filter((n) => !byName.has(n));
+      const known = names.filter((n) => byName.has(n));
+      const unknown = names.filter((n) => !byName.has(n) && !FILE_EDITED.has(n));
       return [
         ...known.map((n) => {
           const t = byName.get(n)!;

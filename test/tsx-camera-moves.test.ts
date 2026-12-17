@@ -357,7 +357,7 @@ test('a path Camera rejects conflicting edits and manual moves without dropping 
 
 test('MCP and all built-in modes can switch a covered camera to path and link its orientation', async () => {
   for (const mode of ['external', 'design', 'compose', 'edit'] as const) {
-    const { ctx } = project(`<Camera id="walk" lens={800} target={[640,360,0]} position={[{at:0,value:[600,360,800]},{at:2,value:[700,360,700]}]}/>
+    const { ctx, dir } = project(`<Camera id="walk" lens={800} target={[640,360,0]} position={[{at:0,value:[600,360,800]},{at:2,value:[700,360,700]}]}/>
       <Camera id="cut" start={1} duration={1} lens={600} />`);
     const by =
       mode === 'external' ? undefined : { chat: ctx.chats.create({ engine: 'api', ...(mode === 'design' ? {} : { mode }) }, 'film').id, message: 'test' };
@@ -377,7 +377,11 @@ test('MCP and all built-in modes can switch a covered camera to path and link it
       };
       const element = 'walk',
         composition = 'film';
-      await call('edit_elements', { composition, elements: [{ element, props: { orient: 'path', target: null } }] });
+      // a conversation in no mode (design) edits the composition's file with its own Edit tool; the others by operation
+      if (mode === 'design') {
+        const file = path.join(dir, 'compositions', 'film.tsx');
+        fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('target={[640,360,0]}', 'orient="path"'));
+      } else await call('edit_elements', { composition, elements: [{ element, props: { orient: 'path', target: null } }] });
       const plan = JSON.parse(await call('get_composition', { name: composition, frame: 45, element, cameras: true })) as CameraPlan;
       assert.equal(plan.active, 'cut');
       assert.deepEqual(

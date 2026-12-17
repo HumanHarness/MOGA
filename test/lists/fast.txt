@@ -3,6 +3,7 @@ test/about.test.ts
 test/account-packages-rpc.test.ts
 test/account-rpc.test.ts
 test/activity.test.ts
+test/agent-surface.test.ts
 test/agent-tools.test.ts
 test/analytics.test.ts
 test/app-net.test.ts

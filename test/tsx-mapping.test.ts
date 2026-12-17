@@ -57,7 +57,7 @@ test('Kiko on the real MCP server and built-in toolsets: propose, guard, apply t
   for (const mode of [undefined, 'compose', 'edit'] as const) {
     const list = toolset(tools, '', undefined, mode).functions();
     if (mode) assert.ok(JSON.stringify(list.find((x) => x.function.name === 'link')?.function.parameters).includes('"compare"'));
-    // a conversation in no mode edits the file: what it does not send, it loads (edit_elements still runs when named)
+    // a conversation in no mode edits the file: edit_elements is the modes' and an outside agent's
     if (!mode) continue;
     for (const [name, key] of [
       ['get_composition', '"cameras"'],

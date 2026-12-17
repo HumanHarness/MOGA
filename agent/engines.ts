@@ -273,7 +273,7 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
             matcher: 'Write|Edit|MultiEdit',
             hooks: [
               async (h) => {
-                const why = h.hook_event_name === 'PreToolUse' ? claudeTsxRefusal(i.projectDir, h.tool_name, h.tool_input) : '';
+                const why = h.hook_event_name === 'PreToolUse' ? claudeTsxRefusal(i.projectDir, h.tool_name, h.tool_input, i.conversation) : '';
                 return why ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } } : {};
               },
             ],

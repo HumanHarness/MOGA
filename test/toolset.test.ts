@@ -24,8 +24,7 @@ test('a turn starts with the core operations, the file tools that edit a composi
   for (const n of CORE) assert.ok(sent.includes(n), n);
   for (const n of ['read', 'edit', 'write', 'grep', 'ls']) assert.ok(sent.includes(n), n);
   assert.ok(!sent.includes('find') && !sent.includes('bash'));
-  // they still run when named, as an earlier conversation's call names them
-  for (const n of FILE_EDITED) assert.ok(!sent.includes(n) && s.has(n), n);
+  for (const n of FILE_EDITED) assert.ok(!sent.includes(n) && !s.has(n), n);
   // a message about code brings every file tool from the start
   const code = names(toolset(all, '<mention kind="code" codebase="web" path="/src/Button.tsx" role="component"/>'));
   for (const t of FILE_TOOLS) assert.ok(code.includes(t.name), t.name);
@@ -96,8 +95,9 @@ test('operations another covers are not listed, and still run when named', () =>
       registry.operations.some((o) => o.name === by),
       by,
     );
-    // the app's own (APP_ONLY) are not the conversation's to call by name at all
-    assert.ok(s.has(old) || APP_ONLY.has(old), old);
+    // the app's own (APP_ONLY) are not the conversation's to call by name at all, nor the element edits it makes in
+    // the composition's file (FILE_EDITED)
+    assert.ok(s.has(old) || APP_ONLY.has(old) || FILE_EDITED.has(old), old);
   }
   assert.match(loader, /\bremove\b/);
 });
@@ -108,6 +108,8 @@ test('the agent reads lean schemas: no patterns, shared words said once, a batch
   // (grep's and find's own pattern parameter stays: it is an argument, not a JSON Schema pattern)
   assert.doesNotMatch(JSON.stringify(sent), /"pattern":"/);
   assert.equal(edit.properties.feedback.description, 'Ids of the feedback this change answers');
+  // a file edit can finish the request with its reply, as an edit operation can
+  assert.ok(edit.properties.reply);
   // a batch still names the fields the single form describes, instead of repeating them
   const motion = { type: 'array', items: { type: 'object', properties: { use: { type: 'string' }, at: { type: 'number' } } } };
   const batch = {
@@ -126,7 +128,7 @@ test('a turn that changed a composition is linted once at its end, and errors on
       role: 'assistant',
       content: null,
       tool_calls: [
-        { id: 'a', type: 'function', function: { name: 'set_props', arguments: '{"composition":"teaser","layer":"headline","props":{"fontSize":400}}' } },
+        { id: 'a', type: 'function', function: { name: 'set_layers', arguments: '{"composition":"teaser","layer":"headline","props":{"fontSize":400}}' } },
       ],
     },
     { role: 'assistant', content: '放大了' },
@@ -134,7 +136,7 @@ test('a turn that changed a composition is linted once at its end, and errors on
       role: 'assistant',
       content: null,
       tool_calls: [
-        { id: 'b', type: 'function', function: { name: 'set_props', arguments: '{"composition":"teaser","layer":"headline","props":{"fontSize":160}}' } },
+        { id: 'b', type: 'function', function: { name: 'set_layers', arguments: '{"composition":"teaser","layer":"headline","props":{"fontSize":160}}' } },
       ],
     },
     { role: 'assistant', content: '放大到 160' },
@@ -147,7 +149,7 @@ test('a turn that changed a composition is linted once at its end, and errors on
   let lints = 0;
   const tools = {
     list: async () => [
-      { name: 'set_props', inputSchema: { type: 'object' } },
+      { name: 'set_layers', inputSchema: { type: 'object' } },
       { name: 'lint', inputSchema: { type: 'object' } },
     ],
     call: async (name: string, input: any) => {
@@ -197,7 +199,7 @@ test('an edit that already says its reply ends the turn when lint is clean, and 
         id,
         type: 'function',
         function: {
-          name: 'set_props',
+          name: 'set_layers',
           arguments: JSON.stringify({ composition: 'teaser', layer: 'headline', props: { fontSize: size }, ...(id === 'b' ? { reply } : {}) }),
         },
       },
@@ -212,7 +214,7 @@ test('an edit that already says its reply ends the turn when lint is clean, and 
   let lints = 0;
   const tools = {
     list: async () => [
-      { name: 'set_props', inputSchema: { type: 'object' } },
+      { name: 'set_layers', inputSchema: { type: 'object' } },
       { name: 'lint', inputSchema: { type: 'object' } },
     ],
     call: async (name: string) => {
@@ -244,7 +246,7 @@ test('a lint slower than the wait does not hold the reply: its errors come with 
       role: 'assistant',
       content: '放大了',
       tool_calls: [
-        { id: 'a', type: 'function', function: { name: 'set_props', arguments: '{"composition":"teaser","layer":"headline","props":{"fontSize":400}}' } },
+        { id: 'a', type: 'function', function: { name: 'set_layers', arguments: '{"composition":"teaser","layer":"headline","props":{"fontSize":400}}' } },
       ],
     },
     { role: 'assistant', content: '改小了' },
@@ -255,7 +257,7 @@ test('a lint slower than the wait does not hold the reply: its errors come with 
   });
   const tools = {
     list: async () => [
-      { name: 'set_props', inputSchema: { type: 'object' } },
+      { name: 'set_layers', inputSchema: { type: 'object' } },
       { name: 'lint', inputSchema: { type: 'object' } },
     ],
     call: async (name: string) => {
@@ -280,8 +282,8 @@ test('a lint slower than the wait does not hold the reply: its errors come with 
 test('a Claude Code or Codex turn is linted at its end, and errors on what it touched go back in the same session', async () => {
   const prompts: [string, string | undefined][] = [];
   const turns = [
-    { text: '放大了', session: 's1', tools: [{ name: 'set_props', input: { composition: 'teaser', layer: 'headline' } }] },
-    { text: '挪开了', session: 's1', tools: [{ name: 'set_props', input: { composition: 'teaser', layer: 'headline' }, ok: true }] },
+    { text: '放大了', session: 's1', tools: [{ name: 'set_layers', input: { composition: 'teaser', layer: 'headline' } }] },
+    { text: '挪开了', session: 's1', tools: [{ name: 'set_layers', input: { composition: 'teaser', layer: 'headline' }, ok: true }] },
   ];
   const run = async (i: TurnInput) => {
     prompts.push([i.prompt, i.session]);
