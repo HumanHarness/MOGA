@@ -234,6 +234,10 @@ export const ICONS = [
   'mouse-pointer-2',
   'rotate-3d',
   'move-3d',
+  // a text's unit order and spread (studio/features/units-header.tsx)
+  'arrow-right-left',
+  'shuffle',
+  'chart-spline',
 ];
 /** Icons also drawn filled, as `<name>-filled`: a model's star in the model picker once it is a favorite
  * (studio/features/model-picker.tsx), and the keyframe the playhead is on (studio/features/params.tsx). */
