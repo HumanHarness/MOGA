@@ -495,3 +495,30 @@ test('read groups overlapping quotes and disambiguates a short shared curve for 
   assert.ok(result.ok, result.text);
   assert.equal(fs.readFileSync(path.join(dir, file), 'utf8'), src.replace(mark, adjust(mark)));
 });
+
+test('a crowded opening timeline keeps later groups discoverable and opens a time slice on demand', async () => {
+  const dir = project();
+  const file = 'compositions/long.tsx';
+  const clips = Array.from({ length: 620 }, (_, n) => `<Text id="caption-${n}" start={${n}} duration={1} text="word" />`);
+  const src = `export default <Composition id="long" fps={30} duration={630}><Group id="titles">${clips.join('\n')}</Group><Group id="end"><Text id="last" start={620} duration={10} text="done" /></Group></Composition>`;
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, file), src);
+  const tools = fileTools(input(dir));
+  const read = async (args: object = {}) => {
+    const r = await tools.call('read', { path: file, ...args });
+    assert.ok(r.ok, r.text);
+    return r.text;
+  };
+  const initial = await read();
+  assert.match(initial, /620 children/);
+  assert.match(initial, /620–630s end/);
+  assert.match(initial, /"from":\d+,"to":\d+/);
+  assert.doesNotMatch(initial, /caption-|end\/last/);
+  const slice = await read({ from: 618, to: 620 });
+  assert.match(slice, /titles\/caption-618/);
+  assert.match(slice, /titles\/caption-619/);
+  assert.doesNotMatch(slice, /caption-617|end\/last|Children folded/);
+  assert.match(await read({ elements: ['end'] }), /end\/last/);
+  assert.match(await read({ from: 620, to: 621, attrs: ['text'] }), /"element":"end\/last".*oldText/);
+  assert.match(await read({ elements: ['last'], detail: 'full' }), /text="done"/);
+});

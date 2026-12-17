@@ -131,22 +131,35 @@ export function overview(src: string, q: Selection = {}, max = 12_000, tree?: Ts
       max,
     );
   const graph = q.detail === 'graph';
-  const out = [
-    graph
-      ? '[Graph. Use elements with a node path and detail="properties" for values.]'
-      : '[Timeline summary. Lines and composition seconds. Use elements with detail="graph" for nodes, detail="properties" for values, attrs + localAt for a key, or detail="full" for source. Never paste a summary.]',
-  ];
-  let size = out[0]!.length;
-  for (const row of rows) {
-    if (!row.include || (!graph && row.node && !row.selected)) continue;
-    const text = summary(row, graph);
-    if ((size += text.length + 1) > max - 100) {
-      out.push('[More elements omitted. Narrow by track, elements or from/to.]');
-      break;
+  const byTime = q.from !== undefined || q.to !== undefined;
+  const initial = !graph && !byTime && !q.elements && !q.track;
+  const header = graph
+    ? '[Graph. Use elements with a node path and detail="properties" for values.]'
+    : initial
+      ? '[Timeline summary. Lines and composition seconds. Find by time with read {"from":6,"to":10}, optionally add "attrs":["opacity"] for editable matches. For known ids use elements + attrs, localAt for a key, graph for nodes, full for source. Never paste a summary.]'
+      : '[Timeline summary. Lines and composition seconds. Use elements with detail="graph" for nodes, detail="properties" for values, attrs + localAt for a key, or detail="full" for source. Never paste a summary.]';
+  // When nested branches crowd later clips out of the opening view, fold them first.
+  // An explicit selection must always open the requested branch, including nested tracks.
+  function render(fold: boolean): string {
+    const out = [header];
+    if (fold) out.push('[Children folded. Expand a group with elements or read a time range.]');
+    let size = out.join('\n').length;
+    for (const row of rows) {
+      if (!row.include || (!graph && row.node && !row.selected)) continue;
+      const depth = row.lines.path.length;
+      if (fold && depth > 2) continue;
+      const children = fold && depth === 2 && row.el.tag !== 'Layer' ? row.el.children.length : 0;
+      const text = summary(row, graph) + (children ? ` [${children} ${children === 1 ? 'child' : 'children'}]` : '');
+      if ((size += text.length + 1) > max - 100) {
+        if (initial && !fold && rows.some((r) => !r.node && r.lines.path.length > 2)) return render(true);
+        out.push('[More elements omitted. Narrow by track, elements or from/to.]');
+        break;
+      }
+      out.push(text);
     }
-    out.push(text);
+    return out.join('\n');
   }
-  return out.join('\n');
+  return render(false);
 }
 
 /** Use the parser's byte spans to keep exact spelling, whitespace and same-line siblings separate.
