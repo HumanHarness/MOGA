@@ -448,9 +448,11 @@ migrating it.
 - **A person**: `npx moga-studio init my-film` makes a project with `@moga/format` and a `tsconfig.json`; they write
   in their own editor; `moga check`, `moga preview compositions/launch.tsx --at 2.5`, `moga render`. The Studio opens
   the same folder.
-- **An agent**: the spec, the element table and the error codes are served where agents already look: `read_spec`
-  on the Hub's MCP server, `/llms.txt`, and the `component` skill. With local `moga mcp`, agents use their own file
-  tools to read and edit the composition, then call `lint` to check the change and `look` to inspect frames.
+- **An agent** using local `moga mcp` calls `lookup { ref: ["skill:elements"] }` for the
+  [TSX guide](../../skills/elements/SKILL.md), edits files with its own tools, then calls `lint` to check the change
+  and `look` to inspect frames. For particles, use Emitter, optional Solver and Instances. Supply a Path for a
+  streamline today. [Shared velocity fields](nodes.md#vector-field) are proposed only. The Hub's MCP `read_spec`
+  serves the [motion component spec](../motion-spec.md) for web hosts.
 - **Sharing**: a component or a composition is published as a package, as today ([packages](../../AGENTS.md)); the
   Hub's page for it shows it playing from the same source.
 
