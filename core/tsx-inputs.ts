@@ -77,7 +77,7 @@ export const choices: Record<string, string[]> = {
   blend: ['normal', 'multiply', 'screen', 'add'],
 };
 const fixed: Record<string, string[]> = {
-  Camera: ['shutter'],
+  Camera: ['shutter', 'orient'],
   Audio: ['offset', 'fadeIn', 'fadeOut'],
   Shader: ['resolution'],
   // a clip's and a group's speed are keyed (their source time is its integral: docs/decisions/media.md#speed)

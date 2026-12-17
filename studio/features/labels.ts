@@ -20,7 +20,7 @@ export const compositionIcon = (name: string | null | undefined): IconName => ic
 type TrackLook = { type?: string; composition?: string | null; group?: { label?: string; icon?: string } };
 /** A timeline track's colour: its element kind's, or the label of the composition a nested element shows. */
 export const trackLabel = (t: TrackLook): Label | undefined =>
-  t.group ? labelOf(t.group.label) : t.composition ? compositionLabel(t.composition) : t.type ? kindLabel(t.type) : undefined;
+  t.group ? labelOf(t.group.label) : t.composition ? compositionLabel(t.composition) : t.type ? kindLabel(t.type === 'Camera' ? 'camera' : t.type) : undefined;
 /** Every element type's icon: the one place an element is drawn from, wherever it shows (the element list, its tab,
  * an @ mention, a chip, the search, a tool call). A new type needs its icon here. */
 const TYPE_ICON: Record<LayerType, IconName> = {

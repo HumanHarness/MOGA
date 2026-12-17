@@ -10,8 +10,10 @@ import { outType, type PortType } from './graph-model.ts';
 /** The colour label of each type a node gives out: its header in the graph, its wires, its icon in a row. */
 /** The colour labels used here: a subset of ui/labels.ts's, named here so this file stays free of the UI (node tests
  * load it). */
-type Label = 'teal' | 'amber' | 'green' | 'pink';
+type Label = 'teal' | 'amber' | 'green' | 'pink' | 'red';
 export const TYPE_LABEL: Record<PortType, Label> = { Path: 'teal', Vector: 'amber', Pixel: 'green', Points: 'pink' };
+
+export const cameraMark = { icon: 'movie-camera', label: 'red', tone: 'label-red' } as const;
 
 const ICON = {
   Layer: 'layers',
@@ -29,7 +31,7 @@ const ICON = {
   Video: 'video',
   Audio: 'audio-lines',
   // a camera and a null (docs/decisions/camera.md): every list, menu and tab that shows one takes its icon from here
-  Camera: 'camera',
+  Camera: cameraMark.icon,
   Null: 'crosshair',
   Union: 'combine',
   Subtract: 'combine',
@@ -68,6 +70,7 @@ export function nodeIcon(e: Pick<TsxEl, 'tag' | 'attrs'>): IconName {
 export function nodeLabel(e: TsxEl): Label | null {
   if (e.tag === 'Draw' || e.tag === 'Output' || e.tag === 'Layer' || e.tag === 'Group' || e.tag === 'Note' || e.tag === 'Section' || e.tag === 'Marker')
     return null;
+  if (e.tag === 'Camera') return cameraMark.label;
   const t = outType(e);
   return t ? TYPE_LABEL[t] : null;
 }
