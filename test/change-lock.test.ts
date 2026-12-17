@@ -48,11 +48,13 @@ test("an agent's edit over MCP waits for a write under way in another process: i
   const dir = tmpProject();
   const file = path.join(dir, 'compositions', 'teaser.json');
   const whole = fs.readFileSync(file, 'utf8');
+  const ctx = createContext(dir);
+  const chat = ctx.chats.create('api', 'teaser');
   const client = new Client({ name: 'moga-test', version: '0' });
   await client.connect(
     new StdioClientTransport({
       command: process.execPath,
-      args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', dir, '--by', 'c1:m1'],
+      args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', dir, '--by', chat.id + ':m1'],
       env: process.env as Record<string, string>,
     }),
   );
@@ -71,6 +73,7 @@ test("an agent's edit over MCP waits for a write under way in another process: i
     assert.match(fs.readFileSync(file, 'utf8'), /"label": "red"/);
   } finally {
     await client.close();
+    await ctx.renderer.close();
   }
 });
 

@@ -1,7 +1,8 @@
 // What a model sends as text where a schema wants another type: a list or object as its JSON ("[0.5, 11]"), a number
 // ("3.5"), a yes or no ("true"), one item where a list is wanted, a kind said as its plural. Taken as what it says
 // when the call does not validate as sent; otherwise the refusal says what type the field wants.
-import type { In } from '../operation.ts';
+import { Ajv, type ErrorObject } from 'ajv';
+import type { In, Operation } from '../operation.ts';
 
 type Prop = { type?: unknown; enum?: unknown[]; items?: Prop; anyOf?: Prop[]; properties?: Record<string, Prop> };
 export type Schema = { properties?: Record<string, Prop> };
@@ -103,4 +104,36 @@ export function typeHint(i: In, schema?: Schema): string {
     if (want.length) said.push(`${k} came as the text ${JSON.stringify(v.length > 40 ? v.slice(0, 40) + '…' : v)}: send ${want.join(' or ')}`);
   }
   return said.length ? ` (${said.join('; ')})` : '';
+}
+
+const ajv = new Ajv({ allErrors: true, useDefaults: true, strict: false });
+/** Ajv's errors in words a model fixes from: one line per field, an enum with its allowed values, and an anyOf
+ * (one value or a list) said once rather than as each branch's failure. */
+export function inputErrors(errors: ErrorObject[] | null | undefined): string {
+  const by = new Map<string, string[]>();
+  for (const e of errors ?? []) {
+    const at = e.instancePath ? e.instancePath.slice(1).replace(/\//g, '.') : 'input';
+    const said =
+      e.keyword === 'enum'
+        ? `must be one of ${(e.params as { allowedValues: unknown[] }).allowedValues.map((v) => JSON.stringify(v)).join(', ')}`
+        : e.keyword === 'anyOf'
+          ? ''
+          : (e.message ?? e.keyword);
+    if (said && !(by.get(at) ?? []).includes(said)) by.set(at, [...(by.get(at) ?? []), said]);
+  }
+  return [...by].map(([at, said]) => `${at} ${said.join(', or ')}`).join('; ') || ajv.errorsText(errors);
+}
+
+export const validator = (o: Operation) => (o.validate ??= ajv.compile(o.input)); // on first use: all at load took ~180 ms
+/** The same defaults, coercion and actionable errors for preflight and execution. Ajv can mutate the input. */
+export function checkedInput(op: Operation, i: In): In {
+  const validate = validator(op);
+  if (!validate(i)) {
+    const why = `invalid input for ${op.name}: ${inputErrors(validate.errors)}${typeHint(i, op.input as Schema)}`;
+    const fixed = unquoteJson(i, op.input as Schema);
+    if (!fixed || !validate(fixed)) throw new Error(why);
+    i = fixed;
+  }
+  op.checkInput?.(i);
+  return i;
 }

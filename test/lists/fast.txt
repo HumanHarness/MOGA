@@ -23,6 +23,7 @@ test/cache-store.test.ts
 test/call-touches.test.ts
 test/callouts.test.ts
 test/camera-pad.test.ts
+test/camera-tools-monkey.test.ts
 test/camera-view.test.ts
 test/carry-over.test.ts
 test/cef-download.test.ts

@@ -49,6 +49,7 @@
     "verify:node-lint": "node formal/node-lint/check.mjs",
     "verify:sync": "node formal/sync/check.mjs",
     "verify:camera": "node formal/camera/check.mjs",
+    "verify:camera-tools": "node formal/camera-tools/check.mjs",
     "verify:tsx": "node formal/tsx/check.mjs",
     "verify:bake-cache": "node formal/bake-cache/check.mjs",
     "verify:frame-plan": "node formal/frame-plan/check.mjs",

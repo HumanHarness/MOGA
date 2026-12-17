@@ -8,7 +8,7 @@
 /** A tool as a source lists it (the same shape as api-chat.ts's Tool). */
 import { endsWith } from './endlint.ts';
 import { HANDOUTS, ORCH_READS, ORCH_TOOLS, orchestratorReads } from './orchestrate.ts';
-import { MODE_TOOLS, modeFunction, type ChatMode } from './modes.ts';
+import { MODE_CAMERA, MODE_TOOLS, modeFunction, type ChatMode } from './modes.ts';
 
 type Tool = { name: string; description?: string; inputSchema: unknown };
 /** Asking the person (ask.ts): sent from the start where the turn can ask. */
@@ -345,6 +345,8 @@ export type Toolset = {
   functions(): { type: 'function'; function: { name: string; description?: string; parameters: unknown } }[];
   /** Whether a call names an operation that exists (sent or not). */
   has(name: string): boolean;
+  /** A mode on desktop requests schemas from its own MCP server. */
+  remoteLoad?: boolean;
   /** What load_tools answers: each operation's description and input schema, for run (an unknown name is reported). */
   load(names: string[]): string;
   /** The names sent, to send the same ones on the conversation's next turn. */
@@ -426,20 +428,64 @@ export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMo
   };
 }
 
-/** A mode's toolset (modes.ts): its few operations with their cut schemas, and no way to the rest. */
+/** The same small discovery surface for native MCP clients and API models. */
+export function cameraDiscovery(names: string[], batch: boolean) {
+  return [
+    {
+      name: LOAD,
+      description: 'Read input schemas for ' + names.join(', ') + '.',
+      inputSchema: { type: 'object', required: ['names'], properties: { names: { type: 'array', minItems: 1, items: { type: 'string' } } } },
+    },
+    {
+      name: RUN,
+      description:
+        'Call a listed operation by name and input.' +
+        (batch ? ' Or give calls in order. Permissions and schemas are checked before any write. A runtime error stops the remaining steps.' : ''),
+      inputSchema: {
+        type: 'object',
+        ...(batch ? {} : { required: ['name', 'input'] }),
+        properties: { name: { type: 'string' }, input: { type: 'object' }, ...(batch ? { calls: batchSchema } : {}) },
+      },
+    },
+  ];
+}
+
+export const batchSchema = {
+  type: 'array',
+  minItems: 1,
+  maxItems: 20,
+  items: { type: 'object', required: ['name'], properties: { name: { type: 'string' }, input: { type: 'object' } } },
+};
+
 function modeToolset(byName: Map<string, Tool>): Toolset {
   const on = [...MODE_TOOLS, REPORT_TOOL].filter((n) => byName.has(n));
+  // The desktop MCP server lists only the discovery pair. A local registry (web) lists operations directly.
+  const remote = byName.has(LOAD) && byName.has(RUN);
+  const available = MODE_CAMERA.filter((n) => remote || byName.has(n));
+  const extra = available.length ? cameraDiscovery(available, false) : [];
   return {
-    functions: () =>
-      on.map((name) => {
+    remoteLoad: remote,
+    functions: () => [
+      ...on.map((name) => {
         const f = modeFunction(name) ?? { description: byName.get(name)!.description ?? '', parameters: byName.get(name)!.inputSchema };
         return {
           type: 'function' as const,
           function: { name, description: f.description, parameters: endsWith(name) ? withReply(f.parameters) : f.parameters },
         };
       }),
-    has: (name) => on.includes(name),
-    load: (names) => `this mode has only ${on.join(', ')}${names.length ? `: no ${names.join(', ')}` : ''}`,
+      ...extra.map(({ name, description, inputSchema }) => ({
+        type: 'function' as const,
+        function: { name, description, parameters: name === RUN ? withReply(inputSchema) : inputSchema },
+      })),
+    ],
+    has: (name) => on.includes(name) || available.includes(name),
+    load: (names) =>
+      names
+        .map((name) => {
+          const t = byName.get(name);
+          return t && available.includes(name) ? `${name}: ${t.description}\ninput: ${JSON.stringify(t.inputSchema)}` : `no such operation: ${name}`;
+        })
+        .join('\n\n'),
     loaded: () => on,
     input: (_, input) => input,
   };
