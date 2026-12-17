@@ -16,6 +16,7 @@ import { projectNow } from '../agent/project-now.ts';
 import { compositionNow } from '../agent/composition-index.ts';
 import { overview } from '../mcp/server.ts';
 import type { Converted } from '../ops/registry/convert-project.ts';
+import { parseTsx } from '../ops/tsx-parse.ts';
 
 const ls = (dir: string, sub: string) => (fs.existsSync(path.join(dir, sub)) ? fs.readdirSync(path.join(dir, sub)).sort() : []);
 
@@ -266,4 +267,34 @@ test('a project a program opens is converted before its first operation; a test 
   assert.ok(!fs.existsSync(path.join(dir, 'compositions/showcase.json')));
   const log = (await registry.run('history', {}, opened)) as { message: string }[] | { commits: { message: string }[] };
   assert.match(JSON.stringify(log), /convert_project/);
+});
+
+test('a TSX project of format 1.0 is written in 2.0 once: its clock groups gone, its notes on what they held, undo puts it back', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-format-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'old' }));
+  const film = `export default (
+  <Composition id="film" width={320} height={180} fps={30} duration={4}>
+    <Group id="dot@time" start={1} duration={2}>
+      <Ellipse id="dot" w={[{ at: 1, value: 10 }, { at: 2, value: 40 }]} h={10} fill="#fff" />
+    </Group>
+  </Composition>
+);
+`;
+  fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), film);
+  const ctx = createContext(dir);
+  await registry.run('add_note', { composition: 'film', t: 1.5, element: 'dot@time/dot', text: 'too small' }, ctx);
+  const r = (await registry.run('convert_project', {}, ctx)) as Converted;
+  assert.deepEqual(r.migrated, { from: '1.0', to: '2.0', files: ['compositions/film.tsx'] });
+  const dot = parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8')).root[0]!.children[0]!;
+  // its keys counted from the clock group's start, which is its own now
+  assert.deepEqual([dot.id, dot.attrs.start, dot.attrs.duration, dot.attrs.w], ['dot', '{1}', '{2}', '{[{at: 1, value: 10}, {at: 2, value: 40}]}']);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, '2.0');
+  const [note] = (await registry.run('list_notes', { composition: 'film' }, ctx)) as { targets: { element?: string }[] }[];
+  assert.equal(note!.targets[0]!.element, 'film/dot');
+  // once
+  assert.equal(((await registry.run('convert_project', {}, ctx)) as Converted).migrated, undefined);
+  await registry.run('undo', {}, ctx);
+  assert.equal(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'), film);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, undefined);
 });

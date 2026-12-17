@@ -1,12 +1,12 @@
 // The 1.0 → 2.0 step draws the same frames (core/tsx-migrate.ts, docs/decisions/tsx-format.md#versions): each case of
 // the step's space, every engine fixture and every example converted, drawn by the engine of format 1.0 as written and
-// by today's engine once migrated, gives the same display list on every frame (cases) or every tenth (projects). Needs
-// both engines built, so it is run by hand:
+// by today's engine once migrated, gives the same display list on every frame (cases) or every tenth (projects). The
+// fixtures are read as they were in 1.0, from a checkout of then. Needs both engines built, so it is run by hand:
 //   git worktree add /tmp/moga-1.0 <the commit before format 2.0>
 //   (cd /tmp/moga-1.0/engine && cargo build --release --bin moga-gpu)
 //   (cd engine && cargo build --release --bin moga-gpu)
-//   MOGA_GPU_1=/tmp/moga-1.0/engine/target/release/moga-gpu node --test test/tsx-migrate-frames.test.ts
-// MOGA_GPU names another build of today's moga-gpu.
+//   MOGA_1=/tmp/moga-1.0 node --test test/tsx-migrate-frames.test.ts
+// MOGA_GPU_1 names another build of 1.0's moga-gpu, MOGA_GPU another of today's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -20,8 +20,9 @@ import { comp } from './tsx-migrate.test.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const now = process.env.MOGA_GPU ?? path.join(REPO, 'engine/target/release/moga-gpu');
-const then = process.env.MOGA_GPU_1 ?? '';
-const skip = !fs.existsSync(now) ? `no ${now}` : !fs.existsSync(then) ? 'MOGA_GPU_1 names no engine of format 1.0' : false;
+const old = process.env.MOGA_1 ?? '';
+const then = process.env.MOGA_GPU_1 ?? path.join(old, 'engine/target/release/moga-gpu');
+const skip = !fs.existsSync(now) ? `no ${now}` : !old || !fs.existsSync(then) ? 'MOGA_1 names no checkout of format 1.0 with its engine built' : false;
 
 const items = (bin: string, file: string, step: number) => {
   const r = spawnSync(bin, ['--source', file, '--items', '--step', String(step)], { encoding: 'utf8', maxBuffer: 1 << 30 });
@@ -135,5 +136,5 @@ test('every case of the step draws the same frames in both formats', { skip }, (
 });
 
 test('the engine fixtures draw the same frames once migrated', { skip }, () => {
-  for (const d of ['engine/fixture/source', 'engine/fixture/projects/sample']) assert.deepEqual(same(path.join(REPO, d), 10), [], d);
+  for (const d of ['engine/fixture/source', 'engine/fixture/projects/sample']) assert.deepEqual(same(path.join(old, d), 10), [], d);
 });

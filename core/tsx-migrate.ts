@@ -27,6 +27,29 @@ export const FIRST_FORMAT = '1.0';
 /** The format this MOGA writes. */
 export const FORMAT = '2.0';
 
+/** The format a project's moga.json (or a source package's `engine`) says its files are written in. */
+export const formatOf = (said: unknown): string => (typeof said === 'string' ? said : FIRST_FORMAT);
+
+/** Whether files of this format are moved to today's by this step: those of a major before 2. */
+export const before2 = (format: string): boolean => Number(format.split('.')[0]) < 2;
+
+/** A path of ids (`film/a@time/a`) as it is once its file is migrated: an id that is not there any more (a clock group
+ * taken away) left out where what it held is in its place. */
+export function repath(tree: TsxTree, ids: string[]): string[] {
+  const out: string[] = [];
+  let els = tree.root;
+  for (const [k, id] of ids.entries()) {
+    let el = els.find((e) => e.id === id);
+    // a clock group taken away: what it held is under its parent now; a sound it held has a name of its own
+    if (!el && ids[k + 1] !== undefined) continue;
+    el ??= els.find((e) => e.id === `${id}-sound`);
+    if (!el) return ids;
+    out.push(el.id);
+    els = el.children;
+  }
+  return out;
+}
+
 /** The engine's built-in elements (engine/format/src/format.rs `tag_kind`): any other tag is a placed component. */
 const BUILT_IN = new Set(
   'Composition Rect Ellipse Polygon Star Path Morph Camera Null Audio Repeat Units Outline Trim Image Shader Video Html Union Intersect Subtract Xor Text Group Layer Row Column Grade Blur Glow Displace Emitter Solver Instances Shadow Draw Output Note Section Marker'.split(

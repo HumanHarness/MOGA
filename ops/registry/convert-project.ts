@@ -22,6 +22,7 @@ import { printTree, type TsxEl } from '../../core/tsx-tree.ts';
 import { withMeta } from '../tsx-meta.ts';
 import { lookIn } from '../feedback.ts';
 import { parseTsx } from '../tsx-parse.ts';
+import { before2, formatOf, FORMAT, migrateTree, repath } from '../../core/tsx-migrate.ts';
 
 const LIBRARY = path.join(REPO, 'engine/library');
 /** Where the JSON files go, from the project. */
@@ -37,7 +38,71 @@ export type Converted = {
   kept?: string;
   /** what to know of the conversion: what it does not carry over, and what it moved */
   notes: string[];
+  /** the TSX files already here, written in the format of today from the one moga.json said (core/tsx-migrate.ts) */
+  migrated?: { from: string; to: string; files: string[] };
 };
+
+/** Whether the project's TSX files are written in a format before today's (moga.json `format`, 1.0 when it says none). */
+export function formatBehind(dir: string): boolean {
+  const config = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as { format?: unknown };
+  return config.format !== FORMAT && before2(formatOf(config.format));
+}
+
+/** Every .tsx under a folder of the project, from the project. */
+function tsxUnder(dir: string, sub: string): string[] {
+  const root = path.join(dir, sub);
+  if (!fs.existsSync(root)) return [];
+  return (fs.readdirSync(root, { recursive: true }) as string[]).filter((f) => f.endsWith('.tsx')).map((f) => posix(path.join(sub, f)));
+}
+
+/**
+ * The project's TSX files (its compositions and the source packages in packages/) moved to today's format, and the
+ * notes on them pointing at the paths their elements have now; then moga.json says today's format. A file that does
+ * not parse is left as it is, and said. Nothing is written when the project says today's format already.
+ */
+function migrateFormat(dir: string, write: (rel: string, data: string) => void, out: Converted): void {
+  const file = path.join(dir, 'moga.json');
+  const config = JSON.parse(fs.readFileSync(file, 'utf8')) as { format?: unknown };
+  if (config.format === FORMAT) return;
+  const from = formatOf(config.format);
+  const files: string[] = [];
+  if (before2(from)) {
+    const trees = new Map<string, ReturnType<typeof parseTsx>>();
+    for (const rel of [...tsxUnder(dir, 'compositions'), ...tsxUnder(dir, 'packages')]) {
+      let tree;
+      try {
+        tree = parseTsx(fs.readFileSync(path.join(dir, rel), 'utf8'));
+      } catch (e) {
+        out.notes.push(`${rel} does not parse, so it is left in format ${from}: ${(e as Error).message}`);
+        continue;
+      }
+      const m = migrateTree(tree);
+      out.notes.push(...m.notes.map((n) => `${rel}: ${n}`));
+      if (JSON.stringify(m.tree) === JSON.stringify(tree)) continue;
+      write(rel, printTree(m.tree));
+      files.push(rel);
+      if (rel.startsWith('compositions/')) trees.set(path.basename(rel, '.tsx'), m.tree);
+    }
+    // a note names its elements by path: one through a clock group taken away names what it held
+    const notesDir = path.join(dir, 'library/examples');
+    for (const n of trees.size && fs.existsSync(notesDir) ? fs.readdirSync(notesDir).filter((n) => n.endsWith('.json')) : []) {
+      const record = JSON.parse(fs.readFileSync(path.join(notesDir, n), 'utf8')) as { composition?: string; targets?: Record<string, unknown>[] };
+      const tree = record.composition ? trees.get(record.composition) : undefined;
+      if (!tree || !Array.isArray(record.targets)) continue;
+      const move = (p: unknown) => {
+        if (typeof p !== 'string') return p;
+        const [home, ...ids] = p.split('/');
+        return [home, ...repath(tree, [tree.root[0]!.id, ...ids]).slice(1)].join('/');
+      };
+      const targets = record.targets.map((g) =>
+        Object.fromEntries(Object.entries(g).map(([k, v]) => [k, ['element', 'keys', 'node'].includes(k) ? move(v) : v])),
+      );
+      if (JSON.stringify(targets) !== JSON.stringify(record.targets)) write(`library/examples/${n}`, JSON.stringify({ ...record, targets }, null, 2) + '\n');
+    }
+  }
+  write('moga.json', JSON.stringify({ ...config, format: FORMAT }, null, 2) + '\n');
+  out.migrated = { from, to: FORMAT, files };
+}
 
 /** Each element id of a converted composition and its path from under the root (`intro/intro-look/kicker`), the
  * first where an id repeats. */
@@ -170,12 +235,14 @@ export async function convertProject(
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, data);
   };
+  const config = fs.readFileSync(path.join(dir, 'moga.json'));
+  // what is in TSX already, in today's format: what this conversion writes is
+  if (!previews) migrateFormat(dir, write, out);
   // a project converted before the assets went aside too: only they are left
   if (!names.length) {
     if (!previews) assetsAside(dir, write, before);
     return out;
   }
-  const config = fs.readFileSync(path.join(dir, 'moga.json'));
   const newPackages: string[] = [];
   const undo = () => {
     fs.writeFileSync(path.join(dir, 'moga.json'), config);
@@ -300,7 +367,7 @@ export const CONVERT_PROJECT: Operation = {
   fr: 'FR4',
   mutates: true,
   description:
-    "Convert a project still in JSON (compositions/<name>.json, MOGA 0.x) to TSX, once: each composition becomes compositions/<name>.tsx (a nested one a file of its own), MOGA's library components it uses come in as packages (@moga/<pack>), its own components as pages (pages/<tag>/). The JSON files are kept in archive/json/, and undo puts everything back. Answers what was converted, what the engine does not draw yet (missing), and what is not carried over. A composition with a TSX file of its name already is left as it is.",
+    "Convert a project still in JSON (compositions/<name>.json, MOGA 0.x) to TSX, once: each composition becomes compositions/<name>.tsx (a nested one a file of its own), MOGA's library components it uses come in as packages (@moga/<pack>), its own components as pages (pages/<tag>/). The JSON files are kept in archive/json/, and undo puts everything back. Answers what was converted, what the engine does not draw yet (missing), and what is not carried over. A composition with a TSX file of its name already is left as it is. TSX files written in a format before today's (moga.json `format`) are moved to today's first (migrated).",
   input: {
     type: 'object',
     properties: { theme: { type: 'string', enum: ['light', 'dark'], description: 'The theme to convert in (default: each composition’s own, else light)' } },
@@ -320,8 +387,9 @@ export function convertOnOpen(ctx: Context, run: (name: string, input: unknown, 
   if (!p) {
     p = (async () => {
       const json = ctx.project.list('compositions').some((n) => !fs.existsSync(path.join(dir, 'compositions', `${n}.tsx`)));
-      // a project converted before its assets went aside with its compositions: they go now
-      if (!json && !ctx.project.list('assets').length) return;
+      // a project converted before its assets went aside with its compositions: they go now; one in TSX of a format
+      // before today's is moved to it
+      if (!json && !ctx.project.list('assets').length && !formatBehind(dir)) return;
       try {
         await ctx.convertReady?.();
         // MOGA's own change, not the agent's or the person's: no one is asked to review it
@@ -330,7 +398,8 @@ export function convertOnOpen(ctx: Context, run: (name: string, input: unknown, 
           {},
           { ...ctx, opened: false, surface: undefined, by: undefined, client: undefined, session: undefined },
         )) as Converted;
-        said(`converted to TSX: ${r.converted.map((c) => c.composition).join(', ')}; the JSON is kept in ${r.kept}`);
+        if (r.converted.length) said(`converted to TSX: ${r.converted.map((c) => c.composition).join(', ')}; the JSON is kept in ${r.kept}`);
+        if (r.migrated?.files.length) said(`moved to format ${r.migrated.to} from ${r.migrated.from}: ${r.migrated.files.join(', ')}`);
       } catch (e) {
         said(`left in JSON, as it could not be converted: ${(e as Error).message}`);
       }
