@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { STUDIO_ONLY } from '../agent/toolset.ts';
+import { AGENT_OPS } from '../agent/toolset.ts';
 import { createContext } from '../ops/context.ts';
 import { hash } from '../ops/branch-migrate.ts';
 import { LiveSync } from '../ops/live-sync.ts';
@@ -89,7 +89,7 @@ test('no judgement by agents and no recall of a held discussion or another versi
   const choice = { composition: 'main', id, text: 'Use this', selection: 'use' };
   await assert.rejects(run('recall_feedback', { id }, 'mcp'), /not found/);
   await assert.rejects(registry.run('recall_feedback', { id }, { ...ctx, by: { chat: 'agent', message: 'm' } }), /not found/);
-  assert.ok(STUDIO_ONLY.has('judge_feedback'));
+  assert.ok(!AGENT_OPS.has('judge_feedback'));
   await assert.rejects(run('judge_feedback', choice, 'mcp'), /only a person/);
   await assert.rejects(registry.run('judge_feedback', choice, { ...ctx, by: { chat: 'agent', message: 'm' } }), /only a person/);
   await assert.rejects(run('judge_feedback', { ...choice, version: 'missing' }), /not found/);

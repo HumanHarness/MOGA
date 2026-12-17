@@ -50,20 +50,20 @@ export function projectNow(project: Project): string {
     return `${head}
 This project is new: its one composition is its main composition, named ${MAIN_COMPOSITION.name}${title !== MAIN_COMPOSITION.name ? ` (the person sees its title "${title}"; tools take the name ${MAIN_COMPOSITION.name})` : ''}, in compositions/${MAIN_COMPOSITION.name}.tsx. It is empty and this is all of it:
 ${tsx.trimEnd()}
-${/background="transparent"/.test(tsx) ? 'Its background "transparent" paints nothing behind its elements (an MP4 shows black there): when it will be exported as an MP4, consider a ground (a colour token as its background). ' : ''}There is no asset, media file or frame either, so there is nothing to look at, list, search or read, ${MAIN_COMPOSITION.name} included: do not call get_composition, search or look before you build.
-Answer a greeting or a question in words. To make something, ask what is open (ask_person) or build it in ${MAIN_COMPOSITION.name}: write it whole with put_composition { name: "${MAIN_COMPOSITION.name}", tsx } (skill:elements has the shape), with the length and size it needs. Do not call new_composition.
+${/background="transparent"/.test(tsx) ? 'Its background "transparent" paints nothing behind its elements (an MP4 shows black there): when it will be exported as an MP4, consider a ground (a colour token as its background). ' : ''}There is no asset, media file or frame either, so there is nothing to look at, list, search or read, ${MAIN_COMPOSITION.name} included: do not read, search or look before you build.
+Answer a greeting or a question in words. To make something, ask what is open (ask_person) or build it in ${MAIN_COMPOSITION.name}: write compositions/${MAIN_COMPOSITION.name}.tsx whole with write (skill:elements has the shape), with the length and size it needs. Do not start another composition.
 </project-now>`;
   }
   const main = alone && tsx === null ? emptyMain(project) : null;
   if (main)
     return `${head}
-This project is new: its one composition is its main composition, named ${MAIN_COMPOSITION.name}${main.meta?.title ? ` (the person sees its title "${main.meta.title}"; tools take the name ${MAIN_COMPOSITION.name})` : ''}. It is empty and this is all of it: ${JSON.stringify(main)}. Its background "transparent" paints nothing behind its elements (an MP4 shows black there): when it will be exported as an MP4, consider a ground (a colour token as its background). There is no asset, media file or frame either, so there is nothing to look at, list, search or read, ${MAIN_COMPOSITION.name} included: do not call get_composition, search or look before you build.
-Answer a greeting or a question in words. To make something, ask what is open (ask_person) or build it in ${MAIN_COMPOSITION.name}: write it whole with put_composition { name: "${MAIN_COMPOSITION.name}", tsx } (skill:elements has the shape), with the length and size it needs. Do not call new_composition.
+This project is new: its one composition is its main composition, named ${MAIN_COMPOSITION.name}${main.meta?.title ? ` (the person sees its title "${main.meta.title}"; tools take the name ${MAIN_COMPOSITION.name})` : ''}. It is empty and this is all of it: ${JSON.stringify(main)}. Its background "transparent" paints nothing behind its elements (an MP4 shows black there): when it will be exported as an MP4, consider a ground (a colour token as its background). There is no asset, media file or frame either, so there is nothing to look at, list, search or read, ${MAIN_COMPOSITION.name} included: do not read, search or look before you build.
+Answer a greeting or a question in words. To make something, ask what is open (ask_person) or build it in ${MAIN_COMPOSITION.name}: write compositions/${MAIN_COMPOSITION.name}.tsx whole with write (skill:elements has the shape), with the length and size it needs. Do not start another composition.
 </project-now>`;
   if (!comps.length && !assets && !media)
     return `${head}
 This project is new and empty: no composition, asset, media file or frame yet, so there is nothing to look at, list, search or read. Do not explore it.
-Answer a greeting or a question in words. To make something, ask what is open (ask_person) or start it: put_composition { name, tsx } writes a composition whole (skill:elements has the shape).
+Answer a greeting or a question in words. To make something, ask what is open (ask_person) or start it: write compositions/<name>.tsx (skill:elements has the shape).
 </project-now>`;
   const lines = comps.slice(0, NAMED).map((name) => {
     if (tsxSource(project, name) !== null) {
@@ -79,7 +79,7 @@ Answer a greeting or a question in words. To make something, ask what is open (a
   });
   if (comps.length > NAMED) lines.push(`- … ${comps.length - NAMED} more (search kind composition)`);
   const note = comps.length
-    ? 'The person has no composition open: when they ask about one, it is one of these (get_composition reads it).'
-    : 'No composition yet: new_composition starts one.';
+    ? 'The person has no composition open: when they ask about one, it is one of these (compositions/<name>.tsx).'
+    : 'No composition yet. Write compositions/<name>.tsx to start one (skill:elements has the shape).';
   return `${head}\n${[...lines, note].join('\n')}\n</project-now>`;
 }

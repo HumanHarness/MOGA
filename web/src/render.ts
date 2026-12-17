@@ -230,6 +230,15 @@ export class Renderer extends EventEmitter {
     emit();
     return this.describe(id);
   }
+  /** A job whose work is a promise (ops/render-jobs.ts work): cancel aborts its signal. */
+  work<A>(
+    kind: string,
+    input: unknown,
+    run: (signal: AbortSignal, progress: Progress) => Promise<A>,
+    o: { shape?: (a: A) => unknown; end?: () => void } = {},
+  ): Job {
+    return this.start(kind, input, (progress) => (signal) => run(signal ?? new AbortController().signal, progress), o);
+  }
   describe(id: string): Job {
     const job = this.jobs.get(id);
     if (!job) throw new Error(`job "${id}" not found`);

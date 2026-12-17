@@ -304,7 +304,7 @@ function explain(e: NodeJS.ErrnoException, a: Record<string, any>, projectDir: s
   const p = String(a.path ?? '.');
   if (e.code === 'ENOENT') return `${p} does not exist (a relative path starts at the project folder, ${projectDir}; ls shows what is there)`;
   if (e.code === 'ENOTDIR') return `${p} is a file, not a folder; read it`;
-  if (e.code === 'EISDIR') return `${p} is a folder; use ls or find`;
+  if (e.code === 'EISDIR') return `${p} is a folder; use ls`;
   if (e instanceof SyntaxError) return `pattern is not a valid regular expression (${e.message}); pass literal: true to search for the text as it is`;
   return e.message;
 }

@@ -1,12 +1,14 @@
-// Material a person brings for a film: websites taken for their look (add_site), and documents to read (a PDF, a Word
-// file, notes: import_file takes them in, ops/documents.ts), read a stretch at a time and let go. Part of the operation
-// registry (DP6): ops/registry.ts lists these in OPERATIONS at their place.
+// Material a person brings for a film: websites taken for their look (add_site), documents to read (a PDF, a Word
+// file, notes: import_file takes them in, ops/documents.ts), read a stretch at a time and let go, and what is said in
+// footage and sound (transcribe, ./transcribe.ts). Part of the operation registry (DP6): ops/registry.ts lists these
+// in OPERATIONS at their place.
 import fs from 'node:fs';
 import path from 'node:path';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { forget } from '../organize.ts';
 import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir } from '../sites.ts';
 import { READ_MAX, readDocument, removeDocument } from '../documents.ts';
+import { TRANSCRIPT_OPERATIONS } from './transcribe.ts';
 
 export const MATERIAL_OPERATIONS: Operation[] = [
   rpcOperation('add_site', {
@@ -99,4 +101,5 @@ export const MATERIAL_OPERATIONS: Operation[] = [
       return { deleted: i.name };
     },
   },
+  ...TRANSCRIPT_OPERATIONS,
 ];

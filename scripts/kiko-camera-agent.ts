@@ -1,6 +1,7 @@
 // A deterministic agent turn for the native Kiko journey and the four MCP clients. No model credentials.
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import fs from 'node:fs';
 import { DEEPSEEK } from '../agent/engines.ts';
 import { registry } from '../ops/registry.ts';
 import path from 'node:path';
@@ -40,7 +41,7 @@ export async function kikoCamera(ctx: Context, mode: 'external' | 'design' | 'co
       calls.push({ name: request.name, input: request.arguments, ok: true, at: 0 });
       return text;
     };
-    const { text } = JSON.parse(await call('get_composition', { name: composition })) as { text: string };
+    for (const name of ['get_composition', 'put_composition']) assert.ok(!names.includes(name));
     assert.equal(JSON.parse(await call('element_params', { composition, element: 'kiko' })).element, 'kiko');
     if (!names.includes('camera_rig')) {
       const available = await call('load_tools', { names: ['camera_rig', 'move_camera', 'look_at'] });
@@ -48,8 +49,9 @@ export async function kikoCamera(ctx: Context, mode: 'external' | 'design' | 'co
     }
     if (mode !== 'external') await kikoCameraTurn(ctx, mode);
     else {
-      const tsx = orbit(text);
-      const result = JSON.parse(await call('put_composition', { name: composition, tsx }));
+      const file = path.join(dir, 'compositions', composition + '.tsx');
+      fs.writeFileSync(file, orbit(fs.readFileSync(file, 'utf8')));
+      const result = JSON.parse(await call('lint', { composition }));
       assert.ok(result.commit);
       assert.ok(!result.tree && !result.text);
     }
@@ -88,7 +90,7 @@ export async function kikoCameraTurn(ctx: Context, mode: 'compose' | 'edit' | 'd
   const composition = 'acceptance';
   const oldText = '</Composition>';
   const steps: [string, unknown][] = [
-    ['get_composition', { name: composition }],
+    ['read', { path: 'compositions/acceptance.tsx' }],
     ['element_params', { composition, element: 'kiko' }],
     ['load_tools', { names: ['camera_rig'] }],
     ['edit', { path: 'compositions/acceptance.tsx', edits: [{ oldText, newText: orbit(oldText) }] }],
@@ -127,7 +129,7 @@ export async function kikoCameraTurn(ctx: Context, mode: 'compose' | 'edit' | 'd
     assert.match(schema, /camera_rig: [\s\S]*input: .*camera/);
     assert.deepEqual(
       reply.tools?.filter((t) => t.ok).map((t) => t.name),
-      ['get_composition', 'element_params', 'edit', 'camera_rig', 'camera_rig', 'camera_rig', 'link', 'link'],
+      ['read', 'element_params', 'edit', 'camera_rig', 'camera_rig', 'camera_rig', 'link', 'link'],
     );
     return reply.id;
   } finally {

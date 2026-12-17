@@ -62,7 +62,21 @@ for (const mode of ['external', 'design', 'compose', 'edit'] as const)
       if (restricted) {
         const names = (await client.listTools()).tools.map((t) => t.name);
         assert.ok(names.includes('load_tools') && names.includes('run') && !names.includes('camera_rig'));
-        for (const n of ['add_camera', 'use_project', 'undo', 'search', 'set_parent', 'put_composition', 'edit_elements', 'read', 'write', 'bash']) {
+        for (const n of [
+          'add_camera',
+          'use_project',
+          'undo',
+          'search',
+          'set_parent',
+          'get_composition',
+          'put_composition',
+          'add_null',
+          'link_value',
+          'edit_elements',
+          'read',
+          'write',
+          'bash',
+        ]) {
           const before = snapshot();
           const denied = await invoke({ names: [n] }, 'load_tools');
           assert.ok(denied.isError);
@@ -72,10 +86,7 @@ for (const mode of ['external', 'design', 'compose', 'edit'] as const)
           assert.ok(
             (
               await invoke({
-                calls: [
-                  { name: 'add_null', input: { composition, id: 'leak' } },
-                  { name: n, input: { composition, id: 'forbidden' } },
-                ],
+                calls: [move, { name: n, input: { composition, id: 'forbidden' } }],
               })
             ).isError,
           );

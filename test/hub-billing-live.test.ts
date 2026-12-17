@@ -406,7 +406,7 @@ test('a failed renewal keeps the plan for GRACE_DAYS after the period; a cancell
   assert.equal(at('2099-04-01T00:00:00.000Z', sub({ mode: 'test' })).plan, 'free', 'a Test Mode record never pays for a plan here');
 });
 
-test('hub_checkout, hub_cancel_plan and hub_billing_portal run through registry.run and stay STUDIO_ONLY', async () => {
+test('hub_checkout, hub_cancel_plan and hub_billing_portal run through registry.run and are not agent tools', async () => {
   const { url, addUser, send } = await makeHub(LIVE);
   await addUser('user_op1');
   const ts = toolset(registry.operations.map((o) => ({ name: o.name, description: o.description, inputSchema: o.input })));
@@ -415,7 +415,7 @@ test('hub_checkout, hub_cancel_plan and hub_billing_portal run through registry.
       registry.operations.some((o) => o.name === n),
       n,
     );
-    assert.equal(ts.has(n), false, `${n} is STUDIO_ONLY`);
+    assert.equal(ts.has(n), false, `${n} is the person's`);
   }
   const prev = { home: process.env.MOGA_HOME, url: process.env.MOGA_HUB_URL, tok: process.env.MOGA_HUB_TOKEN };
   after(() => {

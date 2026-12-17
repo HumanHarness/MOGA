@@ -482,12 +482,9 @@ export const OPERATIONS: Operation[] = tsxRouted([
   },
   rpcOperation('get_composition', {
     fr: 'FR1',
-    description: 'Read a composition or one element. TSX cameras with frame gives active id, cuts and local and world pose.',
+    description: 'Read a composition or one element.',
     positional: ['name'],
-    run: (ctx, i) => {
-      if (i.cameras || i.frame !== undefined) throw new Error('Camera layers require a TSX composition');
-      return i.element ? readElement(ctx, i.name, i.element) : ctx.project.get('compositions', i.name);
-    },
+    run: (ctx, i) => (i.element ? readElement(ctx, i.name, i.element) : ctx.project.get('compositions', i.name)),
   }),
   ...FONT_OPERATIONS,
   rpcOperation('list_tokens', {
