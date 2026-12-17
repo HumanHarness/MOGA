@@ -274,7 +274,8 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   more, most picked first), stacked, each named in its head (element · value) with a close of its own, its time point
   for point with the lanes, so each keyframe's point sits under its diamond. Each writes to its own element. It takes
   at most a little over half the panel's height and scrolls past that; the plots are lower than the preview's and have
-  no height grip. The lanes do not zoom, so neither does a plot's time; its values zoom as in the preview.
+  no height grip. A plot's time is the lanes' ([§7.16](#gestures)): zooming or scrolling either moves both; its values
+  zoom as in the preview.
 - **Then (TB20).** B splits the picked element at the playhead (`split_element { element, at }`,
   `studio/features/timeline-split.ts`): it ends there and a copy, `<id>-2` (a part of a part counts on from the first,
   so `a-2` split gives `a-3`), starts there, on the same track or as the row right above, a video's, sound's or nested
@@ -561,6 +562,7 @@ header renames with a double press and cuts its name in the middle as a layer's 
 │ timeline row header      │╎│ lane                     ▼ playhead head      │
 │ ▸ [type icon] name  [◆2] 👁 ◎ 🔒 🔊 │╎│ ▓▓▓▓ layer bar ▓▓▓▓      │ playhead line │
 │   ‹ ◇ ›  Position                     │╎│      ◆      ◆            │               │
+├ bottom bar: [👁] [▣] ─────┼╎┼ [══ time scrollbar ══]   [−] ━━●━━ [＋] [⛶] ──┤
 └──────────────────────────┴╎┴───────────────────────────────────────────────┘
                             └ header gap
 ```
@@ -576,6 +578,14 @@ header renames with a double press and cuts its name in the middle as a layer's 
 - **Time ruler** (时间标尺). The strip of times along the top of the lanes ([§7.10](#playhead)).
 - **Header gap.** The 8 px between the row headers and the lanes. Dragged sideways it sizes the row headers (200–520 px,
   this device).
+- **Bottom bar** (_Vain, 2026-12-17_, #1827). Fixed along the panel's bottom, as After Effects has it. Under the row
+  headers, a button with its icon and name for the switch columns (visible, solo, lock, sound, a track's sync) and one
+  for a TSX composition's property columns (3D, motion blur, parent); each opens a list to tick the columns that show,
+  one by one, their heads with them. By default only visible and sound show (and a track's sync): most people use no
+  other (this device). Under the lanes, a
+  scrollbar over the composition's time whose thumb is the stretch shown (dragged, it scrolls; a press beside it
+  centres the shown stretch there), then zoom out, the zoom slider (fit to 32 px a frame, each step the same factor),
+  zoom in and fit ([§7.16](#gestures)).
 - **Look.** Corners 2 px or none; no borders: parts are told apart by their surface tone; a bar is its layer label
   colour's container tone with the ink for its name.
 - **Self-explaining.** No line on the panel says what a gesture does (松手写入 and the like). A control says what it is
@@ -761,7 +771,10 @@ as [§6](#held) and written once.
 | Alt + wheel                         | sizes the rows (track compositions: the track under it) |
 | `=` `-` `\`                         | zoom in, out, fit                                       |
 
-Zoom is limited from the whole composition (plus its margins) to 32 px a frame.
+Zoom is limited from the whole composition to 32 px a frame (_changed 2026-12-17_, #1827: no margins, so nothing
+outside the composition shows). One view (`studio/features/timeline-view.ts`) holds it for this device: the ruler, the
+range bar, the lanes and the curve plots under them all draw time from it. A wheel only listens around
+the rows' scroll, so up and down still scrolls the rows natively.
 
 ### 7.17 Names cut in the middle
 
