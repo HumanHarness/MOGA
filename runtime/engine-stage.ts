@@ -46,7 +46,7 @@ type Msg = {
 };
 type Tune = Record<string, Record<string, unknown>>;
 /** core/preview-boxes.ts `PreviewBox`, as the engine answers it: the local box's corners in frame pixels. */
-type EngineBox = { id: string; quad: [number, number][]; visible: boolean; within?: string[] };
+type EngineBox = { id: string; quad: [number, number][]; visible: boolean; within?: string[]; units?: [number, number][][] };
 type Face = {
   family: string;
   weight: number | null;
@@ -99,18 +99,20 @@ const toBoxes = (got: EngineBox[]) =>
         id: b.id,
         box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y },
         within: b.within ?? [],
+        // a split text's units as drawn, for the Studio's overlay of them (studio/features/preview-units.tsx)
+        ...(b.units?.length ? { units: b.units } : {}),
       };
     });
 
 /** Where the elements named are drawn at `seconds`, in drawing order (back to front). */
-async function boxesAt(seconds: number, ids: string[]): Promise<{ id: string; box: Box; within: string[] }[]> {
+async function boxesAt(seconds: number, ids: string[]): Promise<{ id: string; box: Box; within: string[]; units?: [number, number][][] }[]> {
   if (!ready || !ids.length) return [];
   return toBoxes((await ready.ask<EngineBox[]>({ op: 'boxes', at: at(seconds), ids })).answer);
 }
-const withScenes = (got: { id: string; box: Box }[]) =>
-  got.flatMap(({ id, box }) => {
+const withScenes = (got: { id: string; box: Box; units?: [number, number][][] }[]) =>
+  got.flatMap(({ id, box, units }) => {
     const p = follow.find((f) => f.layer === id);
-    return p ? [{ scene: p.scene, layer: id, box }] : [];
+    return p ? [{ scene: p.scene, layer: id, box, ...(units ? { units } : {}) }] : [];
   });
 const followed = async () =>
   withScenes(

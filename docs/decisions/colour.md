@@ -280,8 +280,9 @@ frame. The one SDR change is light pushed past white by an exposure grade: `exam
 
 <a id="camera-log"></a>
 _Accepted (2026-12-17, #1811); the curves, gamuts and interpretations are built in `engine/src/colour/camera.rs`, the
-GPU decode in `colour.wgsl` and `yuv.rs` (`Planes::codes`); how an interpretation reaches the engine, the operation
-that sets it and the Studio's picker are to come._
+GPU decode in `colour.wgsl` and `yuv.rs` (`Planes::codes`), the interpretation handed to every decoder in
+`media::Media::interpret` (the protocol's `interpret`, `moga-gpu --interpret`); the field in `media.json`, the
+operation that sets it and the Studio's picker are to come._
 
 Camera Log footage (S-Log3, V-Log, Canon Log, LogC, Apple Log, D-Log, F-Log) is almost never tagged as what it is: the
 files say BT.709 or nothing, so a clip drawn by its tags alone is flat and grey. A **colour interpretation** says what
@@ -311,10 +312,17 @@ curve and one camera gamut, kept with the file. What a clip is drawn as: its int
   Y′ from code 0 to 1023 whatever the range and chroma's span widened by as much, so nothing a limited-range clip
   records under black or over white is cut off as a range expansion would. The shaders' curves (`camera_decode`) and
   gamut matrices are written from the Rust ones (`camera::wgsl`, `colour::wgsl`), and a GPU test draws every
-  interpretation against the CPU's conversion within 1.5 of 255. Decoders that make RGB themselves (the ffmpeg
-  process's and libav's `swscale`) expand the range; a Log clip must reach the renderer as its planes, which step 3
-  (the interpretation handed to the decoders) sees to. The Y′CbCr matrix stays the file's own (cameras record their gamuts with BT.709's, Fujifilm's
-  F-Log on BT.2020 included), never one implied by the interpretation's primaries.
+  interpretation against the CPU's conversion within 1.5 of 255. A conversion to RGB before the engine (swscale,
+  a browser's RGBA) would expand the range and cut it off, so a Log clip reaches the renderer as its decoder's own
+  planes: each backend is told the interpretation when it opens the clip (`Backend::open_clip`). The ffmpeg process
+  and libav hand its planes at 16 bits a sample in the file's range and sampling (`p016le`, `p216le`, `p416le`, range
+  kept), Media Foundation its P010 or NV12 (a Log clip it gives none of goes to ffmpeg), AVFoundation its Y′CbCr
+  (BT.709 when untagged), and the web driver copies the `VideoFrame`'s planes at their own depth, range and sampling
+  (`runtime/engine-media.ts`, the protocol's `frame` with `ycbcr`). An H.264 proxy keeps a full-range source's range
+  (ffmpeg squeezed it into limited range, code 1000 back as 923), so a proxy reads the same codes as its source;
+  ProRes and DNxHR proxies are limited range by their encoders, so a full-range Log clip's codes are squeezed there.
+  The Y′CbCr matrix stays the file's own (cameras record their gamuts with BT.709's, Fujifilm's F-Log on BT.2020
+  included), BT.709 when untagged, never one implied by the interpretation's primaries.
 - **Scene light as the working space's light.** A Log curve decodes to scene-linear light with an 18 % grey card at
   0.18, taken as it is: grey at 0.18 of reference white, a 90 % reflector about at it. In an SDR film the highlights
   then roll off with the HDR footage's BT.2390 EETF (section 2) from `LOG_PEAK`, 4000 cd/m² (FilmCraft's); an HDR

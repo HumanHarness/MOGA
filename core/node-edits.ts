@@ -48,6 +48,9 @@ export const isNote = (e: TsxEl) => NOTES.has(e.tag);
  * written between Draw and Output. Any other tag with `in` is a path operation or a layout. */
 export const isEffect = (e: TsxEl) =>
   ['Blur', 'Glow', 'Shadow', 'Displace'].includes(e.tag) || (e.attrs.in !== undefined && !(e.tag in TAKES) && !WIRES.has(e.tag) && !NOTES.has(e.tag));
+/** The kinds a node added to a layer is an effect of (engine/format/src/format.rs `is_effect`): a `<Grade>` too, which is
+ * one once it takes `in`. */
+const EFFECTS = new Set(['Grade', 'Blur', 'Glow', 'Shadow', 'Displace']);
 
 export const takesIn = (kind: string) => kind in TAKES;
 /** Whether a node of this kind takes any node (a copy, a layout), not only Paths. */
@@ -243,6 +246,7 @@ export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: R
   if (layer.children.some((c) => c.id === node.id)) return refuse(`\`${node.id}\` is taken in layer \`${layer.id}\``);
   if (WIRES.has(node.tag)) return refuse(`a layer has one <${node.tag}>, written with it`);
   if (NOTES.has(node.tag)) return inputs.length ? refuse(`a <${node.tag}> takes no inputs; its \`about\` names what it is about`) : addNote(layer, node);
+  if (EFFECTS.has(node.tag)) return addEffect(layer, node, inputs);
   const takes = TAKES[node.tag];
   if (takes) {
     if (inputs.length < takes.least || inputs.length > takes.most) return refuse(`<${node.tag}> takes ${takes.says}; ${inputs.length} picked`);
@@ -255,6 +259,28 @@ export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: R
   const el: TsxEl = { id: node.id, tag: node.tag, attrs: { ...node.attrs, ...(takes ? { in: refList(inputs) } : {}) }, children: [] };
   const drawn = [...g.drawn.filter((d) => !inputs.includes(d)), node.id];
   return { ok: true, layer: rebuild(layer, [...g.nodes, el], drawn) };
+}
+
+/** An effect added to the chain from Draw to Output (nodes.md, writes): it takes the picture it is given (`inputs`, Draw
+ * or an effect), else the one Output shows, so it is put after the last picture; what took that picture, the next
+ * effect or Output, takes the new effect instead. */
+function addEffect(layer: TsxEl, node: { id: string; tag: string; attrs?: Record<string, string> }, inputs: string[]): Written {
+  const g = graphOf(layer);
+  if (!g.draw || !g.output) return refuse(`layer \`${layer.id}\` has no <Draw> and <Output> for <${node.tag}> to go between`);
+  const pictures = new Set([g.draw.id, ...g.effects.map((e) => e.id)]);
+  const shown = refsOf(g.output.attrs.in)?.[0] ?? g.draw.id;
+  const from = inputs.length ? inputs : [shown];
+  if (from.length !== 1 || !pictures.has(from[0]!))
+    return refuse(
+      `<${node.tag}> takes exactly one picture: \`${g.draw.id}\` (the <Draw>) or an effect (${[...pictures].join(', ')}); ${from.join(', ')} given`,
+    );
+  const after = from[0]!;
+  const el: TsxEl = { id: node.id, tag: node.tag, attrs: { ...node.attrs, in: refOne(after) }, children: [] };
+  const children = layer.children.map((c) =>
+    (c === g.output || g.effects.includes(c)) && refsOf(c.attrs.in)?.[0] === after ? { ...c, attrs: { ...c.attrs, in: refOne(node.id) } } : c,
+  );
+  children.splice(children.findIndex((c) => c.id === after) + 1, 0, el);
+  return { ok: true, layer: { ...layer, children } };
 }
 
 /** delete_nodes: the nodes and every reference to them. Refused when a port that takes one would be left short; a node

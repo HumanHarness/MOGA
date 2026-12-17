@@ -1,0 +1,73 @@
+// On a composition written in TSX, what a quote or mention gives the agent: the file, the lines and the times of what was
+// picked, only its own lines, and an @-mentioned composition's source (issues #1749, #1791).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { tmpProject } from './helpers.ts';
+
+test('on a composition written in TSX, a moment, a note and a mention cite the file, lines and times; only what was picked brings its lines', async () => {
+  const { createContext } = await import('../ops/context.ts');
+  const { registry } = await import('../ops/registry.ts');
+  const tsx = createContext(tmpProject());
+  await registry.run('convert_project', {}, tsx);
+  const go = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, tsx);
+  const n = await go('add_note', { composition: 'teaser', t: 1, element: 'intro/intro-look/intro-frame/intro-world/sub', text: '副标题换成 primary' });
+  const shown = await go('prompt_preview', {
+    composition: 'teaser',
+    quotes: [
+      { kind: 'moment', composition: 'teaser', t: 0.3, layers: ['kicker'] },
+      { kind: 'moment', composition: 'teaser', t: 1, to: 2 },
+      { kind: 'note', composition: 'teaser', id: n.id },
+    ],
+    refs: [
+      { kind: 'layer', id: 'url', composition: 'teaser' },
+      { kind: 'composition', id: 'teaser' },
+    ],
+  });
+  const [picked, stretch, note] = shown.quotes;
+  assert.match(picked, /^<moment composition="teaser" t="0\.300" frame="9" file="compositions\/teaser\.tsx" trail="none">/);
+  assert.match(picked, /<element id="kicker" tag="Rect" lines="23-31" time="0–3\.167s" own="0\.300s">\n23\| +<Rect\n/);
+  // the others on screen: one line each, no source
+  assert.match(picked, /<also-here>\n {4}intro Group lines=14-63 time=0–3\.167s own=0\.300s\n/);
+  assert.ok(!picked.includes('id="headline"'));
+  assert.match(stretch, /<here>\n[^<]*headline Text "Team of Bots" lines=32-46 time=0–3\.167s in-range=1\.000–2\.000s own=1\.000–2\.000s\n/);
+  assert.match(
+    note,
+    /^<note id="[^"]+" composition="teaser" t="1" element="intro\/intro-look\/intro-frame\/intro-world\/sub"[^>]*>副标题换成 primary\n {2}<element id="sub" tag="Text" lines="47-57"/,
+  );
+  assert.match(
+    shown.refs[0],
+    /^<mention kind="element" composition="teaser" file="compositions\/teaser\.tsx" id="url" tag="Text" lines="\d+-\d+" time="8–10\.667s">\n\d+\| +<Text\n/,
+  );
+  assert.match(
+    shown.refs[1],
+    /^<mention kind="composition" name="teaser" file="compositions\/teaser\.tsx" title="Tobs teaser" size="1920x1080" duration="10\.666667" elements="\d+" open-notes="1">\nexport const meta = [^\n]*\n[\s\S]*\n… \(cut: read_tsx \{ path: "compositions\/teaser\.tsx" \} reads it whole\)\n<\/mention>$/,
+  );
+  const { POINT_STYLE } = await import('../agent/tsx-pointed.ts');
+  const c = tsx.chats.create('deepseek', 'teaser');
+  const prompt = tsx.chats.compose(c, {
+    id: 'm',
+    role: 'user',
+    text: '看看',
+    at: new Date().toISOString(),
+    quotes: [{ kind: 'moment', composition: 'teaser', t: 9.8, layers: ['kicker', 'url'] }],
+  } as never);
+  // a first message that points at something gets the composition's header, so each picked element brings its lines
+  assert.match(prompt, /<composition-now name="teaser" format="tsx" [^>]*\/>/);
+  assert.match(prompt, /<element id="kicker" tag="Rect" lines="23-31" time="0–3\.167s">\n23\| +<Rect/);
+  assert.match(prompt, /<element id="url" tag="Text" lines="334-346" time="8–10\.667s" own="1\.800s">\n334\| +<Text/);
+  // with the whole source in the prompt, lines it already carries are not given again; lines past its cut are
+  POINT_STYLE.index = 'whole';
+  try {
+    const whole = tsx.chats.compose(c, {
+      id: 'm',
+      role: 'user',
+      text: '看看',
+      at: new Date().toISOString(),
+      quotes: [{ kind: 'moment', composition: 'teaser', t: 9.8, layers: ['kicker', 'url'] }],
+    } as never);
+    assert.match(whole, /<element id="kicker" tag="Rect" lines="23-31" time="0–3\.167s" source="above"><\/element>/);
+    assert.match(whole, /<element id="url" tag="Text" lines="334-346" time="8–10\.667s" own="1\.800s">\n334\| +<Text/);
+  } finally {
+    POINT_STYLE.index = 'auto';
+  }
+});

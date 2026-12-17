@@ -6,6 +6,7 @@
 //! (crate::colour); anything else as 8-bit RGBA, exactly the stage's stills.
 
 use super::{Backend, Decoder, Error, Layout, Picture, Pool, Timing, YuvMatrix, err, timing_of};
+use crate::yuv::{Chroma, Packed, Planes, Sampling};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
@@ -36,9 +37,13 @@ impl Backend for Ffmpeg {
         "ffmpeg"
     }
 
-    fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
+    fn open_clip(
+        &self,
+        path: &Path,
+        interpretation: Option<crate::colour::Source>,
+    ) -> Result<Box<dyn Decoder>, Error> {
         // ProRes and DNx decode in this process, with no ffmpeg to start
-        if let Some(clip) = super::craft::open(path) {
+        if let Some(clip) = super::craft::open(path, interpretation) {
             return clip;
         }
         let probe = |args: &[&str]| -> Result<serde_json::Value, Error> {
@@ -148,6 +153,8 @@ impl Backend for Ffmpeg {
         } else {
             colour
         };
+        // what a person said it was recorded in, over its tags
+        let colour = interpretation.unwrap_or(colour);
         // 8-bit 4:2:0 video in limited range comes as NV12, turned into RGB on the GPU: half the bytes down the pipe, and
         // no conversion here. Its matrix as tagged; untagged, BT.601, as ffmpeg's own conversion to RGB took it (the
         // pictures stay what they were)
@@ -156,13 +163,41 @@ impl Backend for Ffmpeg {
             Some("smpte170m" | "bt470bg" | "unknown") | None => Some(YuvMatrix::Bt601),
             _ => None,
         };
-        let nv12 = matrix.filter(|_| {
-            colour.is_srgb()
-                && matches!(s["pix_fmt"].as_str(), Some("yuv420p" | "nv12"))
-                && s["color_range"].as_str() != Some("pc")
-                && w % 2 == 0
-                && h % 2 == 0
-        });
+        let pix_fmt = s["pix_fmt"].as_str().unwrap_or("");
+        let even = w % 2 == 0 && h % 2 == 0;
+        let full_range = s["color_range"].as_str() == Some("pc");
+        let planes = if colour.is_log() {
+            // camera Log as its planes, in all their bits and its own range, which the renderer reads as code values
+            // (yuv::Planes::reading); its matrix as tagged (cameras record their gamuts with BT.709's)
+            let matrix = match s["color_space"].as_str() {
+                Some("bt2020nc" | "bt2020c") => YuvMatrix::Bt2020,
+                _ => matrix.unwrap_or(YuvMatrix::Bt709),
+            };
+            let sampling = if pix_fmt.contains("444") {
+                Sampling::S444
+            } else if pix_fmt.contains("422") && even {
+                Sampling::S422
+            } else {
+                Sampling::S420
+            };
+            Some(Layout::Yuv(Packed {
+                planes: Planes {
+                    matrix,
+                    sixteen: true,
+                    full_range,
+                    chroma: Chroma::Linear,
+                    codes: false,
+                },
+                sampling,
+                alpha: false,
+            }))
+        } else {
+            matrix
+                .filter(|_| {
+                    colour.is_srgb() && matches!(pix_fmt, "yuv420p" | "nv12") && !full_range && even
+                })
+                .map(Layout::Nv12)
+        };
         // read once per file (#1542): every packet of the stream, from an ffprobe process
         let packets = super::scanned("ffmpeg", path, || {
             probe(&["-show_entries", "packet=pts,duration,flags"])
@@ -194,7 +229,7 @@ impl Backend for Ffmpeg {
             timing: timing_of(samples),
             size: (w, h),
             colour,
-            nv12,
+            planes,
             run: None,
             pool: Pool::default(),
             stop: super::Stop::default(),
@@ -230,8 +265,8 @@ struct Clip {
     size: (u32, u32),
     /// its colour from its tags; sRGB is decoded to 8 bits as before, anything else to 16
     colour: crate::colour::Source,
-    /// decoded as NV12 in this matrix (`Layout::Nv12`), or as RGBA
-    nv12: Option<YuvMatrix>,
+    /// decoded as its planes (`Layout::Nv12`; camera Log's as `Layout::Yuv`, 16 bits), or as RGBA
+    planes: Option<Layout>,
     run: Option<Run>,
     /// buffers of frames let go, to decode the next into (as `windows::Clip`'s)
     pool: Pool,
@@ -243,8 +278,8 @@ struct Clip {
 
 impl Clip {
     fn layout(&self) -> Layout {
-        if let Some(m) = self.nv12 {
-            Layout::Nv12(m)
+        if let Some(l) = self.planes {
+            l
         } else if self.colour.is_srgb() {
             Layout::Rgba8
         } else {
@@ -285,6 +320,12 @@ impl Clip {
             String::new()
         };
         let (w, h) = self.size;
+        // planes stay in their own range, not expanded to the other
+        let range = match self.layout() {
+            Layout::Yuv(p) if p.planes.full_range => ":in_range=pc:out_range=pc",
+            Layout::Yuv(_) => ":in_range=tv:out_range=tv",
+            _ => "",
+        };
         // below the drawing thread, as every decoder (`cpu`)
         let mut child = super::cpu::spawn(
             Command::new(&self.ffmpeg)
@@ -297,12 +338,17 @@ impl Clip {
                 // through its fast path, 10 to 20 dB from their decode on detailed footage (engine/footage-check.ts)
                 .args([
                     "-vf",
-                    &format!("{trim}scale={w}:{h}:flags=bicubic+accurate_rnd+full_chroma_int"),
+                    &format!("{trim}scale={w}:{h}:flags=bicubic+accurate_rnd+full_chroma_int{range}"),
                 ])
                 .args(["-f", "rawvideo", "-pix_fmt"])
                 .arg(match self.layout() {
                     Layout::Rgba16 => "rgba64le",
                     Layout::Nv12(_) => "nv12",
+                    Layout::Yuv(p) => match p.sampling {
+                        Sampling::S420 => "p016le",
+                        Sampling::S422 => "p216le",
+                        Sampling::S444 => "p416le",
+                    },
                     _ => "rgba",
                 })
                 .arg("-")
@@ -373,7 +419,7 @@ mod tests {
     #[test]
     fn the_sample_webm_decodes() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/sample/media/app.webm");
-        let mut clip = Ffmpeg::default().open_clip(&path).unwrap();
+        let mut clip = Ffmpeg::default().open_clip(&path, None).unwrap();
         for i in [0, 1, 30, 5] {
             let p = clip.frame(i).unwrap();
             assert_eq!((p.width, p.height), (1440, 880), "frame {i}");
@@ -381,12 +427,89 @@ mod tests {
         }
     }
 
+    /// A clip given a camera Log interpretation comes as its 10-bit planes, read by the renderer as code values: a ramp
+    /// of codes from black to past limited range's white (64 to 1009) comes back code for code, nothing cut off at 940.
+    #[test]
+    fn a_log_clip_comes_as_its_codes() {
+        let dir = std::env::temp_dir().join(format!("moga-log-codes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("log.mp4");
+        // the codes as raw 10-bit planes, their range and colour said of the input, so nothing converts them on the
+        // way into the file: made by a filter graph with its colour given for the output, ffmpeg 8 stored code 1009 as
+        // 943 (limited range's white, past which a range expansion cuts off)
+        let raw = dir.join("log.yuv");
+        let (y, c) = (
+            (0..16).flat_map(|_| (0..64u16).map(|x| 64 + x * 15)),
+            std::iter::repeat_n(512u16, 32 * 8 * 2),
+        );
+        let bytes: Vec<u8> = y.chain(c).flat_map(u16::to_le_bytes).collect();
+        std::fs::write(&raw, bytes.repeat(6)).unwrap();
+        let made = Command::new("ffmpeg")
+            .args([
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "yuv420p10le",
+            ])
+            .args(["-s", "64x16", "-r", "30", "-color_range", "tv"])
+            .args(["-color_primaries", "bt709", "-color_trc", "bt709"])
+            .args(["-colorspace", "bt709", "-i"])
+            .arg(&raw)
+            .args([
+                "-c:v",
+                "libx265",
+                "-x265-params",
+                "lossless=1:log-level=error:pools=1",
+            ])
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        // the file holds the codes as made: its Y′ row as stored, not converted on the way out
+        let stored = Command::new("ffmpeg")
+            .args(["-v", "error", "-i"])
+            .arg(&path)
+            .args([
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "yuv420p10le",
+                "-",
+            ])
+            .output()
+            .unwrap()
+            .stdout;
+        let code = |x: usize| u16::from_le_bytes([stored[x * 2], stored[x * 2 + 1]]);
+        assert_eq!((code(0), code(63)), (64, 1009), "the clip as made");
+        let log = crate::colour::Source::interpret("slog3-sgamut3cine").unwrap();
+        let mut clip = Ffmpeg::default().open_clip(&path, Some(log)).unwrap();
+        let p = clip.frame(0).unwrap();
+        assert_eq!(p.colour, log);
+        assert!(matches!(p.layout, Layout::Yuv(_)), "{:?}", p.layout);
+        let rgba = crate::yuv::rgba16(p.yuv().unwrap(), (64, 16), &p.packed());
+        for x in [0usize, 20, 58, 63] {
+            let r = u16::from_le_bytes([rgba[x * 8], rgba[x * 8 + 1]]) as f64 / 65535.0;
+            let want = (64 + x * 15) as f64 / 1023.0;
+            assert!((r - want).abs() < 0.5 / 1023.0, "x {x}: {r} for {want}");
+        }
+        // by its tags alone it is read as BT.709 SDR: limited range's white is where it clips
+        let mut tagged = Ffmpeg::default().open_clip(&path, None).unwrap();
+        assert!(tagged.frame(0).unwrap().colour.is_srgb());
+        drop((clip, tagged));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// A decoder whose reader went gives up decoding forward to a frame (#1542), and decodes again once wanted.
     #[test]
     fn a_decoder_no_longer_wanted_gives_up() {
         use std::sync::atomic::{AtomicBool, Ordering};
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/sample/media/app.webm");
-        let mut clip = Ffmpeg::default().open_clip(&path).unwrap();
+        let mut clip = Ffmpeg::default().open_clip(&path, None).unwrap();
         let stop = std::sync::Arc::new(AtomicBool::new(true));
         clip.cancel_with(stop.clone());
         let gave_up = clip.frame(5).err().map(|e| e.to_string());
@@ -410,7 +533,7 @@ mod tests {
             .status()
             .unwrap();
         assert!(made.success());
-        let mut clip = Ffmpeg::default().open_clip(&path).unwrap();
+        let mut clip = Ffmpeg::default().open_clip(&path, None).unwrap();
         clip.start_preview();
         for i in [23, 24, 11, 12, 41] {
             let y = clip.frame(i).unwrap().packed()[0];
@@ -447,7 +570,7 @@ mod tests {
             .unwrap()
             .success();
         assert!(ok, "ffmpeg could not write the clip");
-        let mut clip = Ffmpeg::default().open_clip(&path).unwrap();
+        let mut clip = Ffmpeg::default().open_clip(&path, None).unwrap();
         for i in [30, 10, 31] {
             let y = clip.frame(i).unwrap().packed()[0];
             assert!(

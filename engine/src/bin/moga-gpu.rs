@@ -19,6 +19,9 @@
 //! With --observe, --ax-layout 50..150 varies the texture sharing budget for all traversals (100 is normal).
 //! --no-layer-batching keeps sibling passes separate for an observed reference draw.
 //!
+//! `--no-ground` leaves the composition's background out, so the PNGs `--out` writes are transparent there (a frame
+//! exported as a picture, ops/registry/export-frame.ts).
+//!
 //! `--repeat N` draws the whole list N more times without reading pixels back, for a throughput figure.
 //!
 //!   moga-gpu --source film.tsx --encode out.mp4 [--encoder auto|hardware|ffmpeg] [--codec h264|h265]
@@ -28,6 +31,9 @@
 //! back where the platform allows it; `--encoder ffmpeg` encodes the same planes with libx264/libx265/prores_ks instead.
 //! `--codec prores` writes ProRes 422 HQ (a .mov); `--10bit` HEVC Main 10 for SDR.
 //! `--prioritize-speed` asks Apple's HEVC encoder to favour speed at a possible cost in quality.
+//!
+//! `--interpret <src>=<id>` says what a clip or picture the film names by `src` was recorded in, when its tags do not
+//! say (a colour interpretation, engine/src/colour/camera.rs, such as `slog3-sgamut3cine`); repeat it for each file.
 //!
 //! `--colour srgb|p3|pq|hlg` is the colour space frames leave in (engine/src/colour.rs): sRGB 8-bit (and BT.709 video)
 //! unless set; Display P3; BT.2100 PQ or HLG (10-bit HEVC or ProRes). PNGs in any but sRGB are 16-bit, tagged with a
@@ -208,12 +214,16 @@ fn run() -> Result<(), String> {
     let mut step = 1usize;
     // print each frame's display list (its items, as Debug) instead of drawing it
     let mut items = false;
+    // the composition's background left out, so --out writes transparent PNGs there (an exported picture)
+    let mut no_ground = false;
     let mut observe = false;
     let mut no_layer_batching = false;
     let mut ax_layout = None;
     let mut summary = false;
     let mut export = Export::default();
     let (mut media_root, mut media_backend) = (None::<String>, None::<String>);
+    // colour interpretations (`--interpret <src>=<id>`), by src
+    let mut interpretations = Vec::new();
     let mut outside = None::<String>;
     // html/unexact: draw the frames again in reverse order and fail on any that differs
     let mut unexact = false;
@@ -229,6 +239,7 @@ fn run() -> Result<(), String> {
             "--check" => check = true,
             "--summary" => summary = true,
             "--items" => items = true,
+            "--no-ground" => no_ground = true,
             // a turned camera sees elements facing it, not as planes at an angle (camera.md A/B row 1)
             "--facing" => moga_gpu::format::FACING.with(|f| f.set(true)),
             "--faces" => faces = args.next(),
@@ -253,6 +264,13 @@ fn run() -> Result<(), String> {
             a if export.arg(a, &mut args)? => {}
             "--media" => media_root = args.next(),
             "--media-backend" => media_backend = args.next(),
+            "--interpret" => {
+                let v = args.next().ok_or("--interpret <src>=<id>")?;
+                let (src, id) = v.rsplit_once('=').ok_or("--interpret <src>=<id>")?;
+                let colour = moga_gpu::colour::Source::interpret(id)
+                    .ok_or_else(|| format!("--interpret: no colour interpretation {id}"))?;
+                interpretations.push((src.to_owned(), colour));
+            }
             "--outside" => outside = args.next(),
             "--unexact" => unexact = true,
             "--page-cache" => page_cache = args.next(),
@@ -348,22 +366,24 @@ fn run() -> Result<(), String> {
             })
         })
         .unwrap_or_else(|| ".".into());
-    painter.media = Some(
-        moga_gpu::media::Media::new(
-            backend,
-            media_root
-                .or_else(|| {
-                    source.as_ref().and_then(|s| {
-                        std::path::Path::new(s)
-                            .parent()
-                            .map(|p| p.to_string_lossy().into_owned())
-                    })
+    let mut media = moga_gpu::media::Media::new(
+        backend,
+        media_root
+            .or_else(|| {
+                source.as_ref().and_then(|s| {
+                    std::path::Path::new(s)
+                        .parent()
+                        .map(|p| p.to_string_lossy().into_owned())
                 })
-                .unwrap_or_else(|| ".".into()),
-        )
-        // every frame, in order: the next few decode while one is drawn and encoded
-        .pace(moga_gpu::media::Pace::Every),
-    );
+            })
+            .unwrap_or_else(|| ".".into()),
+    )
+    // every frame, in order: the next few decode while one is drawn and encoded
+    .pace(moga_gpu::media::Pace::Every);
+    for (src, colour) in interpretations {
+        media.interpret(&src, Some(colour));
+    }
+    painter.media = Some(media);
     // a source finds the stage's faces itself (no faces list): runtime/ above the source or the working folder
     if faces.is_none()
         && let Some(chars) = &chars
@@ -407,6 +427,14 @@ fn run() -> Result<(), String> {
     }
     if list.is_empty() {
         return Err("no frames".into());
+    }
+    if no_ground {
+        if export.path.is_some() {
+            return Err("--no-ground is for --out: a video keeps no transparency".into());
+        }
+        for line in &mut list {
+            line.frame.ground = None;
+        }
     }
     // Painting tolerates missing media for preview. Check the whole selected range
     // before opening an encoder, which can replace a previous export immediately.

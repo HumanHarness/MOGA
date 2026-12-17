@@ -11,6 +11,7 @@ import { lit } from './feedback-lit';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear } from './timeline-snap';
 import { RangeBar, WorkAreaBand } from './timeline-range';
+import { lanesRoom } from './timeline-view';
 
 /** The least room between two labelled ticks (px). */
 const LABEL_ROOM = 64;
@@ -47,11 +48,17 @@ function drawHead(cx: CanvasRenderingContext2D) {
   cx.closePath();
   cx.fill();
 }
-export function TimeRuler(props: { length: () => number; fps: () => number; width: () => number; x: (t: number) => number }) {
+/** The ruler and the range bar over the lanes: `width` points for the whole composition (at the lanes' zoom), scrolled
+ * `scroll` points left as the lanes are (timeline-view.ts). */
+export function TimeRuler(props: { length: () => number; fps: () => number; width: () => number; x: (t: number) => number; scroll: () => number }) {
   const ticks = () => {
     const step = tickStep(props.length(), props.width());
     const out: number[] = [];
-    for (let k = 0; k * step <= props.length() + 1e-9; k++) out.push(+(k * step).toFixed(6));
+    // only the ticks in the stretch shown (and one either side, so a label cut at the edge still shows its part)
+    const per = props.length() / Math.max(1, props.width());
+    const from = Math.max(0, Math.floor((props.scroll() * per) / step) - 1);
+    const to = props.scroll() + lanesRoom();
+    for (let k = from; k * step <= props.length() + 1e-9 && props.x(k * step) <= to + LABEL_ROOM; k++) out.push(+(k * step).toFixed(6));
     return { step, at: out };
   };
   const frameAt = (t: number) => {
@@ -73,54 +80,56 @@ export function TimeRuler(props: { length: () => number; fps: () => number; widt
     snapLine.set(null);
   };
   return (
-    <View class="flex-1 justify-end" testID="timeline-ruler-area">
-      <View
-        class="relative h-6 overflow-hidden"
-        onStartShouldSetResponder={() => true}
-        onResponderGrant={(e: GestureResponderEvent) => {
-          held.set(true);
-          t0 = (e.locationX / Math.max(1, props.width())) * props.length();
-          x0 = inContent(e).pageX;
-          moments = panelMoments({});
-          put(t0);
-        }}
-        onResponderMove={(e: GestureResponderEvent) => put(t0 + ((inContent(e).pageX - x0) / Math.max(1, props.width())) * props.length())}
-        onResponderRelease={letGo}
-        onResponderTerminate={letGo}
-        accessibilityLabel={tr('timeline.ruler')}
-        testID="timeline-ruler"
-      >
-        {/* the work area: the pick's stretch, picked on the range bar under the ruler */}
-        <WorkAreaBand x={props.x} tint="bg-primary/12" testID="timeline-ruler-work-area" />
-        {/* the moment (a line) or stretch (a band) of the feedback pointed at (feedback-lit.tsx) */}
-        <If when={lit()?.stretch}>
-          <View
-            class={`absolute bottom-0 top-0 rounded-(--radius-xs) ${lit()!.stretch!.to === undefined ? 'bg-primary' : 'bg-primary/25'}`}
-            style={{
-              left: props.x(lit()!.stretch!.t) - (lit()!.stretch!.to === undefined ? 2 : 0),
-              width: Math.max(4, props.x(lit()!.stretch!.to ?? lit()!.stretch!.t) - props.x(lit()!.stretch!.t)),
-              pointerEvents: 'none',
-            }}
-            testID="timeline-ruler-lit"
+    <View class="flex-1 justify-end overflow-hidden" testID="timeline-ruler-area">
+      <View style={{ width: props.width(), marginLeft: -props.scroll() }}>
+        <View
+          class="relative h-6 overflow-hidden"
+          onStartShouldSetResponder={() => true}
+          onResponderGrant={(e: GestureResponderEvent) => {
+            held.set(true);
+            t0 = (e.locationX / Math.max(1, props.width())) * props.length();
+            x0 = inContent(e).pageX;
+            moments = panelMoments({});
+            put(t0);
+          }}
+          onResponderMove={(e: GestureResponderEvent) => put(t0 + ((inContent(e).pageX - x0) / Math.max(1, props.width())) * props.length())}
+          onResponderRelease={letGo}
+          onResponderTerminate={letGo}
+          accessibilityLabel={tr('timeline.ruler')}
+          testID="timeline-ruler"
+        >
+          {/* the work area: the pick's stretch, picked on the range bar under the ruler */}
+          <WorkAreaBand x={props.x} tint="bg-primary/12" testID="timeline-ruler-work-area" />
+          {/* the moment (a line) or stretch (a band) of the feedback pointed at (feedback-lit.tsx) */}
+          <If when={lit()?.stretch}>
+            <View
+              class={`absolute bottom-0 top-0 rounded-(--radius-xs) ${lit()!.stretch!.to === undefined ? 'bg-primary' : 'bg-primary/25'}`}
+              style={{
+                left: props.x(lit()!.stretch!.t) - (lit()!.stretch!.to === undefined ? 2 : 0),
+                width: Math.max(4, props.x(lit()!.stretch!.to ?? lit()!.stretch!.t) - props.x(lit()!.stretch!.t)),
+                pointerEvents: 'none',
+              }}
+              testID="timeline-ruler-lit"
+            />
+          </If>
+          {ticks().at.map((t) => (
+            <View class="absolute bottom-0 top-0 justify-between" style={{ left: props.x(t), width: LABEL_ROOM, pointerEvents: 'none' }}>
+              <Text class="pl-(--space-1) text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
+                {label(t, ticks().step)}
+              </Text>
+              <View class="h-2 w-px bg-muted-foreground/40" />
+            </View>
+          ))}
+          {/* the head: a short cap and a pentagon pointing down at the line */}
+          <Canvas
+            class="absolute bottom-0"
+            style={{ left: props.x(playhead()) - HEAD_W / 2, width: HEAD_W, height: HEAD_H, pointerEvents: 'none' }}
+            draw={(cx) => drawHead(cx)}
+            testID="timeline-playhead-head"
           />
-        </If>
-        {ticks().at.map((t) => (
-          <View class="absolute bottom-0 top-0 justify-between" style={{ left: props.x(t), width: LABEL_ROOM, pointerEvents: 'none' }}>
-            <Text class="pl-(--space-1) text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
-              {label(t, ticks().step)}
-            </Text>
-            <View class="h-2 w-px bg-muted-foreground/40" />
-          </View>
-        ))}
-        {/* the head: a short cap and a pentagon pointing down at the line */}
-        <Canvas
-          class="absolute bottom-0"
-          style={{ left: props.x(playhead()) - HEAD_W / 2, width: HEAD_W, height: HEAD_H, pointerEvents: 'none' }}
-          draw={(cx) => drawHead(cx)}
-          testID="timeline-playhead-head"
-        />
+        </View>
+        <RangeBar length={props.length} fps={props.fps} width={props.width} x={props.x} />
       </View>
-      <RangeBar length={props.length} fps={props.fps} width={props.width} x={props.x} />
     </View>
   );
 }

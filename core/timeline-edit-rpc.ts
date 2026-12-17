@@ -170,12 +170,20 @@ export const timelineEditInputs = {
       composition: editFields.composition,
       base: editFields.base,
       tracks: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'The tracks (ids) to set, as a drag down a switch column picks them' },
-      name: { type: 'string', description: 'One track: its name ("" takes it out, so it is called by its number)' },
+      name: {
+        type: 'string',
+        description:
+          'One track: its name ("" takes it out, so it is called by its number); a TSX track is called by its id, so this renames it (letters, digits, - or _)',
+      },
       off: { type: 'boolean', description: 'true: nothing on it is drawn or heard, in the preview, renders and exports alike' },
       solo: { type: 'boolean', description: 'true: while any track is solo, only what is on the solo tracks is drawn and heard' },
       muted: { type: 'boolean', description: 'true: nothing on it is heard (关闭原声)' },
       locked: { type: 'boolean', description: 'true: the timeline operations refuse to change what is on it' },
       sync: { type: 'boolean', description: 'false: ripples and inserts leave it alone (true, the default, takes the field out)' },
+      label: {
+        anyOf: [{ enum: [...LABELS] }, { type: 'null' }],
+        description: "A TSX track's label colour on the timeline, one of the eight labels; null: none",
+      },
     },
   },
   separate_audio: {
@@ -222,6 +230,11 @@ export const timelineEditInputs = {
         description:
           'Track compositions: a copy that lands on others of its track goes up to the nearest track free at its time, onto a new track on top when none is; nothing is covered (the Studio pastes so)',
       },
+      insert: {
+        type: 'boolean',
+        description:
+          'Track compositions (TSX), one element: the copy pushes what is at or after where it lands later by its length, on its track and the tracks that sync (cutting in two what it lands inside)',
+      },
     },
   },
   add_elements: {
@@ -246,7 +259,20 @@ export const timelineEditInputs = {
       start: { type: 'number', minimum: 0, description: 'Seconds where they start (the playhead, the drop time)' },
       end: { type: 'number', description: 'Seconds where a new element of a kind ends (default 3 s after start)' },
       text: { type: 'string', description: 'A new text says this (default "Text")' },
-      track: { type: 'string', description: 'Track compositions: the track they go on (default the top one); up to a free one when it is taken' },
+      track: {
+        type: 'string',
+        description: 'Track compositions: the track they go on (default the top unlocked one); up to a free one when it is taken, unless overwrite or insert',
+      },
+      overwrite: {
+        type: 'boolean',
+        description:
+          'Track compositions (TSX), layout after: each takes out what it lands on (trims what it covers in part, cuts in two what it covers in the middle)',
+      },
+      insert: {
+        type: 'boolean',
+        description:
+          'Track compositions (TSX), layout after: each pushes what is at or after where it lands later by its length, on its track and the tracks that sync (cutting in two what it lands inside)',
+      },
       row: { type: 'string', description: 'Layer compositions: the element they go just above (default on top)' },
     },
   },
@@ -489,7 +515,7 @@ export type TimelineEditResults = {
   separate_audio: { elements: string[]; added: string[]; tracks?: string[] };
   slip_elements: { elements: { element: string; in: number }[] };
   paste_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };
-  add_elements: { elements: TimedElement[]; compositions?: string[]; tracks?: string[] };
+  add_elements: { elements: TimedElement[]; compositions?: string[]; tracks?: string[]; removed?: string[]; moved?: TimedElement[] };
   transform_elements: { elements: string[] };
   add_track: { track: string; tracks: string[] };
   move_track: { tracks: string[] };

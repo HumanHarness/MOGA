@@ -1,7 +1,8 @@
 // A composition's format: its size and frame rate. Chosen when a composition is made (the tab bar's + → 新建合成) and
 // changed from the chip in the preview's header. Sizes come by shape (16:9, 9:16 for short video, 1:1, 4:5, 4:3) and
 // resolution (720p to 4K), or any width × height; the frame rate is a common one or any from 1 to 120. The frame rate
-// is how the preview steps and what a render writes. Its background is transparent (the preview shows its own panel
+// is how the preview steps and what a render writes. Its duration is seconds or whole frames ("1f": a one-frame
+// composition, exported as a picture). Its background is transparent (the preview shows its own panel
 // through; an MP4 shows black there) or any colour token or colour; a composition made before says none and paints the
 // surface, shown as that token here.
 import { computed, Scroll, Text, View } from 'nsh';
@@ -17,6 +18,7 @@ import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
 import { GuideLayer } from './guide';
 import { editJsonComposition } from './json-composition';
+import { exactFps } from '../../core/rate.ts';
 
 /** Shapes a composition can take; each offers its common sizes (short video is 9:16). */
 type Shape = 'wide' | 'tall' | 'square' | 'feed' | 'classic' | 'custom';
@@ -93,6 +95,16 @@ const w = scoped('1920');
 const h = scoped('1080');
 const fps = scoped('30');
 const ownFps = scoped('');
+/** How long it lasts, as typed: seconds (5) or frames (1f); and what it said when the dialog opened (edit). */
+const length = scoped('5');
+const hadLength = scoped('5');
+const LENGTH = /^\s*(\d+(?:\.\d+)?)\s*([fs]?)\s*$/;
+/** The duration as new_composition and set_format take it, or null when it is not one. */
+const lengthOf = (t: string): number | string | null => {
+  const m = LENGTH.exec(t);
+  if (!m || !(Number(m[1]) > 0)) return null;
+  return m[2] === 'f' ? `${Math.round(Number(m[1]))}f` : Number(m[1]);
+};
 const problem = scoped('');
 /** The background chosen, and the one the composition had (edit). */
 const ground = scoped(CLEAR);
@@ -109,6 +121,10 @@ export function openFormat(mode: 'new' | 'edit') {
   h.set(cur.split('x')[1]);
   fps.set(RATE_VALUES.includes(rate) ? rate : 'custom');
   ownFps.set(rate);
+  // one frame reads as 1f, anything longer in seconds
+  const was = mode === 'edit' && tl ? (Math.round(tl.duration * exactFps(tl.fps)) === 1 ? '1f' : String(+tl.duration.toFixed(3))) : '5';
+  length.set(was);
+  hadLength.set(was);
   problem.set('');
   ground.set(CLEAR);
   hadGround.set(CLEAR);
@@ -129,7 +145,7 @@ export function FormatDialog() {
     const [a, b] = sides();
     const okSide = (v: number) => Number.isInteger(v) && v >= 16 && v <= 7680 && v % 2 === 0;
     const okRate = rate() >= 1 && rate() <= 120;
-    return (formatDialog() === 'edit' || /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name())) && okSide(a) && okSide(b) && okRate;
+    return (formatDialog() === 'edit' || /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name())) && okSide(a) && okSide(b) && okRate && lengthOf(length()) !== null;
   });
   const pickShape = (v: Shape) => {
     shape.set(v);
@@ -154,9 +170,11 @@ export function FormatDialog() {
     const made = name();
     const comp = composition();
     const bg = ground().trim();
+    const duration = lengthOf(length())!;
+    const lengthChanged = length().trim() !== hadLength().trim();
     try {
       if (formatDialog() === 'new') {
-        await rpc('new_composition', { name: made, width, height, fps: f, background: bg || CLEAR }, w);
+        await rpc('new_composition', { name: made, width, height, fps: f, duration, background: bg || CLEAR }, w);
         await w.run(loadProject);
         w.run(() => {
           openTab({ kind: 'composition', name: made });
@@ -164,7 +182,7 @@ export function FormatDialog() {
         });
       } else {
         const had = hadGround();
-        await rpc('set_format', { composition: comp, width, height, fps: f }, w);
+        await rpc('set_format', { composition: comp, width, height, fps: f, ...(lengthChanged ? { duration } : {}) }, w);
         if (bg && bg !== had) await editJsonComposition(comp, (d) => void (d.meta = { ...d.meta, background: bg }), w);
         await w.run(refresh);
         w.run(() => tell(tr('format.changed', { name: comp, size: `${width}×${height}`, fps: String(f) })));
@@ -254,6 +272,22 @@ export function FormatDialog() {
             </View>
           ) : null}
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('format.fps_body')}</Text>
+        </View>
+        <View class="gap-(--space-2)">
+          <Text class={`tabular-nums ${label}`}>{tr('format.duration')}</Text>
+          <View class="flex-row items-center gap-(--space-2)">
+            <View class="w-40">
+              <TextField value={length()} onChange={length.set} label={tr('format.duration_label')} placeholder="5" testID="format-duration" />
+            </View>
+            <Chip
+              label={tr('format.one_frame')}
+              icon="image"
+              selected={lengthOf(length()) === '1f'}
+              onPress={() => length.set('1f')}
+              testID="format-one-frame"
+            />
+          </View>
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('format.duration_body')}</Text>
         </View>
         <View class="gap-(--space-2)">
           <Text class={label}>{tr('format.background')}</Text>

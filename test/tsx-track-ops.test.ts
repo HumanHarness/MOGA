@@ -1,0 +1,319 @@
+// The timeline operations on a track composition written in TSX (issue 1863; docs/decisions/timeline.md §5): insert,
+// overwrite and ripple on the clips of its <Track>s, the tracks themselves, and a video's sound separated onto one. The
+// fixture has a locked track (music) and a track a ripple leaves alone (titles, sync false): after every operation each
+// clip is on a track (I4), none of a track overlap (I5), titles and music are where they were (I6, I7), and a refused
+// operation leaves the file as it was.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { tmpProject } from './helpers.ts';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { parseTsx } from '../ops/tsx-parse.ts';
+import { lanes, overlapIn } from '../core/tsx-tracks.ts';
+import type { TsxEl } from '../core/tsx-tree.ts';
+
+const SOURCE = `export default (
+  <Composition id="film" timeline="tracks" width={1280} height={720} fps={30} duration={12}>
+    <Track id="main">
+      <Video id="a" src="media/a.mp4" start={0} duration={4} offset={0} />
+      <Video id="b" src="media/a.mp4" start={4} duration={4} offset={10} />
+      <Rect id="c" w={100} h={100} x={640} y={360} fill="#ffffff" start={8} duration={2} />
+    </Track>
+    <Track id="titles" sync={false}>
+      <Text id="t1" text="Hi" x={640} y={360} size={48} start={5} duration={2} />
+    </Track>
+    <Track id="music" locked={true} sync={false}>
+      <Audio id="m" src="media/m.mp3" start={0} duration={12} />
+    </Track>
+    <Track id="voice">
+      <Audio id="vo" src="media/vo.wav" start={6} duration={2} />
+    </Track>
+  </Composition>
+);
+`;
+
+function project() {
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  const file = path.join(dir, 'compositions', 'film.tsx');
+  fs.writeFileSync(file, SOURCE);
+  const ctx = createContext(dir);
+  const read = () => fs.readFileSync(file, 'utf8');
+  const tree = () => parseTsx(read());
+  const run = (name: string, i: Record<string, unknown>) => registry.run(name, { composition: 'film', ...i }, ctx);
+  /** Each clip as [track, start, end] in seconds. */
+  const where = () =>
+    Object.fromEntries(lanes(tree()).flatMap((l) => l.clips.map((c) => [c.id, [l.id, c.from / 30, c.to / 30]] as const))) as Record<
+      string,
+      [string, number, number]
+    >;
+  /** The clip ids of a track, in file order. */
+  const order = (track: string) =>
+    tree()
+      .root[0]!.children.find((t) => t.id === track)!
+      .children.map((c) => c.id);
+  const el = (track: string, id: string): TsxEl =>
+    tree()
+      .root[0]!.children.find((t) => t.id === track)!
+      .children.find((c) => c.id === id)!;
+  /** The invariants every operation keeps: I5 and the clips of a track in time order; titles and music untouched. */
+  const kept = () => {
+    const t = tree();
+    assert.equal(overlapIn(t), null);
+    for (const l of lanes(t))
+      assert.deepEqual(
+        order(l.id),
+        l.clips.map((c) => c.id),
+        `${l.id} is in time order`,
+      );
+    const w = where();
+    assert.deepEqual(w.m, ['music', 0, 12]);
+  };
+  const refused = async (name: string, i: Record<string, unknown>, why: RegExp) => {
+    const before = read();
+    await assert.rejects(run(name, i), why);
+    assert.equal(read(), before, `${name} was refused, yet the file changed`);
+  };
+  return { run, where, order, el, kept, refused, read, ctx };
+}
+
+test('a ripple delete closes the gap on the tracks that sync, and leaves titles alone', async () => {
+  const p = project();
+  const r = (await p.run('delete_elements', { elements: ['a'], ripple: true })) as { elements: string[]; moved: { element: string }[] };
+  assert.deepEqual(r.elements, ['a']);
+  assert.deepEqual(r.moved.map((m) => m.element).sort(), ['b', 'c', 'vo']);
+  const w = p.where();
+  assert.deepEqual(
+    [w.b, w.c, w.vo, w.t1],
+    [
+      ['main', 0, 4],
+      ['main', 4, 6],
+      ['voice', 2, 4],
+      ['titles', 5, 7],
+    ],
+  );
+  p.kept();
+});
+
+test('a ripple that would move a clip on a locked track is refused', async () => {
+  const p = project();
+  await p.run('set_track', { tracks: ['voice'], locked: true });
+  await p.refused('delete_elements', { elements: ['a'], ripple: true }, /`vo` is on track 4 \(`voice`\), which is locked/);
+  await p.refused('trim_elements', { elements: ['a'], edge: 'tail', by: 1, ripple: true }, /locked/);
+});
+
+test('a ripple that would close its gap past a clip sitting in it on a track that syncs is refused', async () => {
+  const p = project();
+  // vo (6 to 8) sits in b's time on voice; a clip after it there would jump over it
+  await p.run('add_elements', { items: [{ kind: 'shape' }], start: 9, end: 10, track: 'voice' });
+  await p.refused('delete_elements', { elements: ['b'], ripple: true }, /would move `shape` past `vo` on track 4 \(`voice`\)/);
+  // with voice out of sync, only main closes up
+  await p.run('set_track', { tracks: ['voice'], sync: false });
+  await p.run('delete_elements', { elements: ['b'], ripple: true });
+  assert.deepEqual(
+    [p.where().c, p.where().vo],
+    [
+      ['main', 4, 6],
+      ['voice', 6, 8],
+    ],
+  );
+  p.kept();
+});
+
+test('insert cuts what it lands inside and pushes the rest later on the tracks that sync', async () => {
+  const p = project();
+  const r = (await p.run('move_elements', { elements: ['c'], by: -180, insert: true })) as { elements: { element: string; start: number; end: number }[] };
+  assert.deepEqual(r.elements, [{ element: 'c', start: 2, end: 4 }]);
+  const w = p.where();
+  assert.deepEqual(
+    [w.a, w.c, w['a-2'], w.b, w.vo, w.t1],
+    [
+      ['main', 0, 2],
+      ['main', 2, 4],
+      ['main', 4, 6],
+      ['main', 6, 10],
+      ['voice', 8, 10],
+      ['titles', 5, 7],
+    ],
+  );
+  // the part after the cut shows on from where the first stopped
+  assert.equal(p.el('main', 'a-2').attrs.offset, '{2}');
+  assert.deepEqual(p.order('main'), ['a', 'c', 'a-2', 'b']);
+  p.kept();
+});
+
+test('overwrite onto another track trims what it covers in part', async () => {
+  const p = project();
+  const r = (await p.run('move_elements', { elements: ['t1'], by: -60, track: 'main', overwrite: true })) as { moved: { element: string }[] };
+  assert.deepEqual(r.moved.map((m) => m.element).sort(), ['a', 'b']);
+  const w = p.where();
+  assert.deepEqual(
+    [w.a, w.t1, w.b, w.c],
+    [
+      ['main', 0, 3],
+      ['main', 3, 5],
+      ['main', 5, 8],
+      ['main', 8, 10],
+    ],
+  );
+  // a head trimmed by overwrite shows from further in, so what is left of b stays at its time
+  assert.equal(p.el('main', 'b').attrs.offset, '{11}');
+  assert.deepEqual(p.order('titles'), []);
+  p.kept();
+});
+
+test('overwrite in the middle of a clip cuts it in two, and over a whole one takes it out', async () => {
+  const p = project();
+  await p.run('move_elements', { elements: ['t1'], by: 0, track: 'main', overwrite: true });
+  let w = p.where();
+  assert.deepEqual(
+    [w.b, w.t1, w['b-2']],
+    [
+      ['main', 4, 5],
+      ['main', 5, 7],
+      ['main', 7, 8],
+    ],
+  );
+  const r = (await p.run('paste_elements', { elements: ['c'], at: 5, track: 'main', overwrite: true })) as { removed: string[] };
+  assert.deepEqual(r.removed, ['t1']);
+  w = p.where();
+  assert.equal(w.t1, undefined);
+  assert.deepEqual(w['b-2'], ['main', 7, 8]);
+  p.kept();
+});
+
+test('a move onto a busy stretch is refused unless it overwrites or inserts', async () => {
+  const p = project();
+  await p.refused('move_elements', { elements: ['c'], by: -180 }, /would overlap on track 1 \(`main`\)/);
+  await p.refused('move_elements', { elements: ['t1'], by: 0, track: 'music' }, /track 3 \(`music`\) is locked/);
+  await p.refused('move_elements', { elements: ['m'], by: 30 }, /`m` is on track 3 \(`music`\), which is locked/);
+});
+
+test('a ripple trim keeps the clip where it starts and moves what comes after', async () => {
+  const p = project();
+  await p.run('trim_elements', { elements: ['a'], edge: 'tail', by: 1, ripple: true });
+  let w = p.where();
+  assert.deepEqual(
+    [w.a, w.b, w.c, w.vo, w.t1],
+    [
+      ['main', 0, 5],
+      ['main', 5, 9],
+      ['main', 9, 11],
+      ['voice', 7, 9],
+      ['titles', 5, 7],
+    ],
+  );
+  await p.run('trim_elements', { elements: ['b'], edge: 'head', by: '30f', ripple: true });
+  w = p.where();
+  // b keeps its start and shows from a second further in; what starts at or after it moves a second earlier
+  assert.deepEqual(
+    [w.b, w.c, w.vo],
+    [
+      ['main', 5, 8],
+      ['main', 8, 10],
+      ['voice', 6, 8],
+    ],
+  );
+  assert.equal(p.el('main', 'b').attrs.offset, '{11}');
+  p.kept();
+});
+
+test('a trim into the next clip is refused without ripple', async () => {
+  const p = project();
+  await p.refused('trim_elements', { elements: ['a'], edge: 'tail', by: 1 }, /`a` and `b` would overlap.*ripple/);
+});
+
+test('split keeps both halves on the track, with an id unique in the composition', async () => {
+  const p = project();
+  const r = (await p.run('split_element', { element: 'b', at: 6 })) as { added: string };
+  assert.equal(r.added, 'b-2');
+  assert.deepEqual(p.order('main'), ['a', 'b', 'b-2', 'c']);
+  assert.deepEqual(p.where()['b-2'], ['main', 6, 8]);
+  await p.refused('split_element', { element: 'm', at: 6 }, /locked/);
+});
+
+test('add_elements lands on a track: up to a free one, or inserting', async () => {
+  const p = project();
+  const free = (await p.run('add_elements', { items: [{ kind: 'shape' }], start: 1, end: 3 })) as { elements: { element: string }[] };
+  // the top unlocked track is voice, free over 1 to 3
+  assert.deepEqual(p.where()[free.elements[0]!.element], ['voice', 1, 3]);
+  const up = (await p.run('add_elements', { items: [{ kind: 'shape' }], start: 1, end: 3, track: 'main' })) as { elements: { element: string }[] };
+  // main is taken there: up to the nearest free track, titles
+  assert.deepEqual(p.where()[up.elements[0]!.element], ['titles', 1, 3]);
+  await p.run('add_elements', { items: [{ kind: 'text' }], start: 4, end: 5, track: 'main', insert: true });
+  const w = p.where();
+  assert.deepEqual(
+    [w.b, w.c, w.t1],
+    [
+      ['main', 5, 9],
+      ['main', 9, 11],
+      ['titles', 5, 7],
+    ],
+  );
+  await p.refused('add_elements', { items: [{ kind: 'text' }], start: 4, track: 'music' }, /locked/);
+  p.kept();
+});
+
+test('paste_elements onto a track: refused over another, up to a free track, or inserting', async () => {
+  const p = project();
+  await p.refused('paste_elements', { elements: ['c'], at: 0 }, /would overlap/);
+  const free = (await p.run('paste_elements', { elements: ['c'], at: 0, free: true })) as { elements: { element: string }[] };
+  assert.deepEqual(p.where()[free.elements[0]!.element], ['titles', 0, 2]);
+  const ins = (await p.run('paste_elements', { elements: ['c'], at: 0, insert: true })) as { elements: { element: string }[] };
+  const w = p.where();
+  assert.deepEqual(
+    [w[ins.elements[0]!.element], w.a, w.vo],
+    [
+      ['main', 0, 2],
+      ['main', 2, 6],
+      ['voice', 8, 10],
+    ],
+  );
+  p.kept();
+});
+
+test('tracks are added, moved, set and deleted, and a locked or last one is kept', async () => {
+  const p = project();
+  const added = (await p.run('add_track', { at: 1, name: 'broll' })) as { track: string; tracks: string[] };
+  assert.deepEqual(added, { track: 'broll', tracks: ['main', 'broll', 'titles', 'music', 'voice'] });
+  assert.deepEqual(await p.run('move_track', { track: 'voice', to: 0 }), { tracks: ['voice', 'main', 'broll', 'titles', 'music'] });
+  await p.run('set_track', { tracks: ['broll'], sync: false, label: 'teal', muted: true });
+  let broll = parseTsx(p.read()).root[0]!.children.find((t) => t.id === 'broll')!;
+  assert.deepEqual(broll.attrs, { label: '"teal"', muted: '{true}', sync: '{false}' });
+  await p.run('set_track', { tracks: ['broll'], sync: true, muted: false, label: null, name: 'cutaways' });
+  broll = parseTsx(p.read()).root[0]!.children.find((t) => t.id === 'cutaways')!;
+  assert.deepEqual(broll.attrs, {});
+  await p.refused('delete_track', { track: 'music' }, /locked/);
+  assert.deepEqual(await p.run('delete_track', { track: 'voice' }), { tracks: ['main', 'cutaways', 'titles', 'music'], removed: ['vo'] });
+  await p.refused('add_track', { name: '旁白' }, /called by its id/);
+});
+
+test("separate_audio puts a video's sound on a new track under it and mutes the video", async () => {
+  const p = project();
+  const r = (await p.run('separate_audio', { elements: ['b'] })) as { added: string[]; tracks: string[] };
+  assert.deepEqual(r.added, ['b-audio']);
+  assert.equal(r.tracks.length, 1);
+  const [track, start, end] = p.where()['b-audio']!;
+  assert.deepEqual([start, end], [4, 8]);
+  assert.equal(lanes(parseTsx(p.read()))[0]!.id, track, 'the new track is right under main');
+  assert.equal(p.el(track, 'b-audio').attrs.offset, '{10}');
+  assert.equal(p.el('main', 'b').attrs.muted, '{true}');
+  await p.refused('separate_audio', { elements: ['b'] }, /already muted/);
+  // the next one goes on that track, free over its time
+  const again = (await p.run('separate_audio', { elements: ['a'] })) as { tracks?: string[] };
+  assert.equal(again.tracks, undefined);
+  assert.equal(p.where()['a-audio']![0], track);
+  p.kept();
+});
+
+test('no operation changes what is on a locked track (I7)', async () => {
+  const p = project();
+  await p.refused('set_param', { element: 'm', name: 'volume', value: 0.5 }, /track 3 \(`music`\) is locked/);
+  await p.refused('slip_elements', { elements: ['m'], by: 30 }, /locked/);
+  // switching the track itself is not a change to what is on it
+  await p.run('set_track', { tracks: ['music'], muted: true });
+  await p.run('set_track', { tracks: ['music'], locked: false });
+  await p.run('set_param', { element: 'm', name: 'volume', value: 0.5 });
+});
