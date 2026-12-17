@@ -1286,6 +1286,7 @@ impl Painter {
                     balance,
                     hug,
                     mark,
+                    marks,
                     mark_color,
                     mark_progress,
                     stretch,
@@ -1305,7 +1306,9 @@ impl Painter {
                     let (stroke, edge) = paint_of(stroke.as_deref());
                     let outlined = stroke.filter(|_| *stroke_width > 0.0);
                     // a transparent text with an outline is drawn hollow
-                    let Some(brush) = fill.or(outlined.map(|_| [0.0; 4])) else {
+                    let Some(brush) = fill
+                        .or_else(|| (outlined.is_some() || !marks.is_empty()).then_some([0.0; 4]))
+                    else {
                         continue;
                     };
                     if place.opacity <= 0.0 {
@@ -1334,6 +1337,7 @@ impl Painter {
                         unit_mask: *unit_mask,
                         balance: *balance,
                         hug: *hug,
+                        marks,
                         mark: mark.map(|[a, b]| {
                             (
                                 a..b,
@@ -1523,6 +1527,7 @@ impl Painter {
             unit_mask: false,
             balance: *balance,
             hug: *hug,
+            marks: &[],
             mark: None,
             stretch: *stretch,
             tabular: *tabular,
@@ -1636,6 +1641,7 @@ impl Painter {
             unit_mask: false,
             balance: *balance,
             hug: *hug,
+            marks: &[],
             mark: None,
             stretch: *stretch,
             tabular: *tabular,
@@ -1716,7 +1722,7 @@ impl Painter {
         parent: Affine,
         place: &Place,
         s: TextStyle,
-        along: Option<(&BezPath, f64)>,
+        along: Option<(&BezPath, scene::PathOffset)>,
     ) {
         // typed out: the characters not yet typed take no room (unless held), so a centred line grows from its centre
         let typed = s.typed.map(|n| n.max(0.0));
@@ -1928,17 +1934,20 @@ impl Painter {
                     }
                 }
                 // each glyph's place in the text, for a split text's units
-                let starts: Vec<(usize, f32)> =
-                    if unit_of.is_empty() && char_at.is_empty() && s.mark.is_none() {
-                        vec![]
-                    } else {
-                        r.visual_clusters()
-                            .flat_map(|c| {
-                                let (at, adv) = (c.text_range().start, c.advance());
-                                c.glyphs().map(move |_| (at, adv))
-                            })
-                            .collect()
-                    };
+                let starts: Vec<(usize, f32)> = if unit_of.is_empty()
+                    && char_at.is_empty()
+                    && s.mark.is_none()
+                    && s.marks.is_empty()
+                {
+                    vec![]
+                } else {
+                    r.visual_clusters()
+                        .flat_map(|c| {
+                            let (at, adv) = (c.text_range().start, c.advance());
+                            c.glyphs().map(move |_| (at, adv))
+                        })
+                        .collect()
+                };
                 for (gi, g) in run.positioned_glyphs().enumerate() {
                     let gi = base + gi;
                     tally.glyphs += 1;
@@ -2091,8 +2100,12 @@ impl Painter {
                         soft = blur;
                     }
                     // a marked glyph turns to the mark's colour as its underline runs (color-mix in sRGB)
-                    let (brush, glyph_paint) = match (&s.mark, starts.get(gi)) {
-                        (Some((range, _, k)), Some(&(byte, _)))
+                    let marked = starts
+                        .get(gi)
+                        .and_then(|(byte, _)| s.marks.iter().find(|m| m.range.contains(byte)));
+                    let (brush, glyph_paint) = match (marked, &s.mark, starts.get(gi)) {
+                        (Some(mark), ..) => (mark.color, None),
+                        (_, Some((range, _, k)), Some(&(byte, _)))
                             if range.contains(&byte) && s.mark_fill =>
                         {
                             match s.mark_text {
@@ -2100,7 +2113,7 @@ impl Painter {
                                 _ => (run_brush, paint),
                             }
                         }
-                        (Some((range, c, k)), Some(&(byte, _)))
+                        (_, Some((range, c, k)), Some(&(byte, _)))
                             if range.contains(&byte) && *k > 0.0 =>
                         {
                             (
@@ -2573,6 +2586,7 @@ struct TextStyle<'a> {
     hug: bool,
     /// a run marked: its bytes, its colour, how far it has turned to it and its underline has run (0–1)
     mark: Option<(std::ops::Range<usize>, Rgba, f32)>,
+    marks: &'a [scene::TextMark],
     stretch: Option<f64>,
     tabular: bool,
     /// its outline's colour and width
@@ -2589,7 +2603,7 @@ struct TextStyle<'a> {
 }
 
 /// Where each glyph of a text running along a path goes: its middle at its distance along the line, from the point
-/// `offset` (a share of the path's length) where the text's `align` point sits, turned to the path, its baseline on it
+/// `offset` (a fraction or pixels) where the text's `align` point sits, turned to the path, its baseline on it
 /// (a later line's that much further out).
 struct Along {
     flat: format::Flat,
@@ -2600,7 +2614,7 @@ struct Along {
 impl Along {
     fn new(
         path: &BezPath,
-        offset: f64,
+        offset: scene::PathOffset,
         alignment: Alignment,
         box_w: f64,
         layout: &parley::Layout<Rgba>,
@@ -2616,9 +2630,9 @@ impl Along {
             .next()
             .map_or(0.0, |l| l.metrics().baseline as f64);
         Self {
-            from: offset * flat.length() - anchor,
+            from: offset.distance(flat.length()) - anchor,
             flat,
-            base,
+            base: base - offset.shift,
         }
     }
 

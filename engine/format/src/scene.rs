@@ -54,6 +54,26 @@ fn thirty() -> f64 {
     30.0
 }
 
+#[derive(Debug)]
+pub struct TextMark {
+    pub range: std::ops::Range<usize>,
+    pub color: crate::Rgba,
+}
+
+/// The alignment point along a text path, and the baseline across it in local pixels.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct PathOffset {
+    pub fraction: f64,
+    pub pixels: f64,
+    pub shift: f64,
+}
+
+impl PathOffset {
+    pub fn distance(self, length: f64) -> f64 {
+        self.fraction * length + self.pixels
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Item {
@@ -173,6 +193,8 @@ pub enum Item {
         /// high at the foot of its line for that share of each line it is on (a highlighter running under it)
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mark: Option<[usize; 2]>,
+        #[serde(skip)]
+        marks: Vec<TextMark>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mark_color: Option<String>,
         #[serde(default)]
@@ -209,9 +231,8 @@ pub enum Item {
         /// on it at its distance along the line, turned to the path, its baseline on it
         #[serde(skip)]
         path: Option<std::sync::Arc<kurbo::BezPath>>,
-        /// where along the path its `align` point is, as a share of the path's length; a closed path loops
-        #[serde(default)]
-        path_offset: f64,
+        #[serde(skip)]
+        path_offset: PathOffset,
     },
     /// A w × h box drawn by its own fragment shader (`crate::shader`): `frag` at `resolution` of its pixels, seconds
     /// `time` into its element, each uniform it declares from `uniforms` (by name; a colour as straight sRGB 0–1)

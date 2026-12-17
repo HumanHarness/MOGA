@@ -578,6 +578,7 @@ pub struct Node {
 mod camera_path;
 mod cameras;
 mod controls;
+mod text_marks;
 
 impl Compiler<'_, '_> {
     /// A `<Draw>` or `<Output>`: its id and the nodes its `in` names, `ref("id")` each.
@@ -1967,6 +1968,8 @@ pub enum Value {
     Points(Arc<Vec<[f64; 3]>>),
     Dash(Arc<[f64]>),
     Taper(Arc<Taper>),
+    Marks(Arc<Vec<(String, String)>>),
+    Pixels(f64),
 }
 
 #[derive(Debug, Clone)]
@@ -3677,6 +3680,7 @@ pub struct Motion {
 #[serde(rename_all = "lowercase")]
 pub enum Type {
     Number,
+    Marks,
     /// a component's list of strings: `items: { type: "list", default: ["a", "b"] }`, which `items.map(…)` draws
     /// once for each
     List,
@@ -4023,6 +4027,7 @@ const TEXT: &[Spec] = &[
     // a run of its words marked (the first place they are found): in markColor as markProgress goes 0 → 1, a line
     // in markColor running under them
     p("mark", Type::String, false, None),
+    p("marks", Type::Marks, false, None),
     p("markColor", Type::Color, false, None),
     p("markProgress", Type::Number, true, Some((0.0, 1.0))),
     // how thick its line is, times its own: 0 colours the run with no line
@@ -4049,6 +4054,7 @@ const TEXT: &[Spec] = &[
     // where each unit scales and turns about, down its line's box: 0 its top, 1 its foot
     p("unitOriginY", Type::Number, false, Some((-2.0, 3.0))),
     p("pathOffset", Type::Number, true, None),
+    p("baselineShift", Type::Number, true, None),
 ];
 const COMP: &[Spec] = &[
     p("width", Type::Number, false, Some((1.0, 16384.0))),
@@ -7263,6 +7269,15 @@ impl Compiler<'_, '_> {
                     }
                 }
             }
+            Type::Number if spec.name == "pathOffset" && v.trim().ends_with("px") => {
+                match v.trim().strip_suffix("px")?.trim().parse::<f64>() {
+                    Ok(px) if px.is_finite() => Some(Param::Fixed(Value::Pixels(px))),
+                    _ => {
+                        self.type_error(span, spec, el, v);
+                        None
+                    }
+                }
+            }
             Type::Number => {
                 let n = v.trim().trim_end_matches("px").trim().parse::<f64>();
                 match n {
@@ -7298,7 +7313,7 @@ impl Compiler<'_, '_> {
                     }
                 }
             }
-            Type::Bool | Type::Layout | Type::Dash => {
+            Type::Bool | Type::Layout | Type::Dash | Type::Marks => {
                 self.type_error(span, spec, el, &format!("\"{v}\""));
                 None
             }
@@ -7782,6 +7797,9 @@ impl Compiler<'_, '_> {
             }
             Expression::ArrayExpression(arr) if spec.ty == Type::PathData => {
                 self.outline_keys(arr, spec, el, path)
+            }
+            Expression::ArrayExpression(arr) if spec.ty == Type::Marks => {
+                self.text_marks(arr, el, path)
             }
             Expression::ArrayExpression(arr) if spec.ty == Type::List => self
                 .list(arr, el)
@@ -10277,6 +10295,7 @@ fn type_name(t: Type) -> &'static str {
         Type::Number => "number",
         Type::String => "string",
         Type::List => "list of strings",
+        Type::Marks => "an array of {text, color} pairs",
         Type::Color => "colour",
         Type::Bool => "true or false",
         Type::Layout => "a layout target as ref(…)",
@@ -10424,6 +10443,11 @@ impl Comp {
     /// The frame at `t`, a text's size (for a `<Row>` and `size()`) and its glyphs (for an `<Outline>`) by `lay`: the
     /// painter that will draw it, so the layout is the one drawn.
     pub fn frame_lay(&self, t: f64, lay: &mut dyn Lay) -> Frame {
+        self.with_lay(lay, |measure| self.sampled(t, Some(measure)))
+    }
+
+    /// Sample a frame or query its bounds with the same glyphs and measurements as the painter.
+    pub fn with_lay<R>(&self, lay: &mut dyn Lay, sample: impl FnOnce(&Measure) -> R) -> R {
         let cell = std::cell::RefCell::new(lay);
         let outline = |item: &Item| cell.borrow_mut().outline(item);
         let outline: &(dyn Fn(&Item) -> BezPath + '_) = &outline;
@@ -10438,10 +10462,7 @@ impl Comp {
             }
         }
         let _restore = Restore(OUTLINER.with(|o| o.replace(Some(erased))));
-        self.sampled(
-            t,
-            Some(&|item: &Item, run: Option<[usize; 2]>| cell.borrow_mut().laid(item, run)),
-        )
+        sample(&|item: &Item, run: Option<[usize; 2]>| cell.borrow_mut().laid(item, run))
     }
 
     /// Where the elements named are drawn at `t` (core/preview-boxes.ts `boxes`); one not drawn is left out.
@@ -10561,15 +10582,16 @@ pub trait Lay {
 
 /// A text's glyphs as one outline, by the painter drawing this frame; without one (a check, a test) each character as
 /// its box, as `Cx::text_size` estimates it.
-fn text_outline(item: &Item) -> BezPath {
+pub(crate) fn text_outline(item: &Item) -> BezPath {
     if let Some(f) = OUTLINER.with(|o| o.get()) {
-        // SAFETY: set only by `Comp::frame_lay` for as long as the closure it points at is borrowed by that call
+        // SAFETY: set only by `Comp::with_lay` for as long as the closure it points at is borrowed by that call
         let f = unsafe { &*f };
         return f(item);
     }
     let Item::Text {
         text,
         size,
+        align,
         path,
         path_offset,
         ..
@@ -10582,14 +10604,18 @@ fn text_outline(item: &Item) -> BezPath {
     // on a path: each character's middle along it from the offset, the first line's foot on it
     let along = path.as_deref().map(|p| {
         let flat = Flat::new(p);
-        (path_offset * flat.length(), flat)
+        (path_offset.distance(flat.length()), flat)
     });
     let foot = lines.len() as f64 * h / 2.0 - h * 0.9;
     let mut out = BezPath::new();
     for (row, line) in lines.iter().enumerate() {
         let em = |c: char| if (c as u32) >= 0x2e80 { 1.0 } else { 0.55 } * size;
         let width: f64 = line.chars().map(em).sum();
-        let mut x = -width / 2.0;
+        let mut x = match (along.is_some(), align.as_deref()) {
+            (true, Some("left" | "start")) => 0.0,
+            (true, Some("right" | "end")) => -width,
+            _ => -width / 2.0,
+        };
         let y = row as f64 * h - lines.len() as f64 * h / 2.0;
         for c in line.chars() {
             let rect = kurbo::Rect::new(x, y + h * 0.2, x + em(c) * 0.9, y + h * 0.9);
@@ -10602,7 +10628,7 @@ fn text_outline(item: &Item) -> BezPath {
                     Some((p, turn)) => {
                         kurbo::Affine::translate(p.to_vec2())
                             * kurbo::Affine::rotate(turn)
-                            * kurbo::Affine::translate((-rect.center().x, foot))
+                            * kurbo::Affine::translate((-rect.center().x, foot + path_offset.shift))
                     }
                     None => continue,
                 },
@@ -12564,7 +12590,9 @@ impl Node {
                     OUTLINER.with(|o| o.get().is_some()) as u64,
                     path_key(align.as_deref().unwrap_or("")),
                     on.as_ref().map_or(0, |(_, k)| *k),
-                    path_offset.to_bits(),
+                    path_offset.fraction.to_bits(),
+                    path_offset.pixels.to_bits(),
+                    path_offset.shift.to_bits(),
                 ];
                 key.extend(m.as_coeffs().map(f64::to_bits));
                 let key = key_of(&key);
@@ -12827,6 +12855,7 @@ impl Node {
                 balance: false,
                 hug: false,
                 mark: None,
+                marks: vec![],
                 mark_color: None,
                 mark_progress: 1.0,
                 stretch: if own("stretch") { stretch } else { *st0 },
@@ -12843,15 +12872,21 @@ impl Node {
                 mark_fill: false,
                 mark_text: None,
                 path: None,
-                path_offset: 0.0,
+                path_offset: Default::default(),
             }
         })
     }
 
     fn own_text_item(&self, place: Place, t: At) -> Item {
+        let text = self.text(t);
+        let mark = self.str("mark").filter(|m| !m.is_empty()).and_then(|m| {
+            let m = collapse_spaces(&m);
+            text.find(&m).map(|i| [i, i + m.len()])
+        });
         Item::Text {
             place,
-            text: self.text(t),
+            marks: self.text_marks(&text),
+            text,
             family: family(&self.str_in("font", t).unwrap_or_else(|| "sans".into())),
             size: self.num("size", t, 48.0),
             weight: self.num("weight", t, 700.0),
@@ -12874,10 +12909,7 @@ impl Node {
             unit_mask: self.bool("unitMask"),
             balance: self.bool("balance"),
             hug: self.bool("hug"),
-            mark: self.str("mark").filter(|m| !m.is_empty()).and_then(|m| {
-                let (text, m) = (self.text(t), collapse_spaces(&m));
-                text.find(&m).map(|i| [i, i + m.len()])
-            }),
+            mark,
             mark_color: self.color("markColor", t),
             mark_progress: self.num("markProgress", t, 1.0).clamp(0.0, 1.0),
             stretch: self.prop("stretch").map(|_| self.num("stretch", t, 100.0)),
@@ -12894,7 +12926,14 @@ impl Node {
             mark_fill: self.str("markStyle").as_deref() == Some("fill"),
             mark_text: self.color("markText", t),
             path: None,
-            path_offset: self.num("pathOffset", t, 0.0),
+            path_offset: crate::scene::PathOffset {
+                fraction: self.num("pathOffset", t, 0.0),
+                pixels: match self.prop("pathOffset") {
+                    Some(Param::Fixed(Value::Pixels(px))) => *px,
+                    _ => 0.0,
+                },
+                shift: self.num("baselineShift", t, 0.0),
+            },
         }
     }
 
@@ -13736,7 +13775,7 @@ impl Node {
                         _ => bw / 2.0,
                     };
                     let first = runs.first().map_or(0.0, |u| u.at[1] + u.at[3] / 2.0);
-                    (path_offset * flat.length() - anchor, first, flat)
+                    (path_offset.distance(flat.length()) - anchor, first, flat)
                 });
                 for (k, u) in runs.into_iter().enumerate() {
                     let [x, y, w, h] = u.at;
@@ -13747,7 +13786,10 @@ impl Node {
                             };
                             kurbo::Affine::translate(p.to_vec2())
                                 * kurbo::Affine::rotate(turn)
-                                * kurbo::Affine::translate((0.0, y + h / 2.0 - first - 0.35 * size))
+                                * kurbo::Affine::translate((
+                                    0.0,
+                                    y + h / 2.0 - first - 0.35 * size + path_offset.shift,
+                                ))
                         }
                         None => kurbo::Affine::translate((ox + x + w / 2.0, oy + y + h / 2.0)),
                     };
