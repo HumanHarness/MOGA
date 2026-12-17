@@ -206,4 +206,4 @@ what they are everywhere: `start` and `end` in the composition, `in` for what pl
 overwrite are arguments and operations that write these times ([studio](studio.md#timeline)); the document never
 stores "after the one before". A composition without `timeline` draws its elements in order, as now. A composition
 written with `sequence: true` and `attach` is migrated into this form (track 1 for its parts, the tracks above for what
-was attached), and neither is written again ([studio](studio.md#timeline)).
+was attached), and neither is written again ([studio](studio.md#timeline)). In TSX a track is a `<Track>` element holding its clips ([TSX format: track compositions](tsx-format.md#tracks)).

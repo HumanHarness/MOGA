@@ -25,7 +25,7 @@ export function tsxSounds(tree: TsxTree): Sound[] {
     const inside = parentSolo || el.attrs.solo === '{true}';
     const at = start + number(el, 'start');
     if (!Number.isFinite(at) || at < start || at >= end) return;
-    if (el.tag === 'Composition' || el.tag === 'Group' || el.tag === 'Layer') {
+    if (el.tag === 'Composition' || el.tag === 'Group' || el.tag === 'Layer' || el.tag === 'Track') {
       const until = Math.min(end, at + number(el, 'duration', Infinity));
       if (number(el, 'speed', 1) !== 1 || number(el, 'offset') !== 0 || el.attrs.time !== undefined || !(until > at)) return;
       for (const child of el.children) visit(child, at, until, inside);
