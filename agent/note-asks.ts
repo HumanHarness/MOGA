@@ -1,10 +1,11 @@
 // What the notes a message hands over ask of the agent beyond their words (docs/decisions/feedback.md#note-skill): a
 // note that names a skill (a / in the Studio, kept as skill:<name>) asks for that skill, and a picture it names
-// (media:<path>) is a reference to look at. Every engine hears a person as text, so a picture reaches it through look.
+// (media:<id>, or media:<path> in notes written before ids) is a reference to look at. Every engine hears a person as text, so a picture reaches it through look.
 import { notesOf } from '../ops/feedback.ts';
 import type { Project } from '../ops/project.ts';
 import type { NoteReply } from '../core/types.ts';
 import { mediaKind } from '../ops/references.ts';
+import { filePath } from '../ops/media-ids.ts';
 /** A quote as a message carries it (agent/chat.ts Quote): only a note's are read. */
 type Quoted = { kind: string; composition?: string; on?: string; id?: string };
 
@@ -16,7 +17,7 @@ export function noteAsks(p: Project, quotes: Quoted[] = []): { skills: string[];
   );
   const mentions = notes.flatMap((n) => [...(n.mentions ?? []), ...(n.thread ?? []).flatMap((r) => r.mentions ?? [])]);
   const skills = [...new Set(mentions.filter((k) => k.startsWith('skill:')).map((k) => k.slice('skill:'.length)))];
-  const pictures = [...new Set(mentions.filter((k) => k.startsWith('media:') && mediaKind(k) === 'image'))];
+  const pictures = [...new Set(mentions.filter((k) => k.startsWith('media:') && mediaKind(filePath(p.dir, k.slice('media:'.length))) === 'image'))];
   return {
     skills,
     look: pictures.length

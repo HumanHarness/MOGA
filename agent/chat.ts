@@ -21,6 +21,7 @@ import * as versions from '../ops/history.ts';
 import { thisDevice, type Device } from '../ops/device.ts';
 import { readOr, throttled, writeWhole } from './chat-files.ts';
 import { mediaKind, probeReference } from '../ops/references.ts';
+import { filePath } from '../ops/media-ids.ts';
 import { describedLine, descriptionOf, readDescriptions, shownIn } from '../ops/descriptions.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
 import { CITING, documentRef, GUIDE, siteRef } from './ref-material.ts';
@@ -515,7 +516,7 @@ export class Chats {
         return e ? `<${tag} kind="example" ${exampleAttrs(e)}>${e.note}</${tag}>` : `<${tag} kind="example" id="${r.id}"/>`;
       }
       if (r.kind === 'reference') {
-        const v = probeReference(this.project.dir, r.id);
+        const v = probeReference(this.project.dir, filePath(this.project.dir, r.id));
         const es = lib.examples({ reference: v.path });
         const d = v.path.startsWith('media/') ? descriptionOf(this.project, v.path) : undefined;
         return `<${tag} kind="reference" path="${esc(v.path)}" duration="${v.duration}" size="${v.width}x${v.height}" fps="${v.fps}">${d ? '\n  ' + describedLine(d) : ''}${es
@@ -571,10 +572,9 @@ export class Chats {
         if (block) return `<${tag} kind="element" composition="${of}">\n  ${block}\n</${tag}>`;
       }
       if (r.kind === 'media') {
-        const d = descriptionOf(this.project, r.id);
-        return d
-          ? `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}">${describedLine(d)}</${tag}>`
-          : `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}" described="no"/>`;
+        const at = filePath(this.project.dir, r.id); // its id (media:<id>, kept through a move) or its path
+        const d = descriptionOf(this.project, at);
+        return `<${tag} kind="media" path="${esc(at)}" type="${mediaKind(at) ?? ''}"${d ? `>${describedLine(d)}</${tag}>` : ' described="no"/>'}`;
       }
       if (r.kind === 'note' && r.composition) {
         const n = notesOf(this.project, r.composition).find((x) => x.id === r.id);

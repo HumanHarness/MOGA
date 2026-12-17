@@ -5,17 +5,16 @@
 import { computed, Scroll, Text, View, type JSX } from 'nsh';
 import { fileUrl, type Who } from '../api';
 import { Picture } from '../ui/surface';
-import { IMAGE } from './draft';
 import { ago } from './home-cards';
-import { NoteMentions } from './note-mentions';
+import { NoteMentions, pictureFiles } from './note-mentions';
 import { nameOf, WhoAvatar } from './people';
 import { ReplyText } from './reply-mentions';
 
 const WORDS = 'text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground';
 
-/** The reference pictures among what a message points at (pasted or picked into its words, media:<path>). */
+/** The reference pictures among what a message points at (pasted or picked into its words, media:<id>). */
 export function Pictures(props: { keys?: readonly string[]; testID?: string }) {
-  const paths = computed(() => (props.keys ?? []).filter((k) => k.startsWith('media:') && IMAGE.test(k)).map((k) => k.slice(6)));
+  const paths = computed(() => pictureFiles(props.keys));
   return (
     <If when={paths().length}>
       <Scroll horizontal contentClass="flex-row gap-(--space-2)" testID={props.testID ?? 'thread-pictures'}>
