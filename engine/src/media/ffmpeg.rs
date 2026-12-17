@@ -454,6 +454,16 @@ mod tests {
             .status()
             .unwrap();
         assert!(made.success());
+        // the file holds the codes as made: its Y′ row as stored, not converted on the way out
+        let stored = Command::new("ffmpeg")
+            .args(["-v", "error", "-i"])
+            .arg(&path)
+            .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-"])
+            .output()
+            .unwrap()
+            .stdout;
+        let code = |x: usize| u16::from_le_bytes([stored[x * 2], stored[x * 2 + 1]]);
+        assert_eq!((code(0), code(63)), (64, 1009), "the clip as made");
         let log = crate::colour::Source::interpret("slog3-sgamut3cine").unwrap();
         let mut clip = Ffmpeg::default().open_clip(&path, Some(log)).unwrap();
         let p = clip.frame(0).unwrap();
