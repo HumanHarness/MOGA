@@ -6,6 +6,9 @@ const rec = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (
 
 /** Operations that change a composition: a turn that ran one is linted at its end. */
 export const EDITS = /^(edit_elements|link_value|set_|patch_|put_composition|add_|new_composition|move_|stagger_|nest_|use_template|restore|undo|redo|remove)/;
+/** A call that can finish the request with its reply (REPLY in toolset.ts): an operation that changes a composition,
+ * or a write of the agent's file tools (the composition's file, issue #1856). */
+export const endsWith = (name: string) => EDITS.test(name) || /^(write|edit)$/.test(name);
 /** How many times a turn's end lint sends errors back before the turn ends anyway. */
 export const LINT_ROUNDS = 2;
 /** What a turn changed since its last lint: composition → the layers its edits named (null: any). */

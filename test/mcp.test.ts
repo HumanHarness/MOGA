@@ -12,11 +12,12 @@ import { REPLACED, STUDIO_ONLY } from '../agent/toolset.ts';
 import { MCP_CORE } from '../mcp/server.ts';
 
 test('MCP lists one tool per job: every operation but the Studio-only ones and those another covers, with its schema and what it does to the world', async () => {
+  const dir = tmpProject();
   const client = new Client({ name: 'moga-test', version: '0' });
   await client.connect(
     new StdioClientTransport({
       command: process.execPath,
-      args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', tmpProject()],
+      args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', dir],
       env: { ...(process.env as Record<string, string>), MOGA_MCP_TOOLS: 'all' },
     }),
   );
@@ -35,7 +36,9 @@ test('MCP lists one tool per job: every operation but the Studio-only ones and t
     assert.equal(hints('jobs')!.readOnlyHint, false);
     assert.equal(hints('export_item')!.readOnlyHint, false);
     assert.deepEqual(hints('remove'), { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false });
-    assert.equal(hints('edit_elements')!.idempotentHint, true);
+    assert.equal(hints('put_composition')!.idempotentHint, true);
+    // the element-by-element edits are the person's: an agent edits the composition's file
+    assert.ok(!tools.some((t) => t.name === 'edit_elements'));
     assert.equal(hints('hub_import')!.openWorldHint, true);
     assert.equal(hints('search')!.readOnlyHint, true);
     // one that another covers still runs when named
@@ -50,7 +53,11 @@ test('MCP lists one tool per job: every operation but the Studio-only ones and t
     const bad = await client.callTool({ name: 'get_asset', arguments: { name: 'missing' } });
     assert.equal(bad.isError, true);
     // what it changes waits for review as one batch, named after the program that connected
-    await client.callTool({ name: 'set_tsx_attr', arguments: { path: 'compositions/teaser.tsx', element: 'logo', attr: 'size', value: '{200}' } });
+    const teaser = path.join(dir, 'compositions/teaser.tsx');
+    await client.callTool({
+      name: 'put_composition',
+      arguments: { name: 'teaser', tsx: fs.readFileSync(teaser, 'utf8').replace('Tobs teaser', 'Tobs teaser!') },
+    });
     const waiting = await client.callTool({ name: 'pending_changes', arguments: {} });
     const history = await client.callTool({ name: 'history', arguments: { pending: true } });
     assert.deepEqual(history.content, waiting.content);
@@ -59,7 +66,7 @@ test('MCP lists one tool per job: every operation but the Studio-only ones and t
     assert.equal(batch.surface, 'mcp');
     assert.deepEqual(
       batch.pending.map((u: { id: string }) => u.id),
-      ['c:teaser/endcard/endcard-look/endcard-frame/endcard-world/logo@idle/logo'],
+      ['c:teaser'],
     );
   } finally {
     await client.close();
@@ -226,19 +233,23 @@ test('an edit answers an outside agent with ok and what it needs next, never the
   assert.deepEqual(compactEdit(undefined, undefined, undefined, ['v1', 'v2']), { ok: true, commit: 'v2', commits: ['v1', 'v2'] });
 
   // through the server: success is short, a failure says why
+  const project = tmpProject();
   const client = new Client({ name: 'moga-test', version: '0' });
   await client.connect(
     new StdioClientTransport({
       command: process.execPath,
-      args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', tmpProject()],
+      args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', project],
       env: { ...(process.env as Record<string, string>), MOGA_MCP_TOOLS: 'all' },
     }),
   );
   try {
     const text = (r: Record<string, unknown>) => (r.content as { text: string }[])[0].text;
+    // the project opens in TSX with the first call
+    await client.callTool({ name: 'lint', arguments: { composition: 'teaser', render: false } });
+    const file = path.join(project, 'compositions/teaser.tsx');
     const res = await client.callTool({
-      name: 'set_tsx_attr',
-      arguments: { path: 'compositions/teaser.tsx', element: 'teaser', attr: 'background', value: '"#000000"' },
+      name: 'put_composition',
+      arguments: { name: 'teaser', tsx: fs.readFileSync(file, 'utf8').replace('Tobs teaser', 'Tobs teaser!') },
     });
     const answer = JSON.parse(text(res));
     assert.equal(answer.ok, true);
@@ -246,10 +257,7 @@ test('an edit answers an outside agent with ok and what it needs next, never the
     // it names the version it made, so a reply can cite it (<mention kind="commit" id="…"/>)
     const made = await client.callTool({ name: 'history', arguments: {} });
     assert.equal(answer.commit, (JSON.parse(text(made)) as { id: string }[])[0]!.id);
-    const bad = await client.callTool({
-      name: 'set_tsx_attr',
-      arguments: { path: 'compositions/teaser.tsx', element: 'nothing-here', attr: 'x', value: '{1}' },
-    });
+    const bad = await client.callTool({ name: 'put_composition', arguments: { name: 'teaser', tsx: '<Composition' } });
     assert.equal(bad.isError, true);
   } finally {
     await client.close();

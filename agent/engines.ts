@@ -265,15 +265,29 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
       // the product's codebases are part of the workspace: reading its components and tokens needs no question
       ...(i.dirs?.length ? { additionalDirectories: i.dirs } : {}),
       permissionMode: 'default',
-      // a Write or Edit that would leave a composition unreadable is refused with where and why (tsx-guard.ts)
+      // a Write or Edit that would leave a composition unreadable is refused with where and why, and one that leaves it
+      // not compiling is answered with the compiler's errors (tsx-guard.ts)
       hooks: {
         PreToolUse: [
           {
             matcher: 'Write|Edit|MultiEdit',
             hooks: [
               async (h) => {
-                const why = h.hook_event_name === 'PreToolUse' ? claudeTsxRefusal(i.projectDir, h.tool_name, h.tool_input) : '';
+                const why = h.hook_event_name === 'PreToolUse' ? claudeTsxRefusal(i.projectDir, h.tool_name, h.tool_input, i.conversation) : '';
                 return why ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } } : {};
+              },
+            ],
+          },
+        ],
+        // and one that lands but does not compile answers what the compiler refused
+        PostToolUse: [
+          {
+            matcher: 'Write|Edit|MultiEdit',
+            hooks: [
+              async (h) => {
+                const note =
+                  h.hook_event_name === 'PostToolUse' && i.compiled ? await i.compiled(String((h.tool_input as { file_path?: unknown })?.file_path ?? '')) : '';
+                return note ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: note } } : {};
               },
             ],
           },
