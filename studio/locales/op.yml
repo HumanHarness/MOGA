@@ -1201,13 +1201,3 @@ op.revert:
   de: 'Änderung zurückgenommen'
   fr: 'Modification annulée'
   pt: 'Alteração revertida'
-op.set_speed:
-  en: 'Set clip speed'
-  zh: '设置片段速度'
-  zh-Hant: '設定片段速度'
-  ja: 'クリップの速度を設定'
-  ko: '클립 속도 설정'
-  es: 'Velocidad del clip ajustada'
-  de: 'Clip-Tempo gesetzt'
-  fr: 'Vitesse du clip réglée'
-  pt: 'Velocidade do clipe ajustada'
