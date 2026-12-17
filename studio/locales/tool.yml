@@ -2052,16 +2052,6 @@ tool.split_element:
   de: 'Element teilen'
   fr: 'Scinder l’élément'
   pt: 'Dividir elemento'
-tool.set_speed:
-  en: 'Set clip speed'
-  zh: '设置素材速度'
-  zh-Hant: '設定素材速度'
-  ja: 'クリップの速度を設定'
-  ko: '클립 속도 설정'
-  es: 'Cambiar velocidad del clip'
-  de: 'Clip-Tempo festlegen'
-  fr: 'Régler la vitesse du clip'
-  pt: 'Definir velocidade do clipe'
 tool.freeze_frame:
   en: 'Hold a frame'
   zh: '定格画面'
