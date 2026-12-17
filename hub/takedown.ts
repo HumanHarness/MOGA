@@ -6,6 +6,7 @@ import { audit } from './audit.ts';
 import { thumbFile } from '../ops/thumb-file.ts';
 import { itemPreviewKeys } from './items.ts';
 import { syncPackages } from './space.ts';
+import { BUILD_FORMAT } from '../core/component-builds.ts';
 import { STAGE_FORMAT } from './stage.ts';
 import { refreshLatest } from './versions.ts';
 import { may } from './who.ts';
@@ -66,7 +67,8 @@ export async function remove(env: Env, who: Who, name: string): Promise<Response
   ]);
   const keys = results.flatMap((v) => [
     `blobs/${v.hash}.mogapkg`,
-    // previews kept under every format so far
+    // builds and legacy previews kept under every format so far
+    ...Array.from({ length: BUILD_FORMAT }, (_, k) => `builds/${k + 1}/${v.hash}.json`),
     ...Array.from({ length: STAGE_FORMAT }, (_, k) => `stage/${k + 1}/${v.hash}.json`),
     ...(JSON.parse(v.previews ?? '[]') as string[]).map((f) => `previews/${v.hash}/${f}`),
     // thumbnails, also those of covers replaced since (no longer listed, still kept)
