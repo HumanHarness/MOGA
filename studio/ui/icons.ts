@@ -222,6 +222,7 @@ import trackRow from '../icons/track-row.svg';
 import starFilled from '../icons/star-filled.svg';
 import diamondFilled from '../icons/diamond-filled.svg';
 import movieCamera from '../icons/movie-camera.svg';
+import motionBlur from '../icons/motion-blur.svg';
 import keyLinearLinear from '../icons/key-linear-linear.svg';
 import keyLinearEased from '../icons/key-linear-eased.svg';
 import keyLinearHold from '../icons/key-linear-hold.svg';
@@ -463,6 +464,7 @@ export const ICONS = {
   'star-filled': starFilled,
   'diamond-filled': diamondFilled,
   'movie-camera': movieCamera,
+  'motion-blur': motionBlur,
   'key-linear-linear': keyLinearLinear,
   'key-linear-eased': keyLinearEased,
   'key-linear-hold': keyLinearHold,
