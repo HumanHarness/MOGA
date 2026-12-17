@@ -1,4 +1,4 @@
-// A baked frame counts only for what it was baked from (core/bake-key.ts, runtime/baked.ts): the same document gives
+// A baked frame counts only for what it was baked from (core/bake-key.ts): the same document gives
 // the same keys on the stage page as in the bake; an edit gives new keys to the frames it shows on and no others, and
 // the other theme gives every frame another.
 import { test } from 'node:test';
