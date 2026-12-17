@@ -32,6 +32,8 @@ export const nameOf = (at: NodeAt) => ('layer' in at ? at.layer + '/' + at.node 
 export function attributes(n: TsxEl, tree?: TsxTree) {
   const attrs = instanceAttrs(n, tree);
   if (n.tag === 'Layer') for (const key of TRANSFORM) attrs[key] ??= key === 'scale' || key === 'opacity' ? '{1}' : '{0}';
+  // a clip's speed is always there to change, 1 where it does not write one (docs/decisions/media.md#speed)
+  if (n.tag === 'Video' && n.attrs.time === undefined) attrs.speed ??= '{1}';
   return attrs;
 }
 
@@ -41,6 +43,8 @@ export function propertyControl(tree: TsxTree | null | undefined, element: strin
   let declared: ReturnType<typeof sliderOf> = null;
   let slider: ReturnType<typeof sliderOf> = null;
   let field: PropertyField = 'wide';
+  // a clip's constant speed: its own field with the usual steps, written by set_speed (tsx-field.tsx SpeedField)
+  if (tag === 'Video' && name === 'speed' && value.kind === 'number') return { field: 'wide' as PropertyField, declared, slider, speed: true };
   if (value.kind === 'number' || (value.kind === 'keys' && value.numeric)) {
     declared = tree ? sliderOf(tree, element, name) : null;
     if (declared) slider = declared;
@@ -49,7 +53,7 @@ export function propertyControl(tree: TsxTree | null | undefined, element: strin
     if (!slider) field = 'number';
   } else if (value.kind === 'switch') field = 'boolean';
   else if (value.kind === 'color') field = 'color';
-  return { field, declared, slider };
+  return { field, declared, slider, speed: false };
 }
 
 /** The file's node values with keyframes, as the row's values: a number's, a colour's or a text's, in the file's order.

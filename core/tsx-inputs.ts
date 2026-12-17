@@ -80,9 +80,10 @@ const fixed: Record<string, string[]> = {
   Camera: ['shutter'],
   Audio: ['offset', 'fadeIn', 'fadeOut'],
   Shader: ['resolution'],
-  Video: ['offset', 'speed'],
+  // a clip's and a group's speed are keyed (their source time is its integral: docs/decisions/media.md#speed)
+  Video: ['offset'],
   Text: ['weight', 'stagger', 'lineHeight', 'unitOriginY'],
-  Group: ['offset', 'speed'],
+  Group: ['offset'],
   Layer: ['offset', 'speed'],
   Emitter: ['seed'],
 };

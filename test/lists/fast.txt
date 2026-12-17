@@ -384,6 +384,7 @@ test/tsx-paste.test.ts
 test/tsx-read.test.ts
 test/tsx-refactor-sync.test.ts
 test/tsx-review.test.ts
+test/tsx-speed.test.ts
 test/tsx-sync-monkey.test.ts
 test/tsx-text.test.ts
 test/tsx-time.test.ts

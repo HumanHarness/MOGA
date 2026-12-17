@@ -443,6 +443,10 @@ _Avoid_: anim segment
 How a keyframe moves into its value: a spring, a speed curve, a named curve or linear. Every keyframe has its own, so each stretch between two keyframes can move differently, whatever the prop (a position, a code element's param, an audio element's volume).
 _Avoid_: timing function, interpolation
 
+**Clip speed**:
+How fast a video plays its file: 2 is twice as fast, 0 holds one frame (a freeze). Keyed, the source time is the speed integrated over time, so a change of speed eases. `speed` on a `<Video>`; set_speed sets one constant speed. 速度 in the Studio.
+_Avoid_: rate, playback rate (the 0.x `rate`, migrated to `speed`)
+
 **Speed curve**:
 An ease drawn as a cubic bezier `[x1, y1, x2, y2]`, as video editors draw one: time across, the value up, two handles. On a keyframe it spans the time from the keyframe before.
 _Avoid_: bezier handles, easing graph
