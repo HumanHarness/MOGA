@@ -606,6 +606,7 @@ impl Painter {
             miter_limit: u64,
             dash: &'a [u64],
             phase: u64,
+            taper: usize,
         }
         let mut shared: HashMap<
             (usize, Option<StrokeKey>, i32),
@@ -855,6 +856,7 @@ impl Painter {
                 }
                 Item::Geometry {
                     place,
+                    taper,
                     path,
                     fill,
                     stroke,
@@ -903,6 +905,8 @@ impl Painter {
                         miter_limit: style.miter_limit.to_bits(),
                         dash: bytemuck::cast_slice(&style.dash_pattern),
                         phase: style.dash_offset.to_bits(),
+                        // Repeated copies share one immutable taper for the lifetime of this frame.
+                        taper: taper.as_ref().map_or(0, |t| Arc::as_ptr(t) as usize),
                     });
                     let key = (Arc::as_ptr(path) as usize, outline, bucket);
                     let (f, s) = *shared.entry(key).or_insert_with(|| {
@@ -910,7 +914,14 @@ impl Painter {
                         let s = if stroke.is_none() {
                             (0, 0)
                         } else {
-                            let outline = shape_stroke(path, style, tol, &mut out.missing);
+                            let outline = match taper {
+                                Some(t) => t.outline(path, style, tol),
+                                None => shape_stroke(path, style, tol),
+                            }
+                            .unwrap_or_else(|error| {
+                                out.missing.push(error);
+                                BezPath::new()
+                            });
                             flatten_tol(&outline, tol, false, &mut out.segments)
                         };
                         (f, s)
@@ -2786,26 +2797,22 @@ fn clip_band(
     (start, segs.len() as u32 - start)
 }
 
-/// A tiny positive dash can be smaller than the precision of the remaining path length.
-/// Bound the expansion before stroking so even a non-advancing pattern terminates.
-fn shape_stroke(path: &BezPath, style: &Stroke, tol: f64, missing: &mut Vec<String>) -> BezPath {
+fn shape_stroke(path: &BezPath, style: &Stroke, tol: f64) -> Result<BezPath, String> {
     if style.dash_pattern.is_empty() {
-        return kurbo::stroke(path.iter(), style, &Default::default(), tol);
+        return Ok(kurbo::stroke(path.iter(), style, &Default::default(), tol));
     }
-    const MAX_DASH_ELEMENTS: usize = 100_000;
-    let mut dashes = kurbo::dash(path.iter(), style.dash_offset, &style.dash_pattern);
-    let dashed: BezPath = dashes.by_ref().take(MAX_DASH_ELEMENTS).collect();
-    if dashes.next().is_some() {
-        missing.push(format!(
-            "dashed stroke exceeds {MAX_DASH_ELEMENTS} path elements"
-        ));
-        return BezPath::new();
-    }
+    let mut budget = scene::MAX_DASH_ELEMENTS;
+    let dashed = scene::dashed(path, style, &mut budget)?;
     let solid = Stroke {
         dash_pattern: Default::default(),
         ..*style
     };
-    kurbo::stroke(dashed.iter(), &solid, &Default::default(), tol)
+    Ok(kurbo::stroke(
+        dashed.iter(),
+        &solid,
+        &Default::default(),
+        tol,
+    ))
 }
 
 /// The pixels a set of segment ranges may touch, a pixel wider each way for the edges' partial coverage.

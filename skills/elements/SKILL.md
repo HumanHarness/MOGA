@@ -146,6 +146,16 @@ On `Rect`, `Ellipse`, `Polygon`, `Star`, `Path` and the result of `Morph`, `Outl
 />
 ```
 
+### Taper a stroke
+
+For a pen stroke, give a 2D path or shape a `stroke`, a `strokeWidth` and a literal `taper` object. Put `taper` on the element that draws the stroke, including a `Trim` that draws part of a path.
+
+```tsx
+<Path id="pen" d="M20 100 Q40 300 590 160" stroke="#fff" strokeWidth={18} taper={{ startLength: 25, startWidth: 0, endLength: 40, endWidth: 0 }} />
+```
+
+Each length measures distance along the visible contour from that end. Choose `lengthUnits: 'percent'` (default) or `'pixels'` in the path's own coordinates. Lengths must be nonnegative and default to 0. Set `startWidth` or `endWidth` below 100 to narrow that end. Each is a percentage of `strokeWidth` from 0 (point) to 100 (default, full width). A zero length leaves that end unchanged. `startEase` and `endEase` run from −100 (sharper) through 0 (default, linear) to 100 (rounder). A dashed line tapers across its whole contour, including the gaps.
+
 ## A layer's nodes and effects
 
 A `<Layer>` holds nodes, not a tree: shapes and texts first, then `<Draw in={[ref("a"), ref("b")]}>` naming what is drawn (bottom first), then the effects, each taking the picture before it in `in`, then `<Output in={ref(…)}>` naming what the layer shows (Draw, or the last effect).

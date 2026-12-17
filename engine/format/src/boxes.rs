@@ -417,7 +417,16 @@ pub fn hit(
         let local = Point::new(lx, ly);
         let inside = match (&outline, stroked_only(item)) {
             // a shape with no fill shows only its stroke: inside a box's edge, centred on a path's outline
-            (Some(path), Some(w)) => on_outline(path, local, w / 2.0),
+            (Some(path), Some(w)) => match item {
+                Item::Geometry {
+                    taper: Some(t),
+                    style,
+                    ..
+                } => t
+                    .outline(path, style, 0.1)
+                    .is_ok_and(|outline| outline.contains(local)),
+                _ => on_outline(path, local, w / 2.0),
+            },
             (Some(path), None) => path.contains(local),
             (None, Some(w)) => r.contains(local) && !r.inset(-w).contains(local),
             (None, None) => r.contains(local),

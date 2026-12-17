@@ -32,6 +32,8 @@ pub mod sounds;
 #[cfg(feature = "compile")]
 pub mod summary;
 #[cfg(feature = "compile")]
+pub mod taper;
+#[cfg(feature = "compile")]
 pub mod time;
 
 /// A source colour with sRGB-encoded channels premultiplied by alpha.

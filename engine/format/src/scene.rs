@@ -81,6 +81,7 @@ pub enum Item {
     Geometry {
         place: Place,
         path: std::sync::Arc<kurbo::BezPath>,
+        taper: Option<std::sync::Arc<crate::taper::Taper>>,
         fill: Option<String>,
         stroke: Option<String>,
         style: kurbo::Stroke,
@@ -436,4 +437,24 @@ pub struct UnitLook {
     /// turned about the horizontal line through its origin, in degrees (CSS rotateX, seen through perspective(6em))
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotate_x: Option<f64>,
+}
+
+/// Limit dash expansion per shape, including contours dashed separately for a taper.
+/// Tiny positive lengths may be too small to advance along the path.
+pub const MAX_DASH_ELEMENTS: usize = 100_000;
+
+pub fn dashed(
+    path: &kurbo::BezPath,
+    style: &kurbo::Stroke,
+    budget: &mut usize,
+) -> Result<kurbo::BezPath, String> {
+    let mut dashes = kurbo::dash(path.iter(), style.dash_offset, &style.dash_pattern);
+    let dashed: kurbo::BezPath = dashes.by_ref().take(*budget).collect();
+    if dashes.next().is_some() {
+        return Err(format!(
+            "dashed stroke exceeds {MAX_DASH_ELEMENTS} path elements"
+        ));
+    }
+    *budget -= dashed.elements().len();
+    Ok(dashed)
 }
