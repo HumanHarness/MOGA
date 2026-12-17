@@ -101,28 +101,32 @@ function send(o: TsxSend, s: Win) {
                 ? 'link_value'
                 : 'bake' in o.edit
                   ? 'bake_control'
-                  : 'consoleTake' in o.edit
-                    ? 'apply_tool_console'
-                    : 'gesture' in o.edit
-                      ? 'apply_tool_gesture'
-                      : 'sets' in o.edit
-                        ? 'set_tsx_attrs'
-                        : 'set' in o.edit
-                          ? 'set_tsx_attr'
-                          : 'write_tsx_nodes',
+                  : 'convert' in o.edit
+                    ? 'convert_text'
+                    : 'consoleTake' in o.edit
+                      ? 'apply_tool_console'
+                      : 'gesture' in o.edit
+                        ? 'apply_tool_gesture'
+                        : 'sets' in o.edit
+                          ? 'set_tsx_attrs'
+                          : 'set' in o.edit
+                            ? 'set_tsx_attr'
+                            : 'write_tsx_nodes',
               'link' in o.edit
                 ? { composition: o.path.slice('compositions/'.length, -4), ...o.edit.link }
                 : 'bake' in o.edit
                   ? { path: o.path, ...o.edit.bake }
-                  : 'consoleTake' in o.edit
-                    ? { path: o.path, ...o.edit.consoleTake }
-                    : 'gesture' in o.edit
-                      ? { path: o.path, ...o.edit.gesture }
-                      : 'sets' in o.edit
-                        ? { path: o.path, sets: o.edit.sets }
-                        : 'set' in o.edit
-                          ? { path: o.path, ...o.edit.set }
-                          : { path: o.path, layer: o.edit.layer, edit: o.edit.edit },
+                  : 'convert' in o.edit
+                    ? { path: o.path, ...o.edit.convert }
+                    : 'consoleTake' in o.edit
+                      ? { path: o.path, ...o.edit.consoleTake }
+                      : 'gesture' in o.edit
+                        ? { path: o.path, ...o.edit.gesture }
+                        : 'sets' in o.edit
+                          ? { path: o.path, sets: o.edit.sets }
+                          : 'set' in o.edit
+                            ? { path: o.path, ...o.edit.set }
+                            : { path: o.path, layer: o.edit.layer, edit: o.edit.edit },
               s,
             );
     void written.then(

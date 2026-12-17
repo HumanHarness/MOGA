@@ -218,7 +218,7 @@ export const reviewed = {
     external: 'add_font',
     person: 'clip_height clean',
   },
-  refactor: { both: 'edit_tsx move_element' },
+  refactor: { both: 'edit_tsx move_element convert_text' },
   structure: {
     both: [
       'separate_compositions put_composition new_composition set_format set_label nest_composition nest_elements',
