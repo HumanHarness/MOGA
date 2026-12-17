@@ -3,7 +3,7 @@
 // lines that write it and its stretch on the film's clock (core/tsx-time.ts windowOf). ops/where.ts gives it to list_notes,
 // inbox and trail as it gives a JSON composition's, and the agent's prompt (agent/tsx-pointed.ts) cites the lines the way
 // a code tool cites a selection (issue #1749).
-import { isClock, windowOf } from '../core/tsx-time.ts';
+import { windowOf } from '../core/tsx-time.ts';
 import { findElement } from '../core/tsx-attr.ts';
 import type { TsxEl, TsxTree } from '../core/tsx-tree.ts';
 import { tsxReader } from '../core/tsx-reader.ts';
@@ -60,9 +60,8 @@ export function tsxWhere(p: Project, composition: string): TsxWhere | null {
   const walk = (els: TsxEl[], up: string[], named: string[]) => {
     for (const c of els) {
       if (UNDRAWN.has(c.tag)) continue;
-      // a clock group (core/tsx-time.ts) is its element's time: the element is what is named and cited
-      const el = isClock(c) ? c.children[0]! : c;
-      const path = isClock(c) ? [...up, c.id, el.id] : [...up, el.id];
+      const el = c;
+      const path = [...up, el.id];
       const ref = [...named, el.id];
       all.push({ el, path, ref });
       walk(el.children, path, ref);

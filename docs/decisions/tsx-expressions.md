@@ -119,8 +119,9 @@ a stack of layers, as in After Effects; what changes a layer is written inside i
 - **The tag is the layer's kind.** `<Video>`, `<Image>`, `<Text>`, `<Audio>`, `<Camera>`, `<Null>`, an imported
   composition, an adjustment (`<Grade>`, or any image effect at the top level), and the generic `<Layer>`. Not
   `<Layer type="video">`: the compiler looks up parameters, errors and completion by tag.
-- **What has its own time is only ever a layer**: a video, a sound, a composition. Nodes have no time of their own and
-  are evaluated in their layer's time. Several pictures put together are a composition (its own file), never one layer:
+- **What has its own time is only ever a layer**, and every layer has one (format 2.0, #1815): `start` and
+  `duration`, and its keyframes and expressions count from its start. Nodes have no time of their own and are
+  evaluated in their layer's time (`time-on-node`). Several pictures put together are a composition (its own file), never one layer:
   four videos in a split screen are a composition imported as one layer, with effects on it.
 - **Inside a layer, children are nodes**, and each node belongs to one stage of the layer's pipeline (below). The same
   tag is a layer at the top and a node inside a layer: its place says which (a `<Grade>` at the top is an adjustment

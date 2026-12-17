@@ -19,7 +19,7 @@ const meta = { name: '@moga/callouts', version: '2.0.0', title: 'Callouts', desc
 test('a folder of components in the engine format packs as a source package', () => {
   const { bytes, manifest } = packSource(CALLOUTS, meta);
   assert.equal(manifest.kind, 'source');
-  assert.equal(manifest.engine, '1.0');
+  assert.equal(manifest.engine, '2.0');
   assert.deepEqual(manifest.components, ['arrow-note', 'chapter-card', 'hub-spokes', 'marker-text', 'step-flow']);
   const read = readAny(bytes);
   assert.equal(read.manifest.hash, manifest.hash);
@@ -87,4 +87,32 @@ test('an official pack with a port ships as a source package of the port, its ge
   assert.ok(files['fonts.css'], 'its faces come with it');
   assert.ok(!Object.keys(files).some((f) => f.startsWith('generate/')));
   assert.ok(fs.existsSync(path.join(project, 'packages/@moga/industrial-ui/fonts.css')));
+});
+
+test('a source package written in format 1.0 comes in written in 2.0: a clock group in it gives its time to what it held', async () => {
+  await import('../ops/tsx-parse.ts');
+  const old = `export default (
+  <Composition id="blink" width={100} height={100} duration={2}>
+    <Group id="dot@time" start={1} duration={1}>
+      <Ellipse id="dot" w={[{ at: 1, value: 10 }, { at: 2, value: 40 }]} h={10} fill="#fff" />
+    </Group>
+  </Composition>
+);
+`;
+  const files = { 'blink.tsx': new TextEncoder().encode(old) };
+  const hashes = { 'blink.tsx': sha(files['blink.tsx']) };
+  const manifest = {
+    ...packSource(CALLOUTS, meta).manifest,
+    name: '@me/blink',
+    engine: '1.0',
+    components: ['blink'],
+    files: hashes,
+    hash: contentHash(hashes),
+  };
+  const zip = zipSync({ 'moga-package.json': new TextEncoder().encode(JSON.stringify(manifest)), 'source/blink.tsx': files['blink.tsx'] });
+  const p = new Project(tmpProject());
+  importSource(p, zip);
+  const text = fs.readFileSync(path.join(p.dir, 'packages/@me/blink/blink.tsx'), 'utf8');
+  assert.match(text, /<Ellipse id="dot" duration=\{1\} fill="#fff" h=\{10\} start=\{1\} w=\{\[\{at: 1, value: 10\}, \{at: 2, value: 40\}\]\} \/>/);
+  assert.doesNotMatch(text, /@time/);
 });

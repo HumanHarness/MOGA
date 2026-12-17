@@ -1,7 +1,7 @@
 import { AudioPlayer } from 'nsh';
 import { fileUrl } from '../api';
 import { heardVolume } from './volume';
-import { isClock, windowOf } from '../../core/tsx-time.ts';
+import { windowOf } from '../../core/tsx-time.ts';
 import type { TsxTree } from '../../core/tsx-tree.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 
@@ -9,7 +9,7 @@ import { valueOf } from '../../core/tsx-values.ts';
 export function monitorMusic(tree: TsxTree, start: number, end: number, failed: () => void, element?: string) {
   const root = tree.root[0]!;
   for (const item of root.children) {
-    const el = isClock(item) ? item.children[0]! : item;
+    const el = item;
     if (el.tag !== 'Audio' || (element !== undefined && el.id !== element)) continue;
     const src = valueOf(el.attrs.src ?? '');
     if (src.kind !== 'text' || !/^\/?media\//.test(src.text) || /[\\?#%]|(?:^|\/)\.\.?(?:\/|$)/.test(src.text)) continue;

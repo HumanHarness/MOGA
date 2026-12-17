@@ -407,6 +407,9 @@ export type RowClip = {
   /** A nested composition's whole length where it would play, in seconds of this one: the part it shows is start to
    * end, the rest is drawn paler (docs/decisions/timeline.md#clips). Not when it loops. */
   source?: { start: number; end: number };
+  /** Where a video holds one frame, in seconds of this composition: all of a clip at speed 0, and past the end of its
+   * file, where its last frame stays (docs/decisions/media.md#freeze). Drawn hatched and marked as a still frame. */
+  holds?: { start: number; end: number }[];
 };
 /** A nested composition's `source` (RowClip) when it starts at `at` s: where its own time 0 and its end fall. */
 export const sourceOf = (el: Layer, at: number, nested: Compiled['nested']): Pick<RowClip, 'source'> => {
