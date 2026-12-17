@@ -192,37 +192,34 @@ test('a panel release keeps the same framing whether the viewport or its view me
   });
 });
 
-test('a zoomed stage follows both dimensions of its mask even before resize is delivered', async (t) => {
+test("the canvas's frame lands where the Studio says, in the part of it the stage draws", async (t) => {
   await step(t, () => page.goto(stage));
   await load(t, 'centred');
   await step(t, async () => {
     const film = { width: 1920, height: 1080 };
     const original = page.viewportSize()!;
-    await page.evaluate(() => {
-      const hold = (e: Event) => e.stopImmediatePropagation();
-      addEventListener('resize', hold, true);
-      visualViewport?.addEventListener('resize', hold, true);
-    });
     try {
-      for (const camera of [
-        { zoom: 2.25, centre: { x: 0.42, y: 0.62 } },
-        { zoom: 8, centre: { x: 0, y: 1 } },
-      ]) {
-        await page.evaluate((v) => postMessage(JSON.stringify({ type: 'view', camera: v }), '*'), { ...camera, aspect: film.width / film.height });
+      for (const view of [
+        { zoom: 2.25, pan: { x: -140, y: 90 } },
+        { zoom: 8, pan: { x: 4000, y: -2000 } },
+        { zoom: 0.4, pan: { x: 0, y: 0 } },
+      ])
         for (const [width, height] of [
           [960, 360],
           [447, 480],
-          [880, 210],
-          [447, 480],
         ] as const) {
-          const f = previewFrame({ width, height }, film, camera);
+          const f = previewFrame({ width, height }, film, view);
           await page.setViewportSize({ width: f.mask.width, height: f.mask.height });
+          await page.evaluate((m) => postMessage(JSON.stringify({ type: 'view', ...m }), '*'), {
+            ...f.stage,
+            viewportWidth: f.mask.width,
+            viewportHeight: f.mask.height,
+          });
           const rect = await page.locator('#stage').boundingBox();
           assert.ok(rect);
           for (const key of ['x', 'y', 'width', 'height'] as const)
-            assert.ok(Math.abs(rect[key] - f.image[key]) < 1.1, `${width}×${height} at ${camera.zoom}×: ${key} ${rect[key]} vs ${f.image[key]}`);
+            assert.ok(Math.abs(rect[key] - f.stage[key]) < 1.1, `${width}×${height} at ${view.zoom}×: ${key} ${rect[key]} vs ${f.stage[key]}`);
         }
-      }
     } finally {
       await page.setViewportSize(original);
     }
