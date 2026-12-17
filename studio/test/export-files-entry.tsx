@@ -1,6 +1,6 @@
 import { keymap, mount, Text, View } from 'nsh';
 import { projectId } from '../api';
-import { exportFiles, files } from '../features/export';
+import { exportFiles, files } from '../features/export-files';
 import { exportDeck } from '../features/export-deck';
 import { exportSuccess } from '../features/export-delivery';
 import { focusScope, newScope } from '../scope';
