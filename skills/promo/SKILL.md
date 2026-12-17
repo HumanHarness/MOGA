@@ -17,7 +17,7 @@ A promo is judged in seconds: does the first second grab, can every line be read
 
 ## 2. Motion
 
-- Every key action has phases: a small anticipation, a decisive move, a landing, a little overshoot that settles, then a hold that can be read. Use spring eases and the project's motion presets (`<motion-presets>`, `list_motion`) rather than linear moves; nothing moves at one constant speed.
+- Every key action has phases: a small anticipation, a decisive move, a landing, a little overshoot that settles, then a hold that can be read. Use spring eases and the project's motion presets (`<motion-presets>`, `search { kind: "preset" }`) rather than linear moves; nothing moves at one constant speed.
 - Stagger a group by 2–5 frames instead of moving it in unison. One main event at a time; the rest stays quiet.
 - A new beat every 1–2 s in a fast promo, yet every line keeps its reading hold: make it fast with fewer words, not shorter holds.
 - Carry from beat to beat: the element that ends one beat starts the next (it grows, moves, turns into the next frame). Shot lengths vary a lot, with at least one still moment.

@@ -260,20 +260,34 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
       settingSources: ['user', 'project', 'local'],
       ...(i.model ? { model: i.model } : {}),
       allowedTools: ['mcp__moga'],
-      // a conversation in a mode (compose, edit) has MOGA's few tools alone, none of Claude Code's own
-      ...(i.mode === 'compose' || i.mode === 'edit' ? { tools: [] } : {}),
+      // In compose and edit, MCP supplies the reads and Claude Code edits the composition's file.
+      ...(i.mode === 'compose' || i.mode === 'edit' ? { tools: ['Read', 'Edit', 'Write'] } : {}),
       // the product's codebases are part of the workspace: reading its components and tokens needs no question
       ...(i.dirs?.length ? { additionalDirectories: i.dirs } : {}),
       permissionMode: 'default',
-      // a Write or Edit that would leave a composition unreadable is refused with where and why (tsx-guard.ts)
+      // a Write or Edit that would leave a composition unreadable is refused with where and why, and one that leaves it
+      // not compiling is answered with the compiler's errors (tsx-guard.ts)
       hooks: {
         PreToolUse: [
           {
             matcher: 'Write|Edit|MultiEdit',
             hooks: [
               async (h) => {
-                const why = h.hook_event_name === 'PreToolUse' ? claudeTsxRefusal(i.projectDir, h.tool_name, h.tool_input) : '';
+                const why = h.hook_event_name === 'PreToolUse' ? claudeTsxRefusal(i.projectDir, h.tool_name, h.tool_input, i.conversation) : '';
                 return why ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } } : {};
+              },
+            ],
+          },
+        ],
+        // and one that lands but does not compile answers what the compiler refused
+        PostToolUse: [
+          {
+            matcher: 'Write|Edit|MultiEdit',
+            hooks: [
+              async (h) => {
+                const note =
+                  h.hook_event_name === 'PostToolUse' && i.compiled ? await i.compiled(String((h.tool_input as { file_path?: unknown })?.file_path ?? '')) : '';
+                return note ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: note } } : {};
               },
             ],
           },
@@ -523,7 +537,7 @@ export const DEEPSEEK = {
 /** MOGA's operations as functions, from the MCP server a person's own agent would use, the file tools, and asking the
  * person (ask.ts). */
 export const desktopTools = (i: TurnInput): Tools => {
-  const all = joinTools(joinTools(mcpTools(i), fileTools(i, { shell: true })), askTools(i));
+  const all = joinTools(joinTools(mcpTools(i), fileTools(i, { shell: false })), askTools(i));
   return i.tools ? joinTools(i.tools, all) : all;
 };
 /** MOGA's operations as functions, from the MCP server a person's own agent would use. */

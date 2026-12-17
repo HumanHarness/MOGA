@@ -1,12 +1,13 @@
 import { registry } from './ops/registry.ts';
-import { REPLACED, STUDIO_ONLY, toolset } from './agent/toolset.ts';
+import { AGENT_OPS, OUTSIDE_OPS, toolset } from './agent/toolset.ts';
 import { annotations } from './mcp/server.ts';
 import fs from 'node:fs';
-const ops = registry.operations.filter((o) => !STUDIO_ONLY.has(o.name) && !(o.name in REPLACED));
+import { FILE_TOOLS } from './agent/files.ts';
+const ops = registry.operations.filter((o) => AGENT_OPS.has(o.name) || OUTSIDE_OPS.has(o.name));
 const tools = ops.map((o) => ({ name: o.name, description: o.description, inputSchema: o.input, annotations: annotations(o) }));
 console.log('mcp tools', tools.length + 1, 'chars', JSON.stringify(tools).length);
 fs.writeFileSync(process.argv[2]!, JSON.stringify(tools));
 const all = registry.operations.map((o) => ({ name: o.name, description: o.description, inputSchema: o.input }));
-const f = toolset(all).functions();
+const f = toolset([...all, ...FILE_TOOLS]).functions();
 console.log('in-app functions chars', JSON.stringify(f).length, f.map((x) => x.function.name).join(' '));
 process.exit(0);

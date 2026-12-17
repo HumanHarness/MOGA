@@ -5,7 +5,11 @@
 const rec = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (v as Record<string, any>) : {});
 
 /** Operations that change a composition: a turn that ran one is linted at its end. */
-export const EDITS = /^(edit_elements|link_value|set_|patch_|put_composition|add_|new_composition|move_|stagger_|nest_|use_template|restore|undo|redo|remove)/;
+export const EDITS =
+  /^(edit_elements|link_value|set_|patch_|put_composition|add_|new_composition|move_|look_at|stagger_|nest_|use_template|restore|undo|redo|remove)/;
+/** A call that can finish the request with its reply (REPLY in toolset.ts): an operation that changes a composition,
+ * or a write of the agent's file tools (the composition's file, issue #1856). */
+export const endsWith = (name: string) => EDITS.test(name) || /^(write|edit)$/.test(name);
 /** How many times a turn's end lint sends errors back before the turn ends anyway. */
 export const LINT_ROUNDS = 2;
 /** What a turn changed since its last lint: composition → the layers its edits named (null: any). */
@@ -13,10 +17,12 @@ export type Touched = Map<string, Set<string> | null>;
 type Issue = { rule: string; severity: string; element?: string; layer?: string; message?: string; fix?: string };
 
 /** The layers a call names (one, or a batch's), or null when it may touch any. */
-function layersOf(input: unknown): string[] | null {
+function layersOf(name: string, input: unknown): string[] | null {
   const i = rec(input);
   // align and distribute move what they name, measured: any element
   if (i.align || i.distribute) return null;
+  // look_at reads its subjects. With no explicit id the active camera is known only at execution.
+  if (name === 'look_at' || name === 'move_camera') return typeof i.camera === 'string' ? [i.camera] : null;
   const one = i.element ?? i.layer;
   if (typeof one === 'string') return [one];
   const many = i.elements ?? i.layers;
@@ -39,7 +45,7 @@ export function touch(touched: Touched, name: string, input: unknown): boolean {
   }
   const c = rec(input).composition;
   if (!EDITS.test(name) || typeof c !== 'string') return false;
-  const ls = layersOf(input);
+  const ls = layersOf(name, input);
   const had = touched.get(c);
   touched.set(c, had === null || ls === null ? null : new Set([...(had ?? []), ...ls]));
   return true;

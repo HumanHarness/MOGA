@@ -1,4 +1,4 @@
-// Render jobs: a render or preview started for a long-lived server (MCP, HTTP) that the caller follows with jobs and
+// Render jobs: a render, a preview or other long work (`work`) started for a long-lived server (MCP, HTTP) that the caller follows with jobs and
 // stops with cancel. cancel() interrupts the job; its scopes close every page and kill every encoder it opened.
 // Progress is emitted as 'job' events (the HTTP server streams them).
 import { EventEmitter } from 'node:events';
@@ -113,6 +113,17 @@ export class JobRunner extends EventEmitter<{ job: [Job] }> {
     this.jobs.set(id, running);
     emit();
     return this.describe(id);
+  }
+  /** A job whose work is a promise, not an Effect (work beside rendering: a transcription, ops/speech/): cancel aborts
+   * the signal it is handed, and the job fails with the error it throws. */
+  work<A>(
+    kind: string,
+    input: unknown,
+    run: (signal: AbortSignal, progress: JobProgress) => Promise<A>,
+    o: { shape?: (a: A) => unknown; end?: (status: JobStatus) => void } = {},
+  ): Job {
+    const message = (e: unknown) => new RenderError({ message: e instanceof Error ? e.message : String(e) });
+    return this.start(kind, input, (progress) => Effect.tryPromise({ try: (signal) => run(signal, progress), catch: message }), o);
   }
   /** Windows asking for the same work follow one job, with the same id, events and cancellation. */
   follow(owner: JobRunner, id: string): Job {

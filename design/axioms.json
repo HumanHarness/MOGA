@@ -85,6 +85,8 @@
         "ops/note-on.ts",
         "ops/references.ts",
         "ops/media-read.ts",
+        "ops/speech/",
+        "core/transcript.ts",
         "ops/browse-media.ts",
         "ops/kept-files.ts",
         "ops/footage-cache.ts",
@@ -473,6 +475,7 @@
       "level": 7,
       "modules": [
         "ops/registry.ts",
+        "ops/open-chats.ts",
         "ops/market-source.ts",
         "core/operation-rpc.ts",
         "core/library-rpc.ts",

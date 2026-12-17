@@ -16,7 +16,6 @@ import { idOf, logLine, logWords, moved, MEDIA_REF, pathOf, withColour, withPlac
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Ajv, type ErrorObject } from 'ajv';
 import { rpcOperation, setRunner, type In, type Operation } from './operation.ts';
 import { ACCOUNT_ANYWHERE, PACKAGE_OPERATIONS } from './registry/packages.ts';
 import { HOME_OPERATIONS } from './registry/home.ts';
@@ -40,8 +39,8 @@ import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
 import { codebaseOf, importFolder, isCodebase } from './registry/import-folder.ts';
 import { LOOK, referenceStill } from './registry/look.ts';
 import { clipTimeline } from './registry/clip-timeline.ts';
-import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
-export { unquoteJson };
+import { checkedInput, unquoteJson } from './registry/coerce.ts';
+export { unquoteJson, validator, inputErrors } from './registry/coerce.ts';
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { dropMade, dropMarks } from './registry/made.ts';
 import { MG, Project as ProjectDir, type Target } from './project.ts';
@@ -483,12 +482,9 @@ export const OPERATIONS: Operation[] = tsxRouted([
   },
   rpcOperation('get_composition', {
     fr: 'FR1',
-    description: 'Read a composition or one element. TSX cameras with frame gives active id, cuts and local and world pose.',
+    description: 'Read a composition or one element.',
     positional: ['name'],
-    run: (ctx, i) => {
-      if (i.cameras || i.frame !== undefined) throw new Error('Camera layers require a TSX composition');
-      return i.element ? readElement(ctx, i.name, i.element) : ctx.project.get('compositions', i.name);
-    },
+    run: (ctx, i) => (i.element ? readElement(ctx, i.name, i.element) : ctx.project.get('compositions', i.name)),
   }),
   ...FONT_OPERATIONS,
   rpcOperation('list_tokens', {
@@ -2924,23 +2920,6 @@ function commitOf(ctx: Context, op: string, i: In) {
   };
 }
 
-const ajv = new Ajv({ allErrors: true, useDefaults: true, strict: false });
-/** Ajv's errors in words a model fixes from: one line per field, an enum with its allowed values, and an anyOf
- * (one value or a list) said once rather than as each branch's failure. */
-export function inputErrors(errors: ErrorObject[] | null | undefined): string {
-  const by = new Map<string, string[]>();
-  for (const e of errors ?? []) {
-    const at = e.instancePath ? e.instancePath.slice(1).replace(/\//g, '.') : 'input';
-    const said =
-      e.keyword === 'enum'
-        ? `must be one of ${(e.params as { allowedValues: unknown[] }).allowedValues.map((v) => JSON.stringify(v)).join(', ')}`
-        : e.keyword === 'anyOf'
-          ? ''
-          : (e.message ?? e.keyword);
-    if (said && !(by.get(at) ?? []).includes(said)) by.set(at, [...(by.get(at) ?? []), said]);
-  }
-  return [...by].map(([at, said]) => `${at} ${said.join(', or ')}`).join('; ') || ajv.errorsText(errors);
-}
 /**
  * The input in the names every operation takes now: an element is named `element` (several, `elements`), whatever it is
  * (a layer, a nested composition). The old names, `layer`, `layers` and `scene`, are still read, so a caller or a
@@ -3017,7 +2996,6 @@ function byName(ctx: Context, op: string, i: In): In {
 }
 /** Operations that name the composition they read or change `name`. */
 const NAMES_A_COMPOSITION = new Set(['get_composition']);
-export const validator = (o: Operation) => (o.validate ??= ajv.compile(o.input)); // on first use: all at load took ~180 ms
 
 export const registry = {
   operations: OPERATIONS,
@@ -3071,13 +3049,7 @@ export const registry = {
       i = renamedArgs(i, op.input as { properties?: Record<string, any> }) ?? i;
       i = nestedTarget(ctx, name, i, op.input as { properties?: Record<string, any> });
       i = byName(ctx, name, i);
-      if (!validator(op)(i)) {
-        const why = `invalid input for ${name}: ${inputErrors(validator(op).errors)}${typeHint(i, op.input as Schema)}`;
-        // models often send a list, an object or a number as its JSON text (kind: "[\"rule\"]"): take it as what it says
-        const fixed = unquoteJson(i, op.input as Schema);
-        if (!fixed || !validator(op)(fixed)) throw new Error(why);
-        i = fixed;
-      }
+      i = checkedInput(op, i);
       const who = commitOf(ctx, name, op.mutates ? (mayWrite(ctx.project), checkClaims(ctx.project, ctx.by, i)) : i);
       checkChangeRefs(ctx, who);
       // an agent that sets back a value the person moved away from is reminded of that decision (not stopped)

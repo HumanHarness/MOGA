@@ -84,8 +84,14 @@ test('the person writes while the agent works: its next edit over MCP says inbox
   try {
     const call = async (name: string, args: Record<string, unknown>) =>
       JSON.parse(((await client.callTool({ name, arguments: args })).content as { text: string }[])[0]!.text);
-    // MOGA opens the project in TSX: the agent edits the file
-    const edit = () => call('set_tsx_attr', { path: 'compositions/teaser.tsx', element: 'logo', attr: 'size', value: '{200}' });
+    // MOGA opens the project in TSX: the agent edits the file with its own tools, and its next call (lint) records it
+    await call('lint', { composition: 'teaser', render: false });
+    const file = path.join(dir, 'compositions/teaser.tsx');
+    let n2 = 0;
+    const edit = () => {
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/Tobs teaser!*/, `Tobs teaser${'!'.repeat(++n2)}`));
+      return call('lint', { composition: 'teaser', render: false });
+    };
     assert.equal((await edit()).inbox, undefined, 'nothing waits yet');
     await run(person, 'note', { composition: 'teaser', id: n.id, text: '200 左右' });
     assert.equal((await edit()).inbox, 1);

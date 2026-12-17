@@ -4,13 +4,15 @@ kind: guide
 description: How a composition is written, each element and what it takes, and a layer's nodes and effects (Draw, Output, Blur, Glow, Shadow, Grade, text on a path, Units, path operations). Read it before you write a kind of element, node or effect this project does not use yet, instead of searching MOGA's source.
 ---
 
-A composition is a TSX file, `compositions/<name>.tsx`: what `put_composition { name, tsx }` writes and `get_composition { name }` reads. Do not read MOGA's own source or examples to find the format: build from this, and `lint { composition }` names any attribute that is wrong, with the nearest one that is right.
+A composition is a TSX file, `compositions/<name>.tsx`: use `read`, `edit` and `write`. Each write returns compile errors to fix next. Over MCP, use your own file tools and call `lint { composition }` after every write. Do not read MOGA's own source or examples to find the format: build from this, and `lint { composition }` names any attribute that is wrong, with the nearest one that is right.
 
-Write the whole composition in one `put_composition`, not element by element. A complex, continuous scene (one long camera move, dense choreography, a diagram that grows) may instead be one page that draws the whole timeline: `<Html id src="media/scene.html" w h />`, whose `window.seek = (t) => { … }` draws time t. Each element is selectable and editable in the Studio and a page is one, so lay words people will change or translate over it as `<Text>` elements, and declare the values someone may tune (a colour, a speed) as the page's params, written `param:<name>="…"` on the element. When a part is worth reusing in another shot or film, make it its own component (skill:component) rather than copying it: films then build from parts like building blocks.
+Write the whole composition in one write, not element by element. A complex, continuous scene (one long camera move, dense choreography, a diagram that grows) may instead be one page that draws the whole timeline: `<Html id src="media/scene.html" w h />`, whose `window.seek = (t) => { … }` draws time t. Each element is selectable and editable in the Studio and a page is one, so lay words people will change or translate over it as `<Text>` elements, and declare the values someone may tune (a colour, a speed) as the page's params, written `param:<name>="…"` on the element. When a part is worth reusing in another shot or film, make it its own component (skill:component) rather than copying it: films then build from parts like building blocks.
 
 **Small parts at their own size.** A part smaller than the frame (an icon, a badge's pulse, a spinner) is never a full-frame layer: make it a composition of its own size and place it where it is used, once per use.
 
 ## A composition
+
+A new file creates a composition. Set even integer `width` and `height` values and an `fps` from 1 to 120. For 720p use 1280×720, 1080p 1920×1080, 2k 2560×1440 and 4k 3840×2160. For vertical, vertical-2k and vertical-4k swap the sides of 1080p, 2k and 4k respectively. Square is 1080×1080, portrait 1080×1350 and 4:3 1440×1080.
 
 ```tsx
 export const meta = { title: '钱，去哪了？' };
@@ -137,7 +139,7 @@ A `<Layer>` holds nodes, not a tree: shapes and texts first, then `<Draw in={[re
 ```
 
 - Effects and what they take: `Blur` (`radius`), `Glow` (`radius`, `color`, `opacity`), `Shadow` (`blur`, `color`, `x`, `y`, `opacity`), `Grade` with `in` (`exposure`, `contrast`, `saturation`, `temperature`, `tint`, `blur`, `lut`, `lutMix`), `Displace` (`map={ref(node)}`, `x`, `y`). Each value takes keyframes or `(t) => …`.
-- `write_tsx_nodes { path, layer, edit: { edit: "add", node: { id, tag: "Glow", attrs: { radius: "{20}" } } } }` puts an effect after the last one and points Output at it; `inputs: ["<draw or effect id>"]` puts it right after that picture instead. A shape added the same way goes into Draw. `edit: "value"` changes one attribute, `delete` takes a node or effect out and keeps the chain whole.
+- To add an effect, write it after the last one with `in={ref("<that one>")}` and point Output at it; to take one out, point what took it at its `in`. A shape goes inside Draw. The chain stays whole: every effect takes the picture before it.
 - A node another node takes is not in Draw: `<Union in={[ref("a"), ref("b")]}>` (or `Subtract`, `Intersect`, `Xor`), `<Trim in={ref("p")}>`, `<Outline in={ref("t")}>`; a side input (`path`, `of`, `from`, `map`) leaves it where it is.
 - Text along a path: a `<Path id="arc" d="M 360 600 Q 960 200 1560 600" />` in the layer (not in Draw), then `path={ref("arc")}` on the `<Text>` (see text animators above).
 - `lint { composition }` names a wire that is wrong (an unused node, a picture Output cannot show, an effect below what takes it).
@@ -146,6 +148,6 @@ An outline animates as After Effects animates a path: keyframe `d` with the same
 
 ## Build fast
 
-1. One `put_composition { name, tsx }` with the whole film, or one per section plus the film that imports them.
-2. Change it with `edit_elements` (several elements in one call: attributes as `props`, `start`, `end`, `keyframes`, order) or `edit_tsx` (add, delete, move or rename an element).
+1. One write with the whole film, or one per section plus the film that imports them.
+2. Change it with one `edit` holding every change (attributes, `start`, `duration`, keyframes, order, elements added or taken out), each `oldText` quoted exactly from the file. Keep the ids: notes, history and links name elements by them.
 3. Lint names what to fix (an attribute, an overlap, text off the safe area). `look { composition, t: [...] }` shows two or three moments at once.

@@ -14,7 +14,7 @@ Depth in a motion graphic is there to join things up, not to show off 3D: one sp
 
 ## 2. Cards
 
-- A card is several elements (its background, text, icons). Key the background alone and put the rest on it (`edit_elements { element, card: "<background id>" }`): they travel, turn, scale and fade with it as one plane and are drawn in its depth, so nothing slips behind its own background.
+- A card is several elements (its background, text, icons). Key the background alone and put the rest on it: they travel, turn, scale and fade with it as one plane and are drawn in its depth, so nothing slips behind its own background.
 - Outgoing cards turn away and go back (lower z, about −1400) and fade in the last 0.2 s. They do not rush through the camera across what must stay readable.
 - Incoming cards flip in from depth: from `tiltY` ±70–80° at z about −1600 to 0° at z 0, about 0.8–1.2 s, a strong ease out. Stagger two cards by 3–5 frames, mirrored (left card from −, right card from +).
 - A card that clips its content (a before/after split, a mask) opens its clip while it flies and closes it when it lands, or the clip box cuts the card off mid-turn.

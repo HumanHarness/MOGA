@@ -20,6 +20,7 @@ const seen: any[] = [];
 let srv: http.Server;
 let run: (name: string, input: Record<string, unknown>) => Promise<any>;
 let chats: any;
+let dir: string;
 const call = (name: string, args: unknown, id = name) => ({
   role: 'assistant',
   content: null,
@@ -95,10 +96,13 @@ before(async () => {
       // an assignment: its first step edits what it was asked to; the url one also tries the cta, which is not its own
       const mine = user.includes('move cta') ? 'cta' : 'url';
       const tried = b.messages.filter((m: any) => m.role === 'tool').length;
-      if (last.role === 'user')
-        message = call('edit_elements', { composition: 'teaser', elements: [{ element: mine, props: { y: mine === 'cta' ? 600 : 1000 } }] });
-      else if (mine === 'url' && tried === 1)
-        message = call('edit_elements', { composition: 'teaser', elements: [{ element: 'cta', props: { y: 1 } }] }, 'steal');
+      // it edits the composition's file: a label on the element marks whose change landed
+      const mark = (id: string, by: string) => ({
+        path: 'compositions/teaser.tsx',
+        edits: [{ oldText: `id="${id}"\n`, newText: `id="${id}" label="${by}"\n` }],
+      });
+      if (last.role === 'user') message = call('edit', mark(mine, mine === 'cta' ? 'owner' : 'url'));
+      else if (mine === 'url' && tried === 1) message = call('edit', mark('cta', 'steal'), 'steal');
       else message = { role: 'assistant', content: `${mine} 改好了` };
     }
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message }] }));
@@ -111,7 +115,10 @@ before(async () => {
   const { createContext } = await import('../ops/context.ts');
   const ctx = createContext(tmpProject());
   run = (name, input) => registry.run(name, input, ctx);
+  // a conversation edits a composition written in TSX, as a project opened in MOGA is
+  await run('convert_project', {});
   chats = ctx.chats;
+  dir = ctx.project.dir;
 });
 after(() => {
   srv?.closeAllConnections();
@@ -134,10 +141,7 @@ test('an operation names its elements: element, elements, layer, and the ids in 
 });
 
 test("an orchestrator's toolset is its assignment tools and asking, with reads only in the reads arm: nothing that edits", () => {
-  const all = [
-    ...orchestratorTools(true),
-    ...['get_composition', 'look', 'edit_elements', 'put_composition', 'ask_person', 'search'].map((name) => ({ name, inputSchema: {} })),
-  ];
+  const all = [...orchestratorTools(true), ...['read', 'look', 'edit_elements', 'write', 'ask_person', 'search'].map((name) => ({ name, inputSchema: {} }))];
   const names = () =>
     toolset(all as never, '', undefined, 'orchestrate')
       .functions()
@@ -147,7 +151,7 @@ test("an orchestrator's toolset is its assignment tools and asking, with reads o
   assert.deepEqual(names(), own);
   process.env.MOGA_ORCHESTRATOR_READS = '1';
   try {
-    assert.deepEqual(names(), [...own, 'get_composition', 'look', 'search'].sort());
+    assert.deepEqual(names(), [...own, 'look', 'read', 'search'].sort());
   } finally {
     delete process.env.MOGA_ORCHESTRATOR_READS;
   }
@@ -197,12 +201,12 @@ test('an orchestrator hands out, its assignments run at once and report back, an
   const steal = chats
     .get(url.chat)
     .messages.at(-1)
-    .tools.find((t: any) => t.id === 'steal' || (t.name === 'edit_elements' && JSON.stringify(t.input).includes('"cta"')));
+    .tools.find((t: any) => t.id === 'steal' || (t.name === 'edit' && JSON.stringify(t.input).includes('steal')));
   assert.equal(steal.ok, false);
-  const doc = await run('get_composition', { name: 'teaser', element: 'cta' });
+  const doc = fs.readFileSync(path.join(dir, 'compositions/teaser.tsx'), 'utf8');
   const owner = list.find((a: any) => a.title === '按钮上移');
   assert.equal(
-    JSON.stringify(doc).includes('"y":600'),
+    doc.includes('id="cta" label="owner"') && !doc.includes('steal'),
     true,
     `the cta keeps its owner's change: ${JSON.stringify(doc)}; its owner did ${JSON.stringify(chats.get(owner.chat).messages.at(-1).tools)}, and was answered ${JSON.stringify(
       seen

@@ -20,7 +20,7 @@ test('a lint left for the next message keeps its tools open until it is done; th
       role: 'assistant',
       content: '放大了',
       tool_calls: [
-        { id: 'a', type: 'function', function: { name: 'set_props', arguments: '{"composition":"teaser","layer":"headline","props":{"fontSize":400}}' } },
+        { id: 'a', type: 'function', function: { name: 'move_camera', arguments: '{"composition":"teaser","layer":"headline","props":{"fontSize":400}}' } },
       ],
     },
     { role: 'assistant', content: '改小了' },
@@ -33,7 +33,7 @@ test('a lint left for the next message keeps its tools open until it is done; th
   let closed = false;
   const tools = {
     list: async () => [
-      { name: 'set_props', inputSchema: { type: 'object' } },
+      { name: 'move_camera', inputSchema: { type: 'object' } },
       { name: 'lint', inputSchema: { type: 'object' } },
     ],
     call: async (name: string) => {

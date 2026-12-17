@@ -187,6 +187,12 @@ test('a write or edit that would leave a TSX composition unreadable is refused w
   assert.match(cut.text, /^compositions\/a\.tsx would not read as a composition, so nothing changed:\n- line \d+, column \d+: /);
   assert.equal(fs.readFileSync(path.join(dir, 'compositions/a.tsx'), 'utf8'), text);
   assert.equal((await tools.call('write', { path: 'compositions/a.tsx', content: 'export default 1;' })).ok, false);
+  for (const content of ['', '// removed', 'export const meta = {};']) {
+    const empty = await tools.call('write', { path: 'compositions/a.tsx', content });
+    assert.equal(empty.ok, false);
+    assert.match(empty.text, /needs a default export/);
+    assert.equal(fs.readFileSync(path.join(dir, 'compositions/a.tsx'), 'utf8'), text);
+  }
   // a change that keeps it readable goes in; other .tsx files are not compositions
   assert.ok((await tools.call('edit', { path: 'compositions/a.tsx', edits: [{ oldText: 'w={10}', newText: 'w={20}' }] })).ok);
   assert.ok((await tools.call('write', { path: 'notes/x.tsx', content: 'not tsx at all <' })).ok);
@@ -214,5 +220,54 @@ test("Claude Code's Write, Edit and MultiEdit on a TSX composition are refused t
     /would not read as a composition/,
   );
   assert.match(claudeTsxRefusal(dir, 'Write', { file_path: file, content: '<' }), /would not read as a composition/);
+  assert.match(claudeTsxRefusal(dir, 'Write', { file_path: file, content: '' }), /needs a default export/);
   assert.equal(claudeTsxRefusal(dir, 'Write', { file_path: path.join(dir, 'notes.md'), content: '<' }), '');
+});
+
+test('a TSX composition that reads but does not compile is written, and the answer says what the compiler refused', async () => {
+  const { compileNote } = await import('../ops/open-chats.ts');
+  const dir = project();
+  const tools = fileTools(input(dir, { compiled: (p) => compileNote(dir, p) }));
+  const text =
+    'export default (\n  <Composition id="a" width={100} height={100} fps={30} duration={1}>\n    <Text id="t" text="Hi" card="x" />\n  </Composition>\n);\n';
+  const r = await tools.call('write', { path: 'compositions/a.tsx', content: text });
+  assert.equal(r.ok, true, r.text);
+  assert.match(r.text, /compositions\/a\.tsx was written but does not compile; fix:\n- line 3, column \d+: <Text> has no `card`/);
+  assert.equal(fs.readFileSync(path.join(dir, 'compositions/a.tsx'), 'utf8'), text);
+  // once it compiles, the answer is the write's alone
+  const fixed = await tools.call('edit', { path: 'compositions/a.tsx', edits: [{ oldText: ' card="x"', newText: '' }] });
+  assert.doesNotMatch(fixed.text, /does not compile/);
+});
+
+test('a write is one change of the turn in the history, with the feedback it answers; a made-up id fails it before it lands', async () => {
+  const { Project } = await import('../ops/project.ts');
+  const { openChats } = await import('../ops/open-chats.ts');
+  const { checkChangeRefs } = await import('../ops/registry/change-refs.ts');
+  const history = await import('../ops/history.ts');
+  const { recordWrite } = await import('../agent/files.ts');
+  const dir = project();
+  const p = new Project(dir);
+  const scope = { project: p, chats: openChats(p, process.cwd()) };
+  const by = { chat: 'c', message: 'm1' };
+  const check = (w: Parameters<typeof checkChangeRefs>[1]) => checkChangeRefs(scope, w);
+  const tools = fileTools(input(dir, { record: (w, write) => recordWrite(p, by, check, w, write) }));
+  const text =
+    'export default (\n  <Composition id="a" width={100} height={100} fps={30} duration={1}>\n    <Rect id="box" w={10} h={10} />\n  </Composition>\n);\n';
+  assert.ok((await tools.call('write', { path: 'compositions/a.tsx', content: text, message: '加一个方块' })).ok);
+  const made = history.head(p)!;
+  assert.equal(made.message, '加一个方块');
+  assert.equal(made.op, 'files');
+  assert.deepEqual(made.author, { kind: 'agent', surface: 'mcp', by });
+  assert.deepEqual(
+    made.changes.map((c) => c.path),
+    ['compositions/a.tsx'],
+  );
+  const wrong = await tools.call('edit', { path: 'compositions/a.tsx', edits: [{ oldText: 'w={10}', newText: 'w={20}' }], feedback: ['nope'] });
+  assert.equal(wrong.ok, false);
+  assert.match(wrong.text, /no feedback "nope"/);
+  assert.match(fs.readFileSync(path.join(dir, 'compositions/a.tsx'), 'utf8'), /w=\{10\}/);
+  assert.equal(history.head(p)!.id, made.id);
+  // without a message the change says which file it was
+  assert.ok((await tools.call('edit', { path: 'compositions/a.tsx', edits: [{ oldText: 'w={10}', newText: 'w={20}' }] })).ok);
+  assert.equal(history.head(p)!.message, '改 compositions/a.tsx');
 });

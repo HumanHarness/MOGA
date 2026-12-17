@@ -2,12 +2,15 @@
 // file, carried by a package, and told to a web engine only when it changes (runtime/engine-colours.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { colourAt, colourTable, mediaTable } from '../ops/media-ids.ts';
 import { checkMediaInfo } from '../ops/media-meta.ts';
+import { stillOf } from '../ops/media-read.ts';
+import { PNG } from 'pngjs';
 import { colourChanges } from '../runtime/engine-colours.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -78,4 +81,134 @@ test('a picture recorded in Log is listed with its colour and found by its camer
     ['still.jpg'],
   );
   assert.match(found[0]!.detail, /Sony S-Log3/);
+});
+
+/** The engine's look for an interpretation (core/colour-luts) at R′G′B′ code values, interpolated as ffmpeg's lut3d
+ * interpolates (tetrahedral), in 8 bits. */
+function looked(colour: string, rgb: [number, number, number]): number[] {
+  const text = fs.readFileSync(path.join(import.meta.dirname, '..', 'core', 'colour-luts', `${colour}.cube`), 'utf8');
+  const n = Number(/LUT_3D_SIZE (\d+)/.exec(text)![1]);
+  const rows = text
+    .split(/\r?\n/)
+    .filter((l) => /^[-\d.]+ [-\d.]+ [-\d.]+$/.test(l))
+    .map((l) => l.split(' ').map(Number));
+  const at = (r: number, g: number, b: number) => rows[r + n * (g + n * b)]!;
+  const p = rgb.map((v) => Math.min(Math.max(v, 0), 1) * (n - 1));
+  const i = p.map((v) => Math.min(Math.floor(v), n - 2));
+  const [fr, fg, fb] = p.map((v, k) => v - i[k]!) as [number, number, number];
+  const c = (dr: number, dg: number, db: number) => at(i[0]! + dr, i[1]! + dg, i[2]! + db);
+  const mix = (w: [number, number[]][]) => [0, 1, 2].map((k) => w.reduce((s, [f, v]) => s + f * v[k]!, 0));
+  const c000 = c(0, 0, 0),
+    c111 = c(1, 1, 1);
+  let out: number[];
+  if (fr > fg) {
+    if (fg > fb)
+      out = mix([
+        [1 - fr, c000],
+        [fr - fg, c(1, 0, 0)],
+        [fg - fb, c(1, 1, 0)],
+        [fb, c111],
+      ]);
+    else if (fr > fb)
+      out = mix([
+        [1 - fr, c000],
+        [fr - fb, c(1, 0, 0)],
+        [fb - fg, c(1, 0, 1)],
+        [fg, c111],
+      ]);
+    else
+      out = mix([
+        [1 - fb, c000],
+        [fb - fr, c(0, 0, 1)],
+        [fr - fg, c(1, 0, 1)],
+        [fg, c111],
+      ]);
+  } else if (fb > fg)
+    out = mix([
+      [1 - fb, c000],
+      [fb - fg, c(0, 0, 1)],
+      [fg - fr, c(0, 1, 1)],
+      [fr, c111],
+    ]);
+  else if (fb > fr)
+    out = mix([
+      [1 - fg, c000],
+      [fg - fb, c(0, 1, 0)],
+      [fb - fr, c(0, 1, 1)],
+      [fr, c111],
+    ]);
+  else
+    out = mix([
+      [1 - fg, c000],
+      [fg - fr, c(0, 1, 0)],
+      [fr - fb, c(1, 1, 0)],
+      [fb, c111],
+    ]);
+  return out.map((v) => Math.max(0, Math.min(255, Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)))));
+}
+
+/** R′G′B′ as the engine reads a Log clip's BT.709 Y′CbCr codes (Planes::codes): Y′ over 1023 whatever the range,
+ * chroma's span widened by as much as Y′'s. */
+function codesOf(y: number, cb: number, cr: number, fullRange: boolean): [number, number, number] {
+  const [kr, kb] = [0.2126, 0.0722];
+  const span = fullRange ? 1023 : (1023 * 224) / 219;
+  const Y = y / 1023,
+    Cb = (cb - 512) / span,
+    Cr = (cr - 512) / span;
+  const R = Y + 2 * (1 - kr) * Cr,
+    B = Y + 2 * (1 - kb) * Cb;
+  return [R, (Y - kr * R - kb * B) / (1 - kr - kb), B];
+}
+
+/** A 10-bit 4:2:0 clip of three patches, each Y′CbCr codes as given, made from raw planes so nothing is converted. */
+function logClip(dir: string, patches: [number, number, number][], fullRange: boolean): string {
+  const w = 16 * patches.length,
+    h = 16;
+  const plane = (pw: number, ph: number, k: number, s: number) => {
+    const b = Buffer.alloc(pw * ph * 2);
+    for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) b.writeUInt16LE(patches[Math.floor(x / s)]![k]!, (y * pw + x) * 2);
+    return b;
+  };
+  const raw = path.join(dir, 'raw.yuv');
+  fs.writeFileSync(raw, Buffer.concat([plane(w, h, 0, 16), plane(w / 2, h / 2, 1, 8), plane(w / 2, h / 2, 2, 8)]));
+  const out = path.join(dir, 'media', fullRange ? 'log-full.mov' : 'log.mov');
+  const range = fullRange ? 'pc' : 'tv';
+  const input = ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'yuv420p10le', '-s', `${w}x${h}`, '-color_range', range, '-i', raw];
+  const r = spawnSync('ffmpeg', [
+    ...input,
+    '-c:v',
+    'libx265',
+    '-x265-params',
+    'lossless=1:log-level=none',
+    '-pix_fmt',
+    'yuv420p10le',
+    '-color_range',
+    range,
+    out,
+  ]);
+  assert.equal(r.status, 0, r.stderr?.toString());
+  return out;
+}
+
+test('a still of footage in camera Log is drawn as the engine draws it, its codes over white kept', async () => {
+  const ctx = project();
+  // grey, a code over white that a limited range's expansion would cut off, and a colour
+  const patches: [number, number, number][] = [
+    [420, 512, 512],
+    [1000, 512, 512],
+    [500, 440, 600],
+  ];
+  for (const fullRange of [false, true]) {
+    const file = logClip(ctx.project.dir, patches, fullRange);
+    const png = PNG.sync.read(Buffer.from(await stillOf({ file }, { format: 'png', colour: 'slog3-sgamut3cine' })));
+    patches.forEach(([y, cb, cr], k) => {
+      const o = (8 * png.width + 16 * k + 8) * 4;
+      const got = [...png.data.subarray(o, o + 3)];
+      const want = looked('slog3-sgamut3cine', codesOf(y, cb, cr, fullRange));
+      assert.ok(
+        got.every((v, c) => Math.abs(v - want[c]!) <= 2),
+        `${fullRange ? 'full' : 'limited'} range, codes ${[y, cb, cr]}: ${got} for ${want}`,
+      );
+    });
+  }
 });

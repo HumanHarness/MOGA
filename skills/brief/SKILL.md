@@ -32,7 +32,7 @@ A website to promote is `/site-promo`; a reference video to remake is `/fork`.
 ## 3. Defaults when nothing is said
 
 - **Length:** a social clip or effect 10–20 s, a promo or teaser 15–45 s, an explainer 45–90 s.
-- **Format:** 1080p (`new_composition { format: "1080p" }`) at 30 fps; `vertical` when the person says phone, Reels, TikTok, 抖音, 小红书, Shorts or stories; `square` when asked.
+- **Format:** 1080p (`width={1920} height={1080}`) at 30 fps; vertical (1080×1920) when the person says phone, Reels, TikTok, 抖音, 小红书, Shorts or stories; square (1080×1080) when asked.
 - **Language:** the film's words follow the person's language.
 - **Sound:** music and a few effects tied to the picture when the project has sound files (search kind media); never a voice unless asked.
 - **Look:** the project's tokens and taste (`taste`); a style named by the person wins.
@@ -49,7 +49,7 @@ Before building, have these settled (say them in two or three lines when you rep
 
 ## 5. Build it in passes
 
-- One composition per section, nested in the film (each with its own background, camera or transition), built with `put_composition` in few calls. Build each section finished, with its real content, the first time: a plain placeholder pass is never improved later.
+- One composition per section, nested in the film (each with its own background, camera or transition), written as files in few calls. Build each section finished, with its real content, the first time: a plain placeholder pass is never improved later.
 - Fill the frame: at every moment one clear subject fills half to four fifths of the frame's width (scale it up, or zoom the camera in), and supporting details sit around it. A small line of text alone in a big empty frame, or a frame where the last thing has left and the next has not arrived, is a failure.
 - Carry, do not cut: each section grows out of the last (a shape that stays and becomes the next frame, a camera that keeps moving), not a fade to a new slide. Vary shot lengths a lot (the longest several times the shortest).
 - Reading time: hold a line after it has arrived for about letters / 15 + 1.5 s (Chinese: characters / 4.5 + 1.5 s). Never shrink text below about 28 px at 1080p to fit.

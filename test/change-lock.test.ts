@@ -48,11 +48,13 @@ test("an agent's edit over MCP waits for a write under way in another process: i
   const dir = tmpProject();
   const file = path.join(dir, 'compositions', 'teaser.json');
   const whole = fs.readFileSync(file, 'utf8');
+  const ctx = createContext(dir);
+  const chat = ctx.chats.create('api', 'teaser');
   const client = new Client({ name: 'moga-test', version: '0' });
   await client.connect(
     new StdioClientTransport({
       command: process.execPath,
-      args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', dir, '--by', 'c1:m1'],
+      args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', dir, '--by', chat.id + ':m1'],
       env: process.env as Record<string, string>,
     }),
   );
@@ -61,16 +63,17 @@ test("an agent's edit over MCP waits for a write under way in another process: i
     fs.mkdirSync(path.join(dir, 'history'), { recursive: true });
     fs.mkdirSync(path.join(dir, 'history', 'lock'));
     fs.writeFileSync(file, whole.slice(0, Math.floor(whole.length / 2)));
-    const edit = client.callTool({ name: 'edit_elements', arguments: { composition: 'teaser', elements: [{ element: 'cta', props: { y: 600 } }] } });
+    const edit = client.callTool({ name: 'note', arguments: { composition: 'teaser', t: 1, text: 'red' } });
     await pause(300);
     // it finishes writing and lets go; the edit, which read nothing meanwhile, goes on
     fs.writeFileSync(file, whole);
     fs.rmSync(path.join(dir, 'history', 'lock'), { recursive: true, force: true });
     const r = (await edit) as { isError?: boolean; content: { text: string }[] };
     assert.equal(r.isError, undefined, r.content[0]?.text);
-    assert.match(fs.readFileSync(file, 'utf8'), /"y": 600/);
+    assert.equal(fs.readFileSync(file, 'utf8'), whole);
   } finally {
     await client.close();
+    await ctx.renderer.close();
   }
 });
 
