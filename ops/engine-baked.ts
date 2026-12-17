@@ -18,7 +18,7 @@ export const BAKED_ENGINE = path.join('out', 'baked', 'engine');
 export type BakedKind = 'engine' | 'pages';
 const FOLDER: Record<BakedKind, string> = { engine: BAKED_ENGINE, pages: path.join('out', 'baked', 'pages') };
 const budgetOf = (kind: BakedKind, inTab: boolean) =>
-  kind === 'engine' ? bakeBudget(undefined, inTab) : inTab ? Math.min(PAGE_FRAME_BUDGET, TAB_BUDGET) : PAGE_FRAME_BUDGET;
+  kind === 'engine' ? bakeBudget(inTab) : inTab ? Math.min(PAGE_FRAME_BUDGET, TAB_BUDGET) : PAGE_FRAME_BUDGET;
 const NAME = /^[0-9a-f]{32}\.rgba\.z$/;
 /** What a baked frame may weigh: a 4K frame is 1.3–2.7 MB as MOG2; one stored raw is 33 MB. */
 const MOST = 64 * 2 ** 20;

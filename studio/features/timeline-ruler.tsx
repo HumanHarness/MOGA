@@ -1,20 +1,13 @@
-// The timeline panel's time ruler and, under it, the range bar and the cache bar. The ruler is ticked in whole steps of
+// The timeline panel's time ruler and, under it, the range bar. The ruler is ticked in whole steps of
 // time far enough apart for their labels, with the playhead's head on it and the work area as a band; a press on it
 // puts the playhead on the frame under the pointer, and on along while held. The range bar picks the work area
-// (timeline-range.tsx). The cache bar, 4 px high, says for each frame where its picture is (cache-bar.ts):
-// in memory green, baked to disk blue, baking a lighter blue, stale (made before an edit) the old colour faded and
-// hatched; hovered, a stretch says what it is and how many frames. The playhead's head is a short cap and a pentagon.
-// Design: docs/decisions/timeline.md#playhead, #cache-bar, §7.5.
+// (timeline-range.tsx). The playhead's head is a short cap and a pentagon.
+// Design: docs/decisions/timeline.md#playhead, §7.5.
 import { Canvas, signal, Text, token, View, type CanvasRenderingContext2D, type GestureResponderEvent } from 'nsh';
-import { Button as Press } from 'nsh/base';
-import { Hint } from '../ui/button';
 import { t as tr } from 'nsh/i18n';
-import { perScope } from '../scope';
-import { playhead, timelineComposition } from '../store';
+import { playhead } from '../store';
 import { inContent } from '../ui/zoom';
-import { bakeView } from './bake-status';
 import { lit } from './feedback-lit';
-import { cacheBar, type CacheState, type Stretch } from './cache-bar';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear } from './timeline-snap';
 import { RangeBar, WorkAreaBand } from './timeline-range';
@@ -23,16 +16,6 @@ import { RangeBar, WorkAreaBand } from './timeline-range';
 const LABEL_ROOM = 64;
 /** The steps a tick may be (seconds), smallest first. */
 const STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
-/** The cache bar's height (px). */
-export const CACHE_BAR = 4;
-
-const DRAWN: Record<CacheState, string> = {
-  ram: 'bg-label-green',
-  disk: 'bg-label-blue',
-  baking: 'bg-label-blue/50',
-  stale: 'bg-label-blue/20',
-};
-
 /** The step between labelled ticks for `length` seconds across `width` px. */
 export function tickStep(length: number, width: number): number {
   const per = length / Math.max(1, width);
@@ -64,24 +47,7 @@ function drawHead(cx: CanvasRenderingContext2D) {
   cx.closePath();
   cx.fill();
 }
-/** A stale stretch's hatching: thin diagonal strokes in its old colour over its faded fill. */
-function hatch(cx: CanvasRenderingContext2D, w: number, h: number) {
-  cx.clearRect(0, 0, w, h);
-  cx.strokeStyle = token('label-blue') as string;
-  cx.globalAlpha = 0.6;
-  cx.lineWidth = 1;
-  cx.beginPath();
-  for (let x = -h; x < w; x += 4) {
-    cx.moveTo(x, h);
-    cx.lineTo(x + h, 0);
-  }
-  cx.stroke();
-}
-
-const memories = perScope(() => ({ key: '', last: [] as Stretch[], stale: [] as Stretch[] }));
-
 export function TimeRuler(props: { length: () => number; fps: () => number; width: () => number; x: (t: number) => number }) {
-  const memory = memories();
   const ticks = () => {
     const step = tickStep(props.length(), props.width());
     const out: number[] = [];
@@ -106,7 +72,6 @@ export function TimeRuler(props: { length: () => number; fps: () => number; widt
     held.set(false);
     snapLine.set(null);
   };
-  const stretches = () => cacheBar(bakeView(), timelineComposition() ?? '', memory);
   return (
     <View class="flex-1 justify-end" testID="timeline-ruler-area">
       <View
@@ -156,27 +121,6 @@ export function TimeRuler(props: { length: () => number; fps: () => number; widt
         />
       </View>
       <RangeBar length={props.length} fps={props.fps} width={props.width} x={props.x} />
-      <View class="relative overflow-hidden rounded-(--radius-xs) bg-surface-container" style={{ height: CACHE_BAR }} testID="timeline-cache-bar">
-        {stretches().map((s) => {
-          const w = Math.max(1, props.x(s.to) - props.x(s.from));
-          const fps = props.fps();
-          const words = tr('timeline.cache_hover', { state: tr(`timeline.cache_${s.state}`), frames: Math.max(1, Math.round((s.to - s.from) * fps)) });
-          return (
-            // hovered, it says what the stretch is and how many frames; nothing on it is pressed
-            <Press
-              class={`absolute top-0 bottom-0 ${DRAWN[s.state]}`}
-              style={{ left: props.x(s.from), width: w }}
-              accessibilityLabel={words}
-              tooltip={<Hint>{words}</Hint>}
-              testID={`timeline-cache-${s.state}`}
-            >
-              <If when={s.state === 'stale'}>
-                <Canvas class="absolute inset-0" style={{ pointerEvents: 'none' }} draw={(cx, size) => hatch(cx, size.width, size.height)} />
-              </If>
-            </Press>
-          );
-        })}
-      </View>
     </View>
   );
 }
