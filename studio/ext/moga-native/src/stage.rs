@@ -622,6 +622,8 @@ pub struct Stage {
     /// what is drawn was compiled with values tuned in its source (a load that carried them, or a tune the loader
     /// compiled): a tune is set in place only on a source compiled as written, where taking it off gives the source back
     compiled_tuned: bool,
+    /// a tune set in place since the last frame: the next frame drawn answers it with `tuned`, as the loader's are
+    tuned_here: bool,
 }
 
 /// Values tuned set in place in the composition drawn: the tune, and what setting it replaced.
@@ -997,6 +999,7 @@ impl GpuRenderer for Stage {
                     self.tunes += 1;
                     if self.tune_here(t.over.as_ref()) {
                         self.last = None;
+                        self.tuned_here = true;
                     } else {
                         self.ask(Ask::Tune(t, self.tunes));
                     }
@@ -1026,6 +1029,9 @@ impl GpuRenderer for Stage {
     fn render(&mut self, frame: &mut GpuFrame<'_>) {
         let mut events: Vec<(&'static str, JsonValue)> = vec![];
         self.take_loaded(&mut events);
+        if std::mem::take(&mut self.tuned_here) {
+            events.push(("tuned", json!({})));
+        }
         self.answer(&mut events);
         let t = self.now(frame.time(), &mut events);
         if let Some(speaker) = &self.speaker {
