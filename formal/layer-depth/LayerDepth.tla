@@ -9,9 +9,13 @@ Initial == [mode |-> "legacy", keys |-> TRUE, link |-> TRUE, pivot |-> TRUE]
 Empty == [Initial EXCEPT !.mode = "none"]
 Init == /\ doc \in {Initial, [Initial EXCEPT !.mode = "fixed"]}
         /\ previous = Empty /\ future = Empty
-        /\ camera \in Cameras /\ saved = doc /\ reopened = FALSE
+        /\ camera = "live" /\ saved = doc /\ reopened = FALSE
 
-\* The bounded history keeps the last switch. The TS test exercises longer traces.
+\* The bounded history keeps one edit. The TS test exercises longer traces.
+Edit == /\ doc.mode = "on"
+        /\ \E field \in {"keys", "pivot", "link"}: doc' = [doc EXCEPT ![field] = ~@]
+        /\ previous' = doc /\ future' = Empty /\ reopened' = FALSE
+        /\ UNCHANGED <<camera, saved>>
 Switch == /\ doc' = [doc EXCEPT !.mode = IF @ = "on" THEN "off" ELSE "on",
                                  !.keys = IF DropKeys THEN FALSE ELSE @]
           /\ previous' = doc /\ future' = Empty /\ reopened' = FALSE
@@ -24,12 +28,15 @@ Seek == /\ camera' \in Cameras /\ UNCHANGED <<doc, previous, future, saved, reop
 Save == /\ saved' = doc /\ UNCHANGED <<doc, previous, future, camera, reopened>>
 Reopen == /\ doc' = saved /\ reopened' = TRUE /\ previous' = Empty
           /\ future' = Empty /\ UNCHANGED <<saved, camera>>
-Next == Switch \/ Undo \/ Redo \/ Seek \/ Save \/ Reopen
+Next == Edit \/ Switch \/ Undo \/ Redo \/ Seek \/ Save \/ Reopen
 Spec == Init /\ [][Next]_vars
 Projection == IF doc.mode \in {"fixed", "off"} THEN "flat"
               ELSE IF camera = "live" THEN "lens"
               ELSE IF ChangeLegacy \/ doc.mode = "on" THEN "default" ELSE "flat"
-Preserved == doc.keys /\ doc.link /\ doc.pivot /\ doc.mode \in Modes
+Values(d) == <<d.keys, d.link, d.pivot>>
+Preserved == /\ doc.mode \in Modes
+             /\ \A other \in {previous, future}:
+                 (other # Empty /\ doc.mode # other.mode) => Values(doc) = Values(other)
 Compatible == (doc.mode = "legacy" /\ camera # "live") => Projection = "flat"
 Screen == doc.mode \in {"fixed", "off"} => Projection = "flat"
 Depth == doc.mode = "on" => Projection = (IF camera = "live" THEN "lens" ELSE "default")
