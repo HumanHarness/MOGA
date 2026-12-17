@@ -6,7 +6,7 @@ import { Button as Press, Select, Sheet } from 'nsh/base';
 import { BrandIcon, type Brand } from './brand';
 import { Icon, type IconName } from './icon';
 import { spot } from './spot';
-import { Button, Hint } from './button';
+import { Button, ButtonWords, Hint } from './button';
 import { phone } from '../features/phone-mode';
 
 /** A choice; a model or a provider carries its maker's mark (`brand`), any other choice may carry an icon or a colour
@@ -66,6 +66,7 @@ export function Picker(props: {
     ) : (
       <BrandIcon brand={i?.brand} size={18} />
     );
+  const words = ButtonWords();
   const trigger = props.split ? (
     <View
       ref={at}
@@ -78,8 +79,16 @@ export function Picker(props: {
       {mark(chosen())}
     </View>
   ) : props.icon ? (
-    <View ref={at} class="h-9 w-9 items-center justify-center rounded-(--radius-full) hover:bg-accent">
+    <View
+      ref={at}
+      class={
+        words
+          ? 'h-9 flex-row items-center gap-(--space-3) rounded-(--radius-full) px-(--space-3) hover:bg-accent'
+          : 'h-9 w-9 items-center justify-center rounded-(--radius-full) hover:bg-accent'
+      }
+    >
       <Icon name={props.icon} size={20} tone="muted-foreground" />
+      {words ? <Text class="text-(length:--type-body-medium) text-foreground">{props.label}</Text> : null}
     </View>
   ) : (
     <View
@@ -102,7 +111,7 @@ export function Picker(props: {
           items={props.items}
           value={props.value}
           placeholder={props.placeholder}
-          onChange={({ value }) => value && props.onChange(value)}
+          onChange={({ value }) => value != null && props.onChange(value)}
           accessibilityLabel={props.label}
           testID={props.testID}
           align={props.align}

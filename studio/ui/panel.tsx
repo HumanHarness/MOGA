@@ -2,11 +2,12 @@
 // say what it is for, then its tabs or actions) and a body that takes the rest. Every panel in the window is one of
 // these, so gaps, header heights and colors stay the same everywhere and follow the theme.
 import { inContent, uiZoom } from './zoom';
-import { createMotion, effect, platform, reduceMotion, signal, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
+import { fitHeader } from './header-fit';
+import { computed, createMotion, effect, platform, reduceMotion, signal, Scroll, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
 import { ARROW, dragCursor } from './cursors';
-import { Button as Press, Tooltip } from 'nsh/base';
+import { Button as Press, Popover, Tooltip } from 'nsh/base';
 import { RightMenu, type MenuEntry } from './menu';
-import { IconButton } from './button';
+import { ButtonWords, Hint, IconButton } from './button';
 import { Enter, SPRING } from './motion';
 import {
   canPopOut,
@@ -31,6 +32,7 @@ import {
   shownPlaces,
   type Drop,
   type Edge,
+  type HeaderGroup,
 } from '../panels';
 import { Icon, type IconName } from './icon';
 import { bind, here, perScope, scoped } from '../scope';
@@ -62,64 +64,159 @@ function Flash(props: { id: string }) {
   return <View class="absolute inset-0 bg-primary/25" style={{ ...m.style, pointerEvents: 'none' }} testID={`flash-${props.id}`} />;
 }
 
-/** The fixed-height top of a panel: icon + label, then whatever follows (tabs, actions), and a close button when the
- * panel can be closed. `inset` drops the side padding, for tabs that fill the width. Panels sharing one place show
- * each one's handle as a tab, in the order a person put them: the one showing has its name, the others their icon. */
-export function PanelHeader(props: {
-  children?: JSX.Element;
-  icon?: IconName;
-  title?: string;
-  onClose?: () => void;
-  inset?: boolean;
-  /** The panel's id: its icon and title become the handle that moves it (drag) and closes it (right-click menu). */
-  handle?: string;
-  /** Panels sharing this place, in their order, each a handle; `front` is the one showing. */
-  stack?: { id: string; icon: IconName; title: string }[];
-  front?: string;
-}) {
-  const label = (
-    <>
-      {props.icon ? <Icon name={props.icon} size={18} tone="muted-foreground" /> : null}
-      {props.title ? <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-semibold text-foreground">{props.title}</Text> : null}
-    </>
-  );
-  const key = props.stack?.[0]?.id ?? props.handle;
-  let tabRow: ViewRef | undefined;
-  const lit = () => !!key && dropAt()?.header === key;
+type Tab = { id: string; icon: IconName; title: string };
+
+function HeaderMore(props: { handle: string; hiddenTabs: Tab[]; groups: HeaderGroup[]; folded: (index: number) => boolean; select: (id: string) => void }) {
+  const list = signal(false);
   return (
-    <View
-      ref={bind((r: ViewRef) => key && refs().headers.set(key, r))}
-      class={`h-(--panel-header) shrink-0 flex-row items-center gap-(--space-3) ${props.inset ? '' : 'px-(--space-5)'} ${lit() ? 'bg-primary/25' : ''}`}
-      testID={key ? `header-${key}` : undefined}
+    <Popover
+      open={list()}
+      onOpenChange={({ open: o }) => list.set(o)}
+      placement="bottom"
+      align="end"
+      margin={8}
+      offset={6}
+      popupClass="rounded-(--radius-lg) bg-surface-container-high p-(--space-3) shadow-lg"
+      trigger={
+        <View
+          class="ml-(--space-2) h-8 w-8 items-center justify-center rounded-(--radius-full) hover:bg-accent"
+          accessibilityLabel={tr('rail.more')}
+          tooltip={<Hint off={list()}>{tr('rail.more')}</Hint>}
+          testID={`header-more-${props.handle}`}
+        >
+          <Icon name="ellipsis" size={18} tone="foreground" />
+        </View>
+      }
     >
-      {props.stack && props.stack.length > 1 ? (
-        <View ref={(r: ViewRef) => (tabRow = r)} class="flex-row items-center gap-(--space-1)" testID={`tabs-${key}`}>
-          {props.stack.map((t) => (
+      <Scroll class="max-h-96" contentClass="gap-(--space-2)" testID={`header-menu-${props.handle}`}>
+        <If when={props.hiddenTabs.length > 0}>
+          <Text class="text-(length:--type-label-medium) text-muted-foreground">{tr('settings.section.panels')}</Text>
+          {props.hiddenTabs.map((t) => (
             <Handle
               id={t.id}
               icon={t.icon}
               title={t.title}
-              front={t.id === props.front}
-              compact={t.id !== props.front}
-              tab
               onPress={() => {
-                // the tab showing stays: closing is the right-click menu's, so a quick second press does not take it away
-                if (t.id === props.front) return;
-                // like an M3E navigation bar: the chosen tab's pill opens out to its name on a spring, the other folds
-                // to its icon; only this row moves, and the panel's content switches at once
-                if (!reduceMotion()) tabRow?.animateLayout({ type: 'spring', ...SPRING.spatialFast });
-                open(t.id);
+                list.set(false);
+                props.select(t.id);
               }}
             />
           ))}
+        </If>
+        {props.groups.map((g, i) => (
+          <If when={props.folded(i)}>
+            <View class="flex-row items-center gap-(--space-3)">
+              <ButtonWords.Provider value={!!g.words}>{(g.menu ?? g.render)()}</ButtonWords.Provider>
+            </View>
+          </If>
+        ))}
+      </Scroll>
+    </Popover>
+  );
+}
+
+export function PanelHeader(props: { handle: string; icon: IconName; title: string; stack?: Tab[]; groups?: HeaderGroup[]; floating?: boolean }) {
+  const key = props.stack?.[0]?.id ?? props.handle;
+  const tabs = () => props.stack ?? [];
+  const groups = props.groups ?? [];
+  const room = signal(0);
+  const title = signal(0);
+  const widths = groups.map(() => signal(0));
+  const compactWidths = groups.map((g) => signal(g.compact?.width ?? 0));
+  const shown = (g: HeaderGroup) => g.when?.() ?? true;
+  const fit = computed(() =>
+    fitHeader(
+      room() || Infinity,
+      title(),
+      tabs().length,
+      groups.map((g, i) => ({
+        width: shown(g) && widths[i]!() ? widths[i]!() + 4 : 0,
+        compact: g.compact && compactWidths[i]!() + 4,
+        priority: g.priority,
+      })),
+    ),
+  );
+  const folded = (i: number) => fit().modes[i] === 'more';
+  const more = () => fit().more;
+
+  let tabRow: ViewRef | undefined;
+  const select = (id: string) => {
+    if (id === props.handle) return;
+    if (!reduceMotion()) tabRow?.animateLayout({ type: 'spring', ...SPRING.spatialFast });
+    open(id);
+  };
+  const controls = (leading: boolean) =>
+    groups.map((g, i) =>
+      !!g.leading === leading ? (
+        <If when={shown(g) && !folded(i)}>
+          <If
+            when={fit().modes[i] === 'compact'}
+            else={
+              <View
+                class={widths[i]!() ? 'ml-(--space-2) shrink-0 flex-row items-center' : 'shrink-0 flex-row items-center'}
+                onLayout={(e) => widths[i]!.set(e.bounds.size.width)}
+              >
+                {g.render()}
+              </View>
+            }
+          >
+            <View class="ml-(--space-2) shrink-0 flex-row items-center" onLayout={(e) => compactWidths[i]!.set(e.bounds.size.width)}>
+              {g.compact?.render()}
+            </View>
+          </If>
+        </If>
+      ) : null,
+    );
+
+  return (
+    <View
+      ref={bind((r: ViewRef) => refs().headers.set(key, r))}
+      class={`h-(--panel-header) shrink-0 flex-row items-center px-(--space-5) ${dropAt()?.header === key ? 'bg-primary/25' : ''}`}
+      testID={`header-${key}`}
+    >
+      <View class="min-w-0 flex-1 flex-row items-center" onLayout={(e) => room.set(e.bounds.size.width)}>
+        <View
+          ref={(r: ViewRef) => (tabRow = r)}
+          class="shrink-0 flex-row items-center gap-(--space-1)"
+          onLayout={(e) => {
+            if (!fit().compact) title.set(e.bounds.size.width);
+          }}
+          testID={tabs().length > 1 ? `tabs-${key}` : undefined}
+        >
+          {tabs().length > 1 ? (
+            tabs().map((t) => (
+              <If when={t.id === props.handle || !fit().hideTabs}>
+                <Handle
+                  id={t.id}
+                  icon={t.icon}
+                  title={t.title}
+                  front={t.id === props.handle}
+                  compact={t.id !== props.handle || fit().compact}
+                  tab
+                  onPress={() => select(t.id)}
+                />
+              </If>
+            ))
+          ) : (
+            <Handle id={props.handle} icon={props.icon} title={props.title} front compact={fit().compact} />
+          )}
         </View>
-      ) : props.handle ? (
-        <Handle id={props.handle} icon={props.icon} title={props.title} front />
-      ) : (
-        label
-      )}
-      {props.children}
-      {props.onClose ? <IconButton icon="x" label={tr('layout.close_panel', { name: props.title ?? '' }).trim()} size="sm" onPress={props.onClose} /> : null}
+        {controls(true)}
+        <View class="flex-1" />
+        {controls(false)}
+        <If when={more()}>
+          <HeaderMore
+            handle={props.handle}
+            hiddenTabs={fit().hideTabs ? tabs().filter((t) => t.id !== props.handle) : []}
+            groups={groups}
+            folded={folded}
+            select={select}
+          />
+        </If>
+      </View>
+      {props.floating ? (
+        <IconButton icon="panels-top-left" label={tr('layout.dock_back')} size="sm" onPress={() => dockBack(props.handle)} testID={`dock-${props.handle}`} />
+      ) : null}
     </View>
   );
 }
@@ -166,7 +263,7 @@ function Handle(props: { id: string; icon?: IconName; title?: string; front?: bo
         {props.icon ? (
           <Icon name={props.icon} size={18} tone={props.tab && props.front ? 'on-secondary-container' : props.front ? 'foreground' : 'muted-foreground'} />
         ) : null}
-        {props.title && !props.compact ? props.tab ? <Enter from="fade">{name()}</Enter> : name() : null}
+        <If when={!!props.title && !props.compact}>{props.tab ? <Enter from="fade">{name()}</Enter> : name()}</If>
       </Press>
     </DragSource>
   );
