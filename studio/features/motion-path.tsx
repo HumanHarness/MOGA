@@ -1,19 +1,20 @@
 // The motion path on the frame (docs/decisions/timeline.md §7.20, TB36), as After Effects draws it: for the one picked
 // element whose x or y has keyframes, the line its anchor travels between its first and last keyframe, a dot at every
 // frame (close together where it moves slowly, apart where fast) and a square at each keyframe. A square dragged moves
-// that keyframe's place: on release one transform_elements at that keyframe's time writes x and y there (one undo);
-// while dragged only the path is drawn changed. The path is worked out from the values (held-key.ts valueAt) mapped
+// that keyframe's place, held (held-path.ts): while dragged the path bends and the stage draws the element along it; on
+// release one transform_elements at that keyframe's time writes x and y there (one undo). The path is worked out from the values (held-key.ts valueAt) mapped
 // into the frame by the renderer's box at the playhead (core/preview-boxes.ts): its parent space and where its anchor
 // is drawn, so it follows a camera or a moved parent only as they are at the playhead. Curved paths with their own
 // handles come with the wgpu position model (docs/decisions/timeline.md §7.18).
 import { Canvas, token, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { apply, type Mat, type PreviewBox, type Pt } from '../../core/preview-boxes.ts';
+import { apply, type PreviewBox, type Pt } from '../../core/preview-boxes.ts';
 import { rpc } from '../api';
 import { here, scoped, scopedComputed } from '../scope';
-import { playhead, refresh, selection, tell, timeline, timelineComposition } from '../store';
+import { playhead, selection, timeline, timelineComposition } from '../store';
 import type { Point } from '../ui/spot';
 import { DRAG_SLOP } from './double-press';
+import { cancelPath, dropPath, holdPath, type AxisKey, type MotionPath, type PathDrag } from './held-path';
 import { picksOf } from './feedback';
 import { valueAt } from './held-key';
 import { params } from './params';
@@ -21,7 +22,6 @@ import { paramsVersion } from '../timeline-read';
 import type { ElementParams } from '../../core/params.ts';
 import { followed } from './stage-follow';
 import { rows } from './timeline-rows';
-import { errorWords } from './error-words';
 
 /** A keyframe's square (screen points). */
 const KEY = 9;
@@ -29,9 +29,6 @@ const KEY = 9;
 const REACH = 8;
 /** At most this many dots along the path (a long move draws every few frames). */
 const DOTS = 600;
-
-/** Where the picked element's anchor travels: a point per frame and its keyframes (composition seconds), in frame pixels. */
-export type MotionPath = { id: string; parent: Mat; points: Pt[]; keys: { t: number; at: Pt }[] };
 
 /** The one picked element's box at the playhead, as the stage draws it. */
 function pickedBox(): PreviewBox | null {
@@ -67,8 +64,14 @@ function pathNow(): MotionPath | null {
   const c = timelineComposition();
   const p = box && c ? valuesOf(c, box.id) : null;
   if (!p || !box || !box.flat || box.id !== p.element) return null;
-  const xs = p.params.find((q) => q.name === 'x')?.stops ?? [];
-  const ys = p.params.find((q) => q.name === 'y')?.stops ?? [];
+  const px = p.params.find((q) => q.name === 'x');
+  const py = p.params.find((q) => q.name === 'y');
+  const xs = px?.stops ?? [];
+  const ys = py?.stops ?? [];
+  const axis = (prop: string | undefined, stops: typeof xs, f: number): AxisKey | undefined => {
+    const s = stops.find((q) => Math.round(q.t * p.fps) === f);
+    return prop && s && typeof s.v === 'number' ? { prop, at: s.t, value: s.v } : undefined;
+  };
   const times = [...new Set([...xs, ...ys].map((s) => Math.round(s.t * p.fps)))].sort((a, b) => a - b);
   if (times.length < 2) return null;
   const xy = (t: number): Pt => [Number(valueAt(p, 'x', t) ?? 0), Number(valueAt(p, 'y', t) ?? 0)];
@@ -86,13 +89,18 @@ function pathNow(): MotionPath | null {
   const points: Pt[] = [];
   for (let f = first; f <= last; f += step) points.push(at(p.start + f / p.fps));
   if ((last - first) % step) points.push(at(p.start + last / p.fps));
-  return { id: p.element, parent: box.parent, points, keys: times.map((f) => ({ t: p.start + f / p.fps, at: at(p.start + f / p.fps) })) };
+  return {
+    id: p.element,
+    parent: box.parent,
+    points,
+    keys: times.map((f) => ({ t: p.start + f / p.fps, at: at(p.start + f / p.fps), x: axis(px?.prop, xs, f), y: axis(py?.prop, ys, f) })),
+  };
 }
 
 /** Worked out once per change of the pick, its values or the playhead's box, for the drawing and the press alike. */
 export const motionPath = scopedComputed(pathNow);
 
-type Drag = { path: MotionPath; key: number; from: Pt; by: Pt; moved: boolean };
+type Drag = { path: MotionPath; key: number; from: Pt; by: Pt; moved: boolean; held: PathDrag | null };
 const dragging = scoped<Drag | null>(null);
 
 /** A press on the frame (k: screen points per frame pixel; the transform box asks first, transform-box.tsx): whether a
@@ -108,7 +116,9 @@ export function pathPress(e: Point, k: number): boolean {
     if (d <= near) [best, near] = [i, d];
   });
   if (best < 0) return false;
-  dragging.set({ path, key: best, from: p, by: [0, 0], moved: false });
+  const composition = untracked(timelineComposition);
+  const held = composition ? { path, key: best, composition, version: untracked(rows)?.version ?? null } : null;
+  dragging.set({ path, key: best, from: p, by: [0, 0], moved: false, held });
   return true;
 }
 
@@ -117,36 +127,32 @@ export function pathMove(e: Point, k: number): boolean {
   const d = untracked(dragging);
   if (!d) return false;
   const by: Pt = [e.locationX / k - d.from[0], e.locationY / k - d.from[1]];
-  if (d.moved || Math.hypot(by[0], by[1]) * k >= DRAG_SLOP) dragging.set({ ...d, by, moved: true });
+  if (!d.moved && Math.hypot(by[0], by[1]) * k < DRAG_SLOP) return true;
+  dragging.set({ ...d, moved: true });
+  // held (held-path.ts): the path bends and the stage draws the element along it, nothing written
+  if (d.held) holdPath(d.held, by, show);
+  else show(by);
   return true;
 }
 
-export const pathCancel = () => dragging.set(null);
+/** The square drawn moved by `by` while it is dragged. */
+function show(by: Pt) {
+  const d = untracked(dragging);
+  if (d) dragging.set({ ...d, by });
+}
 
-/** Let go: the keyframe's new place written, one change. Whether the press was the path's. */
-export function pathRelease(): boolean {
+export function pathCancel() {
   const d = untracked(dragging);
   dragging.set(null);
+  if (d?.moved && d.held) void cancelPath(d.held, show);
+}
+
+/** Let go: the keyframe's new place written once (held-path.ts). Whether the press was the path's. */
+export function pathRelease(): boolean {
+  const d = untracked(dragging);
   if (!d) return false;
-  const name = untracked(timelineComposition);
-  if (!d.moved || !name) return true;
-  const w = here();
-  const version = untracked(rows)?.version;
-  void rpc(
-    'transform_elements',
-    {
-      composition: name,
-      elements: [d.path.id],
-      at: +d.path.keys[d.key]!.t.toFixed(4),
-      move: { x: d.by[0], y: d.by[1] },
-      spaces: { [d.path.id]: d.path.parent },
-      ...(version ? { base: version } : {}),
-    },
-    w,
-  ).then(
-    () => w.run(refresh),
-    (e: unknown) => w.run(() => tell(errorWords(e))),
-  );
+  if (d.moved && d.held) void dropPath(d.held, show);
+  dragging.set(null);
   return true;
 }
 

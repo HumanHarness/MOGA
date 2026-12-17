@@ -462,6 +462,16 @@ tool.edit_tsx:
   de: 'TSX-Elemente bearbeiten'
   fr: 'Modifier les éléments TSX'
   pt: 'Editar elementos TSX'
+tool.convert_path:
+  en: 'Convert to path'
+  zh: '转换为路径'
+  zh-Hant: '轉換為路徑'
+  ja: 'パスに変換'
+  ko: '패스로 변환'
+  es: 'Convertir en trazado'
+  de: 'In Pfad umwandeln'
+  fr: 'Convertir en tracé'
+  pt: 'Converter em caminho'
 tool.convert_text:
   en: 'Turn text into nodes'
   zh: '把文字转为节点'
@@ -2972,3 +2982,24 @@ tool.export_frame:
   de: 'Bild exportieren'
   fr: "Exporter l'image"
   pt: 'Exportar imagem'
+
+tool.layer_dependencies:
+  en: 'Check layer dependencies'
+  zh: '检查图层依赖'
+  zh-Hant: '檢查圖層相依性'
+  ja: 'レイヤーの依存関係を確認'
+  ko: '레이어 종속 항목 확인'
+  es: 'Verificar dependencias de capa'
+  de: 'Ebenenabhängigkeiten prüfen'
+  fr: 'Vérifier les dépendances du calque'
+  pt: 'Verificar dependências da camada'
+tool.pack_layer:
+  en: 'Pack layer'
+  zh: '打包图层'
+  zh-Hant: '封裝圖層'
+  ja: 'レイヤーをパッケージ化'
+  ko: '레이어 패키지 만들기'
+  es: 'Empaquetar capa'
+  de: 'Ebene verpacken'
+  fr: 'Créer un paquet de calque'
+  pt: 'Empacotar camada'

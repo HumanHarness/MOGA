@@ -83,6 +83,27 @@ test('a picture recorded in Log is listed with its colour and found by its camer
   assert.match(found[0]!.detail, /Sony S-Log3/);
 });
 
+test('a picture in the Studio changes with its interpretation and can return to its original colours', async () => {
+  const ctx = project();
+  const picture = 'media/grey.png';
+  const file = path.join(ctx.project.dir, picture);
+  const png = new PNG({ width: 16, height: 16 });
+  for (let k = 0; k < png.data.length; k += 4) png.data.set([96, 96, 96, 255], k);
+  fs.writeFileSync(file, PNG.sync.write(png));
+  const frame = async () => {
+    const result = await run(ctx, 'reference_frame', { picture });
+    return { path: result.file, pixels: PNG.sync.read(fs.readFileSync(path.join(ctx.project.dir, result.file))).data };
+  };
+  const original = await frame();
+  await run(ctx, 'interpret_media', { media: picture, colour: 'logc4-awg4' });
+  const log = await frame();
+  assert.notEqual(log.path, original.path);
+  assert.notDeepEqual(log.pixels, original.pixels);
+  await run(ctx, 'interpret_media', { media: picture, colour: null });
+  assert.deepEqual(await frame(), original);
+  await assert.rejects(run(ctx, 'reference_frame', { picture: '../outside.png' }));
+});
+
 /** The engine's look for an interpretation (core/colour-luts) at R′G′B′ code values, interpolated as ffmpeg's lut3d
  * interpolates (tetrahedral), in 8 bits. */
 function looked(colour: string, rgb: [number, number, number]): number[] {
@@ -255,12 +276,15 @@ test('Sony recording metadata follows a linked or copied video, including after 
     dir = ctx.project.dir;
   const file = cameraClip(dir, 'MP4');
   fs.writeFileSync(path.join(dir, 'C0001M01.XML'), sonyXml());
-  const linked = await run(ctx, 'link_reference', { path: file });
+  const linked = await run(ctx, 'import_file', { path: file });
   assert.equal(linked.colour, 'slog3-sgamut3cine');
+  assert.equal(linked.autoColour, true);
+  assert.equal((await run(ctx, 'import_file', { path: file })).autoColour, undefined);
   const listed = await run(ctx, 'list_references', {});
   assert.equal(listed.find((v: { id: string }) => v.id === linked.id)?.colour, linked.colour);
   const copied = await run(ctx, 'import_file', { path: file, copy: true, name: 'renamed.mp4' });
   assert.equal(copied.colour, linked.colour);
+  assert.equal(copied.autoColour, true);
   assert.equal(colourAt(dir, copied.path), linked.colour);
   await run(ctx, 'interpret_media', { media: linked.src, colour: null });
   await run(ctx, 'interpret_media', { media: copied.src, colour: 'vlog-vgamut' });
@@ -282,6 +306,7 @@ test('Sony XML in MP4 metadata is read on upload, but bytes in a media packet or
   const movie = fs.readFileSync(cameraClip(ctx.project.dir, 'MP4'));
   const read = await upload('camera.mp4', Buffer.concat([movie, meta(sonyXml('s-log3', 's-gamut3'))]));
   assert.equal(read.colour, 'slog3-sgamut3');
+  assert.equal(read.autoColour, true);
   assert.equal((await upload('hidden.mp4', box('mdat', meta(sonyXml())))).colour, undefined);
   assert.equal((await upload('conflict.mp4', meta(sonyXml('s-log3-cine', 's-gamut3')))).colour, undefined);
   assert.equal((await upload('broken.mp4', meta(sonyXml()).subarray(0, -1))).colour, undefined);
@@ -293,6 +318,7 @@ test('MXF reads transfer and primaries from a picture descriptor and keeps ordin
   const file = cameraClip(dir, 'mxf');
   const linked = await run(ctx, 'import_file', { path: file });
   assert.equal(linked.kind, 'video');
+  assert.equal(linked.autoColour, undefined);
   assert.equal(linked.colour, undefined);
   const listed = await run(ctx, 'list_references', {});
   assert.ok(listed.some((v: { id: string }) => v.id === linked.id));
@@ -316,6 +342,7 @@ test('MXF reads transfer and primaries from a picture descriptor and keeps ordin
   const padded = Buffer.concat([alexa, Buffer.from('060e2b3401010102030102100100000083e6a2bb', 'hex')]);
   const logc4 = await upload('alexa35.mxf', padded);
   assert.equal(logc4.colour, 'logc4-awg4');
+  assert.equal(logc4.autoColour, true);
   assert.equal((await upload('mismatch.mxf', labelled('0e17010204020000', '0e17010203010000'))).colour, undefined);
   for (const [gamma, gamut, id] of [
     ['0100', '0300', 'flog-fgamut'],

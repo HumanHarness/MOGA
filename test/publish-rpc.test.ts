@@ -74,7 +74,7 @@ test('publishing, importing and newer versions go through HTTP and Hono to the p
     process.env.MOGA_HUB_TOKEN = 'secret';
     assert.equal(
       await refused(requestOperation(scoped, 'hub_publish', { version: '1.0.0' })),
-      'give tag (a component), folder or items (a bundle), media: true with folder or files, or whole_project: true, one of them',
+      'give element (a layer), tag (a component), folder or items (a bundle), media: true with folder or files, or whole_project: true, one of them',
     );
     const sent = await (await requestOperation(scoped, 'hub_publish', { items: picked, version: '1.0.0', name: 'score-reel', preview: false })).json();
     assert.ok(sent.ok);

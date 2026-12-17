@@ -6,7 +6,7 @@ import path from 'node:path';
 import { stillOf } from '../media-read.ts';
 import { componentFields } from '../../core/frame-rpc.ts';
 import { componentKey, componentStills } from './component-frames.ts';
-import type { In, Operation } from '../operation.ts';
+import { rpcOperation, type In, type Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import { MG } from '../project.ts';
 import { colourAt, filePath } from '../media-ids.ts';
@@ -46,6 +46,49 @@ export async function referenceStill(ctx: Context, ref: string, t: number, out: 
     ? tab(referenceFile(ctx.project.dir, ref), out, { t, ...o, colour: colourAt(ctx.project.dir, ref) })
     : referenceFrame(ctx.project.dir, ref, t, out, o);
 }
+
+export const REFERENCE_FRAME = rpcOperation('reference_frame', {
+  fr: 'FR1',
+  description:
+    'A project picture or one frame of a reference video, with its colour interpretation, at t seconds, or at a mark (example id: its time and region). region boxes a part of the frame (its own pixels); crop=true returns only that part. To measure a stretch against a composition, use compare.',
+  positional: ['reference', 't'],
+  image: true,
+  run: async (ctx, i) => {
+    const dir = ctx.project.dir;
+    if (i.picture) {
+      const file = path.resolve(dir, i.picture);
+      if (!file.startsWith(path.resolve(dir, 'media') + path.sep) || mediaKind(file) !== 'image' || !fs.existsSync(file))
+        throw coded('media/missing', { name: i.picture }, `no picture "${i.picture}" under media/`);
+      const colour = colourAt(dir, i.picture);
+      const key = crypto
+        .createHash('sha256')
+        .update(JSON.stringify([file, fs.statSync(file).mtimeMs, colour]))
+        .digest('hex');
+      const out = path.join(ctx.outDir, 'tmp', 'references', key + '.png');
+      fs.mkdirSync(path.dirname(out), { recursive: true });
+      fs.writeFileSync(out, await stillOf({ file }, { format: 'png', colour }));
+      return { reference: i.picture, t: 0, file: rel(ctx, out) };
+    }
+    const e = i.example ? new Library(ctx.project).example(i.example) : undefined;
+    if (e && !e.reference) throw new Error(`example ${e.id} is not a mark on a reference`);
+    const ref = e?.reference ?? i.reference;
+    if (!ref) throw new Error('give reference (and t) or example');
+    const t = i.t ?? e?.t ?? (e?.from !== undefined ? (e.from + (e.to ?? e.from)) / 2 : 0);
+    const region = i.region ?? e?.region;
+    const out = path.join(
+      ctx.outDir,
+      'tmp',
+      'references',
+      `${path.basename(ref)}-${crypto
+        .createHash('sha256')
+        .update(JSON.stringify([ref, colourAt(dir, ref)]))
+        .digest('hex')
+        .slice(0, 16)}-${t.toFixed(3)}${region ? '-' + [region.x, region.y, region.w, region.h].map(Math.round).join('_') : ''}${i.crop ? '-crop' : ''}.png`,
+    );
+    await referenceStill(ctx, ref, t, out, { region, crop: i.crop });
+    return { reference: ref, t: +t.toFixed(3), ...(region ? { region } : {}), file: rel(ctx, out) };
+  },
+});
 
 /** look: what is asked for as one image (lookSheet), and the frames in it. */
 export async function look(ctx: Context, i: In): Promise<{ file: string; frames: { t: number; frame: number; changed?: number }[]; against?: string }> {

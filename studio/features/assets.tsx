@@ -10,7 +10,7 @@ import { Enter } from '../ui/motion';
 import { Icon } from '../ui/icon';
 import { space } from '../ui/shape';
 import { Picker, SplitButton } from '../ui/select';
-import { fileUrl, type Example } from '../api';
+import type { Example } from '../api';
 import { examples, playing } from '../store';
 import { sounding, toggleSound } from './listen';
 import { openTokens } from './tokens';
@@ -66,7 +66,7 @@ import { phone } from './phone-mode';
 import { secondPress } from './double-press';
 import { togglesOne } from '../ui/held';
 import { CARD_IDLE, CARD_MIN, FolderTile, PICTURE_RADIUS, ROW_IDLE, TileCard, TileRow, type Tap } from './library-tile';
-import { CoverContent } from './library-cover';
+import { CoverContent, frameOf } from './library-cover';
 import { CardList } from './card-list';
 import { LibraryCell, libraryItemSelected, LibrarySelection } from './library-selection';
 
@@ -98,7 +98,7 @@ function RowMedia(props: { r: Row }) {
         class="h-10 w-14 overflow-hidden rounded-(--radius-sm) bg-muted"
         testID={`thumb-${r.name}`}
       >
-        <Picture src={fileUrl(r.name)} placeholder={r.placeholder} class="h-full w-full object-cover" />
+        <Picture src={frameOf(r)} placeholder={r.placeholder} class="h-full w-full object-cover" />
       </Press>
     );
   const sound = r.kind === 'media' && r.media === 'audio';

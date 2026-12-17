@@ -47,8 +47,8 @@ test('MCP returns rendered frames as images', async () => {
     }),
   );
   try {
-    const still = await client.callTool({ name: 'still', arguments: { composition: 'teaser', t: [1] } });
-    const content = still.content as { type: string; text?: string }[];
+    const result = await client.callTool({ name: 'look', arguments: { composition: 'teaser', t: [1] } });
+    const content = result.content as { type: string; text?: string }[];
     assert.equal(content[1]?.type, 'image', content[0].text);
     assert.ok(fs.existsSync(path.join(dir, 'compositions/teaser.tsx')));
     assert.ok(fs.existsSync(path.join(dir, 'archive/json/assets/ctaButton.json')));

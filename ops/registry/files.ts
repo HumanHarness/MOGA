@@ -47,19 +47,10 @@ export const FILE_OPERATIONS: Operation[] = [
         return { ...m, id: idOf(ctx.project.dir, m.path), ...(colour ? { colour } : {}) };
       }),
   }),
-  {
-    name: 'interpret_media',
+  rpcOperation('interpret_media', {
     mutates: true,
     fr: 'FR1',
     description: `Say what a video or picture was recorded in when its file does not say: a camera's Log curve and gamut (colour: ${INTERPRETATION_IDS.join(', ')}), as an editor's "interpret footage" does. Camera Log footage is tagged as plain BT.709 or not at all, so it draws flat and grey until it is interpreted; then every preview, render and export decodes it from the camera's codes into the film's colour, and a <Grade> or the maker's LUT works on its whole range. colour null goes by the file's own tags again. Kept with the file's id in library/media.json (a linked video too), so it follows the file when it moves. Returns the file, its path and its interpretation.`,
-    input: {
-      type: 'object',
-      required: ['media', 'colour'],
-      properties: {
-        media: { type: 'string', description: "The file: media:<id>, its path under media/, or a linked video's path" },
-        colour: { type: ['string', 'null'], enum: [...INTERPRETATION_IDS, null], description: 'A colour interpretation, or null for its own tags' },
-      },
-    },
     positional: ['media', 'colour'],
     run: (ctx, i) => {
       const ref = String(i.media);
@@ -74,7 +65,7 @@ export const FILE_OPERATIONS: Operation[] = [
       setColour(ctx.project.dir, id, colour);
       return { media: `media:${id}`, path: at, colour, ...(it ? { name: `${it.maker} ${it.name}` } : {}) };
     },
-  },
+  }),
   {
     name: 'find_media',
     fr: 'FR1',

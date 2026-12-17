@@ -1,0 +1,126 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { anchor, inLayer, pathAttrs } from '../core/pen.ts';
+import { editTop, graphOf } from '../core/node-edits.ts';
+import { convertPath } from '../core/path-convert.ts';
+import { printTree } from '../core/tsx-tree.ts';
+import { parseTsx } from '../ops/tsx-parse.ts';
+import { compileTsxSources } from '../ops/tsx-compile.ts';
+import { blendOutline, movePart, onCurve, readOutline, splitAt, toggleAnchor, writeOutline } from '../core/pen-edit.ts';
+import { penTarget } from '../studio/features/pen-target.ts';
+import { valueOf } from '../core/tsx-values.ts';
+import { tsxParams } from '../studio/features/tsx-keys.ts';
+
+const composition = (children = '') =>
+  parseTsx(`export default (<Composition id="test" width={640} height={480} duration={3} fps={30}>${children}</Composition>);`);
+async function check(text: string) {
+  const result = await compileTsxSources('test.tsx', { 'test.tsx': text });
+  assert.ok(result.composition, JSON.stringify(result.diagnostics));
+}
+
+test('the picked layer takes anchors and handles in its own coordinates', () => {
+  assert.deepEqual(inLayer([anchor([40, 80], 0, 12)], [0, 2, -2, 0, 60, 40], [15, 5]), [anchor([5, 5], 6, 0)]);
+});
+
+test('the pen places corners, symmetric handles, a broken handle and a constrained handle', () => {
+  assert.deepEqual(anchor([20, 30], 5, 10), { point: [20, 30], incoming: [15, 20], outgoing: [25, 40] });
+  assert.deepEqual(anchor([20, 30], 5, 10, true).incoming, [20, 30]);
+  assert.equal(anchor([20, 30], 10, 1, false, true).outgoing[1], 30);
+  const attrs = pathAttrs([anchor([20, 30]), anchor([120, 50])], false);
+  assert.equal(attrs.x, '{70}');
+  assert.equal(attrs.y, '{40}');
+  assert.equal(attrs.d, '"M-50 -10 C-50 -10 50 10 50 10"');
+});
+
+for (const closed of [false, true])
+  test(`one pen edit makes a wired layer at the playhead, closed=${closed}`, async () => {
+    const tree = composition();
+    const attrs = pathAttrs([anchor([10, 20], 30, 0), anchor([80, 90]), anchor([100, 50], 10, 10)], closed);
+    assert.equal('fill' in attrs, closed);
+    assert.equal('strokeWidth' in attrs, !closed);
+    assert.equal(attrs.d.split('C').length, closed ? 4 : 3);
+    assert.equal(attrs.d.endsWith('Z"'), closed);
+    const r = editTop(tree.root[0]!, { edit: 'add', node: { tag: 'Path', id: 'path', attrs: { ...attrs, start: '{1}' } } });
+    assert.ok(r.ok);
+    const layer = r.layer.children[0]!;
+    assert.equal(layer.attrs.start, '{1}');
+    assert.deepEqual(graphOf(layer).drawn, ['outline']);
+    await check(printTree({ ...tree, root: [r.layer] }));
+  });
+
+for (const tag of ['Star', 'Polygon', 'Ellipse', 'Rect'])
+  test('convert ' + tag + ' in place', async () => {
+    const tree = composition(
+      `<Layer id="l"><${tag} id="a" x={20} fill="#123456" ${tag === 'Rect' ? 'radius={12}' : ''}/><Draw id="d" in={[ref('a')]}/><Output id="o" in={ref('d')}/></Layer>`,
+    );
+    const result = convertPath(tree, 'l/a');
+    const layer = result.root[0]!.children[0]!;
+    const path = layer.children[0]!;
+    assert.equal(path.tag, 'Path');
+    assert.equal(path.attrs.x, '{20}');
+    assert.equal(path.attrs.fill, '"#123456"');
+    assert.match(path.attrs.d!, /^"M.*Z"$/);
+    assert.deepEqual(graphOf(layer).drawn, ['a']);
+    await check(printTree(result));
+  });
+
+test('conversion cannot silently drop animated geometry', () => {
+  const tree = composition('<Rect id="a" w={(t)=>t*20}/>');
+  assert.throws(() => convertPath(tree, 'a'), /constant/);
+  assert.equal(tree.root[0]!.children[0]!.tag, 'Rect');
+});
+
+test('a closed pen path has one first anchor and retains its closing handles', () => {
+  const d = 'M0 0 C20 0 60 20 80 20 C100 20 -20 0 0 0 Z';
+  const o = readOutline(d)!;
+  assert.equal(o.points.length, 2);
+  assert.equal(writeOutline(o), d);
+  assert.equal(writeOutline(movePart(o, [0], 0, 'point', [10, 5], false, false)), 'M10 5 C30 5 60 20 80 20 C100 20 -10 5 10 5 Z');
+  const turn = movePart(o, [0], 0, 'incoming', [20, 20], false, false);
+  assert.deepEqual(turn.points[0]!.outgoing, [0, -20]);
+  assert.deepEqual(movePart(o, [0], 0, 'incoming', [20, 20], true, false).points[0]!.outgoing, [20, 0]);
+});
+
+test('relative commands, quadratic handles and implicit closure survive editing', () => {
+  const o = readOutline('m10,10 h40 v50 q30 30 60 0 t60 0z')!;
+  assert.equal(o.points.length, 5);
+  assert.equal(o.implicit, true);
+  assert.deepEqual(o.points[2]!.outgoing, [70, 80]);
+  assert.deepEqual(o.points[3]!.outgoing, [130, 40]);
+  assert.equal(readOutline(writeOutline(o))!.points.length, 5);
+  for (const d of ['M1 2 L3', 'M1 2 L2 3 M4 5 L6 7', 'M1 2 A20 20 0 0 1 40 60', 'M1 2L3 4Z 5 6']) assert.equal(readOutline(d), null);
+});
+
+test('inserting a point splits the cubic exactly, and several points move together', () => {
+  const o = readOutline('M0 0 C0 100 100 100 100 0')!;
+  const hit = onCurve(o.points, false, [50, 75], 6)!;
+  const split = splitAt(o, hit.index, hit.t);
+  assert.equal(writeOutline(split), 'M0 0 C0 50 25 75 50 75 C75 75 100 50 100 0');
+  const moved = movePart(split, [0, 1], 0, 'point', [2, 3], false, false);
+  assert.deepEqual(moved.points[1]!.outgoing, [77, 78]);
+  assert.deepEqual(moved.points[2], split.points[2]);
+  const corner = toggleAnchor(split, 1);
+  assert.deepEqual(corner.points[1]!.incoming, [50, 75]);
+  assert.ok(toggleAnchor(corner, 1).points[1]!.incoming[0] < 50);
+});
+
+test('a keyed path edits the layer-local frame and keeps both surrounding keys', async () => {
+  const tree = composition(
+    `<Layer id="l" start={1} x={100}><Path id="p" x={10} d={[{at:0,value:"M0 0 L30 0"},{at:1,value:"M0 0 C10 60 20 60 30 0",ease:"smooth"}]} stroke="#123456"/><Draw id="d" in={[ref('p')]}/><Output id="out" in={ref('d')}/></Layer>`,
+  );
+  const t = penTarget(tree, { kind: 'node', layer: 'l', node: 'p' }, 1.501)!;
+  assert.equal(t.matrix[4], 110);
+  assert.equal(writeOutline(t.contour), 'M0 0 C10 30 20 30 30 0');
+  const next = t.source(writeOutline(movePart(t.contour, [0], 0, 'point', [2, 3], false, false)));
+  const v = valueOf(next);
+  assert.ok(v.kind === 'keys');
+  assert.deepEqual(
+    v.stops.map((s) => s.at),
+    [0, 0.5, 1],
+  );
+  assert.equal(v.stops[2]!.ease, 'smooth');
+  tree.root[0]!.children[0]!.children[0]!.attrs.d = next;
+  await check(printTree(tree));
+  assert.equal(tsxParams('test.tsx', tree).params.find((x) => x.prop === 'd')?.stops?.length, 3);
+  assert.equal(blendOutline(t.contour, readOutline('M0 0 L1 1 Z')!, 0.5), null);
+});

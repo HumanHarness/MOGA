@@ -1,4 +1,5 @@
 // The preview's bridge to its stage page: loading, playback, diagnostics and picking.
+import { mediaColour } from './media-colour';
 import { proxyFeedback } from './proxy-demand';
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import type { PreviewFrame } from '../../runtime/protocol.ts';
@@ -613,6 +614,7 @@ export function load() {
   const server = base();
   if (reference()) {
     const ref = reference();
+    const colour = mediaColour(ref)?.id;
     if (!handsDoc()) return send({ type: 'load', reference: ref, seq });
     // the stage's frame cannot fetch on the web: the app hands it the video as a file, read from storage as it plays
     return void referenceFiles(server, ref, own.handed)
@@ -621,7 +623,7 @@ export function load() {
           if (seq !== own.loadSeq) return;
           handFiles(files);
           mark(seq, 'document');
-          send({ type: 'load', reference: ref, seq });
+          send({ type: 'load', reference: ref, seq, colour });
         }),
       )
       .catch((e: Error) => w.run(() => fail(seq, 'document', String(e?.message ?? e))));
@@ -652,7 +654,18 @@ scopeEffect(() => {
   const overlay = tsxShown() && previewMapping();
   const inputs = comparing()
     ? null
-    : JSON.stringify([composition(), asset(), reference(), lang(), previewMotion(), previewScale(), mode(), loadRevision(), overlay]);
+    : JSON.stringify([
+        composition(),
+        asset(),
+        reference(),
+        reference() && mediaColour(reference())?.id,
+        lang(),
+        previewMotion(),
+        previewScale(),
+        mode(),
+        loadRevision(),
+        overlay,
+      ]);
   const own = st();
   const tab = activeTab();
   const key = tab ? JSON.stringify([tab.kind, tab.name, !!tab.compare]) : '';

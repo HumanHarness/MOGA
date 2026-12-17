@@ -5,6 +5,7 @@ import { loadProject, tell, tellError } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
 import { browse, rememberImported } from './assets-library';
+import { notifyColour } from './media-colour';
 import { onImported } from './imports';
 // the media a project opened from the web still lacks come in through media-state.ts
 import './media-state';
@@ -18,6 +19,7 @@ onImported(async (got) => {
   rememberImported(got);
   await loadProject();
   if (current()) await w.run(browse);
+  if (current()) w.run(() => notifyColour(got));
 });
 /** The product's source, a folder linked where it is (never copied) or a Git repository cloned: @ then reaches its
  * files and folders, its components and design tokens.

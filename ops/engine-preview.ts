@@ -42,10 +42,27 @@ export function sourceFiles(file: string, at?: { root: string; read: (rel: strin
   return { entry: key(file), files };
 }
 
+/** A tune as a source can be written with it: a keyframe changed in place (`{ key, still }`, which the native stage sets
+ * in the compiled composition: engine/format `Comp::tune`) is written as its `still` value, the value at the playhead,
+ * and left out when it has none. */
+export function writtenTune(tune: Tune | null | undefined): Tune | null | undefined {
+  if (!tune) return tune;
+  return Object.fromEntries(
+    Object.entries(tune).map(([id, props]) => [
+      id,
+      Object.fromEntries(
+        Object.entries(props).flatMap(([prop, v]) =>
+          v && typeof v === 'object' && 'key' in v ? ('still' in v ? [[prop, (v as { still: unknown }).still]] : []) : [[prop, v]],
+        ),
+      ),
+    ]),
+  );
+}
+
 /** A composition's engine source, or why the engine cannot draw it exactly (the preview then keeps the DOM stage). */
 export function enginePreview(dir: string, composition: string, compiled: Compiled, theme?: string, tune?: Tune | null, files?: string): EngineFiles {
   const target: Target = { composition };
-  const made = engineSource({ dir, target, compiled, theme, tune, files });
+  const made = engineSource({ dir, target, compiled, theme, tune: writtenTune(tune), files });
   return 'skipped' in made ? made : sourceFiles(made.file);
 }
 
@@ -66,8 +83,9 @@ export function tsxPreview(
     throw coded('composition/missing', { name: path.basename(rel, '.tsx') }, `no TSX composition ${rel}`);
   const got = sourceFiles(file, read ? { root: dir, read } : undefined);
   const tree = parse(got.files[got.entry]!);
-  if (tune) {
-    for (const [id, props] of Object.entries(tune)) {
+  const written = writtenTune(tune);
+  if (written) {
+    for (const [id, props] of Object.entries(written)) {
       const found = id.includes('/') ? findElement(tree, id) : null;
       const el = found ? ('why' in found ? null : found.el) : findEl(tree.root, id);
       if (!el) continue;

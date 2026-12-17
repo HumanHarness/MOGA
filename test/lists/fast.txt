@@ -186,6 +186,7 @@ test/keyframe-sync.test.ts
 test/kinetic-type.test.ts
 test/labels.test.ts
 test/launch.test.ts
+test/layer-package.test.ts
 test/ledger.test.ts
 test/library-sort.test.ts
 test/library.test.ts
@@ -258,6 +259,7 @@ test/param-looks.test.ts
 test/params-sync.test.ts
 test/params.test.ts
 test/path.test.ts
+test/pen.test.ts
 test/perf-lint.test.ts
 test/performance-keys.test.ts
 test/pick-under.test.ts

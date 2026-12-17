@@ -2742,6 +2742,14 @@ fn retimed(p: &Param, s: f64) -> Param {
         ),
         Param::Steps(v) => Param::Steps(v.iter().map(|(at, x)| (at + s, x.clone())).collect()),
         Param::PathOf(f) => f.map(program),
+        Param::Outlines(keys) => Param::Outlines(Arc::new(
+            keys.iter()
+                .map(|k| OutlineKey {
+                    at: k.at + s,
+                    ..k.clone()
+                })
+                .collect(),
+        )),
         Param::ColorIf(c) => Param::ColorIf(Arc::new((
             program(&c.0),
             retimed(&c.1, s),
@@ -2749,7 +2757,7 @@ fn retimed(p: &Param, s: f64) -> Param {
         ))),
         Param::ColorFn(c) => Param::ColorFn(Arc::new(colour(c, s, &program))),
         Param::Pick(c) => Param::Pick(Arc::new((program(&c.0), c.1.clone()))),
-        p => p.clone(),
+        Param::Fixed(_) | Param::Arg(_) => p.clone(),
     }
 }
 
@@ -6280,7 +6288,19 @@ impl Compiler<'_, '_> {
                 (vec![], vec![])
             };
             let errors_before = self.out.errors();
+            // Untimed component groups share the instance clock. Keep each group's inputs
+            // local to its children, while graph nodes read the inputs of their layer's siblings.
+            let outer_inputs = (self.in_component && self.layer.is_none()).then(|| {
+                (
+                    std::mem::take(&mut self.controls),
+                    std::mem::take(&mut self.typed),
+                )
+            });
             let written = self.children(el, &id);
+            if let Some((controls, typed)) = outer_inputs {
+                self.controls = controls;
+                self.typed = typed;
+            }
             let mut children = match self.inputs(el, kind, &tag, &id) {
                 Some(taken) => {
                     if !written.is_empty() {
@@ -6605,8 +6625,7 @@ impl Compiler<'_, '_> {
     // Called only after every argument was checked. A forward or self reference
     // cannot resolve. Keep layout, per-copy values and retimed sources local.
     fn remember_inputs(&mut self, id: &str, props: &Props, component: Option<&Component>) {
-        if self.in_component
-            || self.clip.len() != 1
+        if self.clip.len() != usize::from(!self.in_component)
             || self.layer.is_some()
             || [
                 "start", "duration", "time", "speed", "offset", "loop", "inPoint",
@@ -10747,7 +10766,8 @@ pub struct Tuned {
 impl Comp {
     /// Sets params of element `id` to still values in the compiled composition, as written in the source they would
     /// read: a held drag on the frame or a value dragged in a panel is drawn on the next frame with nothing compiled
-    /// again. A value is a number (in the param's range), true or false, a plain colour or a point, for a param that can be
+    /// again. A value is a number (in the param's range), true or false, a plain colour or a point, or one keyframe
+    /// changed or several (`{ key: { at, value?, to? } }` or a list of them: its value, its moment), for a param that can be
     /// keyed or a colour, so that every frame reads it again. What it replaced comes back for `untune`. None, with nothing
     /// changed, when there is no such element or one value is not of that kind: the host then sets the values in the
     /// source and compiles it.
@@ -10767,7 +10787,16 @@ impl Comp {
                 if inputs.is_some_and(|i| i.contains_key(k)) {
                     return None;
                 }
+                // one keyframe of a keyed param changed: its value, or its moment
+                if let serde_json::Value::Object(o) = v {
+                    let edit = o.get("key")?;
+                    return Some((spec.name, edit_key(n.props.get(spec.name)?, edit)?));
+                }
                 let param = match (spec.ty, v) {
+                    (Type::PathData, serde_json::Value::String(d)) => Param::Fixed(Value::Path(
+                        Arc::new(BezPath::from_svg(d).ok()?),
+                        path_key(d),
+                    )),
                     (Type::Number, serde_json::Value::Number(n)) => {
                         let n = n.as_f64().filter(|n| n.is_finite())?;
                         if spec.range.is_some_and(|(lo, hi)| n < lo || n > hi) {
@@ -10832,13 +10861,90 @@ impl Comp {
     }
 }
 
+/// `keys` with keyframes changed: `edit` is one change or a list of them (`{ at, value?, to? }`: the keyframe at moment
+/// `at` on the element's own clock as the source writes it, given `value` and moved to `to`; each `at` names a keyframe
+/// as it was, before any of them moved). None when one has no keyframe there or its value does not fit it.
+fn edit_key(keys: &Param, edit: &serde_json::Value) -> Option<Param> {
+    let edits: Vec<&serde_json::Value> = match edit {
+        serde_json::Value::Array(list) => list.iter().collect(),
+        one => vec![one],
+    };
+    // (keyframe at, moved to, value) for each change
+    let mut changes = vec![];
+    for e in edits {
+        let at = e.get("at")?.as_f64()?;
+        let to = match e.get("to") {
+            Some(t) => Some(t.as_f64().filter(|t| t.is_finite())?),
+            None => None,
+        };
+        changes.push((at, to, e.get("value")));
+    }
+    // each change's keyframe, found among the keyframes as they were
+    fn which(
+        times: &[f64],
+        changes: &[(f64, Option<f64>, Option<&serde_json::Value>)],
+    ) -> Option<Vec<usize>> {
+        let found: Vec<usize> = changes
+            .iter()
+            .map(|(at, ..)| times.iter().position(|t| (t - at).abs() < 1e-6))
+            .collect::<Option<_>>()?;
+        let mut seen = found.clone();
+        seen.sort_unstable();
+        seen.dedup();
+        (seen.len() == found.len()).then_some(found)
+    }
+    match keys {
+        Param::Keys(keys) => {
+            let mut keys = keys.clone();
+            let times: Vec<f64> = keys.iter().map(|k| k.at).collect();
+            for (i, (_, to, value)) in which(&times, &changes)?.into_iter().zip(&changes) {
+                let k = &mut keys[i];
+                if let Some(v) = value {
+                    k.value = v.as_f64().filter(|v| v.is_finite())?;
+                    k.live = None;
+                }
+                if let Some(to) = to {
+                    k.at = *to;
+                }
+            }
+            keys.sort_by(|a, b| a.at.total_cmp(&b.at));
+            Some(Param::Keys(keys))
+        }
+        Param::Path(m) => {
+            let mut m = (**m).clone();
+            let times: Vec<f64> = m.keys.iter().map(|k| k.at).collect();
+            for (i, (_, to, value)) in which(&times, &changes)?.into_iter().zip(&changes) {
+                let k = &mut m.keys[i];
+                if let Some(v) = value {
+                    let p = v.as_array().filter(|p| p.len() == m.dims)?;
+                    for (c, n) in p.iter().enumerate() {
+                        k.value[c] = n.as_f64().filter(|n| n.is_finite())?;
+                    }
+                }
+                if let Some(to) = to {
+                    k.at = *to;
+                }
+            }
+            m.keys.sort_by(|a, b| a.at.total_cmp(&b.at));
+            Some(Param::Path(Arc::new(m)))
+        }
+        _ => None,
+    }
+}
+
 /// The element `id` among `nodes`, at any depth.
+// The Studio qualifies a repeated node id with its layer. An imported component's
+// children already carry the full id, so try that spelling first.
+fn local_id<'a>(parent: &Node, id: &'a str) -> Option<&'a str> {
+    id.strip_prefix(&parent.id)?.strip_prefix('/')
+}
+
 fn find_node<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Node> {
     nodes.iter().find_map(|n| {
         if n.id == id {
             Some(n)
         } else {
-            find_node(&n.children, id)
+            find_node(&n.children, id).or_else(|| find_node(&n.children, local_id(n, id)?))
         }
     })
 }
@@ -10849,7 +10955,8 @@ fn find_node<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Node> {
 fn set_in(nodes: &mut [Node], id: &str, set: &mut dyn FnMut(&mut Node)) -> bool {
     let Some(at) = nodes.iter().position(|n| n.id == id) else {
         return nodes.iter_mut().any(|n| {
-            let found = set_in(&mut n.children, id, set);
+            let found = set_in(&mut n.children, id, set)
+                || local_id(n, id).is_some_and(|local| set_in(&mut n.children, local, set));
             if found {
                 n.memo = Memo::default();
             }
@@ -10971,6 +11078,10 @@ impl Node {
         texts: &[TextArg],
     ) -> Param {
         match v {
+            // settle looks up a parent among the already qualified sibling ids of this instance.
+            Param::Fixed(Value::Str(id)) if k == "parent" && !id.is_empty() => {
+                Param::Fixed(Value::Str(format!("{prefix}/{id}")))
+            }
             Param::Expr(p)
                 if p.uses_arg
                     && let Some(Expr::Arg(i)) = p.written()
@@ -16293,6 +16404,52 @@ export default (
     }
 
     #[test]
+    fn outline_keys_count_from_the_paths_own_start() {
+        let src = r##"export default (
+  <Composition id="t" width={128} height={128} fps={8} duration={4}>
+    <Path id="p" start={0} fill="#fff" d={[
+      { at: 0, value: "M0 0 L120 0 L120 120 Z" },
+      { at: 0.5, value: "M0 0 L60 0 L60 60 Z" },
+      { at: 1, value: "M0 0 L0 0 L0 0 Z" }
+    ]} />
+  </Composition>
+);"##;
+        let animation = |source: &str| {
+            let out = compile(source);
+            assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+            let comp = out.comp.unwrap();
+            let props = crate::summary::props(&comp, "p", 0.0).unwrap();
+            let d = props.iter().find(|p| p.name == "d").unwrap();
+            assert_eq!(
+                d.stops.iter().map(|k| k.0).collect::<Vec<_>>(),
+                [0., 0.5, 1.]
+            );
+            move |frame: u32| {
+                comp.frame(f64::from(frame) / comp.fps)
+                    .items
+                    .into_iter()
+                    .find_map(|item| match item {
+                        Item::Geometry { path, .. } => Some(path),
+                        _ => None,
+                    })
+                    .unwrap()
+            }
+        };
+        let reference = animation(src);
+        let delayed = animation(&src.replace("start={0}", "start={2}"));
+        let nested = animation(
+            &src.replace("start={0}", "start={1}")
+                .replace("<Path", r#"<Group id="g" start={1}><Path"#)
+                .replace("/>", "/></Group>"),
+        );
+        assert_ne!(reference(0), reference(8));
+        for i in 0..=8 {
+            assert_eq!(delayed(16 + i), reference(i), "path frame {i}");
+            assert_eq!(nested(16 + i), reference(i), "nested frame {i}");
+        }
+    }
+
+    #[test]
     fn outline_keys_of_other_anchors_are_refused_toward_morph() {
         let src = r##"export default (
   <Composition id="t" width={400} height={400} fps={10} duration={3}>
@@ -18305,6 +18462,30 @@ export default (
 
     /// What an instance fills in keeps only its instructions once nothing can change it; one that still reads an
     /// element's size keeps what it was written as, for the elements it names.
+    #[test]
+    fn each_instance_resolves_its_own_parent() {
+        let files = HashMap::from([
+            (
+                "card.tsx",
+                r#"export default () => (
+              <Group id="card"><Null id="rig" x={20} value={[{at:0,value:4},{at:1,value:10}]} />
+                <Rect id="a" parent="rig" w={t=>prop("rig","value")} h={4} />
+                <Rect id="b" parent={ref("rig")} w={4} h={4} />
+              </Group>
+            );"#,
+            ),
+            (
+                "main.tsx",
+                r#"import Card from "./card.tsx";
+              export default (<Composition id="t" width={400} height={400} fps={24} duration={2}>
+                <Card id="one" /><Card id="two" />
+              </Composition>);"#,
+            ),
+        ]);
+        let out = compile_files("main.tsx", &|p: &str| files.get(p).map(|s| s.to_string()));
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+    }
+
     #[test]
     fn an_instance_keeps_no_expression_it_has_filled_in() {
         let files: HashMap<&str, &str> = HashMap::from([

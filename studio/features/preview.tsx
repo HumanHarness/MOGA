@@ -67,6 +67,7 @@ import { LinearProgress } from '../ui/progress';
 import { layoutDragging } from '../ui/collapse';
 import { StageFrame } from './stage-frame';
 import { pointerTake, TakeBar, TakeButton, TakePad } from './take-pad';
+import { PenOverlay, penPress, penMove, penRelease, resetPen } from './pen-tool';
 import { tsxShown } from './stage-page';
 import { canvasHover } from './element-hover';
 import { SLOW_MS, copyDiagnosis, failed, hit, loadProgress, post, ready, retry, slow, st, stageHtml, trace, pickAt, stageOwner } from './preview-stage';
@@ -185,6 +186,7 @@ function Canvas(props: {
   cleanup(
     bind(() => {
       mounted = false;
+      resetPen();
       hover.leave();
     }),
   );
@@ -241,6 +243,7 @@ function Canvas(props: {
   let lassoing = false;
   // a press on the picked elements' transform box is its drag: a move, a scale, a turn, the anchor (transform-box.tsx)
   let transforming = false;
+  let drawing = false;
   const grant = (e: Point, guided = false) => {
     // a press on the frame outside the text being edited finishes it (text-edit.tsx)
     finishTextEdit();
@@ -249,6 +252,8 @@ function Canvas(props: {
     began = Date.now();
     playing.set(false);
     // a camera tool on (camera-tool.tsx): the drag moves the camera, nothing is picked
+    drawing = !guided && penPress(e, k());
+    if (drawing) return;
     if (!guided && cameraPress(e, k(), props.width)) return;
     lassoing = !guided && pickTool() === 'lasso';
     held = e.modifiers;
@@ -261,6 +266,7 @@ function Canvas(props: {
     transforming = !guided && transformPress(e, k());
   };
   const move = (e: Point) => {
+    if (drawing) return void penMove(e, k());
     if (cameraMove(e)) return;
     if (transforming && transformMove(e, k())) return;
     to.set({ x: e.locationX, y: e.locationY });
@@ -270,6 +276,11 @@ function Canvas(props: {
     if (!last || Math.hypot(e.locationX - last[0], e.locationY - last[1]) >= LASSO_STEP) trail.set([...p, [e.locationX, e.locationY]]);
   };
   const release = () => {
+    if (drawing) {
+      drawing = false;
+      penRelease();
+      return;
+    }
     if (cameraRelease()) return;
     const b = box(),
       a = from(),
@@ -332,7 +343,15 @@ function Canvas(props: {
         })}
         onMouseUp={bind((e) => (middleHeld.set(false), cameraMiddleUp(e)))}
         onMouseLeave={bind(() => (cameraLeave(), frameCursor.set(null), hover.leave()))}
-        style={{ cursor: middleHeld() ? dragCursor(true) : cameraTool() !== 'select' && hasCamera() ? dragCursor(false) : (frameCursor() ?? ARROW) }}
+        style={{
+          cursor: middleHeld()
+            ? dragCursor(true)
+            : cameraTool() === 'pen'
+              ? 'crosshair'
+              : cameraTool() !== 'select' && hasCamera()
+                ? dragCursor(false)
+                : (frameCursor() ?? ARROW),
+        }}
         onPinch={bind((e: PinchEvent) => props.zoom?.pinch(atFrame(e)))}
         // a wheel moves the canvas, Ctrl/⌘ + wheel zooms it (preview-view.ts); Alt + a mouse wheel steps a frame a notch
         // (wheel-scrub.ts)
@@ -350,6 +369,8 @@ function Canvas(props: {
         onResponderMove={(e: Point) => move(onFrame(e))}
         onResponderRelease={release}
         onResponderTerminate={() => {
+          if (drawing) penRelease(true);
+          drawing = false;
           cameraCancel();
           transforming = false;
           transformCancel();
@@ -360,6 +381,7 @@ function Canvas(props: {
         accessibilityLabel={tr('preview.inspector')}
         testID="inspector"
       >
+        <PenOverlay k={k()} ax={ax()} ay={ay()} />
         {/* the frame's box on the canvas: what is drawn here is in the frame's points */}
         <View class="absolute" style={{ left: -ax(), top: -ay(), width: props.width, height: props.height, pointerEvents: 'none' }} {...frameAt}>
           <If when={trail().length >= 2}>

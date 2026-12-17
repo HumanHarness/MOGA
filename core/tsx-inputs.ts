@@ -104,6 +104,7 @@ export function trackKind(tree: TsxTree, el: TsxEl, attr: string, src: string) {
   if (el.tag === 'Composition' || ['id', 'motionBlur', 'motionBlurOff', 'start', 'end', 'duration', 'fps'].includes(attr) || fixed[el.tag]?.includes(attr))
     return;
   if (el.tag === 'Text' && attr === 'text') return 'text';
+  if (el.tag === 'Path' && attr === 'd') return 'text';
   if (
     (el.tag === 'Text' && attr === 'align') ||
     (['Video', 'Image'].includes(el.tag) && attr === 'fit') ||

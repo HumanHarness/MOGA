@@ -831,6 +831,16 @@ op.edit_tsx:
   de: 'TSX bearbeitet'
   fr: 'TSX modifié'
   pt: 'TSX editado'
+op.convert_path:
+  en: 'Converted to a path'
+  zh: '已转换为路径'
+  zh-Hant: '已轉換為路徑'
+  ja: 'パスに変換しました'
+  ko: '패스로 변환됨'
+  es: 'Convertido en trazado'
+  de: 'In Pfad umgewandelt'
+  fr: 'Converti en tracé'
+  pt: 'Convertido em caminho'
 op.convert_text:
   en: 'Turned text into nodes'
   zh: '文字转为节点'

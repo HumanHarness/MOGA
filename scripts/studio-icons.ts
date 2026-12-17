@@ -155,6 +155,7 @@ export const ICONS = [
   'chart-no-axes-gantt',
   'move',
   'pencil-line',
+  'pen-tool',
   'terminal',
   'file-text',
   'list-checks',
