@@ -1156,6 +1156,7 @@ impl GpuRenderer for Stage {
                 grade: None,
                 filter: None,
                 blend: Default::default(),
+                blend_space: None,
                 mask: None,
                 warp: None,
                 displace: None,

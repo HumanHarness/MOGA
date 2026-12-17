@@ -16,11 +16,10 @@ use bytemuck::{Pod, Zeroable};
 use kurbo::Affine;
 
 use crate::colour::Output;
-use crate::scene::MaskMode;
+use crate::scene::{BlendSpace, MaskMode};
 use crate::{Op, PicturePrim, Prims, Rgba};
 
-/// The format every target and layer is drawn in: 8-bit, sRGB-encoded values blended as they are (not linearised),
-/// as a browser composites CSS.
+/// The default output format for the present shader.
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// The format a frame and its layers are drawn and blended in before the present pass writes it out in [`FORMAT`]:
@@ -28,7 +27,7 @@ pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub const WORK: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// A premultiplied sRGB-encoded colour (extended: a wide-gamut CSS colour has components outside [0, 1]) in the
-/// working space: linear light, where every frame blends (docs/decisions/colour.md#blending).
+/// linear working space (docs/decisions/colour.md#blending).
 fn space(c: Rgba) -> Rgba {
     if c[3] <= 0.0 {
         return c;
@@ -90,7 +89,7 @@ struct LayerData {
     grade: [f32; 4],
     /// contrast (1 + c), saturation, the LUT's share, the graded picture's share (0: no grade)
     grade2: [f32; 4],
-    /// the LUT: where its entries start in the LUT buffer, its size (0: none)
+    /// LUT offset and size (0: none), then the source and mask blending spaces.
     lut: [f32; 4],
     lut_min: [f32; 4],
     lut_max: [f32; 4],
@@ -180,6 +179,27 @@ enum Kind {
     Blur(usize),
     /// a filter's shader over the layer it reads ([`FilterJob`]), drawn once in its bounds
     Filter(usize),
+}
+
+/// A plain layer draw from an encoded attachment to a linear one.
+fn resolve(
+    passes: &mut Vec<Pass>,
+    layers: &mut Vec<LayerData>,
+    source: usize,
+    target: usize,
+    bounds: [f32; 4],
+) {
+    let i = layers.len() as u32;
+    layers.push(LayerData {
+        inv_t: [0.0, 0.0, 1.0, 1.0],
+        bounds,
+        ..bytemuck::Zeroable::zeroed()
+    });
+    passes.push(Pass {
+        target,
+        clear: Some([0.0; 4]),
+        draws: vec![(Kind::Layer(source, 0), i..i + 1)],
+    });
 }
 
 /// A filter drawn this frame: its pipeline (by key), the layer it reads, the bounds it draws in (frame px), its uniforms.
@@ -677,9 +697,23 @@ impl Renderer {
         }
         self.upload(prims);
         let mut targets = vec![Target::frame(w, h)];
+        // Hardware blends in the attachment's values. Keep adjacent draws encoded together, then
+        // resolve to the linear working texture (slot zero) for both presentation and video.
+        let root = usize::from(prims.blend_space == BlendSpace::Srgb);
+        if root != 0 {
+            targets.push(Target {
+                area: full,
+                blend_space: prims.blend_space,
+                ..Target::pending(root)
+            });
+        }
         let mut passes = vec![Pass {
-            target: 0,
-            clear: Some(space(prims.ground)),
+            target: root,
+            clear: Some(if root == 0 {
+                space(prims.ground)
+            } else {
+                prims.ground
+            }),
             draws: vec![],
         }];
         // what each open layer is laid over its parent with
@@ -692,6 +726,15 @@ impl Renderer {
             passes.last_mut().unwrap().record(kind, index..index + 1);
         };
         for op in &prims.ops {
+            let parent = open.last().map_or(root, |p| p.target);
+            let space_here = targets[parent].blend_space;
+            let ink = |c| {
+                if space_here == BlendSpace::Srgb {
+                    c
+                } else {
+                    space(c)
+                }
+            };
             match op {
                 Op::Box(b) => {
                     let inv = b.transform.inverse();
@@ -732,8 +775,8 @@ impl Renderer {
                             full,
                         ),
                         size: [b.size[0], b.size[1], b.radius, b.border],
-                        fill: space(b.fill),
-                        stroke: space(b.stroke),
+                        fill: ink(b.fill),
+                        stroke: ink(b.stroke),
                         // a box draws no picture: its uv holds each corner's radius, its dest a gradient fill
                         uv: b.corners.unwrap_or([b.radius; 4]),
                         uv_t: [0.0; 4],
@@ -787,8 +830,8 @@ impl Renderer {
                             full,
                         ),
                         size: [b.size[0], b.size[1], b.radius, b.border],
-                        fill: space(b.fill),
-                        stroke: space(b.stroke),
+                        fill: ink(b.fill),
+                        stroke: ink(b.stroke),
                         uv: [b.uv[0], b.uv[1], b.uv[2], b.uv[3]],
                         uv_t: {
                             let [tf, prim] = if b.picture
@@ -814,8 +857,8 @@ impl Renderer {
                     paths.push(PathData {
                         bounds,
                         ranges: [p.fill.0, p.fill.1, p.stroke.0, p.stroke.1],
-                        fill: space(p.fill_color),
-                        stroke: space(p.stroke_color),
+                        fill: ink(p.fill_color),
+                        stroke: ink(p.stroke_color),
                         extra: [
                             p.opacity,
                             paint(p.paint),
@@ -831,6 +874,7 @@ impl Renderer {
                     clip,
                     grade,
                     blend: mode,
+                    blend_space,
                     mask,
                     streak,
                     blur,
@@ -927,7 +971,8 @@ impl Renderer {
                         l.bounds = full;
                     }
                     open.push(Open {
-                        opacity_only: *mode == crate::scene::LayerBlend::Normal
+                        opacity_only: blend_space.is_none()
+                            && *mode == crate::scene::LayerBlend::Normal
                             && clip.is_none()
                             && grade.is_none()
                             && mask.is_none()
@@ -949,7 +994,10 @@ impl Renderer {
                             Stage::Plain
                         },
                     });
-                    targets.push(Target::pending(open.len()));
+                    targets.push(Target {
+                        blend_space: blend_space.unwrap_or(space_here),
+                        ..Target::pending(root + open.len())
+                    });
                     passes.push(Pass {
                         target: targets.len() - 1,
                         clear: Some([0.0; 4]),
@@ -966,7 +1014,10 @@ impl Renderer {
                             area: EMPTY,
                             ..*o
                         });
-                        targets.push(Target::pending(open.len()));
+                        targets.push(Target {
+                            blend_space: space_here,
+                            ..Target::pending(root + open.len())
+                        });
                         passes.push(Pass {
                             target: targets.len() - 1,
                             clear: Some([0.0; 4]),
@@ -982,7 +1033,7 @@ impl Renderer {
                     if o.stage == Stage::Mask {
                         continue;
                     }
-                    let parent = open[..under].last().map_or(0, |p| p.target);
+                    let parent = open[..under].last().map_or(root, |p| p.target);
                     add(&mut passes, Kind::Layer(parent, 0), layers.len() as u32);
                     layers.push(LayerData {
                         inv: [1.0, 0.0, 0.0, 1.0],
@@ -994,17 +1045,11 @@ impl Renderer {
                 }
                 Op::Pop => {
                     let Some(o) = open.pop() else { continue };
-                    let target = o.target;
-                    let kind = match o.stage {
-                        Stage::Plain => Some(Kind::Layer(target, o.mode)),
-                        Stage::Content => {
-                            let mask = open.pop().unwrap();
-                            targets[mask.target].area = mask.area;
-                            Some(Kind::Masked(target, mask.target, o.mode))
-                        }
-                        // a mask with no content shows nothing
-                        Stage::Mask => None,
-                    };
+                    let mask = (o.stage == Stage::Content).then(|| {
+                        let mask = open.pop().unwrap();
+                        targets[mask.target].area = mask.area;
+                        mask.target
+                    });
                     // it shows only around what was drawn into it: as far as the blur reaches, and half the streak
                     let reach = 3.0 * o.blur;
                     let mut l = o.layer;
@@ -1038,13 +1083,33 @@ impl Renderer {
                         }
                         l.bounds = clamp_bounds(inflate(seen, 1.0, 1.0), full);
                     }
-                    let shows = kind.is_some() && !is_empty(o.area) && !is_empty(l.bounds);
+                    let shows = o.stage != Stage::Mask && !is_empty(o.area) && !is_empty(l.bounds);
                     // Allocate the flat drawing, before the clip, displacement, streak or perspective moves it.
                     let region = clamp_bounds(inflate(o.area, reach, reach), full);
-                    targets[target].area = region;
-                    let scratch = targets.len();
+                    targets[o.target].area = region;
                     let filter_region = meet(clamp_bounds(o.area, full), o.layer.bounds);
                     let filter = o.filter.filter(|_| !is_empty(filter_region));
+                    // Resolve once before an effect samples the layer. The next depth is free now
+                    // that its children have returned. Single-pixel grades decode in layer_color.
+                    let samples = filter.is_some()
+                        || o.blur > 0.0
+                        || l.streak[2] > 0.0
+                        || o.warp.is_some()
+                        || l.clip[3] == 4.0;
+                    let target =
+                        if shows && samples && targets[o.target].blend_space == BlendSpace::Srgb {
+                            let linear = targets.len();
+                            targets.push(targets[o.target].linear());
+                            resolve(&mut passes, &mut layers, o.target, linear, region);
+                            linear
+                        } else {
+                            o.target
+                        };
+                    let kind = match mask {
+                        Some(mask) => Kind::Masked(target, mask, o.mode),
+                        None => Kind::Layer(target, o.mode),
+                    };
+                    let scratch = targets.len();
                     if shows && (filter.is_some() || o.blur > 0.0) {
                         targets.push(targets[target].scratch());
                     }
@@ -1104,7 +1169,7 @@ impl Renderer {
                             });
                         }
                     }
-                    let parent = open.last().map_or(0, |p| p.target);
+                    let parent = open.last().map_or(root, |p| p.target);
                     let kind = if self.layer_batching
                         && shows
                         && let Some(shared) =
@@ -1113,7 +1178,7 @@ impl Renderer {
                         if let Some(obs) = self.observation.as_deref_mut() {
                             obs.batched_layers += 1;
                         }
-                        Some(Kind::Layer(shared, 0))
+                        Kind::Layer(shared, 0)
                     } else {
                         passes.push(Pass {
                             target: parent,
@@ -1122,7 +1187,7 @@ impl Renderer {
                         });
                         kind
                     };
-                    if let (true, Some(kind)) = (shows, kind) {
+                    if shows {
                         add(&mut passes, kind, layers.len() as u32);
                         layers.push(l);
                         grow(&mut open, l.bounds);
@@ -1131,6 +1196,9 @@ impl Renderer {
             }
         }
 
+        if root != 0 {
+            resolve(&mut passes, &mut layers, root, 0, full);
+        }
         let view_data = self.layers_for(&mut targets, &passes, &mut layers);
         // the frame's data goes into buffers kept from frame to frame, grown when a frame needs more: a browser
         // runs out of room for mapped buffers when each frame makes its own

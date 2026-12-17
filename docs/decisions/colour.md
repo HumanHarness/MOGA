@@ -1,7 +1,7 @@
 # Colour: the engine's working colour space
 
-Date: 2026-12-12 · Status: built on the `feature/wgpu` branch for the engine (preview and export); blending is
-linear light only, decided after the A/B (section 3). Terms are in [GLOSSARY.md](../../GLOSSARY.md).
+Date: 2026-12-12 · Status: built on the `feature/wgpu` branch for the engine (preview and export); blending defaults
+to linear light and can be set per composition (section 3). Terms are in [GLOSSARY.md](../../GLOSSARY.md).
 
 How MOGA's own wgpu engine handles colour from the moment a picture, clip or colour enters a frame to the moment the
 frame leaves for a screen, a PNG or a video file. The Chromium route is not changed and will not be: the engine
@@ -23,14 +23,14 @@ past reference white is over 1. Premultiplied.
 - Why sRGB's primaries and not BT.2020's: a document's colours (CSS, tokens) are sRGB, so they need no conversion and
   today's frames stay bit for bit what they were; macOS EDR (`extendedLinearSRGB`), Windows (scRGB) and Vulkan
   (`EXTENDED_SRGB_LINEAR`) all take exactly this space on a 16-bit float surface, so the preview window needs no pass
-  of its own; and blending is linear in light, so the primaries it happens in change nothing for normal blending
+  of its own; and the default blend is linear in light, so the primaries it happens in change nothing for normal blending
   (multiply and screen do differ slightly, as in every editor).
 - Why unbounded: Display P3 and BT.2020 colours and HDR highlights pass through every layer, blur and blend and are
   only clipped where the output cannot show them.
 - Why 1.0 at 203 cd/m²: the graphics white of an HDR film (BT.2408), so titles and UI land where HDR mastering puts
   them, and SDR content needs no scaling.
 
-The working texture holds these values linear, and every frame blends in them (section 3). A CSS colour is linearised
+The working texture holds linear values even when a composition blends in sRGB (section 3). A CSS colour is linearised
 on the way in with sRGB's curve mirrored about 0, as CSS Color 4 extends sRGB, so nothing outside [0, 1] is lost.
 
 ## 2. In from the source's own tags, out to the target's space at the end
@@ -203,17 +203,36 @@ Running it found four faults, all fixed:
   written out now), and converted every non-NV12 clip by swscale's default limited-range BT.601, shifting BT.709 and
   BT.2020 colours (40–54 dB). It now takes each frame's own matrix and range, as the ffmpeg process does.
 
-## 3. Blending: linear light only, with text kept at its browser weight
+## 3. Blending colour space per composition
 
 <a id="blending"></a>
-_Accepted (2026-12-13, after the A/B)._
+_Accepted 2026-12-18. Supersedes the linear-only decision of 2026-12-13._
 
-Every frame blends in linear light: light adds up, colours meet without dark fringes, a blur of a light source keeps
-its energy, and HDR and wide gamut need no second path. There is no browser-blending switch. MOGA is leaving the
-Chromium stage, so frames are not held to match it, and a second blending mode would be a second look to test, explain
-and keep forever. Caddis does the same (always linear; its working space is Linear Rec.709, as ours is). After Effects
-and EffectCraft make it a project setting, off by default, which is how a project ends up looking different in two
-places.
+Linear light stays the default. It preserves the existing examples and adds light without dark fringes. Recreating
+web UI, Lottie animations and After Effects work exposed a mismatch in translucent layers. Half-white over black
+gives 187–188 in the engine and 127–128 with browser blending. The Magic UI notification list showed the difference
+in its fading cards and shadows. Changing only the composition's blend improved mean RGB SSIM from 0.9399 to
+0.9418 across 600 frames (960×1000 crop against the decoded reference video on the same Mac). The cards matched
+better at rest, though their entrances scored lower.
+
+`<Composition blend="linear">` and `<Composition blend="srgb">` choose how layers combine. With no attribute a
+composition inherits its parent's choice, or uses linear light when drawn alone. A nested composition finishes
+its own contents first. Its parent then blends the result as one layer, using the parent's choice. The file owns
+the choice so two machines agree. There is no application setting.
+
+In `srgb`, source and destination use the extended sRGB curve for alpha over, multiply, screen, add and the
+coverage of shapes and glyphs. The curve acts on straight RGB, mirrored below zero and extended above one.
+Alpha stays linear. The GPU accumulates consecutive draws in a premultiplied RGBA16F attachment in that space,
+then decodes to linear light for the working texture. It skips `text_coverage` because the glyph already blends
+in sRGB. Linear compositions keep the compensation below.
+
+Blur, glow, motion blur and resampling use linear light. The resulting layer blends in the composition's space.
+Gradients, grades, source interpretation and output encoding keep their existing rules.
+[FilmCraft](https://github.com/storytold/filmcraft/blob/0b5bcb0c69209a7e224a3752d76fe932ae82191e/docs/architecture.md#54-colour-management)
+uses working linear light for effects and compositing. [Premiere](https://helpx.adobe.com/premiere/desktop/edit-projects/change-clip-sequence/sequence-settings-reference.html)
+offers linear compositing per sequence. [After Effects](https://helpx.adobe.com/after-effects/desktop/adjust-colors/color-management/color-management.html)
+distinguishes linear blending from linearizing the entire working space. Its blend setting can also affect motion
+blur. MOGA averages motion samples in linear light so the same exposure keeps the same energy in either mode.
 
 What changes against the stage (A/B before text compensation, `ab-field-stars.png`, `ab-blur-text.png`):
 
@@ -224,9 +243,8 @@ What changes against the stage (A/B before text compensation, `ab-field-stars.pn
 
 **Translucent dark layers come out lighter (confirmed 2026-12-13).** Porting the motion components showed a case the
 A/B missed. A translucent dark layer over a light ground is lighter in linear light: the subtitle plate (74% black) is
-130 instead of the stage's 62, and moga-promo's 22% scrim dims the page to 224 instead of 195. Blending stays linear
-all the same, as in After Effects' linear mode and other desktop compositors. An author raises such an opacity; an
-imported project has it raised for it as it is converted (below).
+130 instead of the stage's 62, and moga-promo's 22% scrim dims the page to 224 instead of 195. New TSX compositions can select
+`srgb`. The existing converter keeps its opacity correction for linear light (below).
 
 <a id="stage-look"></a>
 **A project made for the stage keeps its look (2026-12-13).** Blending stays linear, but `engine/convert.ts` raises
@@ -241,7 +259,7 @@ Measured against the stage's own stills (`moga-promo`, every 600th frame, lavapi
 20.9 dB → 35.0 dB (pixels more than 8 levels apart 62 % → 2.5 %); frame 4500, the translucent pill, 36.1 → 36.7 dB; the
 eight other frames unchanged. A card's two soft shadows: 39.5 → 49.3 dB.
 
-**Text keeps its weight.** Anti-aliased glyph edges blended in linear light make dark text on light thinner and light
+**Text keeps its weight in linear light.** Anti-aliased glyph edges blended in linear light make dark text on light thinner and light
 text on dark bolder: in the A/B, 14 px dark text kept 82 % of its ink and light text grew to 118 %. So a glyph's edge
 coverage `c` is remapped (`text_coverage` in `shaders.wgsl`) to what the browser's sRGB blend would give:
 `1 − lin(1 − c)` for dark text, `lin(c)` for light text, mixed by the text colour's own lightness (smoothstep over
@@ -258,7 +276,7 @@ apply for the same reason. Ink measured against browser blending (`ab-text-*.png
 | #f5f5f5 on dark, 14 px    |  118 % |                  97 % |
 | light blue on dark, 18 px |  114 % |                  97 % |
 
-Only glyphs are compensated: a shape's edge, a blur and a glow blend as light.
+Only glyphs in linear compositions receive this compensation.
 
 ## 4. Grades in the working space
 

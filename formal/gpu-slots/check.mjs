@@ -19,12 +19,15 @@ function section(file, start, end) {
   return text.slice(first, last);
 }
 
-// Only the serde derive needs an external crate. Keep the constructors, Eq, Hash and layout together.
+// Keep the real enum and slot layout, omitting serde so the probe still builds with rustc alone.
+const blendSpace = section('../../engine/format/src/scene.rs', 'pub enum BlendSpace {', '\n}') + '\n}';
 const types = section('../../engine/src/gpu/targets.rs', '#[derive(', 'pub(super) struct Surface').replace(', serde::Serialize', '');
 const fits = section('../../engine/src/gpu/batch.rs', 'fn fits(', '\n}') + '\n}';
 const bounds = section('../../engine/src/gpu.rs', 'fn union(', '/// What a draw covers');
 const rust = `mod targets {
     use std::collections::{HashMap, HashSet};
+    #[derive(Clone, Copy, Default, PartialEq)]
+    ${blendSpace}
     ${bounds}
     ${fits}
     ${types}

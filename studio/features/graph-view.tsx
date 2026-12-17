@@ -45,6 +45,7 @@ import {
   NOTE_H,
   NOTE_W,
   boxHeight,
+  compositionBlend,
   extent,
   HEAD_H,
   layerGraph,
@@ -180,6 +181,7 @@ function GraphOverview() {
  * what can be done to what is picked, and the zoom. A write the file refused says why here. */
 function Crumbs(props: { tracing: boolean; trace: () => void; layer: TsxEl | null; ctl: ViewCtl }) {
   const name = () => tsxOpen()?.tree.root[0]?.id ?? '';
+  const blend = () => compositionBlend(tsxOpen()?.tree.root[0]);
   const pick = () => tsxPick();
   const node = () => (props.layer ? props.layer.children.find((c) => c.id === pickedNode(pick())) : undefined);
   const said = () => graphSaid() ?? tsxState().refused;
@@ -197,6 +199,9 @@ function Crumbs(props: { tracing: boolean; trace: () => void; layer: TsxEl | nul
         >
           <Icon name="layers" size={14} tone="muted-foreground" />
           <Text class={`${LABEL} text-foreground`}>{name()}</Text>
+          <If when={blend()}>
+            <Text class={SMALL + ' text-muted-foreground'} testID="graph-comp-blend">{`blend="${blend()}"`}</Text>
+          </If>
         </Press>
         <If when={props.layer}>
           <Icon name="chevron-right" size={14} tone="muted-foreground" />

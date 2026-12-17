@@ -20,6 +20,7 @@ import {
   COMP_W,
   compExtras,
   compGraph,
+  compositionBlend,
   compLayers,
   layoutTargets,
   layerGraph,
@@ -232,4 +233,17 @@ test('trace follows property paths in either file order and keeps every reader i
   assert.deepEqual(downstream(cycle, 'c/wind/value'), cycle);
   assert.deepEqual(downstream(edges, 'c/absent/value'), []);
   assert.equal(traceChain([]), null);
+});
+
+test('the graph shows the composition blend separately from the layer mode', () => {
+  const tree = parseTsx('import Card from "./card.tsx";\nexport default (<Composition id="main"><Card id="a" blend="screen" /></Composition>);');
+  const root = tree.root[0]!;
+  assert.equal(compositionBlend(root), 'linear');
+  root.attrs.blend = '"srgb"';
+  const card = parseTsx('export default (<Composition id="card" />);').root[0]!;
+  tree.definitions = { Card: { root: card, file: 'card.tsx', inputs: {}, revision: '', source: '', lines: [], lets: [], callers: ['a'] } };
+  assert.equal(compGraph(tree).boxes[0]?.blend, 'srgb');
+  card.attrs.blend = '"linear"';
+  assert.equal(compGraph(tree).boxes[0]?.blend, 'linear');
+  assert.equal(compositionBlend(tree.root[0]?.children[0]), undefined);
 });

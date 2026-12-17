@@ -12,6 +12,8 @@ pub struct Frame {
     /// The composition's ground as a CSS colour; none draws a transparent frame.
     #[serde(default)]
     pub ground: Option<String>,
+    #[serde(default)]
+    pub blend_space: BlendSpace,
     /// The project's language (BCP 47): which face a character falls back to, and its forms.
     #[serde(default)]
     pub lang: Option<String>,
@@ -309,6 +311,9 @@ pub enum Item {
         /// how the layer is laid over what is under it
         #[serde(default)]
         blend: LayerBlend,
+        /// A nested composition may choose how its contents blend. Its own placement uses the parent's space.
+        #[serde(default)]
+        blend_space: Option<BlendSpace>,
         /// when set, the items up to the matching `MaskEnd` are the mask, and only what follows it is shown, through
         /// that mask
         #[serde(default)]
@@ -374,6 +379,14 @@ pub struct Grade {
     pub lut_mix: f64,
     #[serde(default = "one")]
     pub mix: f64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BlendSpace {
+    #[default]
+    Linear,
+    Srgb,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
