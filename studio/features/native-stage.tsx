@@ -138,7 +138,8 @@ const secondsOf = (f: number, r: Rate) => (f * r.den) / r.num;
 /** Boxes as the engine answers them, each as the box around its corners. */
 const toBoxes = (got: EngineBox[]) =>
   got
-    .filter((b) => b.visible)
+    // drawn, on the frame or on the canvas around it (preview-view.ts)
+    .filter((b) => b.drawn ?? b.visible)
     .map((b) => {
       const xs = b.quad.map((q) => q[0]),
         ys = b.quad.map((q) => q[1]);
