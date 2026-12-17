@@ -401,6 +401,16 @@ op.edit_elements:
   de: 'Elemente bearbeitet'
   fr: 'Éléments modifiés'
   pt: 'Elementos editados'
+op.set_speed:
+  en: 'Changed playback speed'
+  zh: '修改播放速度'
+  zh-Hant: '變更播放速度'
+  ja: '再生速度を変更'
+  ko: '재생 속도 변경'
+  es: 'Velocidad de reproducción modificada'
+  de: 'Wiedergabegeschwindigkeit geändert'
+  fr: 'Vitesse de lecture modifiée'
+  pt: 'Velocidade de reprodução alterada'
 op.trim_elements:
   en: 'Trimmed elements'
   zh: '修剪元素'
