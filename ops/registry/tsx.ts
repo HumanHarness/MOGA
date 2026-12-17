@@ -11,6 +11,7 @@ import type { LibraryRow } from '../../core/library.ts';
 import type { FrameEdit } from '../../core/node-places.ts';
 import { BRANCH_OPERATIONS } from './branches.ts';
 import { CONVERT_PROJECT } from './convert-project.ts';
+import { TRACK_CUT_OPERATIONS } from './tsx-cut.ts';
 import { applyPresetTo, listPresets, savePreset } from '../tsx-presets.ts';
 import { editTsx, placeTsxNodes, readTsx, tsxCompositions, writeTsxAttr, writeTsxAttrs, writeTsxNodes } from '../tsx-nodes.ts';
 
@@ -29,6 +30,7 @@ function inspect(dir: string, file: string) {
 export const TSX_OPERATIONS: Operation[] = [
   CONVERT_PROJECT,
   ...BRANCH_OPERATIONS,
+  ...TRACK_CUT_OPERATIONS,
   {
     name: 'read_tsx',
     fr: 'FR4',

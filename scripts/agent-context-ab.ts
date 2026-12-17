@@ -10,11 +10,13 @@
 //   node scripts/agent-context-ab.ts [reps=2] [arms=whole,outline,bare,auto]   (OPENCODE_GO_API_KEY; NODE_USE_ENV_PROXY=1)
 //   BENCH_MODELS=deepseek-v4.1-flash,deepseek-v4-pro,glm-5.3-flash   BENCH_TASKS=review,words   BENCH_TIMEOUT=300
 //   Tasks: review, words, build, other on the tobs teaser; section, nodes, arc, range, keys, cut on teaser-slash; nested
-//   (a moment in a nested composition) and media (a library picture) on examples/sample. BENCH_CHECK=1 runs no model:
+//   (a moment in a nested composition) and media (a library picture) on examples/sample; pauses and retake on a
+//   talking-head track composition (issue #1865). BENCH_CHECK=1 runs no model:
 //   it checks each task against the unchanged fixture, which must come out not done.
 //   BENCH_PROVIDER=openrouter (OPENROUTER_API_KEY) with OpenRouter's ids: deepseek/deepseek-v4.1-flash,deepseek/deepseek-v4-pro,z-ai/glm-5.3-flash
 // Writes out/bench/agent-context-ab.json: per conversation done, why not, and per message seconds, requests, tool
 // calls, input, cached and output tokens and its price.
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -103,8 +105,9 @@ type Turn = {
 type Reads = Record<string, Read>;
 type Task = {
   id: string;
-  /** the project it works on: examples/tobs or examples/sample, converted to TSX */
-  project?: 'tobs' | 'sample';
+  /** the project it works on: examples/tobs or examples/sample, converted to TSX; talk, a talking-head track
+   * composition (talkFixture) */
+  project?: 'tobs' | 'sample' | 'talk';
   /** the composition open in the Studio */
   open?: string;
   /** the compositions its check reads, after the conversation and (base) in the fixture */
@@ -392,7 +395,56 @@ const TASKS: Task[] = [
       );
     },
   },
+  {
+    // a talking head: every pause cut out, what follows closing up (issue #1865)
+    id: 'pauses',
+    project: 'talk',
+    open: 'talk',
+    reads: ['talk'],
+    turns: [{ text: '把口播里超过半秒的停顿都剪掉，后面的跟上，配音轨要一起剪。' }],
+    done: ({ talk }) => {
+      const kept = (id: string) => missing(talk, id, PAUSES);
+      // the whole of each pause out at most, a quarter second of it kept at each side at least
+      const gone = PAUSES.reduce((n, [a, b]) => n + b - a, 0);
+      return miss(kept('cam'), kept('cam-audio'), outroAt(talk, 30 - gone - 0.05, 30 - gone + PAUSES.length * 0.5));
+    },
+  },
+  {
+    // a retake: a stretch of the source named by its seconds goes, what follows closes up (issue #1865)
+    id: 'retake',
+    project: 'talk',
+    open: 'talk',
+    reads: ['talk'],
+    turns: [{ text: '素材第 12 秒到 14 秒那句说错了，把它剪掉（画面和配音一起），后面的跟上。' }],
+    done: ({ talk }) => miss(missing(talk, 'cam', [[12, 14]]), missing(talk, 'cam-audio', [[12, 14]]), outroAt(talk, 27.9, 28.1)),
+  },
 ];
+
+/** The pauses of talk.mp4, in its seconds. */
+const PAUSES: [number, number][] = [
+  [4, 5.2],
+  [9, 9.8],
+  [15, 16.5],
+  [22, 22.7],
+];
+/** Whether the clips of a talk.mp4 clip (`id` and the parts a cut made of it: id-2, …) still play a stretch they should
+ * not, a quarter second in from each edge; or that there is no such clip left. */
+function missing(r: Read, id: string, gone: [number, number][]): string | false {
+  const parts = r.all.filter((p) => p.id === id || (p.id.startsWith(`${id}-`) && /^\d+$/.test(p.id.slice(id.length + 1))));
+  if (!parts.length) return `no ${id}`;
+  for (const p of parts) {
+    const o = typeof p.attrs.offset === 'number' ? p.attrs.offset : 0;
+    const v = typeof p.attrs.speed === 'number' ? p.attrs.speed : 1;
+    const [a, b] = [o, o + (p.end - p.start) * v];
+    for (const [x, y] of gone) if (a < y - 0.25 && b > x + 0.25) return `${p.id} still plays ${x}-${y} s (it plays ${a.toFixed(2)}-${b.toFixed(2)})`;
+  }
+  return false;
+}
+/** Whether the outro, after the talk, starts between `lo` and `hi` seconds. */
+function outroAt(r: Read, lo: number, hi: number): string | false {
+  const o = r.all.find((p) => p.id === 'outro');
+  return !o ? 'no outro' : !(o.start >= lo && o.start <= hi) && `outro at ${o.start}, not ${lo}-${hi}`;
+}
 
 // ---------------------------------------------------------------- the model, measured
 const realFetch = globalThis.fetch;
@@ -492,16 +544,55 @@ ENGINES.deepseek.turn = (i, on) => {
 const FIXTURES = {
   tobs: 'moga-pointed-ab-fixture',
   sample: 'moga-scenes-sample',
+  talk: 'moga-talk-fixture',
 } as const;
+const MADE = { tobs: 'teaser-slash.tsx', sample: 'moga-promo.tsx', talk: 'talk.tsx' };
 async function fixtureOf(project: keyof typeof FIXTURES): Promise<string> {
   const dir = path.join(os.tmpdir(), FIXTURES[project]);
-  if (fs.existsSync(path.join(dir, 'compositions', project === 'tobs' ? 'teaser-slash.tsx' : 'moga-promo.tsx'))) return dir;
+  if (fs.existsSync(path.join(dir, 'compositions', MADE[project]))) return dir;
+  if (project === 'talk') return talkFixture(dir);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.cpSync(path.join(REPO, 'examples', project), dir, {
     recursive: true,
     filter: (s) => !s.includes(`${path.sep}out`),
   });
   await registry.run('convert_project', {}, createContext(dir));
+  return dir;
+}
+/** examples/sample with a talking head: talk.mp4, 30 s of a voice-like tone with PAUSES, cut on a track composition
+ * with its sound separated onto a track that syncs, a title that does not and locked music, and an outro after it. */
+async function talkFixture(dir: string): Promise<string> {
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.cpSync(path.join(REPO, 'examples', 'sample'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+  await registry.run('convert_project', {}, createContext(dir));
+  const quiet = PAUSES.map(([a, b]) => `between(t,${a},${b})`).join('+');
+  // prettier-ignore
+  execFileSync('ffmpeg', [
+    '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=30:d=30', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=30',
+    '-af', `volume='if(${quiet},0,1)':eval=frame`, '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+    path.join(dir, 'media', 'talk.mp4'),
+  ]);
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'talk.tsx'),
+    `export default (
+  <Composition id="talk" timeline="tracks" width={1280} height={720} fps={30} duration={34}>
+    <Track id="main">
+      <Video id="cam" src="media/talk.mp4" start={0} duration={30} offset={0} muted={true} x={640} y={360} w={1280} h={720} />
+      <Rect id="outro" w={1280} h={720} x={640} y={360} fill="#101010" start={30} duration={4} />
+    </Track>
+    <Track id="voice">
+      <Audio id="cam-audio" src="media/talk.mp4" start={0} duration={30} offset={0} />
+    </Track>
+    <Track id="titles" sync={false}>
+      <Text id="title" text="今天做一杯手冲" x={640} y={600} size={48} start={0.5} duration={3} />
+    </Track>
+    <Track id="music" locked={true} sync={false}>
+      <Audio id="bgm" src="media/talk.mp4" start={0} duration={34} volume={0.1} />
+    </Track>
+  </Composition>
+);
+`,
+  );
   return dir;
 }
 const readAll = async (dir: string, names: string[]): Promise<Reads> =>
