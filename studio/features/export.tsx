@@ -24,7 +24,7 @@ import { here, perScope, scoped, scopedComputed } from '../scope';
 import { GuideLayer } from './guide';
 import { askPermission, notify } from '../notify';
 import { exportPath } from '../file-url';
-import { deliverExport, fileName } from './export-delivery';
+import { deliverExport } from './export-delivery';
 import { workArea } from './feedback';
 import { exportDestination } from './folder';
 import { DeckOptions, ExportKind, deckBusy, exportDeck, exportKind, resetDeck } from './export-deck';
