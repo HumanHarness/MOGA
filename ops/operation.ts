@@ -34,6 +34,8 @@ export type Operation = {
   prepare?: (ctx: Context, i: In) => Promise<unknown>;
   run: (ctx: Context, i: In, prepared?: any) => unknown;
   validate?: ValidateFunction;
+  /** Project-independent checks across fields, also applied before the first step of a batch. */
+  checkInput?: (input: In) => void;
 };
 
 /** The registry normalizes legacy arguments and validates this schema before calling run. */

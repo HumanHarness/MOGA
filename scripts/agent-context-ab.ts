@@ -500,6 +500,8 @@ async function compiledAfter(before: Map<string, number>): Promise<string> {
   }
   return out.join('\n');
 }
+// This bench supplies its own transport and key. Check the selected service, including when it is OpenRouter.
+ENGINES.deepseek.available = () => ({ ok: !!key, detail: VIA.label });
 ENGINES.deepseek.turn = (i, on) => {
   if (process.env.BENCH_CALLS) console.log('  prompt', i.prompt.slice(0, 600).replace(/\n/g, '\n  '), '…', i.prompt.slice(-300).replace(/\n/g, '\n  '));
   const full = desktopTools(i);

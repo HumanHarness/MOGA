@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { FILE_TOOLS } from '../agent/files.ts';
-import { APP_ONLY, CORE, FILE_EDITED, LOAD, REPLACED, RUN, STUDIO_ONLY, lean, toolset } from '../agent/toolset.ts';
+import { AGENT_OPS, CORE, LOAD, RUN, lean, toolset } from '../agent/toolset.ts';
 import { modeOf, modeSystem } from '../agent/modes.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,27 +18,27 @@ import type { TurnInput } from '../agent/turn.ts';
 const all = [...registry.operations.map((o) => ({ name: o.name, description: o.description, inputSchema: o.input })), ...FILE_TOOLS];
 const names = (s: ReturnType<typeof toolset>) => s.functions().map((f) => f.function.name);
 
-test('a turn starts with the core operations, the file tools that edit a composition and load_tools; the app-only ones and the element-by-element edits are left out', () => {
+test('a turn starts with the core operations, the file tools that edit a composition and load_tools; only the operations pinned for agents are there', () => {
   const s = toolset(all);
   const sent = names(s);
   for (const n of CORE) assert.ok(sent.includes(n), n);
   for (const n of ['read', 'edit', 'write', 'grep', 'ls']) assert.ok(sent.includes(n), n);
   assert.ok(!sent.includes('find') && !sent.includes('bash'));
-  for (const n of FILE_EDITED) assert.ok(!sent.includes(n) && !s.has(n), n);
-  // a message about code brings every file tool from the start
+  for (const n of ['edit_elements', 'edit_tsx', 'set_props', 'put_composition', 'get_composition', 'new_composition', 'add_null'])
+    assert.ok(!sent.includes(n) && !s.has(n), n);
+  // A mention and a saved conversation cannot bring an unlisted tool back.
   const code = names(toolset(all, '<mention kind="code" codebase="web" path="/src/Button.tsx" role="component"/>'));
-  for (const t of FILE_TOOLS) assert.ok(code.includes(t.name), t.name);
+  assert.deepEqual(code, sent);
+  const resumed = toolset([...all, { name: 'bash', inputSchema: {} }], '', ['find', 'bash', 'read']);
+  for (const n of ['find', 'bash']) assert.ok(!resumed.has(n) && !names(resumed).includes(n));
   assert.deepEqual(sent.slice(-2), [LOAD, RUN]);
-  for (const n of APP_ONLY) assert.ok(!sent.includes(n), n);
+  for (const o of registry.operations) assert.equal(s.has(o.name), AGENT_OPS.has(o.name), o.name);
   // a fraction of every schema
   assert.ok(JSON.stringify(s.functions()).length < JSON.stringify(all).length / 4);
   // every operation that is not sent is listed in load_tools by name, under its area
   const loader = s.functions().at(-2)!.function.description!;
-  for (const o of registry.operations)
-    if (!sent.includes(o.name) && !APP_ONLY.has(o.name) && !STUDIO_ONLY.has(o.name) && !FILE_EDITED.has(o.name) && !(o.name in REPLACED))
-      assert.match(loader, new RegExp(`\\b${o.name}\\b`));
-  for (const n of FILE_EDITED) assert.doesNotMatch(loader, new RegExp(`\\b${n}\\b`), n);
-  assert.match(loader, /Versions: history, snapshot/);
+  for (const o of registry.operations) if (!sent.includes(o.name)) assert.equal(new RegExp(`\\b${o.name}\\b`).test(loader), AGENT_OPS.has(o.name), o.name);
+  assert.match(loader, /Versions: history, link, pin/);
   assert.match(loader, /Output: render, export_html/);
   assert.doesNotMatch(loader, /Other:/);
   // what only the person does (signing in to the Hub, translations) is no agent's
@@ -46,17 +46,19 @@ test('a turn starts with the core operations, the file tools that edit a composi
 });
 
 test('an operation the prompt names is sent from the start; the others are read with load_tools and called with run, and the functions never change', () => {
-  const s = toolset(all, '<skill name="rule">… check_examples, then mark_example; list_features is search now …</skill>');
-  assert.ok(names(s).includes('check_examples') && names(s).includes('mark_example'));
+  const s = toolset(all, '<skill name="rule">… guard_example, then undo; list_features is search now …</skill>');
+  // what is no agent's tool (undo: the person's) is not sent even when named
+  assert.ok(names(s).includes('guard_example') && !names(s).includes('undo'));
   // an operation another covers is not sent even when named: the one that covers it is
   assert.ok(!names(s).includes('list_features') && names(s).includes('search'));
   assert.ok(!names(s).includes('distill'));
   const before = JSON.stringify(s.functions());
-  const said = s.load(['distill', 'nope', 'edit_elements', 'look']);
+  const said = s.load(['distill', 'nope', 'edit_elements', 'list_features', 'look']);
   assert.match(said, /^distill: /);
   assert.match(said, /input: \{"type":"object"/);
   assert.match(said, /look \(one of your functions: call it directly\)/);
-  assert.match(said, /edit_elements: change the composition's file with edit instead/);
+  assert.match(said, /edit_elements is the person's, in the Studio or on the command line: change the composition's file instead/);
+  assert.match(said, /list_features is not an agent's tool: use search/);
   assert.match(said, /no such operation: nope/);
   // loading sends nothing new: the request's prefix, tools first, stays the same and the provider's cache holds
   assert.equal(JSON.stringify(s.functions()), before);
@@ -77,29 +79,13 @@ test('tool answers go in as compact JSON, and a long one is cut with how to ask 
 test("an edit's answer leaves out the document it saved and keeps what lint found and the reminder", () => {
   const answer = { version: 2, meta: { title: 't' }, elements: [{ id: 'a', type: 'text' }], lint: { errors: 0, warnings: 1, issues: [] }, reminder: 'r' };
   assert.deepEqual(JSON.parse(compactResult('set_props', JSON.stringify(answer, null, 2))), {
-    saved: '1 elements (get_composition reads it)',
+    saved: '1 elements (read its file)',
     lint: { errors: 0, warnings: 1, issues: [] },
     reminder: 'r',
   });
   // reading a composition keeps it whole
   const doc = { version: 2, elements: [{ id: 'a' }] };
   assert.deepEqual(JSON.parse(compactResult('get_composition', JSON.stringify(doc))), doc);
-});
-
-test('operations another covers are not listed, and still run when named', () => {
-  const s = toolset(all);
-  const loader = s.functions().at(-2)!.function.description!;
-  for (const [old, by] of Object.entries(REPLACED)) {
-    assert.doesNotMatch(loader, new RegExp(`\\b${old}\\b`), old);
-    assert.ok(
-      registry.operations.some((o) => o.name === by),
-      by,
-    );
-    // the app's own (APP_ONLY) are not the conversation's to call by name at all, nor the element edits it makes in
-    // the composition's file (FILE_EDITED)
-    assert.ok(s.has(old) || APP_ONLY.has(old) || FILE_EDITED.has(old), old);
-  }
-  assert.match(loader, /\bremove\b/);
 });
 
 test('the agent reads lean schemas: no patterns, shared words said once, a batch names the fields it repeats', () => {
@@ -127,19 +113,15 @@ test('a turn that changed a composition is linted once at its end, and errors on
     {
       role: 'assistant',
       content: null,
-      tool_calls: [
-        { id: 'a', type: 'function', function: { name: 'set_layers', arguments: '{"composition":"teaser","layer":"headline","props":{"fontSize":400}}' } },
-      ],
+      tool_calls: [{ id: 'a', type: 'function', function: { name: 'move_camera', arguments: '{"composition":"teaser","camera":"orbit","dolly":400}' } }],
     },
-    { role: 'assistant', content: '放大了' },
+    { role: 'assistant', content: '推进了' },
     {
       role: 'assistant',
       content: null,
-      tool_calls: [
-        { id: 'b', type: 'function', function: { name: 'set_layers', arguments: '{"composition":"teaser","layer":"headline","props":{"fontSize":160}}' } },
-      ],
+      tool_calls: [{ id: 'b', type: 'function', function: { name: 'move_camera', arguments: '{"composition":"teaser","camera":"orbit","dolly":-240}' } }],
     },
-    { role: 'assistant', content: '放大到 160' },
+    { role: 'assistant', content: '调整到 160' },
   ];
   t.mock.method(globalThis, 'fetch', async (_u: string, init: RequestInit) => {
     asked.push(JSON.parse(String(init.body)));
@@ -149,17 +131,17 @@ test('a turn that changed a composition is linted once at its end, and errors on
   let lints = 0;
   const tools = {
     list: async () => [
-      { name: 'set_layers', inputSchema: { type: 'object' } },
+      { name: 'move_camera', inputSchema: { type: 'object' } },
       { name: 'lint', inputSchema: { type: 'object' } },
     ],
     call: async (name: string, input: any) => {
       ran.push([name, input]);
       if (name !== 'lint') return { ok: true, text: '{"saved":"1 elements"}' };
-      // the first lint finds the headline overlapping, and an older error on another layer it leaves alone
+      // the first lint finds a camera error, and an older error on another layer it leaves alone
       const issues =
         lints++ === 0
           ? [
-              { rule: 'layout/text-overlap', severity: 'error', layer: 'headline', message: 'overlaps "sub"', fix: 'Move one' },
+              { rule: 'depth/subject-lost', severity: 'error', element: 'orbit', message: 'too close', fix: 'Pull back' },
               { rule: 'layout/overflow', severity: 'error', layer: 'cta', message: 'old' },
             ]
           : [];
@@ -173,7 +155,7 @@ test('a turn that changed a composition is linted once at its end, and errors on
     { system: 's', prompt: 'p', conversation: 'c', projectDir: '', repo: '' },
     () => {},
   );
-  assert.equal(r.text, '放大了\n\n放大到 160');
+  assert.equal(r.text, '推进了\n\n调整到 160');
   assert.deepEqual(
     ran.filter(([n]) => n === 'lint').map(([, i]) => i),
     [
@@ -183,7 +165,7 @@ test('a turn that changed a composition is linted once at its end, and errors on
   );
   const back = asked[2].messages.at(-1);
   assert.equal(back.role, 'user');
-  assert.match(back.content, /<lint composition="teaser" errors="1">\n- layout\/text-overlap on headline: overlaps "sub" \(Move one\)/);
+  assert.match(back.content, /<lint composition="teaser" errors="1">\n- depth\/subject-lost on orbit: too close \(Pull back\)/);
   assert.doesNotMatch(back.content, /cta/);
   assert.equal(asked.length, 4);
 });
@@ -199,8 +181,12 @@ test('an edit that already says its reply ends the turn when lint is clean, and 
         id,
         type: 'function',
         function: {
-          name: 'set_layers',
-          arguments: JSON.stringify({ composition: 'teaser', layer: 'headline', props: { fontSize: size }, ...(id === 'b' ? { reply } : {}) }),
+          name: 'edit',
+          arguments: JSON.stringify({
+            path: 'compositions/teaser.tsx',
+            edits: [{ oldText: id === 'a' ? 'size={100}' : 'size={400}', newText: `size={${size}}` }],
+            ...(id === 'b' ? { reply } : {}),
+          }),
         },
       },
     ],
@@ -214,7 +200,7 @@ test('an edit that already says its reply ends the turn when lint is clean, and 
   let lints = 0;
   const tools = {
     list: async () => [
-      { name: 'set_layers', inputSchema: { type: 'object' } },
+      { name: 'edit', inputSchema: { type: 'object' } },
       { name: 'lint', inputSchema: { type: 'object' } },
     ],
     call: async (name: string) => {
@@ -246,7 +232,11 @@ test('a lint slower than the wait does not hold the reply: its errors come with 
       role: 'assistant',
       content: '放大了',
       tool_calls: [
-        { id: 'a', type: 'function', function: { name: 'set_layers', arguments: '{"composition":"teaser","layer":"headline","props":{"fontSize":400}}' } },
+        {
+          id: 'a',
+          type: 'function',
+          function: { name: 'edit', arguments: '{"path":"compositions/teaser.tsx","edits":[{"oldText":"size={100}","newText":"size={400}"}]}' },
+        },
       ],
     },
     { role: 'assistant', content: '改小了' },
@@ -257,7 +247,7 @@ test('a lint slower than the wait does not hold the reply: its errors come with 
   });
   const tools = {
     list: async () => [
-      { name: 'set_layers', inputSchema: { type: 'object' } },
+      { name: 'edit', inputSchema: { type: 'object' } },
       { name: 'lint', inputSchema: { type: 'object' } },
     ],
     call: async (name: string) => {
@@ -282,8 +272,8 @@ test('a lint slower than the wait does not hold the reply: its errors come with 
 test('a Claude Code or Codex turn is linted at its end, and errors on what it touched go back in the same session', async () => {
   const prompts: [string, string | undefined][] = [];
   const turns = [
-    { text: '放大了', session: 's1', tools: [{ name: 'set_layers', input: { composition: 'teaser', layer: 'headline' } }] },
-    { text: '挪开了', session: 's1', tools: [{ name: 'set_layers', input: { composition: 'teaser', layer: 'headline' }, ok: true }] },
+    { text: '放大了', session: 's1', tools: [{ name: 'edit', input: { path: 'compositions/teaser.tsx' } }] },
+    { text: '挪开了', session: 's1', tools: [{ name: 'edit', input: { path: 'compositions/teaser.tsx' }, ok: true }] },
   ];
   const run = async (i: TurnInput) => {
     prompts.push([i.prompt, i.session]);
@@ -376,12 +366,12 @@ test('edit_elements is an edit: the end lint names its elements and keeps errors
 
 test('a lite conversation reads and edits the composition file, with compact schemas for what a file edit cannot do', () => {
   const s = toolset(all, '', undefined, 'compose');
-  const mode = ['add_null', 'edit', 'element_params', 'get_composition', 'link', 'link_value', 'read', 'write'];
+  const mode = ['edit', 'element_params', 'link', 'load_tools', 'read', 'run', 'write'];
   assert.deepEqual(names(s).sort(), mode);
   assert.ok(!s.has('look') && !s.has(LOAD) && !s.has('edit_elements'));
   const edit = s.functions().find((f) => f.function.name === 'edit')!.function.parameters as { properties: Record<string, unknown> };
   assert.ok('reply' in edit.properties);
-  assert.deepEqual(s.input('get_composition', { name: 'a' }), { name: 'a' });
+  assert.deepEqual(s.input('camera_rig', { composition: 'a', cuts: true }), { composition: 'a', cuts: true });
   // a later turn keeps lite whatever it was sent before
   assert.deepEqual(names(toolset(all, '', ['look', 'edit_elements'], 'compose')).sort(), mode);
 });
@@ -409,4 +399,83 @@ test('a params object is read as the literal it is; an expression in it is not r
   const { literalOf } = await import('../ops/tsx-components.ts');
   assert.deepEqual(literalOf('{ a: \'x\', "b": -0.05, c: [1, "two"], d: { e: true }, }'), { a: 'x', b: -0.05, c: [1, 'two'], d: { e: true } });
   assert.equal(literalOf('{ a: 1 + 2 }'), undefined);
+});
+
+test('camera lint follows the edited camera, including when only the subject is named', () => {
+  const touched: Touched = new Map();
+  const input = { composition: 'film', elements: ['kiko'] };
+  assert.equal(touch(touched, 'camera_rig', input), false);
+  assert.ok(touch(touched, 'look_at', { ...input, camera: 'orbit' }));
+  assert.deepEqual(touched.get('film'), new Set(['orbit']));
+  assert.ok(touch(touched, 'look_at', input));
+  assert.equal(touched.get('film'), null);
+});
+
+test('the API loop discovers poses on demand and never dispatches a hidden, nested or ambiguous call', async (t) => {
+  const asked: string[] = [];
+  const requests: [string, unknown][] = [
+    ['load_tools', { names: ['camera_rig'] }],
+    ['run', { name: 'camera_rig', input: { composition: 'film', camera: 'hero', at: 1 } }],
+    ['load_tools', { names: ['undo'] }],
+    ['run', { name: 'undo', input: {} }],
+    ['run', { name: 'run', input: { name: 'move_camera', input: {} } }],
+    ['run', { name: 'move_camera', input: {}, calls: [] }],
+  ];
+  const dispatch: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const { tools, messages } = JSON.parse(String(init.body));
+    assert.deepEqual(tools.map((t: { function: { name: string } }) => t.function.name).sort(), [
+      'edit',
+      'element_params',
+      'link',
+      'load_tools',
+      'read',
+      'run',
+      'write',
+    ]);
+    const i = asked.length;
+    asked.push(messages.at(-1).content);
+    const req = requests[i];
+    return Response.json({
+      choices: [
+        {
+          message: req
+            ? {
+                role: 'assistant',
+                content: null,
+                tool_calls: [{ id: 'turn' + i, type: 'function', function: { name: req[0], arguments: JSON.stringify(req[1]) } }],
+              }
+            : { role: 'assistant', content: 'done' },
+        },
+      ],
+    });
+  });
+  await apiTurn(
+    { url: 'https://x', key: 'k', model: 'm', provider: 'opencode-go' },
+    {
+      list: async () => [...all.filter((t) => t.name !== 'camera_rig'), { name: 'run', inputSchema: {} }, { name: 'load_tools', inputSchema: {} }],
+      call: async (name, input) => {
+        dispatch.push(name);
+        return { ok: true, text: name === 'load_tools' ? 'camera_rig: pose schema' : JSON.stringify(input) };
+      },
+      close() {},
+    },
+    { system: 's', prompt: 'p', conversation: 'restricted-camera', mode: 'compose', projectDir: '', repo: '' },
+    () => {},
+  );
+  assert.deepEqual(dispatch, ['load_tools', 'camera_rig']);
+  assert.match(asked[1]!, /pose schema/);
+  assert.match(asked[2]!, /hero/);
+});
+
+test('local toolsets discover only available camera calculations and keep their schema list stable', () => {
+  for (const mode of ['compose', 'edit'] as const) {
+    const s = toolset(all, '', undefined, mode);
+    const before = names(s);
+    assert.ok(!before.includes('camera_rig') && !before.includes('move_camera'));
+    assert.match(s.load(['camera_rig']), /input: .*camera/);
+    assert.match(s.load(['undo']), /no such operation/);
+    assert.ok(!s.has('add_camera') && !s.has('undo') && !s.has('bash'));
+    assert.deepEqual(names(s), before);
+  }
 });

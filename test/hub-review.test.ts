@@ -14,7 +14,7 @@ import type { Env } from '../hub/worker.ts';
 import { d1, r2, serve } from '../hub/local.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { STUDIO_ONLY } from '../agent/toolset.ts';
+import { AGENT_OPS } from '../agent/toolset.ts';
 import { REPO, tmpProject } from './helpers.ts';
 
 const people: Record<string, { id: string; email: string; first_name: string; last_name: string }> = {
@@ -438,7 +438,8 @@ test('the CLI and MCP review with the admin token: list, approve by id, reject w
     (await cli('hub-review', '--approve', id('tom-big'))).decided.map((d: { state: string }) => d.state),
     ['approved'],
   );
-  assert.ok(!STUDIO_ONLY.has('hub_review') && !STUDIO_ONLY.has('hub_trust') && !STUDIO_ONLY.has('hub_request_public'));
+  // the Hub's staff review with the command line, not through an agent (issue #1905)
+  for (const n of ['hub_review', 'hub_trust', 'hub_users', 'hub_request_public']) assert.ok(!AGENT_OPS.has(n), n);
   const client = new Client({ name: 'moga-test', version: '0' });
   await client.connect(
     new StdioClientTransport({
@@ -449,11 +450,11 @@ test('the CLI and MCP review with the admin token: list, approve by id, reject w
   );
   try {
     const names = (await client.listTools()).tools.map((t) => t.name);
-    for (const n of ['hub_review', 'hub_trust', 'hub_users', 'hub_request_public']) assert.ok(names.includes(n), n);
+    for (const n of ['hub_review', 'hub_trust', 'hub_users', 'hub_request_public']) assert.ok(!names.includes(n), n);
     const r = await client.callTool({ name: 'hub_review', arguments: { reject: [id('tom-draft')], reason: 'not finished' } });
-    assert.equal(r.isError, undefined);
+    assert.equal(r.isError, true);
   } finally {
     await client.close();
   }
-  assert.deepEqual([(await mine())['tom-draft'].review, (await mine())['tom-draft'].review_reason], ['rejected', 'not finished']);
+  assert.notEqual((await mine())['tom-draft'].review, 'rejected');
 });

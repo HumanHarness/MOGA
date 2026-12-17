@@ -34,6 +34,7 @@ export const outputs = {
     'set_media_info interpret_media link_reference move_media clip_height fetch_media relink_reference relink_media refetch_media import_file delete_reference clean',
   'library/card.png': 'mark_example remove_example guard_example promote_example',
   'descriptions.json': 'describe',
+  'transcripts/card.json': 'transcribe',
   'sites/example/index.html documents/brief.md': 'add_site delete_site delete_document',
   'chats/c1.json': 'new_chat chat_send withdraw_message create_assignment send_to_assignment resolve_assignment answer_agent rename_chat delete_chat',
   'golden/card/a.png': 'ci',
@@ -80,7 +81,7 @@ export const remaining = {
     'list_feedback_tags list_notes feedback_state features list_features cases distill check_lint_rule recall_feedback trail list_examples get_example check_examples',
   'Media, files and staging': [
     'read_picture media_credits list_references list_media find_media source_uses media_state upload_part missing_references missing_media',
-    'list_codebases list_sites read_document reference_frame',
+    'list_codebases list_sites read_document reference_frame transcript',
   ].join(' '),
   'Project and library': [
     'info list_assets get_asset list_compositions get_composition list_fonts list_tokens folder_bundle package_tags list_packages',

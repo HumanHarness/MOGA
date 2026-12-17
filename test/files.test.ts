@@ -187,6 +187,12 @@ test('a write or edit that would leave a TSX composition unreadable is refused w
   assert.match(cut.text, /^compositions\/a\.tsx would not read as a composition, so nothing changed:\n- line \d+, column \d+: /);
   assert.equal(fs.readFileSync(path.join(dir, 'compositions/a.tsx'), 'utf8'), text);
   assert.equal((await tools.call('write', { path: 'compositions/a.tsx', content: 'export default 1;' })).ok, false);
+  for (const content of ['', '// removed', 'export const meta = {};']) {
+    const empty = await tools.call('write', { path: 'compositions/a.tsx', content });
+    assert.equal(empty.ok, false);
+    assert.match(empty.text, /needs a default export/);
+    assert.equal(fs.readFileSync(path.join(dir, 'compositions/a.tsx'), 'utf8'), text);
+  }
   // a change that keeps it readable goes in; other .tsx files are not compositions
   assert.ok((await tools.call('edit', { path: 'compositions/a.tsx', edits: [{ oldText: 'w={10}', newText: 'w={20}' }] })).ok);
   assert.ok((await tools.call('write', { path: 'notes/x.tsx', content: 'not tsx at all <' })).ok);
@@ -214,6 +220,7 @@ test("Claude Code's Write, Edit and MultiEdit on a TSX composition are refused t
     /would not read as a composition/,
   );
   assert.match(claudeTsxRefusal(dir, 'Write', { file_path: file, content: '<' }), /would not read as a composition/);
+  assert.match(claudeTsxRefusal(dir, 'Write', { file_path: file, content: '' }), /needs a default export/);
   assert.equal(claudeTsxRefusal(dir, 'Write', { file_path: path.join(dir, 'notes.md'), content: '<' }), '');
 });
 

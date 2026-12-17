@@ -46,8 +46,8 @@ function ofPng(b: Uint8Array): string {
 }
 
 /** Any picture or video (a video: the frame at `at` seconds), shrunk to fit 100 × 100 as it is read. */
-async function ofStill(input: { file: string } | { bytes: Uint8Array }, at = 0): Promise<string> {
-  return ofPng(await stillOf(input, { at, box: MAX, format: 'png' }));
+async function ofStill(input: { file: string } | { bytes: Uint8Array }, at = 0, colour?: string): Promise<string> {
+  return ofPng(await stillOf(input, { at, box: MAX, format: 'png', colour }));
 }
 
 /** The placeholder of a picture's bytes (PNG, JPEG, WebP, GIF…), or undefined when it cannot be read. */
@@ -59,10 +59,11 @@ export async function placeholderOf(bytes: Uint8Array): Promise<string | undefin
   }
 }
 
-/** The placeholder of a picture or video file (a video: a frame at `at` seconds), or undefined when unreadable. */
-export async function placeholderOfFile(file: string, at = 0): Promise<string | undefined> {
+/** The placeholder of a picture or video file (a video: a frame at `at` seconds; footage in camera Log drawn in its
+ * colour interpretation), or undefined when unreadable. */
+export async function placeholderOfFile(file: string, at = 0, colour?: string): Promise<string | undefined> {
   try {
-    if (at <= 0) {
+    if (at <= 0 && !colour) {
       const head = Buffer.alloc(8);
       const fd = fs.openSync(file, 'r');
       try {
@@ -72,7 +73,7 @@ export async function placeholderOfFile(file: string, at = 0): Promise<string | 
       }
       if (isPng(head)) return ofPng(fs.readFileSync(file));
     }
-    return await ofStill({ file }, at);
+    return await ofStill({ file }, at, colour);
   } catch {
     return undefined;
   }
@@ -81,7 +82,7 @@ export async function placeholderOfFile(file: string, at = 0): Promise<string | 
 /** A string that is a placeholder: base64 of 5 to 48 bytes (a ThumbHash is about 25). */
 export const isPlaceholder = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9+/]{7,64}={0,2}$/.test(v);
 
-type Cached = { size: number; mtime: number; placeholder: string | null };
+type Cached = { size: number; mtime: number; colour?: string; placeholder: string | null };
 
 /** The project's placeholders for its pictures and videos, kept under out/ by file and checked by size and time, so
  * a file changed on disk is read again. `placeholders(outDir).get(file)` works one out the first time it is asked;
@@ -96,8 +97,9 @@ export function placeholders(outDir: string) {
   }
   let changed = false;
   return {
-    /** The placeholder of a file (a video's: the frame at `at` seconds); undefined when it cannot be read. */
-    async get(file: string, at = 0): Promise<string | undefined> {
+    /** The placeholder of a file (a video's: the frame at `at` seconds), drawn in its colour interpretation when it has
+     * one; undefined when it cannot be read. */
+    async get(file: string, at = 0, colour?: string): Promise<string | undefined> {
       let st: fs.Stats;
       try {
         st = fs.statSync(file);
@@ -105,18 +107,18 @@ export function placeholders(outDir: string) {
         return undefined;
       }
       const had = table[file];
-      if (had && had.size === st.size && had.mtime === Math.round(st.mtimeMs)) return had.placeholder ?? undefined;
-      const p = await placeholderOfFile(file, at);
+      if (had && had.size === st.size && had.mtime === Math.round(st.mtimeMs) && had.colour === colour) return had.placeholder ?? undefined;
+      const p = await placeholderOfFile(file, at, colour);
       // an unreadable file is remembered as having none, unless nothing could read it (ffmpeg missing, installed later)
       if (p || readable()) {
-        table[file] = { size: st.size, mtime: Math.round(st.mtimeMs), placeholder: p ?? null };
+        table[file] = { size: st.size, mtime: Math.round(st.mtimeMs), ...(colour ? { colour } : {}), placeholder: p ?? null };
         changed = true;
       }
       return p;
     },
     /** Only what is cached: never reads a file. */
-    peek(file: string): string | undefined {
-      return table[file]?.placeholder ?? undefined;
+    peek(file: string, colour?: string): string | undefined {
+      return table[file]?.colour === colour ? (table[file]?.placeholder ?? undefined) : undefined;
     },
     save() {
       if (!changed) return;
@@ -125,22 +127,4 @@ export function placeholders(outDir: string) {
       changed = false;
     },
   };
-}
-
-type Listed = { kind: string; name: string; media?: string; duration?: number; placeholder?: string };
-
-/** The library's rows with their placeholders: a picture's, and a video's of the frame 40% in (the one its card
- * shows). One not worked out yet is, for a second and a half each listing; the rest come on a later one. */
-export async function withPlaceholders<T extends Listed>(rows: T[], dir: string, outDir: string): Promise<T[]> {
-  const ph = placeholders(outDir);
-  const until = Date.now() + 1500;
-  for (const r of rows) {
-    const video = r.kind === 'reference';
-    if (!video && !(r.kind === 'media' && r.media === 'image')) continue;
-    const f = path.resolve(dir, r.name);
-    const p = Date.now() < until ? await ph.get(f, video ? +((r.duration ?? 0) * 0.4).toFixed(2) : 0) : ph.peek(f);
-    if (p) r.placeholder = p;
-  }
-  ph.save();
-  return rows;
 }

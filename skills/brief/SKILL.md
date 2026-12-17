@@ -32,7 +32,7 @@ A website to promote is `/site-promo`; a reference video to remake is `/fork`.
 ## 3. Defaults when nothing is said
 
 - **Length:** a social clip or effect 10–20 s, a promo or teaser 15–45 s, an explainer 45–90 s.
-- **Format:** 1080p (`new_composition { format: "1080p" }`) at 30 fps; `vertical` when the person says phone, Reels, TikTok, 抖音, 小红书, Shorts or stories; `square` when asked.
+- **Format:** 1080p (`width={1920} height={1080}`) at 30 fps; vertical (1080×1920) when the person says phone, Reels, TikTok, 抖音, 小红书, Shorts or stories; square (1080×1080) when asked.
 - **Language:** the film's words follow the person's language.
 - **Sound:** music and a few effects tied to the picture when the project has sound files (search kind media); never a voice unless asked.
 - **Look:** the project's tokens and taste (`taste`); a style named by the person wins.

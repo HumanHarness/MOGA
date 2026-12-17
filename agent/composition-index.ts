@@ -72,7 +72,7 @@ export const isPointed = (m: { quotes?: unknown[]; refs?: { focus?: boolean }[] 
 /** The composition the person is on, as it is at this message: an index, not the document. Each nested
  * composition with its time and transition, and each element on one line (id, what it uses, its JSON Patch path, its text, its own props
  * in brief, motion presets, keyed props, open feedback); then the assets they use and the values of the tokens they
- * name. A pointed layer comes in full with its tag; get_composition { name, element } reads any part in full. */
+ * name. A pointed layer comes in full with its tag; the file holds every part in full. */
 export function compositionNow(project: Project, name: string, pointed = false): string {
   const tsx = tsxSource(project, name);
   if (tsx !== null) return tsxNow(project, name, tsx, pointed);

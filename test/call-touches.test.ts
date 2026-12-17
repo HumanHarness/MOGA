@@ -186,3 +186,19 @@ test('chat opens the linked attribute and version pair, skipping failures', () =
     [ref, { composition: 'linear', diff: { from: 'abc', to: 'def' } }],
   );
 });
+
+test('camera calls cite the camera, the subject is only read, rejected batches have no links', () => {
+  const camera = { composition: 'film', camera: 'orbit' };
+  assert.deepEqual(
+    touchesOf([call('camera_rig', camera), call('run', { name: 'move_camera', input: camera }), call('look_at', { ...camera, elements: ['kiko'] })]),
+    [
+      [{ composition: 'film', id: 'orbit', kind: 'read' }],
+      [{ composition: 'film', id: 'orbit', kind: 'edited' }],
+      [
+        { composition: 'film', id: 'orbit', kind: 'edited' },
+        { composition: 'film', id: 'kiko', kind: 'read' },
+      ],
+    ],
+  );
+  assert.deepEqual(placesOf([call('run', { calls: [{ name: 'link', input: { composition: 'film', element: 'orbit', attr: 'lens' } }] }, false)]), []);
+});

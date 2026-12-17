@@ -24,7 +24,10 @@ export function tsxCompositionOf(projectDir: string, p: unknown): string | undef
 /** Why `text` cannot be the composition `name`, in words to act on; '' when it can. */
 export function tsxRefusal(name: string, text: string): string {
   const why = checkTsx(text);
-  if (!why.length) return '';
+  if (!why.length) {
+    if (parseTsx(text).root.length) return '';
+    return `compositions/${name}.tsx needs a default export with a <Composition>. Nothing changed. Only the person can delete a composition in the Studio.`;
+  }
   const where = why.slice(0, 3).map((w) => {
     const before = text.slice(0, w.at).split('\n');
     return `- line ${before.length}, column ${before.at(-1)!.length + 1}: ${w.message} (${w.code})`;
