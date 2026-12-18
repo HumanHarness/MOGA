@@ -251,7 +251,13 @@ impl Comp {
         let (id, inner) = element
             .split_once('/')
             .map_or((element, None), |(a, b)| (a, Some(b)));
-        let missing = || format!("Cannot check {element}.{attr} on a drawn layer");
+        let refuse = |code: &str, message: String| refusal(code, element, attr, None, message);
+        let missing = || {
+            refuse(
+                "bake/missing",
+                format!("Cannot check {element}.{attr} on a drawn layer"),
+            )
+        };
         let layer = self.nodes.iter().find(|n| n.id == id).ok_or_else(missing)?;
         let node = match inner {
             Some(child) => find_node(&layer.children, child).ok_or_else(missing)?,
@@ -260,12 +266,18 @@ impl Comp {
         let fixed = |key: &str, default: f64| match layer.prop(key) {
             Some(Param::Fixed(Value::Num(n))) => Ok(*n),
             None => Ok(default),
-            _ => Err(format!("Cannot bake a changing {key}")),
+            _ => Err(refuse(
+                "bake/window",
+                format!("Cannot bake a changing {key}"),
+            )),
         };
         let start = fixed("start", 0.)?;
         let end = shifted(fixed("duration", self.duration)?, start, self.fps).min(self.duration);
         if start < 0. || start >= end || !timed_kind(layer.kind) {
-            return Err(format!("Choose a visible, untrimmed window for {element}"));
+            return Err(refuse(
+                "bake/window",
+                format!("Choose a visible, untrimmed window for {element}"),
+            ));
         }
         // First composition frame at or after each boundary, even at fractional rates.
         let boundary = |t| {
@@ -274,11 +286,48 @@ impl Comp {
         };
         let first = boundary(start);
         let past = boundary(end).min(self.frames());
-        if past <= first || past - first > *remaining {
-            return Err("A bake needs a visible frame and at most 36000 samples in total".into());
+        if past <= first {
+            return Err(refuse(
+                "bake/window",
+                format!("{element} has no visible frame to bake"),
+            ));
+        }
+        if past - first > *remaining {
+            return Err(refuse(
+                "bake/limit",
+                "A bake takes at most 36000 samples in total".into(),
+            ));
         }
         *remaining -= past - first;
         let param = node.prop(attr).ok_or_else(missing)?;
+        if !baked {
+            if !specs(Some(node.kind))
+                .iter()
+                .any(|s| s.name == attr && s.ty == Type::Number)
+            {
+                return Err(refuse(
+                    "bake/not_number",
+                    format!("{element}.{attr} is not a number"),
+                ));
+            }
+            match param {
+                Param::Expr(p) if independent(p) => {}
+                Param::Expr(_) => {
+                    return Err(refuse(
+                        "bake/context",
+                        format!(
+                            "{element}.{attr} reads copies, units, parameters, layout or a live measure"
+                        ),
+                    ));
+                }
+                _ => {
+                    return Err(refuse(
+                        "bake/not_expression",
+                        format!("{element}.{attr} is not an expression"),
+                    ));
+                }
+            }
+        }
         let mut values = Vec::with_capacity((past - first) as usize);
         for frame in first..past {
             let mut at = At {
@@ -302,7 +351,13 @@ impl Comp {
                 _ => return Err(missing()),
             };
             if !v.is_finite() {
-                return Err(format!("Non-finite control result at frame {frame}"));
+                return Err(refusal(
+                    "bake/unverified",
+                    element,
+                    attr,
+                    Some(frame),
+                    format!("Non-finite result for {element}.{attr} at frame {frame}"),
+                ));
             }
             values.push(v);
         }
@@ -313,6 +368,23 @@ impl Comp {
     }
 }
 
+/// Why a bake is refused, as JSON the caller reads into a coded error: the English message stays for agents and logs.
+fn refusal(code: &str, element: &str, attr: &str, frame: Option<i64>, message: String) -> String {
+    serde_json::json!({"code":code, "element":element, "attr":attr, "frame":frame, "message":message}).to_string()
+}
+
+// Each frame of the expression is one number from time alone, so its samples are the whole motion.
+fn independent(p: &Program) -> bool {
+    !(p.uses_i
+        || p.uses_u
+        || p.uses_arg
+        || p.reads_layout
+        || !p.names.is_empty()
+        || p.keys
+            .iter()
+            .any(|keys| keys.iter().any(|k| k.live.is_some())))
+}
+
 impl Output {
     fn control_comp(&self) -> Result<&Comp, String> {
         if let Some(d) = self
@@ -320,11 +392,17 @@ impl Output {
             .iter()
             .find(|d| d.severity == Severity::Error)
         {
-            return Err(d.message.clone());
+            return Err(refusal("bake/compile", "", "", None, d.message.clone()));
         }
-        self.comp
-            .as_ref()
-            .ok_or_else(|| "Fix compilation errors before baking".into())
+        self.comp.as_ref().ok_or_else(|| {
+            refusal(
+                "bake/compile",
+                "",
+                "",
+                None,
+                "Fix compilation errors before baking".into(),
+            )
+        })
     }
 
     /// Sample only independent numeric expressions driven by this one control.
@@ -336,17 +414,14 @@ impl Output {
             if !binding.sources.iter().any(|id| id == source) {
                 continue;
             }
-            let p = &binding.program;
-            if binding.sources.iter().any(|id| id != source)
-                || p.uses_i
-                || p.uses_u
-                || p.uses_arg
-                || !p.names.is_empty()
-                || p.keys
-                    .iter()
-                    .any(|keys| keys.iter().any(|k| k.live.is_some()))
-            {
-                return Err("Bake one control at a time without other live dependencies".into());
+            if binding.sources.iter().any(|id| id != source) || !independent(&binding.program) {
+                return Err(refusal(
+                    "bake/inputs",
+                    &binding.element,
+                    binding.attr,
+                    None,
+                    "Bake one control at a time without other live dependencies".into(),
+                ));
             }
             tracks.push(comp.control_track(
                 &binding.element,
@@ -355,6 +430,20 @@ impl Output {
                 &mut remaining,
             )?);
         }
+        Ok(serde_json::json!({"fps":comp.fps, "tracks":tracks}))
+    }
+
+    /// Sample the named numeric expressions alone. Other attributes reading the same input stay live.
+    pub fn expression_tracks(
+        &self,
+        targets: &[(String, String)],
+    ) -> Result<serde_json::Value, String> {
+        let comp = self.control_comp()?;
+        let mut remaining = 36000;
+        let tracks = targets
+            .iter()
+            .map(|(element, attr)| comp.control_track(element, attr, false, &mut remaining))
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(serde_json::json!({"fps":comp.fps, "tracks":tracks}))
     }
 
@@ -422,6 +511,43 @@ mod tests {
                 compile(&source.replace(before, after)).errors() > 0,
                 "{after}"
             );
+        }
+    }
+    #[test]
+    fn an_expression_bakes_alone_on_its_own_frames() {
+        let source = r##"export default (
+            <Composition id="c" width={100} height={100} fps={30} duration={3}>
+            <Null id="rig" controls={{h:{type:"number",default:160}}} />
+            <Rect id="j" start={0.5} duration={2} w={10} fill="red"
+              y={t => 540 - 160 * 4 * clamp(t - 0.2, 0, 1) * (1 - clamp(t - 0.2, 0, 1))}
+              h={t => prop("rig","h") + t} x={t => t < 1 ? 0 : 50} />
+            <Repeat id="row" count={2}><Rect id="dot" w={10} h={10} x={(t, i) => i * t} fill="red" /></Repeat>
+            </Composition>
+        );"##;
+        let out = compile(source);
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let pair = |e: &str, a: &str| vec![(e.to_string(), a.to_string())];
+        let got = out.expression_tracks(&pair("j", "y")).unwrap();
+        let track = &got["tracks"][0];
+        assert_eq!(track["first"], 15);
+        let values = track["values"].as_array().unwrap();
+        assert_eq!(values.len(), 60);
+        // local 0.2 s is composition frame 21: the jump starts there and lands one second later
+        assert_eq!(values[0], 540.);
+        assert_eq!(values[21], 380.);
+        assert_eq!(values[36], 540.);
+        // a step from a condition, and a binding read alone
+        let x = out.expression_tracks(&pair("j", "x")).unwrap();
+        assert_eq!(x["tracks"][0]["values"][29], 0.);
+        assert_eq!(x["tracks"][0]["values"][30], 50.);
+        assert!(out.expression_tracks(&pair("j", "h")).is_ok());
+        for (element, attr, why) in [
+            ("j", "w", "not an expression"),
+            ("j", "fill", "not a number"),
+            ("row/dot", "x", "copies"),
+        ] {
+            let err = out.expression_tracks(&pair(element, attr)).unwrap_err();
+            assert!(err.contains(why), "{element}.{attr}: {err}");
         }
     }
 }

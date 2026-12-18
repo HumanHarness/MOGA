@@ -901,6 +901,16 @@ op.bake_control:
   de: 'Steuerung gebacken'
   fr: 'Commande précalculée'
   pt: 'Bake do controle feito'
+op.bake_expression:
+  en: 'Baked expression to keys'
+  zh: '表达式烘焙为关键帧'
+  zh-Hant: '運算式烘焙為關鍵影格'
+  ja: '式をキーにベイク'
+  ko: '표현식을 키로 베이크'
+  es: 'Expresión horneada en claves'
+  de: 'Ausdruck in Keys gebacken'
+  fr: 'Expression précalculée en clés'
+  pt: 'Expressão convertida em chaves'
 op.apply_tool_console:
   en: 'Applied console recording'
   zh: '应用录制台'

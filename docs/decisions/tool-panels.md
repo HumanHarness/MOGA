@@ -446,3 +446,42 @@ compile the proposed source and check every active frame. Subframe motion can
 differ after sampling, including during slow playback and motion blur.
 
 Enforced by `test/tool-bindings.test.ts` and the compiler tests in `engine/format/src/format.rs`.
+
+<a id="bake"></a>
+
+### Bake one expression from its row
+
+_New in #2009._
+
+A property written as a numeric expression bakes on its own, without a Null or a
+control: `y={t => 500 + 100 * sin(t * 3)}`, a step such as `t < 1 ? 0 : 50`, a
+`clamp`ed stretch that rests, or a binding such as `prop("height", "value")` that
+the compiler can evaluate alone. `expression_bake_target` previews one
+`{path, element, attr}` and `bake_expression` writes it with the returned `before`.
+Only that attribute changes: other attributes reading the same input stay live,
+and a control keeps its track. A control's own entry still bakes every property
+it drives together, or none.
+
+Both entries share the sampling, the fit and the check above. The window is the
+target's whole active span on whole composition frames; a `clamp`, condition or
+period in the formula decides values, never the span, and there is no custom
+range (that is #2010). `tolerance` is one absolute error in the attribute's unit;
+`perFrame` keeps every frame. The revision covers every imported file and the
+options, so a preview made with other options, or before an edit to the file,
+its imports or `moga.json`, is refused, and so is a hand edit made since.
+
+A refusal carries a code the Studio words in its language (`core/error-code.ts`,
+`bake/*`): not a number, not an expression, an expression that reads copies,
+units, component parameters, layout or a live measure (`bake/context`), a
+remapped clock (`speed`, `time`, `fps`, `offset`), a window with no visible
+frame, the 36,000-sample limit, or keys that could not reproduce a frame.
+
+In the Studio a numeric expression row has a bake button (`studio/features/bake-panel.tsx`),
+and a control's 烘焙关联属性… opens the same panel: 精确去重 (default), 逐帧保留 or
+自动简化 with a tolerance per attribute, then 预览 shows each target's window, frame
+and key counts, its largest error and frame, and any fallback, before 应用. Changing
+an option drops the preview. These operations are for people: neither is offered
+to agents over MCP (`agent/tools.json`, `OUTSIDE_OPS`).
+
+Enforced by `test/tool-bindings.test.ts`, the compiler test in
+`engine/format/src/format/controls.rs` and `scripts/test-bake-expression.ts`.

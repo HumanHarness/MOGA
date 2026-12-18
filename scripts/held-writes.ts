@@ -250,6 +250,8 @@ export function checkHeldWrites(files: { rel: string; text: string }[], mutating
       // Explicit Apply dialogs preview their own curve.
       'curve-presets-pop:Slider': 2,
       'key-smooth-pop:Slider': 1,
+      // A bake's tolerance is an option for its next preview; nothing on the stage moves with it.
+      'bake-panel:NumberField': 1,
       // Live hardware inputs and graph expressions have dedicated preview loops.
       'camera-pad:Slider': 1,
       'control-console:Slider': 1,

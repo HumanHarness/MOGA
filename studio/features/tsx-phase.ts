@@ -37,7 +37,9 @@ export type TsxEdit =
   | LayerEdit
   | AttrEdit
   | AttrsEdit
-  | { bake: { element: string; control: number; before: string } }
+  | { bake: { element: string; control: number; before: string; perFrame?: boolean; tolerances?: Record<string, number> } }
+  /** One numeric expression baked alone (bake_expression), with the options its preview was made with. */
+  | { bakeExpression: { element: string; attr: string; before: string; perFrame?: boolean; tolerance?: number } }
   /** A <Text> as a <Units> over it or an <Outline> around it (convert_text). */
   | { convert: { element: string; to: TextConversion } }
   | { gesture: import('../../core/tool-panel.ts').Gesture }

@@ -19,6 +19,18 @@ export const ERROR_CODES = {
   'account/signed_out': [],
   'hub/offline': [],
   'cloud/full': [],
+  'bake/changed': [],
+  'bake/compile': [],
+  'bake/window': ['element'],
+  'bake/limit': [],
+  'bake/clock': ['element'],
+  'bake/missing': ['element', 'attr'],
+  'bake/not_number': ['element', 'attr'],
+  'bake/not_expression': ['element', 'attr'],
+  'bake/context': ['element', 'attr'],
+  'bake/inputs': ['element', 'attr'],
+  'bake/none': [],
+  'bake/unverified': ['element', 'attr', 'frame'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

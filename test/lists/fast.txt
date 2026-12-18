@@ -10,6 +10,7 @@ test/app-net.test.ts
 test/ax-issue.test.ts
 test/backgrounds.test.ts
 test/bake-compression.test.ts
+test/bake-expression.test.ts
 test/bake-key.test.ts
 test/bench-gpu.test.ts
 test/bench-tobs.test.ts
