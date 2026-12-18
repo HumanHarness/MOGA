@@ -22,6 +22,8 @@ const CLIPS = {
   log: `${SCENE},lutyuv=y='val*0.45+100':u='(val-512)*0.3+512':v='(val-512)*0.3+512'`,
   // the same flat colours but blacks at video black (code 64)
   crushed: `${SCENE},lutyuv=y='max(64,(val-450)*1.5+64)':u='(val-512)*0.3+512':v='(val-512)*0.3+512'`,
+  // lifted blacks and flat colours, as a daylight scene with no deep shadows has, but highlights at SDR white
+  bright: `${SCENE},lutyuv=y='min(1000,(val-244)*1.7+130)':u='(val-512)*0.3+512':v='(val-512)*0.3+512'`,
   // lifted blacks, as a faded grade has, but colours at full strength
   faded: `${SCENE},lutyuv=y='val*0.45+100'`,
   // a screen recording: one grey with a box on it
@@ -36,19 +38,20 @@ function clip(dir: string, name: string, filter: string, ...extra: string[]): st
   return file;
 }
 
-test('only lifted blacks, flat colours and no flat graphics together look like Log', async () => {
+test('only lifted blacks, highlights under white, flat colours and no flat graphics together look like Log', async () => {
   const dir = fs.mkdtempSync(path.join(tmpProject(), 'clips-'));
   const seen: Record<string, { looksLog: boolean; why: string }> = {};
   for (const [name, filter] of Object.entries(CLIPS)) seen[name] = looksLog(measure(await codesOf(clip(dir, `${name}.mp4`, filter))));
   assert.equal(seen.log!.looksLog, true, seen.log!.why);
   assert.match(seen.crushed!.why, /blacks reach code/);
+  assert.match(seen.bright!.why, /highlights reach code/);
   assert.match(seen.faded!.why, /too saturated/);
   assert.match(seen.flat!.why, /one flat tone/);
-  for (const name of ['crushed', 'faded', 'flat']) assert.equal(seen[name]!.looksLog, false, name);
+  for (const name of ['crushed', 'bright', 'faded', 'flat']) assert.equal(seen[name]!.looksLog, false, name);
 });
 
 test('a few unreadable samples say nothing', () => {
-  assert.deepEqual(looksLog({ black: 0.2, chroma: 0.02, flat: 0.01, samples: 10 }), { looksLog: false, why: 'too few frames could be read' });
+  assert.deepEqual(looksLog({ black: 0.2, white: 0.6, chroma: 0.02, flat: 0.01, samples: 10 }), { looksLog: false, why: 'too few frames could be read' });
 });
 
 test('the browser’s planes count as the desktop’s ffmpeg reads them', async () => {
