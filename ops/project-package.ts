@@ -6,6 +6,7 @@
 // judgements and feedback, media no composition uses, and files a package cannot hold. Opening checks every hash first,
 // writes the files into a new folder under the MOGA home and records where they came from in moga.json "from"; the
 // copy is the opener's own, and the package is never read again.
+import { COLOUR_DIR, colourSettingOf } from '../core/project-colour.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { hashesOf } from './packages.ts';
@@ -40,8 +41,8 @@ type Files = Record<string, Uint8Array>;
 export type Skipped = { path: string; why: string };
 
 const extOf = (rel: string) => /\.([^./]+)$/.exec(rel)?.[1]?.toLowerCase() ?? '';
-/** A file under media/ that is footage, a sound or a still, not a colour look. */
-const isMediaFile = (rel: string) => rel.startsWith('media/') && !rel.startsWith('media/luts/');
+/** A file under media/ that is footage, a sound or a still, not a colour look or a colour configuration. */
+const isMediaFile = (rel: string) => rel.startsWith('media/') && !rel.startsWith('media/luts/') && !rel.startsWith(COLOUR_DIR + '/');
 
 /** Why a project package leaves a file out, or null when it takes it. used: the media its compositions use. */
 function whyLeftOut(rel: string, used: Set<string>): string | null {
@@ -60,6 +61,7 @@ function whyLeftOut(rel: string, used: Set<string>): string | null {
   )
     return 'hidden or made on this computer';
   if (isMediaFile(rel) && !used.has(rel)) return 'no composition uses it';
+  if (rel.startsWith(COLOUR_DIR + '/') && !used.has(rel)) return "not part of the project's colour configuration (project_colour)";
   try {
     checkFileType(rel, rel.startsWith('media/'));
   } catch (e) {
@@ -90,6 +92,17 @@ export function projectContents(p: Project, cover?: string): { files: Record<str
     } catch (e) {
       throw new Error(`composition "${c}" does not read, so what it uses is unknown: ${(e as Error).message}`);
     }
+  }
+  // the project's colour configuration travels whole: the config and every file in its folder (project-colour.ts)
+  const colour = colourSettingOf(p.config);
+  if (colour) {
+    const dir = path.posix.dirname(colour.config);
+    const add = (d: string) => {
+      for (const e of fs.readdirSync(path.join(p.dir, ...d.split('/')), { withFileTypes: true }))
+        if (e.isDirectory()) add(`${d}/${e.name}`);
+        else used.add(`${d}/${e.name}`);
+    };
+    if (fs.existsSync(path.join(p.dir, ...dir.split('/')))) add(dir);
   }
   const files: Record<string, string> = {};
   const skipped: Skipped[] = [];

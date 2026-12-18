@@ -8,6 +8,31 @@ struct OutputColour {
   out_b: vec4<f32>,
 };
 
+// The project's working space (colour.rs Working::uniform): BT.709's linear RGB to its own by rows, then back.
+// from_r.w is 1 for BT.709's itself, where nothing is converted, so a project without one draws exactly as before.
+struct WorkingColour {
+  from_r: vec4<f32>,
+  from_g: vec4<f32>,
+  from_b: vec4<f32>,
+  to_r: vec4<f32>,
+  to_g: vec4<f32>,
+  to_b: vec4<f32>,
+};
+
+fn bt709_to_working(c: vec3<f32>, w: WorkingColour) -> vec3<f32> {
+  if (w.from_r.w > 0.5) {
+    return c;
+  }
+  return vec3(dot(w.from_r.xyz, c), dot(w.from_g.xyz, c), dot(w.from_b.xyz, c));
+}
+
+fn working_to_bt709(c: vec3<f32>, w: WorkingColour) -> vec3<f32> {
+  if (w.from_r.w > 0.5) {
+    return c;
+  }
+  return vec3(dot(w.to_r.xyz, c), dot(w.to_g.xyz, c), dot(w.to_b.xyz, c));
+}
+
 // Colour (engine/src/colour.rs): sRGB's curve mirrored about 0, PQ and HLG, camera Log, a source into the working
 // space and the working space out to the frame's output. The matrices and constants are written by colour.rs (wgsl) ahead of this.
 
@@ -55,7 +80,7 @@ fn bt2020_luma(c: vec3<f32>) -> f32 {
   return dot(c, vec3(BT2020_KR, 1.0 - BT2020_KR - BT2020_KB, BT2020_KB));
 }
 
-// A picture's encoded RGB into the working space: `src` is its transfer (0 sRGB, 1 linear, 2 PQ, 3 HLG, 4 to 13 a camera
+// A picture's encoded RGB into BT.709's linear light (shaders.wgsl into_working takes it on to the working space): `src` is its transfer (0 sRGB, 1 linear, 2 PQ, 3 HLG, 4 to 13 a camera
 // Log curve, camera_decode) and primaries (0 BT.709, 1 Display P3, 2 BT.2020, 3 to 11 a camera's gamut), colour.rs
 // Source::ids. PQ and HLG land with reference white (203 cd/m²) at 1, camera Log with an 18 % grey card at 0.18.
 fn source_to_working(c: vec3<f32>, src: vec2<f32>, output_transfer: f32) -> vec3<f32> {

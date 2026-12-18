@@ -204,6 +204,7 @@ test/live-agent-monkey.test.ts
 test/live-delete-tabs.test.ts
 test/live-edit-again.test.ts
 test/live-first-join.test.ts
+test/live-project-colour.test.ts
 test/live-project-dependencies.test.ts
 test/live-project-files.test.ts
 test/live-project-fonts.test.ts
@@ -289,6 +290,7 @@ test/product-ui.test.ts
 test/profile-types.test.ts
 test/progress-follow.test.ts
 test/progress-lists-lint.test.ts
+test/project-colour.test.ts
 test/project-delete.test.ts
 test/project-fonts.test.ts
 test/project-link.test.ts

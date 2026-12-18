@@ -459,3 +459,72 @@ fn a_version_1_config_reads_its_reference_both_ways() {
         .apply_rgb(there);
     assert!(off([0.18, 0.5, 0.9], back) < 1e-5, "{back:?}");
 }
+
+#[test]
+fn a_working_space_is_linear_light_tied_to_the_engine_by_a_matrix() {
+    let c = Config::load(&bundle()).unwrap();
+    let close = |a: &working::Mat3, b: &working::Mat3, tol: f64| {
+        (0..3).all(|i| (0..3).all(|j| (a[i][j] - b[i][j]).abs() <= tol))
+    };
+    let id = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    // the config's own reference is the engine's space: its AP0 matrix was built from BT.709 as the engine builds it
+    let rec709 = c.working("lin_rec709").unwrap();
+    assert_eq!(rec709.name, "Linear Rec.709");
+    assert_eq!(rec709.anchor, "ACES2065-1");
+    assert!(
+        close(&rec709.from_engine, &id, 2e-6),
+        "{:?}",
+        rec709.from_engine
+    );
+    // ACEScg: the inverse of the config's AP1 → Rec.709 matrix, to the config's nine digits
+    let ap1_to_709 = [
+        [1.70505099, -0.62179212, -0.08325887],
+        [-0.13025642, 1.14080474, -0.01054832],
+        [-0.02400336, -0.12896889, 1.15297225],
+    ];
+    let acescg = c.working("ACEScg").unwrap();
+    assert!(
+        close(&acescg.to_engine, &ap1_to_709, 2e-6),
+        "{:?}",
+        acescg.to_engine
+    );
+    assert!(close(
+        &working::mul(&acescg.to_engine, &acescg.from_engine),
+        &id,
+        1e-12
+    ));
+
+    let code = |n: &str| c.working(n).unwrap_err().code;
+    assert_eq!(
+        code("Camera Log"),
+        ErrorCode::NotWorking,
+        "a Log curve is not linear light"
+    );
+    assert_eq!(code("Gamma 2.2"), ErrorCode::NotWorking);
+    assert_eq!(
+        code("sRGB Display"),
+        ErrorCode::NotWorking,
+        "display-referred"
+    );
+    assert_eq!(code("Raw"), ErrorCode::NotWorking, "data");
+    assert_eq!(
+        code("Film Log (table)"),
+        ErrorCode::NotWorking,
+        "a LUT is not a matrix"
+    );
+    assert_eq!(code("Nowhere"), ErrorCode::UnknownSpace);
+    let ok: Vec<String> = c
+        .working_choices()
+        .into_iter()
+        .filter_map(|(n, w)| w.ok().map(|_| n))
+        .collect();
+    assert_eq!(ok, ["Linear Rec.709", "ACES2065-1", "ACEScg"]);
+
+    let no_role = with_config(|s| s.replace("  aces_interchange: ACES2065-1\n", ""));
+    let e = Config::load(&no_role)
+        .unwrap()
+        .working("ACEScg")
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::NoAnchor);
+    assert!(e.message.contains("aces_interchange"), "{}", e.message);
+}
