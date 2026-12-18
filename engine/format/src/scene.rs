@@ -103,6 +103,7 @@ pub enum Item {
     Geometry {
         place: Place,
         path: std::sync::Arc<kurbo::BezPath>,
+        even_odd: bool,
         taper: Option<std::sync::Arc<crate::taper::Taper>>,
         fill: Option<String>,
         stroke: Option<String>,

@@ -95,7 +95,7 @@ export default (
 - `<Composition blend="linear">` blends layers in linear light (default). Choose `blend="srgb"` to match browser opacity, layer blend modes and antialiased edges. A nested composition inherits the parent's choice when omitted. An explicit choice applies inside it, then the parent blends the result as one layer. Blur and glow stay in linear light. On a layer, `blend` still selects `normal`, `multiply`, `screen` or `add`.
 - **Every element has an `id`**, unique among its siblings. Tools name an element by its id, or where ids repeat by the ids from the root joined with `/` (`s2/card`).
 - **Times.** Write a composition’s `duration`, a layer’s `start` and `duration`, and keyframe or marker `at` in seconds or whole frames. For `opacityOverLife` and `scaleOverLife`, `at` is a fraction of the particle’s life from 0 to 1. At 30 fps, `start="30f" duration="45f"` starts one second into the parent and lasts 1.5 seconds. A layer defaults to its parent’s start and end. A node inside a `<Layer>` uses its layer’s time. A `<Group>` with no time spans what it holds.
-- **Placement.** `x`, `y` place the element's centre in its parent's pixels (y down); `scale`, `scaleX`/`scaleY`/`scaleZ` (a stretch of one axis on top of `scale`; `scaleZ` spreads the depth of what follows the element or is in a group with no place of its own), `rotate` (clockwise degrees), `opacity` (0 to 1), `z` (depth, under a `<Camera>`), `blur`. `element_params { composition, element, t }` lists the values an element takes and what each is at a moment.
+- **Placement.** `x`, `y` place the element's anchor point in its parent's pixels (y down); `scale`, `scaleX`/`scaleY`/`scaleZ` (a stretch of one axis on top of `scale`; `scaleZ` spreads the depth of what follows the element or is in a group with no place of its own), `rotate` (clockwise degrees), `opacity` (0 to 1), `z` (depth, under a `<Camera>`), `blur`. `element_params { composition, element, t }` lists the values an element takes and what each is at a moment.
 - **Camera framing.** A flat or perspective `<Camera>` centres its view in the nearest enclosing `<Group>` with both `w` and `h` positive. An unsized group inherits that frame. With no such group the camera uses the composition. For a 400 × 300 group at (100, 100), the centre is (200, 150) locally and (300, 250) in the composition. `clip` only cuts off what lies outside the box.
 - **Camera zoom.** Positive `zoom` keys multiply after easing, so a linear 1× to 4× zoom reaches 2× halfway. A segment touching zero uses ordinary numeric interpolation. Key times are local to the camera.
 - **Follow focus.** Set `aperture` above zero and use `focusOn={ref("subject")}` for a moving subject in the camera's container. The distance follows its centre along the view axis without changing aim. Use either `focusOn` or `focusDistance`. To pull focus between subjects, key `focusDistance` with `depthOf("a")` and `depthOf("b")`.
@@ -120,11 +120,11 @@ Every drawn element also takes `start` and `duration`, the placement above and t
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Text`                            | `text`, `font`, `size`, `weight`, `color`, `align`, `w` (wraps lines), `lineHeight`, `letterSpacing`, `upper`, `reveal`, `typed` (chars), `value` and `digits` (a counter), the text animators |
 | `Rect`, `Ellipse`                 | `w`, `h`, `radius` (Rect), `fill`, `stroke`, `strokeWidth`, `trimStart`, `trimEnd` (draw the stroke on)                                                                                        |
-| `Polygon`, `Star`, `Path`         | `sides` and `radius`; `points`, `radius` and `inner`; `d` (an SVG path) or `points`; each with `fill`, `stroke`, `strokeWidth`                                                                 |
+| `Polygon`, `Star`, `Path`         | `sides` and `radius`; `points`, `radius` and `inner`; `d` (an SVG path) or `points`; each with `fill`, `fillRule`, `stroke`, `strokeWidth`                                                     |
 | `Image`                           | `src` (`media/<file>`), `w`, `h`, `fit`, `radius`                                                                                                                                              |
 | `Video`                           | `src`, `w`, `h`, `fit`, `radius`, `offset` (seconds into the file), `speed`, `time` (seconds into the file, keyed: a remap)                                                                    |
 | `Audio`                           | `src`, `volume`, `offset`, `fadeIn`, `fadeOut`                                                                                                                                                 |
-| `Group`                           | `start`, `duration`, `speed`, `blend`, `mask`; `clip` with `w` and `h`                                                                                                                         |
+| `Group`                           | `start`, `duration`, `speed`, `blend`, `mask`; `clip` with `w`, `h` and optional `radius`                                                                                                      |
 | `Row`, `Column`                   | lay out what they hold: `gap`, `padding`, `justify`, `align`, `w`, `h`, `radius`, `clip`, `transition`                                                                                         |
 | `Repeat`                          | `count`, `columns`, `gap`, `gapY`, `stagger` (seconds), `rotateEach`, `scaleEach`, `opacityEach`. Inside, `i` is the copy index                                                                |
 | `Camera`                          | a depth space: `lens`, `zoom`, `roll`, `aperture`, `focusOn` or `focusDistance`, `target`; what it holds is drawn at its `z`                                                                   |
@@ -152,6 +152,21 @@ Keep using `<Shadow>` in a `<Layer>` for the silhouette of everything drawn in t
 ### Layout transitions
 
 On a `Row` or `Column`, use `transition={{ duration: 0.3, ease: 'inOut' }}` or `transition={{ spring: { bounce: 0.2, duration: 0.5 } }}` to ease the layout when a child enters, leaves or changes size in a step (a key with `ease: 'hold'`). The child keeps its start and end frames. The container and sibling positions move together, including the values read by `size("id")`. An interruption starts from the positions reached so far. Continuous size keyframes keep their own ease. At 30 fps, `transition={{ duration: "9f" }}` lasts 0.3 seconds. Omit `transition` for instant layout.
+
+### Fills, rounded clips and anchor points
+
+```tsx
+<Group id="frame" x={40} y={40} w={300} h={240} clip radius={48}>
+  <Path id="ring" d="M0 0H240V240H0Z M60 60H180V180H60Z" fill="#fff" fillRule="evenodd" />
+  <Rect id="bar" x={180} y={60} w={120} h={12} anchorX={0} anchorY={0} rotate={45} fill="#f00" />
+</Group>
+```
+
+- A shape or path operation defaults to `fillRule="nonzero"`. The two contours above run in the same direction, so the default fills both. Use `fillRule="evenodd"` to leave the inner square empty. The rule applies only to the fill.
+- On a `Group` with `w`, `h` and `clip`, key `radius` in local pixels to round the clip as on a `Row` or `Column`. The radius stops at half the shorter side. Without `clip`, a group's radius has no effect.
+- `x` and `y` place the anchor point. Rotation and scale act around it. Set or key `anchorX` and `anchorY` in local pixels from the top left of the box (the bounds for a path, the local origin for a group). The bar above turns around its top left. Each omitted axis keeps its usual position, the midpoint for a box or the original coordinate origin for a path or group.
+- A `Row` or `Column` also supports `originX` and `originY` as fractions of its laid-out width and height (default 0.5). These keep the untransformed box centred at `x`, `y` and move only the pivot. Choose either pixel anchors or proportional origins for the whole element. Mixing the two, even on different axes, is a compile error.
+- If a component declares `radius`, `anchorX` or `anchorY` as an input, that name still sets its input. Wrap the component in a `Group` to set the same attribute on the group.
 
 ### Shape strokes
 

@@ -20,6 +20,13 @@ test('a pixel size shows whole when it is whole and a fraction when it has one',
   assert.ok(shownNumber(540.25, decimals).length < '540.25'.length);
 });
 
+test('anchor points use local pixels and layout origins use fractions', () => {
+  for (const axis of ['X', 'Y']) {
+    assert.equal(numberKind(`anchor${axis}`), 'px');
+    assert.equal(numberKind(`origin${axis}`), 'ratio');
+  }
+});
+
 test('a whole attribute never shows a fraction and steps by whole numbers', () => {
   const p = numberPrecision('sides', 0.01);
   assert.equal(p.decimals, 0);

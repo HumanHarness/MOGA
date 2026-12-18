@@ -55,6 +55,21 @@ preceding key and runs in seconds. Mass is folded into those two numbers. A nonz
 the starting slope and needs a separate input with defined units. TSX accepts neither `mass` nor `initialVelocity`.
 These attributes belong to the composition engine and add no requirements for web component hosts.
 
+## Fills, rounded clips and anchor points in MOGA TSX
+
+```tsx
+<Group id="frame" x={40} y={40} w={300} h={240} clip radius={48}>
+  <Path id="ring" d="M0 0H240V240H0Z M60 60H180V180H60Z" fill="#fff" fillRule="evenodd" />
+  <Rect id="bar" x={180} y={60} w={120} h={12} anchorX={0} anchorY={0} rotate={45} fill="#f00" />
+</Group>
+```
+
+- A shape or path operation defaults to `fillRule="nonzero"`. The two contours above run in the same direction, so the default fills both. Use `fillRule="evenodd"` to leave the inner square empty. The rule applies only to the fill.
+- On a `Group` with `w`, `h` and `clip`, key `radius` in local pixels to round the clip as on a `Row` or `Column`. The radius stops at half the shorter side. Without `clip`, a group's radius has no effect.
+- `x` and `y` place the anchor point. Rotation and scale act around it. Set or key `anchorX` and `anchorY` in local pixels from the top left of the box (the bounds for a path, the local origin for a group). The bar above turns around its top left. Each omitted axis keeps its usual position, the midpoint for a box or the original coordinate origin for a path or group.
+- A `Row` or `Column` also supports `originX` and `originY` as fractions of its laid-out width and height (default 0.5). These keep the untransformed box centred at `x`, `y` and move only the pivot. Choose either pixel anchors or proportional origins for the whole element. Mixing the two, even on different axes, is a compile error.
+- If a component declares `radius`, `anchorX` or `anchorY` as an input, that name still sets its input. Wrap the component in a `Group` to set the same attribute on the group.
+
 ## Shape strokes in a MOGA TSX composition
 
 These attributes belong to shapes drawn by the MOGA engine. They add no requirements for web component hosts.
