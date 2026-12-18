@@ -1,6 +1,6 @@
 // transform_elements on a TSX composition (ops/registry/tsx-transform.ts): moved by frame pixels, scaled, stretched
 // and turned around a pivot, a keyframed value getting a keyframe at the moment shown; and its own x, y and z shifted
-// (the axis handles, #2000).
+// (the axis handles, #2000) and its own rotateX, rotateY and rotate turned (the rotation rings, #2000).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -98,4 +98,55 @@ test('transform_elements shift moves own x, y and z, keying what has keyframes, 
   await run({ elements: ['plate'], at: 0, shift: { y: 5 }, base });
   assert.equal(attrs('tied').y, '{105}');
   assert.equal(attrs('plate').y, '{205}');
+});
+
+// #2000: the preview's rotation rings write a change of an element's own rotateX, rotateY and rotate (core/axis-rings.ts)
+const TURNED = `export default (
+  <Composition id="turned" width={1280} height={720} fps={30} duration={4}>
+    <Camera id="cam" x={640} y={360} z={1000} lens={1000} />
+    <Null id="ctl" x={40} rotateY={20} />
+    <Rect id="plate" threeD w={200} h={100} x={300} y={200} rotate={8} rotateY={[{ at: 0, value: 0 }, { at: 2, value: 60 }]} originZ={-40} fill="#6b4f8a" />
+    <Rect id="tied" threeD w={10} h={10} x={100} y={100} rotateX={(t) => prop("ctl", "rotateY")} fill="#fff" />
+  </Composition>
+);
+`;
+
+test('transform_elements rotate { x, y, z } turns own rotateX, rotateY and rotate, keying what has keyframes, writing only what turns', async () => {
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  const file = path.join(dir, 'compositions', 'turned.tsx');
+  fs.writeFileSync(file, TURNED);
+  const ctx = createContext(dir);
+  const run = (i: object) => registry.run('transform_elements', { composition: 'turned', ...i }, ctx);
+  const attrs = (id: string) => parseTsx(fs.readFileSync(file, 'utf8')).root[0]!.children.find((c) => c.id === id)!.attrs;
+  // at 1 s rotateY is half-way, 30: keyed there; rotate is plain and changes where it rests; rotateX, not turned, is
+  // not written at all, nor is originZ
+  await run({ elements: ['plate'], at: 1, rotate: { y: 15, z: -3 } });
+  assert.equal(attrs('plate').rotateY, '{[{at: 0, value: 0}, {at: 1, value: 45}, {at: 2, value: 60}]}');
+  assert.equal(attrs('plate').rotate, '{5}');
+  assert.deepEqual([attrs('plate').rotateX, attrs('plate').originZ], [undefined, '{-40}']);
+  await run({ elements: ['plate'], at: 0, rotate: { x: 12.25 } });
+  assert.equal(attrs('plate').rotateX, '{12.25}');
+  // one undo takes a whole drag back
+  await registry.run('undo', {}, ctx);
+  assert.equal(attrs('plate').rotateX, undefined);
+  // refused, and nothing written: a link written in the file, a camera, a null, a turn with another change, nothing
+  // to turn, a number with x, y and z
+  const before = fs.readFileSync(file, 'utf8');
+  await assert.rejects(run({ elements: ['tied'], at: 0, rotate: { x: 5 } }), /worked out in the file/);
+  await assert.rejects(run({ elements: ['cam'], at: 0, rotate: { x: 5 } }), /Camera/);
+  await assert.rejects(run({ elements: ['ctl'], at: 0, rotate: { y: 5 } }), /Null/);
+  await assert.rejects(run({ elements: ['plate'], at: 0, rotate: { x: 5 }, move: { x: 1, y: 0 } }), /rotate by x, y and z goes alone/);
+  await assert.rejects(run({ elements: ['plate'], at: 0, rotate: {} }), /turns nothing/);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+  // a turn the link does not touch still goes
+  await run({ elements: ['tied'], at: 0, rotate: { z: 30 } });
+  assert.equal(attrs('tied').rotate, '{30}');
+  assert.equal(attrs('tied').rotateX, '{(t) => prop("ctl", "rotateY")}');
+  // and one against a version its element changed since is refused
+  const base = ((await registry.run('history', { limit: 1 }, ctx)) as { id: string }[])[0]!.id;
+  await run({ elements: ['tied'], at: 0, rotate: { z: 5 } });
+  const kept = fs.readFileSync(file, 'utf8');
+  await assert.rejects(run({ elements: ['tied'], at: 0, rotate: { z: 5 }, base }), /changed since/);
+  assert.equal(fs.readFileSync(file, 'utf8'), kept);
 });
