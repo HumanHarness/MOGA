@@ -535,9 +535,9 @@ export type Sound = {
   fadeOut?: number;
   /** A keyframed volume, in place of volume: [seconds from its start, level] points, joined by straight lines. */
   gain?: [number, number][];
-  /** At another speed: [seconds from its start, its file's second] points joined by straight lines, in place of
-   * `in + t` (engine/src/mix.rs `Sound::source`; docs/decisions/media.md#speed). */
+  /** At another speed: [seconds from its start, its file's second] points joined by straight lines, in place of `in + t`. */
   map?: [number, number][];
+  /** Its own effects, in order, before its volume (engine/src/effects.rs). */ effects?: import('./sound-effect.ts').SoundEffect[];
   /** At another speed, whether its pitch moves with it; kept when not said (engine/src/mix.rs `Pitch`). */
   pitch?: 'keep' | 'shift';
 };

@@ -411,6 +411,16 @@ op.add_sound:
   de: 'Ton hinzugefügt'
   fr: 'Son ajouté'
   pt: 'Som adicionado'
+op.add_sound_effect:
+  en: 'Added sound effect'
+  zh: '添加音频效果'
+  zh-Hant: '新增音訊效果'
+  ja: 'オーディオエフェクトを追加'
+  ko: '오디오 효과 추가'
+  es: 'Efecto de audio añadido'
+  de: 'Audioeffekt hinzugefügt'
+  fr: 'Effet audio ajouté'
+  pt: 'Efeito de áudio adicionado'
 op.normalize_loudness:
   en: 'Normalized loudness'
   zh: '标准化响度'

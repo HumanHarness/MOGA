@@ -23,6 +23,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/layer-switches.ts`
   - `core/placement.ts`
   - `core/sound-track.ts`
+  - `core/sound-effect.ts`
   - `core/pointer-path.ts`
   - `core/performance-keys.ts`
   - `core/bake-key.ts`

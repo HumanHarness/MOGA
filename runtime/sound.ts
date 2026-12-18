@@ -22,7 +22,8 @@ export type Voice = {
   /** where its samples are read a window at a time (a desktop's stage server, ops/sound-conform.ts): played as read */
   stream?: string;
   /** a sound at another speed, which the engine's mixer reads along its time map (engine/src/mix.rs `Stretch`), its
-   * pitch kept: played as mixed, a window at a time, its skip and len on the film's clock from its `at` */
+   * pitch kept, or one with effects, which the engine runs (engine/src/effects.rs): played as mixed, a window at a
+   * time, its skip and len on the film's clock from its `at` */
   mixed?: Sound;
   start: number;
   skip: number;
@@ -88,13 +89,14 @@ export function voices(list: Sound[], from: number, url: (src: string) => string
     if (x.fadeOut && Number.isFinite(dur)) fade.push([start + Math.max(0, dur - x.fadeOut), vol], [start + dur, 0]);
     const gain: [number, number][] = [[start, x.gain ? gainAt(x, off) : 1]];
     for (const [t, v] of x.gain ?? []) if (t > off) gain.push([start + t - off, v]);
-    const stream = x.map ? null : streamOf?.(x.src);
+    const mixed = !!(x.map || x.effects?.length);
+    const stream = mixed ? null : streamOf?.(x.src);
     out.push({
       url: url(x.src),
       ...(stream ? { stream } : {}),
-      ...(x.map ? { mixed: x } : {}),
+      ...(mixed ? { mixed: x } : {}),
       start,
-      skip: x.map ? off : (x.in ?? 0) + off,
+      skip: mixed ? off : (x.in ?? 0) + off,
       ...(Number.isFinite(dur) ? { len: dur } : {}),
       fade,
       gain,

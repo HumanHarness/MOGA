@@ -16,6 +16,10 @@
 //! A sound at another speed is read along its time map as the export reads it (engine/src/mix.rs `Stretch`: its
 //! pitch kept, or moved with its speed; silent where it holds a frame), each sound keeping the grains it laid last, so
 //! playing on lays each grain once.
+//!
+//! A sound's own effects (engine/src/effects.rs `Chain`) run on its frames at [`RATE`] before its gain, as the export
+//! runs them, each sound keeping its chain while it plays on; where playing jumps, a chain starts again a second
+//! ([`PREROLL`]) before, so a filter's ring and a compressor's release are as the whole mix has them.
 
 use std::collections::HashMap;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
@@ -24,6 +28,7 @@ use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, OutputCallbackInfo, SizedSample};
+use moga_gpu::effects::{Chain, PREROLL};
 use moga_gpu::loudness::{LOOKAHEAD, Limiter, RELEASE};
 use moga_gpu::mix::{CHANNELS, RATE, Sound, Stretch};
 use moga_gpu::sounds::Master;
@@ -262,6 +267,8 @@ struct Mixer {
     busy: usize,
     /// each sound's grains, by its place in the load's sounds (engine/src/mix.rs `Stretch`)
     stretches: Vec<Stretch>,
+    /// each sound's effects running, by its place in the load's sounds
+    effects: Vec<Fx>,
     /// the master's limiter, as the export's (engine/src/loudness.rs `Limiter`): started again where playing jumps
     limiter: Option<Limiter>,
 }
@@ -274,6 +281,7 @@ impl Mixer {
             load: 0,
             busy: 0,
             stretches: Vec::new(),
+            effects: Vec::new(),
             limiter: None,
         }
     }
@@ -300,6 +308,7 @@ impl Mixer {
         };
         if self.load != state.load || self.stretches.len() != state.sounds.len() {
             self.stretches = state.sounds.iter().map(|_| Stretch::default()).collect();
+            self.effects = state.sounds.iter().map(|v| Fx::new(&v.sound)).collect();
         }
         self.load = state.load;
         let frames = out.len() / CHANNELS;
@@ -311,13 +320,21 @@ impl Mixer {
         if cache.load != state.load {
             return;
         }
-        for (v, stretch) in state.sounds.iter().zip(&mut self.stretches) {
+        for ((v, stretch), fx) in state
+            .sounds
+            .iter()
+            .zip(&mut self.stretches)
+            .zip(&mut self.effects)
+        {
             let Some(Some(have)) = cache.frames.get(&v.url) else {
                 continue;
             };
-            mix_one(&v.sound, *have, pos, self.rate, out, 1.0, stretch, |win| {
-                cache.windows.get(&(v.file, win)).map(|w| w.as_slice())
-            });
+            let window = |win| cache.windows.get(&(v.file, win)).map(|w| w.as_slice());
+            if fx.chain.is_empty() {
+                mix_one(&v.sound, *have, pos, self.rate, out, 1.0, stretch, window);
+            } else {
+                mix_through(&v.sound, *have, pos, self.rate, out, stretch, fx, window);
+            }
         }
         // the composition's master as the export applies it (its gain, then its limiter), then the listening volume,
         // which only the speakers hear
@@ -330,10 +347,9 @@ impl Mixer {
         let volume = state.volume;
         match limiter {
             Some(l) => {
-                for f in out.chunks_exact_mut(CHANNELS) {
-                    let y = l.frame([f[0] * gain, f[1] * gain]);
-                    f[0] = y[0] * volume;
-                    f[1] = y[1] * volume;
+                for [a, b] in out.as_chunks_mut::<CHANNELS>().0 {
+                    let y = l.frame([*a * gain, *b * gain]);
+                    (*a, *b) = (y[0] * volume, y[1] * volume);
                 }
             }
             None => out.iter_mut().for_each(|v| *v *= gain * volume),
@@ -452,9 +468,122 @@ fn mix_timed<'a>(
     }
 }
 
+/// A sound's effects as it plays: its chain, and its last two frames out (at [`RATE`]), which the card's rate reads
+/// between.
+struct Fx {
+    chain: Chain,
+    /// the sound's frame the last one out is, and the two last out
+    at: i64,
+    last: [[f32; 2]; 2],
+}
+
+impl Fx {
+    fn new(s: &Sound) -> Fx {
+        Fx {
+            chain: Chain::new(&s.effects),
+            at: i64::MIN,
+            last: [[0.0; 2]; 2],
+        }
+    }
+
+    /// Frame `k` of the sound through its effects, `source(j)` its frame `j` before them (silence past `len`): played
+    /// on from the frame before, or started again [`PREROLL`] before `k` where playing jumped.
+    fn get(&mut self, k: i64, len: i64, source: &mut impl FnMut(i64) -> [f32; 2]) -> [f32; 2] {
+        let delay = self.chain.delay() as i64;
+        if self.at == i64::MIN || k < self.at - 1 || k > self.at + RATE as i64 {
+            let from = (k - (PREROLL * RATE as f64) as i64).max(0);
+            self.chain.restart(from);
+            for j in from..from + delay {
+                self.chain.frame(if j < len { source(j) } else { [0.0; 2] });
+            }
+            self.at = from - 1;
+        }
+        while self.at < k {
+            let j = self.at + 1 + delay;
+            let y = self.chain.frame(if j < len { source(j) } else { [0.0; 2] });
+            self.last = [self.last[1], y];
+            self.at += 1;
+        }
+        if k == self.at {
+            self.last[1]
+        } else {
+            self.last[0]
+        }
+    }
+}
+
+/// A sound with effects added into `out`, as [`mix_one`] adds one: its frames at [`RATE`] (read along its map at
+/// another speed) through its effects, joined by straight lines between them at the card's rate.
+#[allow(clippy::too_many_arguments)]
+fn mix_through<'a>(
+    s: &Sound,
+    have: usize,
+    from: f64,
+    rate: f64,
+    out: &mut [f32],
+    stretch: &mut Stretch,
+    fx: &mut Fx,
+    window: impl Fn(usize) -> Option<&'a [f32]>,
+) {
+    let len = if s.map.is_empty() {
+        (have as f64 / RATE as f64 - s.skip)
+            .max(0.0)
+            .min(s.dur.unwrap_or(f64::INFINITY))
+    } else {
+        s.dur.unwrap_or_else(|| s.map.last().map_or(0.0, |p| p.0))
+    };
+    let mut held: Option<(usize, Option<&[f32]>)> = None;
+    let mut read = |i: i64| -> [f32; 2] {
+        if i < 0 || i as usize >= have {
+            return [0.0; 2];
+        }
+        let (win, at) = (i as usize / PER_WIN, (i as usize % PER_WIN) * CHANNELS);
+        let w = match held {
+            Some((k, w)) if k == win => w,
+            _ => {
+                let w = window(win);
+                held = Some((win, w));
+                w
+            }
+        };
+        w.and_then(|w| Some([*w.get(at)?, *w.get(at + 1)?]))
+            .unwrap_or([0.0; 2])
+    };
+    let first = (s.skip * RATE as f64).round() as i64;
+    let timed = !s.map.is_empty();
+    let mut source = |k: i64| {
+        if timed {
+            stretch.frame(s, k, &mut read)
+        } else {
+            read(first + k)
+        }
+    };
+    let frames = (len * RATE as f64).round() as i64;
+    for (n, lr) in out.chunks_mut(CHANNELS).enumerate() {
+        let t = from + n as f64 / rate - s.at;
+        if t < 0.0 || t >= len {
+            continue;
+        }
+        let x = t * RATE as f64;
+        let i = x.floor() as i64;
+        let f = (x - i as f64) as f32;
+        let [a, b] = fx.get(i, frames, &mut source);
+        let [c, d] = fx.get(i + 1, frames, &mut source);
+        let g = (s.level(t) * s.fade(t, len)) as f32;
+        lr[0] += (a + (c - a) * f) * g;
+        lr[1] += (b + (d - b) * f) * g;
+    }
+}
+
 /// The windows of `s` the film's stretch [from, to) plays, when its file has `have` frames: along its map for one at
 /// another speed, with a little either side for the grains' search.
 fn windows_of(s: &Sound, have: usize, from: f64, to: f64) -> std::ops::Range<usize> {
+    // a sound with effects runs them from a second before where it is heard (Fx::get)
+    let from = if s.effects.is_empty() {
+        from
+    } else {
+        from - PREROLL
+    };
     if !s.map.is_empty() {
         let len = s.dur.unwrap_or_else(|| s.map.last().map_or(0.0, |p| p.0));
         let (a, b) = ((from - s.at).max(0.0), (to - s.at).min(len));
@@ -691,6 +820,67 @@ mod tests {
                 pcm.get(a..(a + PER_WIN * CHANNELS).min(pcm.len()))
             },
         );
+        let worst = whole
+            .iter()
+            .zip(&out)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0f32, f32::max);
+        assert!(worst < 1e-4, "worst {worst}");
+    }
+
+    /// A sound with effects, played buffer after buffer from a seek, is heard as the export mixes it there.
+    #[test]
+    fn a_sound_with_effects_played_from_a_seek_is_the_export_mix() {
+        use moga_gpu::effects::{Effect, Level};
+        let have = PER_WIN * 3;
+        let pcm: Vec<f32> = (0..have)
+            .flat_map(|i| {
+                let t = i as f64 / RATE as f64;
+                // a word every half second over a low hum
+                let word = if (t * 2.0) as i64 % 2 == 0 { 0.6 } else { 0.01 };
+                let v = (word * (2.0 * std::f64::consts::PI * 300.0 * t).sin()
+                    + 0.05 * (2.0 * std::f64::consts::PI * 50.0 * t).sin())
+                    as f32;
+                [v, v]
+            })
+            .collect();
+        let effect = |kind: &str, values: &[(&str, f64)]| Effect {
+            kind: kind.into(),
+            values: values
+                .iter()
+                .map(|(k, v)| (k.to_string(), Level::Still(*v)))
+                .collect(),
+            shape: None,
+        };
+        let mut s = sound(0.5, 0.0, Some(5.0));
+        s.effects = vec![
+            effect("highPass", &[("frequency", 100.0)]),
+            effect("compressor", &[("threshold", -24.0), ("ratio", 4.0)]),
+            effect("limiter", &[("ceiling", -3.0)]),
+        ];
+        let (from, len) = (2.3, 1.0);
+        let whole = moga_gpu::mix::mix(std::slice::from_ref(&s), |_| Some(&pcm), from, len)
+            .expect("mixes")
+            .expect("plays");
+        let mut out = vec![0f32; whole.len()];
+        let mut fx = Fx::new(&s);
+        let buffer = 512 * CHANNELS;
+        for (k, chunk) in out.chunks_mut(buffer).enumerate() {
+            let at = from + (k * 512) as f64 / RATE as f64;
+            mix_through(
+                &s,
+                have,
+                at,
+                RATE as f64,
+                chunk,
+                &mut Stretch::default(),
+                &mut fx,
+                |win| {
+                    let a = win * PER_WIN * CHANNELS;
+                    pcm.get(a..(a + PER_WIN * CHANNELS).min(pcm.len()))
+                },
+            );
+        }
         let worst = whole
             .iter()
             .zip(&out)

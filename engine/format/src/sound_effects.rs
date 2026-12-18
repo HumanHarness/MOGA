@@ -1,0 +1,221 @@
+//! The effects a sound may hold (docs/decisions/media.md#sound-effects): each kind's tag and the values it takes, with
+//! their names, ranges, units and defaults in the fields of a Web Audio Modules parameter descriptor, so an agent and
+//! a panel read them as plugin hosts do (nothing depends on WAM itself). The format checks an effect node's values
+//! against these ([`crate::format`]), the track writes each sound's effects as [`Effect`]s ([`crate::sounds`]), and the
+//! engine runs them (engine/src/effects.rs).
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// A value of an effect: still, or [seconds from the sound's start, value] points joined by straight lines.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Level {
+    Still(f64),
+    Curve(Vec<(f64, f64)>),
+}
+
+impl Level {
+    pub fn at(&self, t: f64) -> f64 {
+        match self {
+            Level::Still(v) => *v,
+            Level::Curve(p) => along(p, t),
+        }
+    }
+
+    pub fn moves(&self) -> bool {
+        matches!(self, Level::Curve(p) if p.len() > 1)
+    }
+}
+
+fn along(p: &[(f64, f64)], t: f64) -> f64 {
+    match p {
+        [] => 0.0,
+        [only] => only.1,
+        _ => {
+            let k = p.partition_point(|q| q.0 <= t);
+            if k == 0 {
+                return p[0].1;
+            }
+            if k == p.len() {
+                return p[p.len() - 1].1;
+            }
+            let (a, b) = (p[k - 1], p[k]);
+            a.1 + (b.1 - a.1) * (t - a.0) / (b.0 - a.0)
+        }
+    }
+}
+
+/// One effect of a sound as the track writes it: its kind (the tag, lower camel case) and its values by name.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Effect {
+    pub kind: String,
+    #[serde(default)]
+    pub values: BTreeMap<String, Level>,
+    /// a choice that is not a number (an `<Eq>`'s `shape`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<String>,
+}
+
+/// One value an effect takes, as an agent or a panel reads it: its name, range, unit and default, in the fields of
+/// the Web Audio Modules parameter descriptor (`id`, `label`, `type`, `minValue`, `maxValue`, `defaultValue`, `units`).
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Param {
+    pub id: &'static str,
+    pub label: &'static str,
+    #[serde(rename = "type")]
+    pub ty: &'static str,
+    pub min_value: f64,
+    pub max_value: f64,
+    pub default_value: f64,
+    pub units: &'static str,
+    /// whether it may be keyframed
+    pub keys: bool,
+}
+
+const fn float(
+    id: &'static str,
+    label: &'static str,
+    min: f64,
+    max: f64,
+    default: f64,
+    units: &'static str,
+) -> Param {
+    Param {
+        id,
+        label,
+        ty: "float",
+        min_value: min,
+        max_value: max,
+        default_value: default,
+        units,
+        keys: true,
+    }
+}
+
+const fn held(p: Param) -> Param {
+    Param { keys: false, ..p }
+}
+
+const fn int(p: Param) -> Param {
+    Param { ty: "int", ..p }
+}
+
+/// An effect, as its tag names it, with the values it takes.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Kind {
+    pub tag: &'static str,
+    pub label: &'static str,
+    pub params: &'static [Param],
+    /// the choices of its `shape`, when it has one
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    pub shapes: &'static [&'static str],
+}
+
+pub const KINDS: &[Kind] = &[
+    Kind {
+        tag: "HighPass",
+        label: "High-pass filter",
+        params: &[
+            float("frequency", "Frequency", 20.0, 2000.0, 80.0, "Hz"),
+            int(held(float("slope", "Slope", 12.0, 48.0, 12.0, "dB/oct"))),
+        ],
+        shapes: &[],
+    },
+    Kind {
+        tag: "LowPass",
+        label: "Low-pass filter",
+        params: &[
+            float("frequency", "Frequency", 200.0, 20000.0, 12000.0, "Hz"),
+            int(held(float("slope", "Slope", 12.0, 48.0, 12.0, "dB/oct"))),
+        ],
+        shapes: &[],
+    },
+    Kind {
+        tag: "Eq",
+        label: "EQ band",
+        params: &[
+            float("frequency", "Frequency", 20.0, 20000.0, 1000.0, "Hz"),
+            float("gain", "Gain", -24.0, 24.0, 0.0, "dB"),
+            float("q", "Q", 0.1, 18.0, 0.707, ""),
+        ],
+        shapes: &["peak", "lowShelf", "highShelf", "notch"],
+    },
+    Kind {
+        tag: "Compressor",
+        label: "Compressor",
+        params: &[
+            float("threshold", "Threshold", -60.0, 0.0, -18.0, "dB"),
+            float("ratio", "Ratio", 1.0, 20.0, 3.0, ":1"),
+            float("attack", "Attack", 0.1, 200.0, 10.0, "ms"),
+            float("release", "Release", 10.0, 2000.0, 100.0, "ms"),
+            float("knee", "Knee", 0.0, 24.0, 6.0, "dB"),
+            float("makeup", "Makeup gain", 0.0, 24.0, 0.0, "dB"),
+        ],
+        shapes: &[],
+    },
+    Kind {
+        tag: "Gate",
+        label: "Noise gate",
+        params: &[
+            float("threshold", "Threshold", -80.0, 0.0, -50.0, "dB"),
+            float("range", "Range", 0.0, 80.0, 40.0, "dB"),
+            float("attack", "Attack", 0.1, 50.0, 1.0, "ms"),
+            float("hold", "Hold", 0.0, 1000.0, 50.0, "ms"),
+            float("release", "Release", 5.0, 2000.0, 150.0, "ms"),
+        ],
+        shapes: &[],
+    },
+    Kind {
+        tag: "DeEsser",
+        label: "De-esser",
+        params: &[
+            float("frequency", "Frequency", 2000.0, 12000.0, 6000.0, "Hz"),
+            float("threshold", "Threshold", -60.0, 0.0, -30.0, "dB"),
+            float("range", "Range", 0.0, 24.0, 8.0, "dB"),
+        ],
+        shapes: &[],
+    },
+    Kind {
+        tag: "DeHum",
+        label: "De-hum",
+        params: &[
+            held(float(
+                "frequency",
+                "Mains frequency",
+                40.0,
+                70.0,
+                50.0,
+                "Hz",
+            )),
+            int(held(float("harmonics", "Harmonics", 1.0, 8.0, 4.0, ""))),
+            held(float("q", "Q", 5.0, 100.0, 30.0, "")),
+        ],
+        shapes: &[],
+    },
+    Kind {
+        tag: "Limiter",
+        label: "Limiter",
+        params: &[
+            held(float("ceiling", "Ceiling", -20.0, 0.0, -1.0, "dBTP")),
+            held(float("release", "Release", 10.0, 1000.0, 100.0, "ms")),
+        ],
+        shapes: &[],
+    },
+];
+
+/// The effect a tag names, as the track writes its kind (lower camel case) or as TSX writes its tag.
+pub fn kind(name: &str) -> Option<&'static Kind> {
+    KINDS.iter().find(|k| k.tag == name || camel(k.tag) == name)
+}
+
+/// `HighPass` as `highPass`.
+pub fn camel(tag: &str) -> String {
+    let mut c = tag.chars();
+    c.next().map_or_else(String::new, |f| {
+        f.to_ascii_lowercase().to_string() + c.as_str()
+    })
+}

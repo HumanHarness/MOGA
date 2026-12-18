@@ -39,7 +39,7 @@ async function engineMix(
   ask: { master?: SoundMaster; normalize?: object },
   from = 0,
 ): Promise<Record<string, unknown>> {
-  if (!fs.existsSync(engineBinary())) throw new Error('measuring loudness needs the engine (moga-gpu) built: pnpm engine:build');
+  if (!fs.existsSync(engineBinary())) throw new Error('measuring loudness needs the engine (moga-gpu) built: run cargo build --release in engine/');
   const placed = [];
   for (const s of sounds) placed.push({ ...s, src: (await conformSound(dir, path.resolve(dir, s.src.replace(/^\//, '')))).file });
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-loudness-'));

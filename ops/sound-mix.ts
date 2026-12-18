@@ -55,7 +55,12 @@ export async function mixSounds(
 ): Promise<Mixed | undefined> {
   // lossy sound at a low rate peaks higher once decoded: its ceiling comes down a dB
   const m: SoundMaster = master.truePeak === undefined ? master : { ...master, truePeak: ceilingAt(master.truePeak, kbps) };
-  if (!fs.existsSync(engineBinary())) return mixWithFfmpeg(dir, video, sounds, from, len, kbps, m);
+  if (!fs.existsSync(engineBinary())) {
+    // ffmpeg has no filter that is the engine's effect chain: a sound with effects is mixed by the engine only
+    const fx = sounds.find((s) => s.effects?.length);
+    if (fx) throw new Error(`${fx.id ?? fx.src} has sound effects, which only the engine mixes: run cargo build --release in engine/`);
+    return mixWithFfmpeg(dir, video, sounds, from, len, kbps, m);
+  }
   const placed: Sound[] = [];
   for (const s of sounds) {
     const f = path.resolve(dir, s.src.replace(/^\//, ''));

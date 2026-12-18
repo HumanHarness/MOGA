@@ -18,6 +18,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::format::{At, Comp, Kind, Node, Param, Value};
+use crate::sound_effects::{Effect, Level};
 
 /// Points a second of a keyed volume's curve, a time map's and a clock's at another speed.
 pub const GAIN_RATE: f64 = 60.0;
@@ -52,6 +53,9 @@ pub struct Sound {
     /// `shift` when its pitch moves with its speed; kept when not written
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pitch: Option<String>,
+    /// its own effects, in the order they run, before its volume and fades
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<Effect>,
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -262,7 +266,11 @@ fn sound(n: &Node, clock: &Clock) -> Option<Sound> {
         gain: vec![],
         map: vec![],
         pitch: None,
+        effects: vec![],
     };
+    // each effect's values as its keys are read: on the clock its sound is placed on (keys written from the sound's
+    // start are moved there with it, as its volume's are)
+    s.effects = effects(n, |t| clock.parent(at + t), dur);
     if !n.same_speed() || matches!(clock.time, Time::Map(_)) {
         s.map = time_map(n, clock, at, dur);
         s.skip = s.map.first()?.1;
@@ -296,6 +304,39 @@ fn sound(n: &Node, clock: &Clock) -> Option<Sound> {
         }
     }
     Some(s)
+}
+
+/// The effects an `<Audio>` or a `<Video>` holds, as its track writes them: each value still, or its curve
+/// [`GAIN_RATE`] points a second from the sound's first heard moment (`own(t)`: its parent's second then).
+fn effects(n: &Node, parent: impl Fn(f64) -> f64, dur: f64) -> Vec<Effect> {
+    n.children
+        .iter()
+        .filter(|c| c.kind == Kind::SoundEffect)
+        .filter_map(|c| {
+            let tag = c.str("effect")?;
+            let k = crate::sound_effects::kind(&tag)?;
+            let values = k
+                .params
+                .iter()
+                .filter_map(|p| {
+                    let level = match c.props.get(p.id)? {
+                        Param::Fixed(Value::Num(v)) => Level::Still(*v),
+                        _ if dur.is_finite() => Level::Curve(curve(
+                            |t| c.num(p.id, At::from(parent(t)), p.default_value),
+                            dur,
+                        )),
+                        _ => Level::Still(c.num(p.id, At::from(parent(0.0)), p.default_value)),
+                    };
+                    Some((p.id.to_owned(), level))
+                })
+                .collect();
+            Some(Effect {
+                kind: crate::sound_effects::camel(k.tag),
+                values,
+                shape: c.str("shape"),
+            })
+        })
+        .collect()
 }
 
 /// `level` from 0 to `dur`, [`GAIN_RATE`] points a second, without the points that lie on the line of their neighbours.
@@ -359,6 +400,81 @@ mod tests {
         track(out.comp.as_ref().expect("compiles"))
     }
 
+    fn errors_of(body: &str) -> Vec<(&'static str, String)> {
+        let src = format!(
+            "export default (\n  <Composition id=\"c\" width={{100}} height={{100}} fps={{30}} duration={{10}}>\n{body}\n  </Composition>\n);\n"
+        );
+        crate::format::compile(&src)
+            .diagnostics
+            .into_iter()
+            .filter(|d| d.severity == crate::format::Severity::Error)
+            .map(|d| (d.code, d.message))
+            .collect()
+    }
+
+    #[test]
+    fn a_sound_carries_its_effects_in_order_each_value_still_or_its_curve_from_its_start() {
+        let t = track_of(
+            r#"<Audio id="voice" src="v.wav" start={2}>
+  <HighPass id="hp" frequency={[{ at: 0, value: 80 }, { at: 1, value: 200, ease: "linear" }]} slope={24} />
+  <Eq id="air" shape="highShelf" frequency={8000} gain={3} />
+  <Compressor id="c" threshold={-20} ratio={4} />
+</Audio>
+<Video id="clip" src="clip.mp4" w={100} h={100} duration={4}><DeHum id="hum" frequency={60} /></Video>"#,
+        );
+        let voice = t.sounds.iter().find(|s| s.id == "voice").unwrap();
+        let kinds: Vec<_> = voice.effects.iter().map(|e| e.kind.as_str()).collect();
+        assert_eq!(kinds, ["highPass", "eq", "compressor"]);
+        // keyed on the sound's own clock: 0 is where it starts, two seconds into the film
+        let Level::Curve(f) = &voice.effects[0].values["frequency"] else {
+            panic!("a curve")
+        };
+        assert_eq!((f[0], *f.last().unwrap()), ((0.0, 80.0), (8.0, 200.0)));
+        let mid = voice.effects[0].values["frequency"].at(0.5);
+        assert!((mid - 140.0).abs() < 1.0, "{mid} {f:?}");
+        assert_eq!(voice.effects[0].values["slope"], Level::Still(24.0));
+        assert_eq!(voice.effects[1].shape.as_deref(), Some("highShelf"));
+        // what is not written is left to the effect's default
+        assert!(!voice.effects[2].values.contains_key("attack"));
+        let clip = t.sounds.iter().find(|s| s.id == "clip").unwrap();
+        assert_eq!(clip.effects[0].kind, "deHum");
+        let json = serde_json::to_value(voice).unwrap();
+        assert_eq!(
+            json["effects"][2],
+            serde_json::json!({ "kind": "compressor", "values": { "threshold": -20.0, "ratio": 4.0 } })
+        );
+    }
+
+    #[test]
+    fn a_sound_effect_takes_only_its_own_values_in_their_range_and_only_inside_a_sound() {
+        let codes = |body: &str| errors_of(body).into_iter().map(|e| e.0).collect::<Vec<_>>();
+        assert_eq!(
+            codes(r#"<HighPass id="hp" frequency={80} />"#),
+            ["node-stage"]
+        );
+        assert_eq!(
+            codes(r#"<Audio id="a" src="a.wav"><HighPass id="hp" ratio={4} /></Audio>"#),
+            ["unknown-prop"]
+        );
+        assert_eq!(
+            codes(r#"<Audio id="a" src="a.wav"><HighPass id="hp" frequency={5000} /></Audio>"#),
+            ["out-of-range"]
+        );
+        assert_eq!(
+            codes(r#"<Audio id="a" src="a.wav"><Eq id="e" shape="tilt" /></Audio>"#),
+            ["out-of-range"]
+        );
+        assert_eq!(
+            codes(
+                r#"<Audio id="a" src="a.wav"><DeHum id="h" frequency={[{ at: 0, value: 50 }, { at: 1, value: 60 }]} /></Audio>"#
+            ),
+            ["not-keyable"]
+        );
+        assert!(
+            !codes(r#"<Audio id="a" src="a.wav"><Rect id="r" w={10} h={10} /></Audio>"#).is_empty()
+        );
+    }
+
     #[test]
     fn a_sound_plays_from_its_start_until_the_composition_ends() {
         let t = track_of(
@@ -379,6 +495,7 @@ mod tests {
                 gain: vec![],
                 map: vec![],
                 pitch: None,
+                effects: vec![],
             }]
         );
         let json = serde_json::to_value(&t).unwrap();

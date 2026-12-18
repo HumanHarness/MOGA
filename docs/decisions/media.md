@@ -386,6 +386,38 @@ DynamicsCompressor at the ceiling (ratio 20, 3 ms attack, 100 ms release), which
 peaks; the export from the same tab uses the engine's limiter. The ffmpeg fallback mix (no engine) applies the gain
 with `volume` and the ceiling with `alimiter`, and measures with ffmpeg's `ebur128` filter.
 
+<a id="sound-effects"></a>
+
+## 9. A sound's effects are nodes inside it, run by the engine wherever it is heard
+
+A sound is changed as a picture is: by nodes inside its layer. `<HighPass>`, `<LowPass>`, `<Eq>` (one band: peak,
+lowShelf, highShelf or notch), `<Compressor>`, `<Gate>`, `<DeEsser>`, `<DeHum>` and `<Limiter>` are written inside an
+`<Audio>` or a `<Video>` (for its own sound) and run on its samples in the order written, before its volume and fades,
+as a channel strip's inserts come before its fader. They are written in Rust in the engine (`engine/src/effects.rs`), and
+the same code runs in every place the sound is heard: the engine's mix for a render, the native preview a buffer at a
+time (studio/ext/moga-native), and the browser through the engine's Wasm build a window at a time (runtime/engine-sound.ts,
+as a sound at another speed is). No plugin host is involved.
+
+Each effect's values, with their names, ranges, units and defaults, are one table (`engine/format/src/sound_effects.rs`)
+that the format checks a node against (an unknown value, one out of range, or keys on a value that holds one for the
+whole sound are refused) and that `list_sound_effects` answers in the fields of a Web Audio Modules parameter
+descriptor, so an agent reads them as a plugin host reads a plugin's. Nothing depends on WAM. A value is keyed like any
+node's (`set_param` on the effect's id); the track samples a keyed one 60 times a second, and a filter takes its
+coefficients again every 32 samples while one moves.
+
+The filters are the Audio EQ Cookbook's second-order sections (Butterworth for the high- and low-pass, 12 dB/oct a
+section). The dynamics follow a stereo-linked peak level smoothed by attack and release (a feed-forward design, as in
+Giannoulis, Massberg and Reiss 2012); the compressor has a soft knee and makeup gain; the gate holds open for `hold`
+after the level falls; the de-esser turns a high shelf down by as much as the band above its frequency passes its
+threshold (a dynamic EQ, so the rest of the voice is untouched); de-hum notches the mains frequency and its harmonics.
+The limiter is the master's true-peak limiter, so a sound with one is late by its look-ahead, which the mixer reads
+ahead for: nothing moves later.
+
+A preview starts in the middle of a sound: a window in the browser, a seek natively. Each runs the sound's effects from
+a second before (`PREROLL`), so a filter's ring and a compressor's release are as the whole mix has them there; tests
+hold a window and a seek to the whole mix within 1e-4. A mix without the engine (the ffmpeg fallback) refuses a sound
+with effects rather than leave them out.
+
 ## Ownership
 
 - This work owns `engine/src/media`, `engine/src/encode`, `engine/src/apple_surface.rs`, `engine/src/pictures.wgsl`

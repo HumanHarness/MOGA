@@ -1,5 +1,7 @@
 // A sound at another speed as the stage's own engine mixes it (engine/src/mix.rs `Stretch`: its pitch kept, or moved
-// with its speed), so the browser hears what an export mixes (docs/decisions/media.md#speed-sound). Its file is
+// with its speed), and one with effects as the engine runs them (engine/src/effects.rs, each window started a second
+// early so it sounds as the whole mix does there), so the browser hears what an export mixes
+// (docs/decisions/media.md#speed-sound, #sound-effects). Its file is
 // fetched and decoded once at the mixer's 48 kHz stereo and handed to the engine (`sound`); the engine then mixes it a
 // window at a time (`mix`) on the film's clock from the sound's `at`, at volume 1: its voice fades and gains it
 // (runtime/sound.ts), as every other sound's.
@@ -19,14 +21,14 @@ export function engineMixer(engine: () => EngineClient | null, url: (src: string
     clear: () => files.clear(),
     async mix(s: Sound) {
       const e = engine();
-      if (!e || !s.map) return null;
+      if (!e || !(s.map || s.effects?.length)) return null;
       let handed = files.get(s.src);
       if (!handed) files.set(s.src, (handed = hand(e, s.src, url(s.src))));
       const seconds = await handed;
       if (seconds === null) return null;
-      const dur = Math.min(s.dur ?? Infinity, reaches(s.map, seconds));
+      const dur = Math.min(s.dur ?? Infinity, s.map ? reaches(s.map, seconds) : seconds - (s.in ?? 0));
       if (!(dur > 0 && Number.isFinite(dur))) return null;
-      const one = { src: s.src, video: s.video, in: s.in, dur: s.dur, map: s.map, pitch: s.pitch };
+      const one = { src: s.src, video: s.video, in: s.in, dur: s.dur, map: s.map, pitch: s.pitch, effects: s.effects };
       return {
         meta: { frames: Math.round(dur * RATE), rate: RATE, channels: CHANNELS },
         read: async (a: number, b: number) => {
