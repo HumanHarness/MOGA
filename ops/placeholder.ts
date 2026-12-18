@@ -108,7 +108,17 @@ export function placeholders(outDir: string) {
   };
   const table = stored();
   let added: Record<string, Cached> = {};
+  /** What is stored of the file, when it is still the same file drawn the same way. */
+  const kept = (file: string, st: fs.Stats, colour?: string): Cached | undefined => {
+    const had = table[file];
+    return had && had.size === st.size && had.mtime === Math.round(st.mtimeMs) && had.colour === colour ? had : undefined;
+  };
   return {
+    /** What is already worked out of the file (its placeholder null when it has none); never reads the file. */
+    known(file: string, colour?: string): Pick<Cached, 'placeholder'> | undefined {
+      const st = fs.statSync(file, { throwIfNoEntry: false });
+      return st ? kept(file, st, colour) : { placeholder: null };
+    },
     /** The placeholder of a file (a video's: the frame at `at` seconds), drawn in its colour interpretation when it has
      * one; undefined when it cannot be read. */
     async get(file: string, at = 0, colour?: string): Promise<string | undefined> {
@@ -118,8 +128,8 @@ export function placeholders(outDir: string) {
       } catch {
         return undefined;
       }
-      const had = table[file];
-      if (had && had.size === st.size && had.mtime === Math.round(st.mtimeMs) && had.colour === colour) return had.placeholder ?? undefined;
+      const had = kept(file, st, colour);
+      if (had) return had.placeholder ?? undefined;
       const p = await made(file, st, at, colour);
       // an unreadable file is remembered as having none, unless nothing could read it (ffmpeg missing, installed later)
       if (p || readable()) {

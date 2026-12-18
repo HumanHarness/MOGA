@@ -31,10 +31,9 @@ let held = 0;
 const tryTake = (sem: Semaphore.Semaphore, n: number) =>
   n === 0 ? Effect.succeed(true) : Effect.map(Semaphore.takeIfAvailable(sem, n), (ok) => (ok && (held += n), ok));
 
-/** A proxy's 4K decode surfaces and filters share the pool with drawing. Allow half a GiB (about 40 YUV420
- * frames at 4K) and never borrow past either the cap or the device reserve, even for the first proxy. */
-export function holdProxyMemory(): (() => void) | undefined {
-  const cost = 0.5;
+/** `cost` GiB for work beside drawing (a proxy, a transcription: ops/proxy-jobs.ts), which shares the pool with it and
+ * never borrows past either the cap or the device reserve, even for the first. */
+export function holdMemory(cost: number): (() => void) | undefined {
   const free = availableGiB();
   if (free !== undefined && free < reserveGiB() + cost) return;
   const { sem } = current();
