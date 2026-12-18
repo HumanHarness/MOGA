@@ -741,6 +741,11 @@ pub enum Pace {
 /// How many frames are asked for ahead of the one drawn: the stage reads up to 6 at once.
 pub const AHEAD: usize = 6;
 
+/// Frames of a clip the last draws still hold beside the one it shows: the painter keeps the picture drawn before
+/// (`Painter::held`), and the renderer a texture's source picture until it is replaced. They count in the ledger, so a
+/// reader's share leaves room for them: without, 16 tracks of 4K went 25-30 % past the budget (BEAR-PC).
+const HELD_BY_DRAWS: usize = 2;
+
 /// A clip coming into view in real time shows a frame from the one it came in at for this many frames; past them (a
 /// jump), from the one drawn. As far as a native reader decodes forward rather than seek (ahead.rs `FORWARD`).
 const ENTERING: usize = 48;
@@ -1999,8 +2004,8 @@ impl Media {
                     // becomes known on the first draw, before we release any of them.
                     let budget = clip.last.as_ref().map_or(AHEAD, |(_, p)| {
                         let bytes = p.layout.bytes(p.width, p.height).max(1);
-                        // less the frame it shows
-                        (share / bytes).saturating_sub(1).max(1)
+                        // less the frame it shows and those the last draws still hold
+                        (share / bytes).saturating_sub(1 + HELD_BY_DRAWS).max(1)
                     });
                     depth = depth.min(r.live_depth(frame == 1 && clip.last.is_none(), budget));
                 }

@@ -274,6 +274,8 @@ pub(super) struct Reader {
     base: Vec<usize>,
     /// frames a coming cut will show ([`Reader::pin`]): asked for behind the others, and kept until shown
     pinned: Vec<usize>,
+    /// whether the frames pinned were all ahead of the one shown when they were pinned: a cut further on in the clip
+    pinned_ahead: bool,
     /// The cued opening pictures stay in the same cache while this reader is visible.
     opening: Vec<usize>,
     /// how long a frame takes to decode, in milliseconds: a moving average, 0.8 of the old and 0.2 of the newest
@@ -329,6 +331,7 @@ impl Reader {
             forward: 0,
             previous: None,
             pinned: Vec::new(),
+            pinned_ahead: false,
             opening: Vec::new(),
             base: Vec::new(),
             read_ms: 0.0,
@@ -513,6 +516,9 @@ impl Reader {
     /// until one of them is shown, so the cut does not wait on a seek.
     pub fn pin(&mut self, frames: Vec<usize>) {
         if frames != self.pinned {
+            // where the clock had the clip last
+            let due = self.live.map(|(index, _)| index);
+            self.pinned_ahead = due.is_some_and(|at| frames.iter().all(|&i| i > at));
             self.pinned = frames;
             self.ask(self.base.clone());
         }
@@ -535,7 +541,11 @@ impl Reader {
 
     /// A frame was shown: pins for the cut that showed it are done.
     fn shown(&mut self, index: usize) {
-        if self.pinned.contains(&index) {
+        // a clip that fell behind can play past a cut's frames further on without showing any: held to the end, they
+        // kept their room
+        let passed =
+            self.pinned_ahead && self.pinned.iter().max().is_some_and(|&last| index > last);
+        if self.pinned.contains(&index) || passed {
             self.pinned.clear();
         }
     }
