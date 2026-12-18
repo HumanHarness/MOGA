@@ -1,0 +1,17 @@
+# Colour configuration fixtures
+
+Portable OpenColorIO configurations for MOGA's colour configuration work
+([decision](../../../docs/decisions/colour.md#ocio)). Each version is a folder that holds every file its config names,
+so it reads the same on any machine with nothing installed.
+
+- `mini-v1/` — a small OpenColorIO 2.1 config: scene-linear Rec.709 as its reference, ACEScg (matrix), a camera Log
+  (`LogCameraTransform`), Cineon's curve as a formula (`LogAffineTransform`) and as a 64-entry `.spi1d` over codes
+  -0.125 to 1.125, sRGB and gamma 2.2 encodings, an ASC CDL in both styles, a clamping range, a data space, one space
+  MOGA cannot use (a built-in transform), and an sRGB display whose view transforms read a 9-point 3D `.cube`
+  tetrahedrally and trilinearly. Its search path comes from an environment variable the config defines itself.
+  - `luts/` are written by [`make-luts.py`](make-luts.py) (`python3 make-luts.py --check` compares them).
+  - `reference.json` is OpenColorIO 2.6.0's own conversion of 15 colours through 21 pairs of spaces, with the SHA-256
+    of every file it read, written by [`reference.py`](reference.py) (see its header for the pinned install).
+
+A fixture is never edited in place: the references would no longer be OpenColorIO's figures for it. Change it as a new
+version (`mini-v2/`) with its own `reference.json`, and keep the old one for as long as a test names it.

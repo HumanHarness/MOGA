@@ -1,0 +1,125 @@
+// Colour configurations (OpenColorIO, docs/decisions/colour.md#ocio) read and evaluated by the engine's own code
+// (engine/format/src/ocio, in the compiler's Wasm that ops/tsx-compile.ts loads): a config file with the files it
+// names, as one bundle, never anything else on the machine. Nothing here belongs to a project yet: the operations
+// take a config by its path. The Hub's Worker has no such Wasm (hub/engine/tsx-compile.ts says so).
+import fs from 'node:fs';
+import path from 'node:path';
+import { load } from './tsx-compile.ts';
+
+/** What went wrong in the engine's own words: a stable code and, when it is about one, the file and the colour space. */
+export type ColourConfigFault = { code: string; message: string; path?: string; space?: string };
+
+/** A colour space as a person picks it. */
+export type ColourSpaceInfo = {
+  name: string;
+  aliases: string[];
+  family: string;
+  encoding: string;
+  description: string;
+  categories: string[];
+  reference: 'scene' | 'display';
+  isData: boolean;
+  inactive: boolean;
+  /** MOGA can convert to and from it; else why not */
+  usable: boolean;
+  why?: string;
+};
+
+export type ColourConfigInfo = {
+  name: string;
+  description: string;
+  version: string;
+  /** what the config and every file it uses hash to (XXH3-128): equal on any machine for equal bytes */
+  fingerprint: string;
+  files: { path: string; bytes: number; unsupported?: string }[];
+  roles: Record<string, string>;
+  spaces: ColourSpaceInfo[];
+  displays: { name: string; active: boolean; views: { name: string; active: boolean; colourSpace?: string; viewTransform?: string; looks?: string }[] }[];
+  viewTransforms: { name: string; description?: string; reference: 'scene' | 'display' }[];
+  defaultViewTransform?: string;
+  looks: { name: string; processSpace: string }[];
+  environment: Record<string, string>;
+  ignored: string[];
+};
+
+export type Converted = { from: string; to: string; fingerprint: string; config: string; identity: boolean; pixels: number[] };
+
+/** A config's own words for a failure, from the JSON the engine throws. */
+function fault(e: unknown): Error {
+  const raw = e instanceof Error ? e.message : String(e);
+  let f: ColourConfigFault | undefined;
+  try {
+    f = JSON.parse(raw);
+  } catch {}
+  if (!f?.code) return e instanceof Error ? e : new Error(raw);
+  return Object.assign(new Error(f.message), { cause: f });
+}
+
+/** A config file (or a folder holding `config.ocio`), from the project's folder when relative. */
+export function configFile(projectDir: string, file: string): string {
+  const at = path.resolve(projectDir, file);
+  const stat = fs.statSync(at, { throwIfNoEntry: false });
+  if (!stat) throw new Error(`${file}: no such colour configuration (a .ocio file, or a folder with config.ocio)`);
+  if (stat.isDirectory()) {
+    const inside = path.join(at, 'config.ocio');
+    if (!fs.existsSync(inside)) throw new Error(`${file} is a folder without config.ocio: name the .ocio file`);
+    return inside;
+  }
+  return at;
+}
+
+type Bundle = { config: string; paths: string[]; lengths: Uint32Array; data: Uint8Array };
+
+/** The bundle: the config's text and the files it may name that exist, each inside the config's folder once links
+ * are followed. Which paths to read the engine says (`ocio_wants`), so a config beside a large folder reads only them. */
+async function bundle(file: string): Promise<Bundle> {
+  const m = await load();
+  const config = fs.readFileSync(file, 'utf8');
+  let wants: string[];
+  try {
+    wants = JSON.parse(m.ocio_wants(config));
+  } catch (e) {
+    throw fault(e);
+  }
+  const dir = path.dirname(file);
+  const root = fs.realpathSync(dir);
+  const paths: string[] = [];
+  const parts: Buffer[] = [];
+  for (const rel of wants) {
+    const at = path.join(dir, ...rel.split('/'));
+    if (!fs.existsSync(at)) continue;
+    const real = fs.realpathSync(at);
+    if (path.relative(root, real).startsWith('..') || path.isAbsolute(path.relative(root, real)))
+      throw Object.assign(
+        new Error(`"${rel}" links to ${real}, outside the config's folder: a config may only name files in its own folder and below, so it travels whole`),
+        {
+          cause: { code: 'ocio/path-escape', message: 'link outside the bundle', path: rel } satisfies ColourConfigFault,
+        },
+      );
+    if (!fs.statSync(real).isFile()) continue;
+    paths.push(rel);
+    parts.push(fs.readFileSync(real));
+  }
+  return { config, paths, lengths: Uint32Array.from(parts.map((p) => p.length)), data: new Uint8Array(Buffer.concat(parts)) };
+}
+
+/** A colour configuration read and checked: its spaces, roles, displays and views, what MOGA cannot use and why, and its
+ * fingerprint. Fails when a file it names is missing, leaves its folder or does not read. */
+export async function inspectColourConfig(file: string): Promise<ColourConfigInfo> {
+  const [m, b] = await Promise.all([load(), bundle(file)]);
+  try {
+    return JSON.parse(m.ocio_inspect(b.config, b.paths, b.lengths, b.data));
+  } catch (e) {
+    throw fault(e);
+  }
+}
+
+/** RGBA pixels (four numbers each) converted from one colour space of the config to another. */
+export async function convertColour(file: string, from: string, to: string, pixels: number[], alpha: 'straight' | 'premultiplied'): Promise<Converted> {
+  const [m, b] = await Promise.all([load(), bundle(file)]);
+  try {
+    return JSON.parse(m.ocio_convert(b.config, b.paths, b.lengths, b.data, from, to, Float32Array.from(pixels), alpha));
+  } catch (e) {
+    throw fault(e);
+  }
+}
