@@ -731,7 +731,8 @@ export class Room {
       s.serializeAttachment(x);
     }
     const { files } = await this.core.view();
-    const { from: _from, by: _by, seq: _seq, ...rest } = msg;
+    // what was replaced and kept (device names, the values themselves) is for the project's editors, never its link
+    const { from: _from, by: _by, seq: _seq, over: _over, kept: _kept, settled: _settled, ...rest } = msg;
     s.send(JSON.stringify({ ...rest, by: 'owner', seq: 0, changes: publicChanges(msg.changes, files, x.view.include) } satisfies FromRoom));
   }
 
