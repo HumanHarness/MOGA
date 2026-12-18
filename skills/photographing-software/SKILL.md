@@ -20,7 +20,7 @@ available and the user declines adding one, say so; do not fake depth of field w
 blur over a 2D mockup.
 
 For hardware outlines, screen sizes, corners, notches and camera cutouts, use the
-`device-frames` skill (`lookup skill:device-frames`);
+`device-frames` skill (`search {ref:"skill:device-frames"}`);
 this skill covers everything around them. When the user wants to add a device or change a
 frame's geometry, update it there and build the photo from the result, rather than
 redefining hardware here.
