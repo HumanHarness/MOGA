@@ -315,6 +315,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/tsx-compile.ts`
   - `ops/colour-config.ts`
   - `ops/project-colour.ts`
+  - `ops/colour-views.ts`
   - `ops/frame-keys.ts`
   - `ops/render-jobs.ts`
   - `ops/proxy-jobs.ts`
@@ -332,6 +333,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/engine-session.ts`
   - `ops/parts.ts`
   - `ops/engine-page.ts`
+  - `ops/memory-ledger.ts`
   - `ops/memory-lease.ts`
   - `ops/chromium.ts`
   - `ops/presentation-deck.ts`
@@ -514,6 +516,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `hub/room-apply.ts`
   - `hub/room-check.ts`
   - `hub/room-keep.ts`
+  - `hub/room-kept.ts`
+  - `hub/room-store.ts`
   - `hub/edge.ts`
   - `hub/local.ts`
   - `hub/worker.ts`

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { projectDependency, sourceGroups } from '../ops/sync-kinds.ts';
 import { LiveSync, type Socket } from '../ops/live-sync.ts';
 import { forProject, joinedAs, LOG, RoomCore, type FromRoom, type RoomStore, type Seen, type ToRoom } from '../hub/room.ts';
-import type { Applied, Files } from '../core/sync-patch.ts';
+import type { Applied, Files, Kept } from '../core/sync-patch.ts';
 export const tick = () => new Promise((r) => setTimeout(r, 5));
 export async function settle() {
   for (let i = 0; i < 20; i++) await tick();
@@ -21,6 +21,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
     owner: null as string | null,
     files: {} as Files,
     seen: {} as Record<string, Seen>,
+    kept: [] as Kept[],
   };
   let log: Applied[] = [];
   /** The room's next write of a change fails (its storage, or the Hub's count of its media, threw). */
@@ -31,7 +32,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
   const all: Applied[] = [];
   const store: RoomStore = {
     load: async () => structuredClone(saved),
-    save: async (rev, o, files, applied, seen) => {
+    save: async (rev, o, files, applied, seen, kept) => {
       if (applied && failing) {
         failing = false;
         throw new Error('storage failed');
@@ -43,6 +44,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
         owner: o,
         files: { ...saved.files, ...files },
         seen: { ...saved.seen, ...(seen ? { [seen[0]]: seen[1] } : {}) },
+        kept: [...saved.kept.filter((k) => !kept?.drop.includes(k.id)), ...structuredClone(kept?.put ?? [])],
       };
       for (const [k, v] of Object.entries(files)) if (v === undefined) delete saved.files[k];
       if (applied) log = [...log, structuredClone(applied)].slice(-keep);

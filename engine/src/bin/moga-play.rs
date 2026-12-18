@@ -35,7 +35,8 @@
 //! frame before it while its decoder catches up (`videoBehind`), or one not drawn yet in real time (`videoWaiting`).
 //! `clipDraws` counts each clip at each draw the same three ways, so one track in a cut does not make every other
 //! track's frames late (`clipFreshShare`). `memoryPeak` is the most bytes its clips held at once in the memory ledger,
-//! against `memoryBudget` (`moga_gpu::memory`).
+//! against `memoryBudget` (`moga_gpu::memory`). `steadiness` gives the longest a clip in view held one picture and how far
+//! the clips moved from one picture to the next, in source frames (`media::Steadiness`).
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -625,6 +626,7 @@ fn run() -> Result<(), String> {
     );
     if let Some(m) = painter.media.as_mut() {
         m.set_real_time(real_time);
+        m.measure_steadiness();
     }
     if let (Some(files), Some(m)) = (frames, painter.media.as_mut()) {
         m.insert_frames(
@@ -749,6 +751,10 @@ fn run() -> Result<(), String> {
         "pageReloads": app.page_reloads,
         "memoryPeak": app.painter.media.as_ref().map(|m| m.ledger().peak()),
         "memoryBudget": app.painter.media.as_ref().map(|m| m.ledger().budget()),
+        "steadiness": app.painter.media.as_ref().and_then(|m| m.steadiness()).map(|s| serde_json::json!({
+            "longestHoldMs": s.longest_hold_ms,
+            "moves": { "1": s.moves[0], "2": s.moves[1], "3": s.moves[2], "4-7": s.moves[3], "8+": s.moves[4] },
+        })),
         "byPage": app.by_page.iter().map(|(k, v)| (k.clone(), serde_json::json!({ "fresh": v[0], "stale": v[1] }))).collect::<serde_json::Map<_, _>>(),
     });
     println!("{summary}");

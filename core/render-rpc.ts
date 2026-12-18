@@ -2,6 +2,7 @@
 // registry and the Studio's Hono client share for pin, render, jobs and cancel, and what each answers.
 import { timeFields } from './timeline-rpc.ts';
 import { CODECS, COLOURS, PRESETS } from '../ops/encode.ts';
+import type { DeliveredView } from './project-colour.ts';
 
 /** Input properties every render-like operation shares (ops/registry/inputs.ts S spreads them). */
 export const renderFields = {
@@ -17,6 +18,22 @@ export const renderFields = {
     default: false,
     description: 'Return a job at once and render in the background (MCP and HTTP only); follow it with jobs, stop it with cancel',
   },
+} as const;
+
+/** The display and view a render, exported frame or still is written through (ops/colour-views.ts deliveryFor,
+ * docs/decisions/colour.md#views). */
+export const viewField = {
+  description:
+    'The OpenColorIO display and view the frames are written through, once, after everything is composited: "project" (default) the delivery view the project keeps (set_delivery_view; MOGA\'s own output when it has none), "monitor" the view this computer\'s preview shows (bypass: MOGA\'s own output), "none" MOGA\'s own output, or { display, view } of the project\'s config (colour_views lists them). A view for SDR is written as encode colour sdr or p3, one for HDR as pq or hlg (say which); one that is not for a display is refused. Drawn by the MOGA engine: a TSX composition',
+  anyOf: [
+    { enum: ['project', 'monitor', 'none'] },
+    {
+      type: 'object',
+      required: ['display', 'view'],
+      additionalProperties: false,
+      properties: { display: { type: 'string', minLength: 1 }, view: { type: 'string', minLength: 1 } },
+    },
+  ],
 } as const;
 
 const JOB = { type: 'string', description: 'The job id render or jobs returned (render-1)' } as const;
@@ -61,6 +78,7 @@ export const renderInputs = {
           colour: { enum: [...COLOURS] },
         },
       },
+      view: viewField,
       alone: {
         type: 'boolean',
         default: false,
@@ -133,7 +151,7 @@ export type FileCheck =
   | { playable: false; error: string }
   | { playable: boolean; codec?: string; fps: number; frames?: number; seconds: number; bytes: number; audio: string | null; see: string };
 /** One rendered video, as render answers it. */
-export type RenderedVideo = VideoResult & { lang?: string; from: number; to: number; check: FileCheck };
+export type RenderedVideo = VideoResult & { lang?: string; from: number; to: number; check: FileCheck; view?: DeliveredView };
 
 export type RenderResults = {
   pin: { pin: string } | { released: boolean };

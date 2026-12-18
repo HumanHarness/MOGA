@@ -68,9 +68,13 @@ export const outUrl = (p: string) => `${base()}/${outPath(p)}`;
  * says so once, whoever asked). */
 export const opFailed: { hear?: (e: Error, s: Win) => void } = {};
 
+/** Told when a window reads the project it opens (the preview's monitor view reads the project's colour views). */
+export const projectRead: { hear?: (s: Win) => void } = {};
+
 /** Open the original film even when the names of its newly independent definitions sort before it. */
 export async function projectForOpen(s: Win, current = stillInProject(s)) {
   let info = await rpc('info', {}, s);
+  if (current()) projectRead.hear?.(s);
   if (info.needsCompositionFiles && current()) {
     await op('separate_compositions', {}, s);
     if (current()) info = await rpc('info', {}, s);

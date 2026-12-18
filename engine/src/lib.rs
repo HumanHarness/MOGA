@@ -277,9 +277,43 @@ pub struct LayerLog {
     pub strength: f32,
 }
 
+/// A colour space transform on a placement (colour.md, "A colour space transform on a layer"): each end's transfer and
+/// primaries ids ([`colour::Source::ids`]; 0, 0 for the working space), and how much of it to mix in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LayerCst {
+    pub source: [f32; 2],
+    pub target: [f32; 2],
+    pub strength: f32,
+}
+
+impl LayerCst {
+    /// A built-in end: the working space, or a camera Log space as code values. A configuration's space (`ocio:`) is
+    /// None until the GPU's OpenColorIO programs draw it.
+    fn end(space: &str) -> Option<[f32; 2]> {
+        if space == "working" {
+            return Some([0., 0.]);
+        }
+        colour::Source::interpret(space).map(|s| s.ids())
+    }
+
+    fn of(cst: &scene::Cst) -> Option<Self> {
+        Some(Self {
+            source: Self::end(&cst.source)?,
+            target: Self::end(&cst.target)?,
+            strength: cst.strength.clamp(0., 1.) as f32,
+        })
+    }
+
+    /// The source is a camera's code values: the Log node decodes the file as that camera, in place of its preset.
+    pub fn reads_codes(&self) -> bool {
+        self.source[0] >= 4.
+    }
+}
+
 /// A box as [`BoxPrim`] draws it, with a picture inside its border, fitted and clipped to its rounded corners.
 pub struct PicturePrim {
     pub log: Option<LayerLog>,
+    pub cst: Option<LayerCst>,
     pub transform: Affine,
     pub size: [f32; 2],
     pub radius: f32,
@@ -343,6 +377,7 @@ struct HeldPicture {
     picture: Arc<media::Picture>,
     original: Option<Arc<media::Picture>>,
     log: scene::Log,
+    cst: Option<LayerCst>,
 }
 
 #[derive(Clone)]
@@ -1103,6 +1138,7 @@ impl Painter {
                     });
                     out.ops.push(Op::Picture(PicturePrim {
                         log: None,
+                        cst: None,
                         paint: None,
                         stroke_paint: None,
                         transform,
@@ -1163,6 +1199,7 @@ impl Painter {
                     });
                     out.ops.push(Op::Picture(PicturePrim {
                         log: None,
+                        cst: None,
                         paint: None,
                         stroke_paint: None,
                         transform,
@@ -1187,6 +1224,7 @@ impl Painter {
                 }
                 Item::Image {
                     log,
+                    cst,
                     place,
                     w,
                     h,
@@ -1199,6 +1237,7 @@ impl Painter {
                 }
                 | Item::Video {
                     log,
+                    cst,
                     place,
                     w,
                     h,
@@ -1251,8 +1290,26 @@ impl Painter {
                         );
                         continue;
                     }
+                    // A transform at strength 0 (or switched off) leaves the layer as its Log node draws it.
+                    let scene_cst = cst.as_ref().filter(|c| c.strength > 0.);
+                    let mut cst = scene_cst.and_then(LayerCst::of);
+                    // A camera source is decoded by the Log node, from the decoder's own codes, as that camera: the
+                    // file's codes are decoded once, whatever its interpretation or preset says, and the transform
+                    // goes on from working light (colour.md, "A colour space transform on a layer").
+                    let decoded = scene::Log {
+                        preset: scene_cst.map(|c| c.source.clone()),
+                        strength: 1.,
+                    };
+                    let log = match &mut cst {
+                        Some(c) if c.reads_codes() => {
+                            c.source = [0., 0.];
+                            &decoded
+                        }
+                        _ => log,
+                    };
                     let mut original = None;
                     let mut held_log = None;
+                    let mut held_cst = cst;
                     let got = match (&mut self.media, item) {
                         (None, _) => Err(media::Error("no media to draw from".into())),
                         (
@@ -1296,6 +1353,7 @@ impl Painter {
                                             picture,
                                             original: raw,
                                             log: log.clone(),
+                                            cst,
                                         })
                                     });
                             // Hold both readings together when either decoder is waiting.
@@ -1309,6 +1367,7 @@ impl Painter {
                                 self.held[1].insert(hold, frame.clone());
                                 original = frame.original;
                                 held_log = Some(frame.log);
+                                held_cst = frame.cst;
                                 frame.picture
                             })
                         }
@@ -1367,6 +1426,7 @@ impl Painter {
                         });
                     out.ops.push(Op::Picture(PicturePrim {
                         log,
+                        cst: held_cst.filter(|c| c.strength > 0.),
                         paint,
                         stroke_paint,
                         transform,

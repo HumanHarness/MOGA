@@ -14,12 +14,14 @@
 mod config;
 mod luts;
 mod ops;
+mod view;
 mod working;
 
 pub use config::Reference;
 use config::{Parsed, Space, Transform};
 use ops::{Negative, Op};
 use std::collections::{BTreeMap, BTreeSet};
+pub use view::{Output, ViewChoice};
 pub use working::Working;
 
 /// What went wrong, with a stable code the TypeScript side words for people (`core/error-code.ts`).
@@ -58,6 +60,10 @@ pub enum ErrorCode {
     /// A space that cannot be a project's working space: data, display-referred or not linear light.
     #[serde(rename = "ocio/not-working")]
     NotWorking,
+    /// A display, view, view transform or look the config does not have, or a view that does not end in a display
+    /// colour space.
+    #[serde(rename = "ocio/unknown-view")]
+    UnknownView,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -1142,6 +1148,58 @@ pub mod json {
             pixels: out,
         })
         .map_err(|e| e.to_string())
+    }
+    /// Every display and view of the config as a choice from the working space `from`.
+    pub fn views(bundle: &Bundle, from: &str) -> Result<String, String> {
+        let c = Config::load(bundle).map_err(err)?;
+        c.space(from).map_err(err)?;
+        serde_json::to_string(
+            &serde_json::json!({ "config": c.fingerprint(), "views": c.views(from) }),
+        )
+        .map_err(|e| e.to_string())
+    }
+
+    /// RGBA pixels (four numbers each) from a space to what a display shows through one of its views.
+    pub fn view_convert(
+        bundle: &Bundle,
+        from: &str,
+        display: &str,
+        view: &str,
+        pixels: &[f32],
+        alpha: &str,
+    ) -> Result<String, String> {
+        let alpha = alpha_of(alpha)?;
+        if !pixels.len().is_multiple_of(4) {
+            return Err(err(Error::new(
+                ErrorCode::Parse,
+                "pixels are red, green, blue and alpha: four numbers each".into(),
+            )));
+        }
+        let c = Config::load(bundle).map_err(err)?;
+        let p = c.view_processor(from, display, view).map_err(err)?;
+        let mut out = pixels.to_vec();
+        p.apply_rgba(&mut out, alpha);
+        serde_json::to_string(&serde_json::json!({
+            "identity": p.is_identity(),
+            "fingerprint": p.fingerprint(),
+            "config": c.fingerprint(),
+            "from": p.from,
+            "to": p.to,
+            "output": c.view_output(display, view).map_err(err)?,
+            "pixels": out,
+        }))
+        .map_err(|e| e.to_string())
+    }
+
+    fn alpha_of(alpha: &str) -> Result<Alpha, String> {
+        match alpha {
+            "straight" => Ok(Alpha::Straight),
+            "premultiplied" => Ok(Alpha::Premultiplied),
+            a => Err(err(Error::new(
+                ErrorCode::Parse,
+                format!("alpha is straight or premultiplied, not {a:?}"),
+            ))),
+        }
     }
 }
 

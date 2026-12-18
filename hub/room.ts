@@ -31,9 +31,11 @@ import {
   stamp,
   unborn,
   unbornFor,
+  valueAt,
   type Applied,
   type Files,
   type FromRoom,
+  type Kept,
   type ToRoom,
 } from '../core/sync-patch.ts';
 import { relocate } from '../core/tsx-refactor.ts';
@@ -56,6 +58,9 @@ import { incompatible, recoverable, forProject, legacyChanges, origin, overs, PA
 export { forProject, legacyChanges };
 import { resumeDeletion } from './project-delete.ts';
 import { undoConflict } from '../ops/live-over.ts';
+import { movedOver, RoomKept, type KeptWrite } from './room-kept.ts';
+import { durableStore, LOG, SEEN_FOR, type Seen } from './room-store.ts';
+export { LOG, SEEN_FOR };
 import { RoomAsks, type AskStore, type Waiting } from './room-asks.ts';
 import { keepRoom } from './room-keep.ts';
 import { dataKeys, sealedStorage } from './at-rest.ts';
@@ -64,11 +69,7 @@ import { dataKeys, sealedStorage } from './at-rest.ts';
  * read a prop's keyframes changed alone (a hello without `keys`). */
 export type Out = { to: string; msg: FromRoom; legacy?: FromRoom };
 
-/** Per copy id: the last number of its changes the room applied or will never apply (a hello said the copy had given
- * it: the fence), the last it applied (done; a record from before has none, and its seq is taken), who the copy signed
- * in as (only they use the id), and when (ms) it was last heard of. A hello's answer says done, never the fence: a
- * copy whose answer was lost says hello again with the same number, and must not hear that the room applied it. */
-export type Seen = { seq: number; done?: number; skipped?: number[]; who: string; at: number };
+export type { Seen };
 /** The last of a copy's numbers the room applied. */
 const doneOf = (s: Seen | undefined) => (s ? (s.done ?? s.seq) : undefined);
 
@@ -84,10 +85,13 @@ export interface RoomStore extends AskStore {
     files: Files;
     asks?: Waiting[];
     seen?: Record<string, Seen>;
+    /** the values the room replaced whole and keeps to put back (room-kept.ts) */
+    kept?: Kept[];
   }>;
   /** Keeps the new revision and the files that changed (undefined: removed), and the change that made it, to send
-   * to a copy catching up (the oldest beyond LOG let go); seen: a copy's last number, kept in the same write. */
-  save(rev: number, owner: string | null, files: Record<string, unknown>, applied?: Applied, seen?: [string, Seen]): Promise<void>;
+   * to a copy catching up (the oldest beyond LOG let go); seen: a copy's last number, kept in the same write; kept: the
+   * replaced values kept (put) and let go (drop) by that change, in the same write. */
+  save(rev: number, owner: string | null, files: Record<string, unknown>, applied?: Applied, seen?: [string, Seen], kept?: KeptWrite): Promise<void>;
   /** The changes kept after this revision, in order; null when they no longer reach back to it. */
   since(rev: number): Promise<Applied[] | null>;
   /** The chunks the project's bytes now point at that they did not (added), and those no file points at any more
@@ -99,8 +103,6 @@ export interface RoomStore extends AskStore {
   ownerOf?(): Promise<string | null | false>;
 }
 
-/** How many of its last changes a room keeps for copies catching up; one further behind gets the whole project. */
-export const LOG = 1000;
 /** A catch-up at most this long; a longer one is sent as the whole project. */
 const MAX_CATCHUP = 4 * 1024 * 1024;
 
@@ -108,8 +110,6 @@ const MAX_CATCHUP = 4 * 1024 * 1024;
 export const MAX_MESSAGE = 8 * 1024 * 1024;
 /** A copy's id, as a copy says it on hello. */
 const COPY = /^[A-Za-z0-9_-]{8,64}$/;
-/** A copy's id not heard of for this long is let go (ms): a copy back after that is a new one to the room. */
-export const SEEN_FOR = 30 * 24 * 3600 * 1000;
 
 export class RoomCore {
   private loaded: Promise<void> | null = null;
@@ -121,6 +121,8 @@ export class RoomCore {
   readonly asks: RoomAsks;
   /** Per copy id that said hello with it: the last number of its changes applied or fenced. */
   private seen = new Map<string, Seen>();
+  /** The values the room replaced whole, kept to put back (room-kept.ts). */
+  private kept = new RoomKept();
   private store: RoomStore;
   /** The message being answered: the next waits for it (see receive). */
   private turn: Promise<unknown> = Promise.resolve();
@@ -138,6 +140,7 @@ export class RoomCore {
       this.sources = new Set(s.sources);
       this.asks.restore(s.asks ?? []);
       for (const [k, v] of Object.entries(s.seen ?? {})) this.seen.set(k, v);
+      this.kept.restore(s.kept);
     }));
   }
 
@@ -260,7 +263,11 @@ export class RoomCore {
       // A move must use the same checked attribution every copy receives on replay.
       const from = origin(m.from);
       const edits = await relocate(this.files, changes, { ...m, from }, rev, LOG, (n) => this.store.since(n));
-      const applied = applyAll(this.files, stamp(edits.changes, rev + 1));
+      const stamped = stamp(edits.changes, rev + 1);
+      const priors = stamped.map((c) => ({ c, prior: structuredClone(valueAt(this.files[c.file], c.path)) }));
+      // the files before (relocate moves a change's path within its file, never to another file)
+      const prior: Files = Object.fromEntries([...before].map(([f, b]) => [f, b?.v]));
+      const applied = applyAll(this.files, stamped);
       if (chunks) {
         const has = chunksOf(this.files);
         const added = [...has].filter((c) => !chunks.has(c));
@@ -277,7 +284,9 @@ export class RoomCore {
       this.rev++;
       const touched = new Set(applied.map((c) => c.file));
       const dropped = m.changes.length - applied.length;
-      const over = overs(m.over);
+      // what this change replaced that its copy had not seen, said and kept whoever sent it (room-kept.ts)
+      const sent = movedOver(overs(m.over) ?? [], changes, edits.changes);
+      const told = await this.kept.judge(copy, m, sent, from?.device, this.files, priors, prior, (n) => this.store.since(n), rev);
       const msg: Applied = {
         t: 'applied',
         rev: this.rev,
@@ -287,10 +296,11 @@ export class RoomCore {
         ...(edits.moved && { moved: true }),
         ...(from ? { from } : {}),
         ...(dropped ? { dropped } : {}),
-        ...(over ? { over } : {}),
+        ...told.fields,
       };
       const seen: Seen | undefined = had && { who: had.who, seq: m.seq, done: m.seq, at: Date.now(), ...(skipped.length && { skipped }) };
-      await this.store.save(this.rev, this.owner, Object.fromEntries([...touched].map((f) => [f, this.files[f]])), msg, seen && [copy, seen]);
+      await this.store.save(this.rev, this.owner, Object.fromEntries([...touched].map((f) => [f, this.files[f]])), msg, seen && [copy, seen], told.save);
+      told.commit();
       this.dependencies ||= applied.some((c) => projectDependency(c.file));
       for (const group of sourceGroups(touched)) this.sources.add(group);
       if (seen) this.seen.set(copy, seen);
@@ -322,7 +332,7 @@ export class RoomCore {
         (hello.keys === true || !applied.some((a) => a.changes.some(byProp))) &&
         !applied.some((a) => incompatible(a.changes, hello))
       )
-        return { t: 'catchup', you: copy, rev: this.rev, applied, ...(last === undefined ? {} : { last }), keys: true };
+        return { t: 'catchup', you: copy, rev: this.rev, applied, ...(last === undefined ? {} : { last }), keys: true, ...this.kept.now() };
     }
     return this.state(copy, last);
   }
@@ -332,7 +342,7 @@ export class RoomCore {
     const flags = { ...(this.dependencies && { dependencies: true as const }), ...(this.sources.size && { sources: [...this.sources] }) };
     const skipped = last === undefined ? undefined : this.seen.get(copy)?.skipped;
     const answer = last === undefined ? {} : { last, ...(skipped && { skipped }) };
-    return { t: 'state', ...flags, ...answer, you: copy, rev: this.rev, files: this.files, keys: true };
+    return { t: 'state', ...flags, ...answer, you: copy, rev: this.rev, files: this.files, keys: true, ...this.kept.now() };
   }
 }
 
@@ -344,9 +354,6 @@ export function joinedAs(out: Out[]): string | undefined {
 
 /** How often a viewer's link is checked again while it follows the room (ms). */
 const VIEWER_CHECK_MS = 60_000;
-
-/** A revision as a storage key that sorts in order. */
-const logKey = (rev: number) => String(rev).padStart(12, '0');
 
 // What a Durable Object is given, as far as the room uses it (Cloudflare's own types are not a dependency here).
 type DOState = {
@@ -410,53 +417,7 @@ export class Room {
         if (m?.life === 'live' && env.DB) await keepRoomBytes(env, m.id, m.owner, added, gone);
       },
       ownerOf: async () => ((m) => (m?.life === 'live' ? m.owner : false))(await meta.get()),
-      async load() {
-        const files: Files = {};
-        for (const [k, v] of await sealed.list<unknown>({ prefix: 'f:' })) files[k.slice(2)] = v;
-        const asks = (await waiting()).sort((a, b) => (a.at < b.at ? -1 : 1));
-        // a copy id not heard of for SEEN_FOR is let go: a tab or an app run each have one, and they come and go
-        const seen: Record<string, Seen> = {};
-        const old: string[] = [];
-        for (const [k, v] of await sealed.list<Seen>({ prefix: 's:' }))
-          if (Date.now() - v.at > SEEN_FOR) old.push(k);
-          else seen[k.slice(2)] = v;
-        if (old.length) await sealed.delete(old);
-        const dependencies = await sealed.get<boolean>('dependencies');
-        const sources = [...(await sealed.list<string>({ prefix: 'source:' })).values()];
-        const rev = (await sealed.get<number>('rev')) ?? 0;
-        return { rev, dependencies, sources, owner: (await sealed.get<string>('owner')) ?? null, files, asks, seen };
-      },
-      async ask(id, ask) {
-        if (ask) await sealed.put({ [`a:${id}`]: ask });
-        else await sealed.delete([`a:${id}`]);
-      },
-      async save(rev, owner, files, applied, seen) {
-        const gone = Object.keys(files)
-          .filter((f) => files[f] === undefined)
-          .map((f) => `f:${f}`);
-        // the change LOG revisions back is let go as this one is kept
-        if (applied && rev > LOG) gone.push(`l:${logKey(rev - LOG)}`);
-        await sealed.put({
-          rev,
-          ...(Object.keys(files).some(projectDependency) && { dependencies: true }),
-          ...Object.fromEntries(sourceGroups(Object.keys(files)).map((g) => ['source:' + g, g])),
-          // when the project last changed here, so a public link shows the room or the newest save, whichever is newer
-          ...(applied || Object.keys(files).length ? { at: new Date().toISOString() } : {}),
-          ...(applied ? { [`l:${logKey(rev)}`]: applied } : {}),
-          ...(seen ? { [`s:${seen[0]}`]: seen[1] } : {}),
-          ...(owner ? { owner } : {}),
-          ...Object.fromEntries(
-            Object.entries(files)
-              .filter(([, v]) => v !== undefined)
-              .map(([f, v]) => [`f:${f}`, v]),
-          ),
-        });
-        if (gone.length) await sealed.delete(gone);
-      },
-      async since(rev) {
-        const out = [...(await sealed.list<Applied>({ prefix: 'l:', start: `l:${logKey(rev + 1)}` })).values()];
-        return out[0]?.rev === rev + 1 ? out : null;
-      },
+      ...durableStore(sealed, waiting),
     };
     this.core = new RoomCore(this.store);
     this.share = new ShareCore(s);
@@ -772,7 +733,8 @@ export class Room {
       s.serializeAttachment(x);
     }
     const { files } = await this.core.view();
-    const { from: _from, by: _by, seq: _seq, ...rest } = msg;
+    // what was replaced and kept (device names, the values themselves) is for the project's editors, never its link
+    const { from: _from, by: _by, seq: _seq, over: _over, kept: _kept, settled: _settled, ...rest } = msg;
     s.send(JSON.stringify({ ...rest, by: 'owner', seq: 0, changes: publicChanges(msg.changes, files, x.view.include) } satisfies FromRoom));
   }
 

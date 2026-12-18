@@ -2352,6 +2352,26 @@ struct TextArg {
     track: Option<Param>,
 }
 
+/// Every word a fixed or stepped string attribute takes over time.
+fn words(param: Option<&Param>) -> Vec<&str> {
+    match param {
+        Some(Param::Fixed(Value::Str(s))) => vec![s.as_str()],
+        Some(Param::Steps(keys)) => keys
+            .iter()
+            .filter_map(|(_, v)| match v {
+                Value::Str(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .collect(),
+        _ => vec![],
+    }
+}
+
+/// A camera Log space: a colour interpretation id, which is also a colour space transform's built-in space.
+fn is_camera(space: &str) -> bool {
+    space != "working" && space != "inherit" && CST_SPACES.contains(&space)
+}
+
 fn step_at(keys: &[(f64, Value)], t: f64) -> Option<&Value> {
     keys.iter()
         .rev()
@@ -3774,6 +3794,8 @@ pub enum Type {
     Mask,
     Fit,
     LogPreset,
+    /// a colour space transform's end: `working`, a camera Log space, or `ocio:<name>` of the project's configuration
+    ColourSpace,
     /// how a sound at another speed sounds: `keep` its pitch (time stretched) or `shift` it with its speed
     Pitch,
     /// light or dark
@@ -4009,6 +4031,24 @@ pub const LOG_PRESETS: &[&str] = &[
     "flog2-fgamut",
     "flog2c-fgamutc",
 ];
+/// The built-in spaces a colour space transform (`cstSource`, `cstTarget`) names: the working space, and each camera
+/// Log curve with its gamut as code values (the interpretations' ids). A project's configuration adds `ocio:<name>`.
+pub const CST_SPACES: &[&str] = &[
+    "working",
+    "slog3-sgamut3",
+    "slog3-sgamut3cine",
+    "vlog-vgamut",
+    "clog2-cgamut",
+    "clog3-cgamut",
+    "logc3-awg3",
+    "logc4-awg4",
+    "applelog",
+    "applelog2-awg",
+    "dlog-dgamut",
+    "flog-fgamut",
+    "flog2-fgamut",
+    "flog2c-fgamutc",
+];
 const FITS: &[&str] = &["cover", "contain", "fill", "none", "scale-down"];
 /// how a sound at another speed sounds (engine/src/mix.rs `Pitch`)
 const PITCHES: &[&str] = &["keep", "shift"];
@@ -4020,6 +4060,10 @@ const IMAGE: &[Spec] = &[
     p("logPreset", Type::LogPreset, true, None),
     p("logEnabled", Type::Bool, true, None),
     p("logStrength", Type::Number, true, Some((0.0, 100.0))),
+    p("cstSource", Type::ColourSpace, true, None),
+    p("cstTarget", Type::ColourSpace, true, None),
+    p("cstEnabled", Type::Bool, true, None),
+    p("cstStrength", Type::Number, true, Some((0.0, 100.0))),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
     paint("fill"),
     paint("stroke"),
@@ -4044,6 +4088,10 @@ const VIDEO: &[Spec] = &[
     p("logPreset", Type::LogPreset, true, None),
     p("logEnabled", Type::Bool, true, None),
     p("logStrength", Type::Number, true, Some((0.0, 100.0))),
+    p("cstSource", Type::ColourSpace, true, None),
+    p("cstTarget", Type::ColourSpace, true, None),
+    p("cstEnabled", Type::Bool, true, None),
+    p("cstStrength", Type::Number, true, Some((0.0, 100.0))),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
     paint("fill"),
     paint("stroke"),
@@ -7322,6 +7370,29 @@ impl Compiler<'_, '_> {
                 Some("remove anchorX and anchorY, or remove originX and originY".into()),
             );
         }
+        // A camera source on the colour space transform reads the file's own codes; a camera preset on the same layer
+        // would decode them first, and the transform would decode linear light a second time.
+        if matches!(kind, Some(Kind::Image | Kind::Video))
+            && let Some(source) = words(props.get("cstSource"))
+                .into_iter()
+                .find(|w| is_camera(w))
+            && let Some(preset) = words(props.get("logPreset"))
+                .into_iter()
+                .find(|w| is_camera(w))
+            && !matches!(
+                props.get("logEnabled"),
+                Some(Param::Fixed(Value::Bool(false)))
+            )
+        {
+            self.error(
+                "cst-double-decode",
+                &format!("cstSource \"{source}\" decodes the file's camera codes, and logPreset \"{preset}\" has already decoded them: the transform would decode linear light a second time"),
+                attr_span(e, "cstSource").unwrap_or(e.opening_element.span),
+                id.as_deref(),
+                Some("cstSource"),
+                Some("set cstSource=\"working\" to start from the preset's decoding, or logPreset=\"inherit\" with logEnabled={false} to let the transform decode".into()),
+            );
+        }
         // a position and its own x or y would say two things about one place
         if let Some(Param::Path(m)) = props.get("position") {
             let sides: &[&str] = if m.dims == 3 {
@@ -7544,6 +7615,27 @@ impl Compiler<'_, '_> {
                     None
                 }
             },
+            Type::ColourSpace => {
+                if CST_SPACES.contains(&v)
+                    || v.strip_prefix("ocio:")
+                        .is_some_and(|n| !n.trim().is_empty())
+                {
+                    return Some(Param::Fixed(Value::Str(v.to_owned())));
+                }
+                let suggestion = closest(v, CST_SPACES).map(|n| format!("did you mean \"{n}\"?"));
+                self.error(
+                    "bad-value",
+                    &format!(
+                        "{} is working, a camera Log space or ocio:<a space of the project's configuration>, not \"{v}\"",
+                        spec.name
+                    ),
+                    span,
+                    Some(el),
+                    Some(spec.name),
+                    suggestion,
+                );
+                None
+            }
             Type::FillRule
             | Type::LineCap
             | Type::TrimBy
@@ -7759,7 +7851,7 @@ impl Compiler<'_, '_> {
                 || (*ty == Type::String
                     && matches!(
                         spec.ty,
-                        Type::Fit | Type::LogPreset | Type::Align | Type::Blend
+                        Type::Fit | Type::LogPreset | Type::ColourSpace | Type::Align | Type::Blend
                     )))
             && (spec.keys || matches!(param, Param::Fixed(_)))
         {
@@ -7983,6 +8075,7 @@ impl Compiler<'_, '_> {
                             | Type::Align
                             | Type::Fit
                             | Type::LogPreset
+                            | Type::ColourSpace
                             | Type::Blend
                     ) =>
             {
@@ -10633,6 +10726,7 @@ fn type_name(t: Type) -> &'static str {
         Type::Mask => "mask mode",
         Type::Fit => "fit",
         Type::LogPreset => "camera Log preset",
+        Type::ColourSpace => "colour space",
         Type::Pitch => "keep or shift",
         Type::Split => "split",
         Type::Order => "unit order",
@@ -13182,6 +13276,27 @@ impl Node {
         }
     }
 
+    /// The layer's colour space transform at `t`: None when it is off or changes nothing (both ends `working`).
+    fn cst_reading(&self, t: At) -> Option<crate::scene::Cst> {
+        let enabled = match self.prop("cstEnabled") {
+            Some(Param::Steps(keys)) => !matches!(step_at(keys, t.t), Some(Value::Bool(false))),
+            Some(Param::Fixed(Value::Bool(b))) => *b,
+            _ => true,
+        };
+        let source = self
+            .str_at("cstSource", t.t)
+            .unwrap_or_else(|| "working".into());
+        let target = self
+            .str_at("cstTarget", t.t)
+            .unwrap_or_else(|| "working".into());
+        let strength = self.num("cstStrength", t, 100.).clamp(0., 100.) / 100.;
+        (source != "working" || target != "working").then_some(crate::scene::Cst {
+            source,
+            target,
+            strength: if enabled { strength } else { 0. },
+        })
+    }
+
     fn grade(&self, t: At) -> crate::scene::Grade {
         crate::scene::Grade {
             exposure: self.num("exposure", t, 0.0),
@@ -13766,6 +13881,7 @@ impl Node {
             }
             Kind::Image => items.push(Item::Image {
                 log: self.log_reading(t),
+                cst: self.cst_reading(t),
                 place,
                 w: self.num("w", t, 100.0),
                 h: self.num("h", t, 100.0),
@@ -13787,6 +13903,7 @@ impl Node {
                 );
                 items.push(Item::Video {
                     log: self.log_reading(t),
+                    cst: self.cst_reading(t),
                     id: self.id.clone(),
                     track: self.str("track").unwrap_or_default(),
                     place,
@@ -13826,6 +13943,7 @@ impl Node {
                     let n = (local * t.fps + 1e-6).floor().max(0.0) as i64;
                     items.push(Item::Image {
                         log: Default::default(),
+                        cst: None,
                         place,
                         w: self.num("w", t, 100.0),
                         h: self.num("h", t, 100.0),
@@ -20300,6 +20418,84 @@ export default (
             assert!((log.strength - amount).abs() < 1e-6);
         }
         assert!(compile(&src.replace("applelog", "made-up")).errors() > 0);
+    }
+
+    #[test]
+    fn layer_cst_holds_its_spaces_and_switch_but_eases_strength() {
+        let src = r#"export default (
+          <Composition id="c" width={100} height={100} fps={24} duration={4}>
+            <Video id="v" src="c.mp4" cstTarget={[{at:0,value:"working"},{at:1,value:"logc3-awg3"}]}
+              cstEnabled={[{at:0,value:true},{at:3,value:false}]}
+              cstStrength={[{at:0,value:0},{at:2,value:100,ease:"linear"}]} />
+            <Image id="i" src="p.png" />
+          </Composition>);"#;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        for (at, target, amount) in [
+            (0.5, None, 0.25),
+            (1., Some("logc3-awg3"), 0.5),
+            (2.5, Some("logc3-awg3"), 1.),
+            (3., Some("logc3-awg3"), 0.),
+            // backwards: a frame depends only on its time
+            (1.5, Some("logc3-awg3"), 0.75),
+        ] {
+            let frame = comp.frame(at);
+            let Item::Video { cst, .. } = &frame.items[0] else {
+                panic!()
+            };
+            assert_eq!(cst.as_ref().map(|c| c.target.as_str()), target, "at {at}");
+            if let Some(c) = cst {
+                assert_eq!(c.source, "working");
+                assert!(
+                    (c.strength - amount).abs() < 1e-6,
+                    "at {at}: {}",
+                    c.strength
+                );
+            }
+            let Item::Image { cst, .. } = &frame.items[1] else {
+                panic!()
+            };
+            assert!(cst.is_none());
+        }
+        assert!(compile(&src.replace("logc3-awg3", "logc9")).errors() > 0);
+        assert_eq!(
+            compile(&src.replace("logc3-awg3", "ocio:ACEScct")).errors(),
+            0
+        );
+        assert!(compile(&src.replace("logc3-awg3", "ocio: ")).errors() > 0);
+    }
+
+    #[test]
+    fn a_camera_cst_source_refuses_a_layer_that_already_decodes_the_camera() {
+        let layer = |attrs: &str| {
+            compile(&format!(
+                r#"export default (
+          <Composition id="c" width={{100}} height={{100}} fps={{24}} duration={{4}}>
+            <Video id="v" src="c.mp4" {attrs} />
+          </Composition>);"#
+            ))
+        };
+        let twice = layer(r#"logPreset="applelog" cstSource="slog3-sgamut3cine""#);
+        assert!(
+            twice
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "cst-double-decode"),
+            "{:?}",
+            twice.diagnostics
+        );
+        let keyed = layer(
+            r#"logPreset={[{at:0,value:"inherit"},{at:2,value:"applelog"}]} cstSource="logc3-awg3""#,
+        );
+        assert!(keyed.errors() > 0);
+        for fine in [
+            r#"logPreset="applelog" cstTarget="logc3-awg3""#,
+            r#"logPreset="applelog" logEnabled={false} cstSource="logc3-awg3""#,
+            r#"cstSource="logc3-awg3""#,
+        ] {
+            assert_eq!(layer(fine).errors(), 0, "{fine}");
+        }
     }
 
     #[test]

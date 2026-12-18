@@ -80,3 +80,40 @@ test("the room answers its link's asks over POST /share, in its turn", async () 
   const got = await ask({ op: 'get' });
   assert.deepEqual([got.views, got.days[0].visitors], [3, 1]);
 });
+
+test("a link's viewer hears each change, never what it replaced, whose device that was or what was put back", async () => {
+  const { Room } = await import('../hub/room.ts');
+  const storage = { ...memoryStore(), deleteAll: async () => {} };
+  const sent: string[] = [];
+  let att: unknown = { id: 'v', who: null, view: { token: 'sh_abcdefghijklmnopqrstuv', include: [], checked: Date.now() } };
+  const viewer = {
+    send: (t: string) => sent.push(t),
+    close() {},
+    serializeAttachment: (v: unknown) => (att = structuredClone(v)),
+    deserializeAttachment: () => structuredClone(att),
+  };
+  const room = new Room({ id: { toString: () => 'b'.repeat(64) }, acceptWebSocket() {}, getWebSockets: () => [viewer], storage } as never, {} as never);
+  const file = 'compositions/main.json';
+  const device = { id: 'mac', name: "Ana's MacBook" };
+  await (room as unknown as { fanOut(o: unknown[]): Promise<void> }).fanOut([
+    {
+      to: 'all',
+      msg: {
+        t: 'applied',
+        rev: 4,
+        by: 'copy-b',
+        seq: 2,
+        changes: [{ file, path: ['layers'], value: [] }],
+        from: { device: { id: 'pc', name: 'BEAR-PC' }, commits: [] },
+        over: [{ file, path: ['layers'], device }],
+        kept: [{ id: '4.0', file, path: ['layers'], value: [{ id: 'secret draft' }], rev: 4, at: Date.now(), by: device, replacedBy: device }],
+        settled: ['3.0'],
+      },
+    },
+  ]);
+  assert.equal(sent.length, 1);
+  const heard = JSON.parse(sent[0]!);
+  assert.deepEqual(Object.keys(heard).sort(), ['by', 'changes', 'rev', 'seq', 't']);
+  assert.deepEqual([heard.by, heard.seq, heard.rev], ['owner', 0, 4]);
+  for (const word of ['secret draft', 'MacBook', 'BEAR-PC']) assert.ok(!sent[0]!.includes(word), word);
+});
