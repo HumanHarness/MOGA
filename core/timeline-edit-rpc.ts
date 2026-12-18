@@ -318,6 +318,13 @@ export const timelineEditInputs = {
         properties: { w: { type: 'number' }, h: { type: 'number' } },
         description: 'With anchor, for an element that sizes itself (a text): its size as drawn, whose centre its anchor is now',
       },
+      shift: {
+        type: 'object',
+        properties: { x: { type: 'number' }, y: { type: 'number' }, z: { type: 'number' } },
+        additionalProperties: false,
+        description:
+          "A TSX composition's element in depth: px added to its own x, y and z where they are written (the space of the layers it follows), as the preview's axis handles drag it along one axis; goes alone",
+      },
     },
   },
   add_track: {
