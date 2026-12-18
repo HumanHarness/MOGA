@@ -20,6 +20,9 @@ import { holdBadPorts } from './hold-ports.ts';
 import { remaining, retryFiles } from './check-report.ts';
 import { testArgs, testFiles } from './tests.ts';
 
+// Nothing a check starts opens a Finder, Explorer or folder window on the person's screen (ops/reveal.ts).
+process.env.MOGA_FILE_MANAGER = 'off';
+
 const REPO = path.resolve(import.meta.dirname, '..');
 const all = process.argv.includes('--all');
 const files = all ? null : changedFiles();

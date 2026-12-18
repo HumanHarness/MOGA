@@ -77,7 +77,8 @@ import { componentFiles, componentsDir, checkTag, readProjectComponents, compone
 import { listSites } from './sites.ts';
 import { prepareProxy } from './proxy.ts';
 import { listMedia, mediaKind, probeReference, readReferences, referenceFile } from './references.ts';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
+import { reveal } from './reveal.ts';
 import { filed, folderPath, folders, forget, KINDS, renamed, tagged as taggedItems } from './organize.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
 import { boundOf, listStyles, checkRule, writeRule, CODE_RULE_ID } from './taste.ts';
@@ -2469,15 +2470,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     run: (ctx, i) => {
       const f = path.resolve(ctx.project.dir, i.path);
       if (!fs.existsSync(f)) throw new Error(`no such file: ${f}`);
-      const [cmd, args] =
-        process.platform === 'darwin'
-          ? ['open', ['-R', f]]
-          : process.platform === 'win32'
-            ? ['explorer.exe', [`/select,"${f}"`]]
-            : ['xdg-open', [path.dirname(f)]];
-      spawn(cmd, args, { detached: true, stdio: 'ignore', windowsVerbatimArguments: process.platform === 'win32' })
-        .on('error', () => {})
-        .unref();
+      reveal(f);
       return { path: f };
     },
   }),
