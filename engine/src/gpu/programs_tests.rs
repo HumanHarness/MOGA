@@ -165,7 +165,7 @@ fn sweep() -> Vec<[f32; 3]> {
 }
 
 /// How close the GPU must land to the CPU: its logarithms, exponentials and powers are within a few ULP in the WGSL
-/// spec, not correctly rounded, and the error grows with the steps a conversion takes. Measured: 266 thousand
+/// spec, not correctly rounded, and the error grows with the steps a conversion takes. Measured: 257 thousand
 /// colours within 2.2e-5 (Mesa's llvmpipe, the CI's adapter); the margin is for a GPU's own approximations.
 const TOLERANCE: f32 = 2e-4;
 
@@ -186,11 +186,18 @@ fn every_conversion_of_the_fixture_lands_on_the_gpu_where_it_does_on_the_cpu() {
     }
     let got = run(&mut gpu, &asked);
     let mut worst = (0.0f32, "");
+    let mut compared = 0;
     for ((name, c, cpu), gpu) in want.iter().zip(&got) {
         // a value the CPU cannot hold (an overflow) is not compared
         if cpu.iter().any(|v| !v.is_finite()) {
             continue;
         }
+        // `off` takes the largest of three differences with f32::max, which passes over a NaN
+        assert!(
+            gpu.iter().all(|v| v.is_finite()),
+            "{name} of {c:?}: CPU {cpu:?}, GPU {gpu:?}"
+        );
+        compared += 1;
         let d = off(*cpu, *gpu);
         assert!(
             d <= TOLERANCE,
@@ -201,7 +208,7 @@ fn every_conversion_of_the_fixture_lands_on_the_gpu_where_it_does_on_the_cpu() {
         }
     }
     eprintln!(
-        "{} colours within {:e} of the CPU (worst: {})",
+        "{compared} of {} colours within {:e} of the CPU (worst: {}; the rest overflow on the CPU)",
         got.len(),
         worst.0,
         worst.1

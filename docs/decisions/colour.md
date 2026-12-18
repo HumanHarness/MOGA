@@ -585,9 +585,10 @@ and runs its ops in a loop over a `switch`; there is no WGSL written per convers
   tetrahedral 3D, a binary search for an inverted 1D table), as the CPU does, so the result does not depend on a
   device's filtering precision and float textures need no filterable feature.
 - **Checked against the CPU.** `programs_tests.rs` draws every conversion between usable spaces of `mini-v1` on a
-  13x13x13 sweep from -0.25 to 16 on the GPU and compares it with `Processor::apply_rgb`: 265 837 colours land within
-  2.2e-5 (relative, below 1 absolute) on llvmpipe, worst on `Graded Film` to `ACEScg` through the tetrahedral 3D table
-  and the CDL's power; the test allows 2e-4 for other drivers' `pow`, `log2` and `exp2`.
+  13x13x13 sweep from -0.25 to 16 on the GPU and compares it with `Processor::apply_rgb`. The 256 996 colours the
+  CPU holds (8 841 overflow there) land within 2.2e-5 (relative, below 1 absolute) on llvmpipe and 2.7e-5 on an Apple
+  M2 Pro (Metal), worst on `Graded Film` to `ACEScg` through the tetrahedral 3D table and the CDL's power, and the
+  GPU gives no NaN or infinity where the CPU does not; the test allows 2e-4 for other drivers' `pow`, `log2` and `exp2`.
 
 ## 7. A project's colour configuration and working space
 
