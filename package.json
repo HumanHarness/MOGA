@@ -77,7 +77,7 @@
     "infra:cost": "node scripts/infra-cost.ts",
     "web:deploy": "pnpm web:build && wrangler deploy --config web/wrangler.jsonc",
     "prepare": "git config core.hooksPath .githooks || true",
-    "lint": "oxlint && node scripts/design-lint.ts && node scripts/studio-theme.ts --check && node scripts/studio-licenses.ts --check",
+    "lint": "oxlint && node scripts/design-lint.ts && node scripts/studio-theme.ts --check && node scripts/studio-licenses.ts --check && node scripts/guide-targets.ts --check",
     "design": "node scripts/design-lint.ts --write",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",

@@ -180,6 +180,7 @@ export const AREAS: [string, string[]][] = [
       'update_original',
       'clean',
       'show_in_studio',
+      'studio_map',
     ],
   ],
   ['Output', ['render', 'export_html', 'pin', 'doctor']],

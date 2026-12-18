@@ -6,6 +6,8 @@ import path from 'node:path';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { S } from './inputs.ts';
 import { participants, readFiles, reportHere, type Report } from '../presence.ts';
+import { TOUR_SCHEMA, type Tour } from '../../core/tour-rpc.ts';
+import { checkTour, TOUR_OPERATIONS } from './tour.ts';
 
 export { callStarts } from '../presence-agent.ts';
 
@@ -44,7 +46,7 @@ export const PRESENCE_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      "Points the person's Studio at something, so they look at what you mean: opens the composition (or asset) in a tab, goes to second t, and picks the element; or, with guide, plays the onboarding (a pointer shows each task on the real Studio, then the person does it) or a panel's own guide (how a panel is used, by mouse, touchpad and touch). Nothing in the project changes; an open Studio follows at once.",
+      "Points the person's Studio at something, so they look at what you mean: opens the composition (or asset) in a tab, goes to second t, and picks the element; or, with guide, plays the onboarding (a pointer shows each task on the real Studio, then the person does it) or a panel's own guide (how a panel is used, by mouse, touchpad and touch); or, with tour, a tour you write now for what the person asked (find the controls with studio_map). Nothing in the project changes; an open Studio follows at once.",
     input: {
       type: 'object',
       properties: {
@@ -92,11 +94,14 @@ export const PRESENCE_OPERATIONS: Operation[] = [
           description:
             'With guide: start at this task. onboarding: composition … mention; library: find, filter, pick, bring; timeline: scrub, zoom, brush; preview: scrub, pick, circle; chat: write, mention, model; comments: say, narrow, go; history: read, back, snapshot; exports: start, queue; projects: switch, new, move.',
         },
+        tour: TOUR_SCHEMA,
         auto: { type: 'boolean', description: "With guide: it goes on by itself and skips the person's turns, for a recording." },
       },
     },
     run: (ctx, i) => {
-      if (!i.composition && !i.asset && !i.guide) throw new Error('say what to show: composition, asset or guide');
+      if (!i.composition && !i.asset && !i.guide && !i.tour) throw new Error('say what to show: composition, asset, guide or tour');
+      // a tour points only at controls the Studio has, each with its panel filled in
+      if (i.tour) i = { ...i, tour: checkTour(i.tour as Tour) };
       if (i.composition && !ctx.project.list('compositions').includes(i.composition)) throw new Error(`no composition "${i.composition}"`);
       if (i.asset && !ctx.project.list('assets').includes(i.asset)) throw new Error(`no asset "${i.asset}"`);
       // the Studio hears this file change on its event stream; out/ is never versioned
@@ -106,4 +111,6 @@ export const PRESENCE_OPERATIONS: Operation[] = [
       return show;
     },
   },
+  // what a tour can point at, beside the operation that plays it
+  ...TOUR_OPERATIONS,
 ];

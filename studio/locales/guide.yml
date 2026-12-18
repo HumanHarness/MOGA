@@ -921,6 +921,16 @@ guide.panel.done_title:
   de: 'Das ist %{name}'
   fr: "C'est tout pour %{name}"
   pt: 'Isso é %{name}'
+guide.tour.done_body:
+  en: 'Your agent wrote this tour for you. To see it again, press Watch again.'
+  zh: '这段引导是 AI 为你现写的。想再看一遍，点「再看一遍」。'
+  zh-Hant: '這段引導是 AI 為你現寫的。想再看一遍，點「再看一遍」。'
+  ja: 'このガイドはエージェントがあなたのために書きました。もう一度見るには「もう一度見る」を押します。'
+  ko: '이 안내는 에이전트가 직접 작성했습니다. 다시 보려면 다시 보기를 누르세요.'
+  es: 'Tu agente escribió este recorrido para ti. Para verlo otra vez, pulsa Ver otra vez.'
+  de: 'Dein Agent hat diese Tour für dich geschrieben. Um sie noch einmal zu sehen, drück Noch einmal.'
+  fr: 'Votre agent a écrit cette visite pour vous. Pour la revoir, appuyez sur Revoir.'
+  pt: 'Seu agente escreveu este tour para você. Para ver de novo, toque em Ver de novo.'
 guide.panel.no_film:
   en: 'Open a composition first: this part works on the film in the preview.'
   zh: '先打开一个合成：这一步要用预览里的片子。'
