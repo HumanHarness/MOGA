@@ -310,6 +310,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/engine-history.ts`
   - `ops/engine-preview.ts`
   - `ops/tsx-compile.ts`
+  - `ops/colour-config.ts`
   - `ops/frame-keys.ts`
   - `ops/render-jobs.ts`
   - `ops/proxy-jobs.ts`
