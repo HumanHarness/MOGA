@@ -7,6 +7,7 @@ import { configFile, convertColour, inspectColourConfig } from '../colour-config
 import { relPath } from '../rel.ts';
 import { liveBring } from '../live-sync.ts';
 import { projectColour, resetProjectColour, setProjectColour } from '../project-colour.ts';
+import { checkCstUses } from './cst-uses.ts';
 import { colourViews, setDeliveryView, setMonitorView } from '../colour-views.ts';
 import { bundle, viewConvert } from '../colour-config.ts';
 
@@ -87,9 +88,9 @@ export const COLOUR_CONFIG_OPERATIONS: Operation[] = [
     writes: true,
     idempotent: true,
     description:
-      "Choose this project's OpenColorIO config, its working space, or both, so every computer that opens the project converts its colours the same way. config: a .ocio file or a folder holding config.ocio (in the project or an absolute path), or files and name: the folder sent whole. It is read and checked as inspect_colour_config does, then copied with every file it uses into media/colour/<its folder's name>/, which syncs and saves with the project; a config already under media/colour/ is used where it is. Choosing another config replaces the one before, and removes its copy. working: the working space, a name, alias or role (default: the working space chosen before, else the config's scene_linear role); it must be scene-referred linear light the config ties to its ACES2065-1 through the aces_interchange role. Everything is checked before anything is written: a config that does not read, or a working space that cannot be one, changes nothing and says the spaces that can; so does one that cannot draw the project's delivery view (colour/breaks_delivery, with the selections it breaks), unless release: true lets that view go. This device's monitor view, when the new config lacks it, goes back to the config's default; what was let go is answered as released. The engine composites, grades and blends in the working space's primaries (docs/decisions/colour.md#working-space-ocio). Returns what project_colour returns.",
+      "Choose this project's OpenColorIO config, its working space, or both, so every computer that opens the project converts its colours the same way. config: a .ocio file or a folder holding config.ocio (in the project or an absolute path), or files and name: the folder sent whole. It is read and checked as inspect_colour_config does, then copied with every file it uses into media/colour/<its folder's name>/, which syncs and saves with the project; a config already under media/colour/ is used where it is. Choosing another config replaces the one before, and removes its copy. working: the working space, a name, alias or role (default: the working space chosen before, else the config's scene_linear role); it must be scene-referred linear light the config ties to its ACES2065-1 through the aces_interchange role. Everything is checked before anything is written: a config that does not read, or a working space that cannot be one, changes nothing and says the spaces that can; so does one that cannot draw the project's delivery view (colour/breaks_delivery, with the selections it breaks), unless release: true lets that view go. This device's monitor view, when the new config lacks it, goes back to the config's default; what was let go is answered as released. The engine composites, grades and blends in the working space's primaries (docs/decisions/colour.md#working-space-ocio). Returns what project_colour returns. A layer's colour space transform that names a space of the configuration (cstSource or cstTarget \"ocio:<name>\") must find it, usable, in the new config: otherwise nothing is written and the error (ocio/cst-space) lists every such layer, its file, attribute and why.",
     positional: ['config'],
-    run: (ctx, i) => setProjectColour(ctx.project, i),
+    run: (ctx, i) => setProjectColour(ctx.project, i, (info) => checkCstUses(ctx.project.dir, info)),
   }),
   rpcOperation('reset_project_colour', {
     fr: 'FR1',
