@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { bundle, configFile, inspectBundle, workingSpaces, type Bundle } from './colour-config.ts';
+import type { ColourConfigInfo } from './colour-config.ts';
 import { coded } from '../core/error-code.ts';
 import { brokenViewSelections, clearMonitorView } from './colour-views.ts';
 import { exclusive } from './history.ts';
@@ -117,12 +118,16 @@ function holds(dir: string, files: Map<string, Buffer>): boolean {
  * bundle is copied into media/colour/<folder>/; with only `working`, the current config's space changes. Everything
  * is checked before anything is written: a config that does not read, or a working space that cannot be one, changes
  * nothing. The copy a replaced config had is removed. */
-export async function setProjectColour(p: Project, i: ColourChoice): Promise<ProjectColour> {
-  if (!i.files) return choose(p, i);
+/** What the operation checks a config against before it writes anything: every selection that names one of its spaces
+ * (ops/registry/cst-uses.ts for layers' colour space transforms). Throws with what the config would break. */
+export type ColourCheck = (info: ColourConfigInfo) => void;
+
+export async function setProjectColour(p: Project, i: ColourChoice, check?: ColourCheck): Promise<ProjectColour> {
+  if (!i.files) return choose(p, i, check);
   if (i.config !== undefined) throw new Error('set_project_colour takes a config or its files, not both');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-colour-'));
   try {
-    return await choose(p, { config: received(tmp, i.files, i.name), working: i.working, release: i.release });
+    return await choose(p, { config: received(tmp, i.files, i.name), working: i.working, release: i.release }, check);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -149,14 +154,16 @@ function received(tmp: string, files: { path: string; data: string }[], name = '
   return path.join(dir, config);
 }
 
-async function choose(p: Project, i: { config?: string; working?: string; release?: boolean }): Promise<ProjectColour> {
+async function choose(p: Project, i: { config?: string; working?: string; release?: boolean }, check?: ColourCheck): Promise<ProjectColour> {
   const was = colourSetting(p);
   if (i.config === undefined && i.working === undefined) throw new Error('set_project_colour needs a config, a working space, or both');
   if (i.config === undefined && !was)
     throw new Error('the project uses MOGA\'s built-in colour management: choose a config first (config: "<its .ocio or its folder>")');
   const source = i.config !== undefined ? configFile(p.dir, i.config) : path.join(p.dir, ...was!.config.split('/'));
   const b = await bundle(source);
-  await inspectBundle(b);
+  const info = await inspectBundle(b);
+  // selections that name the config's spaces (a layer's colour space transform): refused before anything is written
+  check?.(info);
   const want = i.working ?? was?.working ?? 'scene_linear';
   let working: WorkingSpace;
   try {
