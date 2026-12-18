@@ -1792,6 +1792,16 @@ preview.view_bypass:
   de: 'Umgehen'
   fr: 'Contourner'
   pt: 'Ignorar'
+preview.view_through:
+  en: 'Through the view'
+  zh: '经过视图'
+  zh-Hant: '經過視圖'
+  ja: 'ビューを通す'
+  ko: '뷰 거치기'
+  es: 'Con la vista'
+  de: 'Mit Ansicht'
+  fr: 'Avec la vue'
+  pt: 'Com a visualização'
 preview.view_bypass_note:
   en: 'Show MOGA’s own output for a while, without the view.'
   zh: '暂时不经过视图，显示 MOGA 自带的输出。'

@@ -26,15 +26,17 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('text:sRGB · Film (trilinear)')).toBe(true);
     await shot('chip');
     await app.press('id:preview-view');
-    await app.waitFor('id:preview-view-bypass', { timeout: 10000 });
+    await app.waitFor('text:经过视图', { timeout: 10000 });
     await app.wait(400);
     await shot('panel');
     // bypass: the chip says so, filled; then back to the view
-    await app.press('id:preview-view-bypass');
-    await app.waitFor('text:旁路', { timeout: 10000 });
-    await app.wait(400);
+    await app.press('text:旁路');
+    await app.waitFor('id:preview-view-now', { timeout: 10000 });
+    await app.wait(600);
+    expect(app.shows('text:sRGB · Film (trilinear)')).toBe(true);
     await shot('bypass');
-    await app.press('id:preview-view-bypass');
+    await app.press('text:经过视图');
+    await app.wait(400);
     await app.keyboard.press('Escape');
     await app.wait(300);
     // the project's delivery view, in the project settings

@@ -156,6 +156,7 @@ export function ProjectColourSection() {
             ) : null}
             {v() ? (
               <View class="gap-(--space-1)">
+                <Text class={`${small} text-muted-foreground`}>{tr('projects.colour_delivery')}</Text>
                 <Picker
                   label={tr('projects.colour_delivery')}
                   items={deliveries()}

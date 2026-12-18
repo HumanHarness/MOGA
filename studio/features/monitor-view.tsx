@@ -11,7 +11,7 @@ import { base, projectRead, rpc, stillInProject } from '../api';
 import { Hint } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { Picker } from '../ui/select';
-import { Switch } from '../ui/switch';
+import { Segmented } from '../ui/tabs';
 import { here, scopedComputed } from '../scope';
 
 type Config = Extract<ColourViews, { mode: 'config' }>;
@@ -121,12 +121,17 @@ export function MonitorView(props: { compact?: boolean }) {
           </Text>
         </If>
       </View>
-      <View class="flex-row items-center justify-between gap-(--space-3)">
-        <View class="shrink gap-(--space-1)">
-          <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">{tr('preview.view_bypass')}</Text>
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('preview.view_bypass_note')}</Text>
-        </View>
-        <Switch checked={bypass()} onChange={(on) => void choose({ bypass: on })} label={tr('preview.view_bypass')} testID="preview-view-bypass" />
+      <View class="gap-(--space-2)">
+        <Segmented
+          value={bypass() ? 'bypass' : 'view'}
+          items={[
+            { value: 'view', label: tr('preview.view_through') },
+            { value: 'bypass', label: tr('preview.view_bypass') },
+          ]}
+          onChange={(v) => void choose({ bypass: v === 'bypass' })}
+          testID="preview-view-bypass"
+        />
+        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('preview.view_bypass_note')}</Text>
       </View>
       <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
         {c().delivery && !c().delivery!.problem ? tr('preview.view_delivery', { view: label(c().delivery!) }) : tr('preview.view_delivery_none')}
