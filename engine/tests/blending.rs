@@ -181,3 +181,143 @@ fn layer_modes_read_the_backdrop_in_the_parent_space() {
         check(&draw(film("", &body), 0.5)[..4], mid);
     }
 }
+
+/// The W3C reference of each mode that reads its backdrop, on straight colours in 0..1.
+fn reference(mode: &str, b: [f64; 3], s: [f64; 3]) -> [f64; 3] {
+    let lum = |c: [f64; 3]| 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    let clip = |c: [f64; 3]| {
+        let y = lum(c);
+        let (n, x) = (
+            c.iter().cloned().fold(1e9, f64::min),
+            c.iter().cloned().fold(-1e9, f64::max),
+        );
+        c.map(|v| {
+            let mut v = v;
+            if n < 0. {
+                v = y + (v - y) * y / (y - n);
+            }
+            if x > 1. {
+                v = y + (v - y) * (1. - y) / (x - y);
+            }
+            v
+        })
+    };
+    let set_lum = |c: [f64; 3], y: f64| {
+        let d = y - lum(c);
+        clip(c.map(|v| v + d))
+    };
+    let sat = |c: [f64; 3]| {
+        c.iter().cloned().fold(-1e9, f64::max) - c.iter().cloned().fold(1e9, f64::min)
+    };
+    let set_sat = |c: [f64; 3], s: f64| {
+        let (n, x) = (
+            c.iter().cloned().fold(1e9, f64::min),
+            c.iter().cloned().fold(-1e9, f64::max),
+        );
+        if x <= n {
+            [0.; 3]
+        } else {
+            c.map(|v| (v - n) * s / (x - n))
+        }
+    };
+    let each = |f: fn(f64, f64) -> f64| [f(b[0], s[0]), f(b[1], s[1]), f(b[2], s[2])];
+    match mode {
+        "difference" => each(|b, s| (b - s).abs()),
+        "exclusion" => each(|b, s| b + s - 2. * b * s),
+        "darken" => each(f64::min),
+        "lighten" => each(f64::max),
+        "colorDodge" => each(|b, s| {
+            if b <= 0. {
+                0.
+            } else if s >= 1. {
+                1.
+            } else {
+                (b / (1. - s)).min(1.)
+            }
+        }),
+        "colorBurn" => each(|b, s| {
+            if b >= 1. {
+                1.
+            } else if s <= 0. {
+                0.
+            } else {
+                1. - ((1. - b) / s).min(1.)
+            }
+        }),
+        "hardLight" => each(|b, s| {
+            if s <= 0.5 {
+                2. * b * s
+            } else {
+                1. - 2. * (1. - b) * (1. - s)
+            }
+        }),
+        "subtract" => each(|b, s| (b - s).max(0.)),
+        "divide" => each(|b, s| {
+            if s <= 0. {
+                if b <= 0. { 0. } else { 1. }
+            } else {
+                b / s
+            }
+        }),
+        "hue" => set_lum(set_sat(s, sat(b)), lum(b)),
+        "saturation" => set_lum(set_sat(b, sat(s)), lum(b)),
+        "color" => set_lum(s, lum(b)),
+        "luminosity" => set_lum(b, lum(s)),
+        _ => unreachable!(),
+    }
+}
+
+/// Every mode past the four fixed-function ones and overlay and soft light reads its backdrop as the W3C defines it,
+/// in sRGB here so the reference is the arithmetic on the written colours.
+#[test]
+fn the_compositing_modes_match_their_reference() {
+    let instance = wgpu::Instance::default();
+    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let mut gpu = Renderer::new(device, queue);
+    let mut painter = Painter::new(false);
+    let (b, s) = ([0x99, 0x4d, 0x33], [0x40, 0x80, 0xc0]);
+    let hex = |c: [u8; 3]| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
+    for mode in [
+        "difference",
+        "exclusion",
+        "darken",
+        "lighten",
+        "colorDodge",
+        "colorBurn",
+        "hardLight",
+        "subtract",
+        "divide",
+        "hue",
+        "saturation",
+        "color",
+        "luminosity",
+    ] {
+        let body = format!(
+            r#"<Rect id="base" x={{16}} y={{16}} w={{32}} h={{32}} fill="{}"/><Group id="g" blend="{mode}"><Rect id="top" x={{16}} y={{16}} w={{32}} h={{32}} fill="{}"/></Group>"#,
+            hex(b),
+            hex(s)
+        );
+        let out = compile(&film(SRGB, &body));
+        assert_eq!(out.errors(), 0, "{mode}: {:?}", out.diagnostics);
+        let frame = out.comp.unwrap().frame(0.);
+        let pixels = pollster::block_on(protocol::read(&mut painter, &mut gpu, &frame, None))
+            .unwrap()
+            .2;
+        let want = reference(mode, b.map(|v| v as f64 / 255.), s.map(|v| v as f64 / 255.))
+            .map(|v| (v.clamp(0., 1.) * 255.).round() as u8);
+        assert!(
+            pixels[..3]
+                .iter()
+                .zip(want)
+                .all(|(x, y)| x.abs_diff(y) <= 2),
+            "{mode}: {:?}, expected {want:?}",
+            &pixels[..3]
+        );
+    }
+    let bad = compile(&film("", r#"<Group id="g" blend="dodge" />"#));
+    assert!(
+        bad.diagnostics
+            .iter()
+            .any(|d| d.message.contains("colorDodge"))
+    );
+}

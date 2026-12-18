@@ -1,0 +1,190 @@
+// What `moga serve` does while a project opens never holds its one thread (#2021): an engine's answer received with
+// one copy however it is cut, PNGs read and written on a worker thread, ffprobe and ffmpeg run beside it and each file
+// read once. `beside` counts the turns the event loop took before an answer came: work done on this thread takes none.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { build } from 'esbuild';
+import { PNG } from 'pngjs';
+import { runFfmpegBytes } from '../ops/ffmpeg.ts';
+import { probeMedia, readAhead, stillOf } from '../ops/media-read.ts';
+import { partReader } from '../ops/parts.ts';
+import { placeholders } from '../ops/placeholder.ts';
+import { pngWidth, readPng, shrink, writePng } from '../ops/png-work.ts';
+import { readReferences } from '../ops/references.ts';
+import { REPO } from './helpers.ts';
+
+async function beside<T>(work: Promise<T>): Promise<{ answer: T; turns: number }> {
+  let turns = 0;
+  let on = true;
+  const turn = () => {
+    turns++;
+    if (on) setImmediate(turn);
+  };
+  setImmediate(turn);
+  try {
+    const answer = await work;
+    return { answer, turns };
+  } finally {
+    on = false;
+  }
+}
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'unblocked-'));
+/** A test clip, 2 s at 25 fps. */
+function clip(dir: string, name: string): string {
+  const f = path.join(dir, name);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=320x180:r=25:d=2', '-pix_fmt', 'yuv420p', f]);
+  return f;
+}
+/** Premultiplied RGBA with clear, half clear and solid pixels. */
+function pixels(w: number, h: number): Buffer {
+  const b = Buffer.alloc(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    const a = [0, 128, 255][i % 3]!;
+    b.set([((i * 7) % 256) * (a / 255), ((i * 13) % 256) * (a / 255), ((i * 29) % 256) * (a / 255), a], i * 4);
+  }
+  return b;
+}
+
+test('parts come whole and in order, wherever the chunks are cut', () => {
+  const parts = [Buffer.from('{"a":1}'), Buffer.alloc(0), Buffer.from(Array.from({ length: 1000 }, (_, i) => i % 251)), Buffer.from('z')];
+  const sent = Buffer.concat(
+    parts.flatMap((p) => {
+      const n = Buffer.alloc(4);
+      n.writeUInt32LE(p.length);
+      return [n, p];
+    }),
+  );
+  for (const size of [1, 2, 3, 5, 64, 1003, sent.length]) {
+    const got: Buffer[] = [];
+    const take = partReader((p) => got.push(p));
+    for (let i = 0; i < sent.length; i += size) take(sent.subarray(i, i + size));
+    assert.deepEqual(got, parts, `chunks of ${size}`);
+    // a part is the only one in its memory, so it can move to another thread
+    assert.ok(got.every((p) => p.buffer.byteLength === p.length));
+  }
+});
+
+test('a PNG is written and read beside the server, with the pixels this thread would give', async () => {
+  const [w, h] = [1280, 720];
+  const raw = pixels(w, h);
+  const before = Buffer.from(raw);
+  const wrote = await beside(writePng(raw, w, h));
+  assert.ok(wrote.turns > 0, 'written on this thread');
+  assert.deepEqual(raw, before);
+  assert.equal(pngWidth(wrote.answer), w);
+  const want = PNG.sync.read(Buffer.from(wrote.answer));
+  // straight alpha again: a solid pixel as it was, a half clear one divided by its alpha
+  assert.deepEqual([...want.data.subarray(8, 12)], [...raw.subarray(8, 12)]);
+  assert.equal(want.data[4], Math.min(255, Math.round((raw[4]! * 255) / 128)));
+  const whole = await beside(readPng(wrote.answer));
+  assert.ok(whole.turns > 0, 'read on this thread');
+  assert.ok(Buffer.from(whole.answer.data).equals(want.data));
+  const small = await readPng(wrote.answer, 320);
+  assert.deepEqual([small.width, small.height], [320, 180]);
+  assert.ok(Buffer.from(small.data).equals(Buffer.from(shrink(want, 320).data)));
+  // a placeholder's still does not wait behind a whole cover
+  const done: string[] = [];
+  const icon = PNG.sync.write(new PNG({ width: 100, height: 56 }));
+  await Promise.all([readPng(wrote.answer).then(() => done.push('cover')), readPng(icon).then(() => done.push('still'))]);
+  assert.deepEqual(done, ['still', 'cover']);
+  // a file that is no PNG fails alone; the worker goes on
+  await assert.rejects(readPng(Buffer.from('not a picture')));
+  assert.equal((await readPng(wrote.answer, 64)).width, 64);
+});
+
+test('the worker runs from the bundled CLI, whose names a bundler changes', async () => {
+  fs.mkdirSync(path.join(REPO, 'out'), { recursive: true });
+  const dir = fs.mkdtempSync(path.join(REPO, 'out', 'bundle-'));
+  try {
+    const entry = path.join(dir, 'entry.ts');
+    fs.writeFileSync(
+      entry,
+      `import { readPng, writePng } from '../../ops/png-work.ts';
+       const write = 1, read = 2, shrink = 3, worker = 4; (globalThis as any).used = [write, read, shrink, worker];
+       let turns = 0; const t = () => { turns++; setImmediate(t).unref(); }; setImmediate(t);
+       const p = await writePng(new Uint8Array(640 * 360 * 4).fill(255), 640, 360);
+       const wrote = turns; const r = await readPng(p, 320);
+       console.log(JSON.stringify([wrote > 0, turns > wrote, r.width, r.data[0]]));`,
+    );
+    const out = path.join(dir, 'b.mjs');
+    await build({
+      entryPoints: [entry],
+      outfile: out,
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      minifySyntax: true,
+      minifyWhitespace: true,
+      banner: { js: "import { createRequire as __r } from 'node:module'; const require = __r(import.meta.url);" },
+    });
+    assert.deepEqual(JSON.parse(execFileSync(process.execPath, [out], { encoding: 'utf8', timeout: 20_000 })), [true, true, 320, 255]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a file is read once, beside the server, and probeMedia then answers without running a program', async () => {
+  const f = clip(tmp(), 'a.mp4');
+  const ahead = await beside(Promise.all([readAhead([f]), readAhead([f])]));
+  assert.ok(ahead.turns > 0);
+  const PATH = process.env.PATH;
+  process.env.PATH = '';
+  try {
+    assert.deepEqual([probeMedia(f).duration, probeMedia(f).video?.fps], [2, 25]);
+    // a file that changed is read again
+    fs.utimesSync(f, new Date(), new Date(Date.now() + 5000));
+    assert.throws(() => probeMedia(f), /ffprobe/);
+  } finally {
+    process.env.PATH = PATH;
+  }
+  assert.equal(probeMedia(f).duration, 2);
+  const bad = path.join(path.dirname(f), 'bad.mp4');
+  fs.writeFileSync(bad, 'no video');
+  await readAhead([bad, path.join(path.dirname(f), 'missing.mp4')]);
+  assert.throws(() => probeMedia(bad), /bad\.mp4: ffprobe cannot read it/);
+});
+
+test('a still is drawn beside the server, from a file or from bytes', async () => {
+  const f = clip(tmp(), 'a.mp4');
+  const still = await beside(stillOf({ file: f }, { at: 1, width: 160, format: 'png' }));
+  assert.ok(still.turns > 0);
+  assert.equal(pngWidth(still.answer), 160);
+  const again = await stillOf({ bytes: still.answer }, { width: 80, format: 'png' });
+  assert.equal(pngWidth(again), 80);
+  // more than a pipe holds, to a run that stops reading it early
+  await runFfmpegBytes(
+    'ffmpeg',
+    ['-v', 'error', '-f', 'rawvideo', '-s', '16x16', '-pix_fmt', 'rgba', '-i', 'pipe:0', '-frames:v', '1', '-f', 'rawvideo', 'pipe:1'],
+    {
+      input: new Uint8Array(8 << 20),
+    },
+  );
+  await assert.rejects(stillOf({ bytes: Buffer.from('nothing') }, { format: 'png' }), /ffmpeg/);
+});
+
+test('a project read by several listings at once keeps what each of them worked out', async () => {
+  const dir = tmp();
+  const files = ['media/a.mp4', 'media/deep/b.mp4'].map((n) => clip(dir, n));
+  const listed = await readReferences(dir, [path.join(dir, 'gone.mp4')]);
+  assert.deepEqual(
+    listed.map((r) => [r.path, r.duration, r.fps]),
+    [
+      ['media/a.mp4', 2, 25],
+      ['media/deep/b.mp4', 2, 25],
+    ],
+  );
+  const out = path.join(dir, 'out');
+  const [x, y] = [placeholders(out), placeholders(out)];
+  const [p, same, q] = await Promise.all([x.get(files[0]!, 0.8), y.get(files[0]!, 0.8), y.get(files[1]!, 1.6)]);
+  assert.ok(p && q);
+  assert.equal(same, p);
+  y.save();
+  x.save();
+  const later = placeholders(out);
+  assert.deepEqual([later.peek(files[0]!), later.peek(files[1]!)], [p, q]);
+});

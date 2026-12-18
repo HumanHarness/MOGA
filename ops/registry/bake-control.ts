@@ -1,19 +1,29 @@
 import { fitStops } from '../../core/fit-keys.ts';
+import { coded } from '../../core/error-code.ts';
 import { recordingSource } from '../../core/performance-keys.ts';
 import { inlineTarget, mappedTime } from '../../core/tool-panel.ts';
 import { findElement } from '../../core/tsx-attr.ts';
+import type { TsxTree } from '../../core/tsx-tree.ts';
 import type { Stop } from '../../core/tsx-values.ts';
-import { controlTracks, type ControlTrack } from '../tsx-compile.ts';
+import { controlTracks, expressionTracks, type ControlTrack } from '../tsx-compile.ts';
 import { prepareTsxAttrs, readTsx } from '../tsx-nodes.ts';
 import { createHash } from 'node:crypto';
 
-type Input = {
-  path: string;
+/** How keys are made: exact holds by default, every active frame, or a fit within each attribute's absolute tolerance. */
+type Options = { before?: string; perFrame?: boolean; tolerances?: Record<string, number> };
+
+/** One target of a preview. `why` says why a fit fell back to exact holds: too long to fit, or it missed its tolerance. */
+export type BakeTarget = {
   element: string;
-  control: number;
-  before?: string;
-  perFrame?: boolean;
-  tolerances?: Record<string, number>;
+  attr: string;
+  keys: number;
+  sampled: number;
+  first: number;
+  offset: number;
+  maxError: number;
+  worstFrame: number;
+  fallback: boolean;
+  why?: 'long' | 'missed';
 };
 
 // A hold extends until the next change. Drop repeated samples without turning a step into a ramp.
@@ -50,58 +60,59 @@ function fitted({ values, offset }: ControlTrack, fps: number, tolerance: number
   return stops;
 }
 
-export async function bakePlan(dir: string, input: Input) {
-  const { path: file, element, control, tolerances = {}, perFrame = false } = input;
-  if (perFrame && Object.keys(tolerances).length) throw Error('Choose perFrame or tolerances');
-  const { text, tree } = readTsx(dir, file);
-  const sampled = await controlTracks(dir, file, element, text);
-  const { fps, tracks } = sampled;
-  const before = createHash('sha256')
-    .update(JSON.stringify([file, sampled.sources, element, control, perFrame, Object.entries(tolerances).sort()]))
-    .digest('hex');
-  if (input.before !== undefined && input.before !== before) throw Error('Control target changed');
-  if (inlineTarget(file, tree, element, control)?.binding?.owner === undefined) throw Error('Choose an independent composition or layer control');
-  if (!tracks.length) throw Error('No linked expressions to bake');
-  for (const key of Object.keys(tolerances)) if (!tracks.some((t) => t.attr === key)) throw Error('No linked attribute ' + key);
+/** The node a compiler path names, qualified with the composition id, when keys written there play on its clock. */
+function destination(tree: TsxTree, element: string, attr: string) {
   const root = tree.root[0]!;
+  // Compiler paths omit the composition id. Qualify them before looking up repeated node ids.
+  const full = root.id + '/' + element;
+  const found = findElement(tree, full);
+  if ('why' in found || found.path.slice(1).join('/') !== element || !Object.hasOwn(found.el.attrs, attr))
+    throw coded('bake/missing', { element, attr }, 'Missing or ambiguous control destination');
+  const parent = root.children.find((e) => e.id === found.path[1]);
+  if (
+    !parent ||
+    !(found.path.length === 2 || (found.path.length === 3 && parent.tag === 'Layer' && found.el.attrs.start === undefined)) ||
+    [parent, found.el].some((e) => ['time', 'fps', 'speed', 'offset'].some((k) => e.attrs[k] !== undefined))
+  )
+    throw coded('bake/clock', { element }, 'Cannot bake on a remapped clock');
+  return { full, key: JSON.stringify([found.path, attr]) };
+}
+
+type Sampled = Awaited<ReturnType<typeof controlTracks>>;
+
+async function plan(dir: string, file: string, text: string, tree: TsxTree, sampled: Sampled, before: string, options: Options) {
+  const { tolerances = {}, perFrame = false } = options;
+  const { fps, tracks } = sampled;
+  if (options.before !== undefined && options.before !== before) throw coded('bake/changed', {}, 'Bake target changed since its preview');
+  if (!tracks.length) throw coded('bake/none', {}, 'No linked expressions to bake');
+  for (const key of Object.keys(tolerances)) if (!tracks.some((t) => t.attr === key)) throw Error('No linked attribute ' + key);
   const seen = new Set<string>();
   const channels = tracks.map((track) => {
-    // Compiler paths omit the composition id. Qualify them before looking up repeated node ids.
-    const full = root.id + '/' + track.element;
-    const found = findElement(tree, full);
-    if ('why' in found || found.path.slice(1).join('/') !== track.element || !Object.hasOwn(found.el.attrs, track.attr))
-      throw Error('Missing or ambiguous control destination');
-    const parent = root.children.find((e) => e.id === found.path[1]);
-    if (
-      !parent ||
-      !(found.path.length === 2 || (found.path.length === 3 && parent.tag === 'Layer' && found.el.attrs.start === undefined)) ||
-      [parent, found.el].some((e) => ['time', 'fps', 'speed', 'offset'].some((k) => e.attrs[k] !== undefined))
-    )
-      throw Error('Cannot bake on a remapped clock');
-    const key = JSON.stringify([found.path, track.attr]);
-    if (seen.has(key)) throw Error('Ambiguous control destination');
+    const { full, key } = destination(tree, track.element, track.attr);
+    if (seen.has(key)) throw coded('bake/missing', { element: track.element, attr: track.attr }, 'Ambiguous control destination');
     seen.add(key);
     const tolerance = tolerances[track.attr] ?? 0;
     const exact = holds(track, fps, perFrame);
     // The greedy fit can take quadratic work. Longer channels keep exact holds.
-    const limited = tolerance > 0 && track.values.length > 512;
-    const fit = !limited && tolerance > 0 ? fitted(track, fps, tolerance) : [];
+    const long = tolerance > 0 && track.values.length > 512;
+    const fit = !long && tolerance > 0 ? fitted(track, fps, tolerance) : [];
     const stops = fit.length && fit.length < exact.length ? fit : exact;
-    return { track, full, tolerance, exact, stops, fallback: limited };
+    const why = (long ? 'long' : undefined) as BakeTarget['why'];
+    return { track, full, tolerance, exact, stops, why };
   });
 
   for (let pass = 0; pass < 2; pass++) {
     const edit = prepareTsxAttrs(dir, file, (_, base) => {
-      if (base !== text) throw Error('Control target changed');
+      if (base !== text) throw coded('bake/changed', {}, 'Bake target changed since its preview');
       return channels.map(({ full, track, stops }) => ({ element: full, attr: track.attr, value: recordingSource(stops).value }));
     });
     const checked = sampled.verify(edit.text);
     let retry = false;
-    const targets = channels.map((channel, index) => {
-      const { track, tolerance, stops, exact, fallback } = channel;
-      const { element, attr, first, values } = track;
+    const targets = channels.map((channel, index): BakeTarget => {
+      const { track, tolerance, stops, exact, why } = channel;
+      const { element, attr, first, offset, values } = track;
       const actual = checked[index];
-      if (actual.first !== first || actual.values.length !== values.length) throw Error('Control window changed');
+      if (actual.first !== first || actual.values.length !== values.length) throw coded('bake/changed', {}, 'Bake window changed since its preview');
       let maxError = 0,
         worstFrame = first;
       for (let i = 0; i < values.length; i++) {
@@ -112,12 +123,12 @@ export async function bakePlan(dir: string, input: Input) {
         }
       }
       if (maxError > tolerance) {
-        if (stops === exact) throw Error(`Cannot preserve ${element}.${attr} at frame ${worstFrame}`);
+        if (stops === exact) throw coded('bake/unverified', { element, attr, frame: worstFrame }, `Cannot preserve ${element}.${attr} at frame ${worstFrame}`);
         channel.stops = exact;
-        channel.fallback = true;
+        channel.why = 'missed';
         retry = true;
       }
-      return { element, attr, keys: stops.length, sampled: values.length, first, maxError, worstFrame, fallback };
+      return { element, attr, keys: stops.length, sampled: values.length, first, offset, maxError, worstFrame, fallback: !!why, ...(why ? { why } : {}) };
     });
     if (!retry)
       return {
@@ -128,5 +139,38 @@ export async function bakePlan(dir: string, input: Input) {
         },
       };
   }
-  throw Error('Cannot verify control keys');
+  throw coded('bake/unverified', { element: '', attr: '', frame: undefined }, 'Cannot verify control keys');
+}
+
+// The revision covers every imported file, so a change to the source, a dependency or the project's configuration
+// refuses an old preview, as does a change of target or options.
+const revision = (parts: unknown[]) => createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+
+/** Every independent expression one control drives, baked together or not at all. Its input keys stay. */
+export async function bakePlan(dir: string, input: { path: string; element: string; control: number } & Options) {
+  const { path: file, element, control, tolerances = {}, perFrame = false } = input;
+  if (perFrame && Object.keys(tolerances).length) throw Error('Choose perFrame or tolerances');
+  const { text, tree } = readTsx(dir, file);
+  const sampled = await controlTracks(dir, file, element, text);
+  const before = revision([file, sampled.sources, element, control, perFrame, Object.entries(tolerances).sort()]);
+  if (inlineTarget(file, tree, element, control)?.binding?.owner === undefined) throw Error('Choose an independent composition or layer control');
+  return plan(dir, file, text, tree, sampled, before, input);
+}
+
+/** One numeric expression, alone: other attributes reading the same inputs stay live. */
+export async function bakeExpressionPlan(
+  dir: string,
+  input: { path: string; element: string; attr: string; tolerance?: number } & Omit<Options, 'tolerances'>,
+) {
+  const { path: file, attr, tolerance, perFrame = false } = input;
+  if (perFrame && tolerance) throw Error('Choose perFrame or tolerance');
+  const { text, tree } = readTsx(dir, file);
+  const found = findElement(tree, input.element);
+  if ('why' in found) throw coded('bake/missing', { element: input.element, attr }, found.why);
+  if (!Object.hasOwn(found.el.attrs, attr))
+    throw coded('bake/not_expression', { element: input.element, attr }, `${input.element}.${attr} is not written on it`);
+  const element = found.path.slice(1).join('/');
+  const sampled = await expressionTracks(dir, file, [[element, attr]], text);
+  const before = revision([file, sampled.sources, element, attr, perFrame, tolerance ?? 0]);
+  return plan(dir, file, text, tree, sampled, before, { before: input.before, perFrame, tolerances: tolerance ? { [attr]: tolerance } : {} });
 }

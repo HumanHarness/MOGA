@@ -7,7 +7,7 @@ import { loadToolPanel } from './tool-panel';
 import { effect } from 'nsh';
 import { base, rpc, stillInProject, working } from '../api';
 import { here, perScope } from '../scope';
-import { paramWrites } from '../timeline-read';
+import { paramWrites, previewRevision } from '../timeline-read';
 import { asset, chat, composition, follow, info, loadVersions, openTab, refresh, reviseProject, tabs, tell, timeline, versions } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { usesStageComponent } from './preview-stage';
@@ -115,6 +115,9 @@ function changed(file: string) {
   // a token made, set or deleted: the tokens panel, the presets and the tuned values read them again
   if (f === 'moga.json' || f.startsWith('assets/') || f.startsWith('media/luts/')) paramWrites.update((n) => n + 1);
   if (f.startsWith('tokens') || f === 'moga.json') reloadTokens();
+  // the project's working colour space is in moga.json (docs/decisions/colour.md#project-colour), and the stage takes it
+  // with its source: a change to it (here, from an agent or another device) is drawn again, over the frame on screen
+  if (f === 'moga.json') previewRevision.update((n) => n + 1);
   // the first film made in a project with nothing open (an agent started from the start screen) comes up on its own
   const made = /^compositions\/([^/]+)\.json$/.exec(f);
   if (made && info()?.compositions.length === 0 && !tabs().length) openTab({ kind: 'composition', name: made[1]! });

@@ -10,7 +10,7 @@ Status: v0, December 2026. The names below are what MOGA ships today; a later ve
 
 ## Blending in a MOGA TSX composition
 
-`<Composition blend="linear">` blends layers in linear light (default). Choose `blend="srgb"` to match browser opacity, layer blend modes and antialiased edges. A nested composition inherits the parent's choice when omitted. An explicit choice applies inside it, then the parent blends the result as one layer. Blur and glow stay in linear light. On a layer or Group, `blend` selects `normal`, `multiply`, `screen`, `add`, `overlay` or `softLight`. Overlay multiplies over dark channels and screens over light ones. Soft light uses the top colour to darken or lighten the backdrop more gently.
+`<Composition blend="linear">` blends layers in linear light (default). Choose `blend="srgb"` to match browser opacity, layer blend modes and antialiased edges. A nested composition inherits the parent's choice when omitted. An explicit choice applies inside it, then the parent blends the result as one layer. Blur and glow stay in linear light. On a layer or Group, `blend` selects `normal`, `multiply`, `screen`, `add`, `overlay`, `softLight`, `hardLight`, `difference`, `exclusion`, `darken`, `lighten`, `colorDodge`, `colorBurn`, `subtract`, `divide`, `hue`, `saturation`, `color` or `luminosity`. Overlay multiplies over dark channels and screens over light ones. Soft light uses the top colour to darken or lighten the backdrop more gently. The rest follow the W3C Compositing and Blending definitions (subtract and divide as After Effects has them); hue, saturation, color and luminosity mix the top's hue, saturation or luminance with the backdrop's.
 
 ## Card shadows in a MOGA TSX composition
 

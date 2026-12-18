@@ -435,8 +435,9 @@ pub struct Filter {
 }
 
 /// A colour grade, as core/grade.ts defines it: white balance and exposure in linear light, contrast about mid grey,
-/// saturation against Rec. 709 luma, back to display values, then the LUT (.cube, display values in), and `mix` (the
-/// element's opacity) mixes the graded picture over the untouched one. Neutral values change nothing.
+/// saturation against Rec. 709 luma, back to display values, then levels, the master curve, a threshold, a gradient map
+/// and the LUT (.cube, display values in), and `mix` (the element's opacity) mixes the graded picture over the untouched
+/// one. Neutral values change nothing.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Grade {
@@ -457,6 +458,27 @@ pub struct Grade {
     pub lut_mix: f64,
     #[serde(default = "one")]
     pub mix: f64,
+    /// levels, on display values (After Effects' Levels): the input range stretched to the output range, its middle
+    /// raised to 1 / gamma
+    #[serde(default)]
+    pub input_black: f64,
+    #[serde(default = "one")]
+    pub input_white: f64,
+    #[serde(default = "one")]
+    pub gamma: f64,
+    #[serde(default)]
+    pub output_black: f64,
+    #[serde(default = "one")]
+    pub output_white: f64,
+    /// the master curve: [in, out] points on display values, joined by a monotone cubic (core/grade.ts curveTable)
+    #[serde(default)]
+    pub curve: Vec<[f64; 2]>,
+    /// Rec. 709 luma at or past it is white, below it black
+    #[serde(default)]
+    pub threshold: Option<f64>,
+    /// stops (place 0 to 1, straight sRGB) that a pixel's luma picks its colour from, through each stop's alpha
+    #[serde(default)]
+    pub gradient_map: Vec<(f64, [f32; 4])>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -478,6 +500,48 @@ pub enum LayerBlend {
     Overlay,
     #[serde(rename = "softLight")]
     SoftLight,
+    Difference,
+    Exclusion,
+    Darken,
+    Lighten,
+    #[serde(rename = "colorDodge")]
+    ColorDodge,
+    #[serde(rename = "colorBurn")]
+    ColorBurn,
+    #[serde(rename = "hardLight")]
+    HardLight,
+    Subtract,
+    Divide,
+    Hue,
+    Saturation,
+    Color,
+    Luminosity,
+}
+
+impl LayerBlend {
+    /// Whether this mode reads the backdrop in a shader (it has no fixed-function blend): its code there, as
+    /// shaders.wgsl `blend_mode` reads it.
+    pub fn backdrop_code(self) -> Option<f32> {
+        use LayerBlend::*;
+        Some(match self {
+            Normal | Multiply | Screen | Add => return None,
+            Overlay => 0.,
+            SoftLight => 1.,
+            Difference => 2.,
+            Exclusion => 3.,
+            Darken => 4.,
+            Lighten => 5.,
+            ColorDodge => 6.,
+            ColorBurn => 7.,
+            HardLight => 8.,
+            Subtract => 9.,
+            Divide => 10.,
+            Hue => 11.,
+            Saturation => 12.,
+            Color => 13.,
+            Luminosity => 14.,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
