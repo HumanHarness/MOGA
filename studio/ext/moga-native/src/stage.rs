@@ -682,7 +682,6 @@ impl Stage {
     fn play_sounds(&mut self, sounds: &[moga_gpu::mix::Sound]) {
         if self.speaker.is_none() && !sounds.is_empty() && !self.mute {
             self.speaker = Speaker::new();
-            // a machine with no output device is not asked again each load
             self.mute = self.speaker.is_none();
             if let (Some(speaker), Some(v)) = (&self.speaker, self.volume) {
                 speaker.volume(v);
@@ -1048,6 +1047,11 @@ impl GpuRenderer for Stage {
         }
         self.answer(&mut events);
         let t = self.now(frame.time(), &mut events);
+        // a machine with no output device reads no samples, and is not asked again each load
+        if self.speaker.as_ref().is_some_and(Speaker::silent) {
+            self.speaker = None;
+            self.mute = true;
+        }
         if let Some(speaker) = &self.speaker {
             // the sound plays on from where the film is now, held while paused or while exact playing is behind
             speaker.at(
