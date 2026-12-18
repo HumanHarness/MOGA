@@ -16,7 +16,7 @@ use bytemuck::{Pod, Zeroable};
 use kurbo::Affine;
 
 use crate::colour::Output;
-use crate::scene::{BlendSpace, MaskMode};
+use crate::scene::{BlendSpace, LayerBlend, MaskMode};
 use crate::{Op, PicturePrim, Prims, Rgba};
 
 /// The default output format for the present shader.
@@ -98,6 +98,8 @@ struct LayerData {
     warp0: [f32; 4],
     warp1: [f32; 4],
     warp2: [f32; 4],
+    /// The backdrop crop origin and whether to use soft light instead of overlay.
+    backdrop: [f32; 4],
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -114,7 +116,7 @@ struct Open {
     opacity_only: bool,
     target: usize,
     layer: LayerData,
-    mode: usize,
+    mode: LayerBlend,
     stage: Stage,
     /// Gaussian blur, standard deviation in screen px
     blur: f32,
@@ -174,6 +176,8 @@ enum Kind {
     Layer(usize, usize),
     /// as Layer, through the mask in a separate target
     Masked(usize, usize, usize),
+    /// A blend that reads the backdrop, with source, optional mask and backdrop targets.
+    Blend(usize, Option<usize>, usize),
     /// a picture, sampled from the texture of this picture id
     Picture(u64),
     /// one direction of a Gaussian blur, read from the texture at this target
@@ -182,7 +186,7 @@ enum Kind {
     Filter(usize),
 }
 
-/// A plain layer draw from an encoded attachment to a linear one.
+/// A plain layer draw, converting only if the two attachment spaces differ.
 fn resolve(
     passes: &mut Vec<Pass>,
     layers: &mut Vec<LayerData>,
@@ -281,6 +285,7 @@ pub struct Renderer {
     /// by blend mode: normal, multiply, screen, add
     layers: [wgpu::RenderPipeline; 4],
     masked: [wgpu::RenderPipeline; 4],
+    blend: wgpu::RenderPipeline,
     pictures: wgpu::RenderPipeline,
     blur: wgpu::RenderPipeline,
     group2: wgpu::BindGroupLayout,
@@ -534,6 +539,12 @@ impl Renderer {
         ];
         let layers = blends.map(|b| pipeline(&with_layer, "layer_vs", "layer_fs", WORK, b));
         let masked = blends.map(|b| pipeline(&with_mask, "layer_vs", "masked_fs", WORK, b));
+        let with_backdrop = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[Some(&group0), Some(&group1), Some(&group1), Some(&group1)],
+            immediate_size: 0,
+        });
+        let blend = pipeline(&with_backdrop, "layer_vs", "blend_fs", WORK, None);
         let pictures = pipeline(&with_picture, "picture_vs", "picture_fs", WORK, over);
         let blur = pipeline(&with_layer, "layer_vs", "blur_fs", WORK, None);
         let presents = [output, FORMAT]
@@ -555,6 +566,7 @@ impl Renderer {
             paths,
             layers,
             masked,
+            blend,
             pictures,
             blur,
             group2,
@@ -999,7 +1011,7 @@ impl Renderer {
                         layer: l,
                         blur: *blur,
                         area: EMPTY,
-                        mode: *mode as usize,
+                        mode: *mode,
                         stage: if mask.is_some() {
                             Stage::Mask
                         } else {
@@ -1117,10 +1129,6 @@ impl Renderer {
                         } else {
                             o.target
                         };
-                    let kind = match mask {
-                        Some(mask) => Kind::Masked(target, mask, o.mode),
-                        None => Kind::Layer(target, o.mode),
-                    };
                     let scratch = targets.len();
                     if shows && (filter.is_some() || o.blur > 0.0) {
                         targets.push(targets[target].scratch());
@@ -1182,6 +1190,24 @@ impl Renderer {
                         }
                     }
                     let parent = open.last().map_or(root, |p| p.target);
+                    let kind =
+                        if shows && matches!(o.mode, LayerBlend::Overlay | LayerBlend::SoftLight) {
+                            // The parent cannot be sampled while it is attached. Save only the affected
+                            // pixels in its own blending space. Filter and blur scratch is free again.
+                            let backdrop = targets.len();
+                            targets.push(Target {
+                                area: l.bounds,
+                                blend_space: targets[parent].blend_space,
+                                ..targets[target].scratch()
+                            });
+                            resolve(&mut passes, &mut layers, parent, backdrop, l.bounds);
+                            l.backdrop[2] = f32::from(o.mode == LayerBlend::SoftLight);
+                            Kind::Blend(target, mask, backdrop)
+                        } else if let Some(mask) = mask {
+                            Kind::Masked(target, mask, o.mode as usize)
+                        } else {
+                            Kind::Layer(target, o.mode as usize)
+                        };
                     let kind = if self.layer_batching
                         && shows
                         && let Some(shared) =
@@ -1346,6 +1372,12 @@ impl Renderer {
                         rp.set_pipeline(&self.masked[*mode]);
                         rp.set_bind_group(1, &surface(*d).read, &[]);
                         rp.set_bind_group(2, &surface(*mask).read, &[]);
+                    }
+                    Kind::Blend(d, mask, backdrop) => {
+                        rp.set_pipeline(&self.blend);
+                        rp.set_bind_group(1, &surface(*d).read, &[]);
+                        rp.set_bind_group(2, &surface(mask.unwrap_or(*d)).read, &[]);
+                        rp.set_bind_group(3, &surface(*backdrop).read, &[]);
                     }
                     Kind::Picture(id) => {
                         rp.set_pipeline(&self.pictures);

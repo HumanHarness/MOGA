@@ -53,6 +53,7 @@ use oxc_span::{GetSpan, SourceType, Span};
 use serde::Serialize;
 
 use crate::eval::tokens::{self, Scheme, Theme};
+use crate::paint::KeySpace;
 use crate::parse::{composition_rate, frame_seconds, number, string_number, time};
 use crate::scene::{BlendSpace, Frame, Item, LayerBlend, MaskMode, Place};
 use crate::taper::Taper;
@@ -1995,8 +1996,7 @@ pub enum Param {
     Expr(Program),
     /// inside a component: a string or colour parameter, by its index, filled in by each instance
     Arg(usize),
-    /// colour keyframes: (time, premultiplied sRGB), blended in a straight line between them
-    Colors(Vec<(f64, KeyColor, Ease, String)>),
+    Colors(Vec<ColorKey>),
     Steps(Vec<(f64, Value)>),
     /// path data with numbers worked out in it: `` d={`M${ax},${ay} Q${cx},${cy} ${bx},${by}`} ``
     PathOf(Arc<PathOf>),
@@ -2082,6 +2082,16 @@ pub fn collapse_spaces(text: &str) -> String {
         }
     }
     out
+}
+
+/// The easing and colour space apply to the segment ending at this key.
+#[derive(Debug, Clone)]
+pub struct ColorKey {
+    pub at: f64,
+    pub raw: String,
+    value: KeyColor,
+    ease: Ease,
+    space: KeySpace,
 }
 
 /// A colour or gradient key. Resolve tokens in the scheme and theme being drawn.
@@ -2785,7 +2795,10 @@ fn retimed(p: &Param, s: Start) -> Param {
         Param::Expr(q) => Param::Expr(program(q)),
         Param::Colors(v) => Param::Colors(
             v.iter()
-                .map(|(at, c, e, w)| (s.later(*at), c.clone(), e.clone(), w.clone()))
+                .map(|key| ColorKey {
+                    at: s.later(key.at),
+                    ..key.clone()
+                })
                 .collect(),
         ),
         Param::Steps(v) => {
@@ -4145,7 +4158,14 @@ const TRACK: &[Spec] = &[
 const EASES: &[&str] = &["hold", "linear", "smooth", "bezier", "in", "out", "inOut"];
 const ALIGNS: &[&str] = &["left", "center", "right"];
 const ORDERS: &[&str] = &["start", "end", "center", "edges", "random"];
-const BLENDS: &[&str] = &["normal", "multiply", "screen", "add"];
+const BLENDS: &[&str] = &[
+    "normal",
+    "multiply",
+    "screen",
+    "add",
+    "overlay",
+    "softLight",
+];
 const MASKS: &[&str] = &["alpha", "luma", "inverse"];
 const SPLITS: &[&str] = &["chars", "words", "auto", "lines"];
 /// a group is a container: its own time (from `start`, for `duration`, at `speed`, from `offset` into its children's
@@ -7572,7 +7592,10 @@ impl Compiler<'_, '_> {
                     Type::BlendSpace => {
                         (&["linear", "srgb"], "composition blend is linear or srgb")
                     }
-                    Type::Blend => (BLENDS, "blend is normal, multiply, screen or add"),
+                    Type::Blend => (
+                        BLENDS,
+                        "blend is normal, multiply, screen, add, overlay or softLight",
+                    ),
                     Type::Theme => (&["light", "dark"], "theme is light or dark"),
                     Type::Seed => (
                         &tokens::SEEDS,
@@ -9677,6 +9700,7 @@ impl Compiler<'_, '_> {
         for item in &arr.elements {
             let mut raw = String::new();
             let mut curve = Ease::Linear;
+            let mut space = None;
             let (mut at, mut value) = (None, None);
             if let Some(Expression::ObjectExpression(o)) = item.as_expression().map(unparen) {
                 for prop in &o.properties {
@@ -9718,6 +9742,27 @@ impl Compiler<'_, '_> {
                                 }
                             }
                         }
+                        "colorSpace" => {
+                            let name = match v {
+                                Expression::StringLiteral(s) => s.value.as_str(),
+                                _ => None,
+                            };
+                            space = match (space, name) {
+                                (None, Some("oklab")) => Some(KeySpace::Oklab),
+                                (None, Some("lch")) => Some(KeySpace::Lch),
+                                _ => {
+                                    self.error(
+                                        "bad-keyframe",
+                                        "a colour key takes one colorSpace, \"oklab\" or \"lch\"",
+                                        v.span(),
+                                        Some(el),
+                                        Some(spec.name),
+                                        None,
+                                    );
+                                    return None;
+                                }
+                            };
+                        }
                         "ease" => {
                             curve = self.ease(v, el, spec, path)?;
                             if curve == Ease::Bezier {
@@ -9735,7 +9780,7 @@ impl Compiler<'_, '_> {
                         _ => {
                             self.error(
                                 "bad-keyframe",
-                                "a colour key takes at, value and ease",
+                                "a colour key takes at, value, ease and colorSpace",
                                 v.span(),
                                 Some(el),
                                 Some(spec.name),
@@ -9747,7 +9792,13 @@ impl Compiler<'_, '_> {
                 }
             }
             match (at, value) {
-                (Some(a), Some(v)) => out.push((a, v, curve, raw)),
+                (Some(a), Some(v)) => out.push(ColorKey {
+                    at: a,
+                    value: v,
+                    ease: curve,
+                    raw,
+                    space: space.unwrap_or_default(),
+                }),
                 _ => {
                     self.error(
                         "bad-keyframe",
@@ -9761,8 +9812,8 @@ impl Compiler<'_, '_> {
                 }
             }
         }
-        out.sort_by(|a, b| a.0.total_cmp(&b.0));
-        if out.is_empty() || out.windows(2).any(|k| k[0].0 == k[1].0) {
+        out.sort_by(|a, b| a.at.total_cmp(&b.at));
+        if out.is_empty() || out.windows(2).any(|k| k[0].at == k[1].at) {
             self.error(
                 "bad-keyframe",
                 "give at least one colour key and distinct times",
@@ -9774,7 +9825,7 @@ impl Compiler<'_, '_> {
             return None;
         }
         for pair in out.windows(2) {
-            let compatible = match (&pair[0].1, &pair[1].1) {
+            let compatible = match (&pair[0].value, &pair[1].value) {
                 (KeyColor::Gradient(a), KeyColor::Gradient(b)) => a.compatible(b),
                 (KeyColor::Gradient(_), _) | (_, KeyColor::Gradient(_)) => {
                     Err("a gradient key cannot be mixed with a solid colour key")
@@ -12434,19 +12485,18 @@ impl Node {
                 self.color_of(Some(if pick { a } else { b }), t)
             }
             Some(Param::Colors(keys)) => {
-                let i = keys.partition_point(|k| k.0 <= t.t).saturating_sub(1);
+                let i = keys.partition_point(|k| k.at <= t.t).saturating_sub(1);
                 let a = keys.get(i)?;
-                let c = if let Some(b) = keys.get(i + 1).filter(|_| t.t > a.0) {
-                    let u = ease(&b.2, (t.t - a.0) / (b.0 - a.0).max(1e-9))?.clamp(0., 1.);
-                    if let Some(g) = a.1.gradient(&a.3) {
-                        return Some(g.mix(&a.3, b.1.gradient(&b.3)?.as_ref(), u));
+                let c = if let Some(b) = keys.get(i + 1).filter(|_| t.t > a.at) {
+                    let u = ease(&b.ease, (t.t - a.at) / (b.at - a.at).max(1e-9))?.clamp(0., 1.);
+                    if let Some(g) = a.value.gradient(&a.raw) {
+                        return Some(g.mix(&a.raw, b.value.gradient(&b.raw)?.as_ref(), u, b.space));
                     }
-                    let (ca, cb) = (a.1.rgba()?, b.1.rgba()?);
-                    std::array::from_fn(|n| ca[n] + (cb[n] - ca[n]) * u as f32)
-                } else if matches!(a.1, KeyColor::Gradient(_)) {
-                    return Some(shown(&a.3));
+                    b.space.mix(a.value.rgba()?, b.value.rgba()?, u as f32)
+                } else if matches!(a.value, KeyColor::Gradient(_)) {
+                    return Some(shown(&a.raw));
                 } else {
-                    a.1.rgba()?
+                    a.value.rgba()?
                 };
                 if c[3] <= 0.0 {
                     return Some("transparent".into());
@@ -13491,17 +13541,23 @@ impl Node {
         self.paint_plane(t, cx, items, false);
     }
 
+    fn layer_blend(&self, t: At) -> LayerBlend {
+        match self.str_at("blend", t.t).as_deref() {
+            Some("multiply") => LayerBlend::Multiply,
+            Some("screen") => LayerBlend::Screen,
+            Some("add") => LayerBlend::Add,
+            Some("overlay") => LayerBlend::Overlay,
+            Some("softLight") => LayerBlend::SoftLight,
+            _ => LayerBlend::Normal,
+        }
+    }
+
     fn paint_plane(&self, t: At, cx: &Cx, items: &mut Vec<Item>, projected: bool) {
         let start = items.len();
         // an element blended on its own is drawn in a layer of its own with that blend, as a group of one is
         let blend = match self.kind {
             Kind::Group => LayerBlend::Normal,
-            _ => match self.str_at("blend", t.t).as_deref() {
-                Some("multiply") => LayerBlend::Multiply,
-                Some("screen") => LayerBlend::Screen,
-                Some("add") => LayerBlend::Add,
-                _ => LayerBlend::Normal,
-            },
+            _ => self.layer_blend(t),
         };
         let own = blend != LayerBlend::Normal;
         if own {
@@ -13868,12 +13924,7 @@ impl Node {
             }
             Kind::Group => {
                 let local = self.group_time(t);
-                let blend = match self.str_at("blend", t.t).as_deref() {
-                    Some("multiply") => LayerBlend::Multiply,
-                    Some("screen") => LayerBlend::Screen,
-                    Some("add") => LayerBlend::Add,
-                    _ => LayerBlend::Normal,
-                };
+                let blend = self.layer_blend(t);
                 let mask = match self.str("mask").as_deref() {
                     Some("alpha") => Some(MaskMode::Alpha),
                     Some("luma") => Some(MaskMode::Luma),
@@ -18578,6 +18629,56 @@ export default (
             other => panic!("path data, not {other:?}"),
         };
         assert_eq!((width(0), width(1)), (10.0, 40.0));
+    }
+
+    #[test]
+    fn the_incoming_key_selects_the_space_for_solids_and_each_gradient_stop() {
+        let src = r#"export default (
+          <Composition id="film" width={200} height={100} fps={30} duration={5}>
+            <Rect id="r" fill={[
+              {at:"60f",value:"blue",colorSpace:"oklab"},
+              {at:0,value:"red"},
+              {at:3,value:"red"},
+              {at:4,value:"blue",ease:"hold",colorSpace:"lch"}]}
+              stroke={[
+              {at:0,value:"linear-gradient(red 0%, transparent)"},
+              {at:2,value:"linear-gradient(blue 20%, red)",colorSpace:"oklab"}]} />
+            <Text id="t" text="MOGA" color={[
+              {at:0,value:"transparent"}, {at:2,value:"blue",colorSpace:"lch"}]} />
+          </Composition>);"#;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let c = out.comp.unwrap();
+        let fill = |t: f64| c.nodes[0].color("fill", At::from(t)).unwrap();
+        assert_eq!(fill(1.), "rgba(140, 83, 162, 1)");
+        assert_eq!(fill(2.), "rgba(0, 0, 255, 1)");
+        assert_eq!(fill(2.5), "rgba(128, 0, 128, 1)");
+        assert_eq!(fill(3.5), "rgba(255, 0, 0, 1)");
+        let css = c.nodes[0].color("stroke", At::from(1.)).unwrap();
+        let g = crate::paint::Gradient::parse(&css).unwrap();
+        assert_eq!(g.stops[0].0, 0.1);
+        assert_eq!(
+            g.stops[0].1.map(|v| (v * 255.).round() as u8),
+            [140, 83, 162, 255]
+        );
+        assert_eq!(
+            g.stops[1].1.map(|v| (v * 255.).round() as u8),
+            [255, 0, 0, 128]
+        );
+        assert_eq!(
+            c.nodes[1].color("color", At::from(1.)).unwrap(),
+            "rgba(0, 0, 255, 0.5)"
+        );
+        for bad in [r#""oklch""#, "2", r#""lch",colorSpace:"oklab""#] {
+            let out = compile(&src.replace(r#""oklab""#, bad));
+            assert!(
+                out.diagnostics
+                    .iter()
+                    .any(|d| d.code == "bad-keyframe" && d.message.contains("colorSpace")),
+                "{:?}",
+                out.diagnostics
+            );
+        }
     }
 
     #[test]

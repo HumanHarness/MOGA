@@ -68,6 +68,7 @@ struct LayerPrim {
   warp0: vec4<f32>,   // turned in depth: frame pixels to the flat layer's, row by row (warp2.w 1 when set)
   warp1: vec4<f32>,
   warp2: vec4<f32>,
+  backdrop: vec4<f32>, // crop origin xy, z selects soft light
 };
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -77,6 +78,7 @@ struct LayerPrim {
 @group(0) @binding(4) var<storage, read> layers: array<LayerPrim>;
 @group(1) @binding(0) var layer_tex: texture_2d<f32>;
 @group(2) @binding(0) var mask_tex: texture_2d<f32>;
+@group(3) @binding(0) var backdrop_tex: texture_2d<f32>;
 
 struct Out {
   @builtin(position) pos: vec4<f32>,
@@ -494,6 +496,10 @@ fn blur_fs(in: Out) -> @location(0) vec4<f32> {
 
 @fragment
 fn masked_fs(in: Out) -> @location(0) vec4<f32> {
+  return masked_color(in);
+}
+
+fn masked_color(in: Out) -> vec4<f32> {
   let frame_px = in.pos.xy + view.origin;
   let l = layers[in.index];
   let m = working_colour(load_at(mask_tex, frame_px - l.origins.zw), l.lut.w);
@@ -507,6 +513,33 @@ fn masked_fs(in: Out) -> @location(0) vec4<f32> {
     k = dot(m.rgb, vec3(0.2126, 0.7152, 0.0722));
   }
   return layer_color(in) * k;
+}
+
+// The separable blend sees straight channels in the parent composition's blending space.
+// Only the overlap uses it. The uncovered parts keep their own premultiplied colour.
+@fragment
+fn blend_fs(in: Out) -> @location(0) vec4<f32> {
+  let l = layers[in.index];
+  var src: vec4<f32>;
+  if (l.clip.w > 0.5) {
+    src = masked_color(in);
+  } else {
+    src = layer_color(in);
+  }
+  let dst = load_at(backdrop_tex, in.pos.xy + view.origin - l.backdrop.xy);
+  if (src.a <= 0.0) { return dst; }
+  if (dst.a <= 0.0) { return src; }
+  let b = dst.rgb / dst.a;
+  let s = src.rgb / src.a;
+  var mixed: vec3<f32>;
+  if (l.backdrop.z > 0.5) {
+    let d = select(sqrt(max(b, vec3(0.0))), ((16.0 * b - 12.0) * b + 4.0) * b, b <= vec3(0.25));
+    mixed = b + (2.0 * s - 1.0) * select(d - b, b * (1.0 - b), s <= vec3(0.5));
+  } else {
+    mixed = select(1.0 - 2.0 * (1.0 - b) * (1.0 - s), 2.0 * b * s, b <= vec3(0.5));
+  }
+  let rgb = src.rgb * (1.0 - dst.a) + dst.rgb * (1.0 - src.a) + mixed * src.a * dst.a;
+  return vec4(rgb, src.a + dst.a * (1.0 - src.a));
 }
 
 // The present pass: the working texture (RGBA16F) onto the output, one triangle over the frame. An 8-bit sRGB

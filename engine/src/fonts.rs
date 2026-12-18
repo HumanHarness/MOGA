@@ -10,6 +10,23 @@ use base64::Engine as _;
 
 use crate::{FaceInfo, Painter};
 
+/// Look up the shaped glyph, not just the tables on the face. A colour face can
+/// also have ordinary outlines, spaces and glyphs stored in a different format.
+pub(crate) fn unsupported_colour(data: &[u8], index: u32, glyph: u32) -> Option<&'static str> {
+    use skrifa::bitmap::{BitmapFormat, BitmapStrikes};
+    use skrifa::raw::TableProvider;
+    let font = skrifa::FontRef::from_index(data, index).ok()?;
+    let id = skrifa::GlyphId::new(glyph);
+    if font.svg().is_ok_and(|svg| svg.glyph_data(id).is_some()) {
+        return Some("OpenType-SVG");
+    }
+    let strikes = BitmapStrikes::with_format(&font, BitmapFormat::Cbdt)?;
+    strikes
+        .iter()
+        .any(|strike| strike.get(id).is_some())
+        .then_some("CBDT")
+}
+
 /// One `@font-face`: where its bytes are, and how the stage names it.
 #[derive(Debug, Clone)]
 pub struct Face {
