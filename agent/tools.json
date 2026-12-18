@@ -31,7 +31,7 @@
   "approved": {
     "cut": "Cutting many source ranges of a clip by editing the file means working out dozens of times by hand: in the A/B it was about 6 times slower and made more mistakes (PR 1891, agreed by Vain).",
     "find_silence": "Finding where a clip's sound is quiet needs its audio analysed, which no file edit can do; it gives cut its ranges (PR 1891, agreed by Vain).",
-    "studio_map": "Answering what MOGA can do, and where, needs the Studio's own map of panels, features and controls (studio/onboarding/features.yml with the controls parsed from the Studio); no file in the project holds it (PR 2019, pending the person's yes for feature/wgpu).",
-    "show_in_studio": "Showing the person a guided tour of the Studio, or a composition or asset in it, happens in their open Studio window; no file edit can do it (PR 2019, pending the person's yes for feature/wgpu)."
+    "studio_map": "Answering what MOGA can do, and where, needs the Studio's own map of panels, features and controls (studio/onboarding/features.yml with the controls parsed from the Studio); no file in the project holds it (PR 2019 and 2116, agreed by VeReach).",
+    "show_in_studio": "Showing the person a guided tour of the Studio, or a composition or asset in it, happens in their open Studio window; no file edit can do it (PR 2019 and 2116, agreed by VeReach)."
   }
 }
