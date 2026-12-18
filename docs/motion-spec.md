@@ -215,7 +215,8 @@ The draws are independent and repeat for the same seed and birth index. Zero fix
 Omitting `speedVariance` keeps the original seeded 50–100% speed draw. Life and size default to no variation.
 The size multiplier combines with `scaleOverLife` and `shrink`. The candidate limit uses lifetimes sampled at birth.
 
-`turbulence` sets the amplitude of smooth seeded noise on each axis in px/s². The literal `attractor`
+`turbulence` sets the amplitude of smooth seeded noise on each axis in px/s². Keyed, it changes a flight from
+the time it changes, never the path already flown. The literal `attractor`
 pulls toward a point in layer pixels with constant `strength` in px/s² (negative pushes away, zero at the point).
 Both accelerate the particle under drag, alongside gravity and wind. A direct seek replays from birth at 120 Hz
 with a partial final step. For lives over 10 s the solver takes larger steps to stay within 1,200 per particle.
