@@ -49,6 +49,7 @@ test/codebase.test.ts
 test/collaboration-agent.test.ts
 test/collaboration-batch.test.ts
 test/collaboration-branches.test.ts
+test/collaboration-interleaved-keys.test.ts
 test/collaboration-keyframes.test.ts
 test/collaboration-media.test.ts
 test/collaboration-monkey.test.ts
@@ -84,6 +85,7 @@ test/design-lint.test.ts
 test/design.test.ts
 test/diag.test.ts
 test/diagnostics-rpc.test.ts
+test/disk-total.test.ts
 test/doctor.test.ts
 test/documents.test.ts
 test/download.test.ts
@@ -235,6 +237,7 @@ test/media-packages.test.ts
 test/media-state.test.ts
 test/memo.test.ts
 test/memory-lease.test.ts
+test/memory-ledger.test.ts
 test/memory.test.ts
 test/migrate.test.ts
 test/missing-media.test.ts

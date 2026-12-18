@@ -1,7 +1,6 @@
 # Resources: one account and one set of priorities
 
-Date: 2026-12-19 · Status: the classes, the accounts that exist and the lint are accepted (#2101); one account across
-processes, shared cores, video memory and a disk total are the plan below (#2100)
+Date: 2026-12-19 · Status: the classes, the accounts that exist, the lint (#2101), a project's cache total (#2105) and the device's memory budget for Node processes (#2102) are accepted; the native process's share, shared cores and video memory are the plan below (#2100)
 
 Memory, cores, video memory, the hardware decoder and cache disk are taken from an account and ranked by one set of
 priority classes. No part sizes itself from the whole machine, so two parts running at once never each count on all
@@ -68,20 +67,48 @@ no account fits, grow one (§4) rather than writing `exempt`.
 The lint sees code; it cannot see that a thread, once started, stays within what it took. The engine's ledger (#2091)
 and the cross-process test (§4) check that while it runs.
 
-## 4. What is left
+## 4. One total for a project's caches
+
+<a id="disk"></a>
+_Accepted (#2105)._
+
+A project's caches keep within one total, 15 % of the disk, 8–80 GiB (`MOGA_CACHE_TOTAL_MB`), beside each one's own
+share (`ops/disk-budget.ts`). Each sweep counts what its cache holds (`noteHeld`), and each cache's budget is its own
+share or what the total leaves once the caches kept before it take theirs (`within`), never under 256 MiB. The order
+(`KEEP_ORDER`) keeps what is dearest to make again and what playback reads: footage stills and proxies, the preview's
+baked frames, pages' frames (`ahead`), then the frames renders painted and the covers (`later`), which give back first.
+The engine is handed its pages' budget from there on the command line (`pageCacheArgs`); `PAGE_BUDGET` in `moga-gpu`
+is only the default for a run by hand. What a cache holds is counted in the process that swept it; another process's
+sweep counts its own, and each counts again from the disk as it sweeps.
+
+## 5. One memory budget for the device
+
+<a id="device"></a>
+_Accepted for MOGA's Node processes (#2102); the Studio's native process and the engine's children are to come._
+
+The budget in `ops/memory.ts` is the device's, but each process kept a pool of all of it: the Studio's server, each
+agent's MCP server and the command line each counted on the whole. Each process now says what it holds in the MOGA
+home, one file a process (`<home>/memory/<pid>.json`: `pid`, `mib`, `what`, `at`; `ops/memory-ledger.ts`), written
+whole whenever what it holds changes and removed as it exits, and its pool is the budget less what the other live
+processes hold (read at most once a second). A file whose process is gone is removed by whoever reads it next; one not
+written for six hours counts for nothing. A job's first page is still always granted, so a full device slows work
+down rather than stopping it.
+
+Any process may write a holding in that format: the Studio's native process says what the preview holds once the
+engine keeps a ledger (#2091), and so joins the same budget.
+
+## 6. What is left
 
 <a id="plan"></a>
 _Planned; each is a sub-issue of #2100._
 
-- **One memory account across processes** (#2102). Today the pool is per Node process: the Studio's native process (the
-  preview engine, CEF pages), each agent's MCP server and the engine processes each count on the whole budget. The
-  process that owns `ops/memory.ts` keeps the device's account; the others ask it for a share, children get theirs on
-  the command line. The engine's ledger (#2091) spends the preview's share by class; the frame caches (#2094, #2095)
-  are born in it.
+- **The native process and the engine's children in the device budget** (#2102, after #2091): the Studio's native
+  process writes its preview's holding (§5) from the engine's ledger, which spends by class; the frame caches (#2094,
+  #2095) are born in it; `moga-gpu` and the other children are handed their share on the command line.
 - **Cores by priority** (#2103). The engine's `Turns` becomes the turns every worker kind takes (decoding, particles
   #2085, encoding, CPU colour conversion), and `ops/proxy-jobs.ts` the queue every heavy Node job joins (audio
   effects, long-audio extraction #2083, renders). One helper lowers a process or thread on both sides.
 - **Video memory** (#2104): textures kept past a frame, CEF's shared textures, OCIO's LUTs and the engine processes'
   own devices in one ledger, as hardware decoding already checks.
-- **One disk total** (#2105) across the caches, the cheapest to make again going first, and the engine handed its
-  budgets instead of a copied constant (`PAGE_BUDGET`).
+- **One disk total across projects** (#2105 leaves it): the total above is per project; the caches of every project
+  on a disk together have none yet.
