@@ -302,7 +302,7 @@ test('Hub and Web Workers add UAT noindex/SHA headers and browser org CORS witho
   assert.equal(uatWeb.headers.get('x-moga-deploy-sha'), SHA_B);
 });
 
-test('deploy-uat.yml workflow is main-only, serialized, pinned to tested SHA, uses custom domains and WORKOS_STAGING_ADMIN_ORG', () => {
+test('deploy-uat.yml workflow follows feature/wgpu only, serialized, pinned to tested SHA, uses custom domains and WORKOS_STAGING_ADMIN_ORG', () => {
   const ymlPath = path.join(REPO, '.github/workflows/deploy-uat.yml');
   const raw = fs.readFileSync(ymlPath, 'utf8');
   const doc = parseYaml(raw) as {
@@ -327,13 +327,19 @@ test('deploy-uat.yml workflow is main-only, serialized, pinned to tested SHA, us
   // Least-privilege permissions
   assert.deepEqual(doc.permissions, { contents: 'read' });
 
-  // Plan gate trusts only successful push on main from same repo, or workflow_dispatch on main
+  // UAT follows feature/wgpu, never main's released line: main's older Hub would reject what feature/wgpu publishes
+  assert.deepEqual((doc.on.workflow_run as { branches?: string[] }).branches, ['feature/wgpu']);
+  assert.match(raw, /git merge-base --is-ancestor "\$TARGET_SHA" origin\/feature\/wgpu/);
+  assert.ok(!raw.includes('origin/main'), 'deploy-uat.yml must not deploy commits from main');
+
+  // Plan gate trusts only a successful push on feature/wgpu from the same repo, or workflow_dispatch from main or feature/wgpu
   const planIf = doc.jobs.plan?.if ?? '';
   assert.match(planIf, /workflow_run\.event == 'push'/);
   assert.match(planIf, /workflow_run\.conclusion == 'success'/);
-  assert.match(planIf, /workflow_run\.head_branch == 'main'/);
+  assert.match(planIf, /workflow_run\.head_branch == 'feature\/wgpu'/);
   assert.match(planIf, /workflow_run\.head_repository\.full_name == github\.repository/);
   assert.match(planIf, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(planIf, /github\.ref == 'refs\/heads\/feature\/wgpu'/);
   assert.equal(doc.jobs.plan?.environment, undefined, 'plan job must not load uat environment credentials');
 
   // Deploy job is serialized, scoped to uat environment, uses fixed custom domains and WORKOS_STAGING_ADMIN_ORG
