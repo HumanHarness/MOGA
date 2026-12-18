@@ -496,6 +496,7 @@ test/tsx-elements.test.ts
 test/tsx-exchange.test.ts
 test/tsx-freeze.test.ts
 test/tsx-history.test.ts
+test/tsx-inputs-choices.test.ts
 test/tsx-keys.test.ts
 test/tsx-layers-shared.test.ts
 test/tsx-layers.test.ts
