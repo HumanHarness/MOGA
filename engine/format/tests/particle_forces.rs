@@ -223,7 +223,7 @@ fn alignment_trails_and_life_scale_use_the_forced_particle() {
 
 #[test]
 fn varied_life_extends_the_candidate_window_and_warns_only_for_living_births() {
-    let spray = source("lifeVariance={0.5}", "").replace("rate={60}", "rate={4000}");
+    let spray = source("lifeVariance={0.5}", "").replace("rate={60}", "rate={40000}");
     let c = film(&spray);
     let limits = |n| c.particle_limits(std::iter::once(n));
     // The first birth with seed 7 lives just over two seconds, less than 2.5.
