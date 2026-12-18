@@ -20,8 +20,32 @@ const dir = ctx.project.dir;
 const run = (name: string, input: object) => registry.run(name, input, ctx) as Promise<any>;
 fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
 // pink noise 20 dB down, and a 1 kHz tone at −30 dBFS for a quiet voice under it
-execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'anoisesrc=color=pink:amplitude=0.1:seed=7:d=8:r=48000', '-ac', '2', path.join(dir, 'media', 'bed.wav')]);
-execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=1000:sample_rate=48000:d=8', '-af', 'volume=-30dB', '-ac', '2', path.join(dir, 'media', 'tone.wav')]);
+execFileSync('ffmpeg', [
+  '-v',
+  'error',
+  '-y',
+  '-f',
+  'lavfi',
+  '-i',
+  'anoisesrc=color=pink:amplitude=0.1:seed=7:d=8:r=48000',
+  '-ac',
+  '2',
+  path.join(dir, 'media', 'bed.wav'),
+]);
+execFileSync('ffmpeg', [
+  '-v',
+  'error',
+  '-y',
+  '-f',
+  'lavfi',
+  '-i',
+  'sine=frequency=1000:sample_rate=48000:d=8',
+  '-af',
+  'volume=-30dB',
+  '-ac',
+  '2',
+  path.join(dir, 'media', 'tone.wav'),
+]);
 
 const tsx = (attrs = '') => `export default (
   <Composition id="film" width={320} height={180} fps={30} duration={8}${attrs}>
@@ -43,7 +67,8 @@ test('a composition is brought to its target, heard through its master, and the 
   assert.equal(n.truePeak, -1);
   assert.ok(Math.abs(n.gain - (-14 - raw.integrated)) < 1.5, JSON.stringify(n));
   assert.ok(Math.abs(n.after.integrated + 14) <= 0.5 && n.after.truePeak <= -1, JSON.stringify(n));
-  assert.match(file(), /loudness=\{-14\}/);
+  // what it reached is written, so a capped gain does not read as drift later
+  assert.equal(Number(/loudness=\{(-?[\d.]+)\}/.exec(file())?.[1]), Math.round(n.after.integrated * 10) / 10);
   assert.match(file(), /truePeak=\{-1\}/);
   assert.match(file(), /loudnessGain=\{[\d.]+\}/);
 
@@ -71,7 +96,12 @@ test('a composition is brought to its target, heard through its master, and the 
 });
 
 test('a silent composition is not normalized', { skip: !built && 'the engine is not built' }, async () => {
-  await run('put_composition', { name: 'quiet', tsx: tsx().replace('id="film"', 'id="quiet"').replace(/ +<Audio[^\n]+\n/g, '') });
+  await run('put_composition', {
+    name: 'quiet',
+    tsx: tsx()
+      .replace('id="film"', 'id="quiet"')
+      .replace(/ +<Audio[^\n]+\n/g, ''),
+  });
   assert.equal((await run('measure_loudness', { composition: 'quiet' })).silent, true);
   await assert.rejects(run('normalize_loudness', { composition: 'quiet' }), /silent/);
 });

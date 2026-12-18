@@ -53,6 +53,7 @@ import { publishInputs, type PublishResults } from './publish-rpc.ts';
 import { exportInputs, type ExportResults } from './export-rpc.ts';
 import { diagnosticsInputs, type DiagnosticsResults } from './diagnostics-rpc.ts';
 import { compositionInputs, type CompositionResults } from './composition-rpc.ts';
+import { loudnessInputs, type LoudnessResults } from './loudness-rpc.ts';
 import { editInputs, type EditResults } from './edit-rpc.ts';
 import { frameInputs, type FrameResults } from './frame-rpc.ts';
 import { chatStoreInputs, type ChatStoreResults } from './chat-rpc.ts';
@@ -145,6 +146,7 @@ export const rpcInputs = {
   ...exportInputs,
   ...diagnosticsInputs,
   ...compositionInputs,
+  ...loudnessInputs,
   ...editInputs,
   ...frameInputs,
   ...chatStoreInputs,
@@ -388,6 +390,7 @@ export type RpcResults = CurvePresetResults &
   ExportResults &
   DiagnosticsResults &
   CompositionResults &
+  LoudnessResults &
   EditResults &
   FrameResults &
   ChatStoreResults &

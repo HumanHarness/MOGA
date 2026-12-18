@@ -411,6 +411,16 @@ op.add_sound:
   de: 'Ton hinzugefügt'
   fr: 'Son ajouté'
   pt: 'Som adicionado'
+op.normalize_loudness:
+  en: 'Normalized loudness'
+  zh: '标准化响度'
+  zh-Hant: '標準化響度'
+  ja: 'ラウドネスを正規化'
+  ko: '라우드니스 정규화'
+  es: 'Sonoridad normalizada'
+  de: 'Lautheit normalisiert'
+  fr: 'Sonie normalisée'
+  pt: 'Loudness normalizada'
 op.move_element:
   en: 'Changed stacking order'
   zh: '移动元素'

@@ -4,11 +4,11 @@
 // gain at once and the export writes it, as DaVinci Resolve's Normalize Audio Levels and Premiere's Auto Match write a
 // clip's gain once rather than measuring again at every change. Part of the operation registry (DP6).
 import { editTree } from '../../core/tsx-edits.ts';
-import type { Operation } from '../operation.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
+import type { RpcResults } from '../../core/operation-rpc.ts';
 import { LOUDNESS_PRESETS, type LoudnessPreset } from '../encode.ts';
 import { measureComposition, normalizeComposition, type Normalized } from '../loudness.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
-import { S } from './inputs.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { tsxOf } from './tsx-read.ts';
 
@@ -20,7 +20,6 @@ export const DRIFT = 1;
 /** What normalize_loudness measured before it takes the project's lock. */
 type Prepared = { target: { loudness: number; truePeak: number; maxGain: number }; normalized: Normalized };
 
-const PRESETS = Object.keys(LOUDNESS_PRESETS) as LoudnessPreset[];
 const r1 = (v: number | null) => (v === null ? null : Math.round(v * 10) / 10);
 
 function tsxComposition(ctx: Parameters<Operation['run']>[0], composition: string): string {
@@ -30,26 +29,17 @@ function tsxComposition(ctx: Parameters<Operation['run']>[0], composition: strin
 }
 
 export const LOUDNESS_OPERATIONS: Operation[] = [
-  {
-    name: 'measure_loudness',
+  rpcOperation('measure_loudness', {
     idempotent: true,
     fr: 'FR4',
     description:
       "How loud a composition's sound is, as a render writes it (through its master: the gain and true-peak limiter normalize_loudness set): integrated loudness (LUFS, ITU-R BS.1770), loudness range (LU, EBU Tech 3342), true peak (dBTP), and the loudest momentary (400 ms) and short-term (3 s) loudness. `silent` when nothing is above −70 LUFS. When the composition was normalized, says how far it has moved from that target since (`drift`, LU) and whether to normalize again (over 1 LU). raw: measure without the master, as the sounds are mixed.",
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: {
-        composition: S.composition,
-        raw: { type: 'boolean', default: false, description: "Measure the mix without the composition's master gain and limiter" },
-      },
-    },
     positional: ['composition'],
     run: async (ctx, i) => {
       const rel = tsxComposition(ctx, i.composition);
       const m = await measureComposition(ctx.project.dir, rel, !!i.raw);
       const l = m.loudness;
-      const out: Record<string, unknown> = {
+      const out: RpcResults['measure_loudness'] = {
         composition: i.composition,
         integrated: r1(l.integrated),
         range: r1(l.range),
@@ -58,37 +48,24 @@ export const LOUDNESS_OPERATIONS: Operation[] = [
         maxShortTerm: r1(l.maxShortTerm),
         silent: l.silent,
       };
-      if (m.limited < 0) out.limited = r1(m.limited);
+      if (m.limited < 0) out.limited = Math.round(m.limited * 10) / 10;
       if (Object.keys(m.master).length) out.master = m.master;
       if (!i.raw && m.master.loudness !== undefined && l.integrated !== null) {
         const drift = l.integrated - m.master.loudness;
-        out.drift = r1(drift);
+        out.drift = Math.round(drift * 10) / 10;
         if (Math.abs(drift) > DRIFT)
           out.note = `the mix is ${Math.abs(drift).toFixed(1)} LU ${drift > 0 ? 'over' : 'under'} the ${m.master.loudness} LUFS it was brought to: normalize_loudness again`;
       }
       if ((l.truePeak ?? -Infinity) > 0) out.warning = `the true peak is ${l.truePeak!.toFixed(1)} dBTP, over 0: it clips once decoded`;
       return out;
     },
-  },
-  {
-    name: 'normalize_loudness',
+  }),
+  rpcOperation<'normalize_loudness', Prepared | null>('normalize_loudness', {
     idempotent: true,
     fr: 'FR4',
     description:
       "Bring a composition's sound to a loudness target: its mix is measured once (ITU-R BS.1770) and the one gain that lands it on the target is written on its <Composition> (loudnessGain, dB), with the target (loudness, LUFS) and the true-peak ceiling its limiter holds (truePeak, dBTP). The Studio's preview plays it at once and every render writes it; the mix keeps its own balance, and only peaks the gain pushes over the ceiling are limited (3 ms look-ahead, 100 ms release, 4× oversampled). The gain rises at most max_gain dB (default 20). Measure it again after changing the sounds (measure_loudness says when it has moved more than 1 LU). preset: streaming (−14 LUFS, −1 dBTP: Spotify, YouTube), apple (−16, −1), podcast (−16, −1), broadcast (−23, −1: EBU R 128), atsc (−24, −2: ATSC A/85); or loudness and truePeak. A render at 128 kbps or less limits a dB lower. off: take the master away.",
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: {
-        composition: S.composition,
-        preset: { enum: PRESETS, default: 'streaming' },
-        loudness: { type: 'number', minimum: -70, maximum: 0, description: 'Integrated loudness to bring it to, LUFS (in place of the preset’s)' },
-        truePeak: { type: 'number', minimum: -20, maximum: 0, description: 'True-peak ceiling, dBTP (in place of the preset’s)' },
-        max_gain: { type: 'number', minimum: 0, maximum: 20, default: MAX_GAIN, description: 'The most the mix is raised, dB' },
-        off: { type: 'boolean', description: 'Take the master away: no gain, no limiter' },
-      },
-    },
     positional: ['composition', 'preset'],
     prepare: async (ctx, i) => {
       if (i.off) return null;
@@ -97,7 +74,7 @@ export const LOUDNESS_OPERATIONS: Operation[] = [
       const target = { loudness: i.loudness ?? p.loudness, truePeak: i.truePeak ?? p.truePeak, maxGain: i.max_gain ?? MAX_GAIN };
       return { target, normalized: await normalizeComposition(ctx.project.dir, rel, target) };
     },
-    run: (ctx, i, prepared: Prepared | null) => {
+    run: (ctx, i, prepared) => {
       const rel = tsxComposition(ctx, i.composition);
       let tree = readTsx(ctx.project.dir, rel).tree;
       const root = tree.root[0]!;
@@ -111,7 +88,9 @@ export const LOUDNESS_OPERATIONS: Operation[] = [
       }
       const { target, normalized: n } = prepared;
       if (n.before.silent) throw new Error(`${i.composition} is silent (nothing above −70 LUFS): there is nothing to bring to ${target.loudness} LUFS`);
-      set('loudness', target.loudness);
+      // what it was brought to, which a capped gain leaves under the target: measure_loudness tells drift from it
+      const reached = n.after.integrated ?? target.loudness;
+      set('loudness', Math.round(reached * 10) / 10);
       set('loudnessGain', n.gain);
       set('truePeak', target.truePeak);
       writeTsxTree(ctx.project.dir, rel, tree);
@@ -122,9 +101,9 @@ export const LOUDNESS_OPERATIONS: Operation[] = [
         truePeak: target.truePeak,
         before: { integrated: r1(n.before.integrated), truePeak: r1(n.before.truePeak) },
         after: { integrated: r1(n.after.integrated), truePeak: r1(n.after.truePeak), range: r1(n.after.range) },
-        ...(n.limited < 0 ? { limited: r1(n.limited) } : {}),
+        ...(n.limited < 0 ? { limited: Math.round(n.limited * 10) / 10 } : {}),
         ...(n.capped ? { note: `raised only ${MAX_GAIN} dB (max_gain): the mix ends ${r1(n.after.integrated)} LUFS, under the target` } : {}),
       };
     },
-  },
+  }),
 ];

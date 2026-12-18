@@ -48,6 +48,7 @@ import {
   typedOk,
 } from './export-encoding';
 import { errorWords } from './error-words';
+import { Loudness } from './export-loudness';
 
 type Theme = 'light' | 'dark';
 type Status = 'waiting' | 'running' | 'done' | 'failed' | 'cancelled';
@@ -728,6 +729,9 @@ export function ExportDialog() {
               <Advanced label={label} note={note} />
             </If>
           </View>
+          <If when={written()}>
+            <Loudness label={label} note={note} names={targets().filter(isTsx)} />
+          </If>
           <If when={others().length}>
             <View class="gap-(--space-2)">
               <Text class={label}>{tr('export.langs')}</Text>
