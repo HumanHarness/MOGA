@@ -345,6 +345,10 @@ _Avoid_: slider (one kind of control), effect, expression control
 **Bake a control** (烘焙控制参数):
 Replace the expressions driven by a control with ordinary keyframes on the properties they drive. The control keeps its recording.
 
+**Bake an expression** (烘焙为关键帧):
+Replace one property's numeric expression with ordinary keyframes over its layer's whole active window, checked on every whole frame. Other properties that read the same input stay live. **Exact** (精确去重) keeps a key where the value changes, **every frame** (逐帧保留) one per frame, **simplify** (自动简化) fits fewer keys within a tolerance in the property's own unit.
+_Avoid_: freeze, convert, partial bake (a range is a separate design, #2010)
+
 **Parent**:
 The layer whose position, rotation and scale another layer follows, never its opacity or time. This link leaves both layers in their existing layer groups.
 _Avoid_: link, attach
@@ -436,11 +440,15 @@ _Avoid_: badge, keyframe count
 ### Motion and look
 
 **Working colour space**:
-The space the engine uses for effects and the finished frame, and for blending by default, is linear light on sRGB's primaries, unbounded (a wider-gamut colour has a negative part, a highlight brighter than white is over 1), with 1.0 as the white of an ordinary screen. Pictures and clips come into it from their own colour tags; a frame leaves it for its output colour space (sRGB, Display P3, HDR as PQ or HLG) only at the end ([decision](docs/decisions/colour.md)).
+The space the engine uses for effects and the finished frame, and for blending by default, is linear light on sRGB's primaries, unbounded (a wider-gamut colour has a negative part, a highlight brighter than white is over 1), with 1.0 as the white of an ordinary screen. Pictures and clips come into it from their own colour tags; a frame leaves it for its output colour space (sRGB, Display P3, HDR as PQ or HLG) only at the end ([decision](docs/decisions/colour.md)). A project with a colour configuration chooses another linear one from it (ACEScg, say): the engine then composites, grades and blends on that space's primaries ([decision](docs/decisions/colour.md#project-colour)).
 _Avoid_: colour profile, gamut (for the space itself), HDR mode
 
 **Blending colour space**:
 The space in which a composition combines layers. `blend="linear"` uses the working colour space. `blend="srgb"` uses the extended sRGB curve. A composition inherits this choice when nested and defaults to linear light on its own. A layer's blend mode (normal, multiply, screen or add) selects the operation in that space ([decision](docs/decisions/colour.md#blending)).
+
+**Colour configuration** (色彩配置):
+An OpenColorIO config (`.ocio`) with the LUTs it names, kept and read as one bundle: its colour spaces, roles, displays and views. MOGA reads it only inside its own folder and evaluates a defined subset of its transforms; its fingerprint follows every byte it uses. MOGA's built-in colour stays the default. A project that chooses one keeps its own copy under `media/colour/`, so it travels with the project ([decision](docs/decisions/colour.md#ocio)).
+_Avoid_: OCIO profile, colour profile, LUT pack
 
 **Colour interpretation** (色彩解读):
 What a media file was recorded in when its own colour tags do not say: one camera Log curve with one camera gamut (S-Log3 / S-Gamut3.Cine, LogC4 / ARRI Wide Gamut 4), saved by a stable id with the file. A video or picture layer inherits this preset by default. It can choose another preset, disable Log or vary its strength. Original colours follow the file’s tags, with sRGB as the fallback ([decision](docs/decisions/colour.md#camera-log)).

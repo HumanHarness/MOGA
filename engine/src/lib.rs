@@ -39,6 +39,7 @@ pub use moga_format::shader;
 pub use moga_format::sounds;
 pub mod shapes;
 pub mod svg;
+pub mod tone;
 pub use moga_format::time;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
@@ -76,6 +77,8 @@ pub struct Prims {
     /// The frame's ground, premultiplied; transparent when the composition has none.
     pub ground: Rgba,
     pub blend_space: scene::BlendSpace,
+    /// the working space it is drawn in (the painter's, [`Painter::working`])
+    pub working: colour::Working,
     pub ops: Vec<Op>,
     /// Every path's and glyph's line segments, in frame pixels: x0, y0, x1, y1.
     pub segments: Vec<[f32; 4]>,
@@ -85,6 +88,9 @@ pub struct Prims {
     pub missing: Vec<String>,
     /// The colour look-up tables its grades use, each once ([`GradeOp::lut`] indexes it).
     pub luts: Vec<Arc<media::Cube>>,
+    /// Its grades' levels-and-curve tables and gradient maps, [`tone::SAMPLES`] entries each ([`GradeOp::tone`] and
+    /// [`GradeOp::map`] index it).
+    pub tones: Vec<Vec<[f32; 4]>>,
     /// gradients laid over their boxes ([`BoxPrim::paint`], [`PathPrim::paint`] index them)
     pub gradients: Vec<paint::Laid>,
     /// what its `<Shader>`s draw before the frame, each into a texture a [`PicturePrim`] then shows
@@ -151,10 +157,24 @@ pub struct GradeOp {
     pub mix: f32,
     /// into [`Prims::luts`]
     pub lut: Option<usize>,
+    /// levels and the curve, per channel: into [`Prims::tones`]
+    pub tone: Option<usize>,
+    /// Rec. 709 luma at or past it white, below it black
+    pub threshold: Option<f32>,
+    /// the gradient map, by luma: into [`Prims::tones`]
+    pub map: Option<usize>,
 }
 
 impl GradeOp {
-    fn of(g: &scene::Grade, lut: Option<usize>) -> Self {
+    fn of(g: &scene::Grade, lut: Option<usize>, tones: &mut Vec<Vec<[f32; 4]>>) -> Self {
+        let mut table = |t: Option<Vec<[f32; 4]>>| {
+            t.map(|t| {
+                tones.push(t);
+                tones.len() - 1
+            })
+        };
+        let tone = table(tone::levels_curve(g));
+        let map = table(tone::gradient_map(&g.gradient_map));
         let clamp = |v: f64, a: f64, b: f64| v.clamp(a, b);
         // white balance, normalised so a grey's luma stays (core/grade.ts balance)
         let (t, k) = (clamp(g.temperature, -1.0, 1.0), clamp(g.tint, -1.0, 1.0));
@@ -170,6 +190,9 @@ impl GradeOp {
             lut_mix: clamp(g.lut_mix, 0.0, 1.0) as f32,
             mix: clamp(g.mix, 0.0, 1.0) as f32,
             lut,
+            tone,
+            threshold: g.threshold.map(|v| clamp(v, 0.0, 1.0) as f32),
+            map,
         }
     }
 
@@ -180,7 +203,10 @@ impl GradeOp {
                 && self.gain == 1.0
                 && self.contrast == 1.0
                 && self.saturation == 1.0
-                && (self.lut.is_none() || self.lut_mix <= 0.0))
+                && (self.lut.is_none() || self.lut_mix <= 0.0)
+                && self.tone.is_none()
+                && self.threshold.is_none()
+                && self.map.is_none())
     }
 }
 
@@ -345,6 +371,9 @@ pub struct Painter {
     /// the characters the last frame drew with no face that has them (as boxes), each once
     no_glyph: String,
     unsupported_glyphs: Vec<String>,
+    /// The project's working space (`colour::Working`), which every frame it paints is drawn in: BT.709's unless
+    /// the host says otherwise (`working` in the protocol).
+    pub working: colour::Working,
 }
 
 impl format::Lay for Painter {
@@ -379,6 +408,7 @@ impl Painter {
             held: Default::default(),
             no_glyph: String::new(),
             unsupported_glyphs: vec![],
+            working: colour::Working::BT709,
         }
     }
 
@@ -622,6 +652,7 @@ impl Painter {
             height: frame.height.round() as u32,
             blend_space: frame.blend_space,
             ground: frame.ground.as_deref().and_then(color).unwrap_or([0.0; 4]),
+            working: self.working,
             ops: Vec::with_capacity(self.room.0.max(frame.items.len())),
             segments: Vec::with_capacity(self.room.1),
             ..Default::default()
@@ -728,7 +759,7 @@ impl Painter {
                                 }
                             }
                         });
-                        GradeOp::of(g, lut)
+                        GradeOp::of(g, lut, &mut out.tones)
                     });
                     let grade = grade.filter(|g| !g.neutral());
                     // in screen pixels, scaled as the layer is

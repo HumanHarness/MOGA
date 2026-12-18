@@ -59,6 +59,18 @@
       }
     },
     {
+      "files": ["examples/camera-pad/jump.tsx"],
+      "globals": {
+        "Composition": "readonly",
+        "Null": "readonly",
+        "Text": "readonly",
+        "Ellipse": "readonly",
+        "prop": "readonly",
+        "clamp": "readonly",
+        "sin": "readonly"
+      }
+    },
+    {
       "files": ["examples/camera-pad/controls.tsx"],
       "globals": {
         "Composition": "readonly",

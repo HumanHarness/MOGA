@@ -21,7 +21,9 @@ import {
 } from 'mediabunny';
 import { applyLook, cameraFrame, cameraLook } from './camera-look.ts';
 import type { Cube } from '../../core/grade.ts';
+import { countPlanes, emptyCounts, SAMPLE_FRAMES, type CodeCounts } from '../../core/log-hint.ts';
 import { footageFps } from '../../core/rate.ts';
+import { ycbcr } from '../../runtime/engine-media.ts';
 import type { MediaProbe, StillOptions } from '../../ops/media-read.ts';
 
 export type { MediaProbe, StillOptions };
@@ -273,6 +275,34 @@ export async function stripOf(file: string, o: { frames: number; width: number; 
   }
   // ffmpeg's -q:v 5 is about the browser's 0.75
   return encode(strip, 'jpeg', 0.75);
+}
+
+/** A video's code values, for whether it looks like Log (core/log-hint.ts), as the desktop's codesOf reads them: the
+ * frame at the middle of each of SAMPLE_FRAMES equal stretches, its decoder's own planes (as the web engine reads a Log
+ * clip, before the browser could expand their range), averaged down to about SAMPLE_WIDTH across. A frame whose planes
+ * this browser does not hand over is left out. */
+export async function codesOf(file: string): Promise<CodeCounts> {
+  const counts = emptyCounts();
+  const v = await inputOf(file).getPrimaryVideoTrack();
+  if (!v) return counts;
+  const duration = (await v.computeDuration()) - (await v.getFirstTimestamp());
+  const tags = await v.getColorSpace();
+  const sink = new VideoSampleSink(v);
+  const first = await v.getFirstTimestamp();
+  const keep = {};
+  for (let k = 0; k < SAMPLE_FRAMES; k++) {
+    const sample = await sink.getSample(first + (duration > 0 ? (duration * (k + 0.5)) / SAMPLE_FRAMES : 0));
+    if (!sample) continue;
+    const frame = sample.toVideoFrame();
+    try {
+      const planes = await ycbcr(frame, tags, true, keep);
+      if (planes) countPlanes(counts, { ...planes, sixteen: planes.ycbcr.sixteen, sampling: planes.ycbcr.sampling });
+    } finally {
+      frame.close();
+      sample.close();
+    }
+  }
+  return counts;
 }
 
 /** The file's sound as 16-bit samples at `rate`, its channels mixed to `channels` (interleaved). */

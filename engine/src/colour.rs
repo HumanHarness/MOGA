@@ -546,11 +546,16 @@ impl Output {
     }
 
     /// The uniform for screen and video output (`OutputColour`): the transfer, whether the working values are
-    /// already what this output wants (sRGB 8-bit), then the working space to this output's primaries, by rows.
-    pub(crate) fn uniform(self) -> [f32; 16] {
-        let m = self.primaries().from_working();
+    /// already what this output wants (sRGB 8-bit from BT.709's working space), then the working space to this
+    /// output's primaries, by rows.
+    pub(crate) fn uniform(self, working: &Working) -> [f32; 16] {
+        let m = mul(self.primaries().from_working(), working.to_bt709);
         let id = self.transfer().id();
-        let same = if self == Self::Srgb { 1.0 } else { 0.0 };
+        let same = if self == Self::Srgb && working.is_bt709() {
+            1.0
+        } else {
+            0.0
+        };
         let mut u = [0.0f32; 16];
         u[0] = id;
         u[1] = same;
@@ -560,6 +565,84 @@ impl Output {
             }
         }
         u
+    }
+}
+
+/// A project's working space (docs/decisions/colour.md#working-space-ocio): linear light on the primaries of the
+/// space its colour configuration names, by the matrices between it and BT.709's linear light, which is what every
+/// source, authored colour and output here is defined against. The working textures hold its values, so grades,
+/// blend modes and blurs work on its primaries; a project without a configuration keeps BT.709's ([`Working::BT709`]),
+/// and every shader skips the matrices for it, so its frames stay bit for bit what they were.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Working {
+    /// BT.709's linear RGB to the working space's, rows
+    pub from_bt709: Mat3,
+    /// the working space's linear RGB to BT.709's, rows
+    pub to_bt709: Mat3,
+}
+
+const IDENTITY: Mat3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+
+impl Default for Working {
+    fn default() -> Self {
+        Self::BT709
+    }
+}
+
+impl Working {
+    pub const BT709: Working = Working {
+        from_bt709: IDENTITY,
+        to_bt709: IDENTITY,
+    };
+
+    /// The working space whose linear RGB is `from_bt709` × BT.709's: finite and invertible, else why not. A matrix
+    /// within 1e-5 of the identity is BT.709's itself (a config's own Linear Rec.709 lands within 2e-6 through its
+    /// ACES2065-1 anchor), far under what a half-float working texture holds (1e-3 of a value).
+    pub fn from_bt709(m: Mat3) -> Result<Self, String> {
+        if m.iter().flatten().any(|v| !v.is_finite()) {
+            return Err("a working space's matrix has a value that is not a number".into());
+        }
+        if m.iter()
+            .flatten()
+            .zip(IDENTITY.iter().flatten())
+            .all(|(a, b)| (a - b).abs() < 1e-5)
+        {
+            return Ok(Self::BT709);
+        }
+        let d = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+        if d.abs() < 1e-9 {
+            return Err("a working space's matrix cannot be inverted".into());
+        }
+        Ok(Working {
+            from_bt709: m,
+            to_bt709: inverse(m),
+        })
+    }
+
+    pub fn is_bt709(&self) -> bool {
+        *self == Self::BT709
+    }
+
+    /// The uniform (`WorkingColour` in colour.wgsl): from BT.709 by rows, then to it; the first row's fourth value
+    /// is 1 for BT.709, which the shaders take as nothing to do.
+    pub(crate) fn uniform(&self) -> [f32; 24] {
+        let mut u = [0.0f32; 24];
+        for (k, m) in [self.from_bt709, self.to_bt709].iter().enumerate() {
+            for (r, row) in m.iter().enumerate() {
+                for (c, v) in row.iter().enumerate() {
+                    u[k * 12 + r * 4 + c] = *v as f32;
+                }
+            }
+        }
+        u[3] = if self.is_bt709() { 1.0 } else { 0.0 };
+        u
+    }
+
+    /// Linear BT.709 RGB in this working space.
+    pub fn from_bt709_rgb(&self, rgb: [f64; 3]) -> [f64; 3] {
+        mul_vec(self.from_bt709, rgb)
     }
 }
 

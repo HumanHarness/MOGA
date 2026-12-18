@@ -38,6 +38,17 @@ frames. Change the options or edit a key between calls and expect a refusal.
 Undo restores the live expressions. The threshold case checks that a sudden
 change stays a step even when fitting is enabled.
 
+Open [jump.tsx](../../../../examples/camera-pad/jump.tsx). Open J's properties and press
+the bake button on 位置 Y. Choose 自动简化 (y 0.25), preview: 60 frames, 3 keys, frames
+15–74. Switch to 逐帧保留 and the preview is gone; preview again for 60 keys, cancel,
+then apply the 3-key fit. 缩放 Y still reads Jump height. From the composition's
+Jump height, 烘焙关联属性… lists only J.scaleY now. Undo twice restores both
+expressions. Over CLI or HTTP call `expression_bake_target` with
+`{"path":"compositions/jump.tsx","element":"J","attr":"y","tolerance":0.25}`, then
+`bake_expression` with the same input and `before`. Neither is in the MCP catalog.
+`node scripts/test-bake-expression.ts` drives this in the web Studio (light, dark,
+1000 px) and writes pictures under out/studio-nsh.
+
 Launch an isolated project. Put the example under compositions/inline.tsx.
 Call CLI `tool-gesture-target` with path compositions/inline.tsx, element rig and inline true.
 Use its path, element, revision and before in HTTP `apply_tool_gesture` with recorded true and

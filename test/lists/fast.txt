@@ -11,6 +11,7 @@ test/app-net.test.ts
 test/ax-issue.test.ts
 test/backgrounds.test.ts
 test/bake-compression.test.ts
+test/bake-expression.test.ts
 test/bake-key.test.ts
 test/bench-gpu.test.ts
 test/bench-tobs.test.ts
@@ -54,12 +55,14 @@ test/collaboration-monkey.test.ts
 test/collaboration-move.test.ts
 test/collaboration-races.test.ts
 test/collaboration-schedule.test.ts
+test/colour-config.test.ts
 test/component-lint.test.ts
 test/component-upgrades.test.ts
 test/components.test.ts
 test/composition-rpc.test.ts
 test/context-usage.test.ts
 test/convert-core.test.ts
+test/convert-grade.test.ts
 test/convert-ids.test.ts
 test/convert-monkey.test.ts
 test/convert-packaged.test.ts
@@ -200,6 +203,7 @@ test/live-agent-monkey.test.ts
 test/live-delete-tabs.test.ts
 test/live-edit-again.test.ts
 test/live-first-join.test.ts
+test/live-project-colour.test.ts
 test/live-project-dependencies.test.ts
 test/live-project-files.test.ts
 test/live-project-fonts.test.ts
@@ -216,6 +220,7 @@ test/live-undo.test.ts
 test/live-unheard.test.ts
 test/live-view.test.ts
 test/locales.test.ts
+test/log-hint.test.ts
 test/log.test.ts
 test/lut-fit.test.ts
 test/m3e-shape.test.ts
@@ -284,6 +289,7 @@ test/product-ui.test.ts
 test/profile-types.test.ts
 test/progress-follow.test.ts
 test/progress-lists-lint.test.ts
+test/project-colour.test.ts
 test/project-delete.test.ts
 test/project-fonts.test.ts
 test/project-link.test.ts
@@ -325,6 +331,7 @@ test/secrets.test.ts
 test/send-keys.test.ts
 test/separate-compositions.test.ts
 test/sequence.test.ts
+test/server-unblocked.test.ts
 test/settings-rpc.test.ts
 test/sfx.test.ts
 test/shapes.test.ts
@@ -334,6 +341,7 @@ test/source-packages.test.ts
 test/space-audit.test.ts
 test/space-personal.test.ts
 test/space-projects.test.ts
+test/speech-job.test.ts
 test/speech.test.ts
 test/stage-look.test.ts
 test/state-tables.test.ts

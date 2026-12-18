@@ -5,9 +5,9 @@
 // project) and stored beside it; whatever reads it decodes it with the same library (`thumbHashToDataURL`).
 import fs from 'node:fs';
 import path from 'node:path';
-import { PNG } from 'pngjs';
 import { rgbaToThumbHash } from 'thumbhash';
 import { readable, stillOf } from './media-read.ts';
+import { readPng } from './png-work.ts';
 
 /** ThumbHash takes at most 100 × 100 pixels. */
 const MAX = 100;
@@ -39,10 +39,10 @@ export function placeholderOfPixels(w: number, h: number, rgba: Uint8Array): str
 
 const isPng = (b: Uint8Array) => b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
 
-/** A PNG's placeholder, read here without ffmpeg. */
-function ofPng(b: Uint8Array): string {
-  const png = PNG.sync.read(Buffer.from(b));
-  return placeholderOfPixels(png.width, png.height, new Uint8Array(png.data.buffer, png.data.byteOffset, png.data.length));
+/** A PNG's placeholder, read without ffmpeg. */
+async function ofPng(b: Uint8Array): Promise<string> {
+  const png = await readPng(b);
+  return placeholderOfPixels(png.width, png.height, png.data);
 }
 
 /** Any picture or video (a video: the frame at `at` seconds), shrunk to fit 100 × 100 as it is read. */
@@ -53,7 +53,7 @@ async function ofStill(input: { file: string } | { bytes: Uint8Array }, at = 0, 
 /** The placeholder of a picture's bytes (PNG, JPEG, WebP, GIF…), or undefined when it cannot be read. */
 export async function placeholderOf(bytes: Uint8Array): Promise<string | undefined> {
   try {
-    return isPng(bytes) ? ofPng(bytes) : await ofStill({ bytes });
+    return await (isPng(bytes) ? ofPng(bytes) : ofStill({ bytes }));
   } catch {
     return undefined;
   }
@@ -71,7 +71,7 @@ export async function placeholderOfFile(file: string, at = 0, colour?: string): 
       } finally {
         fs.closeSync(fd);
       }
-      if (isPng(head)) return ofPng(fs.readFileSync(file));
+      if (isPng(head)) return await ofPng(fs.readFileSync(file));
     }
     return await ofStill({ file }, at, colour);
   } catch {
@@ -82,6 +82,16 @@ export async function placeholderOfFile(file: string, at = 0, colour?: string): 
 /** A string that is a placeholder: base64 of 5 to 48 bytes (a ThumbHash is about 25). */
 export const isPlaceholder = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9+/]{7,64}={0,2}$/.test(v);
 
+/** Placeholders being worked out: opening a project lists its library several times at once, and each would draw the same
+ * file. */
+const making = new Map<string, Promise<string | undefined>>();
+function made(file: string, st: fs.Stats, at: number, colour?: string): Promise<string | undefined> {
+  const key = JSON.stringify([file, st.size, st.mtimeMs, at, colour]);
+  let p = making.get(key);
+  if (!p) making.set(key, (p = placeholderOfFile(file, at, colour).finally(() => making.delete(key))));
+  return p;
+}
+
 type Cached = { size: number; mtime: number; colour?: string; placeholder: string | null };
 
 /** The project's placeholders for its pictures and videos, kept under out/ by file and checked by size and time, so
@@ -89,14 +99,26 @@ type Cached = { size: number; mtime: number; colour?: string; placeholder: strin
  * `save()` writes what was added. */
 export function placeholders(outDir: string) {
   const store = path.join(outDir, 'placeholders.json');
-  let table: Record<string, Cached> = {};
-  try {
-    table = JSON.parse(fs.readFileSync(store, 'utf8')) as Record<string, Cached>;
-  } catch {
-    // none yet
-  }
-  let changed = false;
+  const stored = (): Record<string, Cached> => {
+    try {
+      return JSON.parse(fs.readFileSync(store, 'utf8')) as Record<string, Cached>;
+    } catch {
+      return {}; // none yet
+    }
+  };
+  const table = stored();
+  let added: Record<string, Cached> = {};
+  /** What is stored of the file, when it is still the same file drawn the same way. */
+  const kept = (file: string, st: fs.Stats, colour?: string): Cached | undefined => {
+    const had = table[file];
+    return had && had.size === st.size && had.mtime === Math.round(st.mtimeMs) && had.colour === colour ? had : undefined;
+  };
   return {
+    /** What is already worked out of the file (its placeholder null when it has none); never reads the file. */
+    known(file: string, colour?: string): Pick<Cached, 'placeholder'> | undefined {
+      const st = fs.statSync(file, { throwIfNoEntry: false });
+      return st ? kept(file, st, colour) : { placeholder: null };
+    },
     /** The placeholder of a file (a video's: the frame at `at` seconds), drawn in its colour interpretation when it has
      * one; undefined when it cannot be read. */
     async get(file: string, at = 0, colour?: string): Promise<string | undefined> {
@@ -106,13 +128,12 @@ export function placeholders(outDir: string) {
       } catch {
         return undefined;
       }
-      const had = table[file];
-      if (had && had.size === st.size && had.mtime === Math.round(st.mtimeMs) && had.colour === colour) return had.placeholder ?? undefined;
-      const p = await placeholderOfFile(file, at, colour);
+      const had = kept(file, st, colour);
+      if (had) return had.placeholder ?? undefined;
+      const p = await made(file, st, at, colour);
       // an unreadable file is remembered as having none, unless nothing could read it (ffmpeg missing, installed later)
       if (p || readable()) {
-        table[file] = { size: st.size, mtime: Math.round(st.mtimeMs), ...(colour ? { colour } : {}), placeholder: p ?? null };
-        changed = true;
+        added[file] = table[file] = { size: st.size, mtime: Math.round(st.mtimeMs), ...(colour ? { colour } : {}), placeholder: p ?? null };
       }
       return p;
     },
@@ -121,10 +142,11 @@ export function placeholders(outDir: string) {
       return table[file]?.colour === colour ? (table[file]?.placeholder ?? undefined) : undefined;
     },
     save() {
-      if (!changed) return;
+      if (!Object.keys(added).length) return;
       fs.mkdirSync(outDir, { recursive: true });
-      fs.writeFileSync(store, JSON.stringify(table));
-      changed = false;
+      // over what another listing saved meanwhile
+      fs.writeFileSync(store, JSON.stringify({ ...stored(), ...added }));
+      added = {};
     },
   };
 }

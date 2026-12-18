@@ -165,6 +165,8 @@ pub struct Settings {
     /// The colour space the film is written in and tagged with: BT.709 SDR (sRGB-encoded values, as the stage shows
     /// them) unless set. The frames handed to [`Encoder::frame`] must be drawn in it ([`crate::gpu::Renderer::output`]).
     pub colour: Output,
+    /// The working space the frames were drawn in (`crate::gpu::Renderer::working`): BT.709's unless set.
+    pub working: crate::colour::Working,
     /// 10 bits for an SDR HEVC film too (HDR and ProRes are always 10-bit).
     pub ten_bit: bool,
     /// Ask VideoToolbox to favour speed over quality for HEVC when supported.
@@ -183,6 +185,7 @@ impl Settings {
             keyframe: 2.0,
             sound: None,
             colour: Output::Srgb,
+            working: crate::colour::Working::BT709,
             ten_bit: false,
             prioritize_speed: false,
         }
@@ -326,14 +329,21 @@ pub struct Convert {
     fragments: std::sync::OnceLock<[wgpu::RenderPipeline; 2]>,
     params: wgpu::Buffer,
     pub planes: Layout,
+    /// the working space the frames it converts were drawn in
+    pub working: crate::colour::Working,
 }
 
 impl Convert {
-    pub fn new(device: &wgpu::Device, colour: Output, planes: Layout) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        colour: Output,
+        working: &crate::colour::Working,
+        planes: Layout,
+    ) -> Self {
         let (kr, kb) = colour.primaries().luma();
         // nv12.wgsl Yuv, shared with the PQ meter.
         let mut params = [0.0f32; 20];
-        params[..16].copy_from_slice(&colour.uniform());
+        params[..16].copy_from_slice(&colour.uniform(working));
         params[16..].copy_from_slice(&[
             kr as f32,
             kb as f32,
@@ -354,6 +364,7 @@ impl Convert {
             fragments: Default::default(),
             params,
             planes,
+            working: *working,
         }
     }
 
@@ -550,7 +561,12 @@ impl Encoder {
     /// The pass for `s`'s colour space and layout ([`Settings::layout`], checked by [`open`]).
     pub fn new(device: &wgpu::Device, backend: Box<dyn Backend>, s: &Settings) -> Self {
         Self {
-            convert: Convert::new(device, s.colour, s.layout().unwrap_or(Layout::Nv12)),
+            convert: Convert::new(
+                device,
+                s.colour,
+                &s.working,
+                s.layout().unwrap_or(Layout::Nv12),
+            ),
             backend,
             light: (s.colour == Output::Pq).then(|| (light::Meter::new(device), s.path.clone())),
             pending: None,

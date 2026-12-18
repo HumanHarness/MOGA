@@ -179,7 +179,9 @@ async function putChunk(env: Env, req: Request, who: Who, hash: string): Promise
       break;
     }
   }
-  if (!room) return fail(413, `your cloud space (${mb(quota ?? 0)}) is full; delete a cloud project or a private package first`);
+  // `full` tells a full space from the other 413 below (a chunk too large), which a client must not read as full
+  if (!room)
+    return json({ error: `your cloud space (${mb(quota ?? 0)}) is full; delete a cloud project or a private package first`, full: true }, 413, 'no-store');
   const declared = Number(req.headers.get('content-length') ?? 0);
   if (declared > CHUNK + SEALED) return fail(413, `a chunk is at most ${mb(CHUNK)}`);
   const bytes = new Uint8Array(await req.arrayBuffer());
