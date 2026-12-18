@@ -72,6 +72,24 @@ pub struct Place {
     pub anchor_y: Option<f64>,
     #[serde(default = "one")]
     pub opacity: f64,
+    /// where along its width `x` falls when `anchor_x` is not given: 0 its left edge, ½ its centre, 1 its right edge
+    /// (a text without a width of its own sets it by its `align`)
+    #[serde(default = "half")]
+    pub anchor_along_x: f64,
+}
+
+impl Place {
+    /// The point of a `w` × `h` box that stands at (`x`, `y`), in px from its top left.
+    pub fn anchor(&self, w: f64, h: f64) -> [f64; 2] {
+        [
+            self.anchor_x.unwrap_or(w * self.anchor_along_x),
+            self.anchor_y.unwrap_or(h / 2.0),
+        ]
+    }
+}
+
+fn half() -> f64 {
+    0.5
 }
 
 fn one() -> f64 {

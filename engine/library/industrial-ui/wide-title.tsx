@@ -1476,7 +1476,7 @@ export default () => (
             size={(t) => max(28 * zoom, 20)}
             lineHeight={1.5}
             color={ink2}
-            x={(t) => (empty(sub) ? 0 : size('sub-a').w + size('sub-m').w + size('sub-b').w + 28 * zoom) + size('note-text').w / 2}
+            x={(t) => (empty(sub) ? 0 : size('sub-a').w + size('sub-m').w + size('sub-b').w + 28 * zoom)}
             y={(t) =>
               (empty(line1) ? 0.02 : 0.94) * (152 * zoom) +
               (empty(line2) ? 0 : 4 * zoom + 0.94 * (117.8 * zoom)) +
@@ -1527,7 +1527,7 @@ export default () => (
           lineHeight={1.6}
           color={ink2}
           opacity={(t) => ease('cubic-bezier(0.16, 1, 0.3, 1)', clamp((t - 1) / 0.4, 0, 1))}
-          x={(t) => size('credits').w / 2}
+          x={0}
           y={(t) =>
             (empty(line1) ? 0.02 : 0.94) * (152 * zoom) +
             (empty(line2) ? 0 : 4 * zoom + 0.94 * (117.8 * zoom)) +

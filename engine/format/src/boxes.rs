@@ -196,6 +196,7 @@ fn shape(item: &Item, text: &dyn Fn(&Item) -> [f64; 2]) -> Option<(Place, Rect, 
                 scale_x: 1.0,
                 scale_y: 1.0,
                 opacity: place.opacity,
+                anchor_along_x: 0.5,
             };
             sized(&p, b.width(), b.height())
         }
@@ -317,8 +318,8 @@ pub fn boxes(
                     id: m.id.clone(),
                     w: r.width(),
                     h: r.height(),
-                    anchor_x: place.anchor_x.unwrap_or(r.width() / 2.0),
-                    anchor_y: place.anchor_y.unwrap_or(r.height() / 2.0),
+                    anchor_x: place.anchor(r.width(), r.height())[0],
+                    anchor_y: place.anchor(r.width(), r.height())[1],
                     matrix: coeffs(matrix),
                     quad: q,
                     parent: coeffs(at),
