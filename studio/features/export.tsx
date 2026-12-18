@@ -48,7 +48,7 @@ import {
   typedOk,
 } from './export-encoding';
 import { errorWords } from './error-words';
-import { Loudness } from './export-loudness';
+import { Loudness, resetLoudness } from './export-loudness';
 
 type Theme = 'light' | 'dark';
 type Status = 'waiting' | 'running' | 'done' | 'failed' | 'cancelled';
@@ -166,6 +166,7 @@ function prepare(names?: string[]) {
   alone.set(single() && !written() ? pickedLayer() : '');
   pickFormat('mp4');
   resetDeck();
+  resetLoudness(list.filter(isTsx));
   // a one-frame composition is a picture: the dialog opens on 图片, on the playhead's frame
   const d = list.length === 1 ? formatOf(list[0]) : undefined;
   resetFrame(d ? playheadFrame(d) : 0);
@@ -729,9 +730,7 @@ export function ExportDialog() {
               <Advanced label={label} note={note} />
             </If>
           </View>
-          <If when={written()}>
-            <Loudness label={label} note={note} names={targets().filter(isTsx)} />
-          </If>
+          <Loudness label={label} note={note} names={targets().filter(isTsx)} />
           <If when={others().length}>
             <View class="gap-(--space-2)">
               <Text class={label}>{tr('export.langs')}</Text>

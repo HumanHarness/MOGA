@@ -361,6 +361,14 @@ target keeps a gain capped at +20 dB from reading as drift later. `measure_loudn
 written and reports drift when it is more than 1 LU from `loudness`, which is the hint to press again after the sound
 changed. `off` removes the three attributes.
 
+The export dialog measures each normalized composition when it opens and says when it has drifted, with the loudness
+now and the one it was brought to.
+
+A sound can be brought to a level alone as well: `normalize_loudness` with `elements` measures each named `<Audio>` (or
+a `<Video>`'s own sound) as it plays there, over the stretch it is heard, and scales its `volume` (every key of a keyed
+volume by the one gain, so its shape stays), which is how dialogue clips are matched to one level before the mix is
+normalized. No limiter holds a single sound, so its gain stops where its true peak meets the ceiling, and says so.
+
 Presets: streaming −14 LUFS / −1 dBTP (Spotify, YouTube), Apple −16 / −1, podcast −16 / −1, broadcast −23 / −1 (EBU
 R128), ATSC A/85 −24 / −2. Below 128 kbps the ceiling drops a further 1 dB, since lossy encoding adds inter-sample
 peaks.

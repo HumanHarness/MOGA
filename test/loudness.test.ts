@@ -105,3 +105,38 @@ test('a silent composition is not normalized', { skip: !built && 'the engine is 
   assert.equal((await run('measure_loudness', { composition: 'quiet' })).silent, true);
   await assert.rejects(run('normalize_loudness', { composition: 'quiet' }), /silent/);
 });
+
+test(
+  'each sound named is brought to the target alone by its volume, keys scaled, and again changes nothing',
+  { skip: !built && 'the engine is not built' },
+  async () => {
+    await run('put_composition', {
+      name: 'film',
+      tsx: `export default (
+  <Composition id="film" width={320} height={180} fps={30} duration={8}>
+    <Audio id="bed" src="/media/bed.wav" volume={0.5} />
+    <Audio id="tone" src="/media/tone.wav" volume={[{ at: 0, value: 0.25 }, { at: 4, value: 0.5 }]} />
+  </Composition>
+);
+`,
+    });
+    // the bed is brought down, the quiet tone (ffmpeg's sine is −18 dBFS, then −30 dB) up
+    const n = await run('normalize_loudness', { composition: 'film', elements: ['bed', 'tone'], loudness: -40, truePeak: -1 });
+    assert.equal(n.sounds.length, 2);
+    const m = await run('measure_loudness', { composition: 'film', elements: ['bed', 'tone'] });
+    for (const s of m.sounds) assert.ok(Math.abs(s.integrated + 40) <= 0.3, JSON.stringify(m));
+    // the keys keep their shape: both scaled by the one gain
+    const keys = [.../tone[\s\S]*?value: ([\d.]+)[\s\S]*?value: ([\d.]+)/.exec(file())!].slice(1).map(Number);
+    assert.ok(Math.abs(keys[1]! / keys[0]! - 2) < 0.01, file());
+    assert.equal(n.sounds.find((s: any) => s.element === 'tone').volume, 'keyed');
+    // the master is not touched
+    assert.doesNotMatch(file(), /loudnessGain/);
+    const again = await run('normalize_loudness', { composition: 'film', elements: ['bed', 'tone'], loudness: -40, truePeak: -1 });
+    for (const s of again.sounds) assert.ok(Math.abs(s.gain) <= 0.3, JSON.stringify(again));
+
+    // a gain its true peak would pass is held at the ceiling, and says so
+    const loud = await run('normalize_loudness', { composition: 'film', elements: ['bed'], loudness: -24, truePeak: -20 });
+    assert.ok(loud.sounds[0].after.truePeak <= -20 && loud.sounds[0].note, JSON.stringify(loud));
+    await assert.rejects(run('measure_loudness', { composition: 'film', elements: ['nothing'] }), /nothing/);
+  },
+);

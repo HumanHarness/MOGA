@@ -4,6 +4,8 @@
 
 - `measure_loudness <composition>`: integrated (LUFS), loudness range (LU), true peak (dBTP), max momentary and short-term, through the composition's master; `raw` measures the mix without it. Reports `drift` and a note when the mix moved more than 1 LU from the loudness written.
 - `normalize_loudness <composition>`: a preset (streaming −14/−1, apple −16/−1, podcast −16/−1, broadcast −23/−1, atsc −24/−2) or `loudness`/`truePeak`; writes `loudnessGain`, `truePeak` and the `loudness` reached on `<Composition>`. Gain capped at `max_gain` (+20 dB). `off` removes them.
+- `elements` on either: each named sound alone (by its volume, keys scaled), for matching dialogue clips; the master is untouched.
+- The export dialog says when a normalized composition has drifted more than 1 LU (声音改过了…再按一次).
 - The master is heard in the native preview, the browser preview (approximated limiter) and every export; `render` answers with `sound` (the exported mix's loudness, and a warning above 0 dBTP).
 
 ## How to get to it (user POV)

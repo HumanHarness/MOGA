@@ -1431,3 +1431,13 @@ export.loudness_done:
   de: '%{lufs} LUFS · True Peak %{tp} dBTP · Verstärkung %{gain} dB'
   fr: '%{lufs} LUFS · crête vraie %{tp} dBTP · gain %{gain} dB'
   pt: '%{lufs} LUFS · pico real %{tp} dBTP · ganho %{gain} dB'
+export.loudness_drift:
+  en: 'The sound changed: now %{now} LUFS, normalized to %{was}. Press again.'
+  zh: '声音改过了：现在 %{now} LUFS，标准化时是 %{was}。再按一次。'
+  zh-Hant: '聲音改過了：現在 %{now} LUFS，標準化時是 %{was}。再按一次。'
+  ja: '音が変わりました：現在 %{now} LUFS、正規化時は %{was}。もう一度押してください。'
+  ko: '소리가 바뀌었습니다: 지금 %{now} LUFS, 정규화 때는 %{was}. 다시 누르세요.'
+  es: 'El sonido cambió: ahora %{now} LUFS, normalizado a %{was}. Pulsa de nuevo.'
+  de: 'Der Ton hat sich geändert: jetzt %{now} LUFS, normalisiert auf %{was}. Erneut drücken.'
+  fr: 'Le son a changé : %{now} LUFS maintenant, normalisé à %{was}. Appuyez à nouveau.'
+  pt: 'O som mudou: agora %{now} LUFS, normalizado para %{was}. Pressione de novo.'

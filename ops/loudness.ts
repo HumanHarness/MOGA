@@ -32,14 +32,20 @@ export async function trackOf(dir: string, rel: string): Promise<{ sounds: Place
 export type Normalized = { before: Loudness; after: Loudness; gain: number; capped: boolean; limited: number };
 
 /** The mix of `sounds` over [0, len) seconds through `master`, or brought to `normalize`, as the engine answers it. */
-async function engineMix(dir: string, sounds: PlacedSound[], len: number, ask: { master?: SoundMaster; normalize?: object }): Promise<Record<string, unknown>> {
+async function engineMix(
+  dir: string,
+  sounds: PlacedSound[],
+  len: number,
+  ask: { master?: SoundMaster; normalize?: object },
+  from = 0,
+): Promise<Record<string, unknown>> {
   if (!fs.existsSync(engineBinary())) throw new Error('measuring loudness needs the engine (moga-gpu) built: pnpm engine:build');
   const placed = [];
   for (const s of sounds) placed.push({ ...s, src: (await conformSound(dir, path.resolve(dir, s.src.replace(/^\//, '')))).file });
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-loudness-'));
   try {
     const spec = path.join(work, 'mix.json');
-    fs.writeFileSync(spec, JSON.stringify({ sounds: placed, from: 0, len, ...ask }));
+    fs.writeFileSync(spec, JSON.stringify({ sounds: placed, from, len, ...ask }));
     const r = spawnSync(engineBinary(), ['--mix', spec, path.join(work, 'mix.f32')], { encoding: 'utf8' });
     if (r.status) throw new Error(`moga-gpu --mix: ${(r.stderr || r.error?.message || '').trim()}`);
     return JSON.parse(r.stdout) as Record<string, unknown>;
@@ -67,4 +73,17 @@ export async function normalizeComposition(dir: string, rel: string, target: { l
     normalize: { integrated: target.loudness, truePeak: target.truePeak, maxGain: target.maxGain },
   });
   return said.normalized as Normalized;
+}
+
+/** One element's sound heard alone, as it plays in the composition (its volume, fades and speed), without the
+ * composition's master: over the stretch it is heard, so the silence around it does not count. Null when the element
+ * plays no sound there (no such sound, or its file has none). */
+export async function measureSound(dir: string, rel: string, element: string): Promise<Loudness | null> {
+  const t = await trackOf(dir, rel);
+  const own = t.sounds.filter((s) => s.id === element);
+  if (!own.length) return null;
+  const from = Math.min(...own.map((s) => s.at));
+  const to = Math.max(...own.map((s) => s.at + s.dur));
+  const said = await engineMix(dir, own, to - from, { master: {} }, from);
+  return (said.loudness as Loudness) ?? SILENT;
 }
