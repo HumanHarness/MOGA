@@ -2,13 +2,14 @@ import { parseCube, type Cube } from '../../core/grade.ts';
 import { ycbcr } from '../../runtime/engine-media.ts';
 
 // Only load the look used by this file. Keep its parsed table for the other frames of a strip.
-const looks = import.meta.glob('../../core/colour-luts/*.cube', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+// The Hub operation bundle imports this module without Vite and never loads a camera look.
+const looks = () => import.meta.glob('../../core/colour-luts/*.cube', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 const tables = new Map<string, Cube>();
 
 export async function cameraLook(id: string): Promise<Cube> {
   const cached = tables.get(id);
   if (cached) return cached;
-  const url = looks[`../../core/colour-luts/${id}.cube`];
+  const url = looks()[`../../core/colour-luts/${id}.cube`];
   if (!url) throw new Error(`no colour interpretation ${id}`);
   const response = await fetch(url);
   if (!response.ok) throw new Error(`cannot read colour interpretation ${id}: ${response.status}`);

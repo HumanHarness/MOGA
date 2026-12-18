@@ -72,7 +72,7 @@ test('desktop chat and external MCP see a peer working, its project changes and 
   });
   const builtIn = toolset(await chat.list());
   assert.doesNotMatch(builtIn.functions().find((f) => f.function.name === 'load_tools')!.function.description!, /presence/);
-  assert.equal(builtIn.has('presence'),false);
+  assert.equal(builtIn.has('presence'), false);
   const tools = await external.list();
   assert.doesNotMatch(tools.find((f) => f.name === 'load_tools')!.description!, /presence/);
   for (const client of [chat, external]) {
@@ -107,7 +107,8 @@ test('desktop chat and external MCP see a peer working, its project changes and 
       [['{0}', '{100}']],
     );
     assert.match(await read('history', { commit: c.id, path: file }), /x=\{100\}/);
-    const found=await read('search',{kind:'note'});assert.equal((found.items??found)[0].text,'Keep the pause');
+    const found = await read('search', { kind: 'note' });
+    assert.equal((found.items ?? found)[0].text, 'Keep the pause');
     assert.equal((await read('trail', { composition: 'main' })).notes[0].author, 'human');
   }
   assert.equal(head(b.ctx.project)?.id, base);

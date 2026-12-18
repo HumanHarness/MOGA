@@ -10,8 +10,8 @@ For TSX, read `lint/rules.json` if present. Preserve other rules. With permissio
 ```json
 {
   "rules": [
-    {"id":"title-size","tag":"Text","attr":"size","min":40,"severity":"error","compositions":["teaser"]},
-    {"id":"clear","pair":["title","logo"],"at":[1,2],"max":0,"compositions":["teaser"]}
+    { "id": "title-size", "tag": "Text", "attr": "size", "min": 40, "severity": "error", "compositions": ["teaser"] },
+    { "id": "clear", "pair": ["title", "logo"], "at": [1, 2], "max": 0, "compositions": ["teaser"] }
   ]
 }
 ```

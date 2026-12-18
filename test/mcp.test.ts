@@ -92,7 +92,18 @@ test("by default MCP lists the core tools, with load_tools and run for the rest,
     );
     const history = await client.callTool({ name: 'run', arguments: { name: 'history', input: {} } });
     assert.equal(history.isError, undefined);
-    for (const name of ['get_composition', 'put_composition', 'new_composition', 'edit_elements', 'nest_composition', 'use_template']) {
+    for (const name of [
+      'get_composition',
+      'put_composition',
+      'new_composition',
+      'edit_elements',
+      'nest_composition',
+      'use_template',
+      'fork_branch',
+      'set_branch_attr',
+      'read_branch',
+      'list_branches',
+    ]) {
       const direct = await client.callTool({ name, arguments: {} });
       assert.equal(direct.isError, true);
       assert.match(text(direct), /use read|change the composition's file/);
