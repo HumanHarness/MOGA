@@ -76,7 +76,7 @@ import { tsxComponents, tsxDefinition } from './tsx-components.ts';
 import { componentFiles, componentsDir, checkTag, readProjectComponents, componentPaths } from './components.ts';
 import { listSites } from './sites.ts';
 import { prepareProxy } from './proxy.ts';
-import { listMedia, listReferences, mediaKind, probeReference, referenceFile } from './references.ts';
+import { listMedia, mediaKind, probeReference, readReferences, referenceFile } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, renamed, tagged as taggedItems } from './organize.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
@@ -268,7 +268,7 @@ async function searchRows(ctx: Context, i: In) {
       const ds = said_(`asset:${n}`);
       return { kind: 'asset', id: n, title: n, address: `asset:${n}`, detail: `${a.type} · ${ds.line || (a.description ?? '')}`, words: ds.words };
     }),
-    ...listReferences(ctx.project.dir, ctx.project.config.references).map((r) => {
+    ...(await readReferences(ctx.project.dir, ctx.project.config.references)).map((r) => {
       const ds = said_(`media:${r.path}`);
       return {
         kind: 'reference',
@@ -1217,9 +1217,9 @@ export const OPERATIONS: Operation[] = tsxRouted([
     fr: 'FR1',
     description:
       'Reference videos under media/: path, id (media:<id> names it through a move), duration, fps and size, with the ids of the marks made on them (good: worth copying; bad: avoid). A mark says which seconds and which part of the frame; read it with get_example, look with reference_frame.',
-    run: (ctx) => {
+    run: async (ctx) => {
       const marks = new Library(ctx.project).examples().filter((e) => e.reference);
-      return listReferences(ctx.project.dir, ctx.project.config.references).map((r) => ({
+      return (await readReferences(ctx.project.dir, ctx.project.config.references)).map((r) => ({
         ...withColour(ctx.project.dir, r),
         id: idOf(ctx.project.dir, r.path),
         good: marks.filter((e) => e.reference === r.path && e.verdict === 'good').map((e) => e.id),
@@ -1941,7 +1941,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
         folders: searching
           ? []
           : sub.map((f) => ({ path: f, name: f.split('/').pop()!, items: rows.filter((r) => r.folder === f || r.folder.startsWith(f + '/')).length })),
-        items: sortRows(await withPlaceholders(items, ctx.project.dir, ctx.outDir), ctx.project.dir, i.sort, i.order),
+        items: await sortRows(await withPlaceholders(items, ctx.project.dir, ctx.outDir), ctx.project.dir, i.sort, i.order),
         counts: Object.fromEntries(KINDS.map((k) => [k, rows.filter((r) => r.kind === k && under(r.folder)).length])) as Record<Kind, number>,
         // the tags of what this view holds, below it too, before a tag narrows it: most used first
         tags: tagCounts(rows, at, i.kind),

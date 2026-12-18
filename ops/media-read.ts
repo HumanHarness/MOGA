@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { count, emptyCounts, SAMPLE_FRAMES, SAMPLE_WIDTH, type CodeCounts } from '../core/log-hint.ts';
 import { footageFps } from '../core/rate.ts';
-import { ffmpeg } from './ffmpeg.ts';
+import { ffmpeg, runFfmpeg, runFfmpegBytes } from './ffmpeg.ts';
 
 /** Whether files can be read here at all: false on a desktop without ffmpeg (a file that fails then is not known to be
  * unreadable, and is read again once ffmpeg is installed). */
@@ -52,12 +52,71 @@ type Stream = {
   color_range?: string;
 };
 
-/** What the file holds, read with ffprobe. Throws when the file cannot be read. */
+const PROBE = (file: string) => ['-v', 'error', '-print_format', 'json', '-show_streams', '-show_format', file];
+
+/** What was read of each file, kept until the file changes: opening a project asks for the same clip's facts from its
+ * list of references, its placeholder and its timeline's rows. A file ffprobe cannot read is kept as the reason. */
+const known = new Map<string, { stamp: string; facts: MediaProbe | Error }>();
+const stampOf = (file: string) => {
+  const st = fs.statSync(file, { throwIfNoEntry: false });
+  return st && `${st.size}:${st.mtimeMs}`;
+};
+const kept = (file: string, stamp = stampOf(file)) => {
+  const k = known.get(path.resolve(file));
+  return k && k.stamp === stamp ? k.facts : undefined;
+};
+const keep = <T extends MediaProbe | Error>(file: string, stamp: string | undefined, facts: T): T => {
+  if (stamp) known.set(path.resolve(file), { stamp, facts });
+  return facts;
+};
+const unreadable = (file: string, said: string) => new Error(`${path.basename(file)}: ffprobe cannot read it (${said.trim().split('\n').at(-1)})`);
+
+/** What the file holds, as ffprobe reads it: what was read already (readAhead), or read now, holding up this thread.
+ * Throws when the file cannot be read. */
 export function probeMedia(file: string): MediaProbe {
-  const r = spawnSync('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_streams', '-show_format', file], { encoding: 'utf8' });
-  if (r.error) throw new Error(`ffprobe: ${r.error.message}`);
-  if (r.status) throw new Error(`${path.basename(file)}: ffprobe cannot read it (${r.stderr.trim().split('\n').at(-1)})`);
-  const j = JSON.parse(r.stdout) as { streams?: Stream[]; format?: { duration?: string } };
+  const stamp = stampOf(file);
+  let facts = kept(file, stamp);
+  if (!facts) {
+    const r = spawnSync('ffprobe', PROBE(file), { encoding: 'utf8' });
+    if (r.error) throw new Error(`ffprobe: ${r.error.message}`);
+    facts = keep(file, stamp, r.status ? unreadable(file, r.stderr) : factsOf(file, r.stdout));
+  }
+  if (facts instanceof Error) throw facts;
+  return facts;
+}
+
+/** Files being read, so two that ask for one share its run; and how many are read at once. */
+const reading = new Map<string, Promise<void>>();
+const AT_ONCE = 4;
+
+/** Reads what these files hold without holding up this thread, so probeMedia answers for them at once. One that cannot
+ * be read is left for probeMedia to say why. */
+export async function readAhead(files: string[]): Promise<void> {
+  const left = files.filter((f) => !kept(f));
+  const next = async () => {
+    for (let f = left.shift(); f !== undefined; f = left.shift()) await readOne(f);
+  };
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, left.length) }, next));
+}
+
+function readOne(file: string): Promise<void> {
+  const stamp = stampOf(file);
+  if (!stamp || kept(file, stamp)) return Promise.resolve();
+  const key = `${path.resolve(file)}\n${stamp}`;
+  let run = reading.get(key);
+  if (!run) {
+    run = runFfmpeg('ffprobe', PROBE(file))
+      .then((out) => void keep(file, stamp, factsOf(file, out)))
+      // not kept: ffprobe may be missing now and installed later, and probeMedia says what went wrong
+      .catch(() => {})
+      .finally(() => reading.delete(key));
+    reading.set(key, run);
+  }
+  return run;
+}
+
+function factsOf(file: string, json: string): MediaProbe {
+  const j = JSON.parse(json) as { streams?: Stream[]; format?: { duration?: string } };
   const v = j.streams?.find((s) => s.codec_type === 'video');
   const a = j.streams?.find((s) => s.codec_type === 'audio');
   const d = Number(j.format?.duration ?? v?.duration ?? a?.duration);
@@ -164,11 +223,10 @@ export function logLook(file: string, colour: string, before: string): string {
 const scale = (o: StillOptions) =>
   o.box ? `scale=w='min(${o.box},iw)':h='min(${o.box},ih)':force_original_aspect_ratio=decrease` : o.width ? `scale=w='min(${o.width},iw)':h=-2` : 'null';
 
-function ffmpegOut(args: string[], input?: Uint8Array): Uint8Array {
-  const r = spawnSync(ffmpeg(), ['-v', 'error', ...args], { input, maxBuffer: 1 << 30, timeout: 60_000 });
-  if (r.error) throw r.error;
-  if (r.status || !r.stdout?.length) throw new Error(`ffmpeg: ${r.stderr?.toString().trim() || 'read nothing'}`);
-  return new Uint8Array(r.stdout.buffer, r.stdout.byteOffset, r.stdout.length);
+async function ffmpegOut(args: string[], input?: Uint8Array): Promise<Uint8Array> {
+  const out = await runFfmpegBytes('ffmpeg', ['-v', 'error', ...args], { input });
+  if (!out.length) throw new Error('ffmpeg: read nothing');
+  return new Uint8Array(out.buffer, out.byteOffset, out.length);
 }
 
 /** A file's path: a look for a colour interpretation reads how its samples are laid out. */
@@ -179,6 +237,8 @@ function fileOf(input: { file: string } | { bytes: Uint8Array }): string {
 
 /** One picture of a file (a picture's own, a video's frame at `at`), as a PNG or a JPEG. */
 export async function stillOf(input: { file: string } | { bytes: Uint8Array }, o: StillOptions): Promise<Uint8Array> {
+  // a video's frame rate, and how a camera Log file's samples are laid out
+  if ('file' in input && (o.at || o.colour)) await readAhead([input.file]);
   return ffmpegOut(
     [
       ...(o.at ? ['-ss', String(seekTo(input, o.at))] : []),
@@ -218,6 +278,7 @@ const encoded = (format: 'png' | 'jpeg') => [
 
 /** A video's `frames` frames side by side, each `width` wide, one from the middle of each equal stretch of it: a JPEG. */
 export async function stripOf(file: string, o: { frames: number; width: number; duration: number; colour?: string }): Promise<Uint8Array> {
+  if (o.colour) await readAhead([file]);
   const d = o.duration > 0 ? o.duration : 1;
   const tiles = `fps=${o.frames / d},scale=${o.width}:-2`;
   return ffmpegOut([
@@ -241,7 +302,7 @@ export async function stripOf(file: string, o: { frames: number; width: number; 
 export async function samplesOf(file: string, o: { rate: number; channels: number; from?: number; seconds?: number }): Promise<Int16Array> {
   const seek = o.from === undefined ? [] : ['-protocol_whitelist', 'file,pipe', '-format_whitelist', 'wav,mp3,aac,mov,ogg,flac,aiff', '-ss', String(o.from)];
   const duration = o.seconds === undefined ? [] : ['-t', String(o.seconds)];
-  const b = ffmpegOut([...seek, '-i', file, ...duration, '-vn', '-ac', String(o.channels), '-ar', String(o.rate), '-f', 's16le', '-']);
+  const b = await ffmpegOut([...seek, '-i', file, ...duration, '-vn', '-ac', String(o.channels), '-ar', String(o.rate), '-f', 's16le', '-']);
   // copied: the buffer Node gives may start at an odd byte
   return new Int16Array(b.slice().buffer, 0, Math.floor(b.length / 2));
 }
@@ -251,13 +312,9 @@ export async function soundClip(file: string, o: { from: number; seconds: number
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-sound-clip-'));
   const out = path.join(tmp, 'clip.m4a');
   try {
-    const r = spawnSync(
-      ffmpeg(),
-      // prettier-ignore
-      ['-v', 'error', '-y', '-ss', String(o.from), '-i', file, '-t', String(o.seconds), '-vn', '-ac', '2', '-ar', '44100', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', out],
-      { encoding: 'utf8' },
-    );
-    if (r.status || !fs.existsSync(out)) throw new Error(`ffmpeg: ${r.stderr?.trim() || 'made no sound'}`);
+    // prettier-ignore
+    await runFfmpeg('ffmpeg', ['-v', 'error', '-y', '-ss', String(o.from), '-i', file, '-t', String(o.seconds), '-vn', '-ac', '2', '-ar', '44100', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', out]);
+    if (!fs.existsSync(out)) throw new Error('ffmpeg: made no sound');
     return new Uint8Array(fs.readFileSync(out));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -269,12 +326,13 @@ export async function soundClip(file: string, o: { from: number; seconds: number
  * SAMPLE_WIDTH across and read as 16-bit Y′CbCr in the file's own range, so a sample over 65535 is its code over the
  * full scale (Y′ code / 1023 for 10 bits) as the engine reads a Log clip. */
 export async function codesOf(file: string): Promise<CodeCounts> {
+  await readAhead([file]);
   const counts = emptyCounts();
   const duration = probeMedia(file).duration ?? 0;
   for (let k = 0; k < SAMPLE_FRAMES; k++) {
     const at = duration > 0 ? (duration * (k + 0.5)) / SAMPLE_FRAMES : 0;
     // prettier-ignore
-    const b = ffmpegOut(['-skip_frame', 'nokey', '-noaccurate_seek', '-ss', String(at), '-i', file, '-fps_mode', 'passthrough', '-frames:v', '1', '-vf', `scale='min(${SAMPLE_WIDTH},iw)':-2:flags=area,format=yuv444p16le`, '-f', 'rawvideo', 'pipe:1']);
+    const b = await ffmpegOut(['-skip_frame', 'nokey', '-noaccurate_seek', '-ss', String(at), '-i', file, '-fps_mode', 'passthrough', '-frames:v', '1', '-vf', `scale='min(${SAMPLE_WIDTH},iw)':-2:flags=area,format=yuv444p16le`, '-f', 'rawvideo', 'pipe:1']);
     // copied: the buffer Node gives may start at an odd byte
     const s = new Uint16Array(b.slice().buffer, 0, Math.floor(b.length / 2));
     const n = Math.floor(s.length / 3);
