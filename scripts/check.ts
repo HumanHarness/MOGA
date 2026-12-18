@@ -15,9 +15,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { changedFiles, reaches, reachesUi, SKIP } from './changes.ts';
 import { PROJECTS, reached } from './scene-ci.ts';
-import { parallelChecks, renderGroups, runChecks, type CheckLane } from './check-plan.ts';
+import { parallelChecks, testGroups, runChecks, type CheckLane } from './check-plan.ts';
 import { remaining, retryFiles } from './check-report.ts';
-import { fastGroup, testArgs, testFiles } from './tests.ts';
+import { testArgs, testFiles } from './tests.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const all = process.argv.includes('--all');
@@ -25,16 +25,15 @@ const files = all ? null : changedFiles();
 const scenes = files ? reached(files) : PROJECTS;
 const render = reaches(files, SKIP.render);
 const parallel = parallelChecks(os.availableParallelism(), Math.min(os.totalmem(), process.constrainedMemory() || Infinity));
-const groups = renderGroups(testFiles('render'), parallel);
+const groups = testGroups(testFiles('fast'), testFiles('render'), parallel);
 const MIN = 60_000;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-check-'));
 
-type Suite = 'fast' | 'render' | 'pixels';
+type Suite = keyof typeof groups;
 function testScript(script: Suite): { flags: string[]; files: string[] } {
-  const list = script === 'fast' ? 'fast' : 'render';
-  // Start long walks first so they overlap the short tests.
-  const files = script === 'fast' ? [...fastGroup('monkey'), ...fastGroup('other')] : groups[script];
-  const budget = { fast: 6, pixels: 1, render: groups.pixels.length ? 2 : 3 };
+  const list = script === 'fast' || script === 'walk' ? 'fast' : 'render';
+  const files = groups[script];
+  const budget = { fast: groups.walk.length ? 5 : 6, walk: 1, pixels: 1, render: groups.pixels.length ? 2 : 3 };
   const workers = Math.min(budget[script], Math.max(1, os.availableParallelism() - 1));
   return { flags: [...testArgs(list, []), `--test-concurrency=${workers}`], files };
 }
@@ -53,21 +52,19 @@ function testCmd(t: { flags: string[] }, files: string[], report: string): strin
 }
 
 type Step = { lane?: CheckLane; name: string; cmd: string[]; run: boolean; why?: string; limit: number; tests?: Suite };
+function suite(name: string, tests: Suite, run: boolean, why: string, minutes: number): Step[] {
+  return groups[tests].length ? [{ name, lane: tests, cmd: [], tests, run, why, limit: minutes * MIN }] : [];
+}
+const fastChecks = [reaches(files, SKIP.test), 'only docs, Markdown at the top, hooks or workflows changed', 10] as const;
+const renderChecks = [render, 'no change reaches the render tests', 15] as const;
 const steps: Step[] = [
   // the TSX format's Wasm the tests and types read (engine/format/dist), built again when engine/format changed since: a hash when not
   { name: 'format Wasm', cmd: ['node', 'scripts/format-wasm.ts'], run: true, limit: 10 * MIN },
   { name: 'format', cmd: ['pnpm', 'fmt:check'], run: true, limit: 5 * MIN },
   { name: 'lint', cmd: ['pnpm', 'lint'], run: true, limit: 5 * MIN },
   { name: 'types', cmd: ['pnpm', 'typecheck'], run: true, limit: 5 * MIN },
-  {
-    name: 'tests',
-    lane: 'fast',
-    cmd: [],
-    tests: 'fast',
-    run: reaches(files, SKIP.test),
-    why: 'only docs, Markdown at the top, hooks or workflows changed',
-    limit: 10 * MIN,
-  },
+  ...suite('tests', 'fast', ...fastChecks),
+  ...suite('key walk', 'walk', ...fastChecks),
   // a first download of Chromium on a slow network takes a while
   { name: 'doctor', cmd: ['node', 'cli/moga.ts', 'doctor', '--fix'], run: render || scenes.length > 0, why: 'nothing renders', limit: 15 * MIN },
   // A TSX composition is drawn only by moga-gpu (#1497), and MCP converts the project it opens to TSX, so what renders
@@ -80,33 +77,15 @@ const steps: Step[] = [
     why: 'nothing renders',
     limit: 20 * MIN,
   },
-  {
-    name: 'render tests',
-    lane: 'render',
-    cmd: [],
-    tests: 'render',
-    run: render,
-    why: 'no change reaches the render tests',
-    limit: 15 * MIN,
-  },
-  ...(groups.pixels.length
-    ? [
-        {
-          name: 'pixel tests',
-          lane: 'pixels' as const,
-          cmd: [],
-          tests: 'pixels' as const,
-          run: render,
-          why: 'no change reaches the render tests',
-          limit: 15 * MIN,
-        },
-      ]
-    : []),
+  ...suite('render tests', 'render', ...renderChecks),
+  ...suite('pixel tests', 'pixels', ...renderChecks),
+  // Start scenes as the key walk frees a worker. Bound concurrent browsers
+  // while render tests and UI checks may still be active.
   // scene-ci.ts limits each project and runs a failed one again itself
   {
     name: 'scene CI',
-    lane: 'render',
-    cmd: ['node', 'scripts/scene-ci.ts', ...(all ? ['--all'] : [])],
+    lane: 'walk',
+    cmd: ['node', 'scripts/scene-ci.ts', ...(parallel && render ? ['--jobs', '2'] : []), ...(all ? ['--all'] : [])],
     run: scenes.length > 0,
     why: 'no change reaches an example project',
     limit: 20 * MIN,

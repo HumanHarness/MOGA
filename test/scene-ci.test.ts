@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parallelChecks, renderGroups, runChecks, type CheckLane } from '../scripts/check-plan.ts';
+import { parallelChecks, testGroups, runChecks, type CheckLane } from '../scripts/check-plan.ts';
 import { testFiles } from '../scripts/tests.ts';
 import { PROJECTS, reached } from '../scripts/scene-ci.ts';
-import { reaches, reachesCef, reachesCi, reachesEngine, reachesUi, SKIP } from '../scripts/changes.ts';
+import { reachesFormal, reaches, reachesCef, reachesCi, reachesEngine, reachesUi, SKIP } from '../scripts/changes.ts';
 
 test('scene CI renders the example projects a change can reach: its own, none, or all of them', () => {
   assert.deepEqual(reached(['examples/tobs/compositions/teaser.json', 'examples/depth/moga.json']), ['tobs', 'depth']);
@@ -86,12 +86,12 @@ const plan: { name: string; lane?: CheckLane }[] = [
   { name: 'format' },
   { name: 'fast', lane: 'fast' },
   { name: 'build' },
-  { name: 'render', lane: 'render' },
-  { name: 'scenes', lane: 'render' },
+  { name: 'walk', lane: 'walk' },
+  { name: 'scenes', lane: 'walk' },
   { name: 'ui', lane: 'ui' },
 ];
 
-test('pre-push finishes setup, overlaps independent checks and keeps rendering in order', async () => {
+test('pre-push finishes setup, overlaps independent checks and runs scenes after the key walk', async () => {
   const calls: string[] = [];
   const check = async ({ name }: (typeof plan)[number]) => {
     calls.push(name);
@@ -100,8 +100,8 @@ test('pre-push finishes setup, overlaps independent checks and keeps rendering i
     return 0;
   };
   assert.equal(await runChecks(plan, true, check, () => false), 0);
-  assert.deepEqual(calls.slice(0, 7), ['format', 'format done', 'build', 'build done', 'fast', 'render', 'ui']);
-  assert.ok(calls.indexOf('render done') < calls.indexOf('scenes'));
+  assert.deepEqual(calls.slice(0, 7), ['format', 'format done', 'build', 'build done', 'fast', 'walk', 'ui']);
+  assert.ok(calls.indexOf('walk done') < calls.indexOf('scenes'));
   assert.equal(calls.length, plan.length * 2);
   calls.length = 0;
   assert.equal(await runChecks(plan, false, check, () => false), 0);
@@ -121,7 +121,7 @@ test('pre-push drains started work, propagates failure and stops dependent check
       plan,
       true,
       async ({ name }) => {
-        if (name === 'render') return 7;
+        if (name === 'walk') return 7;
         await new Promise<void>((resolve) => setImmediate(resolve));
         finished.push(name);
         return 0;
@@ -154,10 +154,18 @@ test('pre-push drains started work, propagates failure and stops dependent check
   );
 });
 
-test('pre-push runs every render file once with either worker plan', () => {
-  const files = testFiles('render');
-  assert.deepEqual(renderGroups(files, false), { render: files, pixels: [] });
-  const { render, pixels } = renderGroups(files, true);
-  assert.deepEqual(pixels, ['test/monkey-pixels.test.ts']);
-  assert.deepEqual([...render, ...pixels].sort(), files.sort());
+test('pre-push runs every fast and render file once with either worker plan', () => {
+  const fast = testFiles('fast'),
+    render = testFiles('render');
+  assert.deepEqual(testGroups(fast, render, false), { fast, render, walk: [], pixels: [] });
+  const groups = testGroups(fast, render, true);
+  assert.deepEqual(groups.walk, ['test/monkey.test.ts']);
+  assert.deepEqual(groups.pixels, ['test/monkey-pixels.test.ts']);
+  assert.deepEqual([...groups.fast, ...groups.walk].sort(), fast.sort());
+  assert.deepEqual([...groups.render, ...groups.pixels].sort(), render.sort());
+});
+
+test('the full CI matrix queues the longest models first without adding them to unrelated changes', () => {
+  assert.deepEqual(reachesFormal(null).slice(0, 2), ['sync', 'timeline-tracks']);
+  assert.deepEqual(reachesFormal(['docs/guide.md']), []);
 });

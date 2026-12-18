@@ -145,7 +145,9 @@ export function formalModels(): Map<string, Set<string>> {
  * it is gone. */
 export function reachesFormal(files: string[] | null, read: (f: string) => string | null = readHere): string[] {
   const models = formalModels();
-  const all = [...models.keys()].sort();
+  // Queue the longest TLC models first so they can run alongside the shorter ones.
+  const long = new Set(['sync', 'timeline-tracks']);
+  const all = [...models.keys()].sort().sort((a, b) => Number(long.has(b)) - Number(long.has(a)));
   if (files === null || files.some((f) => f === 'formal/tlc.mjs' || f === '.github/workflows/ci.yml' || f === 'scripts/changes.ts')) return all;
   const ui = reachesUi(files);
   const named = new Set<string>();
