@@ -58,7 +58,7 @@ import { incompatible, recoverable, forProject, legacyChanges, origin, overs, PA
 export { forProject, legacyChanges };
 import { resumeDeletion } from './project-delete.ts';
 import { undoConflict } from '../ops/live-over.ts';
-import { RoomKept, type KeptWrite } from './room-kept.ts';
+import { movedOver, RoomKept, type KeptWrite } from './room-kept.ts';
 import { durableStore, LOG, SEEN_FOR, type Seen } from './room-store.ts';
 export { LOG, SEEN_FOR };
 import { RoomAsks, type AskStore, type Waiting } from './room-asks.ts';
@@ -265,9 +265,8 @@ export class RoomCore {
       const edits = await relocate(this.files, changes, { ...m, from }, rev, LOG, (n) => this.store.since(n));
       const stamped = stamp(edits.changes, rev + 1);
       const priors = stamped.map((c) => ({ c, prior: structuredClone(valueAt(this.files[c.file], c.path)) }));
-      // the files before, those a change was moved into (relocate) included
+      // the files before (relocate moves a change's path within its file, never to another file)
       const prior: Files = Object.fromEntries([...before].map(([f, b]) => [f, b?.v]));
-      for (const c of stamped) if (!(c.file in prior)) prior[c.file] = structuredClone(this.files[c.file]);
       const applied = applyAll(this.files, stamped);
       if (chunks) {
         const has = chunksOf(this.files);
@@ -286,7 +285,8 @@ export class RoomCore {
       const touched = new Set(applied.map((c) => c.file));
       const dropped = m.changes.length - applied.length;
       // what this change replaced that its copy had not seen, said and kept whoever sent it (room-kept.ts)
-      const told = await this.kept.judge(copy, m, overs(m.over) ?? [], from?.device, this.files, priors, prior, (n) => this.store.since(n), rev);
+      const sent = movedOver(overs(m.over) ?? [], changes, edits.changes);
+      const told = await this.kept.judge(copy, m, sent, from?.device, this.files, priors, prior, (n) => this.store.since(n), rev);
       const msg: Applied = {
         t: 'applied',
         rev: this.rev,

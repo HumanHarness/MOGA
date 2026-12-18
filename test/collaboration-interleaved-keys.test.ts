@@ -483,8 +483,8 @@ test('one change keeps at most KEPT_PER_CHANGE values and KEPT_CHANGE_BYTES; the
   assert.equal(left.at(-1)!.id, '39.0');
 });
 
-test('a value said with the change is kept as it was at the place the change landed, even when the file was not sent', async () => {
-  // a change moved by the room (relocate): the file before is not in the sender's files; its value just before is
+test('a value said with the change is kept as it was just before the change at that place, not read from the files before', async () => {
+  // the room's value just before each change it applied (priors) is the one kept; the files before are a fallback
   const files = { [json]: { x: 'mine' } };
   const r = await replaced(
     'copyA',
@@ -541,4 +541,155 @@ test('a value too large to keep is still told, and putting back brings it from t
   await ready(room, members, 5);
   const bar = parseTsx(formatFile(file, room.saved.files[file])).root[0].children[0].children[0].attrs;
   assert.deepEqual([bar.x, bar.y], [large, '{1}']);
+});
+
+// Re-review of #2044: a change the room moves with an element (relocate), a whole file deleted, and the count told.
+const boxes = `export default (
+  <Composition id="main" width={1280} height={720} fps={30} duration={3}>
+    <Group id="left">
+      <Rect id="box" w={60} h={100} x={0} />
+    </Group>
+    <Group id="right">
+      <Rect id="anchor" w={10} h={20} x={15} />
+    </Group>
+  </Composition>
+);`;
+
+async function boxStage(t: TestContext) {
+  const room = memoryRoom('owner', undefined, 'org_team');
+  const a = member(t, room, 'A', true, { device: true });
+  await ready(room, [a], 1);
+  await a.run('put_composition', { name: 'main', tsx: boxes });
+  await ready(room, [a], 2);
+  const b = member(t, room, 'B', false, { device: true });
+  await ready(room, [a, b], 2);
+  return { room, a, b, both: [a, b] };
+}
+const boxX = (room: Room, group: string) =>
+  parseTsx(formatFile(file, room.saved.files[file]))
+    .root[0]!.children.find((g) => g.id === group)
+    ?.children.find((e) => e.id === 'box')?.attrs.x;
+const setX = (m: Member, value: number) => m.run('set_tsx_attr', { path: file, element: 'box', attr: 'x', value: `{${value}}` });
+const moveBox = (m: Member) => m.run('edit_tsx', { path: file, edit: { edit: 'move', element: 'box', to: 'right' } });
+
+/** held: B's change is on its way before A's set and move; away: B edits offline and hears both on its way back. */
+for (const how of ['held', 'away'] as const)
+  test(`a value one copy set and then moved, set again by a copy that saw neither (${how}): the room says and keeps it at the new place`, async (t) => {
+    const { room, a, b, both } = await boxStage(t);
+    if (how === 'held') b.hold(true);
+    else b.sync.stop();
+    await setX(b, 7);
+    if (how === 'held') await until(both, () => b.up.length === 1);
+    await setX(a, 5);
+    await ready(room, [a], 3);
+    await moveBox(a);
+    await ready(room, [a], 4);
+    if (how === 'held') b.hold(false);
+    else b.restart();
+    await ready(room, both, 5);
+    assert.equal(boxX(room, 'right'), '{7}');
+    const over = room.applied.at(-1)!.over ?? [];
+    assert.deepEqual(
+      over.map((o) => [o.path.includes('#right'), o.path.at(-1), o.device?.id]),
+      [[true, 'x', 'A']],
+    );
+    assert.deepEqual(
+      room.saved.kept.map((k) => [k.value, k.by?.id, k.path.includes('#right')]),
+      [['{5}', 'A', true]],
+    );
+    assert.equal(a.sync.status().over?.n, 1);
+    assert.equal(b.sync.status().over?.n, 1);
+    assert.deepEqual(restoreInto(a.dir, a.sync).files, [file]);
+    await ready(room, both, 6);
+    assert.equal(boxX(room, 'right'), '{5}');
+  });
+
+test('a move of the element that holds a value is not a write over it: a change made after seeing the value is not told', async (t) => {
+  const { room, a, b, both } = await boxStage(t);
+  await setX(a, 5);
+  await ready(room, both, 3);
+  b.hold(true);
+  await setX(b, 7);
+  await until(both, () => b.up.length === 1);
+  await moveBox(a);
+  await ready(room, [a], 4);
+  b.hold(false);
+  await ready(room, both, 5);
+  assert.equal(boxX(room, 'right'), '{7}');
+  assert.equal(room.applied.at(-1)!.over, undefined);
+  assert.deepEqual(room.saved.kept, []);
+  for (const m of both) assert.equal(m.sync.status().over, undefined);
+});
+
+test('a value said with a change the room moves with its element is kept from the new place, and both copies can put it back', async (t) => {
+  // B heard A's x (rev 3) on top of its own offline edit, so it says it sets over it; A moved the element before B's
+  // change landed, and the room moves B's change after it
+  const { room, a, b, both } = await boxStage(t);
+  b.sync.stop();
+  await setX(b, 7);
+  await setX(a, 5);
+  await ready(room, [a], 3);
+  b.hold(true);
+  b.restart();
+  await until(both, () => b.up.length === 1 && b.sync.status().rev === 3);
+  await moveBox(a);
+  await ready(room, [a], 4);
+  b.hold(false);
+  await ready(room, both, 5);
+  assert.equal(boxX(room, 'right'), '{7}');
+  const over = room.applied.at(-1)!.over ?? [];
+  assert.deepEqual(
+    over.map((o) => [o.path.includes('#right'), o.device?.id]),
+    [[true, 'A']],
+  );
+  assert.deepEqual(
+    room.saved.kept.map((k) => [k.value, k.by?.id]),
+    [['{5}', 'A']],
+  );
+  // B (it replaced A's) is told one value, and its memory names the new place
+  assert.equal(b.sync.status().over?.n, 1);
+  assert.deepEqual(
+    b.sync.overBack(new Set()).map((c) => [c.path.includes('#right'), 'value' in c ? c.value : 'del']),
+    [[true, '{5}']],
+  );
+  assert.equal(a.sync.status().over?.n, 1);
+  assert.deepEqual(restoreInto(a.dir, a.sync).files, [file]);
+  await ready(room, both, 6);
+  assert.equal(boxX(room, 'right'), '{5}');
+});
+
+test('a file deleted by a copy that had not seen another copy edit it: the room says so and keeps the file to put back', async (t) => {
+  const { room, a, b, both } = await boxStage(t);
+  b.hold(true);
+  fs.rmSync(path.join(b.dir, file));
+  b.sync.noteWrite(path.join(b.dir, file));
+  await until(both, () => b.up.length === 1);
+  await setX(a, 5);
+  await ready(room, [a], 3);
+  b.hold(false);
+  await ready(room, both, 4);
+  assert.equal(room.saved.files[file], undefined);
+  assert.deepEqual(
+    (room.applied.at(-1)!.over ?? []).map((o) => [o.file, o.path, o.device?.id]),
+    [[file, [], 'A']],
+  );
+  assert.deepEqual(
+    room.saved.kept.map((k) => [k.file, k.path, k.by?.id]),
+    [[file, [], 'A']],
+  );
+  assert.deepEqual(a.sync.status().over, { n: 1, by: ['B'], mine: true, ids: [room.saved.kept[0]!.id] });
+  assert.deepEqual(restoreInto(a.dir, a.sync).files, [file]);
+  await ready(room, both, 5);
+  assert.equal(boxX(room, 'left'), '{5}');
+});
+
+test('told twice of the same place in one session: the count is the places it puts back', () => {
+  const o = new Overs();
+  o.joined([], 1);
+  const before = { [json]: { x: 'A-x', y: 'A-y' } };
+  o.answered([{ file: json, path: ['x'], device: A }], before);
+  o.answered([{ file: json, path: ['x'], device: A }], before);
+  o.answered([{ file: json, path: ['y'], device: A }], before);
+  assert.equal(o.status(B)?.n, 2);
+  assert.equal(o.restore().length, 2);
 });

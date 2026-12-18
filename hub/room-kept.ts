@@ -15,6 +15,7 @@ import {
   type Over,
   type ToRoom,
 } from '../core/sync-patch.ts';
+import { followMove } from '../core/tsx-refactor.ts';
 
 /** How many replaced values a room keeps; the oldest goes first. */
 export const KEPT_MAX = 50;
@@ -49,6 +50,33 @@ export function fresh(list: Kept[], now = Date.now()): Kept[] {
   while (from > 0 && (bytes += size(young[from - 1]!)) <= KEPT_TOTAL_BYTES) from--;
   return young.slice(from);
 }
+
+/** The log's changes where they stand after the moves later in it, as relocate (core/tsx-refactor.ts) moves a late
+ * change: a write to an element's attribute before another copy moved the element is a write at its new place, which
+ * is where the room applies a change made on a base from before the move. */
+export function followed(log: Applied[] | null): Applied[] | null {
+  const moves = log?.filter((a) => a.moved) ?? [];
+  if (!log || !moves.length) return log;
+  return log.map((a) => {
+    let changes = a.changes;
+    for (const m of moves) if (m.rev > a.rev) changes = followMove(changes, m);
+    return changes === a.changes ? a : { ...a, changes };
+  });
+}
+
+/** The values a change says it sets over (sent), at the places the room applies the change: relocate keeps each
+ * change's index and moves its path only (was: the changes as sent, now: as relocated). */
+export function movedOver(sent: Over[], was: Change[], now: Change[]): Over[] {
+  if (was.length !== now.length) return sent;
+  return sent.map((o) => {
+    const i = was.findIndex((c) => c.file === o.file && same(c.path, o.path));
+    return i < 0 || same(was[i]!.path, now[i]!.path) ? o : { ...o, path: now[i]!.path };
+  });
+}
+
+/** Whether a file's values can be judged and kept: JSON or a TSX tree on either side of the change, never bytes or text.
+ * A file the change made or deleted is judged by the side that has it. */
+const judgeable = (now: unknown, was: unknown) => (now !== undefined || was !== undefined) && [now, was].every((v) => v === undefined || keepable(v));
 
 /** Whether d wrote over the value c replaces: at c's path or inside it, or the whole value of a place that holds it.
  * Reordering the items that hold it (or adding or removing one beside it) does not (as undoConflict in
@@ -101,13 +129,13 @@ export async function replaced(
         logs
           .set(
             n,
-            logSince(n).catch(() => null),
+            logSince(n).then(followed, () => null),
           )
           .get(n)!);
   const back = since ?? Math.max(0, rev - WHO_BACK);
   for (const { c, prior } of priors) {
     if ('order' in c || 'merge' in c || ('add' in c && c.add)) continue;
-    if (!keepable(files[c.file]) || !keepable(before[c.file] ?? files[c.file])) continue;
+    if (!judgeable(files[c.file], before[c.file])) continue;
     const now = valueAt(files[c.file], c.path);
     if (same(prior, now)) continue;
     if ('curve' in c) {
@@ -118,8 +146,9 @@ export async function replaced(
   }
   for (const o of sent) {
     if (found.has(key(o))) continue;
-    if (!keepable(files[o.file])) continue;
-    // the value just before the change at that path, as the room applied it (after relocate): else the file before
+    if (!judgeable(files[o.file], before[o.file])) continue;
+    // the value just before the change at that path, as the room applied it (sent names the place after relocate,
+    // movedOver): else the file before
     const at = priors.find(({ c }) => c.file === o.file && same(c.path, o.path));
     const prior = at ? at.prior : valueAt(before[o.file], o.path);
     if (same(prior, valueAt(files[o.file], o.path))) continue;

@@ -116,8 +116,8 @@ export class Overs {
    * restore with no id puts back, so it is exactly what the toast said */
   private toldKeys = new Set<string>();
   private toldIds = new Set<string>();
-  /** what this copy's change on its way says it overwrites: the room may say more */
-  private sent = new Set<string>();
+  /** what this copy's change on its way says it overwrites, in order: the room may say more */
+  private sent: Over[] = [];
   /** the values the room keeps to put back, by id, as of revision `keptRev` */
   private kept = new Map<string, Kept>();
   private keptRev = -1;
@@ -203,7 +203,7 @@ export class Overs {
    * other side's values can be put back. */
   take(changes: Change[], before: Files): Over[] {
     const out = [...this.pending.values()].filter((o) => changes.some((c) => touches(c, { ...o, value: null })));
-    this.sent = new Set(out.map(key));
+    this.sent = out;
     if (!out.length) return out;
     for (const o of out) this.pending.delete(key(o));
     const told = out.filter((o) => !this.quiet.has(key(o)));
@@ -221,22 +221,40 @@ export class Overs {
   /** The room's answer to this copy's change: values it replaced that this copy did not know of (in flight, or its
    * answer lost) are told here too. */
   answered(over: Over[] | undefined, before: Files) {
-    const unseen = (over ?? []).filter((o) => !this.sent.has(key(o)));
-    this.sent.clear();
+    const sent = this.sent;
+    this.sent = [];
+    const said = over ?? [];
+    // the room says those sent first, in order, at the places it applied the change: one it moved with its element
+    // (relocate, hub/room-kept.ts movedOver) is put back at its new place, read from the files it lands on
+    const moved = new Set<Over>();
+    sent.forEach((was, i) => {
+      const now = said[i];
+      if (!now || now.file !== was.file || key(now) === key(was)) return;
+      moved.add(now);
+      if (!this.toldKeys.delete(key(was))) return;
+      this.back.delete(key(was));
+      this.place(now, before);
+      this.told = { ...this.told!, n: this.toldKeys.size };
+    });
+    const unseen = said.filter((o) => !moved.has(o) && !sent.some((s) => key(s) === key(o)));
     if (unseen.length) this.keep(unseen, before, false);
+  }
+
+  /** One value told, kept to put back as before has it. */
+  private place(o: Over, before: Files) {
+    const v = valueAt(before[o.file], o.path);
+    this.back.set(key(o), v === undefined ? { file: o.file, path: o.path, del: true } : { file: o.file, path: o.path, value: structuredClone(v) });
+    this.toldKeys.add(key(o));
   }
 
   private keep(over: Over[], before: Files, mine: boolean, by?: Device) {
     // told one way after the other: only the latest is said, and put back
     const same = this.told?.mine === mine;
     if (!same) this.forget();
-    for (const o of over) {
-      const v = valueAt(before[o.file], o.path);
-      this.back.set(key(o), v === undefined ? { file: o.file, path: o.path, del: true } : { file: o.file, path: o.path, value: structuredClone(v) });
-      this.toldKeys.add(key(o));
-    }
+    for (const o of over) this.place(o, before);
     const names = [...new Set(over.map((o) => (mine ? by?.name : o.device?.name)).filter((n): n is string => !!n))];
-    this.told = { n: (same ? this.told!.n : 0) + over.length, by: [...new Set([...(same ? this.told!.by : []), ...names])], mine };
+    // counted by place, as back puts them back: told again of one place is still one value
+    this.told = { n: this.toldKeys.size, by: [...new Set([...(same ? this.told!.by : []), ...names])], mine };
   }
 
   /** What to say: how many values, whose, and whether they were this device's (overwritten) or another's (overwrote).
