@@ -332,6 +332,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/engine-session.ts`
   - `ops/parts.ts`
   - `ops/engine-page.ts`
+  - `ops/memory-ledger.ts`
   - `ops/memory-lease.ts`
   - `ops/chromium.ts`
   - `ops/presentation-deck.ts`
