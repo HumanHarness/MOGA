@@ -4189,6 +4189,19 @@ const BLENDS: &[&str] = &[
     "add",
     "overlay",
     "softLight",
+    "difference",
+    "exclusion",
+    "darken",
+    "lighten",
+    "colorDodge",
+    "colorBurn",
+    "hardLight",
+    "subtract",
+    "divide",
+    "hue",
+    "saturation",
+    "color",
+    "luminosity",
 ];
 const MASKS: &[&str] = &["alpha", "luma", "inverse"];
 const SPLITS: &[&str] = &["chars", "words", "auto", "lines"];
@@ -7565,7 +7578,7 @@ impl Compiler<'_, '_> {
                     }
                     Type::Blend => (
                         BLENDS,
-                        "blend is normal, multiply, screen, add, overlay or softLight",
+                        "blend is normal, multiply, screen, add, overlay, softLight, difference, exclusion, darken, lighten, colorDodge, colorBurn, hardLight, subtract, divide, hue, saturation, color or luminosity",
                     ),
                     Type::Theme => (&["light", "dark"], "theme is light or dark"),
                     Type::Seed => (
@@ -13543,6 +13556,19 @@ impl Node {
             Some("add") => LayerBlend::Add,
             Some("overlay") => LayerBlend::Overlay,
             Some("softLight") => LayerBlend::SoftLight,
+            Some("difference") => LayerBlend::Difference,
+            Some("exclusion") => LayerBlend::Exclusion,
+            Some("darken") => LayerBlend::Darken,
+            Some("lighten") => LayerBlend::Lighten,
+            Some("colorDodge") => LayerBlend::ColorDodge,
+            Some("colorBurn") => LayerBlend::ColorBurn,
+            Some("hardLight") => LayerBlend::HardLight,
+            Some("subtract") => LayerBlend::Subtract,
+            Some("divide") => LayerBlend::Divide,
+            Some("hue") => LayerBlend::Hue,
+            Some("saturation") => LayerBlend::Saturation,
+            Some("color") => LayerBlend::Color,
+            Some("luminosity") => LayerBlend::Luminosity,
             _ => LayerBlend::Normal,
         }
     }

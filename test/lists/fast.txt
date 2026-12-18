@@ -328,6 +328,7 @@ test/secrets.test.ts
 test/send-keys.test.ts
 test/separate-compositions.test.ts
 test/sequence.test.ts
+test/server-unblocked.test.ts
 test/settings-rpc.test.ts
 test/sfx.test.ts
 test/shapes.test.ts

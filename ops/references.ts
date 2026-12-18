@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { halfCopy, relPath } from './rel.ts';
 import { ffmpeg, runFfmpeg } from './ffmpeg.ts';
-import { logLook, probeMedia } from './media-read.ts';
+import { logLook, probeMedia, readAhead } from './media-read.ts';
 import { colourAt } from './media-ids.ts';
 import { fpsLabel, nearestFrame, rateArg } from '../core/rate.ts';
 
@@ -117,6 +117,15 @@ export function listReferences(dir: string, linked: string[] = []): Reference[] 
   out.sort((a, b) => a.path.localeCompare(b.path));
   for (const l of linked) if (fs.existsSync(path.resolve(dir, l)) && !out.some((r) => r.path === path.resolve(dir, l))) out.push(probeReference(dir, l));
   return out;
+}
+
+/** listReferences, its videos read first without holding up the process. */
+export async function readReferences(dir: string, linked: string[] = []): Promise<Reference[]> {
+  const root = path.join(dir, 'media');
+  const kept = fs.existsSync(root) ? fs.readdirSync(root, { recursive: true, withFileTypes: true }) : [];
+  const files = [...kept.filter((e) => !e.isDirectory()).map((e) => path.join(e.parentPath, e.name)), ...linked.map((l) => path.resolve(dir, l))];
+  await readAhead(files.filter((f) => VIDEO.includes(path.extname(f).toLowerCase()) && fs.existsSync(f)));
+  return listReferences(dir, linked);
 }
 
 /** One frame of a reference as a PNG: the whole frame with the region boxed, or (crop) only the region. */
