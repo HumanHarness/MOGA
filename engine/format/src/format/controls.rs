@@ -238,6 +238,140 @@ impl Compiler<'_, '_> {
     }
 }
 
+impl Comp {
+    // Use the compiled property on both sides. A delayed letter reads local t
+    // while prop() still reads the input on the composition clock.
+    fn control_track(
+        &self,
+        element: &str,
+        attr: &str,
+        baked: bool,
+        remaining: &mut i64,
+    ) -> Result<serde_json::Value, String> {
+        let (id, inner) = element
+            .split_once('/')
+            .map_or((element, None), |(a, b)| (a, Some(b)));
+        let missing = || format!("Cannot check {element}.{attr} on a drawn layer");
+        let layer = self.nodes.iter().find(|n| n.id == id).ok_or_else(missing)?;
+        let node = match inner {
+            Some(child) => find_node(&layer.children, child).ok_or_else(missing)?,
+            None => layer,
+        };
+        let fixed = |key: &str, default: f64| match layer.prop(key) {
+            Some(Param::Fixed(Value::Num(n))) => Ok(*n),
+            None => Ok(default),
+            _ => Err(format!("Cannot bake a changing {key}")),
+        };
+        let start = fixed("start", 0.)?;
+        let end = shifted(fixed("duration", self.duration)?, start, self.fps).min(self.duration);
+        if start < 0. || start >= end || !timed_kind(layer.kind) {
+            return Err(format!("Choose a visible, untrimmed window for {element}"));
+        }
+        // First composition frame at or after each boundary, even at fractional rates.
+        let boundary = |t| {
+            let nearest = self.rate.nearest_frame(ticks(t));
+            nearest + i64::from(self.time_of(nearest) < t)
+        };
+        let first = boundary(start);
+        let past = boundary(end).min(self.frames());
+        if past <= first || past - first > *remaining {
+            return Err("A bake needs a visible frame and at most 36000 samples in total".into());
+        }
+        *remaining -= past - first;
+        let param = node.prop(attr).ok_or_else(missing)?;
+        let mut values = Vec::with_capacity((past - first) as usize);
+        for frame in first..past {
+            let mut at = At {
+                t: self.time_of(frame),
+                fps: self.fps,
+                ..At::default()
+            };
+            if inner.is_some() {
+                at = layer.group_time(at);
+            }
+            let v = match param {
+                Param::Expr(p) if !baked => p.run(at.t, 0.),
+                Param::Keys(keys) if baked => {
+                    // Generated holds and cubics only depend on the enclosing pair.
+                    // Avoid scanning the rest of a dense track on every frame.
+                    let next = keys.partition_point(|k| k.at <= at.t);
+                    let span = &keys[next.saturating_sub(1)..(next + 1).min(keys.len())];
+                    crate::eval::keys::sample(span, at.t)
+                }
+                Param::Fixed(Value::Num(v)) => *v,
+                _ => return Err(missing()),
+            };
+            if !v.is_finite() {
+                return Err(format!("Non-finite control result at frame {frame}"));
+            }
+            values.push(v);
+        }
+        let offset = shifted(self.time_of(first), -start, self.fps);
+        Ok(
+            serde_json::json!({"element":element, "attr":attr, "first":first, "offset":offset, "values":values}),
+        )
+    }
+}
+
+impl Output {
+    fn control_comp(&self) -> Result<&Comp, String> {
+        if let Some(d) = self
+            .diagnostics
+            .iter()
+            .find(|d| d.severity == Severity::Error)
+        {
+            return Err(d.message.clone());
+        }
+        self.comp
+            .as_ref()
+            .ok_or_else(|| "Fix compilation errors before baking".into())
+    }
+
+    /// Sample only independent numeric expressions driven by this one control.
+    pub fn control_tracks(&self, source: &str) -> Result<serde_json::Value, String> {
+        let comp = self.control_comp()?;
+        let mut remaining = 36000;
+        let mut tracks = vec![];
+        for binding in &self.bindings {
+            if !binding.sources.iter().any(|id| id == source) {
+                continue;
+            }
+            let p = &binding.program;
+            if binding.sources.iter().any(|id| id != source)
+                || p.uses_i
+                || p.uses_u
+                || p.uses_arg
+                || !p.names.is_empty()
+                || p.keys
+                    .iter()
+                    .any(|keys| keys.iter().any(|k| k.live.is_some()))
+            {
+                return Err("Bake one control at a time without other live dependencies".into());
+            }
+            tracks.push(comp.control_track(
+                &binding.element,
+                binding.attr,
+                false,
+                &mut remaining,
+            )?);
+        }
+        Ok(serde_json::json!({"fps":comp.fps, "tracks":tracks}))
+    }
+
+    /// Check the printed keys at exactly the frames sampled for the preview.
+    pub fn baked_tracks(
+        &self,
+        targets: &[(String, String)],
+    ) -> Result<Vec<serde_json::Value>, String> {
+        let comp = self.control_comp()?;
+        let mut remaining = 36000;
+        targets
+            .iter()
+            .map(|(element, attr)| comp.control_track(element, attr, true, &mut remaining))
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

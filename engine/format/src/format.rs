@@ -4624,47 +4624,6 @@ struct ControlBinding {
 }
 
 impl Output {
-    /// Sample the same program that paints the frame, before a layer flattens its nodes into draw order.
-    pub fn control_tracks(&self, source: &str) -> Result<serde_json::Value, String> {
-        let comp = self
-            .comp
-            .as_ref()
-            .filter(|_| self.errors() == 0)
-            .ok_or("Fix compilation errors before baking")?;
-        let frames = comp.frames();
-        let mut tracks = vec![];
-        for binding in &self.bindings {
-            if !binding.sources.iter().any(|id| id == source) {
-                continue;
-            }
-            let p = &binding.program;
-            if binding.sources.iter().any(|id| id != source)
-                || p.uses_i
-                || p.uses_u
-                || p.uses_arg
-                || !p.names.is_empty()
-                || p.keys
-                    .iter()
-                    .any(|keys| keys.iter().any(|k| k.live.is_some()))
-            {
-                return Err("Bake one control at a time without other live dependencies".into());
-            }
-            if frames <= 0 || frames > 36000 / (tracks.len() as i64 + 1) {
-                return Err("A bake can write at most 36000 keys".into());
-            }
-            let mut values = Vec::with_capacity(frames as usize);
-            for frame in 0..frames {
-                let value = p.run(comp.time_of(frame), 0.0);
-                if !value.is_finite() {
-                    return Err("Non-finite control result".into());
-                }
-                values.push(value);
-            }
-            tracks.push(serde_json::json!({"element": binding.element, "attr": binding.attr, "values": values}));
-        }
-        Ok(serde_json::json!({"fps":comp.fps, "tracks":tracks}))
-    }
-
     pub fn errors(&self) -> usize {
         self.diagnostics
             .iter()
