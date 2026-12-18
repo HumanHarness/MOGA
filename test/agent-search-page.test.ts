@@ -6,6 +6,7 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { searchDetail, searchPage } from '../ops/search-page.ts';
 import { compactResult } from '../agent/results.ts';
+import { checkpoint } from '../ops/history.ts';
 
 test('search pages stay valid, return every token once and hand off refs', async (t) => {
   const dir = tmpProject();
@@ -93,4 +94,26 @@ test('node references use the installed compiler and its examples compile', asyn
   }[];
   assert.equal(preset.fits, true);
   assert.ok(await registry.run('search', { ref: preset.ref }, ctx));
+});
+
+test('search kind branch honours limit and pages with cursor like the other kinds', async (t) => {
+  const dir = tmpProject();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ctx = createContext(dir);
+  t.after(() => ctx.renderer.close());
+  await registry.run('convert_project', {}, ctx);
+  const base = checkpoint(ctx.project);
+  const cli = { ...ctx, surface: 'cli' as const };
+  for (const branch of ['C', 'A', 'B']) await registry.run('fork_branch', { branch, base }, cli);
+  const run = async (i: object, c = ctx) => JSON.parse(compactResult('search', JSON.stringify(await registry.run('search', i, c))));
+  const row = (branch: string) => ({ kind: 'branch', branch, base, head: base, paths: [] });
+  assert.deepEqual(await run({ kind: 'branch' }), ['A', 'B', 'C'].map(row));
+  assert.deepEqual(await run({ kind: 'branch', limit: 2 }), ['A', 'B'].map(row));
+  const first = await run({ kind: 'branch', cursor: 0, limit: 2 });
+  assert.deepEqual(first, { items: ['A', 'B'].map(row), total: 3, nextCursor: 2 });
+  assert.deepEqual(await run({ kind: 'branch', cursor: first.nextCursor, limit: 2 }), { items: [row('C')], total: 3 });
+  // a chat's MCP server pages every search
+  const chat = { ...ctx, surface: 'mcp' as const, by: { chat: 'c', message: 'm' } };
+  assert.deepEqual(await run({ kind: 'branch', limit: 1 }, chat), { items: [row('A')], total: 3, nextCursor: 1 });
+  await assert.rejects(run({ kind: 'branch', q: 'A' }), /kind branch alone/);
 });
