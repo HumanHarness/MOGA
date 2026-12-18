@@ -326,16 +326,18 @@ fn run() -> Result<(), String> {
             }
         }
         let comp = compiled.comp.ok_or("nothing compiled")?;
+        let last = to.unwrap_or((comp.frames().max(1) - 1) as u64);
+        for (_, message) in comp.particle_limits((from..=last).step_by(step).map(|n| n as i64)) {
+            eprintln!("warning [particle-limit] {message}");
+        }
         if items {
-            let last = to.unwrap_or((comp.frames().max(1) - 1) as u64);
             for n in (from..=last).step_by(step) {
-                println!("{n} {:?}", comp.frame(n as f64 / comp.fps).items);
+                println!("{n} {:?}", comp.frame(comp.time_of(n as i64)).items);
             }
             return Ok(());
         }
         export.fps.get_or_insert(comp.fps);
         chars = Some(comp.chars());
-        let last = to.unwrap_or((comp.frames().max(1) - 1) as u64);
         // sampled once the painter has its faces, which measure the texts a row lays out
         pending = Some((comp, last));
         vec![]

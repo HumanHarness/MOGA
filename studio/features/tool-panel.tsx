@@ -42,7 +42,7 @@ export async function loadToolPanel() {
     if (!panel) return clear();
     if (panel.revision === active()?.revision) return;
     active.set(panel);
-    registerPanel({ id: TOOL_ID, title: panel.title, icon: 'puzzle', place: 'side', order: 50, source: 'plugin', render: () => <GesturePanel /> });
+    registerPanel({ id: TOOL_ID, title: panel.title, icon: 'puzzle', place: 'side', order: 50, render: () => <GesturePanel /> });
   });
 }
 

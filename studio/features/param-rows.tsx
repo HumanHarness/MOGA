@@ -73,7 +73,7 @@ export function stepOf(x: Pick<Param, 'step' | 'min' | 'max'>) {
 }
 
 /** The curves into a keyframe offered by name; one set otherwise (by the agent) reads as 自定义. */
-export const EASES: { value: 'smooth' | 'emphasized' | 'in' | 'linear' | 'spring'; ease: unknown }[] = [
+export const EASES: { value: 'smooth' | 'emphasized' | 'in' | 'linear' | 'spring'; ease: string | number[] }[] = [
   { value: 'smooth', ease: [0.2, 0, 0, 1] },
   { value: 'emphasized', ease: [0.05, 0.7, 0.1, 1] },
   { value: 'in', ease: [0.3, 0, 1, 1] },

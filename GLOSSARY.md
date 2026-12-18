@@ -123,6 +123,9 @@ _Avoid_: adjustment layer, grade layer, filter, effect layer
 An element that is a filled or stroked box or path.
 _Avoid_: rect, rectangle layer
 
+**Taper**:
+A gradual narrowing of a shape element's stroke over a distance from either end of its path. Each end can keep part of the stroke's width or narrow to a point.
+
 **Component**:
 A reusable definition with parameters. Each placement in a composition has its own values, timing and keyframes. In 1.0 the definition is TSX. In 0.x a project component paired a DOM class with a separate schema.
 _Avoid_: kit, widget, custom element
@@ -437,8 +440,11 @@ _Avoid_: badge, keyframe count
 ### Motion and look
 
 **Working colour space**:
-The one space every frame is drawn and blended in by the engine: linear light on sRGB's primaries, unbounded (a wider-gamut colour has a negative part, a highlight brighter than white is over 1), with 1.0 as the white of an ordinary screen. Pictures and clips come into it from their own colour tags; a frame leaves it for its output colour space (sRGB, Display P3, HDR as PQ or HLG) only at the end ([decision](docs/decisions/colour.md)).
+The space the engine uses for effects and the finished frame, and for blending by default, is linear light on sRGB's primaries, unbounded (a wider-gamut colour has a negative part, a highlight brighter than white is over 1), with 1.0 as the white of an ordinary screen. Pictures and clips come into it from their own colour tags; a frame leaves it for its output colour space (sRGB, Display P3, HDR as PQ or HLG) only at the end ([decision](docs/decisions/colour.md)).
 _Avoid_: colour profile, gamut (for the space itself), HDR mode
+
+**Blending colour space**:
+The space in which a composition combines layers. `blend="linear"` uses the working colour space. `blend="srgb"` uses the extended sRGB curve. A composition inherits this choice when nested and defaults to linear light on its own. A layer's blend mode (normal, multiply, screen or add) selects the operation in that space ([decision](docs/decisions/colour.md#blending)).
 
 **Colour interpretation** (色彩解读):
 What a media file was recorded in when its own colour tags do not say: one camera Log curve with one camera gamut (S-Log3 / S-Gamut3.Cine, LogC4 / ARRI Wide Gamut 4), saved by a stable id with the file, never per element. A clip is drawn as its interpretation, else its tags, else sRGB ([decision](docs/decisions/colour.md#camera-log)).

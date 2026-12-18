@@ -68,8 +68,8 @@ async function help(name?: string) {
   );
 }
 
-function printLint(r: CheckResult) {
-  if (!r.issues.length) return console.log(`✓ ${r.target.asset ? 'asset ' + r.target.asset : r.target.composition}: no lint issues`);
+function printLint(r: CheckResult, composition: unknown) {
+  if (!r.issues.length) return console.log(`✓ ${r.target?.asset ? 'asset ' + r.target.asset : (r.target?.composition ?? composition)}: no lint issues`);
   for (const i of r.issues)
     console.log(
       `${i.severity.padEnd(6)} ${i.rule.padEnd(22)} ${[i.scene, i.layer].filter(Boolean).join('/')}${i.t != null ? ' @' + i.t + 's' : ''}${i.theme ? ' [' + i.theme + ']' : ''}  ${i.message}\n      fix: ${i.fix}`,
@@ -236,7 +236,7 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     const auto = !free && cmd !== 'cloud_pull' && (op.mutates || (op.writes && writesProject(ctx.project.dir, cmd, input))) && autoSync();
     const before = auto && !op.mutates ? projectStamp(ctx.project.dir) : undefined;
     const r = (await registry.run(cmd, input, ctx).finally(stop)) as CheckResult & { verdict?: string; ok?: boolean };
-    if (cmd === 'lint' && !flags.json) printLint(r);
+    if (cmd === 'lint' && !flags.json) printLint(r, input.composition);
     else if (cmd === 'doctor' && !flags.json) printDoctor(r as unknown as Doctor);
     else console.log(JSON.stringify(r, null, 2));
     if ((cmd === 'lint' && r.errors) || (cmd === 'ci' && r.verdict === 'fail') || (cmd === 'doctor' && !r.ok)) process.exitCode = 1;

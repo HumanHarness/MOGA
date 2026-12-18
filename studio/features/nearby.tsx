@@ -1,3 +1,4 @@
+import { previewFormat } from './preview-format';
 // What is picked and what sits next to it, at the note's own time (its start, or its start to its end; never the
 // playhead, which may play on while the note stays where it was made): a row of cards in the selection toolbar that scrolls
 // sideways (more rows when the toolbar is made taller by a corner, toolbar-size.tsx) (docs/decisions/studio.md#selection-model). First every picked element the row did not offer, then the
@@ -99,7 +100,7 @@ export function cutFor(box: Region, frame: { w: number; h: number }) {
 
 /** A card's width, as PickCard draws it. */
 const cardW = (n: Card) => {
-  const f = { w: timeline()?.width ?? 1920, h: timeline()?.height ?? 1080 };
+  const f = { w: previewFormat()?.width ?? 1920, h: previewFormat()?.height ?? 1080 };
   return cutOf(n.box ?? { x: 0, y: 0, w: f.w, h: f.h }, f).w + 8;
 };
 
@@ -210,7 +211,7 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
   let cutWait: ReturnType<typeof setTimeout> | undefined;
   const recut = () => {
     const file = untracked(still.url);
-    const f = { w: untracked(timeline)?.width ?? 1920, h: untracked(timeline)?.height ?? 1080 };
+    const f = { w: untracked(previewFormat)?.width ?? 1920, h: untracked(previewFormat)?.height ?? 1080 };
     const had = cutFile === file ? untracked(cuts) : {};
     // a card whose box is from a later frame of the stretch than its start is not on the still: its icon stays
     const from = untracked(span).from;
@@ -360,7 +361,7 @@ function PickCard(props: { card: () => Card; on: boolean; alone: boolean; pictur
     const box = n().box;
     return box ? { layer: id, box } : null;
   });
-  const frame = () => ({ w: timeline()?.width ?? 1920, h: timeline()?.height ?? 1080 });
+  const frame = () => ({ w: previewFormat()?.width ?? 1920, h: previewFormat()?.height ?? 1080 });
   const cut = () => cutOf(n().box ?? { x: 0, y: 0, w: frame().w, h: frame().h }, frame());
   const about = () => aboutOf(id, n());
   // the card in its kind's colour, as its box on the preview and its row in the element list; picked, on the primary

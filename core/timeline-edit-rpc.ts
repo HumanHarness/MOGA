@@ -3,6 +3,7 @@
 // Every one takes the composition and base, the version the gesture started from (timeline.md §6): when another device
 // or an agent changed what it reads since, it is refused instead of writing over that.
 import { isGroup } from './core.ts';
+import { MAX_HOLD } from './tsx-freeze.ts';
 import { LABELS } from './labels.ts';
 import type { Compiled, Layer } from './types.ts';
 import { timeFields } from './timeline-rpc.ts';
@@ -184,6 +185,16 @@ export const timelineEditInputs = {
         anyOf: [{ enum: [...LABELS] }, { type: 'null' }],
         description: "A TSX track's label colour on the timeline, one of the eight labels; null: none",
       },
+    },
+  },
+  freeze_frame: {
+    type: 'object',
+    required: ['composition', 'element', 'at'],
+    properties: {
+      composition: { type: 'string', description: 'The composition (written in TSX)' },
+      element: { type: 'string', description: 'The video element, by id' },
+      at: { type: ['number', 'string'], description: 'The frame to hold: a time on the composition clock, seconds or frames ("48f")' },
+      duration: { type: 'number', exclusiveMinimum: 0, maximum: MAX_HOLD, description: 'How long it is held, in seconds (default 2)' },
     },
   },
   separate_audio: {
@@ -526,6 +537,7 @@ export type TimelineEditResults = {
   group_elements: { group: string; elements: string[] };
   ungroup_elements: { elements: string[] };
   set_group: { group: string };
+  freeze_frame: { element: string; start?: number; end?: number; later: string | null };
   separate_audio: { elements: string[]; added: string[]; tracks?: string[] };
   slip_elements: { elements: { element: string; in: number }[] };
   paste_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };

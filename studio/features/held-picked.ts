@@ -1,5 +1,5 @@
 // The keyframes picked on the timeline panel's keyframe rows (key-pick.ts), and the drag that moves them: the `picked`
-// adapter of held-value.ts. While it is dragged only the rows move (the picked diamonds drawn that many frames over);
+// adapter of held-value.ts. While it is dragged the stage follows the rows (the picked diamonds drawn that many frames over);
 // letting go writes one move_keyframes (with Alt, copy: they stay where they were too), against the version the rows were read at, so a change made meanwhile elsewhere
 // is refused and said, never written over. Delete (the delete shortcut) writes one delete_keyframes, an ease from the
 // pick toolbar one ease_keyframes.
@@ -12,6 +12,7 @@ import { here, scoped } from '../scope';
 import type { Adapter } from './held-value';
 import { held } from './held-param';
 import { keyId, keyOf, keysInput, pastedKeys, pickedAfter, type CopiedKey } from './key-pick';
+import { sampler } from './param-now';
 import { keyPicked } from './key-picked';
 import { keyParams, rows } from './timeline-rows';
 import { tuneAll, untune } from './preview-stage';
@@ -37,17 +38,37 @@ export function pickedHeld(d: PickedDrag): Adapter {
       keyCopying.set(!!d.copy && by !== 0);
     });
   // the stage draws the keyframes moved (Comp::tune's keyframes named as they were, moved `to`): each picked keyframe's
-  // prop and moment as its element's values have them. A copy (Alt) adds keyframes, which a tune cannot: drawn once
-  // written.
-  const moved = (by: number) => {
-    const over: Record<string, Record<string, { key: { at: number; to: number }[] }>> = {};
-    if (d.copy || !by) return over;
+  // prop and moment as its element's values have them.
+  const moved = (by: number): Record<string, Record<string, unknown>> => {
+    const over: Record<string, Record<string, { key: { at: number; to: number; copy?: boolean }[]; still?: unknown }>> = {};
+    if (!by) return over;
     const all = w.run(() => untracked(keyParams));
-    for (const k of [...d.picked].map(keyOf)) {
+    const at = w.run(() => untracked(playhead));
+    const selected = [...d.picked].map(keyOf);
+    for (const k of selected) {
       const x = all[k.element]?.params.find((p) => p.name === k.name);
       const s = x?.stops?.find((q) => Math.round(q.t * d.fps) === k.frame);
       if (!x || !s) continue;
-      ((over[k.element] ??= {})[x.prop] ??= { key: [] }).key.push({ at: s.t, to: s.t + by / d.fps });
+      const props = (over[k.element] ??= {});
+      const change = (props[x.prop] ??= { key: [] });
+      change.key.push({ at: s.t, to: s.t + by / d.fps, ...(d.copy ? { copy: true } : {}) });
+    }
+    for (const [id, props] of Object.entries(over)) {
+      const p = all[id]!;
+      for (const [prop, change] of Object.entries(props)) {
+        const stops = p.params.find((x) => x.prop === prop)?.stops ?? [];
+        const edits = new Map(change.key.map((k) => [k.at, k]));
+        const moved = stops
+          .flatMap((s) => {
+            const edit = edits.get(s.t);
+            if (!edit) return [s];
+            const next = { ...s, t: edit.to };
+            return d.copy ? [s, next] : [next];
+          })
+          .sort((a, b) => a.t - b.t);
+        if (moved.some((s, i) => i && Math.round(s.t * d.fps) === Math.round(moved[i - 1]!.t * d.fps))) return {};
+        change.still = sampler(moved, p.tokens ?? {}, p.theme ?? '')(at - p.start);
+      }
     }
     return over;
   };
@@ -65,11 +86,19 @@ export function pickedHeld(d: PickedDrag): Adapter {
       const base = d.version ? { base: d.version } : {};
       const copy = d.copy ? { copy: true } : {};
       return rpc('move_keyframes', { composition: d.composition, keys: keysInput(d.picked, d.fps), by: n, ...copy, ...base }, w).then(
-        () => (w.run(() => keyPicked.set(pickedAfter(d.picked, n))), true),
+        () =>
+          w.run(() => {
+            // Destination ids already include the displacement. Never apply it to the copies again.
+            if (untracked(keyPicked) === d.picked) {
+              show(0);
+              keyPicked.set(pickedAfter(d.picked, n));
+            }
+            return true;
+          }),
         (e: unknown) => (w.run(() => tell(errorWords(e))), false),
       );
     },
-    // the rows keep the picked keyframes drawn where they were let go until they have read the move back
+    // The stage keeps the preview until the written document has loaded.
     settle: async (written) => {
       const drawn = w.run(() => untune(written));
       if (!(await written.catch(() => false))) return drawn;
@@ -94,7 +123,7 @@ export const dropPicked = (d: PickedDrag) => held().commit(pickedHeld(d).key);
 export const cancelPicked = (d: PickedDrag) => held().cancel(pickedHeld(d).key);
 
 /** The picked keyframes eased with `ease` into each (the floating toolbar's ease), one change. */
-export function easePicked(ease: unknown, w = here(), picked: ReadonlySet<string> = keyPicked()) {
+export function easePicked(ease: string | number[], w = here(), picked: ReadonlySet<string> = keyPicked()) {
   const r = rows();
   if (!picked.size || !r) return;
   const base = r.version ? { base: r.version } : {};

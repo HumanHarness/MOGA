@@ -1,3 +1,4 @@
+import { previewFormat } from './preview-format';
 // The preview: MOGA's own stage in a web view (the renderer's page, so what shows is what renders) and a scrubber.
 // A person points at components, not pixels: hovering outlines the component under the pointer, a click picks it (a
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
@@ -129,7 +130,7 @@ scopeEffect(() => {
 /** The region already picked, drawn over the frame while it is selected. */
 function PickedRegion(props: { width: number }) {
   const s = computed(() => selection());
-  const k = computed(() => props.width / (timeline()?.width ?? 1920));
+  const k = computed(() => props.width / (previewFormat()?.width ?? 1920));
   return (
     <If when={s()?.region && playhead() >= (s()!.from ?? s()!.t ?? 0) - 0.02 && playhead() <= (s()!.to ?? s()!.from ?? s()!.t ?? 0) + 0.02}>
       <If
@@ -179,7 +180,7 @@ function Canvas(props: {
     ay = () => props.around?.y ?? 0;
   const onFrame = <E extends { locationX: number; locationY: number }>(e: E): E => ({ ...e, locationX: e.locationX + ax(), locationY: e.locationY + ay() });
   const atFrame = <E extends { position: { x: number; y: number } }>(e: E): E => ({ ...e, position: { x: e.position.x + ax(), y: e.position.y + ay() } });
-  const k = computed(() => props.width / (timeline()?.width ?? 1920));
+  const k = computed(() => props.width / (previewFormat()?.width ?? 1920));
   const from = signal<{ x: number; y: number } | null>(null);
   const hover = canvasHover((x, y, seq) => post({ type: 'pick', x: x / k(), y: y / k(), hover: true, seq, picked: pickedNow() }));
   let mounted = true;
@@ -359,7 +360,7 @@ function Canvas(props: {
           // with a camera tool on, Alt + the wheel up and down dollies (camera-tool.tsx)
           if (cameraWheel(atFrame(e), k(), props.width)) return;
           if (props.zoom?.wheel(atFrame(e))) return;
-          const t = wheelScrub(e, playhead(), duration(), props.width, timeline()?.fps ?? 30);
+          const t = wheelScrub(e, playhead(), duration(), props.width, previewFormat()?.fps ?? 30);
           if (t === null) return;
           playing.set(false);
           playhead.set(t);
@@ -626,9 +627,9 @@ export function PreviewPane() {
                         <Outlines width={shown().image.width} area={canvasArea()} />
                         <MotionPathView width={shown().image.width} area={canvasArea()} />
                         <TransformBox width={shown().image.width} area={canvasArea()} />
-                        <CropFrame k={shown().image.width / (timeline()?.width ?? 1920)} />
+                        <CropFrame k={shown().image.width / (previewFormat()?.width ?? 1920)} />
                         {/* the field a text is edited in, over the outlines and handles around it (text-edit.tsx) */}
-                        <TextEditor k={shown().image.width / (timeline()?.width ?? 1920)} width={shown().image.width} height={shown().image.height} />
+                        <TextEditor k={shown().image.width / (previewFormat()?.width ?? 1920)} width={shown().image.width} height={shown().image.height} />
                         {/* until then, the frame at its own size: what is coming, and when it is slow or fails, why, with a retry
                     and the details to report; above the canvas so its buttons take presses */}
                         <If when={!ready()}>

@@ -12,6 +12,8 @@ pub struct Frame {
     /// The composition's ground as a CSS colour; none draws a transparent frame.
     #[serde(default)]
     pub ground: Option<String>,
+    #[serde(default)]
+    pub blend_space: BlendSpace,
     /// The project's language (BCP 47): which face a character falls back to, and its forms.
     #[serde(default)]
     pub lang: Option<String>,
@@ -52,6 +54,26 @@ fn thirty() -> f64 {
     30.0
 }
 
+#[derive(Debug)]
+pub struct TextMark {
+    pub range: std::ops::Range<usize>,
+    pub color: crate::Rgba,
+}
+
+/// The alignment point along a text path, and the baseline across it in local pixels.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct PathOffset {
+    pub fraction: f64,
+    pub pixels: f64,
+    pub shift: f64,
+}
+
+impl PathOffset {
+    pub fn distance(self, length: f64) -> f64 {
+        self.fraction * length + self.pixels
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Item {
@@ -79,9 +101,10 @@ pub enum Item {
     Geometry {
         place: Place,
         path: std::sync::Arc<kurbo::BezPath>,
+        taper: Option<std::sync::Arc<crate::taper::Taper>>,
         fill: Option<String>,
         stroke: Option<String>,
-        stroke_width: f64,
+        style: kurbo::Stroke,
     },
     /// An SVG path in its w × h box (a shape's kind or its `d`), its stroke centred on the outline as SVG draws it.
     #[serde(rename_all = "camelCase")]
@@ -135,6 +158,9 @@ pub enum Item {
         align: Option<String>,
         #[serde(default)]
         w: Option<f64>,
+        /// Fraction of the natural width reserved and shown from the left.
+        #[serde(default = "one")]
+        reveal: f64,
         #[serde(default)]
         wrap: bool,
         #[serde(default)]
@@ -170,6 +196,8 @@ pub enum Item {
         /// high at the foot of its line for that share of each line it is on (a highlighter running under it)
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mark: Option<[usize; 2]>,
+        #[serde(skip)]
+        marks: Vec<TextMark>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mark_color: Option<String>,
         #[serde(default)]
@@ -206,9 +234,8 @@ pub enum Item {
         /// on it at its distance along the line, turned to the path, its baseline on it
         #[serde(skip)]
         path: Option<std::sync::Arc<kurbo::BezPath>>,
-        /// where along the path its `align` point is, as a share of the path's length; a closed path loops
-        #[serde(default)]
-        path_offset: f64,
+        #[serde(skip)]
+        path_offset: PathOffset,
     },
     /// A w × h box drawn by its own fragment shader (`crate::shader`): `frag` at `resolution` of its pixels, seconds
     /// `time` into its element, each uniform it declares from `uniforms` (by name; a colour as straight sRGB 0–1)
@@ -309,6 +336,9 @@ pub enum Item {
         /// how the layer is laid over what is under it
         #[serde(default)]
         blend: LayerBlend,
+        /// A nested composition may choose how its contents blend. Its own placement uses the parent's space.
+        #[serde(default)]
+        blend_space: Option<BlendSpace>,
         /// when set, the items up to the matching `MaskEnd` are the mask, and only what follows it is shown, through
         /// that mask
         #[serde(default)]
@@ -378,6 +408,14 @@ pub struct Grade {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
+pub enum BlendSpace {
+    #[default]
+    Linear,
+    Srgb,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum LayerBlend {
     #[default]
     Normal,
@@ -423,4 +461,24 @@ pub struct UnitLook {
     /// turned about the horizontal line through its origin, in degrees (CSS rotateX, seen through perspective(6em))
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotate_x: Option<f64>,
+}
+
+/// Limit dash expansion per shape, including contours dashed separately for a taper.
+/// Tiny positive lengths may be too small to advance along the path.
+pub const MAX_DASH_ELEMENTS: usize = 100_000;
+
+pub fn dashed(
+    path: &kurbo::BezPath,
+    style: &kurbo::Stroke,
+    budget: &mut usize,
+) -> Result<kurbo::BezPath, String> {
+    let mut dashes = kurbo::dash(path.iter(), style.dash_offset, &style.dash_pattern);
+    let dashed: kurbo::BezPath = dashes.by_ref().take(*budget).collect();
+    if dashes.next().is_some() {
+        return Err(format!(
+            "dashed stroke exceeds {MAX_DASH_ELEMENTS} path elements"
+        ));
+    }
+    *budget -= dashed.elements().len();
+    Ok(dashed)
 }

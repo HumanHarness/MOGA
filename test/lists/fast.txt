@@ -12,6 +12,7 @@ test/backgrounds.test.ts
 test/bake-compression.test.ts
 test/bake-key.test.ts
 test/bench-gpu.test.ts
+test/bench-tobs.test.ts
 test/beta-rpc.test.ts
 test/beta.test.ts
 test/billing-rpc.test.ts
@@ -380,6 +381,7 @@ test/tsx-camera.test.ts
 test/tsx-code.test.ts
 test/tsx-compositions.test.ts
 test/tsx-cut.test.ts
+test/tsx-depth-monkey.test.ts
 test/tsx-edit-elements.test.ts
 test/tsx-edits.test.ts
 test/tsx-elements.test.ts

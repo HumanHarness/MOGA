@@ -160,6 +160,30 @@ fn shape(item: &Item, text: &dyn Fn(&Item) -> [f64; 2]) -> Option<(Place, Rect, 
         | Item::Shader { place, w, h, .. }
         | Item::Outside { place, w, h, .. }
         | Item::Video { place, w, h, .. } => sized(place, *w, *h),
+        Item::Text {
+            place,
+            path: Some(_),
+            ..
+        } => {
+            // Path glyphs are already in the parent's space. Only the text's opacity still applies.
+            let outline = crate::format::text_outline(item);
+            if outline.is_empty() {
+                return None;
+            }
+            let b = outline.bounding_box();
+            let p = Place {
+                x: b.x0,
+                y: b.y0,
+                anchor_x: Some(0.0),
+                anchor_y: Some(0.0),
+                rotate: 0.0,
+                scale: 1.0,
+                scale_x: 1.0,
+                scale_y: 1.0,
+                opacity: place.opacity,
+            };
+            sized(&p, b.width(), b.height())
+        }
         Item::Text { place, .. } => {
             let [w, h] = text(item);
             sized(place, w, h)
@@ -417,7 +441,16 @@ pub fn hit(
         let local = Point::new(lx, ly);
         let inside = match (&outline, stroked_only(item)) {
             // a shape with no fill shows only its stroke: inside a box's edge, centred on a path's outline
-            (Some(path), Some(w)) => on_outline(path, local, w / 2.0),
+            (Some(path), Some(w)) => match item {
+                Item::Geometry {
+                    taper: Some(t),
+                    style,
+                    ..
+                } => t
+                    .outline(path, style, 0.1)
+                    .is_ok_and(|outline| outline.contains(local)),
+                _ => on_outline(path, local, w / 2.0),
+            },
             (Some(path), None) => path.contains(local),
             (None, Some(w)) => r.contains(local) && !r.inset(-w).contains(local),
             (None, None) => r.contains(local),
@@ -479,15 +512,21 @@ fn paint(item: &Item) -> f64 {
             stroke: s,
             stroke_width,
             ..
-        }
-        | Item::Geometry {
+        } => a(fill).max(stroke(s, *stroke_width)),
+        Item::Geometry {
             fill,
             stroke: s,
-            stroke_width,
+            style,
             ..
-        } => a(fill).max(stroke(s, *stroke_width)),
-        Item::Text { color, units, .. } => {
-            let c = crate::color(color).map_or(0.0, |c| c[3] as f64);
+        } => a(fill).max(stroke(s, style.width)),
+        Item::Text {
+            color,
+            units,
+            marks,
+            ..
+        } => {
+            let base = crate::color(color).map_or(0.0, |c| c[3] as f64);
+            let c = marks.iter().map(|m| m.color[3] as f64).fold(base, f64::max);
             if units.is_empty() {
                 c
             } else {
@@ -528,10 +567,8 @@ fn stroked_only(item: &Item) -> Option<f64> {
     match item {
         Item::Box {
             fill, stroke_width, ..
-        }
-        | Item::Geometry {
-            fill, stroke_width, ..
         } if bare(fill) => Some(*stroke_width),
+        Item::Geometry { fill, style, .. } if bare(fill) => Some(style.width),
         _ => None,
     }
 }
@@ -822,6 +859,12 @@ mod tests {
         assert!(near(mid(&comp, "r", 0.5), [100.0, 50.0]));
         comp.untune(b);
         assert!(near(mid(&comp, "r", 0.5), [50.0, 50.0]));
+        let copy = json!({ "key": [{ "at": 0, "to": 0.5, "copy": true }] });
+        let held = comp.tune("r", &[("x", &copy)]).unwrap();
+        assert!(near(mid(&comp, "r", 0.5), [0.0, 50.0]));
+        assert!(near(mid(&comp, "r", 0.75), [50.0, 50.0]));
+        comp.untune(held);
+        assert!(near(mid(&comp, "r", 0.5), [50.0, 50.0]));
         // a point along a motion path: the square dragged on the frame
         let point = json!({ "key": { "at": 1, "value": [100, 0] } });
         let c = comp.tune("p", &[("position", &point)]).unwrap();
@@ -880,6 +923,35 @@ mod tests {
         let mid_y = (q[0][1] + q[3][1]) / 2.0;
         assert_eq!(under(&comp, q[0][0] + 5.0, mid_y, &[]), [["card"]]);
         assert!(under(&comp, 835.0, 360.0, &[]).is_empty());
+    }
+
+    #[test]
+    fn explicit_depth_uses_a_virtual_lens_only_in_gaps_and_picks_the_pivoted_plane() {
+        let build = |attrs: &str| {
+            compile(&format!(
+                r##"export default (
+            <Composition id="film" width={{720}} height={{480}} fps={{30}} duration={{4}}>
+              <Camera id="cam" x={{360}} y={{240}} lens={{1000}} duration={{1}} />
+              <Rect id="card" x={{360}} y={{240}} w={{100}} h={{100}} fill="#e33" {attrs}/>
+            </Composition>);"##
+            ))
+            .comp
+            .unwrap()
+        };
+        let quad = |a: &str, t| build(a).boxes(t, &["card"], None).remove(0).quad;
+        let turn = "threeD originZ={150} rotateY={60}";
+        let q = quad(turn, 0.);
+        assert_eq!(q, quad(turn, 2.));
+        assert_eq!(quad("rotateY={60}", 2.), quad("", 2.));
+        assert_eq!(
+            quad("threeD={false} z={500} rotateY={60} originZ={150}", 0.),
+            quad("", 0.)
+        );
+        // Local centre shifts left by sin(60)*150, towards the camera by 75.
+        let x = 360. - 150. * 60_f64.to_radians().sin() * 1000. / 925.;
+        assert!(q[0][0] < x && x < q[1][0]);
+        assert_eq!(under(&build(turn), x, 240., &[]), [["card"]]);
+        assert!(under(&build(turn), 360., 240., &[]).is_empty());
     }
 
     /// The elements holding each thing under a point, front to back.

@@ -67,7 +67,7 @@ const TIME = new Set(['start', 'duration']);
 /** A placed component's own attributes (a group's, tsx-format.md#refs); the rest are its parameters, read on its own
  * clock already. */
 const INSTANCE_OWN = new Set(
-  'x y position rotate rotateX rotateY scale scaleX scaleY scaleZ opacity z fixed front when motionBlur motionBlurOff blur parent off solo muted locked label start duration speed offset blend mask time fps w h clip perspective originZ'.split(
+  'x y position rotate rotateX rotateY scale scaleX scaleY scaleZ opacity z fixed threeD front when motionBlur motionBlurOff blur parent off solo muted locked label start duration speed offset blend mask time fps w h clip perspective originZ'.split(
     ' ',
   ),
 );

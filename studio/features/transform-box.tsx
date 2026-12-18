@@ -1,3 +1,4 @@
+import { previewFormat } from './preview-format';
 // The transform box on the frame (docs/decisions/timeline.md §7.19), as in After Effects: the picked elements' boxes as drawn,
 // with eight scale handles, the anchor and a turn handle above it. A drag on an element moves it (snapping to the frame's
 // edges and centre and to the other elements'), on a handle scales it (Alt: from the centre), on the turn handle or just
@@ -10,7 +11,7 @@ import { t as tr } from 'nsh/i18n';
 import type { PreviewBox, PreviewBoxes, Pt, Quad } from '../../core/preview-boxes.ts';
 import { anchorAt, changed, dragTo, grab, handleBox, handles, turnHandle, type Grab, type Guide } from '../../core/transform-gesture.ts';
 import { here, scoped } from '../scope';
-import { playhead, selection, timeline, timelineComposition } from '../store';
+import { playhead, selection, timelineComposition } from '../store';
 import type { Point } from '../ui/spot';
 import { resizeCursor, turnCursor, type Cursor } from '../ui/cursors';
 import { picksOf } from './feedback';
@@ -43,7 +44,7 @@ const dragging = scoped<Drag | null>(null);
 /** Whether the picked elements are being moved, scaled or turned on the frame (the pick toolbar keeps out of the way). */
 export const transforming = () => !!dragging()?.moved;
 
-const frameSize = () => ({ w: untracked(timeline)?.width ?? 1920, h: untracked(timeline)?.height ?? 1080 });
+const frameSize = () => ({ w: untracked(previewFormat)?.width ?? 1920, h: untracked(previewFormat)?.height ?? 1080 });
 
 /** A press on the frame (k: screen points per frame pixel): whether the transform box takes it. */
 export function transformPress(e: Point, k: number): boolean {
@@ -138,7 +139,7 @@ export function transformCancel() {
  * given `area` (the canvas around it, in the frame's points), over that too: a box dragged off the frame keeps its
  * handles there. */
 export function TransformBox(props: { width: number; area?: { x: number; y: number; w: number; h: number } }) {
-  const k = () => props.width / (timeline()?.width ?? 1920);
+  const k = () => props.width / (previewFormat()?.width ?? 1920);
   const boxes = () => {
     const held = transformShown();
     return held ? changed(held.boxes, held.change) : pickedBoxes();

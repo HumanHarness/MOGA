@@ -24,6 +24,7 @@ import { POINTER, PRECISE, dragCursor, type Cursor } from '../ui/cursors';
 import { inContent } from '../ui/zoom';
 import { valueFocus } from './adjusted';
 import { tokenList } from './choices';
+import { holdCurve } from './held-keys';
 import { curveParam, previewSource, type CurveSource } from './curve-source';
 import { isWhole } from './time-view';
 import { handDrag, PLOT_PAD, plotPinch, plotWheel, type Frame as ZoomFrame, type Range } from './curve-zoom';
@@ -325,6 +326,7 @@ export function CurvePanel(props: { src: CurveSource }) {
     drag = { kind: 'box' };
     box.set({ x0: lx, y0: ly, x1: lx, y1: ly });
   };
+  let gesture: ReturnType<typeof holdCurve> | undefined;
   const move = (e: GestureResponderEvent) => {
     const g = geo();
     if (!g || !drag) return;
@@ -343,11 +345,11 @@ export function CurvePanel(props: { src: CurveSource }) {
     const ease = dragged(drag.bez, drag.which, ...f.uy(x + drag.off[0], y + drag.off[1]));
     // the same curve into every picked speed curve, the dragged one always among them
     const into = new Set([...beziers(), drag.i]);
-    draft.set({ ts: [...into].map((i) => g.s[i]!.t), ease });
+    gesture ??= holdCurve(g.c, src.target(), sm, draft.set, () => frozen.set(null));
+    gesture.move({ ts: [...into].map((i) => g.s[i]!.t), ease });
   };
   const release = () => {
     const c = cur();
-    const d = draft();
     const was = drag;
     drag = null;
     cursor.set(PRECISE);
@@ -360,12 +362,9 @@ export function CurvePanel(props: { src: CurveSource }) {
       if (b && Math.hypot(b.x1 - b.x0, b.y1 - b.y0) < 3) picks.set({ key: c?.key ?? '', ids: [] });
       return;
     }
-    if (!c || !d) return frozen.set(null);
-    const done = () => {
-      draft.set(null);
-      frozen.set(null);
-    };
-    void (easeStops(c.x.name, d.ts, d.ease, src.target()) ?? Promise.resolve()).then(done, done);
+    if (!gesture) return frozen.set(null);
+    void gesture.commit();
+    gesture = undefined;
   };
   const hover = (x: number, y: number) => {
     const g = geo();
@@ -428,9 +427,7 @@ export function CurvePanel(props: { src: CurveSource }) {
       {/* one row of fixed height: nothing in it grows, wraps or comes and goes */}
       <View class="h-11 flex-row items-center gap-(--space-2) px-(--space-3)">
         <If when={src.title}>
-          <Text class="shrink text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground" numberOfLines={1}>
-            {src.title?.()}
-          </Text>
+          <Text class="shrink text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground truncate">{src.title?.() ?? ''}</Text>
         </If>
         <Segmented
           value={shownView()}
@@ -467,7 +464,11 @@ export function CurvePanel(props: { src: CurveSource }) {
         onResponderGrant={grant}
         onResponderMove={move}
         onResponderRelease={release}
-        onResponderTerminate={release}
+        onResponderTerminate={() => {
+          gesture?.cancel();
+          gesture = undefined;
+          release();
+        }}
         onMouseMove={(e) => hover(e.position.x, e.position.y)}
         onMouseEnter={() => overCurve.set(true)}
         onMouseLeave={() => overCurve.set(false)}

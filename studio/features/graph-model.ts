@@ -278,7 +278,14 @@ export type CompWire = { from: string; to: string; attr: string; targets?: strin
 export function wireLabel({ from, targets, to, attr }: CompWire) {
   return { from: targets?.length ? from + ' / ' + targets.join(', ') : from, to, attr };
 }
-export type CompBox = { id: string; tag: string; nodes: number; x: number; y: number };
+/** A composition instance blends its contents in the space written on its definition, inherited
+ * from the open composition when omitted. The instance's own blend attribute is a layer mode. */
+export function compositionBlend(comp: TsxEl | undefined, parent?: TsxEl) {
+  if (comp?.tag !== 'Composition') return;
+  return unquote(comp.attrs.blend) ?? unquote(parent?.attrs.blend) ?? 'linear';
+}
+
+export type CompBox = { id: string; tag: string; blend?: string; nodes: number; x: number; y: number };
 export type CompGraph = { boxes: CompBox[]; wires: CompWire[] };
 
 export const COMP_ROW = 112;
@@ -313,7 +320,14 @@ export function compGraph(tree: TsxTree): CompGraph {
   const top = [...layers].reverse();
   // room above for a section's title, when the composition has a section
   const y0 = (tree.root[0]?.children ?? []).some((c) => c.tag === 'Section') ? 64 : 24;
-  const boxes = top.map((l, i) => ({ id: l.id, tag: l.tag, nodes: l.children.length, x: 40 + i * COMP_COL, y: y0 + d(l.id) * COMP_ROW }));
+  const boxes = top.map((l, i) => ({
+    id: l.id,
+    tag: l.tag,
+    blend: compositionBlend(tree.definitions?.[l.tag]?.root, tree.root[0]),
+    nodes: l.children.length,
+    x: 40 + i * COMP_COL,
+    y: y0 + d(l.id) * COMP_ROW,
+  }));
   return { boxes, wires };
 }
 

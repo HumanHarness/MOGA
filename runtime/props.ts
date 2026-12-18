@@ -60,7 +60,12 @@ export const ungraded = (id: string) => !!off?.(id);
 export function propsOf(l: CompiledLayer, lt: number, c: Compiled, theme: string): Record<string, any> {
   const p = layerProps(l, lt, c, theme);
   const o = tuned[l.id];
-  if (o) for (const k in o) p[k] = resolve(o[k], c.tokens, theme);
+  if (o)
+    for (const [k, v] of Object.entries(o)) {
+      if (v && typeof v === 'object' && 'key' in v) {
+        if ('still' in v) p[k] = resolve(v.still, c.tokens, theme);
+      } else p[k] = resolve(v, c.tokens, theme);
+    }
   return p;
 }
 

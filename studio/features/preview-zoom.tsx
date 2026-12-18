@@ -1,3 +1,4 @@
+import { previewFormat } from './preview-format';
 // The preview's canvas in the Studio: the view kept per thing shown, the gestures that zoom and move it and the chip
 // over it. The rules (framing, zoom about the pointer, which wheel does what) are in preview-view.ts.
 import {
@@ -21,7 +22,7 @@ import { layoutDragging } from '../ui/collapse';
 import { t as tr } from 'nsh/i18n';
 import { Button, Hint, IconButton } from '../ui/button';
 import { Popover } from 'nsh/base';
-import { asset, composition, playhead, playing, reference, timeline } from '../store';
+import { asset, composition, playhead, playing, reference } from '../store';
 import { heavyAt } from './frame-owed';
 import { shownFit, type PreviewFit } from './preview-quality';
 import { underlay } from './zoom-underlay';
@@ -117,8 +118,8 @@ export function spaceUp() {
 export function previewZoom(room: () => Size, off: () => boolean) {
   canvasOff = off;
   const film = () => ({
-    width: timeline()?.width ?? 16,
-    height: timeline()?.height ?? 9,
+    width: previewFormat()?.width ?? 16,
+    height: previewFormat()?.height ?? 9,
   });
   const view = () => (kept().of === shownNow() ? kept().view : WHOLE);
   const shown = computed(() => frame(room(), film(), view()));
@@ -147,7 +148,7 @@ export function previewZoom(room: () => Size, off: () => boolean) {
   const fit = computed<PreviewFit | null>((last: PreviewFit | null | undefined) => {
     if (layoutDragging() && last != null) return last;
     const r = room();
-    if (r.width <= 0 || r.height <= 0 || !timeline()?.width) return null;
+    if (r.width <= 0 || r.height <= 0 || !previewFormat()?.width) return null;
     const dpr = pixelRatio();
     return { share: (frame(r, film(), WHOLE).image.width * uiZoom() * dpr) / film().width, dpr };
   });
@@ -219,7 +220,7 @@ export function previewZoom(room: () => Size, off: () => boolean) {
   };
   // as After Effects reads it: points on screen per film pixel (100 %: the film at its own size), not the share of the
   // frame fitted that the view keeps. Until the composition's size is read, the share fitted stands in for it
-  const pixels = () => timeline()?.width ?? 0;
+  const pixels = () => previewFormat()?.width ?? 0;
   const scale = () => (pixels() > 0 ? shown().image.width / pixels() : shown().view.zoom);
   canvasZoom.set({
     on: () => !off(),

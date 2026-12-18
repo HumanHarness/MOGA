@@ -8,6 +8,115 @@ time, props and a small `ctx`. This page is the contract between a component and
 Status: v0, December 2026. The names below are what MOGA ships today; a later version may rename the `x-m3e-*` and
 `x-moga-*` keywords to neutral ones and will keep reading these.
 
+## Blending in a MOGA TSX composition
+
+`<Composition blend="linear">` blends layers in linear light (default). Choose `blend="srgb"` to match browser opacity, layer blend modes and antialiased edges. A nested composition inherits the parent's choice when omitted. An explicit choice applies inside it, then the parent blends the result as one layer. Blur and glow stay in linear light. On a layer, `blend` still selects `normal`, `multiply`, `screen` or `add`.
+
+## Shape strokes in a MOGA TSX composition
+
+These attributes belong to shapes drawn by the MOGA engine. They add no requirements for web component hosts.
+On a stroked `Rect`, `Ellipse`, `Polygon`, `Star`, `Path` or the result of a path operation, set `lineCap` to `round`
+(default), `butt` or `square` and `lineJoin` to `round` (default), `miter` or `bevel`. A miter beyond `miterLimit`
+(default 4, minimum 1) becomes a bevel.
+
+`dash={[24, 12]}` alternates 24 local pixels of stroke and 12 of gap. Lengths must be finite and non-negative.
+An odd list repeats twice. An empty or all-zero list gives a solid line. Keyframe `dashOffset` in local pixels,
+for example `dashOffset={[{at:0,value:0},{at:1,value:36}]}` to travel one cycle in a second.
+
+## Tapered strokes in a MOGA TSX composition
+
+On a 2D shape or path operation, set `taper` on the element that paints the stroke.
+
+```tsx
+<Path
+  id="pen"
+  d="M20 100 Q40 300 590 160"
+  stroke="#fff"
+  strokeWidth={18}
+  taper={{ lengthUnits: 'percent', startLength: 25, endLength: 40, startWidth: 0, endWidth: 0 }}
+/>
+```
+
+The literal object has seven optional fields.
+
+- `lengthUnits` is `'percent'` (default) or `'pixels'` in the path's coordinates. `startLength` and `endLength` are nonnegative distances along the contour. Zero (default) disables that end.
+- `startWidth` and `endWidth` are percentages of the current `strokeWidth` from 0 (a point) to 100 (full width, the default). The middle keeps the full width. Omit `taper` for a uniform stroke with the usual round caps and joins.
+- `startEase` and `endEase` range from −100 to 100. Zero (default) is linear. Negative values sharpen the tip and positive values round it.
+
+Each contour starts over after trimming. On a closed contour the two ends meet at its first point. If the two lengths overlap, both shorten in proportion until they meet at full width. Dashes follow one taper across the contour, including gaps. Caps and joins use the local width.
+
+## Text marks and paths in a MOGA TSX composition
+
+These attributes apply to the MOGA engine's `Text` element. Web component hosts need no changes.
+
+```tsx
+<Text
+  id="words"
+  text="red and blue"
+  marks={[
+    { text: 'red', color: '#f00' },
+    { text: 'blue', color: '#00f' },
+  ]}
+  path={ref('line')}
+  align="left"
+  pathOffset="50px"
+  baselineShift={8}
+/>
+```
+
+Each entry colours the first match of its text. Repeat an entry's text to colour the next occurrence.
+Earlier entries win where matches overlap. Use `mark`, `markColor` and `markProgress` for a single animated
+highlight. The array takes precedence for glyph colours. Use `typed` to reveal characters.
+
+Reference a path in the same `Layer`. The alignment point stays 50 local pixels along the path as it changes.
+For a fraction of the current length use `pathOffset={0.25}`. The baseline moves 8 pixels along each glyph's
+local normal, down on a path running to the right. A negative shift moves the other way.
+
+## Particle copies in a MOGA TSX composition
+
+In a `Layer`, draw one node per living particle from an `Emitter` or `Solver`.
+
+```tsx
+<Rect id="spark" w={(t, p) => 8 + p.age / p.life} h={3} fill="#fff" />
+<Instances
+  id="sparks"
+  in={ref('solver')}
+  of={ref('spark')}
+  align="velocity"
+  opacityOverLife={[{ at: 0, value: 1 }, { at: 1, value: 0 }]}
+  scaleOverLife={[{ at: 0, value: 1 }, { at: 1, value: 0.5 }]}
+  motionBlur={180}
+/>
+```
+
+The copied node reads birth coordinates `p.x`, `p.y`, elapsed seconds `p.age`, lifetime in seconds `p.life`, and
+current local velocity `p.vx`, `p.vy` in px/s including drag, gravity, wind, turbulence and attraction. A zero lifetime draws no copy.
+Both curves multiply the authored values and use normalized age (`at` from 0 to 1). With `shrink`, scale also
+multiplies by `1 - p.age / p.life`. Alignment turns local +x along velocity before applying the copy's own rotation.
+A positive `motionBlur` overrides the inherited layer or camera shutter for particle travel. At 30 fps, 180 degrees
+exposes 1/60 s, so 120 px/s gives a 2 px trail. Use `motionBlurOff` to suppress it. A stationary particle keeps its
+authored angle and has no trail of its own.
+
+## Particle forces and variation in MOGA TSX
+
+Inside a Layer, replace the source and solver of a particle spray with these nodes. Point the Instances input at `flow`.
+
+```tsx
+<Emitter id="source" rate={60} seed={7} angle={-30} spread={20} speed={100} speedVariance={0.2} life={2} lifeVariance={0.5} sizeVariance={0.3} />
+<Solver id="flow" in={ref('source')} gravity={60} turbulence={80} attractor={{ x: 240, y: -60, strength: 100 }} />
+```
+
+At birth, `spread` sets the full angle range in degrees. Each variance is a fraction from 0 to 1.
+This example launches at −40° to −20° and 80–120 px/s, lives 1–3 s and multiplies the copy's scale by 0.7–1.3.
+The draws are independent and repeat for the same seed and birth index. Zero fixes that quantity at its base.
+Omitting `speedVariance` keeps the original seeded 50–100% speed draw. Life and size default to no variation.
+The size multiplier combines with `scaleOverLife` and `shrink`. The candidate limit uses lifetimes sampled at birth.
+
+`turbulence` sets the amplitude of smooth seeded noise on each axis in px/s². The literal `attractor`
+pulls toward a point in layer pixels with constant `strength` in px/s² (negative pushes away, zero at the point).
+Both accelerate the particle under drag, alongside gravity and wind. A direct seek replays from birth at 120 Hz
+with a partial final step. For lives over 10 s the solver takes larger steps to stay within 1,200 per particle.
+
 ## 1. A component is a folder
 
 ```
@@ -38,6 +147,14 @@ export default class TitleCard extends HTMLElement {
   is) with the element's opacity set. It draws what `renderAt` would, from the same `t`, `props` and `ctx`, and answers
   `false` when it cannot draw these props there; the host then calls `renderAt` instead. MOGA's preview uses it to draw
   many elements into one canvas while it plays ([decision](decisions/studio.md#batched-shapes)); a host may ignore it.
+
+### Timing in a MOGA TSX composition
+
+Write a composition’s `duration`, a layer’s `start` and `duration`, and keyframe or marker `at` as numeric seconds
+or whole frames with an `f` suffix. The composition’s `fps` sets the frame rate (default 30). At 30 fps,
+`start="30f" duration="45f"` starts one second into the parent and lasts 1.5 seconds. A keyframe
+`{ at: "30f", value: 100 }` lands one second after the layer starts. The host still supplies `t` in seconds.
+On `opacityOverLife` and `scaleOverLife`, `at` is a fraction of the particle’s life. Use a number from 0 to 1.
 
 ## 3. ctx
 
@@ -154,3 +271,61 @@ A flat or perspective `<Camera>` centres its view in the nearest enclosing `<Gro
 An intervening group without both dimensions inherits that frame. If no group supplies a frame, the camera uses
 the composition. A 400 × 300 group at (100, 100) puts the centre at (200, 150) locally, or (300, 250) in the
 composition. `clip` only cuts off what lies outside the box.
+
+## 9. Gradient paints in MOGA TSX
+
+In a TSX composition, `fill`, `stroke` and `Text.color` accept CSS `linear-gradient(…)` and `radial-gradient(…)`.
+Fill and stroke use separate paints over the same local box. A straight line uses its stroke width on the axis
+where the path has no extent. A text shares one gradient across its layout, including wrapped lines.
+
+```tsx
+<Path id="rule" d="M40 50 L400 50" stroke="linear-gradient(90deg, red, blue)" strokeWidth={12} />
+<Text id="word" text="MOGA" color="linear-gradient(90deg, {md.sys.color.primary}, blue)" />
+<Rect
+  id="panel"
+  w={300}
+  h={80}
+  stroke="radial-gradient(circle, white, blue)"
+  strokeWidth={8}
+  fill={[
+    { at: 0, value: 'linear-gradient(90deg, red 0%, blue 80%)' },
+    { at: 1, value: 'linear-gradient(90deg, blue 20%, red 100%)' },
+  ]}
+/>
+```
+
+Keep the gradient kind, direction or radial geometry, and stop count the same across keys. Each stop moves to
+its next percentage and changes colour with the keyframe easing. At 0.5 seconds the example's stops are at 10%
+and 90%. Colour keys interpolate in premultiplied sRGB. To animate from a solid colour, repeat it at every stop.
+
+## 10. Text reveal in MOGA TSX
+
+Animate `reveal` from 0 to 1 on a `<Text>` to open a word from the left. The engine measures the whole
+word in its font, reserves that fraction of its natural width and clips the glyphs to the same width.
+At 0 the word takes no width and draws nothing. At 1 it matches the natural layout. In a `<Row>` the
+neighbours move as the word opens. `reveal` takes precedence over `w`. Omit `reveal` to keep the usual
+text box, where even `w={0}` can draw glyphs.
+
+```tsx
+<Row id="words" x={320} y={180} gap={12}>
+  <Text id="a" text="one" />
+  <Text
+    id="b"
+    text="middle"
+    reveal={[
+      { at: 0, value: 0 },
+      { at: 1, value: 1 },
+    ]}
+  />
+  <Text id="c" text="two" />
+</Row>
+```
+
+## Particle limits in a MOGA TSX composition
+
+Each `<Emitter>` keeps the newest 10,000 particle candidates. It reads `rate` at local time zero and `life` at
+each birth. With animated lifetimes, fewer candidates may still be alive. Run `lint { composition }` to check
+for `particle-limit`. One warning names the emitter and a sampled frame. At capacity nothing is truncated.
+Above capacity the emitter discards older candidates first. If a bounded check of animated lifetimes cannot
+confirm a live particle was lost, the warning says the discarded candidates may still have been alive.
+Lower `rate` or shorten `life` to stay below the limit.

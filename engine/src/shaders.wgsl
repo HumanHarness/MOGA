@@ -1,7 +1,5 @@
-// MOGA's own pipelines. Every colour is premultiplied and in the working colour space (engine/src/colour.rs): linear
-// light on BT.709 primaries, unbounded. Blending is `one, one - src alpha` on those linear values, so light adds up
-// and colours meet without dark fringes; a glyph's edge coverage is remapped to keep its browser weight
-// (text_coverage). The present pass converts the frame to its output (sRGB, Display P3, PQ, HLG).
+// Premultiplied RGBA16F on BT.709 primaries. A composition chooses the transfer curve for hardware
+// blending. The final working texture is linear for presentation and encoding.
 //
 // Three kinds of quad, each covering only the pixels it may touch:
 // - a box: coverage from its rounded rectangle's signed distance, in its own space (any rotation or scale);
@@ -13,7 +11,23 @@ struct View {
   size: vec2<f32>,
   origin: vec2<f32>,
   colour: OutputColour,
+  srgb: f32,
 };
+
+// The curve applies to straight colour, never to coverage. Both curves extend past white and below zero.
+fn blend_colour(c: vec4<f32>) -> vec4<f32> {
+  if (view.srgb > 0.5 && c.a > 0.0) {
+    return vec4(to_display(c.rgb / c.a) * c.a, c.a);
+  }
+  return c;
+}
+
+fn working_colour(c: vec4<f32>, srgb: f32) -> vec4<f32> {
+  if (srgb > 0.5 && c.a > 0.0) {
+    return vec4(to_linear(c.rgb / c.a) * c.a, c.a);
+  }
+  return c;
+}
 
 struct BoxPrim {
   inv: vec4<f32>,     // frame pixels to the box's space: a b c d
@@ -22,6 +36,7 @@ struct BoxPrim {
   size: vec4<f32>,    // w h radius border
   fill: vec4<f32>,
   stroke: vec4<f32>,
+  paints: vec4<f32>,  // fill and stroke gradient offsets + 1, or zero for a solid colour
   uv: vec4<f32>,      // a picture's (pictures.wgsl): box space to texture coordinates, a b c d; a box's corner radii
   uv_t: vec4<f32>,    // e f
   dest: vec4<f32>,    // where the picture lies in the box: x0 y0 x1 y1
@@ -32,7 +47,7 @@ struct PathPrim {
   ranges: vec4<u32>,  // fill start, fill count, stroke start, stroke count
   fill: vec4<f32>,
   stroke: vec4<f32>,
-  extra: vec4<f32>,   // opacity, its gradient (1 + where it starts; 0 none), 1 for a glyph
+  extra: vec4<f32>,   // opacity, fill gradient offset + 1, 1 for a glyph, stroke gradient offset + 1
   m: vec4<f32>,       // segment space to pixels: a b c d
   mt: vec4<f32>,      // e f
 };
@@ -47,7 +62,7 @@ struct LayerPrim {
   streak: vec4<f32>,  // motion blur: the move in px, copies along it (a blur pass: step x y, σ, taps)
   grade: vec4<f32>,   // a colour grade: white balance gains (linear), 2^exposure
   grade2: vec4<f32>,  // contrast (1 + c), saturation, the LUT's share, the graded picture's share (0: none)
-  lut: vec4<f32>,     // where the LUT's entries start in segs (after the segments), its size (0: none)
+  lut: vec4<f32>,     // LUT offset, size (0: none), sRGB source, sRGB mask
   lut_min: vec4<f32>,
   lut_max: vec4<f32>,
   warp0: vec4<f32>,   // turned in depth: frame pixels to the flat layer's, row by row (warp2.w 1 when set)
@@ -110,10 +125,7 @@ fn box_fs(in: Out) -> @location(0) vec4<f32> {
   let p = to_local(b.inv, b.inv_t, frame_px);
   let aa = b.inv_t.z;
   let outer = coverage(rounded4(p, b.size.xy, b.uv), aa);
-  var fill = b.fill;
-  if (b.dest.x > 0.0) {
-    fill = gradient(u32(b.dest.x) - 1u, frame_px);
-  }
+  let fill = paint(b.fill, b.paints.x, frame_px);
   var color = fill * outer;
   let border = b.size.w;
   if (border > 0.0) {
@@ -124,12 +136,20 @@ fn box_fs(in: Out) -> @location(0) vec4<f32> {
       inner = coverage(rounded4(p - vec2(border), inner_size, max(b.uv - vec4(border), vec4(0.0))), aa);
     }
     let ring = max(outer - inner, 0.0);
-    color = fill * inner + (b.stroke + fill * (1.0 - b.stroke.a)) * ring;
+    let stroke = paint(b.stroke, b.paints.y, frame_px);
+    color = fill * inner + (stroke + fill * (1.0 - stroke.a)) * ring;
   }
   return color * b.inv_t.w;
 }
 
-// A gradient fill at a frame pixel, premultiplied in the working space. Its stops are interpolated in linear light,
+fn paint(solid: vec4<f32>, offset: f32, px: vec2<f32>) -> vec4<f32> {
+  if (offset > 0.0) {
+    return blend_colour(gradient(u32(offset) - 1u, px));
+  }
+  return solid;
+}
+
+// A gradient at a frame pixel, premultiplied in the working space. Its stops are interpolated in linear light,
 // premultiplied (paint.rs).
 fn gradient(at: u32, px: vec2<f32>) -> vec4<f32> {
   let head = segs[at];
@@ -231,18 +251,15 @@ fn path_fs(in: Out) -> @location(0) vec4<f32> {
   let px = floor(frame_px);
   var color = vec4(0.0);
   if (p.ranges.y > 0u) {
-    var fill = p.fill;
-    if (p.extra.y > 0.0) {
-      fill = gradient(u32(p.extra.y) - 1u, frame_px);
-    }
+    let fill = paint(p.fill, p.extra.y, frame_px);
     var c = area(px, p.ranges.x, p.ranges.y, p.m, p.mt.xy);
-    if (p.extra.z > 0.5) {
+    if (view.srgb < 0.5 && p.extra.z > 0.5) {
       c = text_coverage(c, fill);
     }
     color = fill * c;
   }
   if (p.ranges.w > 0u) {
-    let s = p.stroke * area(px, p.ranges.z, p.ranges.w, p.m, p.mt.xy);
+    let s = paint(p.stroke, p.extra.w, frame_px) * area(px, p.ranges.z, p.ranges.w, p.m, p.mt.xy);
     color = s + color * (1.0 - s.a);
   }
   return color * p.extra.x;
@@ -286,14 +303,19 @@ fn layer_color(in: Out) -> vec4<f32> {
   let frame_px = in.pos.xy + view.origin;
   let l = layers[in.index];
   if (l.warp2.w > 0.5) {
-    return warped(l, frame_px);
+    return blend_colour(warped(l, frame_px));
   }
   var k = l.inv_t.w;
   if (l.clip.z > 0.0) {
     k = k * coverage(rounded4(to_local(l.inv, l.inv_t, frame_px), l.clip.xy, l.corners), l.inv_t.z);
   }
   if (l.streak.z < 1.5) {
-    return graded(l, load_at(layer_tex, frame_px - l.origins.xy)) * k;
+    let c = load_at(layer_tex, frame_px - l.origins.xy);
+    // No round trip through half floats for a nested composition in the same space.
+    if (l.lut.z == view.srgb && l.grade2.w <= 0.0) {
+      return c * k;
+    }
+    return blend_colour(graded(l, working_colour(c, l.lut.z))) * k;
   }
   // motion blur: the layer averaged at copies spread evenly along its move, centred on where it is now
   let n = i32(l.streak.z);
@@ -306,7 +328,7 @@ fn layer_color(in: Out) -> vec4<f32> {
     let at = clamp(vec2<i32>(floor(frame_px - l.streak.xy * u)) - vec2<i32>(l.origins.xy), vec2(0), size - 1);
     sum += textureLoad(layer_tex, at, 0);
   }
-  return sum / f32(n) * k;
+  return blend_colour(sum / f32(n)) * k;
 }
 
 // A colour grade as core/grade.ts GRADE_GLSL applies it, on display values: white balance and exposure in linear
@@ -428,9 +450,9 @@ fn blur_fs(in: Out) -> @location(0) vec4<f32> {
 fn masked_fs(in: Out) -> @location(0) vec4<f32> {
   let frame_px = in.pos.xy + view.origin;
   let l = layers[in.index];
-  let m = load_at(mask_tex, frame_px - l.origins.zw);
+  let m = working_colour(load_at(mask_tex, frame_px - l.origins.zw), l.lut.w);
   if (l.clip.w > 3.5) {
-    return displaced(l, m, frame_px);
+    return blend_colour(displaced(l, m, frame_px));
   }
   var k = m.a;
   if (l.clip.w > 2.5) {

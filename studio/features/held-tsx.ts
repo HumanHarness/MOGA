@@ -15,7 +15,15 @@ export const tsxDrafts = scoped<Record<string, unknown>>({});
 
 /** One value of one node: where it is, what the field holds for its source (a number at the playhead, a colour), and
  * how a value held on it is written as source (a number, or a keyframe set at the playhead in the keyframes it has). */
-export type TsxValueAt = { layer: string; node: string; attr: string; read: (src: string | undefined) => unknown; source: (v: unknown) => string };
+export type TsxValueAt = {
+  write?: (v: unknown) => Promise<boolean>;
+  guard?: { expected: string | null };
+  layer: string;
+  node: string;
+  attr: string;
+  read: (src: string | undefined) => unknown;
+  source: (v: unknown) => string;
+};
 
 const keyOf = (at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>) => `${at.layer}/${at.node}/${at.attr}`;
 
@@ -52,12 +60,14 @@ export function tsxHeld(at: TsxValueAt): Adapter {
       tsxDrafts.update((d) => ({ ...d, [key]: v }));
       tune(tuneId, at.attr, v);
     },
-    write: (v) =>
-      editTsx(
-        !at.layer
-          ? { set: { element: at.node, attr: at.attr, value: at.source(v) } }
-          : { layer: at.layer, edit: { edit: 'value', node: at.node, attr: at.attr, value: at.source(v) } },
-      ),
+    write:
+      at.write ??
+      ((v) =>
+        editTsx(
+          !at.layer
+            ? { set: { ...(at.guard ? { guard: 'control' as const, expected: at.guard.expected } : {}), element: at.node, attr: at.attr, value: at.source(v) } }
+            : { layer: at.layer, edit: { edit: 'value', node: at.node, attr: at.attr, value: at.source(v) } },
+        )),
     settle: (written) => untune(written),
     drop: (v) => {
       if (untracked(tsxDrafts)[key] === v) forget();

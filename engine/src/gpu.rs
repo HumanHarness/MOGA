@@ -16,11 +16,10 @@ use bytemuck::{Pod, Zeroable};
 use kurbo::Affine;
 
 use crate::colour::Output;
-use crate::scene::MaskMode;
+use crate::scene::{BlendSpace, MaskMode};
 use crate::{Op, PicturePrim, Prims, Rgba};
 
-/// The format every target and layer is drawn in: 8-bit, sRGB-encoded values blended as they are (not linearised),
-/// as a browser composites CSS.
+/// The default output format for the present shader.
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// The format a frame and its layers are drawn and blended in before the present pass writes it out in [`FORMAT`]:
@@ -28,7 +27,7 @@ pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub const WORK: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// A premultiplied sRGB-encoded colour (extended: a wide-gamut CSS colour has components outside [0, 1]) in the
-/// working space: linear light, where every frame blends (docs/decisions/colour.md#blending).
+/// linear working space (docs/decisions/colour.md#blending).
 fn space(c: Rgba) -> Rgba {
     if c[3] <= 0.0 {
         return c;
@@ -55,6 +54,7 @@ struct BoxData {
     size: [f32; 4],
     fill: Rgba,
     stroke: Rgba,
+    paints: [f32; 4],
     /// a picture's: the box's space to its texture (a b c d, then e f), where it lies in the box (x0 y0 x1 y1).
     /// Pictures share the boxes' buffer: a fifth storage buffer would be past what downlevel devices promise.
     uv: [f32; 4],
@@ -90,7 +90,7 @@ struct LayerData {
     grade: [f32; 4],
     /// contrast (1 + c), saturation, the LUT's share, the graded picture's share (0: no grade)
     grade2: [f32; 4],
-    /// the LUT: where its entries start in the LUT buffer, its size (0: none)
+    /// LUT offset and size (0: none), then the source and mask blending spaces.
     lut: [f32; 4],
     lut_min: [f32; 4],
     lut_max: [f32; 4],
@@ -180,6 +180,27 @@ enum Kind {
     Blur(usize),
     /// a filter's shader over the layer it reads ([`FilterJob`]), drawn once in its bounds
     Filter(usize),
+}
+
+/// A plain layer draw from an encoded attachment to a linear one.
+fn resolve(
+    passes: &mut Vec<Pass>,
+    layers: &mut Vec<LayerData>,
+    source: usize,
+    target: usize,
+    bounds: [f32; 4],
+) {
+    let i = layers.len() as u32;
+    layers.push(LayerData {
+        inv_t: [0.0, 0.0, 1.0, 1.0],
+        bounds,
+        ..bytemuck::Zeroable::zeroed()
+    });
+    passes.push(Pass {
+        target,
+        clear: Some([0.0; 4]),
+        draws: vec![(Kind::Layer(source, 0), i..i + 1)],
+    });
 }
 
 /// A filter drawn this frame: its pipeline (by key), the layer it reads, the bounds it draws in (frame px), its uniforms.
@@ -677,9 +698,23 @@ impl Renderer {
         }
         self.upload(prims);
         let mut targets = vec![Target::frame(w, h)];
+        // Hardware blends in the attachment's values. Keep adjacent draws encoded together, then
+        // resolve to the linear working texture (slot zero) for both presentation and video.
+        let root = usize::from(prims.blend_space == BlendSpace::Srgb);
+        if root != 0 {
+            targets.push(Target {
+                area: full,
+                blend_space: prims.blend_space,
+                ..Target::pending(root)
+            });
+        }
         let mut passes = vec![Pass {
-            target: 0,
-            clear: Some(space(prims.ground)),
+            target: root,
+            clear: Some(if root == 0 {
+                space(prims.ground)
+            } else {
+                prims.ground
+            }),
             draws: vec![],
         }];
         // what each open layer is laid over its parent with
@@ -692,6 +727,15 @@ impl Renderer {
             passes.last_mut().unwrap().record(kind, index..index + 1);
         };
         for op in &prims.ops {
+            let parent = open.last().map_or(root, |p| p.target);
+            let space_here = targets[parent].blend_space;
+            let ink = |c| {
+                if space_here == BlendSpace::Srgb {
+                    c
+                } else {
+                    space(c)
+                }
+            };
             match op {
                 Op::Box(b) => {
                     let inv = b.transform.inverse();
@@ -732,12 +776,13 @@ impl Renderer {
                             full,
                         ),
                         size: [b.size[0], b.size[1], b.radius, b.border],
-                        fill: space(b.fill),
-                        stroke: space(b.stroke),
-                        // a box draws no picture: its uv holds each corner's radius, its dest a gradient fill
+                        fill: ink(b.fill),
+                        stroke: ink(b.stroke),
+                        paints: [paint(b.paint), paint(b.stroke_paint), 0.0, 0.0],
+                        // a box draws no picture: its uv holds each corner's radius
                         uv: b.corners.unwrap_or([b.radius; 4]),
                         uv_t: [0.0; 4],
-                        dest: [paint(b.paint), 0.0, 0.0, 0.0],
+                        dest: [0.0; 4],
                     });
                 }
                 Op::Picture(b) => {
@@ -787,8 +832,9 @@ impl Renderer {
                             full,
                         ),
                         size: [b.size[0], b.size[1], b.radius, b.border],
-                        fill: space(b.fill),
-                        stroke: space(b.stroke),
+                        fill: ink(b.fill),
+                        stroke: ink(b.stroke),
+                        paints: [paint(b.paint), paint(b.stroke_paint), 0.0, 0.0],
                         uv: [b.uv[0], b.uv[1], b.uv[2], b.uv[3]],
                         uv_t: {
                             let [tf, prim] = if b.picture
@@ -814,13 +860,13 @@ impl Renderer {
                     paths.push(PathData {
                         bounds,
                         ranges: [p.fill.0, p.fill.1, p.stroke.0, p.stroke.1],
-                        fill: space(p.fill_color),
-                        stroke: space(p.stroke_color),
+                        fill: ink(p.fill_color),
+                        stroke: ink(p.stroke_color),
                         extra: [
                             p.opacity,
                             paint(p.paint),
                             if p.text { 1.0 } else { 0.0 },
-                            0.0,
+                            paint(p.stroke_paint),
                         ],
                         m: [p.matrix[0], p.matrix[1], p.matrix[2], p.matrix[3]],
                         mt: [p.matrix[4], p.matrix[5], 0.0, 0.0],
@@ -831,6 +877,7 @@ impl Renderer {
                     clip,
                     grade,
                     blend: mode,
+                    blend_space,
                     mask,
                     streak,
                     blur,
@@ -927,7 +974,8 @@ impl Renderer {
                         l.bounds = full;
                     }
                     open.push(Open {
-                        opacity_only: *mode == crate::scene::LayerBlend::Normal
+                        opacity_only: blend_space.is_none()
+                            && *mode == crate::scene::LayerBlend::Normal
                             && clip.is_none()
                             && grade.is_none()
                             && mask.is_none()
@@ -949,7 +997,10 @@ impl Renderer {
                             Stage::Plain
                         },
                     });
-                    targets.push(Target::pending(open.len()));
+                    targets.push(Target {
+                        blend_space: blend_space.unwrap_or(space_here),
+                        ..Target::pending(root + open.len())
+                    });
                     passes.push(Pass {
                         target: targets.len() - 1,
                         clear: Some([0.0; 4]),
@@ -966,7 +1017,10 @@ impl Renderer {
                             area: EMPTY,
                             ..*o
                         });
-                        targets.push(Target::pending(open.len()));
+                        targets.push(Target {
+                            blend_space: space_here,
+                            ..Target::pending(root + open.len())
+                        });
                         passes.push(Pass {
                             target: targets.len() - 1,
                             clear: Some([0.0; 4]),
@@ -982,7 +1036,7 @@ impl Renderer {
                     if o.stage == Stage::Mask {
                         continue;
                     }
-                    let parent = open[..under].last().map_or(0, |p| p.target);
+                    let parent = open[..under].last().map_or(root, |p| p.target);
                     add(&mut passes, Kind::Layer(parent, 0), layers.len() as u32);
                     layers.push(LayerData {
                         inv: [1.0, 0.0, 0.0, 1.0],
@@ -994,17 +1048,11 @@ impl Renderer {
                 }
                 Op::Pop => {
                     let Some(o) = open.pop() else { continue };
-                    let target = o.target;
-                    let kind = match o.stage {
-                        Stage::Plain => Some(Kind::Layer(target, o.mode)),
-                        Stage::Content => {
-                            let mask = open.pop().unwrap();
-                            targets[mask.target].area = mask.area;
-                            Some(Kind::Masked(target, mask.target, o.mode))
-                        }
-                        // a mask with no content shows nothing
-                        Stage::Mask => None,
-                    };
+                    let mask = (o.stage == Stage::Content).then(|| {
+                        let mask = open.pop().unwrap();
+                        targets[mask.target].area = mask.area;
+                        mask.target
+                    });
                     // it shows only around what was drawn into it: as far as the blur reaches, and half the streak
                     let reach = 3.0 * o.blur;
                     let mut l = o.layer;
@@ -1038,13 +1086,33 @@ impl Renderer {
                         }
                         l.bounds = clamp_bounds(inflate(seen, 1.0, 1.0), full);
                     }
-                    let shows = kind.is_some() && !is_empty(o.area) && !is_empty(l.bounds);
+                    let shows = o.stage != Stage::Mask && !is_empty(o.area) && !is_empty(l.bounds);
                     // Allocate the flat drawing, before the clip, displacement, streak or perspective moves it.
                     let region = clamp_bounds(inflate(o.area, reach, reach), full);
-                    targets[target].area = region;
-                    let scratch = targets.len();
+                    targets[o.target].area = region;
                     let filter_region = meet(clamp_bounds(o.area, full), o.layer.bounds);
                     let filter = o.filter.filter(|_| !is_empty(filter_region));
+                    // Resolve once before an effect samples the layer. The next depth is free now
+                    // that its children have returned. Single-pixel grades decode in layer_color.
+                    let samples = filter.is_some()
+                        || o.blur > 0.0
+                        || l.streak[2] > 0.0
+                        || o.warp.is_some()
+                        || l.clip[3] == 4.0;
+                    let target =
+                        if shows && samples && targets[o.target].blend_space == BlendSpace::Srgb {
+                            let linear = targets.len();
+                            targets.push(targets[o.target].linear());
+                            resolve(&mut passes, &mut layers, o.target, linear, region);
+                            linear
+                        } else {
+                            o.target
+                        };
+                    let kind = match mask {
+                        Some(mask) => Kind::Masked(target, mask, o.mode),
+                        None => Kind::Layer(target, o.mode),
+                    };
+                    let scratch = targets.len();
                     if shows && (filter.is_some() || o.blur > 0.0) {
                         targets.push(targets[target].scratch());
                     }
@@ -1104,7 +1172,7 @@ impl Renderer {
                             });
                         }
                     }
-                    let parent = open.last().map_or(0, |p| p.target);
+                    let parent = open.last().map_or(root, |p| p.target);
                     let kind = if self.layer_batching
                         && shows
                         && let Some(shared) =
@@ -1113,7 +1181,7 @@ impl Renderer {
                         if let Some(obs) = self.observation.as_deref_mut() {
                             obs.batched_layers += 1;
                         }
-                        Some(Kind::Layer(shared, 0))
+                        Kind::Layer(shared, 0)
                     } else {
                         passes.push(Pass {
                             target: parent,
@@ -1122,7 +1190,7 @@ impl Renderer {
                         });
                         kind
                     };
-                    if let (true, Some(kind)) = (shows, kind) {
+                    if shows {
                         add(&mut passes, kind, layers.len() as u32);
                         layers.push(l);
                         grow(&mut open, l.bounds);
@@ -1131,6 +1199,9 @@ impl Renderer {
             }
         }
 
+        if root != 0 {
+            resolve(&mut passes, &mut layers, root, 0, full);
+        }
         let view_data = self.layers_for(&mut targets, &passes, &mut layers);
         // the frame's data goes into buffers kept from frame to frame, grown when a frame needs more: a browser
         // runs out of room for mapped buffers when each frame makes its own
@@ -2288,6 +2359,90 @@ fn half(v: f32) -> u16 {
 mod tests {
     use super::*;
 
+    #[test]
+    fn gradient_strokes_and_text_share_their_elements_box_and_keep_their_own_stops() {
+        let out = crate::format::compile(
+            r##"export default (
+          <Composition id="film" width={320} height={240} fps={30} duration={2} background="#000">
+            <Path id="h" d="M20 20 L260 20" stroke="linear-gradient(90deg, red, blue)" strokeWidth={10} />
+            <Path id="v" d="M290 20 L290 220" stroke="linear-gradient(180deg, red, blue)" strokeWidth={10} />
+            <Text id="t" text="MOGA" x={140} y={90} size={76} weight={800} color="linear-gradient(90deg, red, blue)" />
+            <Rect id="r" x={140} y={180} w={240} h={60} strokeWidth={12}
+              stroke="linear-gradient(90deg, lime, yellow)"
+              fill={[{at:0,value:"linear-gradient(90deg, red 0%, blue 60%)"},
+                     {at:1,value:"linear-gradient(90deg, magenta 40%, cyan 100%)"}]} />
+          </Composition>);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let mut painter = crate::Painter::new(false);
+        let runtime = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+        let faces = crate::fonts::stage_faces(&runtime).unwrap();
+        assert!(crate::fonts::add_used(&mut painter, &faces, "MOGA").unwrap() > 0);
+        let frame = out.comp.unwrap().frame_lay(0.5, &mut painter);
+        let (prims, tally) = painter.paint(&frame);
+        assert_eq!(tally.glyphs, 4);
+        assert_eq!(
+            prims.gradients.len(),
+            5,
+            "one gradient across all four glyphs"
+        );
+        for g in &prims.gradients {
+            assert!(
+                g.from_px
+                    .as_coeffs()
+                    .iter()
+                    .all(|v| (*v as f32).is_finite())
+            );
+        }
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let mut gpu = Renderer::new(device, queue);
+        let (_, _, rgba) =
+            pollster::block_on(crate::protocol::read(&mut painter, &mut gpu, &frame, None))
+                .unwrap();
+        let pixel = |x: usize, y: usize| {
+            let i = (y * 320 + x) * 4;
+            [rgba[i], rgba[i + 1], rgba[i + 2]]
+        };
+        for (x, y) in [(24, 20), (290, 24)] {
+            let [r, _, b] = pixel(x, y);
+            assert!(r > 240 && b < 60, "{x},{y}: {r},{b}");
+        }
+        for (x, y) in [(256, 20), (290, 216)] {
+            let [r, _, b] = pixel(x, y);
+            assert!(b > 240 && r < 60, "{x},{y}: {r},{b}");
+        }
+        // The left glyph is redder and the right one bluer, even at their inner edges.
+        for (xs, dominant) in [(15..75, 0), (205..265, 2)] {
+            let mut ink = 0;
+            for x in xs {
+                for y in 45..130 {
+                    let c = pixel(x, y);
+                    if c[0].max(c[2]) > 180 {
+                        assert!(c[dominant] > c[2 - dominant], "{x},{y}: {c:?}");
+                        ink += 1;
+                    }
+                }
+            }
+            assert!(ink > 100);
+        }
+        // Green stays on the border. Inside, the first mixed stop extends to 20% and the last starts at 80%.
+        for (x, y, expected) in [
+            (32, 150, [65, 255, 0]),
+            (44, 180, [255, 0, 128]),
+            (236, 180, [0, 128, 255]),
+        ] {
+            let actual = pixel(x, y);
+            assert!(
+                actual
+                    .into_iter()
+                    .zip(expected)
+                    .all(|(a, e)| a.abs_diff(e) <= 3),
+                "{x},{y}: {actual:?}"
+            );
+        }
+    }
+
     /// `pic` drawn into a `size` × `size` frame, scaled by `scale`, read back as 8-bit RGBA.
     fn drawn(pic: crate::media::Picture, scale: f64, size: u32) -> Vec<u8> {
         drawn_on(pic, scale, size, [0.0, 0.0, 0.0, 1.0])
@@ -2315,6 +2470,8 @@ mod tests {
             height: size,
             ground,
             ops: vec![Op::Picture(PicturePrim {
+                paint: None,
+                stroke_paint: None,
                 transform: Affine::scale(scale),
                 size: [w, h],
                 radius: 0.0,
@@ -2954,6 +3111,8 @@ mod tests {
             let ops = (0..4)
                 .map(|i| {
                     Op::Picture(PicturePrim {
+                        paint: None,
+                        stroke_paint: None,
                         transform: Affine::translate((16.0 * i as f64, 0.0)) * Affine::scale(0.125),
                         size: [128.0, 128.0],
                         radius: 0.0,

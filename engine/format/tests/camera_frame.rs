@@ -88,3 +88,18 @@ fn only_a_camera_inside_a_sized_group_takes_its_frame() {
         assert_eq!(quad(&body, 0.)[0], [920., 500.]);
     }
 }
+
+#[test]
+fn a_virtual_lens_keeps_the_nested_frame_and_pivot_when_a_camera_ends() {
+    // A 50 mm lens on a 36 mm gate spans 500 px for the 360 px frame.
+    let body = r##"<Group id="box" x={100} y={100} w={360} h={300}>
+        <Group id="view">
+            <Camera id="cam" x={180} y={150} z={500} lens={500} duration={1} />
+            <Rect id="square" threeD x={205} y={150} z={35} w={80} h={80}
+                rotateY={34} originZ={-60} fill="#f00" />
+        </Group>
+    </Group>"##;
+    let live = quad(body, 0.);
+    assert_eq!(quad(body, 1.), live);
+    assert_ne!(quad(&body.replace("originZ={-60}", ""), 1.), live);
+}

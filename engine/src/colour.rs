@@ -4,8 +4,8 @@
 //!
 //! **The working space** is linear light on BT.709 / sRGB primaries (D65), unbounded (scRGB): 1.0 is the SDR
 //! reference white (203 cd/m², BT.2408), a wider-gamut colour has a negative component, a highlight brighter than
-//! reference white is over 1. It lives in the renderer's RGBA16F textures, premultiplied, and every frame blends in
-//! it: light adds up as light does. A CSS colour is linearised on the way in (sRGB's curve mirrored about 0 for
+//! reference white is over 1. It lives in the renderer's RGBA16F textures, premultiplied, and layers blend in it
+//! by default. A CSS colour is linearised on the way in (sRGB's curve mirrored about 0 for
 //! negatives, as CSS Color 4 extends sRGB), so nothing outside [0, 1] is lost.
 //!
 //! Every conversion here is linear algebra on fixed matrices plus a transfer function; the GPU does the same in WGSL

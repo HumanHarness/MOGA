@@ -510,20 +510,25 @@ impl Session {
                 let t = at.seconds()?;
                 let comp = self.comp.as_ref().ok_or("no source loaded")?;
                 let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-                let painter = std::cell::RefCell::new(&mut self.painter);
-                let measure =
-                    |item: &crate::scene::Item, span| painter.borrow_mut().laid(item, span, None);
-                json!(comp.boxes(t, &ids, Some(&measure)))
+                json!(comp.with_lay(&mut self.painter, |measure| comp.boxes(
+                    t,
+                    &ids,
+                    Some(measure)
+                )))
             }
             Request::Hit { at, x, y } => {
                 let t = at.seconds()?;
                 let comp = self.comp.as_ref().ok_or("no source loaded")?;
-                let painter = std::cell::RefCell::new(&mut self.painter);
-                let measure =
-                    |item: &crate::scene::Item, span| painter.borrow_mut().laid(item, span, None);
                 let solo: Vec<&str> = self.solo.iter().map(String::as_str).collect();
                 let hidden: Vec<&str> = self.hidden.iter().map(String::as_str).collect();
-                json!(comp.hit(t, x, y, &solo, &hidden, Some(&measure)))
+                json!(comp.with_lay(&mut self.painter, |measure| comp.hit(
+                    t,
+                    x,
+                    y,
+                    &solo,
+                    &hidden,
+                    Some(measure)
+                )))
             }
             Request::Clip {
                 src,
@@ -834,9 +839,9 @@ impl Session {
         }
         let solo: Vec<&str> = self.solo.iter().map(String::as_str).collect();
         let hidden: Vec<&str> = self.hidden.iter().map(String::as_str).collect();
-        let painter = std::cell::RefCell::new(&mut self.painter);
-        let measure = |item: &crate::scene::Item, span| painter.borrow_mut().laid(item, span, None);
-        Ok(comp.frame_shown(t, &solo, &hidden, Some(&measure)))
+        Ok(comp.with_lay(&mut self.painter, |measure| {
+            comp.frame_shown(t, &solo, &hidden, Some(measure))
+        }))
     }
 }
 

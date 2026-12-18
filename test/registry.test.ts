@@ -291,7 +291,14 @@ test('/mcp is a stateless MCP server: read-only tools that answer from the publi
   assert.match(got, /--- moga\/title-card\/component\.ts\n/);
   const css = (await rpc('tools/call', { name: 'get_tokens', arguments: { format: 'tailwind' } })).body.result.content[0].text;
   assert.match(css, /@theme inline/);
-  assert.match((await rpc('tools/call', { name: 'read_spec' })).body.result.content[0].text, /^# Motion components: the spec/);
+  const spec = (await rpc('tools/call', { name: 'read_spec' })).body.result.content[0].text;
+  assert.match(spec, /Particle forces and variation in MOGA TSX.*speedVariance=.*lifeVariance=.*sizeVariance=.*turbulence=.*attractor=/s);
+  assert.match(spec, /^# Motion components: the spec/);
+  assert.match(spec, /<Composition blend="linear">.*blend="srgb"/s);
+  assert.match(spec, /Particle copies in a MOGA TSX composition.*align="velocity".*opacityOverLife.*scaleOverLife.*p\.vx.*p\.vy.*motionBlurOff/s);
+  assert.match(spec, /Shape strokes in a MOGA TSX composition.*lineCap.*lineJoin.*miterLimit.*dash=.*dashOffset/s);
+  assert.match(spec, /Text marks and paths in a MOGA TSX composition.*marks=.*pathOffset="50px".*baselineShift=.*pathOffset=\{0\.25\}/s);
+  assert.match(spec, /<Emitter>.*10,000 particle candidates.*particle-limit.*older candidates first/s);
   const missing = (await rpc('tools/call', { name: 'get_component', arguments: { name: 'moga/nothing' } })).body.result;
   assert.equal(missing.isError, true);
   assert.equal((await rpc('tools/call', { name: 'nope' })).body.error.code, -32602);

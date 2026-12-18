@@ -32,9 +32,10 @@ pub mod sounds;
 #[cfg(feature = "compile")]
 pub mod summary;
 #[cfg(feature = "compile")]
+pub mod taper;
 pub mod time;
 
-/// A colour as the GPU blends it: sRGB-encoded channels, premultiplied by alpha (what a browser composites).
+/// A source colour with sRGB-encoded channels premultiplied by alpha.
 #[cfg(feature = "compile")]
 pub type Rgba = [f32; 4];
 
@@ -319,6 +320,16 @@ mod tests {
         let keys = &row["keys"][0][1];
         assert_eq!(keys[0][0], -1.);
         assert_eq!(source(&keys[1]), "{at:0,value:4,spring:{bounce:0.1}}");
+    }
+
+    #[test]
+    fn selected_frame_keys_keep_their_source_and_report_local_seconds() {
+        let text = r#"export default <Composition id="c" fps={24}><Rect id="r" x={[{at:0,value:1},{at:"12f",value:2}]} /></Composition>"#;
+        let result: Value = serde_json::from_str(&detailed_lines(text, &[1])).unwrap();
+        let key = &result["lines"][1]["keys"][0][1][1];
+        assert_eq!(key[0], 0.5);
+        let span = key[1].as_u64().unwrap() as usize..key[2].as_u64().unwrap() as usize;
+        assert_eq!(&text[span], r#"{at:"12f",value:2}"#);
     }
 
     #[test]

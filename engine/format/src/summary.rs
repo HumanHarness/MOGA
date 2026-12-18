@@ -5,7 +5,7 @@
 
 use serde::Serialize;
 
-use crate::format::{Comp, Diagnostic, Node, Output, Param, Value};
+use crate::format::{Comp, Diagnostic, Node, Output, Param, Value, shifted};
 
 #[derive(Debug, Serialize)]
 pub struct Element {
@@ -114,6 +114,11 @@ pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
                 Param::Fixed(Value::Bool(_)) => "switch",
                 Param::Fixed(Value::Path(..)) => "path",
                 Param::Fixed(Value::Points(_)) => "points",
+                Param::Fixed(Value::Dash(_)) => "dash",
+                Param::Fixed(Value::Attractor { .. }) => "attractor",
+                Param::Fixed(Value::Taper(_)) => "taper",
+                Param::Fixed(Value::Marks(_)) => "marks",
+                Param::Fixed(Value::Pixels(_)) => "pixels",
                 Param::Keys(_) => "keys",
                 Param::Path(_) => "motion path",
                 Param::Expr(_) => "expression",
@@ -128,7 +133,10 @@ pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
                 Param::Pick(_) => "choice expression",
             };
             let keys = match p {
-                Param::Keys(k) => k.iter().map(|k| [k.at - own, k.value]).collect(),
+                Param::Keys(k) => k
+                    .iter()
+                    .map(|k| [shifted(k.at, -own, c.fps), k.value])
+                    .collect(),
                 _ => vec![],
             };
             Prop {
@@ -138,17 +146,17 @@ pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
                 stops: match p {
                     Param::Colors(k) => k
                         .iter()
-                        .map(|(at, _, _, raw)| (*at - own, raw.clone().into()))
+                        .map(|(at, _, _, raw)| (shifted(*at, -own, c.fps), raw.clone().into()))
                         .collect(),
                     Param::Outlines(k) => k
                         .iter()
-                        .map(|k| (k.at - own, k.raw.clone().into()))
+                        .map(|k| (shifted(k.at, -own, c.fps), k.raw.clone().into()))
                         .collect(),
                     Param::Steps(k) => k
                         .iter()
                         .filter_map(|(at, v)| {
                             Some((
-                                *at - own,
+                                shifted(*at, -own, c.fps),
                                 match v {
                                     Value::Bool(b) => (*b).into(),
                                     Value::Str(s) => s.clone().into(),

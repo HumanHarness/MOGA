@@ -159,8 +159,7 @@ export function tsxDeleteElements(ctx: Context, rel: string, i: { elements: stri
 }
 
 export function tsxMoveKeyframes(ctx: Context, rel: string, i: { keys: Key[]; by: number; copy?: boolean }) {
-  if (i.copy) throw new Error('copy is not yet for a TSX composition: paste_keyframes is coming');
-  apply(ctx, rel, (t) => byValue(t, i.keys, (element, attr, at) => ({ edit: 'keys', element, attr, at, move: i.by / fpsOf(t) })));
+  apply(ctx, rel, (t) => byValue(t, i.keys, (element, attr, at) => ({ edit: 'keys', element, attr, at, move: i.by / fpsOf(t), copy: i.copy })));
   return { keys: i.keys.length };
 }
 

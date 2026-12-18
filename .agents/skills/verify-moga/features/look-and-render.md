@@ -33,6 +33,14 @@ node cli/moga.ts look teaser --t '[0.5, 2, 3.5]' --project $RUN/project   # → 
 
 On the web: `pnpm test:web` (`test/web-boot.test.ts`, "look at several times in the tab") looks at two times of a composition with a code element and checks the grid's size and the code element's colour in each tile; "a model that calls look in the tab is shown the picture" checks the picture reaches the model.
 
+Shape strokes: open `lookup { ref: "skill:elements" }` over local MCP and put its dashed `route` path in a 30 fps composition on a dark background. Call `look` at `[0, 0.5, 1]`. The dashes move half a cycle and return. Run `cargo test --manifest-path engine/Cargo.toml --release --test stroke_styles` for pixel checks on shared paths, sharp corners and cap styles.
+
+For tapered strokes, render the pen example in `skills/elements/SKILL.md` on black at frame 0 with `still`. Compare it with the same path without `taper`. Check that the tips narrow to points and the middle stays 18 px thick. Run `cargo test --manifest-path engine/Cargo.toml --test taper` for Trim, shared outlines and unchanged uniform strokes.
+
+Text on a changing path (#1935). Use a project font and a horizontal path starting at x=20 that grows from 200 to 400 pixels in one second. Draw two left-aligned copies of `red and blue` with `marks={[{text:"red",color:"#f00"},{text:"blue",color:"#00f"}]}`. Compare stills at 0 and 1 second. With `pathOffset="50px"` the start stays at x=70. With `pathOffset={0.25}` it moves to x=120. Check both colours and that `baselineShift={8}` moves down on a rightward path and left on a downward one. Run `cargo test --manifest-path engine/Cargo.toml --test text_path` for glyphs, outlines, selection bounds and UTF-8 with `typed`.
+
+Particle forces (#1939). Read the particle controls with Hub MCP `read_spec` and local `lookup { ref: "skill:elements" }`. On a copy of the fountain fixture, render stills at 0, 1, 2 and 3 seconds with the original settings, then add the three variance fractions and both forces. Seek back to 2 seconds. The changed spray should bend toward the target and repeat exactly. Run `cargo test --manifest-path engine/Cargo.toml -p moga-format --test particle_forces` for lifetimes, copy scales, acceleration and shuffled seeks.
+
 Sparse timelines: run `node scripts/tests.ts render test/stage-load.test.ts`. Seek across one-frame text and shape elements in both directions, repeat a frame, and seek through the outgoing group’s fade. On the first paint, check the mounted elements and their order. Save a code parameter while changing the playhead, then move another element under it while paused and check both appear in order.
 
 Preview resolution: `node scripts/tests.ts render test/stage-load.test.ts` exercises all sizes with real 2D and WebGL buffers, the same layer box, and full-size flat rendering. For the Studio journey, open a composition containing a canvas code layer, pick 1/2 and 1/16 in the quality menu, scrub, then reload the tab and verify the setting is kept. An export must still match Full.
@@ -41,9 +49,19 @@ Proof: the answer names the file, the file exists under `$RUN/project/out/`, and
 
 Browser export: run `node scripts/tests.ts web test/web-stage-isolation.test.ts`. The same three-second film is exported cold, again unchanged, then with its middle second edited. Count the stage’s actual captures and compare all decoded pixels and PTS against a fresh browser context. Changing the scale or replacing the source clip at the same path must repaint the affected frames. Set `MOGA_EXPORT_EVIDENCE` to a directory to keep the movies and per-frame hashes. The tab keeps up to 64 MiB or 8,192 losslessly compressed pictures in its current engine. Export rebuilds the sound track and encodes the movie each time. Animated images and image formats outside still JPEG, PNG and WebP are painted each time. Code, HTML, project components and visual inputs whose bytes cannot be identified use the regular paint path.
 
+For TSX frame times, run `pnpm test:format` and render the three-second example from [#1928](https://github.com/HumanHarness/MOGA/issues/1928) with `moga-gpu --source r.tsx --out frames`. At 30 fps the box appears on frame 30, reaches x = 100 on frame 60 and disappears on frame 75. Replace `start="30f" duration="45f"` with `start={1} duration={1.5}` and `at:"30f"` with `at:1`. Render to a second directory and compare all 90 PNGs. They should match byte for byte.
+
+Also check a fractional second boundary at 30 fps. With a group starting at `"3f"` and a text element inside it starting at `"6f"` for `"6f"`, the text first appears on frame 9. A held key at `"2f"` switches on frame 11. Frame 14 is the last visible frame and frame 15 is empty. The format tests exercise these boundaries at every integer frame rate from 1 to 120 and at 12.5, 23.976, 29.5, 29.97, 47.952, 59.94 and 119.88 fps.
+
 Animated preview keys: run `node scripts/tests.ts render test/frame-key-render.test.ts`. On a three-second, 30 fps composition with overlapping layers, change X on frame 45. Compare each pre-encode RGBA frame with a cold render. Only frame 45 and the middle baked second should change. A half-frame layer shutter also changes frame 46. Undo restores all 90 cached frames.
 
 Transparent ground: `new_composition clear`, add an element, then `still clear 1` (corner alpha 0), `render clear` (corner black) and `render clear --encode '{"codec":"vp9"}'` (corner alpha 0, `ffmpeg -c:v libvpx-vp9` to decode it with alpha); `test/ground-render.test.ts` does exactly this.
+
+To check text reveal in a Row, use a project font and a different colour for each word. Key the middle `Text` from `reveal={0}` to `1` over one second. Call MCP `look` at `[0, 0.5, 1]`. Compare the first frame with the word removed and the last with `reveal` omitted. In between, the visible part must stop before the next word, which moves as the middle word opens. Run `cargo test --manifest-path engine/Cargo.toml --test text_reveal` for the pixel checks.
+
+Gradient paints: render the TSX example in the gradient pixel test (`engine/src/gpu.rs`) with the stage fonts at frames 0, 15 and 30. The two straight strokes run red to blue along their lengths, the text changes colour across the whole word, and the rectangle keeps its green-to-yellow border while its fill changes. Run `cargo test --manifest-path engine/Cargo.toml --workspace --lib gradient` for the pixel and keyframe checks.
+
+For particle copies, run `cargo test --manifest-path engine/Cargo.toml --test particle_life --test wind`. A falling rectangle turns, shrinks and fades by its own age. At 30 fps and a 180° shutter, 120 px/s produces one 2 px trail. A stationary copy keeps its angle. Seek backward across a gust and check the same velocity and position.
 
 ## Gotchas
 
