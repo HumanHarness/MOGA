@@ -56,7 +56,8 @@ struct BoxPrim {
   uv: vec4<f32>,      // a picture's (pictures.wgsl): box space to texture coordinates, a b c d; a box's corner radii
   uv_t: vec4<f32>,    // e f for a picture; for a box, first outer shadow, first inset and end in segs
   dest: vec4<f32>,    // where the picture lies in the box: x0 y0 x1 y1
-  original: vec4<f32>, // source transfer, primaries, Log strength, unused
+  original: vec4<f32>, // source transfer, primaries, Log strength, colour space transform's strength
+  cst: vec4<f32>,      // the transform's source transfer and primaries ids, its target's (0 0: the working space)
 };
 
 struct PathPrim {
@@ -658,10 +659,24 @@ fn present_vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {
 // dither. Set per pipeline, so it costs nothing at run time.
 override PRESENT_CODE: f32 = 0.0;
 
+// The finished frame out: through the display view's program when one is set (view.colour.out.z, its start plus 1;
+// docs/decisions/colour.md#views), its result the display's code values, written as they are, once, in place of the
+// output transform; else the output transform (colour.wgsl output_colour). Straight colour is converted, alpha kept.
+fn present_colour(c: vec4<f32>) -> vec4<f32> {
+  if (view.colour.out.z < 0.5) {
+    return output_colour(c, view.colour);
+  }
+  if (c.a <= 0.0) {
+    return vec4(0.0);
+  }
+  let code = ocio_run(c.rgb / c.a, u32(view.colour.out.z) - 1u);
+  return vec4(clamp(code, vec3(0.0), vec3(1.0)) * c.a, c.a);
+}
+
 @fragment
 fn present_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
   let c = textureLoad(layer_tex, vec2<i32>(pos.xy), 0);
-  var out = output_colour(c, view.colour);
+  var out = present_colour(c);
   if (PRESENT_CODE > 0.0) {
     // premultiplied: no channel past alpha
     out = vec4(clamp(out.rgb + dither(pos.xy) * PRESENT_CODE, vec3(0.0), vec3(out.a)), out.a);

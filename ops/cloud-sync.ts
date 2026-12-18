@@ -25,6 +25,7 @@ export const PROJECT_WRITES = new Set([
   'set_cover',
   'set_project_colour',
   'reset_project_colour',
+  'set_delivery_view',
   'e2ee_project',
   'add_font',
   'put_tool_panel',

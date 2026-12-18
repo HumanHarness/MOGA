@@ -927,11 +927,16 @@ pub async fn planes(
     }
     let working = gpu.draw_working(&prims);
     // made again when the project's working space changed since (its matrix is in the conversion)
-    if convert.as_ref().is_some_and(|c| c.working != gpu.working) {
+    if convert
+        .as_ref()
+        .is_some_and(|c| c.working != gpu.working || c.encoded != gpu.delivers_codes())
+    {
         *convert = None;
     }
-    let convert = convert
-        .get_or_insert_with(|| Convert::new(&gpu.device, gpu.output, &gpu.working, Layout::Nv12));
+    let encoded = gpu.delivers_codes();
+    let convert = convert.get_or_insert_with(|| {
+        Convert::new(&gpu.device, gpu.output, &gpu.working, Layout::Nv12, encoded)
+    });
     let layout = convert.planes;
     let (yf, uvf) = layout.formats();
     let (cw, ch) = layout.chroma(w, h);

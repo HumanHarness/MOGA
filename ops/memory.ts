@@ -7,7 +7,8 @@
 // - a stage of the web version's bake (a canvas and a video encoder each): 1-1.5 GB (measured in Chrome on a Mac mini:
 //   2, 3 and 4 stages 5.7, 7-8 and 8-9 GB; on a MacBook Air with 8 GB a third stage made it slower);
 // Within one MOGA process every page draws from one pool of this budget (ops/memory-lease.ts), so a render and a bake
-// running at once share it instead of each counting on all of it.
+// running at once share it instead of each counting on all of it; across the device's MOGA processes, each pool is the
+// budget less what the others hold (ops/memory-ledger.ts).
 // What a page takes moves with the pictures, videos and size of a film, so while a job runs, every page past its first
 // also waits whenever the device itself runs short (roomFor), and the job goes on with one page until memory is back.
 import { execFileSync } from 'node:child_process';

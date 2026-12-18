@@ -78,8 +78,23 @@ export function layerLogAttrs(el: TsxEl): Record<string, string> {
     ? { logEnabled: el.attrs.logEnabled ?? '{true}', logPreset: el.attrs.logPreset ?? '"inherit"', logStrength: el.attrs.logStrength ?? '{100}' }
     : {};
 }
+/** The colour space transform's fixed node, after the Log node: its values before the layer sets any. */
+export function layerCstAttrs(el: TsxEl): Record<string, string> {
+  return el.tag === 'Video' || el.tag === 'Image'
+    ? {
+        cstEnabled: el.attrs.cstEnabled ?? '{true}',
+        cstSource: el.attrs.cstSource ?? '"working"',
+        cstTarget: el.attrs.cstTarget ?? '"working"',
+        cstStrength: el.attrs.cstStrength ?? '{100}',
+      }
+    : {};
+}
+/** A colour space transform's built-in ends (engine/format `CST_SPACES`); a project's configuration adds `ocio:<name>`. */
+export const CST_SPACES = ['working', ...INTERPRETATION_IDS];
 export const choices: Record<string, string[]> = {
   logPreset: ['inherit', ...INTERPRETATION_IDS],
+  cstSource: CST_SPACES,
+  cstTarget: CST_SPACES,
   align: ['left', 'center', 'right'],
   fit: ['cover', 'contain', 'fill', 'none', 'scale-down'],
   blend: ['normal', 'multiply', 'screen', 'add'],
@@ -115,12 +130,12 @@ export function trackKind(tree: TsxTree, el: TsxEl, attr: string, src: string) {
     fixed[el.tag]?.includes(attr)
   )
     return;
-  if ((el.tag === 'Video' || el.tag === 'Image') && attr === 'logEnabled') return 'boolean';
+  if ((el.tag === 'Video' || el.tag === 'Image') && (attr === 'logEnabled' || attr === 'cstEnabled')) return 'boolean';
   if (el.tag === 'Text' && attr === 'text') return 'text';
   if (el.tag === 'Path' && attr === 'd') return 'text';
   if (
     (el.tag === 'Text' && attr === 'align') ||
-    (['Video', 'Image'].includes(el.tag) && (attr === 'fit' || attr === 'logPreset')) ||
+    (['Video', 'Image'].includes(el.tag) && ['fit', 'logPreset', 'cstSource', 'cstTarget'].includes(attr)) ||
     (['Group', 'Layer'].includes(el.tag) && attr === 'blend') ||
     (['Video', 'Audio'].includes(el.tag) && attr === 'pitch')
   )

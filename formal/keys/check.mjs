@@ -17,4 +17,30 @@ const EXPECT = {
   Mixed: 'pass',
 };
 
-check(here, 'Keyframes', EXPECT, [{ module: 'Ranges', expect: { Ranges: 'pass', WholeCurve: 'Kept violated', WholeUndo: 'Kept violated' } }]);
+/** #2044: two offline batches of stretches of one curve (Interleaved.tla). */
+const INTERLEAVED = {
+  // the code: each batch is a list of stretches (core/keyframe-merge.ts windows) and the room keeps every value it
+  // replaces in its storage (hub/room-kept.ts): every rule holds, with restarts
+  InterleavedCode: 'pass',
+  // the code: with both batches on their way before either hears the other, the room still says and keeps what it replaced
+  InterleavedTold: 'pass',
+  // before #2044: one window per batch, so A {1, 3} and B {2, 4} cannot merge; the later replaces the whole value
+  InterleavedBefore: 'Kept violated',
+  // before #2044: in flight nobody kept the replaced value
+  InterleavedBeforeTold: 'NoSilentLoss violated',
+  // guard off: stretches merged but nothing kept, so stretches changed by both vanish
+  InterleavedCells: 'NoSilentLoss violated',
+  // guard off: a kept version, but the one-window rule still refuses interleaved batches
+  InterleavedHullKeep: 'Kept violated',
+  // guard off: the kept version only in the copies' memory: a restart loses it
+  InterleavedMemory: 'NoSilentLoss violated',
+  // guard off: no range merge at all
+  InterleavedOff: 'Kept violated',
+  // the code lets a kept version go past 50, 1 MiB or 30 days and tells nobody: a bound, not a told loss
+  InterleavedEvict: 'NoSilentLoss violated',
+};
+
+check(here, 'Keyframes', EXPECT, [
+  { module: 'Ranges', expect: { Ranges: 'pass', WholeCurve: 'Kept violated', WholeUndo: 'Kept violated' } },
+  { module: 'Interleaved', expect: INTERLEAVED },
+]);

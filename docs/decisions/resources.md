@@ -1,6 +1,6 @@
 # Resources: one account and one set of priorities
 
-Date: 2026-12-19 · Status: the classes, the accounts that exist, the lint (#2101) and a project's cache total (#2105) are accepted; one account across processes, shared cores and video memory are the plan below (#2100)
+Date: 2026-12-19 · Status: the classes, the accounts that exist, the lint (#2101), a project's cache total (#2105) and the device's memory budget for Node processes (#2102) are accepted; the native process's share, shared cores and video memory are the plan below (#2100)
 
 Memory, cores, video memory, the hardware decoder and cache disk are taken from an account and ranked by one set of
 priority classes. No part sizes itself from the whole machine, so two parts running at once never each count on all
@@ -81,16 +81,30 @@ The engine is handed its pages' budget from there on the command line (`pageCach
 is only the default for a run by hand. What a cache holds is counted in the process that swept it; another process's
 sweep counts its own, and each counts again from the disk as it sweeps.
 
-## 5. What is left
+## 5. One memory budget for the device
+
+<a id="device"></a>
+_Accepted for MOGA's Node processes (#2102); the Studio's native process and the engine's children are to come._
+
+The budget in `ops/memory.ts` is the device's, but each process kept a pool of all of it: the Studio's server, each
+agent's MCP server and the command line each counted on the whole. Each process now says what it holds in the MOGA
+home, one file a process (`<home>/memory/<pid>.json`: `pid`, `mib`, `what`, `at`; `ops/memory-ledger.ts`), written
+whole whenever what it holds changes and removed as it exits, and its pool is the budget less what the other live
+processes hold (read at most once a second). A file whose process is gone is removed by whoever reads it next; one not
+written for six hours counts for nothing. A job's first page is still always granted, so a full device slows work
+down rather than stopping it.
+
+Any process may write a holding in that format: the Studio's native process says what the preview holds once the
+engine keeps a ledger (#2091), and so joins the same budget.
+
+## 6. What is left
 
 <a id="plan"></a>
 _Planned; each is a sub-issue of #2100._
 
-- **One memory account across processes** (#2102). Today the pool is per Node process: the Studio's native process (the
-  preview engine, CEF pages), each agent's MCP server and the engine processes each count on the whole budget. The
-  process that owns `ops/memory.ts` keeps the device's account; the others ask it for a share, children get theirs on
-  the command line. The engine's ledger (#2091) spends the preview's share by class; the frame caches (#2094, #2095)
-  are born in it.
+- **The native process and the engine's children in the device budget** (#2102, after #2091): the Studio's native
+  process writes its preview's holding (§5) from the engine's ledger, which spends by class; the frame caches (#2094,
+  #2095) are born in it; `moga-gpu` and the other children are handed their share on the command line.
 - **Cores by priority** (#2103). The engine's `Turns` becomes the turns every worker kind takes (decoding, particles
   #2085, encoding, CPU colour conversion), and `ops/proxy-jobs.ts` the queue every heavy Node job joins (audio
   effects, long-audio extraction #2083, renders). One helper lowers a process or thread on both sides.

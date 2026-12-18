@@ -528,3 +528,168 @@ fn a_working_space_is_linear_light_tied_to_the_engine_by_a_matrix() {
     assert_eq!(e.code, ErrorCode::NoAnchor);
     assert!(e.message.contains("aces_interchange"), "{}", e.message);
 }
+
+const SAMPLES: [[f32; 3]; 6] = [
+    [0.18, 0.18, 0.18],
+    [0.0, 0.0, 0.0],
+    [1.0, 1.0, 1.0],
+    [4.0, 2.0, 0.5],
+    [0.6, 0.1, 0.05],
+    [-0.02, 0.3, 0.9],
+];
+
+#[test]
+fn a_view_is_the_working_space_through_its_view_transform_to_the_display() {
+    let c = Config::load(&bundle()).unwrap();
+    for from in ["Linear Rec.709", "ACEScg"] {
+        // the fixture's default view transform is the Film view's, so a conversion to the display space is the view
+        let view = c.view_processor(from, "sRGB", "Film").unwrap();
+        let direct = c.processor(from, "sRGB Display").unwrap();
+        assert_eq!(view.to, "sRGB Display");
+        for s in SAMPLES {
+            assert_eq!(view.apply_rgb(s), direct.apply_rgb(s), "{from} {s:?}");
+        }
+        assert_ne!(view.fingerprint(), direct.fingerprint());
+        // the trilinear view reads the same table another way
+        let tri = c.view_processor(from, "sRGB", "Film (trilinear)").unwrap();
+        assert_ne!(tri.fingerprint(), view.fingerprint());
+        // a data view shows the working values as they are
+        let raw = c.view_processor(from, "srgb", "raw").unwrap();
+        assert!(raw.is_identity());
+    }
+    // each working space is its own conversion
+    let a = c.view_processor("ACEScg", "sRGB", "Film").unwrap();
+    let b = c.view_processor("Linear Rec.709", "sRGB", "Film").unwrap();
+    assert_ne!(a.fingerprint(), b.fingerprint());
+}
+
+#[test]
+fn views_are_listed_with_what_they_end_in_and_unknown_ones_are_refused() {
+    let c = Config::load(&bundle()).unwrap();
+    let v = c.views("ACEScg");
+    let names: Vec<(&str, &str, Output, bool)> = v
+        .iter()
+        .map(|v| (v.display.as_str(), v.view.as_str(), v.output, v.usable))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("sRGB", "Film", Output::Sdr, true),
+            ("sRGB", "Film (trilinear)", Output::Sdr, true),
+            ("sRGB", "Raw", Output::NotDisplay, true),
+        ]
+    );
+    assert!(v.iter().all(|v| v.active && v.fingerprint.is_some()));
+    let e = c
+        .view_processor("ACEScg", "Rec.2100-PQ", "Film")
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::UnknownView);
+    assert!(e.message.contains("its displays: sRGB"), "{}", e.message);
+    let e = c.view_processor("ACEScg", "sRGB", "Video").unwrap_err();
+    assert_eq!(e.code, ErrorCode::UnknownView);
+    assert!(
+        e.message.contains("Film, Film (trilinear), Raw"),
+        "{}",
+        e.message
+    );
+}
+
+#[test]
+fn a_views_looks_run_in_their_process_space_before_its_view_transform() {
+    let b = with_config(|c| {
+        c.replace(
+            "    - !<View> {name: Raw, colorspace: Raw}",
+            "    - !<View> {name: Raw, colorspace: Raw}\n    - !<View> {name: Film Warm, view_transform: Film Look, display_colorspace: sRGB Display, looks: +Warm}\n    - !<View> {name: Film Cool, view_transform: Film Look, display_colorspace: sRGB Display, looks: -Warm}\n    - !<View> {name: Either, view_transform: Film Look, display_colorspace: sRGB Display, looks: Warm|Cold}\n    - !<View> {name: Missing, view_transform: Film Look, display_colorspace: sRGB Display, looks: Cold}",
+        )
+        .replace("active_views: [Film, Film (trilinear), Raw]", "active_views: []")
+    });
+    let c = Config::load(&b).unwrap();
+    // the look by hand: to Film Log, its CDL, back to the reference, then the view
+    let to_log = c.processor("ACEScg", "Film Log").unwrap();
+    let from_log = c.processor("Film Log", "sRGB Display").unwrap();
+    let warm = c.view_processor("ACEScg", "sRGB", "Film Warm").unwrap();
+    let cool = c.view_processor("ACEScg", "sRGB", "Film Cool").unwrap();
+    let plain = c.view_processor("ACEScg", "sRGB", "Film").unwrap();
+    for s in SAMPLES {
+        let mut log = to_log.apply_rgb(s);
+        log = [log[0] * 1.05 + 0.01, log[1], log[2] * 0.95 - 0.01];
+        let want = from_log.apply_rgb(log);
+        assert!(off(warm.apply_rgb(s), want) < 1e-5, "{s:?}");
+        assert!(off(cool.apply_rgb(s), plain.apply_rgb(s)) > 1e-4 || s == [0.0; 3]);
+    }
+    for (view, code) in [
+        ("Either", ErrorCode::Unsupported),
+        ("Missing", ErrorCode::UnknownView),
+    ] {
+        assert_eq!(
+            c.view_processor("ACEScg", "sRGB", view).unwrap_err().code,
+            code
+        );
+        let listed = c
+            .views("ACEScg")
+            .into_iter()
+            .find(|v| v.view == view)
+            .unwrap();
+        assert!(!listed.usable && listed.why.is_some());
+    }
+}
+
+#[test]
+fn a_view_ending_in_hdr_or_linear_light_says_so() {
+    let b = with_config(|c| {
+        c.replace(
+            "    - !<View> {name: Raw, colorspace: Raw}",
+            "    - !<View> {name: Raw, colorspace: Raw}\n  HDR:\n    - !<View> {name: Film, view_transform: Film Look, display_colorspace: HDR Display}\n  Linear:\n    - !<View> {name: Scene, colorspace: ACEScg}",
+        )
+        .replace("active_displays: [sRGB]", "active_displays: [sRGB, HDR]")
+        .replace(
+            "display_colorspaces:\n",
+            "display_colorspaces:\n  - !<ColorSpace>\n    name: HDR Display\n    family: Display\n    encoding: hdr-video\n    from_display_reference: !<ExponentTransform> {value: 2.4, style: mirror, direction: inverse}\n\n",
+        )
+    });
+    let c = Config::load(&b).unwrap();
+    assert_eq!(c.view_output("HDR", "Film").unwrap(), Output::Hdr);
+    assert_eq!(
+        c.view_output("Linear", "Scene").unwrap(),
+        Output::NotDisplay
+    );
+    let v = c.views("ACEScg");
+    let linear = v.iter().find(|v| v.display == "Linear").unwrap();
+    assert!(linear.usable && !linear.active);
+}
+
+#[test]
+fn views_match_opencolorios_display_view_transform() {
+    let r = reference();
+    // the views with looks reference.py adds to a copy of the config
+    let b = with_config(|c| {
+        c.replace(
+            "    - !<View> {name: Raw, colorspace: Raw}",
+            "    - !<View> {name: Raw, colorspace: Raw}\n    - !<View> {name: Film Warm, view_transform: Film Look, display_colorspace: sRGB Display, looks: +Warm}\n    - !<View> {name: Film Cool, view_transform: Film Look, display_colorspace: sRGB Display, looks: -Warm}",
+        )
+        .replace("active_views: [Film, Film (trilinear), Raw]", "active_views: []")
+    });
+    let c = Config::load(&b).unwrap();
+    let samples = r["samples"].as_array().unwrap();
+    let views = r["views"].as_array().unwrap();
+    assert_eq!(views.len(), 6);
+    let mut worst = 0.0f32;
+    for v in views {
+        let (from, d, view) = (
+            v["from"].as_str().unwrap(),
+            v["display"].as_str().unwrap(),
+            v["view"].as_str().unwrap(),
+        );
+        let p = c.view_processor(from, d, view).unwrap();
+        for (s, want) in samples.iter().zip(v["rgb"].as_array().unwrap()) {
+            let got = p.apply_rgb(triple(s));
+            let e = off(got, triple(want));
+            worst = worst.max(e);
+            assert!(
+                e <= TOLERANCE,
+                "{from} {d}/{view} {s}: {got:?} against {want}"
+            );
+        }
+    }
+    eprintln!("views within {worst:e} of OpenColorIO");
+}
