@@ -284,6 +284,12 @@ pub enum Request {
         #[serde(default)]
         from: f64,
         len: f64,
+        /// the composition's master, applied to the whole mix (crate::loudness::master)
+        #[serde(default)]
+        master: crate::sounds::Master,
+        /// answer the mix's loudness too (crate::loudness::measure), after its master
+        #[serde(default)]
+        measure: bool,
     },
     Outside {
         key: String,
@@ -607,19 +613,32 @@ impl Session {
                 self.sounds.insert(src, samples);
                 json!({})
             }
-            Request::Mix { sounds, from, len } => {
+            Request::Mix {
+                sounds,
+                from,
+                len,
+                master,
+                measure,
+            } => {
                 let mixed = crate::mix::mix(
                     &sounds,
                     |src| self.sounds.get(src).map(Vec::as_slice),
                     from,
                     len,
                 )?;
-                let Some(m) = mixed else {
+                let Some(mut m) = mixed else {
                     return Ok(Step::Done(json!({ "frames": 0 })));
                 };
+                let limited = crate::loudness::master(&mut m, &master);
                 let frames = m.len() / crate::mix::CHANNELS;
+                let mut said = json!({ "frames": frames });
+                if measure {
+                    said["loudness"] =
+                        serde_json::to_value(crate::loudness::measure(&m)).unwrap_or_default();
+                    said["limited"] = json!(limited);
+                }
                 return Ok(Step::Data(
-                    json!({ "frames": frames }),
+                    said,
                     m.iter().flat_map(|v| v.to_le_bytes()).collect(),
                 ));
             }

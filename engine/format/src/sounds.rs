@@ -15,7 +15,7 @@
 //! a second as `Node::own_time` works it out through each clock above it, joined by straight lines, so the mixer reads
 //! no curve of its own (engine/src/mix.rs `Stretch`); its `pitch` says whether it keeps its pitch.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::format::{At, Comp, Kind, Node, Param, Value};
 
@@ -62,6 +62,32 @@ fn is_zero(v: &f64) -> bool {
 #[derive(Debug, Default, Serialize)]
 pub struct Track {
     pub sounds: Vec<Sound>,
+    /// what is done to their mix as a whole; left out when nothing is
+    #[serde(skip_serializing_if = "Master::is_none")]
+    pub master: Master,
+}
+
+/// What a composition does to its sounds' mix as a whole (docs/decisions/media.md#loudness): one gain, then a
+/// limiter holding its true peak under a ceiling. `loudness` is what normalize_loudness brought it to, kept to tell
+/// when the mix has moved since; it changes nothing heard.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Master {
+    /// integrated loudness it was brought to, LUFS
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loudness: Option<f64>,
+    /// dB
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gain: Option<f64>,
+    /// the limiter's ceiling, dBTP; no limiter when not written
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub true_peak: Option<f64>,
+}
+
+impl Master {
+    pub fn is_none(&self) -> bool {
+        *self == Master::default()
+    }
 }
 
 /// How an element's parent time follows the film's.
@@ -162,7 +188,10 @@ fn samples(lo: f64, hi: f64, f: impl Fn(f64) -> f64) -> Vec<(f64, f64)> {
 
 /// The composition's sound track.
 pub fn track(c: &Comp) -> Track {
-    let mut out = Track::default();
+    let mut out = Track {
+        master: c.master.clone(),
+        ..Track::default()
+    };
     walk(
         &c.nodes,
         &Clock {
@@ -356,6 +385,33 @@ mod tests {
         assert_eq!(
             json["sounds"][0],
             serde_json::json!({ "id": "song", "src": "song.mp3", "at": 2.0, "in": 1.5, "dur": 8.0, "volume": 0.5, "fadeIn": 1.0, "fadeOut": 2.0 })
+        );
+    }
+
+    #[test]
+    fn a_composition_says_what_is_done_to_its_mix() {
+        let src = "export default (\n  <Composition id=\"c\" width={100} height={100} fps={30} duration={10} loudness={-14} loudnessGain={3.5} truePeak={-1}>\n    <Audio id=\"a\" src=\"a.wav\" />\n  </Composition>\n);\n";
+        let out = crate::format::compile(src);
+        let t = track(out.comp.as_ref().expect("compiles"));
+        assert_eq!(
+            t.master,
+            Master {
+                loudness: Some(-14.0),
+                gain: Some(3.5),
+                true_peak: Some(-1.0)
+            }
+        );
+        let v = serde_json::to_value(&t).unwrap();
+        assert_eq!(
+            v["master"],
+            serde_json::json!({ "loudness": -14.0, "gain": 3.5, "truePeak": -1.0 })
+        );
+        // none written: nothing said
+        assert!(
+            serde_json::to_value(track_of(r#"<Audio id="a" src="a.wav" />"#))
+                .unwrap()
+                .get("master")
+                .is_none()
         );
     }
 

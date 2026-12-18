@@ -113,6 +113,8 @@ pub struct Comp {
     pub theme: Theme,
     pub background: Option<String>,
     pub blend_space: Option<BlendSpace>,
+    /// its sound's master: `loudness`, `loudnessGain` and `truePeak` as written
+    pub master: crate::sounds::Master,
     pub nodes: Vec<Node>,
     /// Component inputs retained for inspection, separate from the enclosing group's attributes.
     pub instance_inputs: HashMap<String, Props>,
@@ -4168,6 +4170,11 @@ const COMP: &[Spec] = &[
     p("variant", Type::Variant, false, None),
     // "tracks": an editing composition whose clips sit on `<Track>`s (timeline.md, two kinds of composition)
     p("timeline", Type::String, false, None),
+    // its sound's master (media.md#loudness): the integrated loudness it was brought to (LUFS), the gain that took it
+    // there (dB, written by normalize_loudness), and the true-peak ceiling its limiter holds (dBTP)
+    p("loudness", Type::Number, false, Some((-70.0, 0.0))),
+    p("loudnessGain", Type::Number, false, Some((-60.0, 20.0))),
+    p("truePeak", Type::Number, false, Some((-20.0, 0.0))),
 ];
 /// a track of a track composition: a folder of clips with the track's switches, and nothing drawn or timed of its own
 /// (timeline.md, state); `sync` says whether a ripple moves it, for the operations only
@@ -5753,6 +5760,10 @@ impl Compiler<'_, '_> {
             Some(Param::Fixed(Value::Str(s))) => Some(s.as_str()),
             _ => None,
         };
+        let opt = |k: &str| match props.get(k) {
+            Some(Param::Fixed(Value::Num(v))) => Some(*v),
+            _ => None,
+        };
         let scheme = Scheme::named(word("seed"), word("variant")).unwrap_or_default();
         let theme = word("theme").and_then(Theme::named).unwrap_or_default();
         self.top = id.clone().unwrap_or_else(|| "composition".into());
@@ -5800,6 +5811,11 @@ impl Compiler<'_, '_> {
             }),
             scheme,
             theme,
+            master: crate::sounds::Master {
+                loudness: opt("loudness"),
+                gain: opt("loudnessGain"),
+                true_peak: opt("truePeak"),
+            },
             nodes,
             instance_inputs: std::mem::take(&mut self.instance_inputs),
             nested: std::mem::take(&mut self.nested),

@@ -101,6 +101,9 @@ struct MixSpec {
     sounds: Vec<moga_gpu::mix::Sound>,
     from: f64,
     len: f64,
+    /// the composition's master, applied to the whole mix (moga_gpu::loudness::master)
+    #[serde(default)]
+    master: moga_gpu::sounds::Master,
 }
 
 /// `--mix`: the film's sound over [from, from + len), from each sound's samples on disk.
@@ -128,14 +131,20 @@ fn mix(spec: &str, out: &str) -> Result<(), String> {
         spec.from,
         spec.len,
     )?;
-    let frames = mixed
-        .as_ref()
-        .map_or(0, |m| m.len() / moga_gpu::mix::CHANNELS);
-    if let Some(m) = mixed {
-        let bytes: Vec<u8> = m.iter().flat_map(|v| v.to_le_bytes()).collect();
-        std::fs::write(out, bytes).map_err(|e| format!("{out}: {e}"))?;
-    }
-    println!("{{\"frames\":{frames}}}");
+    let Some(mut m) = mixed else {
+        println!("{{\"frames\":0}}");
+        return Ok(());
+    };
+    // the mix's loudness, after its master, is told with every mix written (docs/decisions/media.md#loudness)
+    let limited = moga_gpu::loudness::master(&mut m, &spec.master);
+    let loudness = moga_gpu::loudness::measure(&m);
+    let frames = m.len() / moga_gpu::mix::CHANNELS;
+    let bytes: Vec<u8> = m.iter().flat_map(|v| v.to_le_bytes()).collect();
+    std::fs::write(out, bytes).map_err(|e| format!("{out}: {e}"))?;
+    println!(
+        "{}",
+        serde_json::json!({ "frames": frames, "loudness": loudness, "limited": limited })
+    );
     Ok(())
 }
 

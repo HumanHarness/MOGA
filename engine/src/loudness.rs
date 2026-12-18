@@ -173,6 +173,24 @@ pub fn normalize(pcm: &mut [f32], target: &Target) -> Normalized {
 /// The most times [`normalize`] limits a mix to land it on its target.
 const PASSES: usize = 4;
 
+/// A composition's master ([`crate::sounds::Master`]) applied to its mix in place: its gain, then its limiter when it
+/// has a ceiling. Answers the deepest the limiter went, in dB (0 when it never acted or there is none). A master with
+/// neither leaves every sample as it was.
+pub fn master(pcm: &mut [f32], m: &crate::sounds::Master) -> f64 {
+    if let Some(gain) = m.gain.filter(|&g| g != 0.0) {
+        let g = 10f64.powf(gain / 20.0) as f32;
+        pcm.iter_mut().for_each(|s| *s *= g);
+    }
+    match m.true_peak {
+        Some(ceiling) => limit(pcm, ceiling, LOOKAHEAD, RELEASE),
+        None => 0.0,
+    }
+}
+
+/// A master's limiter: look-ahead and release, ms.
+pub const LOOKAHEAD: f64 = 3.0;
+pub const RELEASE: f64 = 100.0;
+
 /// Oversampling of the limiter's peak detector, as BS.1770's true peak.
 const OVER: usize = 4;
 /// Taps of each of the interpolator's [`OVER`] phases.
@@ -611,5 +629,25 @@ mod tests {
             .flatten()
             .collect();
         assert_eq!(&played[d * 2..], &pcm[..pcm.len() - d * 2]);
+    }
+
+    #[test]
+    fn a_master_with_nothing_written_changes_nothing() {
+        let pcm = pink(1.0, 8.0);
+        let mut same = pcm.clone();
+        assert_eq!(master(&mut same, &crate::sounds::Master::default()), 0.0);
+        assert_eq!(same, pcm);
+        let mut louder = sine(1000.0, dbfs(-20.0), 1.0, true);
+        let m = crate::sounds::Master {
+            gain: Some(6.0),
+            true_peak: Some(-1.0),
+            ..Default::default()
+        };
+        assert_eq!(master(&mut louder, &m), 0.0);
+        assert!(
+            (louder[2] as f64 / dbfs(-14.0) - (2.0 * std::f64::consts::PI * 1000.0 / R).sin())
+                .abs()
+                < 1e-4
+        );
     }
 }
