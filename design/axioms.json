@@ -668,6 +668,8 @@
         "hub/room-apply.ts",
         "hub/room-check.ts",
         "hub/room-keep.ts",
+        "hub/room-kept.ts",
+        "hub/room-store.ts",
         "hub/edge.ts",
         "hub/local.ts",
         "hub/worker.ts",
