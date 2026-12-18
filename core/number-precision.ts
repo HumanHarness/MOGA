@@ -76,6 +76,7 @@ const RATIO = new Set([
   'markProgress',
   'trimStart',
   'trimEnd',
+  'trimOffset',
   'miterLimit',
   'start',
   'end',

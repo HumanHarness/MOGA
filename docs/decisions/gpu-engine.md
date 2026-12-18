@@ -567,7 +567,8 @@ nodes laid over it.
    its parameters, cached by their values, and draws it with the same coverage shader as any path
    (`engine/fixture/source/stdlib.tsx`). Paths are values: `<Union>`, `<Intersect>`, `<Subtract>` and `<Xor>`
    combine their children's paths (each placed by its own x, y, rotate, scale), `offset` grows or shrinks any path
-   with round corners, and `trimStart`/`trimEnd` cut it by length; the element that holds the result draws it with
+   with round corners, and `trimStart`/`trimEnd` cut it in either direction by length or by segment parameter
+   ([path trimming](../motion-spec.md#trimming-paths-in-a-moga-tsx-composition)). The element that holds the result draws it with
    its `fill` and `stroke`, and the children's own colours are not used (`engine/fixture/source/paths.tsx`). Boolean
    operations and offsets run on flattened polygons through `i_overlay` (pure Rust, so the same in Wasm), cached by
    a hash of every value the result is made from; a frame of that fixture with an animated cut samples in 0.09 ms.
