@@ -1,7 +1,6 @@
 # Resources: one account and one set of priorities
 
-Date: 2026-12-19 · Status: the classes, the accounts that exist and the lint are accepted (#2101); one account across
-processes, shared cores, video memory and a disk total are the plan below (#2100)
+Date: 2026-12-19 · Status: the classes, the accounts that exist, the lint (#2101) and a project's cache total (#2105) are accepted; one account across processes, shared cores and video memory are the plan below (#2100)
 
 Memory, cores, video memory, the hardware decoder and cache disk are taken from an account and ranked by one set of
 priority classes. No part sizes itself from the whole machine, so two parts running at once never each count on all
@@ -68,7 +67,21 @@ no account fits, grow one (§4) rather than writing `exempt`.
 The lint sees code; it cannot see that a thread, once started, stays within what it took. The engine's ledger (#2091)
 and the cross-process test (§4) check that while it runs.
 
-## 4. What is left
+## 4. One total for a project's caches
+
+<a id="disk"></a>
+_Accepted (#2105)._
+
+A project's caches keep within one total, 15 % of the disk, 8–80 GiB (`MOGA_CACHE_TOTAL_MB`), beside each one's own
+share (`ops/disk-budget.ts`). Each sweep counts what its cache holds (`noteHeld`), and each cache's budget is its own
+share or what the total leaves once the caches kept before it take theirs (`within`), never under 256 MiB. The order
+(`KEEP_ORDER`) keeps what is dearest to make again and what playback reads: footage stills and proxies, the preview's
+baked frames, pages' frames (`ahead`), then the frames renders painted and the covers (`later`), which give back first.
+The engine is handed its pages' budget from there on the command line (`pageCacheArgs`); `PAGE_BUDGET` in `moga-gpu`
+is only the default for a run by hand. What a cache holds is counted in the process that swept it; another process's
+sweep counts its own, and each counts again from the disk as it sweeps.
+
+## 5. What is left
 
 <a id="plan"></a>
 _Planned; each is a sub-issue of #2100._
@@ -83,5 +96,5 @@ _Planned; each is a sub-issue of #2100._
   effects, long-audio extraction #2083, renders). One helper lowers a process or thread on both sides.
 - **Video memory** (#2104): textures kept past a frame, CEF's shared textures, OCIO's LUTs and the engine processes'
   own devices in one ledger, as hardware decoding already checks.
-- **One disk total** (#2105) across the caches, the cheapest to make again going first, and the engine handed its
-  budgets instead of a copied constant (`PAGE_BUDGET`).
+- **One disk total across projects** (#2105 leaves it): the total above is per project; the caches of every project
+  on a disk together have none yet.
