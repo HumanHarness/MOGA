@@ -1,3 +1,6 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync, readdirSync } from 'node:fs';
+import { parse } from 'yaml';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parallelChecks, testGroups, runChecks, type CheckLane } from '../scripts/check-plan.ts';
@@ -168,4 +171,23 @@ test('pre-push runs every fast and render file once with either worker plan', ()
 test('the full CI matrix queues the longest models first without adding them to unrelated changes', () => {
   assert.deepEqual(reachesFormal(null).slice(0, 2), ['sync', 'timeline-tracks']);
   assert.deepEqual(reachesFormal(['docs/guide.md']), []);
+});
+
+test('the CI sync groups run every TLC config once with its original module and expected outcome', () => {
+  const workflow = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
+  const groups: string[] = workflow.jobs.sync.strategy.matrix.group;
+  const plan = (...args: string[]) => {
+    const models: { module: string; expect: Record<string, string> }[] = JSON.parse(
+      execFileSync(process.execPath, ['formal/sync/check.mjs', '--list', ...args], { encoding: 'utf8' }),
+    );
+    return models.flatMap((m) => Object.entries(m.expect).map(([cfg, want]) => [cfg, m.module, want]));
+  };
+  const all = plan();
+  assert.deepEqual(
+    all.map(([cfg]) => cfg + '.cfg').sort(),
+    readdirSync('formal/sync')
+      .filter((f) => f.endsWith('.cfg'))
+      .sort(),
+  );
+  assert.deepEqual(groups.flatMap((g) => plan(g)).sort(), all.sort());
 });

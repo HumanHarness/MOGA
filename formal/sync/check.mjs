@@ -1,9 +1,8 @@
 // Model-checks the live sync models with TLC, once per config, and compares each
 // result with what the config is expected to give (EXPECT below); formal/tlc.mjs runs it.
-import path from 'node:path';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 
 /** What each config gives on the code as it is at the sync commit (see .agents/skills/verify-live-sync). */
 const EXPECT = {
@@ -121,7 +120,8 @@ const MULTI_FILE = {
   MultiWitness: 'NoLostAnswer violated', // A peer write, lost reply, replay and fresh join all ran.
 };
 
-check(here, 'Room', EXPECT, [
+const models = [
+  { module: 'Room', expect: EXPECT },
   { module: 'MultiFile', expect: MULTI_FILE },
   { module: 'Undo', expect: UNDO },
   { module: 'Save', expect: SAVE },
@@ -137,4 +137,29 @@ check(here, 'Room', EXPECT, [
       PinsWitness: 'NoReplay violated',
     },
   },
-]);
+];
+
+// The expensive Room configs dominate the full run. Each still has its own TLC
+// invocation, worker policy and state space. New configs stay in the default group.
+function groupOf(config) {
+  if (config === 'DeafFull') return 'watcher';
+  if (['Fails', 'TwoDrops', 'DeafQuit', 'DeafFail'].includes(config)) return 'failures';
+  return 'remaining';
+}
+
+const args = process.argv.slice(2);
+const list = args[0] === '--list';
+if (list) args.shift();
+const [group] = args;
+const selected = models
+  .map(({ module, expect }) => ({
+    module,
+    expect: Object.fromEntries(Object.entries(expect).filter(([cfg]) => group === undefined || groupOf(cfg) === group)),
+  }))
+  .filter(({ expect }) => Object.keys(expect).length);
+if (args.length > 1 || !selected.length) throw new Error('Unknown sync check group: ' + args.join(' '));
+if (list) console.log(JSON.stringify(selected));
+else {
+  const [first, ...more] = selected;
+  check(here, first.module, first.expect, more);
+}

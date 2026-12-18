@@ -175,7 +175,8 @@ export const reaches = (files: string[] | null, skip: { test: (f: string) => boo
 if (import.meta.main) {
   const files = changedFiles(process.argv[2]);
   if (files === null) console.error('Cannot compare revisions; running all CI checks.');
+  const models = reachesFormal(files);
   console.log(
-    `ci=${reachesCi(files)}\nengine=${reachesEngine(files)}\nui=${reachesUi(files)}\ncef=${reachesCef(files)}\nformal=${JSON.stringify(reachesFormal(files))}`,
+    `ci=${reachesCi(files)}\nengine=${reachesEngine(files)}\nui=${reachesUi(files)}\ncef=${reachesCef(files)}\nsync=${models.includes('sync')}\nformal=${JSON.stringify(models.filter((model) => model !== 'sync'))}`,
   );
 }
