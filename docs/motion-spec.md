@@ -41,6 +41,19 @@ On a stroked `Rect`, `Ellipse`, `Polygon`, `Star`, `Path` or the result of a pat
 An odd list repeats twice. An empty or all-zero list gives a solid line. Keyframe `dashOffset` in local pixels,
 for example `dashOffset={[{at:0,value:0},{at:1,value:36}]}` to travel one cycle in a second.
 
+## Trimming paths in a MOGA TSX composition
+
+On a shape, `trimStart` and `trimEnd` select fractions from 0 to 1 (defaults 0 and 1). The path runs from start to end.
+A larger start reverses the selected segment, including its dash and taper direction. Equal values draw nothing.
+
+- `trimBy="length"` (default) measures distance along the path. With `trimBy="parameter"`, every line, quadratic and cubic gets an equal share, including a closing line. Within a segment the fraction is its Bézier parameter. On `M0 0 C0 0 0 0 160 0`, halfway by length is x=80 and halfway by parameter is x=20.
+- `trimOffset` shifts a partial span by a signed fraction of one turn, wrapping at the ends. A shape's `offset` still grows or shrinks its outline before trimming. An ellipse runs clockwise from three o’clock. Use `trimOffset={-0.25}` to start at twelve.
+- On `<Trim>`, use `start`, `end`, `offset` and the same `trimBy`. Add `each` to measure each contour separately. Without it the contours share one range.
+
+```tsx
+<Ellipse id="quarter" x={100} y={100} w={120} h={120} trimOffset={-0.25} trimEnd={0.25} stroke="#fff" strokeWidth={6} />
+```
+
 ## Tapered strokes in a MOGA TSX composition
 
 On a 2D shape or path operation, set `taper` on the element that paints the stroke.

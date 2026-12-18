@@ -292,49 +292,9 @@ pub fn offset(path: &BezPath, by: f64) -> BezPath {
     from_shapes(contours(path, kurbo::Affine::IDENTITY).outline(&style))
 }
 
-/// The part of a path from `start` to `end`, as fractions of its length (After Effects' trim paths).
-pub fn trim(path: &BezPath, start: f64, end: f64) -> BezPath {
-    use kurbo::{ParamCurve, ParamCurveArclen};
-    const ACC: f64 = 1e-3;
-    let segs: Vec<_> = path.segments().collect();
-    let lens: Vec<f64> = segs.iter().map(|s| s.arclen(ACC)).collect();
-    let total: f64 = lens.iter().sum();
-    let (a, b) = (start.clamp(0.0, 1.0) * total, end.clamp(0.0, 1.0) * total);
-    let mut out = BezPath::new();
-    if b <= a {
-        return out;
-    }
-    let mut at = 0.0;
-    let mut last = None;
-    for (seg, len) in segs.iter().zip(&lens) {
-        let (s0, s1) = (at, at + len);
-        at = s1;
-        if s1 <= a || s0 >= b || *len <= 0.0 {
-            continue;
-        }
-        let t0 = if a > s0 {
-            seg.inv_arclen(a - s0, ACC)
-        } else {
-            0.0
-        };
-        let t1 = if b < s1 {
-            seg.inv_arclen(b - s0, ACC)
-        } else {
-            1.0
-        };
-        let piece = seg.subsegment(t0..t1);
-        if last.is_none_or(|p: kurbo::Point| p.distance(piece.start()) > 1e-9) {
-            out.move_to(piece.start());
-        }
-        match piece {
-            kurbo::PathSeg::Line(l) => out.line_to(l.p1),
-            kurbo::PathSeg::Quad(q) => out.quad_to(q.p1, q.p2),
-            kurbo::PathSeg::Cubic(c) => out.curve_to(c.p1, c.p2, c.p3),
-        }
-        last = Some(piece.end());
-    }
-    out
-}
+mod trim;
+pub use trim::trim;
+use trim::trim_by;
 
 /// A path flattened to lines, each with its length so far along it: where on it a particle is born and where a text
 /// running along it puts each glyph.
@@ -453,40 +413,6 @@ impl Flat {
     }
 }
 
-/// `trim` with After Effects' offset, which turns the trimmed span round the path and wraps
-/// past its end; with `each`, every subpath (each contour of a glyph) is trimmed by the same
-/// fractions at once instead of the whole path along its length.
-fn trim_by(path: &BezPath, start: f64, end: f64, offset: f64, each: bool) -> BezPath {
-    if !each {
-        return trim_wrapped(path, start, end, offset);
-    }
-    let mut out = BezPath::new();
-    let mut sub = BezPath::new();
-    for el in path.elements() {
-        if matches!(el, kurbo::PathEl::MoveTo(_)) && !sub.elements().is_empty() {
-            out.extend(trim_wrapped(&sub, start, end, offset));
-            sub = BezPath::new();
-        }
-        sub.push(*el);
-    }
-    out.extend(trim_wrapped(&sub, start, end, offset));
-    out
-}
-
-fn trim_wrapped(path: &BezPath, start: f64, end: f64, offset: f64) -> BezPath {
-    if end - start >= 1.0 {
-        return path.clone();
-    }
-    let from = (start + offset).rem_euclid(1.0);
-    let to = from + (end - start).max(0.0);
-    if to <= 1.0 {
-        return trim(path, from, to);
-    }
-    let mut out = trim(path, from, 1.0);
-    out.extend(trim(path, 0.0, to - 1.0));
-    out
-}
-
 /// The standard library's path makers, each centred on (0, 0).
 fn build(kind: Kind, [a, b, c, d]: [f64; 4]) -> BezPath {
     use kurbo::Shape as _;
@@ -510,8 +436,15 @@ fn build(kind: Kind, [a, b, c, d]: [f64; 4]) -> BezPath {
             c.min(a / 2.0).min(b / 2.0).max(0.0),
         )
         .to_path(0.05),
-        // w, h
-        Kind::Ellipse => kurbo::Ellipse::new((0.0, 0.0), (a / 2.0, b / 2.0), 0.0).to_path(0.05),
+        // Keep the rightmost start even when h > w (Ellipse diagonalises to the major axis).
+        Kind::Ellipse => kurbo::Arc::new(
+            (0.0, 0.0),
+            (a / 2.0, b / 2.0),
+            0.0,
+            std::f64::consts::TAU,
+            0.0,
+        )
+        .to_path(0.05),
         // sides, radius
         Kind::Polygon => ring(a.round().clamp(3.0, 256.0) as usize, &|_| b),
         // points, radius, inner (a fraction of radius)
@@ -3770,6 +3703,7 @@ pub enum Type {
     LineCap,
     LineJoin,
     BoxShadow,
+    TrimBy,
     Dash,
     Taper,
     Attractor,
@@ -3942,9 +3876,11 @@ const DRAW: &[Spec] = &[
     p("miterLimit", Type::Number, false, Some((1.0, f64::MAX))),
     p("dash", Type::Dash, false, None),
     p("dashOffset", Type::Number, true, Some((f64::MIN, f64::MAX))),
+    p("trimBy", Type::TrimBy, false, None),
     p("taper", Type::Taper, false, None),
 ];
 const PATH_OPS: &[Spec] = &[
+    p("trimOffset", Type::Number, true, None),
     p("trimStart", Type::Number, true, Some((0.0, 1.0))),
     p("trimEnd", Type::Number, true, Some((0.0, 1.0))),
     p("offset", Type::Number, true, Some((-1e4, 1e4))),
@@ -7530,6 +7466,7 @@ impl Compiler<'_, '_> {
                 }
             },
             Type::LineCap
+            | Type::TrimBy
             | Type::LineJoin
             | Type::Blend
             | Type::BlendSpace
@@ -7549,6 +7486,7 @@ impl Compiler<'_, '_> {
                         &["butt", "round", "square"],
                         "lineCap is butt, round or square",
                     ),
+                    Type::TrimBy => (&["length", "parameter"], "trimBy is length or parameter"),
                     Type::LineJoin => (
                         &["miter", "round", "bevel"],
                         "lineJoin is miter, round or bevel",
@@ -10489,6 +10427,7 @@ fn type_name(t: Type) -> &'static str {
         Type::Transition => "a layout transition, { duration, ease } or { spring }",
         Type::PathData => "SVG path data",
         Type::LineCap => "butt, round or square",
+        Type::TrimBy => "length or parameter",
         Type::LineJoin => "miter, round or bevel",
         Type::Dash => "list of finite, non-negative lengths",
         Type::BoxShadow => "box shadow string",
@@ -11945,13 +11884,20 @@ impl Node {
             at.push(at.last().unwrap() + d);
         }
         let total = *at.last().unwrap();
-        let (a, b) = (
-            self.num("trimStart", t, 0.0).clamp(0.0, 1.0) * total,
-            self.num("trimEnd", t, 1.0).clamp(0.0, 1.0) * total,
-        );
-        if b <= a || total <= 0.0 {
+        if total <= 0.0 {
             return vec![];
         }
+        // Depth ordering still partitions the line by physical distance. Map a
+        // segment parameter onto that same distance before clipping the pieces.
+        let parameter = self.trim_by_parameter();
+        let distance = |u: f64| {
+            if !parameter {
+                return u * total;
+            }
+            let pos = u * (at.len() - 1) as f64;
+            let i = (pos as usize).min(at.len() - 2);
+            at[i] + (pos - i as f64) * (at[i + 1] - at[i])
+        };
         let point = |s: f64| {
             let i = at.partition_point(|&x| x < s).clamp(1, world.len() - 1);
             let span = at[i] - at[i - 1];
@@ -11971,35 +11917,47 @@ impl Node {
         let n = (total / 60.0).ceil().clamp(1.0, 96.0) as usize;
         let only = PIECE.with(|c| c.get());
         let mut out = vec![];
-        for p in 0..n {
-            if only.is_some_and(|q| q != p) {
-                continue;
-            }
-            let (s0, s1) = (
-                a.max(p as f64 / n as f64 * total),
-                b.min((p + 1) as f64 / n as f64 * total),
-            );
-            if s1 - s0 < 1e-6 {
-                continue;
-            }
-            let mut piece = vec![point(s0)];
-            piece.extend(
-                world
+        for (start, end) in trim::intervals(
+            self.num("trimStart", t, 0.0),
+            self.num("trimEnd", t, 1.0),
+            self.num("trimOffset", t, 0.0),
+        ) {
+            let (a, b) = (distance(start.min(end)), distance(start.max(end)));
+            for index in 0..n {
+                let p = if start > end { n - 1 - index } else { index };
+
+                if only.is_some_and(|q| q != p) {
+                    continue;
+                }
+                let (s0, s1) = (
+                    a.max(p as f64 / n as f64 * total),
+                    b.min((p + 1) as f64 / n as f64 * total),
+                );
+                if s1 - s0 < 1e-6 {
+                    continue;
+                }
+                let mut piece = vec![point(s0)];
+                piece.extend(
+                    world
+                        .iter()
+                        .zip(&at)
+                        .filter(|(_, x)| **x > s0 && **x < s1)
+                        .map(|(q, _)| *q),
+                );
+                piece.push(point(s1));
+                if start > end {
+                    piece.reverse();
+                }
+                let seen: Vec<(f64, f64, f64)> = piece
                     .iter()
-                    .zip(&at)
-                    .filter(|(_, x)| **x > s0 && **x < s1)
-                    .map(|(q, _)| *q),
-            );
-            piece.push(point(s1));
-            let seen: Vec<(f64, f64, f64)> = piece
-                .iter()
-                .map(|q| {
-                    let (x, y, s, v) = cam.project(q[0], q[1], q[2]);
-                    (x, y, if v > 0.0 { half * s } else { 0.0 })
-                })
-                .collect();
-            let mean_z = piece.iter().map(|q| q[2]).sum::<f64>() / piece.len() as f64;
-            out.push((stroke_outline(&seen), cam.lens_blur(mean_z)));
+                    .map(|q| {
+                        let (x, y, s, v) = cam.project(q[0], q[1], q[2]);
+                        (x, y, if v > 0.0 { half * s } else { 0.0 })
+                    })
+                    .collect();
+                let mean_z = piece.iter().map(|q| q[2]).sum::<f64>() / piece.len() as f64;
+                out.push((stroke_outline(&seen), cam.lens_blur(mean_z)));
+            }
         }
         out
     }
@@ -12688,6 +12646,10 @@ impl Node {
         })
     }
 
+    fn trim_by_parameter(&self) -> bool {
+        matches!(self.prop("trimBy"), Some(Param::Fixed(Value::Str(s))) if s == "parameter")
+    }
+
     fn outline(&self, t: At, paths: &PathCache) -> (Arc<BezPath>, u64) {
         let base = match self.kind {
             Kind::Path => match self.prop("d") {
@@ -12834,23 +12796,26 @@ impl Node {
                     self.num("offset", t, 0.0),
                 );
                 let each = self.bool("each");
+                let parameter = self.trim_by_parameter();
                 let key = key_of(&[
                     key_of(&key),
                     start.to_bits(),
                     end.to_bits(),
                     offset.to_bits(),
                     each as u64,
+                    parameter as u64,
                 ]);
-                (
+                // Trim.offset shifts the span. Only shapes use offset to grow the path.
+                return (
                     paths.get(key, || {
                         let mut whole = BezPath::new();
                         for (p, m) in &parts {
                             whole.extend(*m * (**p).clone());
                         }
-                        trim_by(&whole, start, end, offset, each)
+                        trim_by(&whole, start, end, offset, each, parameter)
                     }),
                     key,
-                )
+                );
             }
             Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor => {
                 let (parts, key) = self.placed_children(t, paths);
@@ -12906,7 +12871,16 @@ impl Node {
         if by == 0.0 && ts <= 0.0 && te >= 1.0 {
             return base;
         }
-        let key = key_of(&[base.1, by.to_bits(), ts.to_bits(), te.to_bits()]);
+        let shift = self.num("trimOffset", t, 0.0);
+        let parameter = self.trim_by_parameter();
+        let key = key_of(&[
+            base.1,
+            by.to_bits(),
+            ts.to_bits(),
+            te.to_bits(),
+            shift.to_bits(),
+            parameter as u64,
+        ]);
         let (path, _) = base;
         (
             paths.get(key, || {
@@ -12916,7 +12890,7 @@ impl Node {
                     (*path).clone()
                 };
                 if ts > 0.0 || te < 1.0 {
-                    trim(&grown, ts, te)
+                    trim_by(&grown, ts, te, shift, false, parameter)
                 } else {
                     grown
                 }
@@ -17442,7 +17416,7 @@ export default (
         let len = |p: &BezPath| p.segments().map(|s| s.arclen(1e-6)).sum::<f64>();
         let ring = kurbo::Circle::new((0.0, 0.0), 10.0).to_path(1e-3);
         // 0.8..1.2 is 0.8..1 and 0..0.2: two pieces, 40% of the length
-        let wrapped = trim_by(&ring, 0.0, 0.4, 0.8, false);
+        let wrapped = trim_by(&ring, 0.0, 0.4, 0.8, false, false);
         assert!((len(&wrapped) / len(&ring) - 0.4).abs() < 1e-3);
         assert_eq!(
             wrapped
@@ -17455,8 +17429,8 @@ export default (
         // a small ring and a big one: along the length the half ends inside the big one; each takes half of both
         let mut two = kurbo::Circle::new((0.0, 0.0), 1.0).to_path(1e-3);
         two.extend(kurbo::Circle::new((50.0, 0.0), 10.0).to_path(1e-3));
-        let along = trim_by(&two, 0.0, 0.5, 0.0, false);
-        let each = trim_by(&two, 0.0, 0.5, 0.0, true);
+        let along = trim_by(&two, 0.0, 0.5, 0.0, false, false);
+        let each = trim_by(&two, 0.0, 0.5, 0.0, true, false);
         assert!((len(&along) / len(&two) - 0.5).abs() < 1e-3);
         assert!((len(&each) / len(&two) - 0.5).abs() < 1e-3);
         let starts = |p: &BezPath| {
