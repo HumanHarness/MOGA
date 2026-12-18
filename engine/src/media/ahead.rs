@@ -654,8 +654,13 @@ impl Reader {
             self.shown(at);
             self.let_go(at);
         }
+        if jumped {
+            // the catch-up in flight is not what the decoder does now: timing it would count the jump in
+            self.catching = None;
+        }
+        // only a frame that came back ends a catch-up (`at` is the target itself while nothing is back)
         if let Some((target, since)) = self.catching
-            && (self.ready.contains_key(&target) || at >= target)
+            && (self.ready.contains_key(&target) || ready.as_ref().is_some_and(|r| r.0 >= target))
         {
             let ms = since.elapsed().as_secs_f64() * 1000.0;
             self.catch_up_ms = if self.catch_up_ms > 0.0 {

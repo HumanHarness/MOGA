@@ -2726,6 +2726,76 @@ mod tests {
         reach(&mut m, 179);
     }
 
+    /// A clip whose decoder cannot keep up falls behind and catches up now and then: once it has timed a catch-up,
+    /// it lands about where the clock is when it gets there, not where the clock was when it left.
+    #[test]
+    fn a_lagging_clip_catches_up_to_where_the_clock_will_be() {
+        use std::time::{Duration, Instant};
+        // 30 ms a frame against the clock's 17 (60 frames a second); a seek (any frame but the next) 300 ms more
+        struct Slow;
+        struct SlowClip(Timing, Option<usize>);
+        impl Backend for Slow {
+            fn name(&self) -> &'static str {
+                "slow"
+            }
+            fn turns(&self) -> Arc<ahead::Turns> {
+                ahead::Turns::new(1)
+            }
+            fn open_clip(
+                &self,
+                _: &Path,
+                _: Option<crate::colour::Source>,
+            ) -> Result<Box<dyn Decoder>, Error> {
+                Ok(Box::new(SlowClip(at(60.0, 3000), None)))
+            }
+        }
+        impl Decoder for SlowClip {
+            fn timing(&self) -> &Timing {
+                &self.0
+            }
+            fn frame(&mut self, i: usize) -> Result<Picture, Error> {
+                let seek = self.1.is_none_or(|j| i != j + 1);
+                std::thread::sleep(Duration::from_millis(if seek { 330 } else { 30 }));
+                self.1 = Some(i);
+                Ok(Picture::new(
+                    1,
+                    1,
+                    Layout::Rgba8,
+                    (i as u32).to_le_bytes().to_vec(),
+                    0,
+                ))
+            }
+        }
+        let mut m = Media::new(Box::new(Slow), "/").pace(Pace::Live);
+        m.set_real_time(true);
+        let start = Instant::now();
+        let (mut last, mut landed) = (0usize, Vec::new());
+        while start.elapsed() < Duration::from_secs(8) {
+            m.next_frame();
+            let k = (start.elapsed().as_secs_f64() * 60.0) as i64;
+            if let Ok(p) = m.still("c.mp4", k, 60.0) {
+                let shown = u32::from_le_bytes(p.pixels[..4].try_into().unwrap()) as usize;
+                // a catch-up landed: how far behind the clock it is
+                if shown >= last + 8 {
+                    landed.push(k - shown as i64);
+                }
+                last = shown;
+            }
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        // the first catch-ups have nothing timed yet and land a seek behind (about 20 frames); the last two land
+        // within a few frames of the clock
+        assert!(
+            landed.len() >= 3,
+            "caught up {} times: {landed:?}",
+            landed.len()
+        );
+        assert!(
+            landed.iter().rev().take(2).all(|&lag| lag.abs() <= 5),
+            "behind the clock as each landed: {landed:?}"
+        );
+    }
+
     #[test]
     fn a_preview_never_waits_on_a_seek() {
         let (mut m, _) = counted(400, 80, Pace::Live);
