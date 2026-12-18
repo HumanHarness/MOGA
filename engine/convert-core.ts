@@ -1592,7 +1592,9 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
           `weight={${Number(p0.fontWeight) || 700}}`,
           colorAttr('color', (n) => String(resolve(P(n).color, c.tokens, theme) ?? P(n).color ?? '#000'), n0, n1, fps, t0, layerToken(l, 'color', c)) ??
             'color="transparent"',
-          `align=${attr_(String(p0.align || 'center'))}`,
+          // the stage centres a text with no width on its x, whatever its align (one line, as wide as its words); in the
+          // format a left or right align then says which edge stands at x, so it is written only with a width to align within
+          p0.w || !p0.align || p0.align === 'center' ? `align=${attr_(String(p0.align || 'center'))}` : '',
           p0.w ? `w={${num(Number(p0.w))}}` : '',
           p0.wrap ? 'wrap' : '',
           // keyed tracking (a tracking-in) moves; unset it is the stage's -0.01em

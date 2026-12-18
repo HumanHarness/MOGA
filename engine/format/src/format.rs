@@ -12765,6 +12765,7 @@ impl Node {
             anchor_x: self.prop("anchorX").map(|_| self.num("anchorX", t, 0.0)),
             anchor_y: self.prop("anchorY").map(|_| self.num("anchorY", t, 0.0)),
             opacity: self.num("opacity", t, 1.0).clamp(0.0, 1.0),
+            anchor_along_x: self.anchor_along_x(t),
         };
         let mut z = if self.screen_layer() {
             0.
@@ -12794,6 +12795,20 @@ impl Node {
         let (path, key) = self.geometry(t, paths);
         let place = self.path_place(self.place(t), &path, t);
         (path, key, crate::placed(&place, 0., 0.))
+    }
+
+    /// Where along its width a box's `x` falls without an `anchorX`: its centre, except for a text without a `w` of its
+    /// own, which is as wide as its words and stands where its `align` says (left: its left edge at `x`, right: its
+    /// right edge), as After Effects' point text, SVG's text-anchor and a canvas's textAlign place a line.
+    fn anchor_along_x(&self, t: At) -> f64 {
+        if self.kind != Kind::Text || self.props.contains_key("w") {
+            return 0.5;
+        }
+        match self.str_at("align", t.t).as_deref() {
+            Some("left") => 0.0,
+            Some("right") => 1.0,
+            _ => 0.5,
+        }
     }
 
     /// Geometry is drawn in path coordinates. Convert an explicit box-relative anchor to that
@@ -13443,6 +13458,10 @@ impl Node {
     /// sits where its points are).
     fn extent(&self, t: At, cx: &Cx) -> ([f64; 2], [f64; 2]) {
         let (size, mut centre) = self.unanchored_extent(t, cx);
+        if self.prop("anchorX").is_none() {
+            // a text without a width stands by the edge its align names
+            centre[0] += size[0] * (0.5 - self.anchor_along_x(t));
+        }
         for (i, name) in ["anchorX", "anchorY"].iter().enumerate() {
             if self.prop(name).is_some() {
                 let anchor = self.num(name, t, 0.);
@@ -13737,6 +13756,7 @@ impl Node {
                             anchor_x: Some(0.0),
                             anchor_y: Some(0.0),
                             opacity,
+                            anchor_along_x: 0.5,
                         },
                         path: Arc::new(path),
                         fill: Some(stroke.clone()),
@@ -13911,6 +13931,7 @@ impl Node {
                             anchor_x: None,
                             anchor_y: None,
                             opacity: 1.0,
+                            anchor_along_x: 0.5,
                         },
                         w,
                         h,
@@ -13940,10 +13961,7 @@ impl Node {
                 }
                 items.push(Item::Pop);
                 if anchored {
-                    return [
-                        place.anchor_x.unwrap_or(w / 2.),
-                        place.anchor_y.unwrap_or(h / 2.),
-                    ];
+                    return place.anchor(w, h);
                 }
             }
             Kind::Group => {
@@ -14150,10 +14168,8 @@ impl Node {
                 };
                 let [bw, bh] = cx.text_size(&item);
                 // the text box's top left, where its runs are measured from (a text is placed by its box's centre)
-                let (ox, oy) = (
-                    tp.x - tp.anchor_x.unwrap_or(bw / 2.0),
-                    tp.y - tp.anchor_y.unwrap_or(bh / 2.0),
-                );
+                let [ax, ay] = tp.anchor(bw, bh);
+                let (ox, oy) = (tp.x - ax, tp.y - ay);
                 let split = self.str("split").unwrap_or_else(|| "auto".into());
                 let runs = unit_runs(text, &split, |r| cx.span_box(&item, r));
                 let n = runs.len();
