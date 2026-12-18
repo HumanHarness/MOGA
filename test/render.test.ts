@@ -91,6 +91,9 @@ test('a scale that makes an odd size renders cut to even sizes (0.5 of 1350 is 6
 });
 
 test('an encoder that stops fails the render at once with what it said, not after a 120 s wait', async () => {
+  // Give the encoder a full-size frame immediately, even under load. The
+  // deadline measures its refusal while the remaining frames are in flight.
+  await run('render', { composition: 'teaser', from: 0, to: '1f', out: 'out/first-frame.mp4' });
   // an ffmpeg that answers -version, then refuses the frames as x264 refuses an odd size
   const bin = fs.mkdtempSync(path.join(ctx.project.dir, 'bin-'));
   fs.writeFileSync(
@@ -103,9 +106,7 @@ test('an encoder that stops fails the render at once with what it said, not afte
   const t0 = Date.now();
   try {
     await assert.rejects(
-      // One page feeds the failing encoder. Waiting for unrelated parallel captures to
-      // close would include their own 30 s display timeout in the encoder deadline.
-      run('render', { composition: 'teaser', from: 0, to: 2, workers: 1, out: 'out/refused.mp4' }),
+      run('render', { composition: 'teaser', from: 0, to: 2, out: 'out/refused.mp4' }),
       /ffmpeg stopped at frame \d+ of 60 \(exit 1\): Error while opening encoder/,
     );
   } finally {
