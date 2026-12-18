@@ -1,9 +1,8 @@
-import { cleanup, effect, Scroll, signal, Text, untracked, View, windowSize, type ScrollRef } from 'nsh';
+import { cleanup, Scroll, signal, Text, untracked, View, windowSize, type ScrollRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { rpc, type Commit } from '../api';
 import { here } from '../scope';
-import { versions } from '../store';
 import { Button, IconButton } from '../ui/button';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
@@ -17,6 +16,7 @@ const ROW = 32;
 /** A cursor is the last version shown, so changes arriving during scrolling don't shift older pages. */
 export function PreviewHistory(props: { close: () => void }) {
   const win = here();
+  const scope = untracked(scopeInFront);
   const expanded = signal(false);
   const visible = signal(true);
   const query = signal('');
@@ -40,7 +40,7 @@ export function PreviewHistory(props: { close: () => void }) {
       const rows = await rpc(
         'history',
         {
-          ...scopeInFront(),
+          ...scope,
           before: previous.at(-1)?.id,
           query: query().trim() || undefined,
           limit: PAGE + 1,
@@ -64,22 +64,16 @@ export function PreviewHistory(props: { close: () => void }) {
     top();
     void fetchPage();
   };
-  let last = '';
-  effect(() => {
-    const scope = scopeInFront();
-    const key = [scope?.composition, scope?.element, versions()[0]?.id].join('/');
-    const text = query();
-    if (last === key + '\n' + text) return;
-    last = key + '\n' + text;
-    untracked(() => {
-      clearTimeout(timer);
-      generation++;
-      if (text) {
-        loading.set(true);
-        timer = setTimeout(() => win.run(refresh), 200);
-      } else refresh();
-    });
-  });
+  untracked(refresh);
+  function filter(text: string) {
+    if (query() === text) return;
+    query.set(text);
+    clearTimeout(timer);
+    if (!text) return refresh();
+    generation++;
+    loading.set(true);
+    timer = setTimeout(() => win.run(refresh), 200);
+  }
   cleanup(() => {
     generation++;
     clearTimeout(timer);
@@ -87,7 +81,7 @@ export function PreviewHistory(props: { close: () => void }) {
   function toggle() {
     expanded.set(!expanded());
     top();
-    if (!expanded()) query.set('');
+    if (!expanded()) filter('');
   }
   const shown = () => (expanded() ? items() : items().slice(0, RECENT));
   return (
@@ -147,7 +141,7 @@ export function PreviewHistory(props: { close: () => void }) {
         >
           <View class="flex-row items-center gap-(--space-2)">
             <View class="min-w-0 flex-1">
-              <TextField label={tr('history.filter')} placeholder={tr('history.filter')} value={query()} onChange={query.set} testID="history-filter" />
+              <TextField label={tr('history.filter')} placeholder={tr('history.filter')} value={query()} onChange={filter} testID="history-filter" />
             </View>
             <IconButton size="sm" label={tr('history.top')} icon="arrow-up" onPress={top} testID="history-top" />
             <Button size="sm" variant="text" label={tr('history.collapse')} onPress={toggle} testID="history-collapse" />

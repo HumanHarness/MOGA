@@ -2,6 +2,8 @@ import { previewFormat } from './preview-format';
 // The preview's canvas in the Studio: the view kept per thing shown, the gestures that zoom and move it and the chip
 // over it. The rules (framing, zoom about the pointer, which wheel does what) are in preview-view.ts.
 import {
+  Canvas,
+  token,
   computed,
   Image,
   pixelRatio,
@@ -277,9 +279,15 @@ export function ZoomedFrame(props: { zoom: ReturnType<typeof previewZoom>; stage
         }}
         testID="stage-zoomed"
       >
+        {props.children}
         <If when={showTitleSafe() && canvasZoom()?.on()}>
-          <View
-            class="absolute border border-primary"
+          <Canvas
+            class="absolute"
+            draw={(cx, size) => {
+              cx.clearRect(0, 0, size.width, size.height);
+              cx.strokeStyle = token('primary') as string;
+              cx.strokeRect(0.5, 0.5, size.width - 1, size.height - 1);
+            }}
             style={{
               pointerEvents: 'none',
               left: f().image.width * 0.05,
@@ -290,7 +298,6 @@ export function ZoomedFrame(props: { zoom: ReturnType<typeof previewZoom>; stage
             testID="preview-safe-area"
           />
         </If>
-        {props.children}
       </View>
       {/* with the hand held (Space) or the hand tool on, a drag anywhere on the canvas moves it, and picks nothing */}
       <If when={previewHand() || pickTool() === 'hand'}>
