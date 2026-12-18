@@ -1,7 +1,7 @@
 import { keymap, mount, signal, View } from 'nsh';
 import { projectId } from '../api';
 import { focusScope, newScope, ScopeContext } from '../scope';
-import { tabs } from '../store';
+import { tabs, playhead } from '../store';
 import { CLOSED } from '../features/tsx-phase';
 import { tsxState } from '../features/tsx-open';
 import { PreviewTools } from '../features/preview-tools';
@@ -58,6 +58,19 @@ keymap.bind(
         place(558, 112);
       }),
     f7: () => editor.run(() => place(90, 246)),
+    f12: () =>
+      editor.run(() => {
+        const state = tsxState();
+        const root = state.tree!.root[0]!;
+        const attrs = { d: '"M60 200 L200 60 L300 150 Z"', fill: '"{md.sys.color.primary-container}"', stroke: '"{md.sys.color.primary}"', strokeWidth: '{4}' };
+        if (root.children[0]?.id === 'painted') {
+          playhead.set(playhead() === 1 ? 2 : 1);
+          attrs.fill = attrs.stroke = `{[{ at: 0, value: "{md.sys.color.primary}" }, { at: 2, value: "{md.sys.color.primary-container}" }]}`;
+          attrs.strokeWidth = '{[{ at: 0, value: 4 }, { at: 2, value: 8 }]}';
+        }
+        tsxState.set({ ...state, tree: { ...state.tree!, root: [{ ...root, children: [{ tag: 'Path', id: 'painted', attrs, children: [] }] }] } });
+        pickTsx({ kind: 'layer', layer: 'painted' });
+      }),
     f8: () =>
       editor.run(() => {
         const state = tsxState();

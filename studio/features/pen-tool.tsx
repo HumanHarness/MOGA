@@ -1,20 +1,23 @@
 import { Canvas, token } from 'nsh';
-import { anchor, inLayer, pathAttrs, segments, type Anchor, type XY } from '../../core/pen.ts';
+import { anchor, defaultPen, inLayer, pathAttrs, segments, type Anchor, type XY } from '../../core/pen.ts';
 import { freeId } from '../../core/tsx-tree.ts';
 import { isTrackTree } from '../../core/tsx-tracks.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import { scoped } from '../scope';
-import { playhead, selection } from '../store';
+import { composition, playhead, selection } from '../store';
 import type { Point } from '../ui/spot';
 import { DRAG_SLOP } from './double-press';
 import { tsxShown } from './stage-page';
 import { editTsx, tsxOpen } from './tsx-open';
 import { pickTool, cameraTool } from './preview-pick';
 import { followed } from './stage-follow';
+import { colorOf } from './choices';
 import { cancelEdit, deleteAnchors, editMove, editPress, editRelease, editView } from './pen-gesture';
 
 type Draft = { file: string; start: number; layer: string | null; points: Anchor[]; held: boolean };
 const draft = scoped<Draft | null>(null);
+export const penStyle = scoped(defaultPen);
+export const drawingPath = () => !!current();
 export function resetPen() {
   cancelEdit();
   draft.set(null);
@@ -84,7 +87,7 @@ export function finishPen(closed = false) {
     picked && box?.flat ? inLayer(d.points, box.matrix, [box.anchorX, box.anchorY]) : !box && translated ? inLayer(d.points, [1, 0, 0, 1, x, y], [0, 0]) : null;
   const layer = local ? picked : null;
   const id = freeId('path', new Set((layer ?? root).children.map((c) => c.id)));
-  const attrs: Record<string, string> = pathAttrs(local ?? d.points, closed);
+  const attrs: Record<string, string> = pathAttrs(local ?? d.points, closed, penStyle());
   if (!layer) attrs.start = '{' + d.start + '}';
   void editTsx({ layer: layer?.id ?? null, edit: { edit: 'add', node: { tag: 'Path', id, attrs } } });
   return true;
@@ -104,13 +107,15 @@ export function PenOverlay(props: { k: number; ax: number; ay: number }) {
           const points = current()?.points ?? editing?.points;
           if (!points) return;
           const screen = ([x, y]: XY): XY => [x * props.k - props.ax, y * props.k - props.ay];
-          cx.strokeStyle = token('primary') as string;
-          cx.fillStyle = token('primary') as string;
-          cx.lineWidth = 2;
+          const style = penStyle();
+          const stroke = colorOf(style.stroke, composition());
+          cx.strokeStyle = editing || stroke === 'transparent' ? (token('primary') as string) : stroke;
+          cx.lineWidth = editing ? 1 : style.strokeWidth * props.k;
           cx.beginPath();
           cx.moveTo(...screen(points[0]!.point));
           for (const [, b, c, d] of segments(points, editing?.closed ?? false)) cx.bezierCurveTo(...screen(b), ...screen(c), ...screen(d));
           cx.stroke();
+          cx.strokeStyle = cx.fillStyle = token('primary') as string;
           cx.lineWidth = 1;
           if (editing?.box) {
             const [x, y] = screen(editing.box[0]),
