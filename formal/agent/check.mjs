@@ -28,8 +28,9 @@ const HANDOFF = {
 // A built-in chat turn pins the versions it wrote with its own file tools (mcp/server.ts, issue #2043).
 const TURN_PIN = {
   TurnPin: 'pass',
-  PinNow: 'PinStable violated', // A pin of the live file shows a later write instead of the version the turn compared.
-  StaleEnd: 'NoEmpty violated', // The turn's end settles against the files it started with and records the pinned change again.
+  // Before #2043 link pinned without settling the turn's files first: a composition the turn wrote was "now", and link
+  // refused the comparison, so a pin asked after the turn wrote never came (PinAnswered, a liveness property).
+  NoSettle: 'temporal violated',
 };
 
 check(here, 'Agent', EXPECT, [
