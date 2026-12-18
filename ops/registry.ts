@@ -5,6 +5,7 @@
 import type { ItemText } from '../core/edit-rpc.ts';
 import type { FromSchema } from 'json-schema-to-ts';
 import { historyInputs } from '../core/change-rpc.ts';
+import { searchPage, searchDetail } from './search-page.ts';
 import { elementSearchInput } from '../core/element-search.ts';
 import type { timelineInput } from '../core/timeline-rpc.ts';
 import { FEEDBACK_EXPORT_OPERATIONS, feedbackEvents, feedbackOf } from './registry/feedback-events.ts';
@@ -177,6 +178,162 @@ async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
   const r = await registry.run(name, input, ctx);
   const rows = (l.rows ? l.rows(r) : Array.isArray(r) ? r : (Object.values(r as object).find(Array.isArray) ?? [r])) as Record<string, unknown>[];
   return filterRows(ctx, kind, i, rows, q, !!asks);
+}
+
+async function searchRows(ctx: Context, i: In) {
+  const asked: string[] = i.kind === undefined ? [] : [i.kind].flat();
+  // a library folder: what browse shows there
+  if (i.folder !== undefined)
+    return OPS.browse!.run(ctx, {
+      folder: i.folder,
+      deep: !!(i.q || i.tag),
+      ...(asked.length ? { kind: asked.filter((k) => (KINDS as readonly string[]).includes(k)) } : {}),
+      ...(i.q ? { q: i.q } : {}),
+      ...(i.tag ? { tag: i.tag } : {}),
+    });
+  // kinds another operation lists: always for those the index does not hold, and for indexed ones a filter asks of
+  const indexed = new Set<string>([...SEARCH_KINDS, 'feedback']);
+  const listed = asked.filter((k) => LISTS[k] && (!indexed.has(k) || (i.filter && Object.keys(i.filter).length)));
+  const out: unknown[] = [];
+  for (const k of listed) out.push(...(await listKind(ctx, k, i)));
+  if (asked.includes('component')) out.push(...searchComponents(ctx, i));
+  if (asked.includes('element')) out.push(...searchElements(ctx.project, String(i.q ?? ''), { composition: i.composition, limit: i.limit }));
+  const rest = asked.filter((k) => !listed.includes(k) && k !== 'element' && k !== 'component');
+  if (asked.length && !rest.length) return out;
+  if (asked.length) i.kind = rest;
+  i.q = i.q ?? '';
+  const lib = new Library(ctx.project);
+  // #tag in the words, or tag: hits with that tag (a colour, #d93025, is a word)
+  const TAG = /(?:^|\s)#(?![0-9a-f]{3}(?:[0-9a-f]{3}(?:[0-9a-f]{2})?)?(?:\s|$))(\S+)/giu;
+  const tagged = [...String(i.q).matchAll(TAG)].map((m) => m[1]!.toLowerCase());
+  if (i.tag) tagged.push(String(i.tag).toLowerCase());
+  i.q = String(i.q).replace(TAG, ' ');
+  const verdictWords: Record<string, 'good' | 'bad'> = { good: 'good', bad: 'bad', 好: 'good', 不好: 'bad', 正例: 'good', 反例: 'bad' };
+  const words = String(i.q).toLowerCase().split(/\s+/).filter(Boolean);
+  const verdict = words.map((w) => verdictWords[w]).find(Boolean);
+  // "screen recording" is one word to look for, not two
+  const terms = joinPhrases(words.filter((w) => !verdictWords[w]));
+  // feedback is what refs call an example (feedback:<id>)
+  const kinds = i.kind === undefined ? null : new Set<string>([i.kind].flat().map((k: string) => (k === 'feedback' ? 'example' : k)));
+  const want = (k: string) => !kinds || kinds.has(k);
+  // what an agent wrote down after looking (describe): found by its words, shown in the hit's one line
+  const described = readDescriptions(ctx.project);
+  const said_ = (ref: string) => {
+    const d = descriptionOf(ctx.project, ref, described);
+    return { line: describedLine(d), words: describedWords(d) };
+  };
+  const all: Hit[] = [
+    ...ctx.project.list('compositions').map((n) => {
+      const d = ctx.project.get('compositions', n) as Doc & { meta?: { title?: string } };
+      const ds = said_(`composition:${n}`);
+      // its own words, always as it is now: element ids, text, the media, components and compositions it uses
+      const own = MG.docLayers(d).flatMap(({ layer: l }) => {
+        const p = (l.props ?? {}) as Record<string, unknown>;
+        return [l.id, l.name, l.use, p.text, p.src, p.tag, p.composition].filter((x): x is string => typeof x === 'string');
+      });
+      return { kind: 'composition', id: n, title: d.meta?.title ?? n, address: n, ...(ds.line ? { detail: ds.line } : {}), words: [...ds.words, ...own] };
+    }),
+    ...tsxNames(ctx.project).map((n) => tsxHit(ctx.project, n, said_(`composition:${n}`))),
+    ...Object.entries(ctx.project.assets()).map(([n, a]) => {
+      const ds = said_(`asset:${n}`);
+      return { kind: 'asset', id: n, title: n, address: `asset:${n}`, detail: `${a.type} · ${ds.line || (a.description ?? '')}`, words: ds.words };
+    }),
+    ...listReferences(ctx.project.dir, ctx.project.config.references).map((r) => {
+      const ds = said_(`media:${r.path}`);
+      return {
+        kind: 'reference',
+        id: r.path,
+        title: r.name,
+        address: mediaRef(ctx.project.dir, r.path),
+        detail: `${r.duration} s · ${r.width}×${r.height}${logLine(ctx.project.dir, r.path)}${ds.line ? ' · ' + ds.line : ' · not described yet'}`,
+        words: [...ds.words, ...logWords(ctx.project.dir, r.path)],
+      };
+    }),
+    ...listMedia(ctx.project.dir).map((m) => {
+      const ds = said_(`media:${m.path}`);
+      return {
+        kind: 'media',
+        id: m.path,
+        title: m.name,
+        address: mediaRef(ctx.project.dir, m.path),
+        detail: `${m.kind}${logLine(ctx.project.dir, m.path)}${ds.line ? ' · ' + ds.line : m.kind === 'subtitle' ? '' : ' · not described yet'}`,
+        words: [...ds.words, ...logWords(ctx.project.dir, m.path)],
+      };
+    }),
+    // every piece of feedback: comments and findings as well as marks
+    ...lib.examples({ all: true }).map((e) => ({
+      kind: 'example',
+      id: e.id,
+      title: e.note,
+      address: e.address!,
+      verdict: e.verdict,
+      tags: (e.mentions ?? []).map((m) => '@' + m),
+      detail: [e.layer, e.track, e.asset, ...(e.layers ?? [])].filter(Boolean).join(' '),
+    })),
+    ...lib.templates().map((t) => ({ kind: 'template', id: t.name, title: t.name, address: `template:${t.name}`, detail: `${t.kind} · ${t.description}` })),
+    // the rest of the library, for a search without kind (asked for by kind, each comes from its own list, in full)
+    ...libraryHits(ctx, want, said_),
+    // rules and the history only when asked for, or for words: a bare palette query is about the project's things
+    ...(want('rule') && (kinds || terms.length || tagged.length)
+      ? refs.rules(ctx).map((r) => ({ kind: 'rule', id: r.id, title: r.title, address: r.ref, detail: r.summary, tags: r.tags }))
+      : []),
+    ...(want('commit') && (kinds || terms.length)
+      ? history
+          .commits(ctx.project)
+          .reverse()
+          .map((c) => ({
+            kind: 'commit',
+            id: c.id,
+            title: c.message,
+            address: `commit:${c.id}`,
+            detail: [c.at.slice(0, 16).replace('T', ' '), c.op, ...(c.feedback ?? []).map((f) => `feedback:${f}`), ...(c.basis ?? [])].join(' '),
+            tags: [c.author.kind, c.op],
+          }))
+      : []),
+  ];
+  // the ref a hit is opened with (lookup) and named by on a change (basis)
+  const refOf = (h: Hit) =>
+    h.kind === 'example'
+      ? `feedback:${h.id}`
+      : h.kind === 'composition'
+        ? `composition:${h.id}`
+        : h.kind === 'reference' || h.kind === 'media'
+          ? `${h.kind}:${h.id}`
+          : h.address;
+  // a hit is also found by the library folder it is filed in ("品牌" finds what sits in 品牌/)
+  const where = filed(ctx.project);
+  const folderOf = (h: Hit) => where[`${h.kind}:${h.id}`] ?? '';
+  // and by the tags put on it (tag), beside its own
+  const own = taggedItems(ctx.project);
+  const tagsOf = (h: Hit) => [...new Set([...(h.tags ?? []), ...(own[`${h.kind}:${h.id}`] ?? [])])];
+  const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...tagsOf(h), ...(h.words ?? []), folderOf(h)];
+  const keyOf = (h: Hit) => `${h.kind}:${h.id}`;
+  const hasTags = (h: Hit) => tagged.every((t) => tagsOf(h).some((x) => x.toLowerCase() === t || x.toLowerCase() === '@' + t));
+  const { found, score, share } = await rank(ctx.project.dir, all, terms, fieldsOf, keyOf);
+  const inComposition = (h: Hit) =>
+    !i.composition || h.address === i.composition || h.address.startsWith(i.composition + '/') || h.address.startsWith(i.composition + '@');
+  return [
+    ...out,
+    ...all
+      .filter((h) => found(h) && inComposition(h))
+      .filter((h) => want(h.kind) && hasTags(h) && (!verdict || h.verdict === verdict))
+      // in brief: a title and one line, so a page of hits stays small; lookup has the rest
+      .map((full) => {
+        const { words: _, ...h } = full;
+        return {
+          ...h,
+          ...(tagsOf(h).length ? { tags: tagsOf(h) } : {}),
+          ref: refOf(h),
+          title: refs.brief(h.title, 80),
+          ...(h.detail ? { detail: refs.brief(h.detail, 240) } : {}),
+          score: score(full),
+          share: share(full),
+        };
+      })
+      .sort((a, b) => b.share - a.share || b.score - a.score)
+      .map(({ share: _share, ...h }) => h)
+      .slice(0, i.limit ?? 20),
+  ];
 }
 
 function searchComponents(ctx: Context, i: In) {
@@ -1029,10 +1186,12 @@ export const OPERATIONS: Operation[] = tsxRouted([
     name: 'search',
     fr: 'FR1',
     description:
-      'For reusable definitions use kind component. Each TSX result includes from (the exact import), tag, params and a ref for lookup. Find or list anything in brief, each hit with a ref to open with lookup. Without kind, q looks through everything in the library: compositions (title, description, element ids, names and text), assets, reference videos and media (with what describe said of them), feedback, templates, tokens (id, name, type and value), components, skills, websites, documents (by every word in them) and codebases, each also by the library folder it is filed in; rules and commits only for words. Where something is used: kind element finds every element (and composition meta) with q in any field, its own or its asset\'s, as grep does (q is the text, any case, or /pattern/flags), each with its composition, JSON Patch path, the nested composition it is in, when it shows, its text and the fields that matched (no read needed after): a token (q primary), a preset (q pop), an asset, a word. q: words in any language, all must match (full-text; Chinese also by pinyin, 卡片 as "kapian"; ids like brand.primary too); without q, every item of kind. kind narrows, and token, component, skill, site and codebase asked for by kind come in full from their own list (token with resolved values). kind: composition, asset, reference (videos), media, document (PDF, Word, notes: read_document), feedback (comments, findings, good/bad marks), note (a composition\'s review notes), template, rule, commit (history), token (resolved values), preset (motion presets), component, package, skill, style, feature, codebase, code (files in linked codebases), site, project, computer_file (on this computer, to import), hub_package (MOGA Hub). filter: that kind\'s options, e.g. {verdict: "bad", open: true} for feedback, {status: "open"} for note, {role: "enter"} for preset, {type: "color"} for token, {missing: true} for reference, {outdated: true} for package. folder: what is filed in a library folder. #tag in q keeps tagged hits.',
+      'Find project items by kind and words. Use kind component for TSX imports, element for text or /regex/ in a composition, token for resolved values, preset for motion. filter narrows one kind (e.g. {role:"enter"}). Repeat with cursor: nextCursor for more. Open one result or a list by ref alone. Concatenate jsonPart pages for long details.',
     input: {
       type: 'object',
       properties: {
+        ref: { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1 }] },
+        cursor: { type: 'integer', minimum: 0 },
         q: elementSearchInput.properties.q,
         kind: {
           anyOf: [{ enum: ALL_SEARCH_KINDS }, { type: 'array', items: { enum: ALL_SEARCH_KINDS } }],
@@ -1047,159 +1206,26 @@ export const OPERATIONS: Operation[] = tsxRouted([
     },
     positional: ['q'],
     run: async (ctx, i) => {
-      const asked: string[] = i.kind === undefined ? [] : [i.kind].flat();
-      // a library folder: what browse shows there
-      if (i.folder !== undefined)
-        return OPS.browse!.run(ctx, {
-          folder: i.folder,
-          deep: !!(i.q || i.tag),
-          ...(asked.length ? { kind: asked.filter((k) => (KINDS as readonly string[]).includes(k)) } : {}),
-          ...(i.q ? { q: i.q } : {}),
-          ...(i.tag ? { tag: i.tag } : {}),
-        });
-      // kinds another operation lists: always for those the index does not hold, and for indexed ones a filter asks of
-      const indexed = new Set<string>([...SEARCH_KINDS, 'feedback']);
-      const listed = asked.filter((k) => LISTS[k] && (!indexed.has(k) || (i.filter && Object.keys(i.filter).length)));
-      const out: unknown[] = [];
-      for (const k of listed) out.push(...(await listKind(ctx, k, i)));
-      if (asked.includes('component')) out.push(...searchComponents(ctx, i));
-      if (asked.includes('element')) out.push(...searchElements(ctx.project, String(i.q ?? ''), { composition: i.composition, limit: i.limit }));
-      const rest = asked.filter((k) => !listed.includes(k) && k !== 'element' && k !== 'component');
-      if (asked.length && !rest.length) return out;
-      if (asked.length) i.kind = rest;
-      i.q = i.q ?? '';
-      const lib = new Library(ctx.project);
-      // #tag in the words, or tag: hits with that tag (a colour, #d93025, is a word)
-      const TAG = /(?:^|\s)#(?![0-9a-f]{3}(?:[0-9a-f]{3}(?:[0-9a-f]{2})?)?(?:\s|$))(\S+)/giu;
-      const tagged = [...String(i.q).matchAll(TAG)].map((m) => m[1]!.toLowerCase());
-      if (i.tag) tagged.push(String(i.tag).toLowerCase());
-      i.q = String(i.q).replace(TAG, ' ');
-      const verdictWords: Record<string, 'good' | 'bad'> = { good: 'good', bad: 'bad', 好: 'good', 不好: 'bad', 正例: 'good', 反例: 'bad' };
-      const words = String(i.q).toLowerCase().split(/\s+/).filter(Boolean);
-      const verdict = words.map((w) => verdictWords[w]).find(Boolean);
-      // "screen recording" is one word to look for, not two
-      const terms = joinPhrases(words.filter((w) => !verdictWords[w]));
-      // feedback is what refs call an example (feedback:<id>)
-      const kinds = i.kind === undefined ? null : new Set<string>([i.kind].flat().map((k: string) => (k === 'feedback' ? 'example' : k)));
-      const want = (k: string) => !kinds || kinds.has(k);
-      // what an agent wrote down after looking (describe): found by its words, shown in the hit's one line
-      const described = readDescriptions(ctx.project);
-      const said_ = (ref: string) => {
-        const d = descriptionOf(ctx.project, ref, described);
-        return { line: describedLine(d), words: describedWords(d) };
-      };
-      const all: Hit[] = [
-        ...ctx.project.list('compositions').map((n) => {
-          const d = ctx.project.get('compositions', n) as Doc & { meta?: { title?: string } };
-          const ds = said_(`composition:${n}`);
-          // its own words, always as it is now: element ids, text, the media, components and compositions it uses
-          const own = MG.docLayers(d).flatMap(({ layer: l }) => {
-            const p = (l.props ?? {}) as Record<string, unknown>;
-            return [l.id, l.name, l.use, p.text, p.src, p.tag, p.composition].filter((x): x is string => typeof x === 'string');
-          });
-          return { kind: 'composition', id: n, title: d.meta?.title ?? n, address: n, ...(ds.line ? { detail: ds.line } : {}), words: [...ds.words, ...own] };
-        }),
-        ...tsxNames(ctx.project).map((n) => tsxHit(ctx.project, n, said_(`composition:${n}`))),
-        ...Object.entries(ctx.project.assets()).map(([n, a]) => {
-          const ds = said_(`asset:${n}`);
-          return { kind: 'asset', id: n, title: n, address: `asset:${n}`, detail: `${a.type} · ${ds.line || (a.description ?? '')}`, words: ds.words };
-        }),
-        ...listReferences(ctx.project.dir, ctx.project.config.references).map((r) => {
-          const ds = said_(`media:${r.path}`);
-          return {
-            kind: 'reference',
-            id: r.path,
-            title: r.name,
-            address: mediaRef(ctx.project.dir, r.path),
-            detail: `${r.duration} s · ${r.width}×${r.height}${logLine(ctx.project.dir, r.path)}${ds.line ? ' · ' + ds.line : ' · not described yet'}`,
-            words: [...ds.words, ...logWords(ctx.project.dir, r.path)],
-          };
-        }),
-        ...listMedia(ctx.project.dir).map((m) => {
-          const ds = said_(`media:${m.path}`);
-          return {
-            kind: 'media',
-            id: m.path,
-            title: m.name,
-            address: mediaRef(ctx.project.dir, m.path),
-            detail: `${m.kind}${logLine(ctx.project.dir, m.path)}${ds.line ? ' · ' + ds.line : m.kind === 'subtitle' ? '' : ' · not described yet'}`,
-            words: [...ds.words, ...logWords(ctx.project.dir, m.path)],
-          };
-        }),
-        // every piece of feedback: comments and findings as well as marks
-        ...lib.examples({ all: true }).map((e) => ({
-          kind: 'example',
-          id: e.id,
-          title: e.note,
-          address: e.address!,
-          verdict: e.verdict,
-          tags: (e.mentions ?? []).map((m) => '@' + m),
-          detail: [e.layer, e.track, e.asset, ...(e.layers ?? [])].filter(Boolean).join(' '),
-        })),
-        ...lib.templates().map((t) => ({ kind: 'template', id: t.name, title: t.name, address: `template:${t.name}`, detail: `${t.kind} · ${t.description}` })),
-        // the rest of the library, for a search without kind (asked for by kind, each comes from its own list, in full)
-        ...libraryHits(ctx, want, said_),
-        // rules and the history only when asked for, or for words: a bare palette query is about the project's things
-        ...(want('rule') && (kinds || terms.length || tagged.length)
-          ? refs.rules(ctx).map((r) => ({ kind: 'rule', id: r.id, title: r.title, address: r.ref, detail: r.summary, tags: r.tags }))
-          : []),
-        ...(want('commit') && (kinds || terms.length)
-          ? history
-              .commits(ctx.project)
-              .reverse()
-              .map((c) => ({
-                kind: 'commit',
-                id: c.id,
-                title: c.message,
-                address: `commit:${c.id}`,
-                detail: [c.at.slice(0, 16).replace('T', ' '), c.op, ...(c.feedback ?? []).map((f) => `feedback:${f}`), ...(c.basis ?? [])].join(' '),
-                tags: [c.author.kind, c.op],
-              }))
-          : []),
-      ];
-      // the ref a hit is opened with (lookup) and named by on a change (basis)
-      const refOf = (h: Hit) =>
-        h.kind === 'example'
-          ? `feedback:${h.id}`
-          : h.kind === 'composition'
-            ? `composition:${h.id}`
-            : h.kind === 'reference' || h.kind === 'media'
-              ? `${h.kind}:${h.id}`
-              : h.address;
-      // a hit is also found by the library folder it is filed in ("品牌" finds what sits in 品牌/)
-      const where = filed(ctx.project);
-      const folderOf = (h: Hit) => where[`${h.kind}:${h.id}`] ?? '';
-      // and by the tags put on it (tag), beside its own
-      const own = taggedItems(ctx.project);
-      const tagsOf = (h: Hit) => [...new Set([...(h.tags ?? []), ...(own[`${h.kind}:${h.id}`] ?? [])])];
-      const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...tagsOf(h), ...(h.words ?? []), folderOf(h)];
-      const keyOf = (h: Hit) => `${h.kind}:${h.id}`;
-      const hasTags = (h: Hit) => tagged.every((t) => tagsOf(h).some((x) => x.toLowerCase() === t || x.toLowerCase() === '@' + t));
-      const { found, score, share } = await rank(ctx.project.dir, all, terms, fieldsOf, keyOf);
-      const inComposition = (h: Hit) =>
-        !i.composition || h.address === i.composition || h.address.startsWith(i.composition + '/') || h.address.startsWith(i.composition + '@');
-      return [
-        ...out,
-        ...all
-          .filter((h) => found(h) && inComposition(h))
-          .filter((h) => want(h.kind) && hasTags(h) && (!verdict || h.verdict === verdict))
-          // in brief: a title and one line, so a page of hits stays small; lookup has the rest
-          .map((full) => {
-            const { words: _, ...h } = full;
-            return {
-              ...h,
-              ...(tagsOf(h).length ? { tags: tagsOf(h) } : {}),
-              ref: refOf(h),
-              title: refs.brief(h.title, 80),
-              ...(h.detail ? { detail: refs.brief(h.detail, 240) } : {}),
-              score: score(full),
-              share: share(full),
-            };
-          })
-          .sort((a, b) => b.share - a.share || b.score - a.score)
-          .map(({ share: _share, ...h }) => h)
-          .slice(0, i.limit ?? 20),
-      ];
+      if (i.ref !== undefined) {
+        if (Object.keys(i).some((k) => k !== 'ref' && k !== 'cursor')) throw new Error('Open ref alone, without search filters.');
+        const open = (ref: string) => {
+          if (ref.startsWith('preset:')) {
+            const row = motionPresets(ctx.project).find((r) => r.name === ref.slice(7));
+            if (!row) throw new Error('Unknown preset ' + ref);
+            return row;
+          }
+          if (/^\{[^{}]+\}$/.test(ref)) {
+            const item = MG.flattenTokens(ctx.project.tokens())[ref.slice(1, -1)];
+            if (!item) throw new Error('Unknown token ' + ref);
+            return { ref, ...item };
+          }
+          return refs.open(ctx, ref);
+        };
+        return searchDetail(Array.isArray(i.ref) ? i.ref.map(open) : open(i.ref), i.cursor);
+      }
+      const page = (ctx.surface === 'mcp' && ctx.by) || i.cursor !== undefined;
+      const result = await searchRows(ctx, page ? { ...i, limit: Number.MAX_SAFE_INTEGER } : i);
+      return page && Array.isArray(result) ? searchPage(result, i.cursor, i.limit) : result;
     },
   },
   rpcOperation('list_references', {

@@ -436,8 +436,17 @@ export function fileTools(i: TurnInput, opts: { shell?: boolean } = {}): Tools {
               ? await i.record({ path: path.relative(i.projectDir, target), ...said(args) }, write)
               : await exclusiveDir(i.projectDir, write);
         // a composition written answers what the compiler refuses in it (tsx-guard.ts)
-        const broke = WRITES.has(name) && i.compiled ? await i.compiled(String(args.path)) : '';
-        return { ok: true, text: broke ? `${text}\n${broke}` : text };
+        if (!WRITES.has(name) || !tsxCompositionOf(i.projectDir, args.path)) return { ok: true, text };
+        if (!i.compiled) return { ok: true, text };
+        try {
+          const note = await i.compiled(String(args.path));
+          return {
+            ok: true,
+            text: JSON.stringify({ written: true, path: args.path, check: note ? 'issues' : 'compiled', ...(note ? { diagnostics: note } : {}) }),
+          };
+        } catch (e) {
+          return { ok: true, text: JSON.stringify({ written: true, path: args.path, check: 'failed', error: String(e) }) };
+        }
       } catch (e) {
         return { ok: false, text: explain(e as NodeJS.ErrnoException, args, i.projectDir) };
       }

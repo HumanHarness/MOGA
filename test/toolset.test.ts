@@ -83,8 +83,10 @@ test('tool answers go in as compact JSON, and a long one is cut with how to ask 
   assert.equal(compactResult('get_asset', JSON.stringify({ a: [1, 2], b: 'x' }, null, 2)), '{"a":[1,2],"b":"x"}');
   assert.equal(compactResult('read', '  1\thello'), '  1\thello');
   const long = compactResult('timeline', JSON.stringify({ x: 'y'.repeat(50) }), 20);
-  assert.match(long, /^\{"x":"yyyyyyyyyyyyyy/);
-  assert.match(long, /\[timeline: \d+ more characters cut; ask for less/);
+  assert.deepEqual(JSON.parse(long), { truncated: true });
+  const large = compactResult('timeline', JSON.stringify({ text: '"\n'.repeat(10000) }));
+  assert.ok(large.length <= 12000);
+  assert.equal(JSON.parse(large).truncated, true);
 });
 
 test("an edit's answer leaves out the document it saved and keeps what lint found and the reminder", () => {

@@ -232,11 +232,12 @@ test('a TSX composition that reads but does not compile is written, and the answ
     'export default (\n  <Composition id="a" width={100} height={100} fps={30} duration={1}>\n    <Text id="t" text="Hi" card="x" />\n  </Composition>\n);\n';
   const r = await tools.call('write', { path: 'compositions/a.tsx', content: text });
   assert.equal(r.ok, true, r.text);
-  assert.match(r.text, /compositions\/a\.tsx was written but does not compile; fix:\n- line 3, column \d+: <Text> has no `card`/);
+  assert.equal(JSON.parse(r.text).written, true);
+  assert.match(JSON.parse(r.text).diagnostics, /compositions\/a\.tsx was written but does not compile; fix:\n- line 3, column \d+: <Text> has no `card`/);
   assert.equal(fs.readFileSync(path.join(dir, 'compositions/a.tsx'), 'utf8'), text);
-  // once it compiles, the answer is the write's alone
+
   const fixed = await tools.call('edit', { path: 'compositions/a.tsx', edits: [{ oldText: ' card="x"', newText: '' }] });
-  assert.doesNotMatch(fixed.text, /does not compile/);
+  assert.equal(JSON.parse(fixed.text).check, 'compiled');
 });
 
 test('a write is one change of the turn in the history, with the feedback it answers; a made-up id fails it before it lands', async () => {
