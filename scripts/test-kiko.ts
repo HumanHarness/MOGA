@@ -11,6 +11,8 @@ import { tsxElementParams } from '../ops/registry/tsx-read.ts';
 import { registry } from '../ops/registry.ts';
 import { compileTsx, tsxProps } from '../ops/tsx-compile.ts';
 import { createHandler, listen } from '../server/http.ts';
+import { pointUnder, type Point3 } from '../core/pick-under.ts';
+import { serveEngine } from '../test/engine-ask.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const run = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-kiko-'));
@@ -105,6 +107,13 @@ if (along) {
 if (depth) fs.writeFileSync(entryFile, fs.readFileSync(path.join(dir, 'compositions/depth.tsx'), 'utf8').replace('id="depth"', 'id="acceptance"'));
 if (agent) fs.copyFileSync(path.join(repo, 'engine/fixture/projects/kiko', file), entryFile);
 const ctx = createContext(dir);
+// what the Studio writes through the server: the camera tool's move_camera calls (#1768, --depth)
+const cameraMoves: Record<string, unknown>[] = [];
+const runOp = registry.run.bind(registry);
+registry.run = (name, input, c) => {
+  if (name === 'move_camera') cameraMoves.push(input as Record<string, unknown>);
+  return runOp(name, input, c);
+};
 // A Studio turn begins after projectForOpen has upgraded the fixture. A migration is an undo boundary.
 if (agent) await registry.run('separate_compositions', {}, ctx);
 const replyId = agent ? await kikoCameraTurn(ctx) : undefined;
@@ -201,6 +210,35 @@ try {
       }
       const result = await compileTsx(dir, file);
       assert(result.composition, JSON.stringify(result.diagnostics));
+      if (depth && !reopen) {
+        // #1768: the orbit drag from the frame's centre, the pass's last change, wrote one move_camera about the point
+        // the stage said is under it: Kiko, at life size, where the engine's hit finds it on the composition as it was
+        // (nothing at the centre was changed before it)
+        const orbit = cameraMoves.find((m) => m.orbit);
+        assert.ok(orbit, 'the orbit drag wrote a move: ' + JSON.stringify(cameraMoves));
+        const about = orbit.about as Point3 | undefined;
+        assert.ok(Array.isArray(about) && about.length === 3, 'it turned about the point under the press: ' + JSON.stringify(orbit));
+        // the composition as it was pressed on: Kiko's depth, untouched before the drag
+        const was = path.join(run, 'was');
+        fs.cpSync(path.join(repo, 'engine/fixture/projects/kiko'), was, { recursive: true });
+        const engine = serveEngine(was);
+        try {
+          await engine.load('compositions/depth.tsx');
+          // the camera filming where it was pressed, named as camera_rig read it
+          const filming = (await registry.run('camera_rig', { composition: 'depth', at: Number(orbit.at ?? 0) }, createContext(was))) as { camera: string };
+          assert.equal(orbit.camera, filming.camera);
+          const centre = pointUnder(await engine.hit(Number(orbit.at ?? 0), [540, 270]));
+          assert.ok(centre && Math.hypot(...([0, 1, 2] as const).map((i) => about[i]! - centre[i]!)) < 4, JSON.stringify({ about, centre }));
+          assert.ok(Math.abs(about[2]) < 1e-6, 'Kiko is at life size: ' + JSON.stringify(about));
+          console.log('orbit about the point under the press:', JSON.stringify({ about, centre, move: orbit }));
+        } finally {
+          engine.close();
+        }
+        // the orbit was the last change: taken back, so the reopened project is the one the rest of the pass left
+        const moved = fs.readFileSync(entryFile, 'utf8');
+        await registry.run('undo', {}, ctx);
+        assert.notEqual(fs.readFileSync(entryFile, 'utf8'), moved, 'the orbit is undone');
+      }
       if (depth) {
         const card = await tsxElementParams(ctx, file, { element: 'card', t: 1.5 });
         assert.equal(card.depth?.projection, 'default-50mm');

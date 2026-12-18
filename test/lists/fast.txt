@@ -140,6 +140,7 @@ test/format-wasm.test.ts
 test/format.test.ts
 test/frame-diff.test.ts
 test/frame-gesture.test.ts
+test/orbit-under-cursor.test.ts
 test/frame-key-reuse.test.ts
 test/frame-keys.test.ts
 test/frame-rpc.test.ts
