@@ -130,6 +130,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/project-info.ts`
   - `ops/memory.ts`
   - `ops/trash.ts`
+  - `ops/reveal.ts`
   - `ops/write-atomic.ts`
   - `ops/disk-guard.ts`
   - `ops/exchange.ts`

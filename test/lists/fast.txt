@@ -313,6 +313,7 @@ test/region.test.ts
 test/registry.test.ts
 test/render-queue-rpc.test.ts
 test/reply-mentions.test.ts
+test/reveal.test.ts
 test/review.test.ts
 test/room-inflight.test.ts
 test/room-keep.test.ts

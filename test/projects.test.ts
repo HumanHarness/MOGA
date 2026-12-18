@@ -577,7 +577,7 @@ test('a project packed as one .moga file opens as a new project, the same either
 test('reveal shows a file that is there and refuses one that is not', async () => {
   fs.mkdirSync(ctx.outDir, { recursive: true });
   fs.writeFileSync(path.join(ctx.outDir, '样例 测试.mp4'), 'x');
-  // the file manager may be missing here: spawning it never fails the operation
+  // no window opens here: test/home.ts keeps the file manager shut (test/reveal.test.ts)
   assert.equal((await run('reveal', { path: 'out/样例 测试.mp4' })).path, path.join(ctx.outDir, '样例 测试.mp4'));
   await assert.rejects(run('reveal', { path: 'out/nope.mp4' }), /no such file/);
 });
