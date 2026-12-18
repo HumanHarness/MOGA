@@ -2,6 +2,7 @@
 // answer with, the chats themselves (list, open, start, rename, delete, stop) and a composition's lint. The inputs the
 // operation registry and the Studio's Hono client share for lint, list_agent_models, list_engines, list_skills,
 // list_chats, get_chat, new_chat, rename_chat, delete_chat and stop_chat, and the Studio's view of what each answers.
+import type { ComparisonSource } from './history.ts';
 import type { Ref } from './chat-ref.ts';
 import type { Keys } from './feedback-targets.ts';
 import type { Region } from './frame-rpc.ts';
@@ -76,7 +77,8 @@ export type Quote =
   | { kind: 'note'; composition: string; on?: string; id: string };
 /** A tool the agent called; `at` is how much of the reply's text came before it, so a chat shows text and tools in
  * the order they happened. */
-export type ToolCall = { name: string; input?: unknown; ok?: boolean; at?: number };
+/** result: the versions a comparison link pinned, the only part of an answer a reply keeps (agent/results.ts). */
+export type ToolCall = { name: string; input?: unknown; ok?: boolean; at?: number; result?: { compare: ComparisonSource[] } };
 /** Something the agent asks the person (agent/turn.ts): 2 to 4 options, one picked or (multiSelect) several. */
 export type Question = { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect?: boolean };
 export type Message = {

@@ -25,6 +25,7 @@ import { compactEdit } from './compact.ts';
 import { unreadCount } from '../ops/inbox.ts';
 import { commitsAfter, exclusive, head, settleLocked } from '../ops/history.ts';
 import type { Doc } from '../core/types.ts';
+import type { Author } from '../core/history.ts';
 
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
 
@@ -259,9 +260,16 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
       const named = edits ? (((args as Record<string, unknown>)?.composition ?? (args as Record<string, unknown>)?.name) as string | undefined) : undefined;
       // an outside agent edits a composition with its own file tools: what it changed since its last call is its own
       // commit, in its session's batch for review, before this call runs, and the answer names it so a reply can cite
-      // it (a MOGA conversation's turn settles its files at its end instead)
+      // it. A MOGA conversation's turn settles its files at its end instead, except before it pins versions in a
+      // comparison: what it wrote so far is then the turn's commit (the turn's end finds nothing more to settle), so
+      // the directions it wrote in this turn are saved versions it can pin (issue #2043)
       const client = server.getClientVersion()?.name;
-      const settled = !by && ctx ? await settleLocked(ctx.project, { kind: 'agent', surface: 'mcp', session, ...(client ? { client } : {}) }) : null;
+      const author: Author | null = !by
+        ? { kind: 'agent', surface: 'mcp', session, ...(client ? { client } : {}) }
+        : name === 'link' && (args as Record<string, unknown>)?.compare !== undefined
+          ? { kind: 'agent', surface: 'mcp', by }
+          : null;
+      const settled = author && ctx ? await settleLocked(ctx.project, author) : null;
       // read under the project's lock, as the change's own reads are: another process (an assignment's MCP server) may
       // be half way through writing it
       const project = edits ? ctx?.project : undefined;
@@ -409,6 +417,7 @@ export const guide = (guides = guideNames()) => `How to work with MOGA, in few c
 - Batch: look at everything you want to check at once, then fix everything it showed before you look again, in one edit of the file; run { calls: [{ name, input }, …] } runs several operations in order in one call. Edits to files that do not depend on each other go out together in one step (parallel calls).
 - Check cheaply: lint { composition, render: true } checks TSX compiler diagnostics and project rules, including configured frame bounds; look { composition, t: [1, 3.5, 7, …] } shows the moments you choose in one contact sheet; render { composition, from, to, quality: "draft", scale: 0.5 } renders only a stretch.
 - For shared work, run search { kind: "participant" } to check where others are working. Use history { composition } for recent edits, history { commit } for changed fields, search { kind: "feedback" } and trail { composition } for discussions. Presence does not lock work.
+- search { kind: "branch" } lists the person's project branches (base, head and changed paths). Pin two to four of them, or compositions you wrote, with link { compare: [{ composition, branch }, …] }: its answer names the versions it pinned. Making, editing and adopting a branch stay the person's.
 - A person may review while you work, leaving notes on the film. An edit whose answer says inbox: n has n notes with news for you: read them with inbox (it marks them read), answer each with note { id, text }, or note { id, text, resolve: true } once fixed, then go on. Before you finish, call inbox once more.
 - When the person should check something (a change you made, a composition), give them link { composition, diff: <the commit an edit answered> }: it opens that change before and after in MOGA, in the app on this computer (desktop) or in the browser (web, for a cloud project).
 - Know when to stop: build, one or two rounds of check and fix, then render. Fix what is wrong (overlaps, cut-off or unreadable words, a missing beat of the brief), not what could be a little nicer.

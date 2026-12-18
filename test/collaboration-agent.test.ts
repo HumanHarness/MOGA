@@ -12,7 +12,10 @@ import { createContext } from '../ops/context.ts';
 import { presenceHost } from '../ops/presence-agent.ts';
 import { dropRemote, heardRemote, reportHere } from '../ops/presence.ts';
 import { watchPresenceRequests } from '../ops/presence-view.ts';
-import { head } from '../ops/history.ts';
+import { checkpoint, commitsAfter, head, settleLocked, show } from '../ops/history.ts';
+import { apiTurn } from '../agent/api-chat.ts';
+import type { TurnInput } from '../agent/turn.ts';
+import { comparisonsOf } from '../studio/features/call-touches.ts';
 import { REPO } from './helpers.ts';
 import { edit, file, member, ready } from './collaboration-member.ts';
 import { schedules } from './collaboration-seeds.ts';
@@ -152,4 +155,180 @@ schedules('Agent reads never revive a departed participant or disclose another p
     const view = await registry.run('presence', {}, { ...ctx, surface: 'mcp', session: 'mine' });
     assert.deepEqual(view, { scope: 'studio', participants: [...active].map((composition) => ({ kind: 'agent', state: 'editing', where: { composition } })) });
   }
+});
+
+// #2043. A built-in Chat turn writes its directions with its own file tools: the turn's files are settled once, as the
+// turn's commit, when it pins them in a comparison. Branches the person made on the command line are found with search.
+test('a chat turn pins the directions it wrote, finds the person’s branches and replays both from the saved call', async (t) => {
+  const src = (id: string, x: number) =>
+    `export default (\n  <Composition id="${id}" width={640} height={360} fps={30} duration={2}>\n    <Rect id="bar" x={${x}} y={0} w={60} h={60} />\n  </Composition>\n);\n`;
+  const dir = project({ 'moga.json': { name: 'Turn pins', format: '2.0' }, 'compositions/main.tsx': src('main', 0) });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ctx = createContext(dir);
+  t.after(() => ctx.renderer.close());
+  const p = ctx.project;
+  const base = checkpoint(p);
+  const conversation = ctx.chats.create('api', 'main', 'private-title').id;
+  const chat = mcpTools({ repo: REPO, projectDir: dir, conversation, turn: 'm1', system: '', prompt: '' });
+  t.after(() => chat.close());
+  await chat.list();
+  const call = async (name: string, input: object) => {
+    const r = await chat.call(name, input);
+    assert.ok(r.ok, r.text);
+    return JSON.parse(r.text);
+  };
+
+  // three directions written with the turn's own file tools, then pinned in the same turn
+  const directions = ['dir-a', 'dir-b', 'dir-c'];
+  for (const [k, n] of directions.entries()) fs.writeFileSync(path.join(dir, `compositions/${n}.tsx`), src(n, 100 * (k + 1)));
+  const input = { compare: directions.map((composition) => ({ composition })), t: 0.5 };
+  const linked = await call('link', input);
+  const made = commitsAfter(p, base);
+  assert.equal(made.length, 1, 'the turn’s files are one commit');
+  const [turn] = made;
+  assert.deepEqual(turn!.author.by, { chat: conversation, message: 'm1' });
+  assert.equal(turn!.op, 'files');
+  assert.deepEqual(
+    turn!.changes.map((c) => c.path).sort(),
+    directions.map((n) => `compositions/${n}.tsx`),
+  );
+  assert.equal(linked.commit, turn!.id);
+  assert.deepEqual(
+    linked.compare,
+    directions.map((composition) => ({ composition, version: turn!.id })),
+  );
+  // the turn's end settles nothing more
+  assert.equal(await settleLocked(p, { kind: 'agent', surface: 'mcp', by: { chat: conversation, message: 'm1' } }), null);
+  assert.equal(commitsAfter(p, base).length, 1);
+  // the saved call reopens those versions, even after a later edit
+  const saved = comparisonsOf([{ name: 'link', input, ok: true, result: linked }]);
+  assert.deepEqual(saved, [{ compare: linked.compare, t: 0.5 }]);
+  fs.writeFileSync(path.join(dir, 'compositions/dir-a.tsx'), src('dir-a', 999));
+  assert.match(String(show(p, saved[0]!.compare[0]!.version, 'compositions/dir-a.tsx')), /x=\{100\}/);
+
+  // the person forks and edits two branches on the command line; the agent finds them read-only and pins their heads
+  const cli = { ...ctx, surface: 'cli' as const };
+  const heads: Record<string, string> = {};
+  for (const [branch, x] of [
+    ['Warm', 40],
+    ['Cool', 80],
+  ] as const) {
+    await registry.run('fork_branch', { branch, base }, cli);
+    const set = (await registry.run(
+      'set_branch_attr',
+      { branch, expected: base, path: 'compositions/main.tsx', element: 'bar', attr: 'x', value: `{${x}}` },
+      cli,
+    )) as { head: string };
+    heads[branch] = set.head;
+  }
+  const found = await call('search', { kind: 'branch' });
+  assert.deepEqual(found, {
+    branches: ['Cool', 'Warm'].map((branch) => ({ branch, base, head: heads[branch], paths: ['compositions/main.tsx'] })),
+  });
+  assert.deepEqual(await call('search', { kind: 'branch', composition: 'main' }), found);
+  assert.deepEqual(await call('search', { kind: 'branch', composition: 'dir-a' }), { branches: [] });
+  assert.ok(!JSON.stringify(found).includes(dir) && !JSON.stringify(found).includes('private-title'));
+  const r = await chat.call('search', { kind: ['branch', 'composition'] });
+  assert.equal(r.ok, false);
+  for (const op of ['fork_branch', 'set_branch_attr', 'read_branch', 'adopt_branch', 'list_branches']) {
+    const refused = await chat.call('run', { name: op, input: {} });
+    assert.equal(refused.ok, false, op);
+    assert.match(refused.text, op === 'list_branches' ? /use search kind branch/ : /the person's/);
+  }
+  const branchInput = { compare: ['Warm', 'Cool'].map((branch) => ({ composition: 'main', branch })) };
+  const pinned = await call('link', branchInput);
+  const want = ['Warm', 'Cool'].map((branch) => ({ composition: 'main', version: heads[branch], branch }));
+  assert.deepEqual(pinned.compare, want);
+  assert.deepEqual(comparisonsOf([{ name: 'run', input: { name: 'link', input: branchInput }, ok: true, result: pinned }]), [{ compare: want }]);
+  // a call saved before link answered its pins still offers no approximation
+  assert.deepEqual(comparisonsOf([{ name: 'link', input: branchInput, ok: true }]), []);
+  assert.equal(commitsAfter(p, base).length, 2, 'only the later file edit, settled by the branch link');
+});
+
+test('a chat model naming the person’s operation hears it is the person’s, as an outside client does', async (t) => {
+  const dir = project({ 'moga.json': { name: 'Refusal', format: '2.0' } });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ctx = createContext(dir);
+  t.after(() => ctx.renderer.close());
+  const conversation = ctx.chats.create('api', 'main').id;
+  const chat = mcpTools({ repo: REPO, projectDir: dir, conversation, turn: 'm2', system: '', prompt: '' });
+  t.after(() => chat.close());
+  const requests: [string, unknown][] = [
+    ['run', { name: 'fork_branch', input: { branch: 'Warm', base: 'x' } }],
+    ['load_tools', { names: ['adopt_branch', 'nope'] }],
+  ];
+  const answers: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const { messages } = JSON.parse(String(init.body));
+    const k = answers.length;
+    answers.push(String(messages.at(-1).content));
+    const req = requests[k];
+    return Response.json({
+      choices: [
+        {
+          message: req
+            ? {
+                role: 'assistant',
+                content: null,
+                tool_calls: [{ id: 't' + k, type: 'function', function: { name: req[0], arguments: JSON.stringify(req[1]) } }],
+              }
+            : { role: 'assistant', content: 'done' },
+        },
+      ],
+    });
+  });
+  await apiTurn(
+    { url: 'https://x', key: 'k', model: 'm', provider: 'opencode-go' },
+    chat,
+    {
+      system: 's',
+      prompt: 'p',
+      conversation,
+      projectDir: dir,
+      repo: REPO,
+    } as TurnInput,
+    () => {},
+  );
+  assert.match(answers[1]!, /fork_branch is the person's/);
+  assert.doesNotMatch(answers[1]!, /no such operation/);
+  assert.match(answers[2]!, /adopt_branch is the person's/);
+  assert.match(answers[2]!, /no such operation: nope/);
+});
+
+schedules('a chat turn’s pins show what it wrote, whatever another writer does meanwhile (formal/agent TurnPin)', async (_, random, t) => {
+  const src = (id: string, x: number) =>
+    `export default (\n  <Composition id="${id}" width={640} height={360} fps={30} duration={2}>\n    <Rect id="bar" x={${x}} y={0} w={60} h={60} />\n  </Composition>\n);\n`;
+  const names = ['a', 'b'];
+  const dir = project({ 'moga.json': { name: 'Turn schedule', format: '2.0' }, ...Object.fromEntries(names.map((n) => [`compositions/${n}.tsx`, src(n, 0)])) });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ctx = createContext(dir);
+  t.after(() => ctx.renderer.close());
+  const p = ctx.project;
+  const base = checkpoint(p);
+  const conversation = ctx.chats.create('api', 'a').id;
+  const chat = mcpTools({ repo: REPO, projectDir: dir, conversation, turn: 'm1', system: '', prompt: '' });
+  t.after(() => chat.close());
+  await chat.list();
+  const pins: { composition: string; version: string; text: string }[] = [];
+  let n = 0;
+  for (let step = 0; step < 16; step++) {
+    const r = random();
+    const which = names[Math.floor(random() * 65536) % names.length]!;
+    const rel = `compositions/${which}.tsx`;
+    if (r < 0.45) fs.writeFileSync(path.join(dir, rel), src(which, ++n));
+    else if (r < 0.7) await registry.run('set_tsx_attr', { path: rel, element: 'bar', attr: 'y', value: `{${++n}}` }, { ...ctx, surface: 'cli' });
+    else {
+      // a comparison of both, in either order, each pinned at what is on disk now
+      const order = which === 'a' ? names : [...names].reverse();
+      const texts = Object.fromEntries(order.map((x) => [x, fs.readFileSync(path.join(dir, `compositions/${x}.tsx`), 'utf8')]));
+      const linked = await chat.call('link', { compare: order.map((composition) => ({ composition })) });
+      assert.ok(linked.ok, linked.text);
+      for (const s of JSON.parse(linked.text).compare as { composition: string; version: string }[]) pins.push({ ...s, text: texts[s.composition]! });
+    }
+  }
+  // the turn's end
+  await settleLocked(p, { kind: 'agent', surface: 'mcp', by: { chat: conversation, message: 'm1' } });
+  assert.equal(await settleLocked(p, { kind: 'agent', surface: 'mcp', by: { chat: conversation, message: 'm1' } }), null, 'nothing left after the turn’s end');
+  for (const c of commitsAfter(p, base)) assert.ok(c.changes.length > 0, `commit ${c.id} (${c.op}) records a change`);
+  for (const pin of pins) assert.equal(show(p, pin.version, `compositions/${pin.composition}.tsx`), pin.text);
 });
