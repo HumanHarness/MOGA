@@ -551,6 +551,7 @@ mod camera_path;
 mod cameras;
 mod controls;
 mod layout;
+mod motion;
 mod motion_path;
 mod particle_forces;
 mod particle_limit;
@@ -2585,7 +2586,7 @@ fn laid_of(id: &str, field: usize) -> f64 {
             dx: 0.0,
             dy: 0.0,
             cam: None,
-            cam_prev: None,
+            exposure: None,
             ..at
         };
         if let Some((n, at)) = holder(siblings, id, at) {
@@ -2625,7 +2626,7 @@ fn span_of(key: &str, field: usize) -> f64 {
             dx: 0.0,
             dy: 0.0,
             cam: None,
-            cam_prev: None,
+            exposure: None,
             ..at
         };
         let Some((n, at)) = holder(siblings, id, at) else {
@@ -2852,7 +2853,7 @@ fn measure_of(id: &str, field: usize) -> f64 {
             dx: 0.0,
             dy: 0.0,
             cam: None,
-            cam_prev: None,
+            exposure: None,
             ..at
         };
         Some((within(siblings, id, at)?, siblings, at))
@@ -11020,10 +11021,8 @@ pub struct At {
     pub size: [f64; 2],
     /// the camera an element is seen through, when its container has one with perspective
     pub cam: Option<Cam>,
-    /// and where that camera was when its shutter opened, for motion blur (None: no shutter)
-    pub cam_prev: Option<Cam>,
-    /// Seconds of particle travel exposed by the camera or enclosing layer, even after placement clears cam.
-    pub particle_shutter: f64,
+    /// Shutter open in the current container, before this element's placement.
+    pub exposure: Option<motion::Exposure>,
     /// how far the groups it is in stretch depth (`scaleZ` of each, multiplied; None: 1): its z is read times this
     pub depth: Option<f64>,
 }
@@ -11931,70 +11930,6 @@ impl Node {
                 }
             })
             .collect()
-    }
-
-    fn particle_shutter(&self, t: At) -> f64 {
-        if self.bool("motionBlurOff") {
-            return 0.;
-        }
-        let angle = self.num("motionBlur", t, 0.);
-        if angle > 0. && t.fps > 0. {
-            angle / 360. / t.fps
-        } else if self.fixed() {
-            0.
-        } else {
-            t.particle_shutter
-        }
-    }
-
-    /// How far it moved while the shutter was open, when it is motion blurred: by its own `motionBlur`, or by the
-    /// shutter of the camera that sees it. A container that is not placed passes the camera's shutter on to what it holds.
-    fn streak(&self, t: At) -> Option<[f64; 2]> {
-        if matches!(
-            self.kind,
-            Kind::Camera
-                | Kind::Null
-                | Kind::Audio
-                | Kind::Grade
-                | Kind::Blur
-                | Kind::Glow
-                | Kind::Shadow
-                | Kind::Displace
-        ) {
-            return None;
-        }
-        if self.bool("motionBlurOff") {
-            return None;
-        }
-        let own = self.num("motionBlur", t, 0.0);
-        let (angle, prev_cam) = if own > 0.0 {
-            (own, t.cam_prev.or(t.cam))
-        } else {
-            match (t.cam, t.cam_prev) {
-                (Some(cam), Some(prev))
-                    if !self.fixed()
-                        && (self.kind != Kind::Group || self.placed())
-                        && self.points().is_none() =>
-                {
-                    (cam.shutter, Some(prev))
-                }
-                _ => return None,
-            }
-        };
-        let now = self.place(t);
-        let then = self.place(At {
-            t: t.t - angle / 360.0 / t.fps,
-            cam: t.cam.and(prev_cam),
-            ..t
-        });
-        let (dx, dy) = (now.x - then.x, now.y - then.y);
-        let len = dx.hypot(dy);
-        if len < 1.0 {
-            return None;
-        }
-        // as the stage: a streak longer than 300 px is cut to it
-        let k = (300.0 / len).min(1.0);
-        Some([dx * k, dy * k])
     }
 
     /// How soft it is drawn, px in its container: its own `blur` as it is scaled, and the depth of field of the camera
@@ -13906,7 +13841,7 @@ impl Node {
                         dx: dx + w / 2.0,
                         dy: dy + h / 2.0,
                         cam: None,
-                        cam_prev: None,
+                        exposure: None,
                         ..t
                     };
                     contents(std::slice::from_ref(ch), at, false, cx, items);
@@ -13989,8 +13924,6 @@ impl Node {
                         t.size
                     },
                     cam: through,
-                    cam_prev: through.and(t.cam_prev),
-                    particle_shutter: self.particle_shutter(t),
                     // seen through, its scaleZ stretches the depth of what it holds; placed, they are drawn flat
                     depth: through.and(local.depth),
                     ..t
@@ -14021,7 +13954,6 @@ impl Node {
                 let scale = self.num("scale", t, 1.0);
                 let shrink = self.bool("shrink");
                 let align = self.str("align").as_deref() == Some("velocity");
-                let shutter = self.particle_shutter(t);
                 for p in particles(points, t, cx.paths) {
                     // its copy reads where the particle was born as `p.x`, `p.y`
                     let was = UNIT.with(|c| {
@@ -14052,8 +13984,7 @@ impl Node {
                     } else {
                         [k, 0., 0., k, p.x, p.y]
                     };
-                    // The renderer transforms this local displacement by the parent, independent of the copy's size.
-                    let streak = (shutter > 0. && moving).then(|| [p.vx * shutter, p.vy * shutter]);
+                    let streak = t.exposure.and_then(|e| e.particle(p.vx, p.vy));
                     items.push(Item::Push {
                         matrix,
                         opacity: self.num("opacityOverLife", at, 1.).clamp(0., 1.),
@@ -14074,6 +14005,7 @@ impl Node {
                             i: p.index as f64,
                             dx: 0.0,
                             dy: 0.0,
+                            exposure: None,
                             cam: None,
                             ..t
                         },
@@ -14583,38 +14515,29 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
     // flat, the whole group is moved, turned and zoomed about the frame's centre
     let flat = filming(children, inner).and_then(|c| {
         let cam = camera(c, children, inner);
-        inner.particle_shutter = cam.shutter / 360. / inner.fps;
+        // Sample the same camera even at a cut.
+        inner.exposure = (cam.shutter > 0. && inner.fps > 0.).then(|| {
+            let seconds = cam.shutter / 360. / inner.fps;
+            let before = camera(
+                c,
+                children,
+                At {
+                    t: inner.t - seconds,
+                    ..inner
+                },
+            );
+            cam.exposure(before, seconds)
+        });
         if cam.lens > 0.0 {
             inner.cam = Some(cam);
-            // the shutter opened a moment ago on this same camera, never on the one filming then (a cut does not smear)
-            inner.cam_prev = (cam.shutter > 0.0).then(|| {
-                camera(
-                    c,
-                    children,
-                    At {
-                        t: inner.t - cam.shutter / 360.0 / inner.fps,
-                        ..inner
-                    },
-                )
-            });
             None
         } else {
             Some(cam)
         }
     });
     if let Some(cam) = flat {
-        let (s, c) = (-cam.roll).to_radians().sin_cos();
-        let (cs, sn) = (c * cam.zoom, s * cam.zoom);
-        let [w, h] = cam.frame;
         items.push(Item::Push {
-            matrix: [
-                cs,
-                sn,
-                -sn,
-                cs,
-                w / 2.0 - (cs * cam.x - sn * cam.y),
-                h / 2.0 - (sn * cam.x + cs * cam.y),
-            ],
+            matrix: cam.flat().as_coeffs(),
             opacity: 1.0,
             clip: None,
             corners: None,
@@ -14741,7 +14664,11 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             continue;
         }
         let mask = n == 0 && masked;
-        let streak = (!mask).then(|| ch.streak(inner)).flatten();
+        let mut inner = inner;
+        if mask {
+            inner.exposure = None;
+        }
+        let streak = (!mask).then(|| ch.motion(&mut inner)).flatten();
         let blur = ch.blur(inner, flat);
         let layer = streak.is_some() || blur > 0.0;
         if layer {
@@ -14876,11 +14803,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                         filter: None,
                         displace: None,
                     });
-                    let flat = At {
-                        cam: None,
-                        cam_prev: None,
-                        ..inner
-                    };
+                    let flat = At { cam: None, ..inner };
                     ch.paint_plane(flat, cx, items, own_plane);
                     items.push(Item::Pop);
                 }
@@ -15082,7 +15005,7 @@ fn camera(c: &Node, siblings: &[Node], t: At) -> Cam {
                 dx: 0.,
                 dy: 0.,
                 cam: None,
-                cam_prev: None,
+                exposure: None,
                 ..t
             },
         )

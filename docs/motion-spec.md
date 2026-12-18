@@ -401,6 +401,26 @@ with `depthOf("a")` and `depthOf("b")`.
 <Rect id="subject" x={320} y={180} z={t => 100 * (t - 1)} w={100} h={60} fill="#fff" />
 ```
 
+### Motion blur
+
+Set `motionBlur={180}` on an element or `shutter={180}` on a `Camera` to expose half a frame.
+At 30 fps this spans 1/60 s. A rotating bar stays sharp at its pivot and smears most at the ends.
+Scaling and camera zoom move pixels farther as their distance from the centre grows.
+
+```tsx
+<Rect id="bar" x={320} y={180} w={320} h={14} fill="#fff" rotate={(t) => 720 * t} motionBlur={180} />
+```
+
+A particle's final local velocity, its layer and the camera contribute to one screen displacement.
+A tracking camera can cancel the particle's travel. A stationary particle can still move on screen.
+Use `motionBlurOff` on an element to keep it sharp, or on the camera to disable its shutter.
+
+The engine estimates a straight trail from the current transform and the transform at shutter open.
+It centres the trail on the current frame, leaves travel under one screen pixel sharp and limits travel
+to 300 screen pixels. A fast spin approximates the arc with a line. The limit keeps samples at most one
+pixel apart with at most 301 texture reads per blurred pixel. A longer exposure can reach this limit
+without making the trail longer.
+
 ## 9. Gradient paints in MOGA TSX
 
 In a TSX composition, `fill`, `stroke` and `Text.color` accept CSS `linear-gradient(…)` and `radial-gradient(…)`.

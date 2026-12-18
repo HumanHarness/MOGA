@@ -36,7 +36,31 @@ impl Node {
         let rotate = self.num("rotateEach", t, 0.0);
         let scale = self.num("scaleEach", t, 1.0);
         let opacity = self.num("opacityEach", t, 1.0).clamp(0.0, 1.0);
-        let transform = rotate != 0.0 || scale != 1.0 || opacity != 1.0;
+        // Sample per-copy transforms on the Repeat clock, before staggering its children.
+        let opening = match t.exposure {
+            Some(motion::Exposure::Local { seconds, previous }) => {
+                let before = At {
+                    t: t.t - seconds,
+                    ..t
+                };
+                Some((
+                    seconds,
+                    previous,
+                    self.num("rotateEach", before, 0.),
+                    self.num("scaleEach", before, 1.),
+                ))
+            }
+            _ => None,
+        };
+        let transform = rotate != 0.0
+            || scale != 1.0
+            || opacity != 1.0
+            || opening.is_some_and(|(_, _, r, k)| r != 0. || k != 1.);
+        let expose = t.exposure.is_some()
+            || self
+                .children
+                .iter()
+                .any(|ch| ch.kind == Kind::Instances || ch.prop("motionBlur").is_some());
         for n in 0..count {
             let i = n as f64;
             // The compiler already shifted the children's keys and expressions by the Repeat's start.
@@ -71,14 +95,29 @@ impl Node {
                 if k == 0.0 || !k.is_finite() || alpha == 0.0 {
                     break;
                 }
-                let (s, c) = (rotate * i).to_radians().sin_cos();
-                items.push(push([c * k, s * k, -s * k, c * k, at.dx, at.dy], alpha));
+                let matrix = |degrees: f64, scale: f64| {
+                    let (s, c) = (degrees * i).to_radians().sin_cos();
+                    kurbo::Affine::new([c * scale, s * scale, -s * scale, c * scale, at.dx, at.dy])
+                };
+                let now = matrix(rotate, k);
+                if let Some((seconds, previous, r, scale)) = opening {
+                    // Express the shutter-open transform in this copy's current coordinates.
+                    let previous = now.inverse() * previous * matrix(r, scale.powi(n as i32));
+                    at.exposure = previous
+                        .is_finite()
+                        .then_some(motion::Exposure::Local { seconds, previous });
+                }
+                items.push(push(now.as_coeffs(), alpha));
                 at.dx = 0.0;
                 at.dy = 0.0;
             }
-            for ch in &self.children {
-                if ch.drawn(at) {
-                    ch.paint(at, cx, items);
+            if expose {
+                contents(&self.children, at, false, cx, items);
+            } else {
+                for ch in &self.children {
+                    if ch.drawn(at) {
+                        ch.paint(at, cx, items);
+                    }
                 }
             }
             if wrap {

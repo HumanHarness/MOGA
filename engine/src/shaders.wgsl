@@ -59,7 +59,8 @@ struct LayerPrim {
   bounds: vec4<f32>,
   clip: vec4<f32>,    // w h, 1 when it clips, mask mode (1 alpha, 2 luma, 3 inverse, 4 displace)
   corners: vec4<f32>, // the clip's radii: top left, top right, bottom right, bottom left
-  streak: vec4<f32>,  // motion blur: the move in px, copies along it (a blur pass: step x y, σ, taps)
+  streak: vec4<f32>,  // motion blur: move at origin in px, cap (a blur pass: step x y, σ, taps)
+  gradient: vec4<f32>, // change in the move per pixel right (xy) and down (zw)
   grade: vec4<f32>,   // a colour grade: white balance gains (linear), 2^exposure
   grade2: vec4<f32>,  // contrast (1 + c), saturation, the LUT's share, the graded picture's share (0: none)
   lut: vec4<f32>,     // LUT offset, size (0: none), sRGB source, sRGB mask
@@ -357,26 +358,37 @@ fn layer_color(in: Out) -> vec4<f32> {
   if (l.clip.z > 0.0) {
     k = k * coverage(rounded4(to_local(l.inv, l.inv_t, frame_px), l.clip.xy, l.corners), l.inv_t.z);
   }
-  if (l.streak.z < 1.5) {
-    let c = load_at(layer_tex, frame_px - l.origins.xy);
-    // No round trip through half floats for a nested composition in the same space.
-    if (l.lut.z == view.srgb && l.grade2.w <= 0.0) {
-      return c * k;
+  if (l.streak.z > 0.0) {
+    let travel = l.streak.xy + l.gradient.xy * frame_px.x + l.gradient.zw * frame_px.y;
+    let distance_px = length(travel);
+    if (distance_px >= 1.0) {
+      return exposed(l, frame_px, travel, distance_px) * k;
     }
-    return blend_colour(graded(l, working_colour(c, l.lut.z))) * k;
   }
+  let c = load_at(layer_tex, frame_px - l.origins.xy);
+  // No round trip through half floats for a nested composition in the same space.
+  if (l.lut.z == view.srgb && l.grade2.w <= 0.0) {
+    return c * k;
+  }
+  return blend_colour(graded(l, working_colour(c, l.lut.z))) * k;
+}
+
+fn exposed(l: LayerPrim, frame_px: vec2<f32>, travel: vec2<f32>, distance_px: f32) -> vec4<f32> {
   // motion blur: the layer averaged at copies spread evenly along its move, centred on where it is now
-  let n = i32(l.streak.z);
+  // Keep taps at most one pixel apart even at the ends of a spinning bar.
+  let span = min(distance_px, l.streak.z);
+  let delta = travel * (span / distance_px);
+  let n = i32(ceil(span)) + 1;
   let size = vec2<i32>(textureDimensions(layer_tex));
   var sum = vec4(0.0);
   for (var i = 0; i < n; i++) {
     let u = f32(i) / f32(n - 1) - 0.5;
     // past the frame's edge the layer goes on as its edge pixels (what was drawn there is not kept), so a move or
     // a blur that crosses the edge does not fade into it
-    let at = clamp(vec2<i32>(floor(frame_px - l.streak.xy * u)) - vec2<i32>(l.origins.xy), vec2(0), size - 1);
+    let at = clamp(vec2<i32>(floor(frame_px - delta * u)) - vec2<i32>(l.origins.xy), vec2(0), size - 1);
     sum += textureLoad(layer_tex, at, 0);
   }
-  return blend_colour(sum / f32(n)) * k;
+  return blend_colour(sum / f32(n));
 }
 
 // A colour grade as core/grade.ts GRADE_GLSL applies it, on display values: white balance and exposure in linear
