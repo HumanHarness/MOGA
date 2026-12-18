@@ -160,17 +160,88 @@ impl Forces {
         // Take the flights out while integrating, as the wind takes its track. A nested evaluation sees none.
         let mut kept = FLIGHTS.take();
         let flights = Flights::find(&mut kept, key, &self.turbulence, wind, first.index);
-        for (p, launch) in particles.iter_mut().zip(launches) {
-            let mark = Flight::mark(p, *launch);
-            let from = flights.resume(p.index, &mark);
-            let (offset, velocity, whole) = self.fly(p, *launch, wind, from);
+        let marks: Vec<[u64; 5]> = particles
+            .iter()
+            .zip(launches)
+            .map(|(p, launch)| Flight::mark(p, *launch))
+            .collect();
+        let from: Vec<Step> = particles
+            .iter()
+            .zip(&marks)
+            .map(|(p, mark)| flights.resume(p.index, mark))
+            .collect();
+        let runs = threads().min(particles.len() / SPLIT);
+        let whole = self.fly_all(particles, launches, &from, wind, runs);
+        for ((p, mark), whole) in particles.iter().zip(marks).zip(whole) {
             flights.keep(p.index, mark, whole);
-            p.x += offset.x;
-            p.y += offset.y;
-            p.vx += velocity.x;
-            p.vy += velocity.y;
         }
         FLIGHTS.set(kept);
+    }
+
+    /// Fly each particle from its kept step, in parallel where there are threads: on threads of their own, at the
+    /// drawing thread's priority because it waits for them. Every flight
+    /// is its own, so the split changes no number. Gives each flight's last whole step, in order.
+    ///
+    /// `runs` is how many threads to split over; 1 flies them all here.
+    fn fly_all(
+        &self,
+        particles: &mut [Particle],
+        launches: &[Vec2],
+        from: &[Step],
+        wind: &wind::History,
+        runs: usize,
+    ) -> Vec<Step> {
+        let fly = |particles: &mut [Particle], launches: &[Vec2], from: &[Step]| -> Vec<Step> {
+            let mut whole = Vec::with_capacity(particles.len());
+            for ((p, launch), from) in particles.iter_mut().zip(launches).zip(from) {
+                let (offset, velocity, step) = self.fly(p, *launch, wind, *from);
+                p.x += offset.x;
+                p.y += offset.y;
+                p.vx += velocity.x;
+                p.vy += velocity.y;
+                whole.push(step);
+            }
+            whole
+        };
+        if runs < 2 {
+            return fly(particles, launches, from);
+        }
+        // Split by the steps left to fly, not by count: the oldest flights have the most of them (all of them on a
+        // cold seek), so equal counts would leave the first thread with most of the work.
+        let hz = wind::HZ as f64;
+        let work: Vec<f64> = particles
+            .iter()
+            .zip(from)
+            .map(|(p, f)| {
+                let stride = (p.life * hz / MAX_STEPS as f64).ceil().max(1.);
+                (p.age * hz / stride - f64::from(f.done)).max(0.) + 1.
+            })
+            .collect();
+        let share = work.iter().sum::<f64>() / runs as f64;
+        let mut cuts = Vec::with_capacity(runs);
+        let mut sum = 0.;
+        for (i, w) in work.iter().enumerate() {
+            sum += w;
+            if sum >= share * (cuts.len() + 1) as f64 && cuts.len() + 1 < runs {
+                cuts.push(i + 1);
+            }
+        }
+        cuts.push(particles.len());
+        std::thread::scope(|scope| {
+            let (mut rest, mut launches, mut from, mut at) = (particles, launches, from, 0);
+            let mut handles = Vec::with_capacity(cuts.len());
+            for cut in cuts {
+                let (p, r) = std::mem::take(&mut rest).split_at_mut(cut - at);
+                let (l, lr) = launches.split_at(cut - at);
+                let (f, fr) = from.split_at(cut - at);
+                (rest, launches, from, at) = (r, lr, fr, cut);
+                handles.push(scope.spawn(move || fly(p, l, f)));
+            }
+            handles
+                .into_iter()
+                .flat_map(|h| h.join().expect("a particle flight never panics"))
+                .collect()
+        })
     }
 
     fn key(&self, id: &str) -> u64 {
@@ -274,6 +345,18 @@ impl Forces {
             }
         }
         (offset, velocity, whole)
+    }
+}
+
+/// The fewest particles worth a thread of their own: `apply` splits into runs of at least this many.
+const SPLIT: usize = 1024;
+
+/// Threads the flights can split over: one on the web, whose Wasm build has none.
+fn threads() -> usize {
+    if cfg!(target_arch = "wasm32") {
+        1
+    } else {
+        std::thread::available_parallelism().map_or(1, |n| n.get())
     }
 }
 
@@ -398,5 +481,63 @@ impl Flights {
             self.flights.resize(i + 1, None);
         }
         self.flights[i] = Some(Flight { mark, step });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flights_split_over_threads_come_out_bit_for_bit_as_on_one() {
+        let forces = Forces {
+            target: Some((Vec2::new(300., -40.), 90.)),
+            turbulence: Amplitude::Fixed(180.),
+            gravity: 60.,
+            drag: 0.4,
+            seed: 7,
+            rate: 400.,
+        };
+        let spray: Vec<Particle> = (0..3000)
+            .map(|n| Particle {
+                index: n,
+                x: 0.,
+                y: 0.,
+                born: [n as f64 % 17., 0.],
+                vx: 0.,
+                vy: 0.,
+                size: 1.,
+                age: 8. - n as f64 / 400.,
+                life: 9.,
+            })
+            .collect();
+        let launches: Vec<Vec2> = (0..3000)
+            .map(|n| Vec2::new(n as f64 % 50., -100.))
+            .collect();
+        // half of them resume from a kept step
+        let from: Vec<Step> = (0..3000)
+            .map(|n| {
+                if n % 2 == 0 {
+                    Step::default()
+                } else {
+                    Step {
+                        done: 3,
+                        offset: Vec2::new(1., 2.),
+                        velocity: Vec2::new(3., 4.),
+                    }
+                }
+            })
+            .collect();
+        let wind = wind::History::default();
+        let (mut one, mut four) = (spray.clone(), spray);
+        let a = forces.fly_all(&mut one, &launches, &from, &wind, 1);
+        let b = forces.fly_all(&mut four, &launches, &from, &wind, 4);
+        assert_eq!(one, four);
+        assert!(
+            a.iter()
+                .zip(&b)
+                .all(|(a, b)| (a.done, a.offset, a.velocity) == (b.done, b.offset, b.velocity))
+        );
+        assert_eq!(a.len(), 3000);
     }
 }

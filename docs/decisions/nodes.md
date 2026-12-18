@@ -399,6 +399,11 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
     particle plug-ins), particles here never act on each other, so a cold seek costs at most the longest life,
     not the time since the layer began: no periodic checkpoints are kept for seeks. Check with
     `cargo test --manifest-path engine/Cargo.toml -p moga-format --test particle_forces`.
+  - **Fly the flights on every core (#2085).** Flights never act on each other, so from 1,024 particles a frame's
+    flights split over as many threads as the computer has, at the drawing thread's priority since it waits for
+    them, and on one thread in the web's Wasm build. The runs are cut by the steps each has left, not by count: on
+    a cold seek the oldest flights hold most of the work. 100,000 turbulent particles living 10 s: a cold seek from
+    3.9 s to 1.3 s on four cores. Splitting changes no number (`flights_split_over_threads_come_out_bit_for_bit_as_on_one`).
   - The stage-3 nodes inside a layer, which reach the engine's picture passes. `Blur` and `Grade` first (TB6c): each
     takes exactly one picture in `in`, `<Draw>` or the effect before it, written above what takes it, and `<Output>`
     shows `<Draw>` or the last effect of that chain; the engine draws the chain as adjustments of the layer, in order
