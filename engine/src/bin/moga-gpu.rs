@@ -329,7 +329,7 @@ fn run() -> Result<(), String> {
         if items {
             let last = to.unwrap_or((comp.frames().max(1) - 1) as u64);
             for n in (from..=last).step_by(step) {
-                println!("{n} {:?}", comp.frame(n as f64 / comp.fps).items);
+                println!("{n} {:?}", comp.frame(comp.time_of(n as i64)).items);
             }
             return Ok(());
         }
