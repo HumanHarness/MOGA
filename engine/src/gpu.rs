@@ -103,6 +103,9 @@ struct LayerData {
     warp2: [f32; 4],
     /// The backdrop crop origin and whether to use soft light instead of overlay.
     backdrop: [f32; 4],
+    /// a grade's levels-and-curve table and gradient map (where each starts in the segment buffer, plus 1; 0: none)
+    /// and its threshold (negative: none)
+    tone: [f32; 4],
 }
 
 impl LayerData {
@@ -709,6 +712,17 @@ impl Renderer {
                 (at, &**c)
             })
             .collect();
+        // then the grades' tables (crate::tone): where each starts
+        let tones: Vec<usize> = prims
+            .tones
+            .iter()
+            .map(|t| {
+                let table = table.to_mut();
+                let at = table.len();
+                table.extend_from_slice(t);
+                at
+            })
+            .collect();
         // and the gradients: kind and stop count, frame pixels to the gradient's space (a b c d, e f), then each stop's
         // colour (sRGB, straight) and place; a box or path names one by where it starts, plus 1 (0: none)
         let gradients: Vec<f32> = prims
@@ -999,6 +1013,8 @@ impl Renderer {
                             l.lut_min = [c.min[0], c.min[1], c.min[2], 0.0];
                             l.lut_max = [c.max[0], c.max[1], c.max[2], 0.0];
                         }
+                        let at = |i: Option<usize>| i.map_or(0.0, |i| (tones[i] + 1) as f32);
+                        l.tone = [at(g.tone), at(g.map), g.threshold.unwrap_or(-1.0), 0.0];
                     }
                     if let Some([a, b, c, d, x, y]) = *streak {
                         l.streak = [x, y, 300., 0.];

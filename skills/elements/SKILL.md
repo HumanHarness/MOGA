@@ -245,7 +245,7 @@ A `<Layer>` holds nodes, not a tree: shapes and texts first, then `<Draw in={[re
 </Layer>
 ```
 
-- Effects and what they take: `Blur` (`radius`), `Glow` (`radius`, `color`, `opacity`), `Shadow` (`blur`, `color`, `x`, `y`, `opacity`), `Grade` with `in` (`exposure`, `contrast`, `saturation`, `temperature`, `tint`, `blur`, `lut`, `lutMix`), `Displace` (`map={ref(node)}`, `x`, `y`). Each value takes keyframes or `(t) => …`.
+- Effects and what they take: `Blur` (`radius`), `Glow` (`radius`, `color`, `opacity`), `Shadow` (`blur`, `color`, `x`, `y`, `opacity`), `Grade` with `in` (`exposure`, `contrast`, `saturation`, `temperature`, `tint`, `blur`, `lut`, `lutMix`; on display values 0–1 After Effects' Levels `inputBlack`, `inputWhite`, `gamma`, `outputBlack`, `outputWhite`, a master `curve={[[0, 0], [0.5, 0.6], [1, 1]]}`, a `threshold` that leaves black and white, and `gradientMap="linear-gradient(#0b1026, #ff5a1f 60%, #fff4d6)"` whose stops luma 0 to 1 picks from; applied in that order, before the LUT), `Displace` (`map={ref(node)}`, `x`, `y`). Each value takes keyframes or `(t) => …`.
 - To add an effect, write it after the last one with `in={ref("<that one>")}` and point Output at it; to take one out, point what took it at its `in`. A shape goes inside Draw. The chain stays whole: every effect takes the picture before it.
 - A node another node takes is not in Draw: `<Union in={[ref("a"), ref("b")]}>` (or `Subtract`, `Intersect`, `Xor`), `<Trim in={ref("p")}>`, `<Outline in={ref("t")}>`; a side input (`path`, `of`, `from`, `map`) leaves it where it is.
 - Text along a path: a `<Path id="arc" d="M 360 600 Q 960 200 1560 600" />` in the layer (not in Draw), then `path={ref("arc")}` on the `<Text>` (see text animators above).

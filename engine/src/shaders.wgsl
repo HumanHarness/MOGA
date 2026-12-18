@@ -71,6 +71,7 @@ struct LayerPrim {
   warp1: vec4<f32>,
   warp2: vec4<f32>,
   backdrop: vec4<f32>, // crop origin xy, z selects soft light
+  tone: vec4<f32>,    // a grade's levels-and-curve table and gradient map (start in segs + 1; 0: none), threshold (< 0: none)
 };
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -463,6 +464,14 @@ fn lut(l: LayerPrim, d: vec3<f32>) -> vec3<f32> {
   let x11 = mix(lut_at(l, p + vec3(0, 1, 1)), lut_at(l, p + vec3(1, 1, 1)), f.x);
   return mix(mix(x00, x10, f.y), mix(x01, x11, f.y), f.z);
 }
+// one of a grade's tables (crate::tone) at v in [0, 1], between its two nearest entries
+const TONE_SAMPLES: f32 = 1024.0;
+fn tone_at(start: f32, v: f32) -> vec4<f32> {
+  let x = clamp(v, 0.0, 1.0) * (TONE_SAMPLES - 1.0);
+  let i = min(floor(x), TONE_SAMPLES - 2.0);
+  let at = i32(start - 1.0 + i);
+  return mix(segs[at], segs[at + 1], x - i);
+}
 fn graded(l: LayerPrim, s: vec4<f32>) -> vec4<f32> {
   if (l.grade2.w <= 0.0 || s.a <= 0.0) {
     return s;
@@ -479,6 +488,18 @@ fn graded(l: LayerPrim, s: vec4<f32>) -> vec4<f32> {
   let y = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = y + (c - y) * l.grade2.y;
   var d = to_display(c);
+  // levels, the curve, the threshold and the gradient map are on display values in [0, 1], as After Effects' are
+  let luma = vec3(0.2126, 0.7152, 0.0722);
+  if (l.tone.x > 0.0) {
+    d = vec3(tone_at(l.tone.x, d.r).r, tone_at(l.tone.x, d.g).g, tone_at(l.tone.x, d.b).b);
+  }
+  if (l.tone.z >= 0.0) {
+    d = vec3(select(0.0, 1.0, dot(clamp(d, vec3(0.0), vec3(1.0)), luma) >= l.tone.z));
+  }
+  if (l.tone.y > 0.0) {
+    let m = tone_at(l.tone.y, dot(clamp(d, vec3(0.0), vec3(1.0)), luma));
+    d = mix(d, m.rgb, m.a);
+  }
   if (l.lut.y > 1.5) {
     // a LUT is display-referred (a .cube for Rec. 709 / sRGB delivery): it takes and gives display values in [0, 1],
     // so where it applies a highlight is brought within white

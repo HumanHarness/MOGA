@@ -435,8 +435,9 @@ pub struct Filter {
 }
 
 /// A colour grade, as core/grade.ts defines it: white balance and exposure in linear light, contrast about mid grey,
-/// saturation against Rec. 709 luma, back to display values, then the LUT (.cube, display values in), and `mix` (the
-/// element's opacity) mixes the graded picture over the untouched one. Neutral values change nothing.
+/// saturation against Rec. 709 luma, back to display values, then levels, the master curve, a threshold, a gradient map
+/// and the LUT (.cube, display values in), and `mix` (the element's opacity) mixes the graded picture over the untouched
+/// one. Neutral values change nothing.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Grade {
@@ -457,6 +458,27 @@ pub struct Grade {
     pub lut_mix: f64,
     #[serde(default = "one")]
     pub mix: f64,
+    /// levels, on display values (After Effects' Levels): the input range stretched to the output range, its middle
+    /// raised to 1 / gamma
+    #[serde(default)]
+    pub input_black: f64,
+    #[serde(default = "one")]
+    pub input_white: f64,
+    #[serde(default = "one")]
+    pub gamma: f64,
+    #[serde(default)]
+    pub output_black: f64,
+    #[serde(default = "one")]
+    pub output_white: f64,
+    /// the master curve: [in, out] points on display values, joined by a monotone cubic (core/grade.ts curveTable)
+    #[serde(default)]
+    pub curve: Vec<[f64; 2]>,
+    /// Rec. 709 luma at or past it is white, below it black
+    #[serde(default)]
+    pub threshold: Option<f64>,
+    /// stops (place 0 to 1, straight sRGB) that a pixel's luma picks its colour from, through each stop's alpha
+    #[serde(default)]
+    pub gradient_map: Vec<(f64, [f32; 4])>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
