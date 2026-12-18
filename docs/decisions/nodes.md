@@ -399,6 +399,12 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
     particle plug-ins), particles here never act on each other, so a cold seek costs at most the longest life,
     not the time since the layer began: no periodic checkpoints are kept for seeks. Check with
     `cargo test --manifest-path engine/Cargo.toml -p moga-format --test particle_forces`.
+  - **Keep 100,000 particle candidates (#2081).** With each flight resumed, the cap is no longer what makes a
+    turbulent spray slow, and drawing scales linearly (100,000 copies ~243 ms on lavapipe). An emitter keeps the
+    newest 100,000 candidates and `rate` accepts up to 100,000 a second, so a one-second life can fill it. A cold seek
+    still integrates every living flight from birth (~4 s for 100,000 turbulent particles living 10 s on four cores);
+    splitting that over threads needs a decision on which pool sampling may use beside the drawing thread, so it is
+    left out here.
   - The stage-3 nodes inside a layer, which reach the engine's picture passes. `Blur` and `Grade` first (TB6c): each
     takes exactly one picture in `in`, `<Draw>` or the effect before it, written above what takes it, and `<Output>`
     shows `<Draw>` or the last effect of that chain; the engine draws the chain as adjustments of the layer, in order
@@ -713,7 +719,7 @@ stroke and Trim rules apply, including `each` for a simultaneous reveal. No emit
 
 Proposed limits are safety budgets, pending profiling. Accept 1–256 seeds and a literal integer step count of
 1–1,200. Reject malformed seeds and out-of-range counts at compile time. This caps one Path at 307,200 segments.
-Retain the existing newest 10,000 particle candidates. Limit a field-driven particle to 1,200 steps (10 s of
+Retain the existing newest particle candidates (10,000, raised to 100,000 by #2081). Limit a field-driven particle to 1,200 steps (10 s of
 elapsed life). A longer declared life is allowed until a living particle would exceed that age. Then fail the
 whole consumer with the requested and allowed step counts. Leave flights without a field unrestricted by this rule.
 

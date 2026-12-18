@@ -507,7 +507,7 @@ text box, where even `w={0}` can draw glyphs.
 
 ## Particle limits in a MOGA TSX composition
 
-Each `<Emitter>` keeps the newest 10,000 particle candidates. It reads `rate` at local time zero and `life` at
+Each `<Emitter>` keeps the newest 100,000 particle candidates. It reads `rate` at local time zero and `life` at
 each birth. With animated lifetimes, fewer candidates may still be alive. Run `lint { composition }` to check
 for `particle-limit`. One warning names the emitter and a sampled frame. At capacity nothing is truncated.
 Above capacity the emitter discards older candidates first. If a bounded check of animated lifetimes cannot

@@ -4329,7 +4329,7 @@ const GLOW: &[Spec] = &[
 ];
 /// particles born and sent out (`seed` an integer, not keyed; `rate` read where it starts)
 const EMITTER: &[Spec] = &[
-    p("rate", Type::Number, true, Some((0.0, 10000.0))),
+    p("rate", Type::Number, true, Some((0.0, 100_000.0))),
     p("seed", Type::Number, false, None),
     p("x", Type::Number, true, None),
     p("y", Type::Number, true, None),
@@ -14263,7 +14263,7 @@ pub struct Particle {
 }
 
 /// Keep the newest candidates before testing each lifetime at birth.
-const PARTICLES: usize = 10_000;
+const PARTICLES: usize = 100_000;
 
 /// The particles an `<Emitter>`, or a `<Solver>` over one, has living at `t`, oldest first. Each is born at
 /// n / rate and sent from the emitter's place at its birth; a solver's gravity and drag are worked out exactly
