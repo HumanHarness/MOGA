@@ -231,8 +231,12 @@ const FLAT: f64 = 0.05;
 
 /// a path as polygons, for boolean operations and offsets
 fn contours(path: &BezPath, m: kurbo::Affine) -> Vec<Vec<[f64; 2]>> {
+    flat_contours(&(m * path.clone()), FLAT)
+}
+
+fn flat_contours(path: &BezPath, tolerance: f64) -> Vec<Vec<[f64; 2]>> {
     let mut out: Vec<Vec<[f64; 2]>> = vec![];
-    kurbo::flatten(m * path.clone(), FLAT, |el| match el {
+    kurbo::flatten(path.iter(), tolerance, |el| match el {
         kurbo::PathEl::MoveTo(p) => out.push(vec![[p.x, p.y]]),
         kurbo::PathEl::LineTo(p) => {
             if let Some(c) = out.last_mut() {
@@ -258,6 +262,15 @@ fn from_shapes(shapes: Vec<Vec<Vec<[f64; 2]>>>) -> BezPath {
         p.close_path();
     }
     p
+}
+
+/// Resolve parity before antialiasing, so even coincident edges cancel completely.
+/// The renderer strokes the original path and can still share it with a nonzero fill.
+pub fn even_odd_fill(path: &BezPath, tolerance: f64) -> BezPath {
+    use i_overlay::core::fill_rule::FillRule;
+    use i_overlay::float::simplify::SimplifyShape;
+    let contours = flat_contours(path, tolerance);
+    from_shapes(contours.simplify_shape(FillRule::EvenOdd))
 }
 
 /// the union, intersection, difference (from the first) or exclusive or of paths, each already placed
@@ -3723,6 +3736,7 @@ pub enum Type {
     Reference,
     PathData,
     Points,
+    FillRule,
     LineCap,
     LineJoin,
     BoxShadow,
@@ -3791,6 +3805,8 @@ const fn paint(name: &'static str) -> Spec {
 const PLACE: &[Spec] = &[
     p("x", Type::Number, true, None),
     p("y", Type::Number, true, None),
+    p("anchorX", Type::Number, true, Some((f64::MIN, f64::MAX))),
+    p("anchorY", Type::Number, true, Some((f64::MIN, f64::MAX))),
     // x and y together, moving along a path with its own tangents (keys only; a still position is x and y)
     p("position", Type::Motion, true, None),
     p("motionPath", Type::MotionPath, false, None),
@@ -3898,6 +3914,7 @@ const DRAW: &[Spec] = &[
     paint("fill"),
     paint("stroke"),
     p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
+    p("fillRule", Type::FillRule, false, None),
     p("lineCap", Type::LineCap, false, None),
     p("lineJoin", Type::LineJoin, false, None),
     p("miterLimit", Type::Number, false, Some((1.0, f64::MAX))),
@@ -4148,6 +4165,7 @@ const GROUP: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("clip", Type::Bool, false, None),
+    p("radius", Type::Number, true, Some((0.0, 1e5))),
     // turned in depth (PLACE's `rotateX`, `rotateY`) about its origin, the pivot `originZ` in front of (+) or behind
     // (−) the plane, seen from `perspective` away (0: no perspective); the group is drawn flat, then laid down turned
     p("perspective", Type::Number, true, Some((0.0, 1e6))),
@@ -5537,11 +5555,14 @@ impl Compiler<'_, '_> {
                 continue;
             };
             let name = name.display().to_string();
-            // a layer switch is not taken: its instance then has the parameter, not the switch
+            // Existing components can already declare these names (e.g. Pulse.radius).
+            // As with layer switches, a declared parameter wins on that instance.
             if matches!(name.as_str(), "t" | "i" | "PI")
-                || specs(Some(Kind::Group))
-                    .iter()
-                    .any(|s| s.name == name && !SWITCHES.contains(&s.name))
+                || specs(Some(Kind::Group)).iter().any(|s| {
+                    s.name == name
+                        && !SWITCHES.contains(&s.name)
+                        && !matches!(s.name, "radius" | "anchorX" | "anchorY")
+                })
             {
                 self.error(
                     "bad-params",
@@ -7281,6 +7302,23 @@ impl Compiler<'_, '_> {
         {
             self.error("camera-orient-target", "a Camera cannot follow its path and aim at a target together; remove target for orient=\"path\", or remove orient to aim at the target", e.opening_element.span, id.as_deref(), Some("orient"), None);
         }
+        if matches!(kind, Some(Kind::Row | Kind::Column))
+            && let Some(anchor) = ["anchorX", "anchorY"]
+                .into_iter()
+                .find(|k| props.contains_key(*k))
+            && let Some(origin) = ["originX", "originY"]
+                .into_iter()
+                .find(|k| props.contains_key(*k))
+        {
+            self.error(
+                "anchor-and-origin",
+                &format!("choose pixel anchors or proportional origins for this layout, found both `{anchor}` and `{origin}`"),
+                attr_span(e, anchor).unwrap_or(e.opening_element.span),
+                id.as_deref(),
+                Some(anchor),
+                Some("remove anchorX and anchorY, or remove originX and originY".into()),
+            );
+        }
         // a position and its own x or y would say two things about one place
         if let Some(Param::Path(m)) = props.get("position") {
             let sides: &[&str] = if m.dims == 3 {
@@ -7503,7 +7541,8 @@ impl Compiler<'_, '_> {
                     None
                 }
             },
-            Type::LineCap
+            Type::FillRule
+            | Type::LineCap
             | Type::TrimBy
             | Type::LineJoin
             | Type::Blend
@@ -7520,6 +7559,7 @@ impl Compiler<'_, '_> {
             | Type::Seed
             | Type::Variant => {
                 let (names, what): (&[&str], _) = match spec.ty {
+                    Type::FillRule => (&["nonzero", "evenodd"], "fillRule is nonzero or evenodd"),
                     Type::LineCap => (
                         &["butt", "round", "square"],
                         "lineCap is butt, round or square",
@@ -10497,6 +10537,7 @@ fn type_name(t: Type) -> &'static str {
         Type::Reference => "an element as ref(…)",
         Type::MotionPath => r#"a sibling Path as ref("route")"#,
         Type::PathData => "SVG path data",
+        Type::FillRule => "nonzero or evenodd",
         Type::LineCap => "butt, round or square",
         Type::TrimBy => "length or parameter",
         Type::LineJoin => "miter, round or bevel",
@@ -11970,9 +12011,21 @@ impl Node {
                 self.num("z", t, 0.0),
             ],
         );
+        let offset = |name, axis: usize| {
+            self.prop(name).map_or(0., |_| {
+                pts.iter().map(|q| q[axis]).reduce(f64::min).unwrap_or(0.) + self.num(name, t, 0.)
+            })
+        };
+        let (ax, ay) = (offset("anchorX", 0), offset("anchorY", 1));
         let world: Vec<[f64; 3]> = pts
             .iter()
-            .map(|q| [o[0] + q[0] * k, o[1] + q[1] * k, t.deep(o[2] + q[2] * kz)])
+            .map(|q| {
+                [
+                    o[0] + (q[0] - ax) * k,
+                    o[1] + (q[1] - ay) * k,
+                    t.deep(o[2] + q[2] * kz),
+                ]
+            })
             .collect();
         if world.len() < 2 {
             return vec![];
@@ -12249,9 +12302,11 @@ impl Node {
             return true;
         }
         // scaleZ alone leaves a group seen through: it stretches the depth of what it holds (`stretched`)
-        ["x", "y", "z", "rotate", "scale", "scaleX", "scaleY"]
-            .iter()
-            .any(|k| self.props.contains_key(k))
+        [
+            "x", "y", "z", "anchorX", "anchorY", "rotate", "scale", "scaleX", "scaleY",
+        ]
+        .iter()
+        .any(|k| self.props.contains_key(k))
     }
 
     /// its depth for ordering: its own z, or for a group that is not placed, that of the first of its elements that has
@@ -12307,8 +12362,7 @@ impl Node {
         key.push(self.kind as u64);
         let mut parts = Vec::with_capacity(self.children.len());
         for ch in &self.children {
-            let (path, k) = ch.geometry(t, paths);
-            let m = crate::placed(&ch.place(t), 0.0, 0.0);
+            let (path, k, m) = ch.placed_geometry(t, paths);
             key.push(k);
             key.extend(m.as_coeffs().map(f64::to_bits));
             parts.push((path, m));
@@ -12646,6 +12700,8 @@ impl Node {
         scale: f64,
     ) -> (f64, f64, f64, f64, f64) {
         let (r, s) = (self.num("rotate", t, 0.0), self.num("scale", t, 1.0));
+        let x = x - self.num("anchorX", t, 0.);
+        let y = y - self.num("anchorY", t, 0.);
         let [x, y, z] = self.turn_vector(t, [x * s, y * s, z * s * self.num("scaleZ", t, 1.0)]);
         let [tx, ty] = self.xy(t);
         let out = (
@@ -12692,8 +12748,8 @@ impl Node {
             scale: self.num("scale", t, 1.0),
             scale_x: self.num("scaleX", t, 1.0),
             scale_y: self.num("scaleY", t, 1.0),
-            anchor_x: None,
-            anchor_y: None,
+            anchor_x: self.prop("anchorX").map(|_| self.num("anchorX", t, 0.0)),
+            anchor_y: self.prop("anchorY").map(|_| self.num("anchorY", t, 0.0)),
             opacity: self.num("opacity", t, 1.0).clamp(0.0, 1.0),
         };
         let mut z = if self.screen_layer() {
@@ -12716,6 +12772,32 @@ impl Node {
                 opacity: p.opacity * seen,
                 ..p
             };
+        }
+        p
+    }
+
+    fn placed_geometry(&self, t: At, paths: &PathCache) -> (Arc<BezPath>, u64, kurbo::Affine) {
+        let (path, key) = self.geometry(t, paths);
+        let place = self.path_place(self.place(t), &path, t);
+        (path, key, crate::placed(&place, 0., 0.))
+    }
+
+    /// Geometry is drawn in path coordinates. Convert an explicit box-relative anchor to that
+    /// space, keeping the original path origin on each omitted axis. A group already starts at zero.
+    fn path_place(&self, mut p: Place, path: &BezPath, t: At) -> Place {
+        if self.kind != Kind::Group && (p.anchor_x.is_some() || p.anchor_y.is_some()) {
+            let (x, y) = match self.kind {
+                // Keep the size of the authored box even with a partial outline.
+                Kind::Rect | Kind::Ellipse => {
+                    (-self.num("w", t, 100.) / 2., -self.num("h", t, 100.) / 2.)
+                }
+                _ => {
+                    let b = kurbo::Shape::bounding_box(path);
+                    (b.x0, b.y0)
+                }
+            };
+            p.anchor_x = p.anchor_x.map(|a| x + a);
+            p.anchor_y = p.anchor_y.map(|a| y + a);
         }
         p
     }
@@ -13291,8 +13373,7 @@ impl Node {
             cam: None,
             ..t
         };
-        let (path, key) = shape.geometry(t, paths);
-        let m = crate::placed(&shape.place(t), 0.0, 0.0);
+        let (path, key, m) = shape.placed_geometry(t, paths);
         let mut k = vec![key];
         k.extend(m.as_coeffs().map(f64::to_bits));
         let key = key_of(&k);
@@ -13303,6 +13384,22 @@ impl Node {
     /// before transforms), and where its centre is from where it is placed (a group's box starts at its place, a path
     /// sits where its points are).
     fn extent(&self, t: At, cx: &Cx) -> ([f64; 2], [f64; 2]) {
+        let (size, mut centre) = self.unanchored_extent(t, cx);
+        for (i, name) in ["anchorX", "anchorY"].iter().enumerate() {
+            if self.prop(name).is_some() {
+                let anchor = self.num(name, t, 0.);
+                centre[i] = match self.kind {
+                    Kind::Group | Kind::Repeat | Kind::Instances | Kind::Units => {
+                        centre[i] - anchor
+                    }
+                    _ => size[i] / 2. - anchor,
+                };
+            }
+        }
+        (size, centre)
+    }
+
+    fn unanchored_extent(&self, t: At, cx: &Cx) -> ([f64; 2], [f64; 2]) {
         let wh = |d: f64| [self.num("w", t, d), self.num("h", t, d)];
         match self.kind {
             Kind::Rect | Kind::Ellipse | Kind::Image | Kind::Video | Kind::Shader | Kind::Html => {
@@ -13425,7 +13522,7 @@ impl Node {
             });
         }
         let inner = items.len();
-        self.draw(t, cx, items, projected);
+        let anchor = self.draw(t, cx, items, projected);
         if own {
             if items.len() == inner {
                 items.truncate(start);
@@ -13440,6 +13537,7 @@ impl Node {
                         id: self.id.clone(),
                         start,
                         end: items.len(),
+                        anchor,
                         container: !self.children.is_empty()
                             && !matches!(
                                 self.kind,
@@ -13503,7 +13601,8 @@ impl Node {
         style
     }
 
-    fn draw(&self, t: At, cx: &Cx, items: &mut Vec<Item>, projected: bool) {
+    /// Return the local anchor for a container's selection box while its layout is known.
+    fn draw(&self, t: At, cx: &Cx, items: &mut Vec<Item>, projected: bool) -> [f64; 2] {
         let place = self.place(t);
         match self.kind {
             // a plain rounded rectangle is drawn by its distance field, not as a path
@@ -13527,7 +13626,7 @@ impl Node {
             }
             Kind::Path if self.points().is_some() && t.cam.is_some() && !self.fixed() => {
                 let Some(stroke) = self.color("stroke", t) else {
-                    return;
+                    return [0.; 2];
                 };
                 let opacity = self.num("opacity", t, 1.0).clamp(0.0, 1.0);
                 let own = self.num("blur", t, 0.0);
@@ -13564,6 +13663,7 @@ impl Node {
                         },
                         path: Arc::new(path),
                         fill: Some(stroke.clone()),
+                        even_odd: false,
                         taper: None,
                         stroke: None,
                         style: kurbo::Stroke::new(0.0),
@@ -13687,27 +13787,24 @@ impl Node {
             }),
             Kind::Row | Kind::Column => {
                 let (slots, [w, h]) = self.laid(t, cx);
-                let (s, c) = place.rotate.to_radians().sin_cos();
-                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
-                // its box from (0, 0), which `clip` keeps its children inside (CSS overflow: hidden), turned and scaled
-                // about its origin (a share of its box: CSS transform-origin), its centre where it is placed
-                let (ox, oy) = (
-                    self.num("originX", t, 0.5) * w,
-                    self.num("originY", t, 0.5) * h,
-                );
+                let anchored = place.anchor_x.is_some() || place.anchor_y.is_some();
+                // A proportional origin changes only the pivot. Move its destination by the
+                // same offset from the centre to keep the layout in place at rest.
+                let mut layout = place;
+                if !anchored {
+                    let ox = self.num("originX", t, 0.5) * w;
+                    let oy = self.num("originY", t, 0.5) * h;
+                    layout.x = place.x + ox - w / 2.;
+                    layout.y = place.y + oy - h / 2.;
+                    layout.anchor_x = Some(ox);
+                    layout.anchor_y = Some(oy);
+                }
                 let shadows = self.shadows();
                 let clip = self.bool("clip");
                 let child_clip = clip && shadows.is_some();
                 let radii = || self.corners(t).unwrap_or([self.num("radius", t, 0.0); 4]);
                 items.push(Item::Push {
-                    matrix: [
-                        c * kx,
-                        s * kx,
-                        -s * ky,
-                        c * ky,
-                        place.x + ox - w / 2.0 - (c * kx * ox - s * ky * oy),
-                        place.y + oy - h / 2.0 - (s * kx * ox + c * ky * oy),
-                    ],
+                    matrix: crate::placed(&layout, w, h).as_coeffs(),
                     opacity: place.opacity,
                     clip: (clip && !child_clip).then_some([w, h]),
                     corners: (clip && !child_clip).then(radii),
@@ -13762,12 +13859,15 @@ impl Node {
                     items.push(Item::Pop);
                 }
                 items.push(Item::Pop);
+                if anchored {
+                    return [
+                        place.anchor_x.unwrap_or(w / 2.),
+                        place.anchor_y.unwrap_or(h / 2.),
+                    ];
+                }
             }
             Kind::Group => {
                 let local = self.group_time(t);
-                // a group places its children: T(x, y) · R · S, its opacity over all of them as one
-                let (s, c) = place.rotate.to_radians().sin_cos();
-                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
                 let blend = match self.str_at("blend", t.t).as_deref() {
                     Some("multiply") => LayerBlend::Multiply,
                     Some("screen") => LayerBlend::Screen,
@@ -13789,7 +13889,7 @@ impl Node {
                 let matrix = if through.is_some() {
                     [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
                 } else {
-                    [c * kx, s * kx, -s * ky, c * ky, place.x, place.y]
+                    crate::placed(&place, 0., 0.).as_coeffs()
                 };
                 let warp = if projected || self.screen_layer() {
                     None
@@ -13800,6 +13900,7 @@ impl Node {
                         self.num("perspective", t, 0.0),
                         self.num("originZ", t, 0.0),
                     )
+                    .map(|h| around_anchor(h, place))
                 };
                 items.push(Item::Push {
                     matrix,
@@ -13809,7 +13910,8 @@ impl Node {
                         place.opacity
                     },
                     clip,
-                    corners: None,
+                    corners: clip
+                        .and_then(|_| self.prop("radius").map(|_| [self.num("radius", t, 0.); 4])),
                     grade: None,
                     blend,
                     blend_space: match self.prop(SRGB) {
@@ -13848,12 +13950,10 @@ impl Node {
             Kind::Instances => {
                 // its node at each particle living at t, around its place; each copy reads its particle's index as `i`
                 let (Some(points), Some(of)) = (self.children.first(), self.children.get(1)) else {
-                    return;
+                    return [0.; 2];
                 };
-                let (s, c) = place.rotate.to_radians().sin_cos();
-                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
                 items.push(Item::Push {
-                    matrix: [c * kx, s * kx, -s * ky, c * ky, place.x, place.y],
+                    matrix: crate::placed(&place, 0., 0.).as_coeffs(),
                     opacity: place.opacity,
                     clip: None,
                     corners: None,
@@ -13941,12 +14041,10 @@ impl Node {
                     .split_first()
                     .filter(|(s, _)| s.kind == Kind::Text)
                 else {
-                    return;
+                    return [0.; 2];
                 };
-                let (s0, c0) = place.rotate.to_radians().sin_cos();
-                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
                 items.push(Item::Push {
-                    matrix: [c0 * kx, s0 * kx, -s0 * ky, c0 * ky, place.x, place.y],
+                    matrix: crate::placed(&place, 0., 0.).as_coeffs(),
                     opacity: place.opacity,
                     clip: None,
                     corners: None,
@@ -14070,6 +14168,7 @@ impl Node {
             }
             Kind::Repeat => self.repeat(place, t, cx, items),
         }
+        [place.anchor_x.unwrap_or(0.), place.anchor_y.unwrap_or(0.)]
     }
 }
 
@@ -14143,8 +14242,7 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
                         cam: None,
                         ..at
                     };
-                    let (path, key) = shape.geometry(shape_at, paths);
-                    let m = crate::placed(&shape.place(shape_at), 0.0, 0.0);
+                    let (path, key, m) = shape.placed_geometry(shape_at, paths);
                     let mut k = vec![key];
                     k.extend(m.as_coeffs().map(f64::to_bits));
                     let births = births
@@ -14754,6 +14852,20 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
     if flat.is_some() {
         items.push(Item::Pop);
     }
+}
+
+/// A group's matrix already places its anchor. Apply its local perspective about that same
+/// point by conjugating the warp with the translation to the anchor.
+fn around_anchor(mut h: [f64; 9], place: Place) -> [f64; 9] {
+    let (x, y) = (place.anchor_x.unwrap_or(0.), place.anchor_y.unwrap_or(0.));
+    for row in h.chunks_exact_mut(3) {
+        row[2] -= x * row[0] + y * row[1];
+    }
+    for col in 0..3 {
+        h[col] += x * h[6 + col];
+        h[3 + col] += y * h[6 + col];
+    }
+    h
 }
 
 /// A plane turned in depth about its origin and seen in perspective, as a projective map of the plane (row by row):
@@ -17396,8 +17508,8 @@ export default (
                 t: 0.5,
                 ..At::default()
             };
-            let (path, _) = shape.geometry(at, &paths);
-            let births = Flat::new(&(crate::placed(&shape.place(at), 0.0, 0.0) * (*path).clone()));
+            let (path, _, m) = shape.placed_geometry(at, &paths);
+            let births = Flat::new(&(m * (*path).clone()));
             let living = particles(e, at, &paths);
             assert!(living.len() > 500, "{}", living.len());
             for p in &living {

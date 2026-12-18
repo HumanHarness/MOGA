@@ -21,10 +21,8 @@ fn push(matrix: [f64; 6], opacity: f64) -> Item {
 
 impl Node {
     pub(super) fn repeat(&self, place: Place, t: At, cx: &Cx, items: &mut Vec<Item>) {
-        let (s, c) = place.rotate.to_radians().sin_cos();
-        let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
         items.push(push(
-            [c * kx, s * kx, -s * ky, c * ky, place.x, place.y],
+            crate::placed(&place, 0., 0.).as_coeffs(),
             place.opacity,
         ));
         let count = self.num("count", t, 1.0).round().clamp(0.0, 100_000.0) as usize;

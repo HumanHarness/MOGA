@@ -610,7 +610,7 @@ impl Painter {
             taper: usize,
         }
         let mut shared: HashMap<
-            (usize, Option<StrokeKey>, i32),
+            (usize, Option<StrokeKey>, i32, bool),
             ((u32, u32), (u32, u32)),
             std::hash::BuildHasherDefault<format::Fx>,
         > = HashMap::default();
@@ -861,6 +861,7 @@ impl Painter {
                     place,
                     taper,
                     path,
+                    even_odd,
                     fill,
                     stroke,
                     style,
@@ -911,9 +912,16 @@ impl Painter {
                         // Repeated copies share one immutable taper for the lifetime of this frame.
                         taper: taper.as_ref().map_or(0, |t| Arc::as_ptr(t) as usize),
                     });
-                    let key = (Arc::as_ptr(path) as usize, outline, bucket);
+                    let parity = *even_odd && fill.is_some();
+                    let key = (Arc::as_ptr(path) as usize, outline, bucket, parity);
                     let (f, s) = *shared.entry(key).or_insert_with(|| {
-                        let f = flatten_tol(path, tol, false, &mut out.segments);
+                        let region = parity.then(|| format::even_odd_fill(path, tol));
+                        let f = flatten_tol(
+                            region.as_ref().unwrap_or(path),
+                            tol,
+                            false,
+                            &mut out.segments,
+                        );
                         let s = if stroke.is_none() {
                             (0, 0)
                         } else {

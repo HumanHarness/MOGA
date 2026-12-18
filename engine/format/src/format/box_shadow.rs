@@ -31,8 +31,9 @@ impl Node {
         let path = self.geometry(t, cx.paths).0;
         let fill = self.color("fill", t);
         let stroke = self.color("stroke", t);
-        let geometry = |place, path, fill, stroke| Item::Geometry {
-            place,
+        let geometry = |place, path: Arc<BezPath>, fill, stroke| Item::Geometry {
+            place: self.path_place(place, &path, t),
+            even_odd: matches!(self.prop("fillRule"), Some(Param::Fixed(Value::Str(s))) if s == "evenodd"),
             path,
             taper: match self.prop("taper") {
                 Some(Param::Fixed(Value::Taper(t))) if t.active() => Some(t.clone()),

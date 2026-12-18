@@ -25,9 +25,9 @@ impl Node {
             cam: None,
             ..at
         };
-        let place = route.place(t);
-        let transform = crate::placed(&place, 0., 0.);
         let (path, _) = route.geometry(t, &PathCache::default());
+        let place = route.path_place(route.place(t), &path, t);
+        let transform = crate::placed(&place, 0., 0.);
         let u = self.num("motionProgress", t, 0.).clamp(0., 1.);
         let sample = |line: &Flat| line.at_length(u * line.length()).map(|(p, _)| p);
         let origin = path
