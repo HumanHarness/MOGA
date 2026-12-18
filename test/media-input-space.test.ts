@@ -234,3 +234,18 @@ test('without a config the camera is read by its built-in interpretation', async
   const id = detectedAs(ctx.project.dir, 'applelog');
   assert.equal(await readDetectedInConfig(ctx.project.dir, id), 'applelog');
 });
+
+test("project_colour lists the spaces a file can be read in, and media_look hands a page a file's look", async () => {
+  const ctx = await project();
+  const c = await run(ctx, 'project_colour');
+  const inputs = (c.inputs as { name: string }[]).map((i) => i.name);
+  assert.ok(inputs.includes('Camera Log') && inputs.includes('ACEScg'), JSON.stringify(inputs));
+  assert.ok(!inputs.includes('Raw'), 'a data space holds no colour');
+  assert.equal(await run(ctx, 'media_look', { media: 'media/ramp.png' }), null);
+  await run(ctx, 'interpret_media', { media: 'media/ramp.png', colour: 'ocio:Camera Log' });
+  const look = await run(ctx, 'media_look', { media: 'media/ramp.png' });
+  assert.deepEqual({ key: look.key, cube: look.cube }, await lookOf(ctx.project.dir, 'ocio:Camera Log').then((l) => ({ key: l!.key, cube: l!.cube })));
+  // a built-in interpretation's table the page finds by its id
+  await run(ctx, 'interpret_media', { media: 'media/ramp.png', colour: 'logc4-awg4' });
+  assert.deepEqual(await run(ctx, 'media_look', { media: 'media/ramp.png' }), { key: 'logc4-awg4', camera: true });
+});

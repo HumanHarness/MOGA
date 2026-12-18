@@ -1,5 +1,5 @@
 import { t as tr } from 'nsh/i18n';
-import { interpretation } from '../../core/colour-interpretations.ts';
+import { CONFIG_SPACE, configSpaceOf, interpretation } from '../../core/colour-interpretations.ts';
 import { Picker } from '../ui/select';
 import { choices } from '../../core/tsx-inputs.ts';
 import { Text, View, signal, untracked } from 'nsh';
@@ -8,7 +8,7 @@ import type { propertyControl } from './tsx-keys';
 import { setParam, filtered, focusParam, params, shown, type Param } from './params';
 import { tsxState } from './tsx-open';
 import { findLayer } from './tsx-pick';
-import { mediaColour } from './media-colour';
+import { inputSpaces, mediaColour } from './media-colour';
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 import { keyAt, sourceOf, valueAt, valueOf, type Value } from '../../core/tsx-values.ts';
 import { holdTsx, setTsx, tsxDraft, type TsxValueAt } from './held-tsx';
@@ -56,8 +56,17 @@ function logTitle(node: string, value: string) {
     const preset = file && file.kind === 'text' ? mediaColour(file.text) : undefined;
     return tr('attr.log_inherit') + (preset ? ' · ' + preset.name : '');
   }
+  const space = configSpaceOf(value);
+  if (space !== undefined) return `${space} · ${tr('library.log_config')}`;
   const preset = interpretation(value);
   return preset ? preset.maker + ' · ' + preset.name : value;
+}
+
+/** A layer's logPreset choices: inherit and the built-in interpretations, the project's colour configuration's spaces,
+ * and what it names now if neither lists it (a space the config no longer has). */
+function logChoices(now: string): string[] {
+  const all = [...choices.logPreset!, ...inputSpaces().map((n) => CONFIG_SPACE + n)];
+  return all.includes(now) ? all : [...all, now];
 }
 
 export function Field(props: {
@@ -160,7 +169,11 @@ export function Field(props: {
         label={name}
         size="sm"
         testID={props.id + '-choice'}
-        items={choices[name]!.map((value) => ({ title: name === 'logPreset' ? logTitle(props.at.node, value) : value, value }))}
+        items={
+          name === 'logPreset' && v.kind === 'text'
+            ? logChoices(v.text).map((value) => ({ title: logTitle(props.at.node, value), value }))
+            : choices[name]!.map((value) => ({ title: value, value }))
+        }
         value={!props.param && v.kind === 'text' ? v.text : String(read())}
         onChange={(t) => (keyed ? write(t) : props.source(sourceOf({ kind: 'text', text: t })))}
       />

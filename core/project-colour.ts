@@ -55,6 +55,8 @@ export type ProjectColour =
       workingSpace?: WorkingSpace;
       /** every colour space, and why each that cannot be the working space cannot */
       choices?: { name: string; ok: boolean; why?: string }[];
+      /** the spaces a video or picture can be read in (interpret_media ocio:<space>), with their family */
+      inputs?: { name: string; family: string }[];
       /** the copy does not read, or its working space no longer works, with what to do */
       problem?: ColourConfigFault & { recovery: string };
     };

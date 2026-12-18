@@ -681,7 +681,7 @@ refused with the selections it breaks, before anything is written.
 ## 8. A file's input colour space from the config
 
 <a id="input-space"></a>
-_Accepted (2026-12-18, #2004); engine and operations built. `moga_format::ocio::Config::input`
+_Accepted (2026-12-18, #2004); built, with the Studio's choices (`studio/features/media-colour.tsx`). `moga_format::ocio::Config::input`
 (`engine/format/src/ocio/input.rs`), `engine/src/media/inputs.rs`, `ops/input-look.ts`._
 
 In a project with a colour configuration, a video or picture can be read in one of the config's colour spaces instead
@@ -717,6 +717,13 @@ lives in the same places and the same operations take it:
   the tens of 255ths between two cameras). Matched by what each draws, not by names, which configs write as they like;
   with no match, or more than one, the built-in interpretation stays, because a guess between two is a choice the
   person did not make. A reimport keeps whatever was chosen.
+- **In the Studio.** The preview's curve picker and the library's menu list the config's input spaces
+  (`project_colour` `inputs`) before the built-in curves, the camera the file's metadata named marked among them, so
+  going back to it is one choice; a space the config no longer has still shows as what the file names. A layer's
+  `logPreset` field lists the same spaces. The import's notice names both the camera the metadata said and the
+  config space it is read in. "Hold for original" shows the file's own colours in the preview only. The web version's
+  reference preview draws frames itself, so it is handed the look (`media_look`: its key, whether it reads codes, and
+  a config space's table as .cube text) and reads a non-camera space from the decoded picture, as its stills do.
 - **Packages and sync.** A package carries a built-in interpretation, never an `ocio:` one (it means nothing outside
   this project). media.json syncs as before, so a second device reads the same choice with the config copy it already
   syncs.

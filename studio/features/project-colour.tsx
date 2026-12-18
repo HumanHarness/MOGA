@@ -13,6 +13,7 @@ import { Picker } from '../ui/select';
 import { here, scoped } from '../scope';
 import { pickConfigInBrowser, pickFolder } from './folder';
 import { Labeled } from './account';
+import { heardProjectColour } from './media-colour';
 
 const colour = scoped<ProjectColour | null>(null);
 const busy = scoped(false);
@@ -33,7 +34,11 @@ async function act(call: () => Answer, w = here()) {
   const next = call();
   try {
     const c = await next;
-    if (current()) w.run(() => colour.set(c));
+    if (current())
+      w.run(() => {
+        colour.set(c);
+        heardProjectColour(c);
+      });
   } catch (e) {
     if (current()) error.of(w).set((e as Error).message);
   } finally {

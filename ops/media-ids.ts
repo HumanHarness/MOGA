@@ -4,11 +4,11 @@
 // video linked where it is. The stage, renders and bundles see the file's current path (resolveMedia); a document
 // read with an old path (/media/x.webp) gets the file's id (mediaIds), written by its next edit. A file moved outside
 // MOGA is found again by its size and hash under media/ (a linked video that moved is relinked: relink_reference).
-import { CONFIG_SPACE, configSpaceFor, configSpaceOf, lookOf, type Look } from './input-look.ts';
+import { configSpaceFor, lookOf, type Look } from './input-look.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { interpretation } from '../core/colour-interpretations.ts';
+import { CONFIG_SPACE, configSpaceOf, interpretation } from '../core/colour-interpretations.ts';
 import type { MediaInfo } from './media-meta.ts';
 import { relPath } from './rel.ts';
 import { coded } from '../core/error-code.ts';
