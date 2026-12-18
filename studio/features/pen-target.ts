@@ -28,14 +28,15 @@ function placement(el: TsxEl, t: number, tokens: () => Tokens): Mat | null {
   return m.every(Number.isFinite) ? m : null;
 }
 
-export function pickedPath(tree: TsxTree, pick: TsxPick) {
+export function pickedPath(tree: TsxTree, pick: TsxPick, includeShapes = false) {
+  const matches = (c: TsxEl) => c.tag === 'Path' || (includeShapes && ['Rect', 'Ellipse', 'Polygon', 'Star'].includes(c.tag));
   if (pick.kind !== 'layer' && pick.kind !== 'node') return null;
   const root = tree.root[0]!,
     layer = root.children.find((c) => c.id === pick.layer);
   if (!layer) return null;
-  const paths = layer.children.filter((c) => c.tag === 'Path');
+  const paths = layer.children.filter(matches);
   const node =
-    pick.kind === 'node' ? paths.find((c) => c.id === pick.node) : layer.tag === 'Path' ? layer : layer.tag === 'Layer' && paths.length === 1 ? paths[0] : null;
+    pick.kind === 'node' ? paths.find((c) => c.id === pick.node) : matches(layer) ? layer : layer.tag === 'Layer' && paths.length === 1 ? paths[0] : null;
   return node ? { root, layer, node } : null;
 }
 

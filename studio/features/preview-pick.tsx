@@ -9,7 +9,7 @@ import { scoped } from '../scope';
 import { Segmented } from '../ui/tabs';
 
 export type CameraToolName = 'select' | 'orbit' | 'pan' | 'dolly';
-export const cameraTool = scoped<CameraToolName | 'pen'>('select');
+export const cameraTool = scoped<CameraToolName | 'pen' | 'shape'>('select');
 export type PickToolName = 'box' | 'lasso' | 'hand';
 export const pickTool = signal<PickToolName>('box');
 void Storage.getItem('moga.pickTool').then((v) => (v === 'box' || v === 'lasso') && pickTool.set(v));
