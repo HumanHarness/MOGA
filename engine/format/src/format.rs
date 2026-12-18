@@ -3700,6 +3700,7 @@ pub enum Type {
     Bool,
     Layout,
     Transition,
+    Reference,
     PathData,
     Points,
     LineCap,
@@ -3738,6 +3739,7 @@ pub enum Type {
 struct Spec {
     /// The renderer can lay a gradient over this colour's box.
     gradient: bool,
+    geometric: bool,
     name: &'static str,
     ty: Type,
     /// can be keyframed
@@ -3751,6 +3753,7 @@ const COMPONENT_CONST: Spec = p("const", Type::Number, true, None);
 const fn p(name: &'static str, ty: Type, keys: bool, range: Option<(f64, f64)>) -> Spec {
     Spec {
         gradient: false,
+        geometric: false,
         name,
         ty,
         keys,
@@ -4174,11 +4177,15 @@ const CAMERA: &[Spec] = &[
     p("start", Type::Number, false, None),
     p("duration", Type::Number, false, Some((0.0, 86400.0))),
     p("lens", Type::Number, true, Some((0.0, 1e6))),
-    p("zoom", Type::Number, true, Some((0.0, 1e3))),
+    Spec {
+        geometric: true,
+        ..p("zoom", Type::Number, true, Some((0.0, 1e3)))
+    },
     p("roll", Type::Number, true, None),
     p("aperture", Type::Number, true, Some((0.0, 1e3))),
     // the distance in focus, px from the eye along the view axis (After Effects' Focus Distance; default `lens`)
     p("focusDistance", Type::Number, true, Some((0.0, 1e7))),
+    p("focusOn", Type::Reference, false, None),
     // motion blur for everything it sees: how long the shutter is open, in degrees of a frame (180: half a frame)
     p("shutter", Type::Number, false, Some((0.0, 720.0))),
 ];
@@ -4768,7 +4775,7 @@ fn compile_file(
         tracks_read: 0,
         abouts: vec![],
         emitters: HashMap::new(),
-        parents: HashMap::new(),
+        reference_spans: HashMap::new(),
         measures: vec![],
         instance_inputs: HashMap::new(),
         nested: Default::default(),
@@ -4939,9 +4946,9 @@ struct Compiler<'s, 'r> {
     /// the clips elements are in, innermost last: (start, duration) in seconds, which an expression reads as `start`
     /// and `duration`
     clip: Vec<(f64, f64)>,
-    /// where each element's `parent` is written, by element id, for what `settle` finds wrong with it
-    parents: HashMap<String, Span>,
     emitters: HashMap<String, Span>,
+    /// Where a parent or focus reference is written, for diagnostics after settling.
+    reference_spans: HashMap<String, Span>,
     /// every `depthOf` and `positionOf` written, checked once the composition's ids are all known (`check_measures`)
     measures: Vec<Measured>,
     instance_inputs: HashMap<String, Props>,
@@ -5655,6 +5662,7 @@ impl Compiler<'_, '_> {
             .iter()
             .map(|d| Spec {
                 gradient: false,
+                geometric: false,
                 name: d.name,
                 ty: d.ty,
                 keys: matches!(d.ty, Type::Number | Type::Bool | Type::String | Type::Color),
@@ -5767,8 +5775,40 @@ impl Compiler<'_, '_> {
         })
     }
 
-    /// What can be known only once the whole composition is read, in every container: a lens written in mm in px of
-    /// its width, and each layer's `parent` found among its container's layers (a chain followed, a cycle refused).
+    /// A focus target must be reachable by `within` from this camera. Check the qualified
+    /// ids after component expansion, then include the reference in cycle detection.
+    fn check_focus(&mut self, c: &Node, id: &str, siblings: &[Node]) {
+        fn reachable(nodes: &[Node], id: &str) -> bool {
+            nodes
+                .iter()
+                .any(|n| n.id == id || (n.kind == Kind::Group && reachable(&n.children, id)))
+        }
+        let span = self
+            .reference_spans
+            .get(&format!("{}/focusOn", c.id))
+            .copied()
+            .unwrap_or_default();
+        if !reachable(siblings, id) {
+            self.error(
+                "unknown-ref",
+                &format!("no element named \"{id}\" in this camera's container"),
+                span,
+                Some(&c.id),
+                Some("focusOn"),
+                None,
+            );
+            return;
+        }
+        self.measures.push(Measured {
+            el: c.id.clone(),
+            param: "focusOn",
+            id: Arc::from(id),
+            depth: false,
+            layout: false,
+            span,
+        });
+    }
+
     /// Each `depthOf` and `positionOf` names an element of the composition, and none reads, through others, where its
     /// own element is (an element placed by where it is placed, or a camera aimed by depths it gives itself).
     fn check_measures(&mut self, nodes: &[Node]) {
@@ -5794,7 +5834,7 @@ impl Compiler<'_, '_> {
             .filter(|n| n.kind == Kind::Camera)
             .map(|n| n.id.as_str())
             .collect();
-        // where a camera is and looks; its other parameters (focus, zoom, blur) move nothing a measure reads
+        // Measures of camera pose depend only on these parameters. Explicit focusOn references also form edges.
         const POSE: [&str; 8] = [
             "x", "y", "z", "lens", "target", "rotateX", "rotateY", "parent",
         ];
@@ -5825,7 +5865,9 @@ impl Compiler<'_, '_> {
                 );
                 continue;
             }
-            if m.el.is_empty() || (is_camera(&m.el) && !POSE.contains(&m.param)) {
+            if m.el.is_empty()
+                || (is_camera(&m.el) && m.param != "focusOn" && !POSE.contains(&m.param))
+            {
                 continue;
             }
             let e = edges.entry(m.el.clone()).or_default();
@@ -5900,6 +5942,8 @@ impl Compiler<'_, '_> {
         }
     }
 
+    /// What can be known only once the whole composition is read, in every container: a lens written in mm in px of
+    /// its width, and each layer's `parent` found among its container's layers (a chain followed, a cycle refused).
     fn settle(&mut self, nodes: &mut [Node], width: f64) {
         for n in nodes.iter_mut() {
             if let Some(Param::Fixed(Value::Str(mm))) = n.props.get("lens")
@@ -5909,6 +5953,11 @@ impl Compiler<'_, '_> {
                     .insert("lens", Param::Fixed(Value::Num(width * mm / 36.0)));
             }
             self.settle(&mut n.children, width);
+        }
+        for c in nodes.iter().filter(|n| n.kind == Kind::Camera) {
+            if let Some(Param::Fixed(Value::Str(id))) = c.props.get("focusOn") {
+                self.check_focus(c, id, nodes);
+            }
         }
         let named = |n: &Node| match n.props.get("parent") {
             Some(Param::Fixed(Value::Str(p))) => Some(p.clone()),
@@ -5934,7 +5983,7 @@ impl Compiler<'_, '_> {
                         .filter(|i| !i.is_empty())
                         .collect();
                     let span = self
-                        .parents
+                        .reference_spans
                         .get(&format!("{}/parent", nodes[at].id))
                         .copied()
                         .unwrap_or_default();
@@ -5951,7 +6000,7 @@ impl Compiler<'_, '_> {
                         .map(|&c| nodes[c].id.as_str())
                         .collect();
                     let span = self
-                        .parents
+                        .reference_spans
                         .get(&format!("{}/parent", nodes[at].id))
                         .copied()
                         .unwrap_or_default();
@@ -7020,6 +7069,7 @@ impl Compiler<'_, '_> {
                 };
                 Spec {
                     gradient: false,
+                    geometric: false,
                     name: intern(&name),
                     ty: if colour { Type::Color } else { Type::Number },
                     keys: true,
@@ -7096,6 +7146,7 @@ impl Compiler<'_, '_> {
                     };
                 Spec {
                     gradient: false,
+                    geometric: false,
                     name: intern(&name),
                     ty,
                     keys: ty != Type::String,
@@ -7111,7 +7162,7 @@ impl Compiler<'_, '_> {
             else {
                 let names: Vec<&str> = specs.iter().map(|s| s.name).collect();
                 let suggestion = (name == "focus" && names.contains(&"focusDistance"))
-                    .then(|| "a camera focuses `focusDistance` px ahead of its eye (After Effects' Focus Distance); to follow an element, key it to `depthOf(\"id\")`".to_owned())
+                    .then(|| "a camera focuses `focusDistance` px ahead of its eye (After Effects' Focus Distance); to follow an element, use `focusOn={ref(\"id\")}`".to_owned())
                     .or_else(|| closest(&name, &names).map(|n| format!("did you mean `{n}`?")))
                     .or_else(|| Some(format!("<{tag}> takes {}", names.join(", "))));
                 self.error(
@@ -7190,6 +7241,7 @@ impl Compiler<'_, '_> {
                 for (n, e) in arr.elements.iter().enumerate() {
                     let part = Spec {
                         gradient: false,
+                        geometric: false,
                         name: intern(&format!("{name}{VECTOR_SEP}{n}")),
                         ty: Type::Number,
                         keys: true,
@@ -7251,6 +7303,19 @@ impl Compiler<'_, '_> {
             }
         }
         if kind == Some(Kind::Camera)
+            && props.contains_key("focusOn")
+            && props.contains_key("focusDistance")
+        {
+            self.error(
+                "camera-focus-conflict",
+                "choose either focusOn or focusDistance on a Camera",
+                e.opening_element.span,
+                id.as_deref(),
+                Some("focusOn"),
+                None,
+            );
+        }
+        if kind == Some(Kind::Camera)
             && props.contains_key("orient")
             && props.contains_key("target")
         {
@@ -7282,14 +7347,14 @@ impl Compiler<'_, '_> {
             }
         }
         // where a reference to a sibling is written, for what `settle` finds wrong with it
-        for name in ["parent"] {
+        for name in ["parent", "focusOn"] {
             if let Some(Param::Fixed(Value::Str(_))) = props.get(name) {
                 let span = e.opening_element.attributes.iter().find_map(|a| match a {
                     JSXAttributeItem::Attribute(a) if attr_name(a) == name => Some(a.span),
                     _ => None,
                 });
                 let el = id.clone().unwrap_or_default();
-                self.parents.insert(
+                self.reference_spans.insert(
                     format!("{el}/{name}"),
                     span.unwrap_or(e.opening_element.span),
                 );
@@ -7384,7 +7449,12 @@ impl Compiler<'_, '_> {
                     }
                 }
             }
-            Type::Bool | Type::Layout | Type::Dash | Type::Marks | Type::Transition => {
+            Type::Bool
+            | Type::Layout
+            | Type::Reference
+            | Type::Dash
+            | Type::Marks
+            | Type::Transition => {
                 self.type_error(span, spec, el, &format!("\"{v}\""));
                 None
             }
@@ -7857,7 +7927,7 @@ impl Compiler<'_, '_> {
                 self.string(&text, tl.span, spec, el, path)
             }
             Expression::CallExpression(c)
-                if spec.ty == Type::Layout
+                if matches!(spec.ty, Type::Layout | Type::Reference)
                     || (spec.ty == Type::String && spec.name == "parent") =>
             {
                 let Some((target, span)) = Self::one_ref(x) else {
@@ -7870,7 +7940,8 @@ impl Compiler<'_, '_> {
                 }
                 // The composition graph writes parent={ref("rig")}. Resolve it with
                 // the same sibling and cycle checks as the literal parent="rig".
-                if spec.name == "parent" && spec.ty == Type::String {
+                if spec.ty == Type::Reference || (spec.name == "parent" && spec.ty == Type::String)
+                {
                     return Some(Param::Fixed(Value::Str(target)));
                 }
                 self.measures.push(Measured {
@@ -9963,6 +10034,7 @@ impl Compiler<'_, '_> {
             match (at, value) {
                 (Some(at), Some(value)) => {
                     let mut key = Key::new(at, value, ease);
+                    key.geometric = spec.geometric;
                     // a key whose handles are written keeps them as written, unless it says they are linked
                     key.mode = mode.unwrap_or(if input.is_some() || out.is_some() {
                         HandleMode::Broken
@@ -10459,6 +10531,7 @@ fn type_name(t: Type) -> &'static str {
         Type::Bool => "true or false",
         Type::Layout => "a layout target as ref(…)",
         Type::Transition => "a layout transition, { duration, ease } or { spring }",
+        Type::Reference => "an element as ref(…)",
         Type::PathData => "SVG path data",
         Type::LineCap => "butt, round or square",
         Type::TrimBy => "length or parameter",
@@ -11048,13 +11121,17 @@ impl Cam {
         ]
     }
 
+    fn focus_distance(&self) -> f64 {
+        self.lens + self.z - self.focus
+    }
+
     /// depth-of-field blur (px) of something at depth z (core/depth.ts lensBlur)
     fn lens_blur(&self, z: f64) -> f64 {
         if self.aperture <= 0.0 {
             return 0.0;
         }
         let d = self.lens + self.z - z;
-        let df = self.lens + self.z - self.focus;
+        let df = self.focus_distance();
         if d <= 0.0 || df <= 0.0 {
             120.0
         } else {
@@ -11096,10 +11173,10 @@ impl Comp {
     /// written, keyed or worked out, or a string or a true or false as written. None when there is no such element,
     /// or the value is of another kind (a colour over time, path data, points, a component's argument).
     pub fn value_at(&self, id: &str, attr: &str, t: f64) -> Option<serde_json::Value> {
-        fn find<'a>(nodes: &'a [Node], id: &str, at: At) -> Option<(&'a Node, At)> {
+        fn find<'a>(nodes: &'a [Node], id: &str, at: At) -> Option<(&'a Node, &'a [Node], At)> {
             nodes.iter().find_map(|n| {
                 if n.id == id {
-                    return Some((n, at));
+                    return Some((n, nodes, at));
                 }
                 let inner = if n.kind == Kind::Group {
                     n.group_time(at)
@@ -11115,7 +11192,8 @@ impl Comp {
             size: [self.width, self.height],
             ..At::default()
         };
-        let (n, at) = find(&self.nodes, id, at)?;
+        let (n, siblings, at) = find(&self.nodes, id, at)?;
+        let _scope = Scope::enter(siblings, at);
         let number = |v: f64| serde_json::Number::from_f64(v).map(serde_json::Value::Number);
         // what an instance gives a parameter is read in its own time, as what it holds reads it
         let given = self.instance_inputs.get(id).and_then(|s| s.get(attr));
@@ -11141,6 +11219,12 @@ impl Comp {
                 n.color_of(Some(p), at).map(Into::into)
             }
             Some(Param::Expr(p)) => number(p.run_unit(at.t, at.i, at.unit)),
+            None if attr == "focusDistance"
+                && n.kind == Kind::Camera
+                && n.prop("focusOn").is_some() =>
+            {
+                number(camera(n, siblings, at).focus_distance())
+            }
             None if matches!(attr, "x" | "y" | "z")
                 && matches!(n.prop("position"), Some(Param::Path(_))) =>
             {
@@ -11493,8 +11577,11 @@ impl Node {
         texts: &[TextArg],
     ) -> Param {
         match v {
-            // settle looks up a parent among the already qualified sibling ids of this instance.
-            Param::Fixed(Value::Str(id)) if k == "parent" && !id.is_empty() => {
+            // Settle resolves references among the qualified ids of this instance.
+            Param::Fixed(Value::Str(id))
+                if (k == "parent" || (self.kind == Kind::Camera && k == "focusOn"))
+                    && !id.is_empty() =>
+            {
                 Param::Fixed(Value::Str(format!("{prefix}/{id}")))
             }
             Param::Expr(p)
@@ -11622,6 +11709,11 @@ impl Node {
                 .iter()
                 .map(|(k, v)| {
                     let v = match v {
+                        Param::Fixed(Value::Str(id))
+                            if self.kind == Kind::Camera && *k == "focusOn" && own.contains(id) =>
+                        {
+                            Param::Fixed(Value::Str(format!("{id}-{n}")))
+                        }
                         Param::Expr(p) => Param::Expr(p.copied(&|id| own.contains(id), n)),
                         Param::PathOf(f) => f.map(|p| p.copied(&|id| own.contains(id), n)),
                         v => v.clone(),
@@ -14816,7 +14908,7 @@ fn camera(c: &Node, siblings: &[Node], t: At) -> Cam {
         roll += c.parent_turn(t).0;
     }
     let lens = c.num("lens", t, 0.0);
-    Cam {
+    let mut cam = Cam {
         frame: t.size,
         x: eye[0],
         y: eye[1],
@@ -14834,7 +14926,23 @@ fn camera(c: &Node, siblings: &[Node], t: At) -> Cam {
         // in focus: `focusDistance` ahead of the eye along its view axis (default `lens`: life size), as a depth
         focus: eye[2] - c.num("focusDistance", t, lens),
         axes,
+    };
+    if let Some(Param::Fixed(Value::Str(id))) = c.prop("focusOn")
+        && let Some([x, y, z]) = within(
+            siblings,
+            id,
+            At {
+                dx: 0.,
+                dy: 0.,
+                cam: None,
+                cam_prev: None,
+                ..t
+            },
+        )
+    {
+        cam.focus = cam.depth_z(x, y, z);
     }
+    cam
 }
 
 /// A `<Shader>` attribute naming one of its uniforms: `u` and a capital, digit or underscore after it (`uSpeed`,

@@ -142,13 +142,16 @@ is the final direction. In the TSX file, use `orient="path"` to follow position,
   written and the source keeps it; the Studio shows lens in mm, the angle of view
   (`2 · atan(width / 2 / lens)`) and px side by side. Keyframes on `lens` interpolate px, so a zoom moves evenly.
 - **`zoom`** stays a 2D magnification of the result (not After Effects' Zoom): a punch-in that does not change the
-  perspective.
+  perspective. Between positive keys `a` and `b` the magnification is `a * (b / a) ** u` at eased progress `u`.
+  Linear timing therefore doubles the image twice in equal time from 1× to 4×. This applies to existing TSX
+  zoom tracks too. Keep exact key values and use ordinary numeric interpolation on segments touching zero.
+  The engine samples the full ratio before the Studio rounds it for display.
 
 ### 4. Depth of field
 
 - **`focusDistance` is a number** (px from the eye along the view axis), as After Effects' Focus Distance, and
   **`aperture`** (px) as its Aperture; the Studio also shows the f-stop (`lens / aperture`) and takes either. Both
-  are keyframed like any number. With no `focusDistance` the camera is focused on the plane drawn at life size
+  are keyframed like any number. With neither `focusDistance` nor `focusOn` the camera is focused on the plane drawn at life size
   (`focusDistance = lens`, After Effects' Lock to Zoom). After Effects' `Blur Level` is left out: it only scales
   `aperture`.
 - **No `focus` attribute.** The earlier short form (a world z, or `"@id"`) is gone (revised 2026-12-12: a camera's
@@ -169,7 +172,10 @@ means writing `linear(time, 3, 3.6, a, b)` by hand. MOGA keeps the expression an
   dependency graph as `prop`): `depthOf("hero")` is that element's distance from the active camera's eye along its
   view axis (what focus needs), `positionOf("hero")` its anchor in the world (what a target needs). Both read the
   element at the time asked, so they follow it as it moves.
-- **An expression follows one element:** `focusDistance={depthOf("hero")}`. Shown, not dragged, as any expression.
+- **One subject.** `focusOn={ref("hero")}` follows the subject in this camera's container, using this camera's
+  own view axis even when another camera is filming. It leaves the aim alone. A missing subject is `unknown-ref`,
+  a reference loop is `measure-cycle`, and giving `focusDistance` as well is `camera-focus-conflict`.
+  The camera rig and value probes report the resulting `focusDistance` in pixels.
 - **A live key switches smoothly.** A key's value may be such a measure instead of a number:
 
   ```tsx

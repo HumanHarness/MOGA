@@ -27,6 +27,12 @@ test('a whole attribute never shows a fraction and steps by whole numbers', () =
   assert.equal(shownNumber(6.4, p.decimals), '6');
 });
 
+test('a camera shows zoom as a ratio and its resolved focus distance in pixels', () => {
+  assert.equal(numberKind('zoom'), 'ratio');
+  assert.equal(numberKind('focusDistance'), 'px');
+  assert.equal(numberKind('focusOn'), null);
+});
+
 test('a ratio shows finer than a pixel or an angle', () => {
   assert.ok(numberPrecision('opacity').decimals > numberPrecision('x').decimals);
   assert.ok(numberPrecision('opacity').decimals > numberPrecision('rotate').decimals);
