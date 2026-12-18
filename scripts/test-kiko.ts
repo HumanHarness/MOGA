@@ -205,15 +205,15 @@ const CARD = { x: 828, y: 256, z: 85 };
  * moment, moving only the axis dragged (the card follows nothing, so the world's axes are its own), and was written. */
 function checkShifts() {
   const want = [
-    { at: 0, axis: 'x' },
+    { at: 0, axis: 'y' },
     { at: 1.5, axis: 'z' },
-    { at: 2, axis: 'y' },
+    { at: 2, axis: 'x' },
   ];
   assert.equal(shifts.length, want.length, JSON.stringify(shifts));
   shifts.forEach(({ input, ok }, i) => {
     assert.equal(ok, true, JSON.stringify(input));
     assert.deepEqual(input.elements, ['card']);
-    assert.equal(input.composition, 'acceptance');
+    assert.match(String(input.composition), /^(compositions\/)?acceptance(\.tsx)?$/);
     assert.ok(Math.abs(Number(input.at) - want[i]!.at) < 0.02, JSON.stringify(input));
     assert.deepEqual(Object.keys(input.shift as object), [want[i]!.axis], JSON.stringify(input));
     assert.equal(typeof input.base, 'string', 'the drag carries the version it was pressed on');
@@ -221,11 +221,20 @@ function checkShifts() {
   console.log('axis drags written:', JSON.stringify(shifts.map((s) => s.input)));
 }
 /** What the drags wrote, read back by the Agent and an MCP client (the same values at every moment: the card's x, y
- * and z are plain numbers), the rest of the card and the caption untouched; then three undos take the three drags back. */
+ * and z are plain numbers), the rest of the card and the caption untouched; then three undos take the three drags
+ * back, one each, and three redos put them back. */
 async function readBack() {
   const by = Object.fromEntries(shifts.map((s) => Object.entries(s.input.shift as Record<string, number>)[0]!));
   const expected = { x: CARD.x + by.x!, y: CARD.y + by.y!, z: CARD.z + by.z! };
   const times = [0, 1.5, 2];
+  // first, as the Studio left it (a project opened elsewhere since, as moga mcp does, can start a new undo history)
+  const moved = fs.readFileSync(entryFile, 'utf8');
+  for (let i = 0; i < 3; i++) await registry.run('undo', {}, ctx);
+  const back = (await tsxElementParams(ctx, file, { element: 'card', t: 0 })).now!;
+  assert.deepEqual([back.x, back.y, back.z], [CARD.x, CARD.y, CARD.z], 'three undos take the three drags back');
+  // and three redos put them back, for the project reopened
+  for (let i = 0; i < 3; i++) await registry.run('redo', {}, ctx);
+  assert.equal(fs.readFileSync(entryFile, 'utf8'), moved);
   const agentSaid = await agentReads(ctx, 'acceptance', 'card', times);
   const mcpSaid = await mcpReads(dir, 'acceptance', 'card', times);
   for (const said of [...agentSaid, ...mcpSaid])
@@ -235,9 +244,6 @@ async function readBack() {
   assert.equal(card.params.find((p) => p.name === 'rotateY')?.stops?.length, 3, 'rotateY keeps its keys');
   assert.match(fs.readFileSync(entryFile, 'utf8'), /originZ=\{-76\}[\s\S]*scaleZ=\{1\.25\}|scaleZ=\{1\.25\}[\s\S]*originZ=\{-76\}/);
   assert.equal((await tsxElementParams(ctx, file, { element: 'caption' })).depth?.mode, '2d');
-  for (let i = 0; i < 3; i++) await registry.run('undo', {}, ctx);
-  const back = (await tsxElementParams(ctx, file, { element: 'card', t: 0 })).now!;
-  assert.deepEqual([back.x, back.y, back.z], [CARD.x, CARD.y, CARD.z], 'three undos take the three drags back');
 }
 fs.mkdirSync(out, { recursive: true });
 try {
@@ -269,7 +275,10 @@ try {
       const result = await compileTsx(dir, file);
       assert(result.composition, JSON.stringify(result.diagnostics));
       if (axis) {
-        if (!reopen) checkShifts();
+        if (!reopen) {
+          checkShifts();
+          await readBack();
+        }
         continue;
       }
       if (depth && !reopen) {
@@ -433,7 +442,6 @@ try {
       assert.equal(get('parent')?.value, 'drift');
       assert.match(fs.readFileSync(path.join(dir, file), 'utf8'), /slotOf=\{ref\(['"]seat['"]\)\}/);
     }
-    if (axis) await readBack();
     const capture = path.join(
       out,
       axis

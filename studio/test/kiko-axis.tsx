@@ -2,14 +2,18 @@
 // written and reads it back as an agent and an MCP client do). The card is picked and one arrow dragged at 0 s (the
 // orbit camera films), 1.5 s (no camera: the card sees through its own 50 mm lens) and 2 s (the detail camera); the flat
 // caption has no arrows. Only navigation and seeking use test shortcuts (kiko-entry.tsx: f8 0 s, f11 1.5 s, f10 2 s).
+// At 0 s X and Z run nearly the same way on the frame, so the drag there is along Y. Checked by hand, as the native
+// agent cannot hold a drag: Escape during a drag (the card springs back, nothing written), the middle button or the
+// Alt wheel during a drag (the arrow drag ends, written as drawn, before the camera tool's pan or dolly begins), and a
+// press on the anchor with ⌘ (the transform box moves the anchor; the arrows do not take it).
 import { open, test, expect } from 'nsh/test';
 
 const stack = (id: string) => ({ t: 'stack', id, tabs: [id] });
 /** The drags, in order: the moment's key, the axis and how far along the arrow (screen points). */
 export const AXIS_DRAGS = [
-  { key: 'f8', at: 0, axis: 'x', by: 36 },
+  { key: 'f8', at: 0, axis: 'y', by: -28 },
   { key: 'f11', at: 1.5, axis: 'z', by: 30 },
-  { key: 'f10', at: 2, axis: 'y', by: -28 },
+  { key: 'f10', at: 2, axis: 'x', by: 36 },
 ] as const;
 
 export function checkAxis(server: string, colorScheme: 'dark' | 'light', reopen: boolean) {

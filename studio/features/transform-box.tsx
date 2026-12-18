@@ -345,18 +345,22 @@ export function TransformBox(props: { width: number; area?: { x: number; y: numb
 export function AxisMarks(props: { width: number }) {
   const k = () => props.width / (previewFormat()?.width ?? 1920);
   const marks = () => (axisShown() || pulling() ? [] : (axisHandles(k())?.handles ?? []));
-  return marks().map((h) => (
-    <View
-      class="absolute"
-      style={{
-        left: (h.from[0] + 0.75 * (h.to[0] - h.from[0])) * k() - 2,
-        top: (h.from[1] + 0.75 * (h.to[1] - h.from[1])) * k() - 2,
-        width: 4,
-        height: 4,
-        pointerEvents: 'none',
-      }}
-      testID={`axis-handle-${h.axis}`}
-      accessibilityLabel={tr('preview.axis_handle', { axis: h.axis.toUpperCase() })}
-    />
-  ));
+  return (
+    <>
+      {marks().map((h) => (
+        <View
+          class="absolute"
+          style={{
+            left: (h.from[0] + 0.75 * (h.to[0] - h.from[0])) * k() - 2,
+            top: (h.from[1] + 0.75 * (h.to[1] - h.from[1])) * k() - 2,
+            width: 4,
+            height: 4,
+            pointerEvents: 'none',
+          }}
+          testID={`axis-handle-${h.axis}`}
+          accessibilityLabel={tr('preview.axis_handle', { axis: h.axis.toUpperCase() })}
+        />
+      ))}
+    </>
+  );
 }

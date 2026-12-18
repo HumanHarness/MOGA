@@ -400,7 +400,9 @@ three handle modes, named curves and springs as presets, and the source writes t
   lens), its anchor in that space, and where a step of its own x, y and z takes the anchor through the layers it
   follows (scale, depth stretch, turns, mirroring), so the arrows and the drag work in frame pixels for any camera,
   zoom, pan, clip, nesting or parent (`core/axis-handles.ts`). A press on an arrow's outer four fifths or tip takes it
-  (the nearest, the last drawn on a tie, before the box's handles and body); the anchor itself stays the box's. The
+  (the nearest, the last drawn on a tie, before the box's handles and body; where two run nearly the same way on the
+  frame, as X and Z do with a camera looking along the X axis's plane, the one on top, Z, wins); the anchor itself
+  stays the box's. The
   pointer is read back onto the axis through the camera, so the point pressed stays under the pointer's foot on the
   arrow, near or far. An axis within about 8.6° of the line of sight (pulling under 15% of the longest arrow) has no
   arrow, nor one that no change of the element's own values reaches (a zero depth stretch on the way); past the
