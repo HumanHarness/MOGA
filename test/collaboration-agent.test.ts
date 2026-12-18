@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test, after } from 'node:test';
-import { mcpTools } from '../agent/engines.ts';
+import { desktopTools, mcpTools } from '../agent/engines.ts';
 import { toolset } from '../agent/toolset.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
@@ -245,55 +245,61 @@ test('a chat turn pins the directions it wrote, finds the person’s branches an
   assert.equal(commitsAfter(p, base).length, 2, 'only the later file edit, settled by the branch link');
 });
 
-test('a chat model naming the person’s operation hears it is the person’s, as an outside client does', async (t) => {
-  const dir = project({ 'moga.json': { name: 'Refusal', format: '2.0' } });
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const ctx = createContext(dir);
-  t.after(() => ctx.renderer.close());
-  const conversation = ctx.chats.create('api', 'main').id;
-  const chat = mcpTools({ repo: REPO, projectDir: dir, conversation, turn: 'm2', system: '', prompt: '' });
-  t.after(() => chat.close());
-  const requests: [string, unknown][] = [
-    ['run', { name: 'fork_branch', input: { branch: 'Warm', base: 'x' } }],
-    ['load_tools', { names: ['adopt_branch', 'nope'] }],
-  ];
-  const answers: string[] = [];
-  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
-    const { messages } = JSON.parse(String(init.body));
-    const k = answers.length;
-    answers.push(String(messages.at(-1).content));
-    const req = requests[k];
-    return Response.json({
-      choices: [
-        {
-          message: req
-            ? {
-                role: 'assistant',
-                content: null,
-                tool_calls: [{ id: 't' + k, type: 'function', function: { name: req[0], arguments: JSON.stringify(req[1]) } }],
-              }
-            : { role: 'assistant', content: 'done' },
-        },
-      ],
+// An assignment's tools put its report_to_orchestrator before the desktop source (desktopTools): the refusal still
+// comes from MOGA's MCP server, which names an operation it does not list.
+for (const assignment of [false, true])
+  test(`a chat model naming the person’s operation hears it is the person’s, as an outside client does${assignment ? ' (an assignment)' : ''}`, async (t) => {
+    const dir = project({ 'moga.json': { name: 'Refusal', format: '2.0' } });
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const ctx = createContext(dir);
+    t.after(() => ctx.renderer.close());
+    const lead = ctx.chats.create('api', 'main');
+    const c = assignment ? ctx.chats.create('api', 'main', 'assignment', { parent: lead.id }) : lead;
+    const conversation = c.id;
+    const input = { repo: REPO, projectDir: dir, conversation, turn: 'm2', system: '', prompt: '' };
+    const chat = assignment ? desktopTools({ ...input, tools: ctx.chats.assign.reportTools(c) }) : mcpTools(input);
+    t.after(() => chat.close());
+    const requests: [string, unknown][] = [
+      ['run', { name: 'fork_branch', input: { branch: 'Warm', base: 'x' } }],
+      ['load_tools', { names: ['adopt_branch', 'nope'] }],
+    ];
+    const answers: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+      const { messages } = JSON.parse(String(init.body));
+      const k = answers.length;
+      answers.push(String(messages.at(-1).content));
+      const req = requests[k];
+      return Response.json({
+        choices: [
+          {
+            message: req
+              ? {
+                  role: 'assistant',
+                  content: null,
+                  tool_calls: [{ id: 't' + k, type: 'function', function: { name: req[0], arguments: JSON.stringify(req[1]) } }],
+                }
+              : { role: 'assistant', content: 'done' },
+          },
+        ],
+      });
     });
+    await apiTurn(
+      { url: 'https://x', key: 'k', model: 'm', provider: 'opencode-go' },
+      chat,
+      {
+        system: 's',
+        prompt: 'p',
+        conversation,
+        projectDir: dir,
+        repo: REPO,
+      } as TurnInput,
+      () => {},
+    );
+    assert.match(answers[1]!, /fork_branch is the person's/);
+    assert.doesNotMatch(answers[1]!, /no such operation/);
+    assert.match(answers[2]!, /adopt_branch is the person's/);
+    assert.match(answers[2]!, /no such operation: nope/);
   });
-  await apiTurn(
-    { url: 'https://x', key: 'k', model: 'm', provider: 'opencode-go' },
-    chat,
-    {
-      system: 's',
-      prompt: 'p',
-      conversation,
-      projectDir: dir,
-      repo: REPO,
-    } as TurnInput,
-    () => {},
-  );
-  assert.match(answers[1]!, /fork_branch is the person's/);
-  assert.doesNotMatch(answers[1]!, /no such operation/);
-  assert.match(answers[2]!, /adopt_branch is the person's/);
-  assert.match(answers[2]!, /no such operation: nope/);
-});
 
 schedules('a chat turn’s pins show what it wrote, whatever another writer does meanwhile (formal/agent TurnPin)', async (_, random, t) => {
   const src = (id: string, x: number) =>
