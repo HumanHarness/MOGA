@@ -103,3 +103,127 @@ fn a_virtual_lens_keeps_the_nested_frame_and_pivot_when_a_camera_ends() {
     assert_eq!(quad(body, 1.), live);
     assert_ne!(quad(&body.replace("originZ={-60}", ""), 1.), live);
 }
+
+#[test]
+fn camera_zoom_uses_the_eased_ratio_on_the_cameras_clock() {
+    let zoom = r#"zoom={[{at:0,value:1},{at:"60f",value:4}]}"#;
+    for lens in ["", "lens={600}"] {
+        let body = format!(
+            r##"<Group id="holder" start={{0.25}} w={{400}} h={{300}}>
+            <Camera id="cam" start="15f" x={{200}} y={{150}} {lens} {zoom}/>
+            <Rect id="subject" x={{200}} y={{150}} w={{100}} h={{60}} fill="#fff"/>
+        </Group>"##
+        );
+        let c = composition(&body);
+        for (t, expected) in [(1.75, 2.), (0.75, 1.), (2.75, 4.)] {
+            let q = c.boxes(t, &["subject"], None)[0].quad;
+            assert_eq!(q[1][0] - q[0][0], 100. * expected);
+            assert_eq!(c.value_at("cam", "zoom", t), Some(expected.into()));
+        }
+    }
+    for ease in ["linear", "in", "hold", "smooth", "bezier"] {
+        let keys = format!(r#"[{{at:0,value:4}},{{at:2,value:1,ease:"{ease}"}}]"#);
+        let c = composition(&format!(
+            r#"<Camera id="cam" zoom={{{keys}}} roll={{{keys}}}/>"#
+        ));
+        for t in [0., 0.5, 1., 1.5, 2.] {
+            let read = |k| c.value_at("cam", k, t).unwrap().as_f64().unwrap();
+            let u = (4. - read("roll")) / 3.;
+            assert!((read("zoom") - 4. * 0.25_f64.powf(u)).abs() < 1e-10);
+        }
+    }
+    let c =
+        composition(r#"<Camera id="cam" zoom={[{at:0,value:4},{at:1,value:0},{at:2,value:8}]}/>"#);
+    for (t, expected) in [(0.5, 2.), (1., 0.), (1.5, 4.)] {
+        assert_eq!(c.value_at("cam", "zoom", t), Some(expected.into()));
+    }
+}
+
+#[test]
+fn zoom_expressions_and_live_keys_use_the_same_ratio() {
+    let c = composition(
+        r#"
+        <Null id="point" x={t => 3 + t}/>
+        <Camera id="live" zoom={[{at:0,value:1},{at:2,value:positionOf("point").x}]}/>
+        <Camera id="expr" zoom={{keys:[{at:0,value:1},{at:2,value:4}],expr:(value,t) => valueAt(t)}}/>
+    "#,
+    );
+    for id in ["live", "expr"] {
+        assert_eq!(c.value_at(id, "zoom", 1.), Some(2.0.into()));
+    }
+}
+
+#[test]
+fn focus_tracks_the_subject_along_the_cameras_view_axis() {
+    let c = composition(
+        r##"
+        <Camera id="cam" start={0.5} lens={400} target={[300,0,0]} aperture={30}
+            focusOn={ref("subject")} zoom={[{at:0,value:1},{at:2,value:4}]}/>
+        <Group id="move" start={0.25}>
+            <Rect id="subject" x={t => 100*t} y={40} z={t => -50*t} w={20} h={20} fill="#fff"/>
+        </Group>
+        <Camera id="cut" start={1} lens={700}/>"##,
+    );
+    // Forward is (0.6, 0, -0.8). The subject's clock starts before the camera's.
+    for frame in [45, 15, 75] {
+        let t = c.time_of(frame);
+        let distance = 320. + 100. * (t - 0.25);
+        let local = &serde_json::to_value(c.cameras(frame)).unwrap()["cameras"][0]["local"];
+        assert!((local["focusDistance"].as_f64().unwrap() - distance).abs() < 1e-9);
+        assert_eq!(local["zoom"], c.value_at("cam", "zoom", t).unwrap());
+        assert_eq!(
+            local["focusDistance"],
+            c.value_at("cam", "focusDistance", t).unwrap()
+        );
+    }
+}
+
+#[test]
+fn bad_focus_references_are_diagnosed_at_compile_time() {
+    for (attrs, code) in [
+        (r#"focusOn={ref("gone")}"#, "unknown-ref"),
+        (r#"focusOn={ref("cam")}"#, "measure-cycle"),
+        (
+            r#"focusOn={ref("b")}/><Camera id="b" focusOn={ref("cam")}"#,
+            "measure-cycle",
+        ),
+        (
+            r#"focusOn={ref("s")} focusDistance={0}"#,
+            "camera-focus-conflict",
+        ),
+    ] {
+        let src = format!(
+            r#"export default (<Composition id="r" width={{400}} height={{300}} fps={{30}} duration={{3}}>
+            <Camera id="cam" {attrs}/><Null id="s"/>
+        </Composition>);"#
+        );
+        let out = compile(&src);
+        assert!(
+            out.diagnostics
+                .iter()
+                .any(|d| d.code == code && d.param.as_deref() == Some("focusOn")),
+            "{:?}",
+            out.diagnostics
+        );
+    }
+}
+
+#[test]
+fn zoom_loops_keep_ratios_after_a_delayed_start() {
+    for (mode, end) in [("cycle", 1.), ("pingpong", 4.)] {
+        let c = composition(&format!(
+            r#"<Camera id="cam" start="3f" zoom={{{{keys:[{{at:"0f",value:1}},{{at:"12f",value:4}}],loop:"{mode}"}}}}/>"#
+        ));
+        for (frame, zoom) in [(39, end), (9, 2.), (15, 4.), (21, 2.), (3, 1.), (27, 1.)] {
+            let value = c
+                .value_at("cam", "zoom", c.time_of(frame))
+                .unwrap()
+                .as_f64()
+                .unwrap();
+            assert!(
+                (value - zoom).abs() < 1e-10,
+                "{mode} frame {frame}: {value}"
+            );
+        }
+    }
+}

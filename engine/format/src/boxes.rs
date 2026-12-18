@@ -50,6 +50,8 @@ pub struct Mark {
     pub end: usize,
     /// whether it holds other elements (a group, a row, a component placed): its box is around what it drew
     pub container: bool,
+    /// A container places this point in its own coordinates, before measuring its children.
+    pub anchor: [f64; 2],
 }
 
 /// Each item's space to the frame: what the pushes before it multiply out to, as an affine map (the part the Studio
@@ -63,7 +65,7 @@ struct Space {
     opacity: f64,
 }
 
-fn spaces(items: &[Item]) -> Vec<Space> {
+fn spaces(items: &[Item], pick: Option<Point>) -> Vec<Space> {
     let mut stack = vec![Space {
         at: Affine::IDENTITY,
         proj: ID3,
@@ -79,14 +81,27 @@ fn spaces(items: &[Item]) -> Vec<Space> {
                 matrix,
                 opacity,
                 warp,
+                clip,
+                corners,
                 ..
             } => {
                 let m = mul3(&top.proj, &of_affine(Affine::new(*matrix)));
+                let proj = warp.as_ref().map_or(m, |h| mul3(&m, h));
+                let clipped = pick.zip(*clip).is_some_and(|(p, [w, h])| {
+                    let Some([x, y]) = inv3(&proj).and_then(|back| project(&back, p.x, p.y)) else {
+                        return true;
+                    };
+                    let r = corners
+                        .unwrap_or_default()
+                        .map(|v| v.clamp(0., w.min(h).max(0.) / 2.));
+                    !kurbo::RoundedRect::new(0., 0., w, h, (r[0], r[1], r[2], r[3]))
+                        .contains(Point::new(x, y))
+                });
                 stack.push(Space {
                     at: top.at * Affine::new(*matrix),
-                    proj: warp.as_ref().map_or(m, |h| mul3(&m, h)),
+                    proj,
                     warped: top.warped || warp.is_some(),
-                    opacity: top.opacity * opacity,
+                    opacity: if clipped { 0. } else { top.opacity * opacity },
                 })
             }
             Item::Pop => {
@@ -189,11 +204,11 @@ fn shape(item: &Item, text: &dyn Fn(&Item) -> [f64; 2]) -> Option<(Place, Rect, 
             sized(place, w, h)
         }
         Item::Geometry { place, path, .. } => {
-            // a library path is centred on its place: its own box is its bounds, its anchor the origin
+            // Translate the path and its anchor into the same box-relative coordinates.
             let b = path.bounding_box();
             let mut p = place.clone();
-            p.anchor_x = Some(-b.x0);
-            p.anchor_y = Some(-b.y0);
+            p.anchor_x = Some(place.anchor_x.unwrap_or(0.) - b.x0);
+            p.anchor_y = Some(place.anchor_y.unwrap_or(0.) - b.y0);
             let local = Affine::translate((-b.x0, -b.y0)) * (**path).clone();
             Some((p, Rect::new(0.0, 0.0, b.width(), b.height()), Some(local)))
         }
@@ -226,7 +241,7 @@ pub fn boxes(
     text: &dyn Fn(&Item) -> [f64; 2],
     units: &dyn Fn(&Item) -> Vec<[f64; 4]>,
 ) -> Vec<PreviewBox> {
-    let space = spaces(&frame.items);
+    let space = spaces(&frame.items, None);
     let screen = Rect::new(0.0, 0.0, frame.width, frame.height);
     let mut out: Vec<PreviewBox> = vec![];
     let every = marks;
@@ -272,8 +287,8 @@ pub fn boxes(
                         id: m.id.clone(),
                         w: r.width(),
                         h: r.height(),
-                        anchor_x: -r.x0,
-                        anchor_y: -r.y0,
+                        anchor_x: m.anchor[0] - r.x0,
+                        anchor_y: m.anchor[1] - r.y0,
                         matrix: coeffs(matrix),
                         quad: q,
                         parent: coeffs(space[m.start].at),
@@ -409,7 +424,7 @@ pub fn hit(
     nested: &std::collections::HashMap<String, String>,
     text: &dyn Fn(&Item) -> [f64; 2],
 ) -> Vec<Under> {
-    let space = spaces(&frame.items);
+    let space = spaces(&frame.items, Some(Point::new(x, y)));
     let keep = kept(frame, marks, solo, hidden);
     let masks = mask_shapes(&frame.items);
     let p = Point::new(x, y);
@@ -451,7 +466,10 @@ pub fn hit(
                     .is_ok_and(|outline| outline.contains(local)),
                 _ => on_outline(path, local, w / 2.0),
             },
-            (Some(path), None) => path.contains(local),
+            (Some(path), None) => match item {
+                Item::Geometry { even_odd: true, .. } => path.winding(local) % 2 != 0,
+                _ => path.contains(local),
+            },
             (None, Some(w)) => r.contains(local) && !r.inset(-w).contains(local),
             (None, None) => r.contains(local),
         };

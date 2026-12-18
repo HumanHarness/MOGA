@@ -14,6 +14,7 @@ export type Still = {
   /** words before its time in a sheet's band */
   label?: string;
   noGlyph?: string;
+  unsupportedGlyphs?: string[];
   /** a part circled on it (its own pixels), drawn as an edge in the annotation red */
   region?: { x: number; y: number; w: number; h: number };
 };

@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test, type TestContext } from 'node:test';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { branchHash } from '../core/branch-file.ts';
 import { parseFile, type Change } from '../core/sync-patch.ts';
 import { d1, r2, serve } from '../hub/local.ts';
@@ -212,7 +212,7 @@ test('snapshots omit temporary files, reject damaged content and preserve the ex
   assert.throws(() => manifestOf(dir, 'Broken'), /hash mismatch/);
 });
 
-test('a separate MCP process can fork and edit in the watched folder while the second copy is connected', async (t) => {
+test('a separate CLI process can fork and edit in the watched folder while the second copy is connected', async (t) => {
   const room = memoryRoom();
   const a = fixture();
   const base = await snapshot(a);
@@ -221,22 +221,17 @@ test('a separate MCP process can fork and edit in the watched folder while the s
   const b = project({});
   connect(t, room, b);
   await settle();
-  const client = new Client({ name: 'branch-sync-test', version: '1' });
-  await client.connect(
-    new StdioClientTransport({
-      command: process.execPath,
-      args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', a],
-      env: { MOGA_HOME: process.env.MOGA_HOME!, MOGA_KEY_STORE: 'file', MOGA_ANALYTICS: '0', MOGA_MCP_TOOLS: 'all' },
-    }),
-  );
-  t.after(() => client.close());
   const call = async (name: string, args: Record<string, unknown>) => {
-    const result = await client.callTool({ name, arguments: args });
-    const text = (result.content as { text: string }[])[0]!.text;
-    assert.ok(!result.isError, text);
-    return JSON.parse(text) as { head: string };
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      [path.join(REPO, 'cli/moga.ts'), name, '--project', a, '--input', JSON.stringify(args), '--json'],
+      {
+        env: { ...process.env, MOGA_KEY_STORE: 'file', MOGA_ANALYTICS: '0' },
+      },
+    );
+    return JSON.parse(stdout) as { head: string };
   };
-  const branch = 'MCP';
+  const branch = 'CLI';
   await call('fork_branch', { branch, base });
   const { head } = await call('set_branch_attr', { branch, expected: base, path: entry, element: 'bar', attr: 'radius', value: '{19}' });
   await t.waitFor(async () => assert.match(await read(b, branch, head), /radius=\{19\}/), { timeout: 10_000, interval: 100 });

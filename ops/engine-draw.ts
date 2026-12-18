@@ -88,6 +88,7 @@ export async function engineStills(dir: string, rel: string, frames: number[], o
   const tmp = fs.mkdtempSync(path.join(o.outDir, '.engine-'));
   // the characters a run of frames drew as boxes, said once for the run
   let noGlyph = '';
+  const glyphs = new Map<number, string[]>();
   try {
     for (const run of runsOf(frames)) {
       const r = await gpu(
@@ -110,6 +111,9 @@ export async function engineStills(dir: string, rel: string, frames: number[], o
         dir,
       );
       if (r.code) throw new Error(`moga-gpu could not draw frames ${run.from}–${run.to}: ${lastLine(r)}`);
+      for (const [, frame, note] of r.err.matchAll(/^moga-gpu: frame (\d+): not drawn: (unsupported (?:CBDT|OpenType-SVG) glyph .+)$/gm)) {
+        glyphs.set(Number(frame), [...(glyphs.get(Number(frame)) ?? []), note!]);
+      }
       for (const ch of /^moga-gpu: no face has (.+): drawn as boxes$/m.exec(r.err)?.[1] ?? '') if (!noGlyph.includes(ch)) noGlyph += ch;
     }
     return frames.map((f) => {
@@ -117,7 +121,8 @@ export async function engineStills(dir: string, rel: string, frames: number[], o
       if (!fs.existsSync(drawn)) throw new Error(`moga-gpu drew no frame ${f}`);
       const out = path.join(o.outDir, `f${String(f).padStart(5, '0')}${o.theme ? '-' + o.theme : ''}.png`);
       fs.copyFileSync(drawn, out);
-      return { frame: f, t: f / fps, file: out, ...(noGlyph ? { noGlyph } : {}) };
+      const unsupportedGlyphs = glyphs.get(f);
+      return { frame: f, t: f / fps, file: out, ...(unsupportedGlyphs ? { unsupportedGlyphs } : {}), ...(noGlyph ? { noGlyph } : {}) };
     });
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

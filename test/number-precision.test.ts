@@ -20,11 +20,24 @@ test('a pixel size shows whole when it is whole and a fraction when it has one',
   assert.ok(shownNumber(540.25, decimals).length < '540.25'.length);
 });
 
+test('anchor points use local pixels and layout origins use fractions', () => {
+  for (const axis of ['X', 'Y']) {
+    assert.equal(numberKind(`anchor${axis}`), 'px');
+    assert.equal(numberKind(`origin${axis}`), 'ratio');
+  }
+});
+
 test('a whole attribute never shows a fraction and steps by whole numbers', () => {
   const p = numberPrecision('sides', 0.01);
   assert.equal(p.decimals, 0);
   assert.ok(p.step >= 1);
   assert.equal(shownNumber(6.4, p.decimals), '6');
+});
+
+test('a camera shows zoom as a ratio and its resolved focus distance in pixels', () => {
+  assert.equal(numberKind('zoom'), 'ratio');
+  assert.equal(numberKind('focusDistance'), 'px');
+  assert.equal(numberKind('focusOn'), null);
 });
 
 test('a ratio shows finer than a pixel or an angle', () => {

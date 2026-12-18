@@ -71,17 +71,18 @@ test('desktop chat and external MCP see a peer working, its project changes and 
     external.close();
   });
   const builtIn = toolset(await chat.list());
-  assert.match(builtIn.functions().find((f) => f.function.name === 'load_tools')!.function.description!, /presence/);
-  assert.match(builtIn.load(['presence']), /local-agents/);
+  assert.doesNotMatch(builtIn.functions().find((f) => f.function.name === 'load_tools')!.function.description!, /presence/);
+  assert.equal(builtIn.has('presence'), false);
   const tools = await external.list();
-  assert.match(tools.find((f) => f.name === 'load_tools')!.description!, /presence/);
+  assert.doesNotMatch(tools.find((f) => f.name === 'load_tools')!.description!, /presence/);
   for (const client of [chat, external]) {
     const read = async (name: string, input = {}) => {
       const r = await (client === chat ? client.call(name, input) : client.call('run', { name, input }));
       assert.ok(r.ok, r.text);
       return JSON.parse(r.text);
     };
-    const active = await read('presence');
+    assert.equal((await client.call('run', { name: 'presence', input: {} })).ok, false);
+    const active = await read('search', { kind: 'participant' });
     assert.equal(active.scope, 'studio');
     assert.doesNotMatch(JSON.stringify(active), /private-/);
     assert.ok(!JSON.stringify(active).includes(conversation));
@@ -106,7 +107,8 @@ test('desktop chat and external MCP see a peer working, its project changes and 
       [['{0}', '{100}']],
     );
     assert.match(await read('history', { commit: c.id, path: file }), /x=\{100\}/);
-    assert.equal((await read('search', { kind: 'note' }))[0].text, 'Keep the pause');
+    const found = await read('search', { kind: 'note' });
+    assert.equal((found.items ?? found)[0].text, 'Keep the pause');
     assert.equal((await read('trail', { composition: 'main' })).notes[0].author, 'human');
   }
   assert.equal(head(b.ctx.project)?.id, base);
@@ -115,7 +117,7 @@ test('desktop chat and external MCP see a peer working, its project changes and 
     [],
   );
   watchPresenceRequests(b.dir, false);
-  const local = JSON.parse((await chat.call('presence', {})).text);
+  const local = JSON.parse((await chat.call('search', { kind: 'participant' })).text);
   assert.equal(local.scope, 'local-agents');
   assert.deepEqual(
     local.participants.map((p: { kind: string }) => p.kind),

@@ -481,6 +481,9 @@
       "level": 7,
       "modules": [
         "ops/registry.ts",
+        "ops/search-page.ts",
+        "ops/search-graph.ts",
+        "ops/tsx-rules.ts",
         "ops/open-chats.ts",
         "ops/market-source.ts",
         "core/operation-rpc.ts",

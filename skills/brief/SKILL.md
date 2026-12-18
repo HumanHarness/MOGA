@@ -35,7 +35,7 @@ A website to promote is `/site-promo`; a reference video to remake is `/fork`.
 - **Format:** 1080p (`width={1920} height={1080}`) at 30 fps; vertical (1080×1920) when the person says phone, Reels, TikTok, 抖音, 小红书, Shorts or stories; square (1080×1080) when asked.
 - **Language:** the film's words follow the person's language.
 - **Sound:** music and a few effects tied to the picture when the project has sound files (search kind media); never a voice unless asked.
-- **Look:** the project's tokens and taste (`taste`); a style named by the person wins.
+- **Look:** the project's tokens and `TASTE.md`; a style named by the person wins.
 
 ## 4. The brief
 

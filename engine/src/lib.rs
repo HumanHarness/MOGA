@@ -205,7 +205,7 @@ pub enum Op {
         blend_space: Option<scene::BlendSpace>,
         mask: Option<scene::MaskMode>,
         /// motion blur, in screen pixels
-        streak: Option<[f32; 2]>,
+        streak: Option<[f32; 6]>,
         /// Gaussian blur, standard deviation in screen pixels (0 none)
         blur: f32,
         /// turned in depth: from the flat layer's frame pixels to where it is seen (3 × 3, row by row)
@@ -316,13 +316,19 @@ struct HeldPicture {
     log: scene::Log,
 }
 
+#[derive(Clone)]
+enum GlyphPaint {
+    Layers(Arc<colr::ColourGlyph>),
+    Unsupported(&'static str),
+    Outline,
+}
+
 /// Fonts, text layout and the frame's primitives. Holds no GPU state, so it runs anywhere.
 pub struct Painter {
     fonts: FontContext,
     layout: LayoutContext<Rgba>,
     outlines: HashMap<GlyphKey, Arc<BezPath>>,
-    /// a glyph's colour layers (an emoji's), or None for a plain glyph: read once, as outlines are
-    colours: HashMap<GlyphKey, Option<Arc<colr::ColourGlyph>>>,
+    colours: HashMap<GlyphKey, GlyphPaint>,
     /// Where pictures and video frames come from; none draws their boxes only.
     pub media: Option<media::Media>,
     /// how many ops and segments the last frame had: the next is made that roomy, not grown as it goes
@@ -337,6 +343,7 @@ pub struct Painter {
     held: [HashMap<String, HeldPicture>; 2],
     /// the characters the last frame drew with no face that has them (as boxes), each once
     no_glyph: String,
+    unsupported_glyphs: Vec<String>,
 }
 
 impl format::Lay for Painter {
@@ -370,6 +377,7 @@ impl Painter {
             shaders: shader::Cache::default(),
             held: Default::default(),
             no_glyph: String::new(),
+            unsupported_glyphs: vec![],
         }
     }
 
@@ -594,8 +602,14 @@ impl Painter {
         &self.no_glyph
     }
 
+    /// Glyphs the face has but the engine could not draw in the last frame.
+    pub fn unsupported_glyphs(&self) -> &[String] {
+        &self.unsupported_glyphs
+    }
+
     pub fn paint(&mut self, frame: &Frame) -> (Prims, Tally) {
         self.no_glyph.clear();
+        self.unsupported_glyphs.clear();
         if let Some(m) = &mut self.media {
             m.next_frame();
         }
@@ -625,7 +639,7 @@ impl Painter {
             taper: usize,
         }
         let mut shared: HashMap<
-            (usize, Option<StrokeKey>, i32),
+            (usize, Option<StrokeKey>, i32, bool),
             ((u32, u32), (u32, u32)),
             std::hash::BuildHasherDefault<format::Fx>,
         > = HashMap::default();
@@ -722,16 +736,7 @@ impl Painter {
                         (*blur * (k[0] * k[3] - k[1] * k[2]).abs().sqrt()) as f32
                     };
                     let blur = if blur >= 0.25 { blur.min(200.0) } else { 0.0 };
-                    // in screen pixels: the move turned and scaled as the container is
-                    let streak = streak
-                        .map(|[dx, dy]| {
-                            let k = parent.as_coeffs();
-                            [
-                                (k[0] * dx + k[2] * dy) as f32,
-                                (k[1] * dx + k[3] * dy) as f32,
-                            ]
-                        })
-                        .filter(|[x, y]| x.hypot(*y) >= 1.0);
+                    let streak = streak.and_then(|motion| motion.in_frame(parent));
                     // a layer only where it changes something: each one costs a pass and a texture
                     let opens = *opacity < 1.0
                         || blend_space.is_some()
@@ -876,6 +881,7 @@ impl Painter {
                     place,
                     taper,
                     path,
+                    even_odd,
                     fill,
                     stroke,
                     style,
@@ -926,9 +932,16 @@ impl Painter {
                         // Repeated copies share one immutable taper for the lifetime of this frame.
                         taper: taper.as_ref().map_or(0, |t| Arc::as_ptr(t) as usize),
                     });
-                    let key = (Arc::as_ptr(path) as usize, outline, bucket);
+                    let parity = *even_odd && fill.is_some();
+                    let key = (Arc::as_ptr(path) as usize, outline, bucket, parity);
                     let (f, s) = *shared.entry(key).or_insert_with(|| {
-                        let f = flatten_tol(path, tol, false, &mut out.segments);
+                        let region = parity.then(|| format::even_odd_fill(path, tol));
+                        let f = flatten_tol(
+                            region.as_ref().unwrap_or(path),
+                            tol,
+                            false,
+                            &mut out.segments,
+                        );
                         let s = if stroke.is_none() {
                             (0, 0)
                         } else {
@@ -2086,23 +2099,9 @@ impl Painter {
                         size: r.font_size().to_bits(),
                         coords: coords.clone(),
                     };
-                    let colour = self
-                        .colours
-                        .entry(key.clone())
-                        .or_insert_with(|| {
-                            colr::colour_glyph(
-                                font.data.as_ref(),
-                                font.index,
-                                gid,
-                                r.font_size(),
-                                &coords,
-                            )
-                            .map(Arc::new)
-                        })
-                        .clone();
                     let outline = self
                         .outlines
-                        .entry(key)
+                        .entry(key.clone())
                         .or_insert_with(|| {
                             Arc::new(outline(
                                 font.data.as_ref(),
@@ -2113,7 +2112,30 @@ impl Painter {
                             ))
                         })
                         .clone();
-                    if outline.elements().is_empty() && colour.is_none() {
+                    let colour = self
+                        .colours
+                        .entry(key)
+                        .or_insert_with(|| {
+                            if let Some(c) = colr::colour_glyph(
+                                font.data.as_ref(),
+                                font.index,
+                                gid,
+                                r.font_size(),
+                                &coords,
+                            ) {
+                                GlyphPaint::Layers(Arc::new(c))
+                            } else if gid != 0
+                                && outline.elements().is_empty()
+                                && let Some(format) =
+                                    fonts::unsupported_colour(font.data.as_ref(), font.index, gid)
+                            {
+                                GlyphPaint::Unsupported(format)
+                            } else {
+                                GlyphPaint::Outline
+                            }
+                        })
+                        .clone();
+                    if outline.elements().is_empty() && matches!(colour, GlyphPaint::Outline) {
                         continue;
                     }
                     let mut at = match &along {
@@ -2178,6 +2200,17 @@ impl Painter {
                     if opacity <= 0.0 {
                         continue;
                     }
+                    if let GlyphPaint::Unsupported(format) = colour {
+                        let note = format!(
+                            "unsupported {format} glyph {gid} in {}. Use a COLR or outline font.",
+                            s.family
+                        );
+                        if !self.unsupported_glyphs.contains(&note) {
+                            self.unsupported_glyphs.push(note.clone());
+                            out.missing.push(note);
+                        }
+                        continue;
+                    }
                     // glyphs in a row as soft as one another share one blurred layer
                     if blur != soft {
                         if soft > 0.0 {
@@ -2225,7 +2258,7 @@ impl Painter {
                         _ => (run_brush, paint),
                     };
                     // an emoji: its layers, each a glyph outline in its own colour or gradient (colr.rs)
-                    if let Some(c) = &colour {
+                    if let GlyphPaint::Layers(c) = &colour {
                         // its layers overlap: faded, they fade as one picture
                         let fills = c.layers().count();
                         let layer = opacity < 1.0 && (fills > 1 || fills < c.steps.len());

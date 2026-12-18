@@ -1,15 +1,19 @@
 ---
 name: rule
-description: Turn the person's vague feedback on colour, layout or motion ("颜色有点土", "太挤了") into a measured taste rule, by asking, comparing variants and distilling their picks.
+description: Turn subjective feedback into a check the person can review and reuse.
 ---
 
-The person said something about the look that a rule could keep. Lead them from the words to a number; do not guess the rule for them.
+Ask which property should change and how they judge it. Show an example at the requested moment with `look`. Describe the proposed bound and its scope. Keep the feedback as a note until the person approves a rule. Use `lint` to check the result and name any checks that could not run.
 
-1. `search` kind feature with their words (q), the composition, and filter { element } for the element they meant. `pointedAt` is what the words most likely mean, with each feature's value now.
-2. Ask which one they mean, in their language and their terms, offering the two or three likeliest from `pointedAt` (for 土: too grey (chroma), too dark (lightness), or a brownish hue (family)?). One question, short.
-3. Make two or three variants: copies of the composition (its file written under a new name) that differ only in that feature, as its `vary` says, using colour tokens (add a project token for a new colour) rather than raw hex. Show each (`look` at the same moment) side by side.
-4. When they choose, `mark_example` the pick `good` and each other variant `bad`, on the element, with their reason in their words.
-5. After two or three picks, `distill`. Offer the top proposal in plain words with its number ("彩度不低于 0.11，因为……") and the cases behind it. Adjust the bound if they say so.
-6. Only when they agree, `accept_rule`. Then `lint` the composition: the new `taste/<id>` issues are where the rule now applies.
+For TSX, read `lint/rules.json` if present. Preserve other rules. With permission, preview a new rule on one composition using `compositions` and run `lint {composition:"teaser",render:true}`. Only remove the scope after the person approves project-wide use.
 
-If nothing measurable fits what they mean, say so; do not force a rule.
+```json
+{
+  "rules": [
+    { "id": "title-size", "tag": "Text", "attr": "size", "min": 40, "severity": "error", "compositions": ["teaser"] },
+    { "id": "clear", "pair": ["title", "logo"], "at": [1, 2], "max": 0, "compositions": ["teaser"] }
+  ]
+}
+```
+
+Give each rule a unique id. `min` and `max` use the attribute’s units for explicit numbers and numeric keys. Expressions need review. A pair sets a maximum overlap in square pixels of screen-aligned bounds at the listed seconds. It cannot check the painted pixels. Severity defaults to `warn`. For project rules use `overrides: {"credits":{"min":28}}` to change a threshold or severity, or `except: {"credits":"Approved small print"}` for a reasoned exception. Check the other compositions before reporting success.

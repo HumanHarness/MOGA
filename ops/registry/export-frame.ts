@@ -98,6 +98,7 @@ export const EXPORT_FRAME = rpcOperation('export_frame', {
         height: p.height,
         bytes: bytes.length,
         alpha,
+        ...(drawn.unsupportedGlyphs ? { unsupportedGlyphs: drawn.unsupportedGlyphs } : {}),
         ...(drawn.noGlyph ? { noGlyph: drawn.noGlyph } : {}),
       };
     } finally {

@@ -24,7 +24,13 @@ export const STILL = rpcOperation('still', {
     const draw = (outDir: string, requested = frames, width?: number) => ctx.renderer.stills(target(i), requested, { theme: i.theme, outDir, width });
     const files = i.cover ? await covers(ctx.project, ctx.outDir, target(i), frames, fpsOf(ctx, i), i.theme, draw, i.width) : await draw(stillsDir(ctx, i));
     // a character no face has is drawn as a box: said with its frame, so it is seen before a video is made
-    return files.map(({ frame, t, file, noGlyph }) => ({ frame, t: +t.toFixed(3), file: rel(ctx, file), ...(noGlyph ? { noGlyph } : {}) }));
+    return files.map(({ frame, t, file, noGlyph, unsupportedGlyphs }) => ({
+      frame,
+      t: +t.toFixed(3),
+      file: rel(ctx, file),
+      ...(noGlyph ? { noGlyph } : {}),
+      ...(unsupportedGlyphs ? { unsupportedGlyphs } : {}),
+    }));
   },
 });
 

@@ -219,6 +219,13 @@ impl Renderer {
                 let (source, mask) = match *kind {
                     Kind::Layer(i, _) | Kind::Blur(i) => (i, 0),
                     Kind::Masked(i, m, _) => (i, m),
+                    Kind::Blend(i, m, backdrop) => {
+                        for j in range.clone() {
+                            layers[j as usize].backdrop[..2]
+                                .copy_from_slice(&targets[backdrop].origin);
+                        }
+                        (i, m.unwrap_or(0))
+                    }
                     _ => continue,
                 };
                 let [x, y] = targets[source].origin;

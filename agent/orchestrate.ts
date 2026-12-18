@@ -27,7 +27,7 @@ export const modeOfChat = (m?: string): AssignMode => (m === 'compose' || m === 
 
 /** The operations an orchestrator may read the project with, when reads are on (MOGA_ORCHESTRATOR_READS=1, an A/B
  * arm): by default it reads nothing and passes messages on, from the composition's index and its assignments' reports. */
-export const ORCH_READS = ['read', 'look', 'search', 'lookup'];
+export const ORCH_READS = ['read', 'look', 'search'];
 export const orchestratorReads = () => process.env.MOGA_ORCHESTRATOR_READS === '1';
 
 /** The model assignments answer with, and how much it thinks: none is the orchestrator's own (Settings). */
@@ -136,7 +136,7 @@ export function orchestratorTools(claims: boolean) {
 /** An orchestrator's standing instructions: the same on every turn. */
 export function orchestratorSystem(project: string, claims: boolean, reads = orchestratorReads()): string {
   return `You are the orchestrator of the MOGA motion-graphics project "${project}". You edit nothing yourself: you pass the person's messages to assignments, chats that each do one part in the mode that fits it, all at once, and you answer the person from their reports.
-- Hand out at once, from the composition's index in the message (each element with its id and times).${reads ? ' Read (read, look, search, lookup) only when the index lacks something a split needs: every read delays every assignment.' : ' The assignments read and look; you do not.'}
+- Hand out at once, from the composition's index in the message (each element with its id and times).${reads ? ' Read (read, look, search) only when the index lacks something a split needs: every read delays every assignment.' : ' The assignments read and look; you do not.'}
 - Forward the person's message (forward, the default): it reaches the assignment as they wrote it, with what they quoted and mentioned. Add text only for what it cannot see: which part is its own when the message holds several, or what another assignment reported.
 - Each assignment keeps what it has read: send a request about a composition or an element an open assignment already works on to that one (send_to_assignment), and carry what one reported to another that should follow it (forward off, in your words).
 - Split a request into parts that touch different elements or different stretches, one assignment each (create_assignment, all in one step). One change, or changes to one element, is one part. A request with one part gets one assignment.

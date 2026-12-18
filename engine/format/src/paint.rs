@@ -5,6 +5,53 @@
 
 use kurbo::Affine;
 
+/// Time interpolation only. The composition and the gradient across the box keep their own spaces.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) enum KeySpace {
+    #[default]
+    Srgb,
+    Oklab,
+    Lch,
+}
+
+impl KeySpace {
+    /// In and out as premultiplied sRGB, the representation of a solid key.
+    pub(crate) fn mix(self, a: crate::Rgba, b: crate::Rgba, t: f32) -> crate::Rgba {
+        use color::{HueDirection, Lch, Oklab, PremulColor, Srgb};
+        if t == 0. {
+            return a;
+        }
+        if t == 1. {
+            return b;
+        }
+        let a = PremulColor::<Srgb>::new(a);
+        let b = PremulColor::<Srgb>::new(b);
+        match self {
+            Self::Srgb => {
+                std::array::from_fn(|i| a.components[i] + (b.components[i] - a.components[i]) * t)
+            }
+            Self::Oklab => {
+                a.convert::<Oklab>()
+                    .lerp_rect(b.convert(), t)
+                    .convert::<Srgb>()
+                    .components
+            }
+            Self::Lch => {
+                let (mut x, mut y) = (a.convert::<Lch>(), b.convert::<Lch>());
+                // A neutral or transparent endpoint carries no hue. Borrow its neighbour's.
+                if x.components[1].abs() <= 0.001 * x.components[3] {
+                    x.components[2] = y.components[2];
+                } else if y.components[1].abs() <= 0.001 * y.components[3] {
+                    y.components[2] = x.components[2];
+                }
+                x.lerp(y, t, HueDirection::Shorter)
+                    .convert::<Srgb>()
+                    .components
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Shape {
     /// the direction it runs in, CSS degrees (0: to top, 90: to right)
@@ -336,8 +383,8 @@ impl Gradient {
     }
 
     /// Return CSS like the other sampled colours. Keep the direction or radial head as written.
-    /// Interpolate in premultiplied sRGB just like solid colour keys, then give the GPU straight stops.
-    pub(crate) fn mix(&self, css: &str, other: &Self, u: f64) -> String {
+    /// Interpolate like solid colour keys, then give the GPU straight stops.
+    pub(crate) fn mix(&self, css: &str, other: &Self, u: f64, space: KeySpace) -> String {
         use std::fmt::Write;
         let (name, body) = css.trim().split_once('(').unwrap();
         let mut result = format!("{name}(");
@@ -351,15 +398,14 @@ impl Gradient {
                 result.push_str(", ");
             }
             let at = (pos + (end - pos) * u) * 100.0;
-            let mix = |x: f32, y: f32| x + (y - x) * u as f32;
-            let alpha = mix(a[3], b[3]);
-            let channel = |j: usize| {
-                if alpha > 0.0 {
-                    mix(a[j] * a[3], b[j] * b[3]) / alpha
-                } else {
-                    0.0
-                }
+            let premul = |c: [f32; 4]| {
+                color::AlphaColor::<color::Srgb>::new(c)
+                    .premultiply()
+                    .components
             };
+            let mixed = space.mix(premul(*a), premul(*b), u as f32);
+            let alpha = mixed[3];
+            let channel = |j: usize| if alpha > 0. { mixed[j] / alpha } else { 0. };
             write!(
                 result,
                 "color(srgb {} {} {} / {alpha}) {at}%",

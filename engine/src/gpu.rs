@@ -16,7 +16,7 @@ use bytemuck::{Pod, Zeroable};
 use kurbo::Affine;
 
 use crate::colour::Output;
-use crate::scene::{BlendSpace, MaskMode};
+use crate::scene::{BlendSpace, LayerBlend, MaskMode};
 use crate::{Op, PicturePrim, Prims, Rgba};
 
 /// The default output format for the present shader.
@@ -85,8 +85,10 @@ struct LayerData {
     clip: [f32; 4],
     /// the clip's corner radii: top left, top right, bottom right, bottom left
     corners: [f32; 4],
-    /// motion blur: the move (x, y, screen px) and how many copies along it
+    /// Motion blur displacement at the origin (x, y) and maximum travel in screen pixels.
     streak: [f32; 4],
+    /// Change in that displacement per pixel right and down.
+    gradient: [f32; 4],
     /// a grade: white balance gains (linear) and 2^exposure
     grade: [f32; 4],
     /// contrast (1 + c), saturation, the LUT's share, the graded picture's share (0: no grade)
@@ -99,6 +101,33 @@ struct LayerData {
     warp0: [f32; 4],
     warp1: [f32; 4],
     warp2: [f32; 4],
+    /// The backdrop crop origin and whether to use soft light instead of overlay.
+    backdrop: [f32; 4],
+}
+
+impl LayerData {
+    /// A sample can only land within half the cap of the drawing. On that expanded
+    /// rectangle each affine component reaches its extremes at the corners.
+    fn streak_reach(&self, area: [f32; 4]) -> [f32; 2] {
+        let [dx, dy, cap, _] = self.streak;
+        if cap == 0. {
+            return [0.; 2];
+        }
+        if self.gradient == [0.; 4] {
+            let k = 0.5 * (cap / dx.hypot(dy)).min(1.);
+            return [dx.abs() * k, dy.abs() * k];
+        }
+        let [a, b, c, d] = self.gradient;
+        let [left, top, right, bottom] = inflate(area, cap / 2., cap / 2.);
+        let mut reach = [0_f32; 2];
+        for x in [left, right] {
+            for y in [top, bottom] {
+                reach[0] = reach[0].max((a * x + c * y + dx).abs());
+                reach[1] = reach[1].max((b * x + d * y + dy).abs());
+            }
+        }
+        reach.map(|r| r.min(cap) / 2.)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -115,7 +144,7 @@ struct Open {
     opacity_only: bool,
     target: usize,
     layer: LayerData,
-    mode: usize,
+    mode: LayerBlend,
     stage: Stage,
     /// Gaussian blur, standard deviation in screen px
     blur: f32,
@@ -175,6 +204,8 @@ enum Kind {
     Layer(usize, usize),
     /// as Layer, through the mask in a separate target
     Masked(usize, usize, usize),
+    /// A blend that reads the backdrop, with source, optional mask and backdrop targets.
+    Blend(usize, Option<usize>, usize),
     /// a picture, sampled from the texture of this picture id
     Picture(u64, u64),
     /// one direction of a Gaussian blur, read from the texture at this target
@@ -183,7 +214,7 @@ enum Kind {
     Filter(usize),
 }
 
-/// A plain layer draw from an encoded attachment to a linear one.
+/// A plain layer draw, converting only if the two attachment spaces differ.
 fn resolve(
     passes: &mut Vec<Pass>,
     layers: &mut Vec<LayerData>,
@@ -282,6 +313,7 @@ pub struct Renderer {
     /// by blend mode: normal, multiply, screen, add
     layers: [wgpu::RenderPipeline; 4],
     masked: [wgpu::RenderPipeline; 4],
+    blend: wgpu::RenderPipeline,
     pictures: wgpu::RenderPipeline,
     blur: wgpu::RenderPipeline,
     group2: wgpu::BindGroupLayout,
@@ -535,6 +567,12 @@ impl Renderer {
         ];
         let layers = blends.map(|b| pipeline(&with_layer, "layer_vs", "layer_fs", WORK, b));
         let masked = blends.map(|b| pipeline(&with_mask, "layer_vs", "masked_fs", WORK, b));
+        let with_backdrop = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[Some(&group0), Some(&group1), Some(&group1), Some(&group1)],
+            immediate_size: 0,
+        });
+        let blend = pipeline(&with_backdrop, "layer_vs", "blend_fs", WORK, None);
         let pictures = pipeline(&with_picture, "picture_vs", "picture_fs", WORK, over);
         let blur = pipeline(&with_layer, "layer_vs", "blur_fs", WORK, None);
         let presents = [output, FORMAT]
@@ -556,6 +594,7 @@ impl Renderer {
             paths,
             layers,
             masked,
+            blend,
             pictures,
             blur,
             group2,
@@ -961,22 +1000,9 @@ impl Renderer {
                             l.lut_max = [c.max[0], c.max[1], c.max[2], 0.0];
                         }
                     }
-                    if let Some([dx, dy]) = streak {
-                        // a copy at least every pixel along the move (up to 400), so a short streak is a smear and
-                        // not a few ghosts: copies 1.5 px apart or more show as doubled edges on thin text
-                        let taps = (dx.hypot(*dy).ceil() + 1.0).clamp(2.0, 400.0);
-                        l.streak = [*dx, *dy, taps, 0.0];
-                        // it reaches half the move either way
-                        let (hx, hy) = (dx.abs() / 2.0 + 1.0, dy.abs() / 2.0 + 1.0);
-                        l.bounds = clamp_bounds(
-                            [
-                                (l.bounds[0] - hx).floor(),
-                                (l.bounds[1] - hy).floor(),
-                                (l.bounds[2] + hx).ceil(),
-                                (l.bounds[3] + hy).ceil(),
-                            ],
-                            full,
-                        );
+                    if let Some([a, b, c, d, x, y]) = *streak {
+                        l.streak = [x, y, 300., 0.];
+                        l.gradient = [a, b, c, d];
                     }
                     l.clip[3] = match mask {
                         None => 0.0,
@@ -1014,7 +1040,7 @@ impl Renderer {
                         layer: l,
                         blur: *blur,
                         area: EMPTY,
-                        mode: *mode as usize,
+                        mode: *mode,
                         stage: if mask.is_some() {
                             Stage::Mask
                         } else {
@@ -1080,13 +1106,13 @@ impl Renderer {
                     // it shows only around what was drawn into it: as far as the blur reaches, and half the streak
                     let reach = 3.0 * o.blur;
                     let mut l = o.layer;
-                    // (and as far as a displacement map moves it)
+                    let [hx, hy] = l.streak_reach(inflate(o.area, reach + 1., reach + 1.));
                     let spread = inflate(
                         o.area,
-                        reach + l.streak[0].abs() / 2.0 + l.lut_min[3].abs() + 1.0,
-                        reach + l.streak[1].abs() / 2.0 + l.lut_max[3].abs() + 1.0,
+                        reach + hx + l.lut_min[3].abs() + 1.0,
+                        reach + hy + l.lut_max[3].abs() + 1.0,
                     );
-                    l.bounds = meet(l.bounds, spread);
+                    l.bounds = meet(clamp_bounds(inflate(l.bounds, hx, hy), full), spread);
                     if let Some(w) = o.warp {
                         // where the flat drawing's corners are seen (all of the frame if one is behind the eye)
                         let mut seen = EMPTY;
@@ -1132,10 +1158,6 @@ impl Renderer {
                         } else {
                             o.target
                         };
-                    let kind = match mask {
-                        Some(mask) => Kind::Masked(target, mask, o.mode),
-                        None => Kind::Layer(target, o.mode),
-                    };
                     let scratch = targets.len();
                     if shows && (filter.is_some() || o.blur > 0.0) {
                         targets.push(targets[target].scratch());
@@ -1197,6 +1219,24 @@ impl Renderer {
                         }
                     }
                     let parent = open.last().map_or(root, |p| p.target);
+                    let kind =
+                        if shows && matches!(o.mode, LayerBlend::Overlay | LayerBlend::SoftLight) {
+                            // The parent cannot be sampled while it is attached. Save only the affected
+                            // pixels in its own blending space. Filter and blur scratch is free again.
+                            let backdrop = targets.len();
+                            targets.push(Target {
+                                area: l.bounds,
+                                blend_space: targets[parent].blend_space,
+                                ..targets[target].scratch()
+                            });
+                            resolve(&mut passes, &mut layers, parent, backdrop, l.bounds);
+                            l.backdrop[2] = f32::from(o.mode == LayerBlend::SoftLight);
+                            Kind::Blend(target, mask, backdrop)
+                        } else if let Some(mask) = mask {
+                            Kind::Masked(target, mask, o.mode as usize)
+                        } else {
+                            Kind::Layer(target, o.mode as usize)
+                        };
                     let kind = if self.layer_batching
                         && shows
                         && let Some(shared) =
@@ -1361,6 +1401,12 @@ impl Renderer {
                         rp.set_pipeline(&self.masked[*mode]);
                         rp.set_bind_group(1, &surface(*d).read, &[]);
                         rp.set_bind_group(2, &surface(*mask).read, &[]);
+                    }
+                    Kind::Blend(d, mask, backdrop) => {
+                        rp.set_pipeline(&self.blend);
+                        rp.set_bind_group(1, &surface(*d).read, &[]);
+                        rp.set_bind_group(2, &surface(mask.unwrap_or(*d)).read, &[]);
+                        rp.set_bind_group(3, &surface(*backdrop).read, &[]);
                     }
                     Kind::Picture(id, raw) => {
                         rp.set_pipeline(&self.pictures);
@@ -3383,7 +3429,12 @@ pub async fn device(
             apply_limit_buckets: false,
         })
         .await
-        .map_err(|e| format!("no GPU adapter: {e}"))?;
+        .map_err(|e| {
+            let message = format!("no GPU adapter: {e}");
+            #[cfg(target_os = "linux")]
+            let message = format!("{message}. For CPU rendering install the lavapipe Vulkan driver (Debian/Ubuntu: sudo apt install mesa-vulkan-drivers).");
+            message
+        })?;
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor {
             label: Some("moga-gpu"),

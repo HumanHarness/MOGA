@@ -48,24 +48,24 @@ test('a turn starts with the core operations, the file tools that edit a composi
   // every operation that is not sent is listed in load_tools by name, under its area
   const loader = s.functions().at(-2)!.function.description!;
   for (const o of registry.operations) if (!sent.includes(o.name)) assert.equal(new RegExp(`\\b${o.name}\\b`).test(loader), AGENT_OPS.has(o.name), o.name);
-  assert.doesNotMatch(s.load(['nest_elements', 'promote_example']), /\b(?:nest_composition|use_template)\b/);
-  assert.match(loader, /Versions: history, link, pin/);
-  assert.match(loader, /Output: render, export_html/);
+  assert.doesNotMatch(s.load(['nest_elements', 'describe']), /\b(?:nest_composition|use_template)\b/);
+  assert.match(loader, /Versions: history, link/);
+  assert.match(loader, /Output: render, export_frame/);
   assert.doesNotMatch(loader, /Other:/);
   // what only the person does (signing in to the Hub, translations) is no agent's
   for (const n of ['chat_send', 'beta_redeem', 'hub_sign_in', 'hub_publish', 'list_strings']) assert.doesNotMatch(loader, new RegExp(`\\b${n}\\b`));
 });
 
-test('an operation the prompt names is sent from the start; the others are read with load_tools and called with run, and the functions never change', () => {
-  const s = toolset(all, '<skill name="rule">… guard_example, then undo; list_features is search now …</skill>');
+test('the first message cannot grow the schema; tools are read with load_tools and called with run, and the functions never change', () => {
+  const s = toolset(all, '<skill name="rule">… split_element, then undo; list_features is search now …</skill>');
   // what is no agent's tool (undo: the person's) is not sent even when named
-  assert.ok(names(s).includes('guard_example') && !names(s).includes('undo'));
+  assert.ok(!names(s).includes('split_element') && !names(s).includes('undo'));
   // an operation another covers is not sent even when named: the one that covers it is
   assert.ok(!names(s).includes('list_features') && names(s).includes('search'));
-  assert.ok(!names(s).includes('distill'));
+  assert.ok(!names(s).includes('describe'));
   const before = JSON.stringify(s.functions());
-  const said = s.load(['distill', 'nope', 'edit_elements', 'list_features', 'look']);
-  assert.match(said, /^distill: /);
+  const said = s.load(['describe', 'nope', 'edit_elements', 'list_features', 'look']);
+  assert.match(said, /^describe: /);
   assert.match(said, /input: \{"type":"object"/);
   assert.match(said, /look \(one of your functions: call it directly\)/);
   assert.match(said, /edit_elements is the person's, in the Studio or on the command line: change the composition's file instead/);
@@ -75,7 +75,7 @@ test('an operation the prompt names is sent from the start; the others are read 
   assert.equal(JSON.stringify(s.functions()), before);
   assert.ok(s.has('render') && !s.has('chat_send'));
   // the next turn of the conversation sends exactly what the first one did, whatever its message names
-  const next = toolset(all, 'now distill', s.loaded());
+  const next = toolset(all, 'now describe', s.loaded());
   assert.equal(JSON.stringify(next.functions()), before);
 });
 
@@ -83,8 +83,10 @@ test('tool answers go in as compact JSON, and a long one is cut with how to ask 
   assert.equal(compactResult('get_asset', JSON.stringify({ a: [1, 2], b: 'x' }, null, 2)), '{"a":[1,2],"b":"x"}');
   assert.equal(compactResult('read', '  1\thello'), '  1\thello');
   const long = compactResult('timeline', JSON.stringify({ x: 'y'.repeat(50) }), 20);
-  assert.match(long, /^\{"x":"yyyyyyyyyyyyyy/);
-  assert.match(long, /\[timeline: \d+ more characters cut; ask for less/);
+  assert.deepEqual(JSON.parse(long), { truncated: true });
+  const large = compactResult('timeline', JSON.stringify({ text: '"\n'.repeat(10000) }));
+  assert.ok(large.length <= 12000);
+  assert.equal(JSON.parse(large).truncated, true);
 });
 
 test("an edit's answer leaves out the document it saved and keeps what lint found and the reminder", () => {
