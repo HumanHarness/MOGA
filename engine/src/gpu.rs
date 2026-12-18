@@ -1219,24 +1219,23 @@ impl Renderer {
                         }
                     }
                     let parent = open.last().map_or(root, |p| p.target);
-                    let kind =
-                        if shows && matches!(o.mode, LayerBlend::Overlay | LayerBlend::SoftLight) {
-                            // The parent cannot be sampled while it is attached. Save only the affected
-                            // pixels in its own blending space. Filter and blur scratch is free again.
-                            let backdrop = targets.len();
-                            targets.push(Target {
-                                area: l.bounds,
-                                blend_space: targets[parent].blend_space,
-                                ..targets[target].scratch()
-                            });
-                            resolve(&mut passes, &mut layers, parent, backdrop, l.bounds);
-                            l.backdrop[2] = f32::from(o.mode == LayerBlend::SoftLight);
-                            Kind::Blend(target, mask, backdrop)
-                        } else if let Some(mask) = mask {
-                            Kind::Masked(target, mask, o.mode as usize)
-                        } else {
-                            Kind::Layer(target, o.mode as usize)
-                        };
+                    let kind = if shows && let Some(code) = o.mode.backdrop_code() {
+                        // The parent cannot be sampled while it is attached. Save only the affected
+                        // pixels in its own blending space. Filter and blur scratch is free again.
+                        let backdrop = targets.len();
+                        targets.push(Target {
+                            area: l.bounds,
+                            blend_space: targets[parent].blend_space,
+                            ..targets[target].scratch()
+                        });
+                        resolve(&mut passes, &mut layers, parent, backdrop, l.bounds);
+                        l.backdrop[2] = code;
+                        Kind::Blend(target, mask, backdrop)
+                    } else if let Some(mask) = mask {
+                        Kind::Masked(target, mask, o.mode as usize)
+                    } else {
+                        Kind::Layer(target, o.mode as usize)
+                    };
                     let kind = if self.layer_batching
                         && shows
                         && let Some(shared) =

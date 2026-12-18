@@ -478,6 +478,48 @@ pub enum LayerBlend {
     Overlay,
     #[serde(rename = "softLight")]
     SoftLight,
+    Difference,
+    Exclusion,
+    Darken,
+    Lighten,
+    #[serde(rename = "colorDodge")]
+    ColorDodge,
+    #[serde(rename = "colorBurn")]
+    ColorBurn,
+    #[serde(rename = "hardLight")]
+    HardLight,
+    Subtract,
+    Divide,
+    Hue,
+    Saturation,
+    Color,
+    Luminosity,
+}
+
+impl LayerBlend {
+    /// Whether this mode reads the backdrop in a shader (it has no fixed-function blend): its code there, as
+    /// shaders.wgsl `blend_mode` reads it.
+    pub fn backdrop_code(self) -> Option<f32> {
+        use LayerBlend::*;
+        Some(match self {
+            Normal | Multiply | Screen | Add => return None,
+            Overlay => 0.,
+            SoftLight => 1.,
+            Difference => 2.,
+            Exclusion => 3.,
+            Darken => 4.,
+            Lighten => 5.,
+            ColorDodge => 6.,
+            ColorBurn => 7.,
+            HardLight => 8.,
+            Subtract => 9.,
+            Divide => 10.,
+            Hue => 11.,
+            Saturation => 12.,
+            Color => 13.,
+            Luminosity => 14.,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

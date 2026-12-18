@@ -70,7 +70,7 @@ struct LayerPrim {
   warp0: vec4<f32>,   // turned in depth: frame pixels to the flat layer's, row by row (warp2.w 1 when set)
   warp1: vec4<f32>,
   warp2: vec4<f32>,
-  backdrop: vec4<f32>, // crop origin xy, z selects soft light
+  backdrop: vec4<f32>, // crop origin xy, z the blend mode (blend_mode)
 };
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -530,6 +530,63 @@ fn masked_color(in: Out) -> vec4<f32> {
 
 // The separable blend sees straight channels in the parent composition's blending space.
 // Only the overlap uses it. The uncovered parts keep their own premultiplied colour.
+fn blend_lum(c: vec3<f32>) -> f32 {
+  return dot(c, vec3(0.3, 0.59, 0.11));
+}
+fn blend_clip(c: vec3<f32>) -> vec3<f32> {
+  let y = blend_lum(c);
+  let n = min(min(c.r, c.g), c.b);
+  let x = max(max(c.r, c.g), c.b);
+  var o = c;
+  if (n < 0.0) { o = y + (o - y) * y / max(y - n, 1e-6); }
+  if (x > 1.0) { o = y + (o - y) * (1.0 - y) / max(x - y, 1e-6); }
+  return o;
+}
+fn blend_set_lum(c: vec3<f32>, y: f32) -> vec3<f32> {
+  return blend_clip(c + (y - blend_lum(c)));
+}
+fn blend_sat(c: vec3<f32>) -> f32 {
+  return max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b);
+}
+fn blend_set_sat(c: vec3<f32>, s: f32) -> vec3<f32> {
+  let n = min(min(c.r, c.g), c.b);
+  let x = max(max(c.r, c.g), c.b);
+  if (x <= n) { return vec3(0.0); }
+  return (c - n) * s / (x - n);
+}
+
+// A blend mode that reads its backdrop, by the code LayerBlend::backdrop_code gives (W3C Compositing and Blending; the
+// non-separable hue, saturation, color and luminosity weigh luminance 0.3 0.59 0.11 as it does). b and s are straight.
+fn blend_mode(code: f32, b: vec3<f32>, s: vec3<f32>) -> vec3<f32> {
+  let mode = i32(code + 0.5);
+  switch mode {
+    case 0: { return select(1.0 - 2.0 * (1.0 - b) * (1.0 - s), 2.0 * b * s, b <= vec3(0.5)); }
+    case 1: {
+      let d = select(sqrt(max(b, vec3(0.0))), ((16.0 * b - 12.0) * b + 4.0) * b, b <= vec3(0.25));
+      return b + (2.0 * s - 1.0) * select(d - b, b * (1.0 - b), s <= vec3(0.5));
+    }
+    case 2: { return abs(b - s); }
+    case 3: { return b + s - 2.0 * b * s; }
+    case 4: { return min(b, s); }
+    case 5: { return max(b, s); }
+    case 6: {
+      let up = select(min(vec3(1.0), b / max(1.0 - s, vec3(1e-6))), vec3(1.0), s >= vec3(1.0));
+      return select(up, vec3(0.0), b <= vec3(0.0));
+    }
+    case 7: {
+      let down = select(1.0 - min(vec3(1.0), (1.0 - b) / max(s, vec3(1e-6))), vec3(0.0), s <= vec3(0.0));
+      return select(down, vec3(1.0), b >= vec3(1.0));
+    }
+    case 8: { return select(1.0 - 2.0 * (1.0 - b) * (1.0 - s), 2.0 * b * s, s <= vec3(0.5)); }
+    case 9: { return max(b - s, vec3(0.0)); }
+    case 10: { return select(b / max(s, vec3(1e-6)), select(vec3(1.0), vec3(0.0), b <= vec3(0.0)), s <= vec3(0.0)); }
+    case 11: { return blend_set_lum(blend_set_sat(s, blend_sat(b)), blend_lum(b)); }
+    case 12: { return blend_set_lum(blend_set_sat(b, blend_sat(s)), blend_lum(b)); }
+    case 13: { return blend_set_lum(s, blend_lum(b)); }
+    default: { return blend_set_lum(b, blend_lum(s)); }
+  }
+}
+
 @fragment
 fn blend_fs(in: Out) -> @location(0) vec4<f32> {
   let l = layers[in.index];
@@ -544,13 +601,7 @@ fn blend_fs(in: Out) -> @location(0) vec4<f32> {
   if (dst.a <= 0.0) { return src; }
   let b = dst.rgb / dst.a;
   let s = src.rgb / src.a;
-  var mixed: vec3<f32>;
-  if (l.backdrop.z > 0.5) {
-    let d = select(sqrt(max(b, vec3(0.0))), ((16.0 * b - 12.0) * b + 4.0) * b, b <= vec3(0.25));
-    mixed = b + (2.0 * s - 1.0) * select(d - b, b * (1.0 - b), s <= vec3(0.5));
-  } else {
-    mixed = select(1.0 - 2.0 * (1.0 - b) * (1.0 - s), 2.0 * b * s, b <= vec3(0.5));
-  }
+  let mixed = blend_mode(l.backdrop.z, b, s);
   let rgb = src.rgb * (1.0 - dst.a) + dst.rgb * (1.0 - src.a) + mixed * src.a * dst.a;
   return vec4(rgb, src.a + dst.a * (1.0 - src.a));
 }
