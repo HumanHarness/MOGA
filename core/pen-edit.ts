@@ -71,26 +71,45 @@ export function writeOutline(o: Outline) {
   ].join(' ');
 }
 
+export const sameStructure = (a: Outline, b: Outline) => a.closed === b.closed && a.implicit === b.implicit && a.points.length === b.points.length;
+
+// Hit testing and splitting must use the same cubic parameter as the engine, even on a straight segment.
+function straight(o: Outline, i: number) {
+  const a = o.points[i]!,
+    b = o.points[(i + 1) % o.points.length]!;
+  return (o.implicit && i === o.points.length - 1) || (a.line && same(a.point, a.outgoing) && same(b.incoming, b.point));
+}
+
+export function lifted(o: Outline, closing = false) {
+  const pts = o.points.map((p) => ({ ...p }));
+  segments(pts, o.closed && (!o.implicit || closing)).forEach(([a, , , d], i) => {
+    if (straight(o, i)) {
+      pts[i]!.outgoing = mix(a, d, 1 / 3);
+      pts[(i + 1) % pts.length]!.incoming = mix(a, d, 2 / 3);
+    }
+  });
+  return pts;
+}
+
 export function blendOutline(a: Outline, b: Outline, t: number): Outline | null {
-  if (a.closed !== b.closed || a.implicit !== b.implicit || a.points.length !== b.points.length) return null;
-  // Match the engine's lifting of straight lines to cubics before interpolation.
-  function lift(o: Outline) {
-    const pts = o.points.map((p) => ({ ...p }));
-    segments(pts, o.closed && !o.implicit).forEach(([a, b, c, d], i) => {
-      if (pts[i]!.line && same(a, b) && same(c, d)) {
-        pts[i]!.outgoing = mix(a, d, 1 / 3);
-        pts[(i + 1) % pts.length]!.incoming = mix(a, d, 2 / 3);
-      }
-    });
-    return pts;
+  if (!sameStructure(a, b)) return null;
+  const right = lifted(b);
+  const points = lifted(a).map((p, i): Vertex => {
+    const r = right[i]!;
+    return { point: mix(p.point, r.point, t), incoming: mix(p.incoming, r.incoming, t), outgoing: mix(p.outgoing, r.outgoing, t) };
+  });
+  // An L between two line keys remains a corner when dragged at an intermediate frame.
+  for (let i = 0; i < points.length - (a.closed && !a.implicit ? 0 : 1); i++) {
+    if (!straight(a, i) || !straight(b, i)) continue;
+    const p = points[i]!,
+      next = points[(i + 1) % points.length]!;
+    p.line = true;
+    p.outgoing = p.point;
+    next.incoming = next.point;
   }
-  const right = lift(b);
   return {
     ...a,
-    points: lift(a).map((p, i) => {
-      const r = right[i]!;
-      return { point: mix(p.point, r.point, t), incoming: mix(p.incoming, r.incoming, t), outgoing: mix(p.outgoing, r.outgoing, t) };
-    }),
+    points,
   };
 }
 
@@ -132,15 +151,16 @@ export function splitAt(o: Outline, i: number, t: number): Outline {
     j = (i + 1) % points.length;
   const a = points[i]!,
     b = points[j]!;
+  if (straight(o, i)) {
+    points[i] = { ...a, line: true };
+    points.splice(i + 1, 0, { ...anchor(mix(a.point, b.point, t)), line: true });
+    return { ...o, points };
+  }
   const left = mix(a.point, a.outgoing, t),
     mid = mix(a.outgoing, b.incoming, t),
     right = mix(b.incoming, b.point, t);
   const incoming = mix(left, mid, t),
     outgoing = mix(mid, right, t);
-  if (same(a.point, a.outgoing) && same(b.incoming, b.point)) {
-    points.splice(i + 1, 0, { ...anchor(mix(incoming, outgoing, t)), line: true });
-    return { ...o, points };
-  }
   points[i] = { ...a, outgoing: left };
   points[j] = { ...b, incoming: right };
   points.splice(i + 1, 0, { point: mix(incoming, outgoing, t), incoming, outgoing });
