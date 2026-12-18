@@ -1,23 +1,13 @@
 // A TSX composition (compositions/<name>.tsx) as the read operations see it, from the engine's own compiler
 // (engine/format, feature `compile`) run as Wasm in Node: its format, each element by id with its kind and time, the
 // compiler's findings, and at any time each element drawn and where. Nothing is painted, so no GPU or font is needed;
-// a text's size is the compiler's estimate. The module (2.6 MB) is loaded on the first call, so what only reads, prints
-// and syncs (ops/format-load.ts) never carries it: the web version fetches it as its own chunk then, and the Hub's
-// Worker leaves it out (hub/engine/build.ts swaps in hub/engine/tsx-compile.ts).
+// a text's size is the compiler's estimate. The module (2.6 MB) is loaded on the first call (ops/format-full.ts).
 import fs from 'node:fs';
 import path from 'node:path';
 import { isTsxPath } from '../core/tsx-tree.ts';
 import { sourceFiles } from './engine-preview.ts';
 import { coded, isErrorCode } from '../core/error-code.ts';
-
-type Full = typeof import('../engine/format/dist/full/moga_format.js');
-let full: Promise<Full> | undefined;
-/** The module, loaded once (ops/colour-config.ts reads colour configurations with it too). */
-export const load = () =>
-  (full ??= Promise.all([import('../engine/format/dist/full/moga_format.js'), import('../engine/format/dist/full/moga_format_bytes.js')]).then(([m, bytes]) => {
-    m.initSync({ module: Uint8Array.from(atob(bytes.default), (ch) => ch.charCodeAt(0)) });
-    return m;
-  }));
+import { load, type Full } from './format-full.ts';
 
 /** One element of a compiled composition. start and duration are seconds, as written (absent when an expression). */
 /** composition: the file of the composition it places (`<Intro id="intro" />`). */

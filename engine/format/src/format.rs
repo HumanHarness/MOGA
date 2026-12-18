@@ -7595,14 +7595,19 @@ impl Compiler<'_, '_> {
                     Type::Orient => (&["path"], "orient is path"),
                     Type::LogPreset => (
                         LOG_PRESETS,
-                        "logPreset is inherit or a camera colour interpretation id",
+                        "logPreset is inherit, a camera colour interpretation id or ocio: and a space of the project's colour configuration",
                     ),
                     Type::Pitch => (PITCHES, "pitch is keep or shift"),
                     Type::Velocity => (&["velocity"], "align is velocity"),
                     Type::On => (&["area", "edge"], "on is area or edge"),
                     _ => (FITS, "fit is cover, contain, fill, none or scale-down"),
                 };
-                if names.contains(&v) {
+                // a space of the project's colour configuration, which only the engine reading the project can
+                // check (docs/decisions/colour.md#input-space)
+                let config_space = spec.ty == Type::LogPreset
+                    && v.strip_prefix("ocio:")
+                        .is_some_and(|n| !n.trim().is_empty());
+                if names.contains(&v) || config_space {
                     return Some(Param::Fixed(Value::Str(v.to_owned())));
                 }
                 let suggestion = closest(v, names).map(|n| format!("did you mean \"{n}\"?"));

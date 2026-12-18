@@ -1,10 +1,10 @@
 // Colour configurations (OpenColorIO, docs/decisions/colour.md#ocio) read and evaluated by the engine's own code
-// (engine/format/src/ocio, in the compiler's Wasm that ops/tsx-compile.ts loads): a config file with the files it
+// (engine/format/src/ocio, in the Wasm that ops/format-full.ts loads): a config file with the files it
 // names, as one bundle, never anything else on the machine. Nothing here belongs to a project yet: the operations
 // take a config by its path. The Hub's Worker has no such Wasm (hub/engine/tsx-compile.ts says so).
 import fs from 'node:fs';
 import path from 'node:path';
-import { load } from './tsx-compile.ts';
+import { load } from './format-full.ts';
 import type { ColourConfigFault, WorkingSpace } from '../core/project-colour.ts';
 
 // What went wrong in the engine's own words (a stable code and, when it is about one, the file and the colour space),
@@ -24,6 +24,9 @@ export type ColourSpaceInfo = {
   inactive: boolean;
   /** MOGA can convert to and from it; else why not */
   usable: boolean;
+  /** MOGA can read media in it (interpret_media ocio:<space>): it holds colour and converts to the reference, as a
+   * camera's space defined one way only does without being usable. */
+  input: boolean;
   why?: string;
 };
 
@@ -135,6 +138,22 @@ export async function workingSpaces(b: Bundle, name = ''): Promise<{ config: str
   const m = await load();
   try {
     return JSON.parse(m.ocio_working(b.config, b.paths, b.lengths, b.data, name));
+  } catch (e) {
+    throw fault(e);
+  }
+}
+
+/** A file recorded in one of a config's spaces, read into the working space: the space's own name, whether it is a
+ * camera's encoding (a video read as its code values, code / 1023, and its light rolled off in an SDR film), and the
+ * look stills are drawn with (a `.cube` of `size` points a side: the file's values in, unclipped linear sRGB out). */
+export type InputLook = { space: string; fingerprint: string; camera: boolean; cube: string };
+
+/** How a file recorded in `space` (a name, alias or role) reads into the working space `working`; fails with the
+ * config's fault (`ocio/unknown-space`, `ocio/not-input` for a data space, `ocio/not-working`). */
+export async function inputLook(b: Bundle, space: string, working: string, size = 37): Promise<InputLook> {
+  const m = await load();
+  try {
+    return JSON.parse(m.ocio_input(b.config, b.paths, b.lengths, b.data, space, working, size));
   } catch (e) {
     throw fault(e);
   }

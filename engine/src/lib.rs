@@ -86,6 +86,9 @@ pub struct Prims {
     pub pictures: Vec<Arc<media::Picture>>,
     /// Pictures and clips it could not draw, and why: their box is drawn without them.
     pub missing: Vec<String>,
+    /// the colour configuration's inputs its pictures are read through, each once (a [`colour::Source::input`]'s
+    /// program names one), for the renderer to keep their programs
+    pub inputs: Vec<Arc<moga_format::ocio::Input>>,
     /// The colour look-up tables its grades use, each once ([`GradeOp::lut`] indexes it).
     pub luts: Vec<Arc<media::Cube>>,
     /// Its grades' levels-and-curve tables and gradient maps, [`tone::SAMPLES`] entries each ([`GradeOp::tone`] and
@@ -1344,11 +1347,22 @@ impl Painter {
                     let (uv, dest) =
                         fitted(&pic, fit.as_deref().unwrap_or("cover"), *w, *h, border);
                     let log = held_log.as_ref().unwrap_or(log);
-                    let source = log
-                        .preset
-                        .as_deref()
-                        .and_then(colour::Source::interpret)
-                        .unwrap_or(pic.colour);
+                    // a layer's own preset is resolved as a file's is (media::inputs), so a config's space reads
+                    // the same in either place
+                    let preset = match (&mut self.media, log.preset.as_deref()) {
+                        (Some(m), Some(id)) => m.resolve_colour(id),
+                        _ => None,
+                    };
+                    let source = preset.unwrap_or(pic.colour);
+                    if let Some(m) = &self.media {
+                        for k in [source.input, pic.colour.input].into_iter().flatten() {
+                            if let Some(i) = m.input(k.program)
+                                && !out.inputs.iter().any(|j| j.program.key() == k.program)
+                            {
+                                out.inputs.push(i.clone());
+                            }
+                        }
+                    }
                     let mut register = |p: std::sync::Arc<media::Picture>| {
                         if let Some(i) = out.pictures.iter().position(|q| q.id == p.id) {
                             return i as u32;
@@ -1357,12 +1371,13 @@ impl Painter {
                         (out.pictures.len() - 1) as u32
                     };
                     let index = register(pic);
-                    let log = (source.is_log() && (log.strength < 1. || log.preset.is_some()))
-                        .then(|| LayerLog {
-                            source,
-                            original: original.map(register).unwrap_or(index),
-                            strength: log.strength as f32,
-                        });
+                    let log = ((source.is_log() || source.input.is_some())
+                        && (log.strength < 1. || log.preset.is_some()))
+                    .then(|| LayerLog {
+                        source,
+                        original: original.map(register).unwrap_or(index),
+                        strength: log.strength as f32,
+                    });
                     out.ops.push(Op::Picture(PicturePrim {
                         log,
                         paint,

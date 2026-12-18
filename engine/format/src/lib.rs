@@ -6,6 +6,7 @@
 //! `check` below, JSON in and out, and with `compile` also `compile` and `at`; scripts/format-wasm.ts builds both: the
 //! web's without `compile`, to stay small, and Node's with it).
 
+pub mod light;
 pub mod parse;
 pub mod tree;
 
@@ -257,6 +258,23 @@ mod web {
             .map_err(|e| JsError::new(&e))?;
         super::ocio::json::working(&b, (!name.is_empty()).then_some(name))
             .map_err(|e| JsError::new(&e))
+    }
+
+    /// A file recorded in `space` read into the working space `working`, with the look its stills are drawn with.
+    #[cfg(feature = "ocio")]
+    #[wasm_bindgen]
+    pub fn ocio_input(
+        config: &str,
+        paths: Vec<String>,
+        lengths: Vec<u32>,
+        data: &[u8],
+        space: &str,
+        working: &str,
+        size: u32,
+    ) -> Result<String, JsError> {
+        let b = super::ocio::json::bundle(config, &paths, &lengths, data)
+            .map_err(|e| JsError::new(&e))?;
+        super::ocio::json::input(&b, space, working, size as usize).map_err(|e| JsError::new(&e))
     }
 
     #[cfg(feature = "ocio")]

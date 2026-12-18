@@ -647,7 +647,7 @@ How each kind of content enters the working space:
 | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | authored colours (CSS, tokens, fills, strokes, gradients, the ground) | sRGB-encoded, linearised as section 1 says, then BT.709 linear → working by the matrix                                                                                                                                                                           |
 | text                                                                  | its fill colour as above; glyph coverage is shaped in display-encoded BT.709, as before, then converted in                                                                                                                                                       |
-| pictures and video                                                    | decoded to BT.709 linear from their own tags or colour interpretation (sections 2 and 5), then → working; a per-media input colour space from the config is #2004                                                                                                |
+| pictures and video                                                    | decoded to BT.709 linear from their own tags or colour interpretation (sections 2 and 5), then → working; or read in an input colour space of the config ([section 8](#input-space))                                                                             |
 | alpha                                                                 | never changed: the matrix is linear, so premultiplied colour converts as it is                                                                                                                                                                                   |
 | grades (section 4)                                                    | work on working values; luminance (saturation, luma masks) is BT.709's weights on the colour converted back to BT.709; a LUT, which is authored for display-encoded BT.709, and a grade's opacity mix in display encoding convert out and back around themselves |
 | blending (section 3)                                                  | linear blends happen on working values; a composition set to blend in sRGB converts to display-encoded BT.709, blends and converts back                                                                                                                          |
@@ -674,9 +674,52 @@ ignores moga.json `colour` and composites in BT.709 (normal blends of colours in
 screen, saturation and other primaries-dependent steps differ), syncs `media/colour/` as ordinary files, and refuses
 to open a project package that carries a config (its file types were not allowed in packages before).
 
-**Selections that depend on the config.** No input, view or CST selection exists yet; each of #2004 to #2006 adds its
-own check that `set_project_colour` runs before it replaces a config, so a change that would leave one invalid is
+**Selections that depend on the config.** Input spaces ([section 8](#input-space)) are checked; view and CST selections
+(#2005, #2006) each add their own check that `set_project_colour` runs before it replaces a config, so a change that would leave one invalid is
 refused with the selections it breaks, before anything is written.
+
+## 8. A file's input colour space from the config
+
+<a id="input-space"></a>
+_Accepted (2026-12-18, #2004); engine and operations built. `moga_format::ocio::Config::input`
+(`engine/format/src/ocio/input.rs`), `engine/src/media/inputs.rs`, `ops/input-look.ts`._
+
+In a project with a colour configuration, a video or picture can be read in one of the config's colour spaces instead
+of one of the built-in camera interpretations (section 5). It is the same choice, "what was this recorded in", so it
+lives in the same places and the same operations take it:
+
+- **One id, told apart by its prefix.** `ocio:<space>` in library/media.json `colour`, a layer's `logPreset` and
+  `interpret_media`'s `colour`. Built-in ids never contain a colon, so the two can never be confused. A MOGA from before knows no `ocio:` id: it draws
+  such a file by its tags, and its format check refuses a layer whose `logPreset` names one. `interpret_media`
+  accepts the space's name, an alias or a role in any case and keeps the space's own name.
+- **Which spaces.** Any active space that holds colour and converts to the reference: the inspection's `input` flag.
+  A camera's space is often defined one way only (to the reference), which is enough to read files in but not
+  `usable` (both ways); data spaces are refused (`ocio/not-input`).
+- **What the engine does.** `Config::input(space, working)` gives the space → working program (section 6's GPU
+  interpreter), deduped by its texels, and whether it is a camera's: a space whose top code (1,1,1) decodes past 1.5×
+  reference white is scene-referred footage, read as codes (code/1023, like a built-in Log camera, so a limited-range
+  file is not stretched first) and rolled off with the same `tone_map(LOG_PEAK)` in an SDR output. Any other space
+  reads the decoded values as they are. The layer's `logPreset`, `logEnabled` and `logStrength` apply as they do to a
+  built-in interpretation. The native engine reads the config from moga.json and its copy, again when its modification
+  time changes; an engine that reads no project files (web, stage) is sent `{ op: "colourConfig" }` with the bundle's
+  bytes before the interpretations that name its spaces.
+- **Stills.** Thumbnails, covers, filmstrips, `look`, reference frames and placeholders are drawn through a 3D table
+  baked from the same program (`Input::cube`, 37 points, linear sRGB), so they match the engine within the table's
+  interpolation. Their cache key is the config's fingerprint with the space and working space (`ocio-<fingerprint>`),
+  so a stale still is never reused after the config, the working space or the choice changes.
+- **Resolved once.** Layer override, else the file's choice, else its tags; a space the config no longer has draws by
+  the file's tags, never by a guess. `set_project_colour` refuses a config that would leave a file or a TSX layer
+  without its space (`ocio/in-use`, naming them), and `reset_project_colour` refuses while any are chosen.
+- **What the camera said.** On first import, a camera interpretation read from the file's metadata is kept as
+  `detected` beside `colour`, whatever is chosen later, so the library can show both and restore it. When the project
+  has a config, the import reads the file in the config's space that draws that camera's curve and gamut: the one
+  space whose 13³ look matches the built-in table within 3/255 in sRGB at every point (an interpolation error, never
+  the tens of 255ths between two cameras). Matched by what each draws, not by names, which configs write as they like;
+  with no match, or more than one, the built-in interpretation stays, because a guess between two is a choice the
+  person did not make. A reimport keeps whatever was chosen.
+- **Packages and sync.** A package carries a built-in interpretation, never an `ocio:` one (it means nothing outside
+  this project). media.json syncs as before, so a second device reads the same choice with the config copy it already
+  syncs.
 
 ## Backlog (in order)
 

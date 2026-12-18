@@ -12,7 +12,7 @@ import { parseTsx } from '../tsx-parse.ts';
 import { writeFileAtomic } from '../write-atomic.ts';
 import { evenSides, formatSize } from './editing.ts';
 import { tagMade } from './library-filing.ts';
-import { tsxFiles } from './tsx-read.ts';
+import { tsxFiles } from '../tsx-files.ts';
 import { withMeta } from '../tsx-meta.ts';
 import { coded } from '../../core/error-code.ts';
 

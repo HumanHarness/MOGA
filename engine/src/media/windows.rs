@@ -892,6 +892,7 @@ fn colour_of(t: &IMFMediaType) -> Source {
             primaries,
             transfer,
             peak: 0,
+            input: None,
         },
         t,
     )

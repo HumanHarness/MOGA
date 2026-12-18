@@ -13,7 +13,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { bundle, configFile, inspectBundle, workingSpaces, type Bundle } from './colour-config.ts';
+import { bundle, configFile, inputLook, inspectBundle, workingSpaces, type Bundle } from './colour-config.ts';
+import { configSpaceOf } from './input-look.ts';
+import { mediaTable } from './media-ids.ts';
+import { tsxFiles } from './tsx-files.ts';
 import { exclusive } from './history.ts';
 import type { Project } from './project.ts';
 import { relPath } from './rel.ts';
@@ -163,6 +166,17 @@ async function choose(p: Project, i: { config?: string; working?: string }): Pro
     const { choices } = await workingSpaces(b).catch(() => ({ choices: [] }));
     throw Object.assign(new Error(`${(e as Error).message} (${okNames(choices)})`), { cause: (e as { cause?: unknown }).cause });
   }
+  // every file and layer read in one of the config's spaces still finds it in the new config, before anything is
+  // written (docs/decisions/colour.md#input-space)
+  const broken: ConfigSelection[] = [];
+  for (const sel of configSelections(p)) {
+    const why = await inputLook(b, sel.space, working.name, 2).then(
+      () => undefined,
+      (e: Error) => e.message,
+    );
+    if (why) broken.push({ ...sel, why });
+  }
+  if (broken.length) throw selectionsBroken(broken, 'the new configuration cannot read them');
   const files = new Map<string, Buffer>([[path.basename(source), Buffer.from(b.config)]]);
   let at = 0;
   b.paths.forEach((rel, n) => {
@@ -195,9 +209,12 @@ async function choose(p: Project, i: { config?: string; working?: string }): Pro
   });
 }
 
-/** Back to MOGA's built-in colour management: the setting and the config's copy go; media, their interpretations and
- * every layer's own edits stay as they are. */
+/** Back to MOGA's built-in colour management: the setting and the config's copy go; media, their camera
+ * interpretations and every layer's own edits stay as they are. Refused while a file or a layer is read in one of the
+ * config's spaces (ocio:<space>), naming them: built-in colour management has no such space to read it in. */
 export async function resetProjectColour(p: Project): Promise<ProjectColour> {
+  const using = configSelections(p);
+  if (using.length) throw selectionsBroken(using, "MOGA's built-in colour management has no colour configuration to read them in");
   return exclusive(p, () => {
     const was = colourSetting(p);
     if (!was) return { mode: 'built-in' as const };
@@ -207,6 +224,48 @@ export async function resetProjectColour(p: Project): Promise<ProjectColour> {
     removeCopy(p, was.config);
     return { mode: 'built-in' as const };
   });
+}
+
+/** A file or a layer read in a space of the project's config: `media` (a media id, with its path) from
+ * library/media.json, or `element` a layer's logPreset in a composition (`file`). */
+export type ConfigSelection = { space: string; media?: string; path?: string; file?: string; why?: string };
+
+/** Every file and layer the project reads in a space of its colour configuration (ocio:<space>). */
+export function configSelections(p: Project): ConfigSelection[] {
+  const out: ConfigSelection[] = [];
+  for (const [id, e] of Object.entries(mediaTable(p.dir))) {
+    const space = configSpaceOf(e.colour);
+    if (space !== undefined) out.push({ space, media: `media:${id}`, path: e.path });
+  }
+  // a layer's logPreset, keyed or not: any string literal naming a config space in a composition
+  for (const file of tsxFiles(p.dir)) {
+    const text = fs.readFileSync(path.join(p.dir, ...file.split('/')), 'utf8');
+    const seen = new Set<string>();
+    for (const m of text.matchAll(/["'`]ocio:([^"'`\n]+)["'`]/g)) {
+      if (seen.has(m[1]!)) continue;
+      seen.add(m[1]!);
+      out.push({ space: m[1]!, file });
+    }
+  }
+  return out;
+}
+
+/** Why a change to the project's config is refused: the files and layers it would leave without their space. */
+function selectionsBroken(using: ConfigSelection[], why: string): Error {
+  const list = using.map((u) => `${u.path ?? u.file} (ocio:${u.space}${u.why ? `: ${u.why}` : ''})`).join('; ');
+  const message = `${using.length === 1 ? 'a file or layer is' : `${using.length} files or layers are`} read in a space of the colour configuration, and ${why}: ${list}. Choose another interpretation for each first (interpret_media, or a layer's logPreset), or null for its own colours`;
+  return Object.assign(new Error(message), { cause: { code: 'ocio/in-use', message, selections: using } });
+}
+
+/** The config's own name for a space a file or a layer is read in (a name, alias or role), checked against the
+ * project's config and working space: refused when the project has none or the space cannot be read from. */
+export async function inputSpace(p: Project, space: string): Promise<string> {
+  const s = colourSetting(p);
+  if (!s) {
+    const message = `ocio:${space} names a space of a colour configuration, and this project uses MOGA's built-in colour management: choose a config first (set_project_colour), or a built-in camera interpretation`;
+    throw Object.assign(new Error(message), { cause: { code: 'ocio/no-config', message } });
+  }
+  return (await inputLook(await bundle(path.join(p.dir, ...s.config.split('/'))), space, s.working, 2)).space;
 }
 
 /** A config's copy, only when it is one of the project's (under media/colour/), never a file elsewhere. */
