@@ -92,11 +92,11 @@ impl Forces {
         p: &mut Particle,
         launch: Vec2,
         seed: u64,
-        rate: f64,
+        births: &super::particle_limit::Births,
         wind: &wind::History,
     ) {
         let (gravity, drag) = (self.gravity, self.drag);
-        let birth = p.index as f64 / rate;
+        let birth = births.born(p.index);
         let noise_seed = |slot| draw(seed, p.index, slot) * 4_294_967_296.;
         let seeds = [noise_seed(5), noise_seed(6)];
         let acceleration = |age: f64, extra: Vec2| {
