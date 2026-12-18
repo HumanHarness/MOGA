@@ -199,6 +199,7 @@ test/library.test.ts
 test/limits.test.ts
 test/lint-later.test.ts
 test/listen-volume.test.ts
+test/live-agent-handoff.test.ts
 test/live-agent-monkey.test.ts
 test/live-delete-tabs.test.ts
 test/live-edit-again.test.ts

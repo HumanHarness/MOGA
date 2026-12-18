@@ -33,7 +33,18 @@ const TURN_PIN = {
   NoSettle: 'temporal violated',
 };
 
+// Issue #2045: the home's process killed or cut off, the sender taking the ask over, the asker's access changing
+// between take and execute. Current is the code before the fix: every guard off.
+const TAKEOVER = {
+  Takeover: 'pass',
+  Current: 'Surfaced violated', // the ask still waits for its home while its tool has run
+  NoLease: 'Once violated', // the tool ran, the home is killed, the sender takes the ask back and runs it again
+  Unfenced: 'NoStaleWrite violated', // the asker leaves after the tool ran; the room takes the turn's result anyway
+  NoExecCheck: 'NoLateExec violated', // the asker leaves after the take; the tool runs for them
+};
+
 check(here, 'Agent', EXPECT, [
   { module: 'Handoff', expect: HANDOFF },
   { module: 'TurnPin', expect: TURN_PIN },
+  { module: 'Takeover', expect: TAKEOVER },
 ]);
