@@ -12,6 +12,7 @@ test/backgrounds.test.ts
 test/bake-compression.test.ts
 test/bake-key.test.ts
 test/bench-gpu.test.ts
+test/bench-tobs.test.ts
 test/beta-rpc.test.ts
 test/beta.test.ts
 test/billing-rpc.test.ts
