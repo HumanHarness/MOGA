@@ -1,8 +1,11 @@
 # Deploys MOGA Hub UAT (moga-hub-uat) and Studio Web UAT (moga-web-uat) to Cloudflare Workers.
 #
 # Triggers:
-#   - Automatic: after a green trusted `moga-ci` push run on `main` (pinned to the exact tested commit SHA).
-#   - Manual: workflow_dispatch from `main` (supports ref on main, skip_web, dry_run, allow_rollback).
+#   - Automatic: after a green trusted `moga-ci` push run on `feature/wgpu` (pinned to the exact tested commit SHA).
+#     UAT tracks feature/wgpu, the integration branch whose work UAT accepts; `main` holds the released line and
+#     would replace UAT with an older Hub and Studio (for example one without TSX layer packages).
+#   - Manual: workflow_dispatch (supports ref on feature/wgpu, skip_web, dry_run, allow_rollback).
+#   - GitHub runs `workflow_run` from the default branch's copy of this file: keep `main` and `feature/wgpu` the same.
 #
 # Isolation & safety:
 #   - Never runs on pull requests or forks; no production secrets or production routes are referenced.
@@ -18,11 +21,11 @@ on:
   workflow_run:
     workflows: ['moga-ci']
     types: [completed]
-    branches: [main]
+    branches: [feature/wgpu]
   workflow_dispatch:
     inputs:
       ref:
-        description: 'Commit SHA or ref on main to deploy (default: current main HEAD)'
+        description: 'Commit SHA or ref on feature/wgpu to deploy (default: current feature/wgpu HEAD)'
         required: false
         default: ''
       skip_web:
@@ -36,7 +39,7 @@ on:
         required: false
         default: false
       allow_rollback:
-        description: 'Allow deploying an older main commit than what is currently live on UAT'
+        description: 'Allow deploying an older feature/wgpu commit than what is currently live on UAT'
         type: boolean
         required: false
         default: false
@@ -51,11 +54,11 @@ env:
 jobs:
   plan:
     if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/wgpu')) ||
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_branch == 'feature/wgpu' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -68,10 +71,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: main
+          ref: feature/wgpu
           fetch-depth: 0
           persist-credentials: false
-      - name: Pin and verify target commit on main
+      - name: Pin and verify target commit on feature/wgpu
         id: resolve
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -88,14 +91,14 @@ jobs:
             DRY_RUN=false
             ALLOW_ROLLBACK=false
           else
-            RAW_REF="${INPUT_REF:-$GITHUB_SHA}"
+            RAW_REF="${INPUT_REF:-origin/feature/wgpu}"
             TARGET_SHA=$(git rev-parse --verify --end-of-options "${RAW_REF}^{commit}")
             SKIP_WEB="${INPUT_SKIP_WEB:-false}"
             DRY_RUN="${INPUT_DRY_RUN:-false}"
             ALLOW_ROLLBACK="${INPUT_ALLOW_ROLLBACK:-false}"
           fi
-          git merge-base --is-ancestor "$TARGET_SHA" origin/main || {
-            echo "::error::Commit $TARGET_SHA is not an ancestor of origin/main; refusing to deploy to UAT."
+          git merge-base --is-ancestor "$TARGET_SHA" origin/feature/wgpu || {
+            echo "::error::Commit $TARGET_SHA is not an ancestor of origin/feature/wgpu; refusing to deploy to UAT."
             exit 1
           }
           echo "target_sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
@@ -172,14 +175,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: main
+          ref: feature/wgpu
           fetch-depth: 0
           persist-credentials: false
       - name: Check out pinned target SHA
         run: |
           set -euo pipefail
-          git merge-base --is-ancestor "$TARGET_SHA" origin/main || {
-            echo "::error::Commit $TARGET_SHA is not on origin/main"
+          git merge-base --is-ancestor "$TARGET_SHA" origin/feature/wgpu || {
+            echo "::error::Commit $TARGET_SHA is not on origin/feature/wgpu"
             exit 1
           }
           git checkout --detach "$TARGET_SHA"

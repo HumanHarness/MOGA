@@ -107,13 +107,14 @@ Separate from Waffo Pancake Test Mode checkout, UAT staff in `WORKOS_STAGING_ADM
 
 Studio Web builds in a job without deployment credentials. That job verifies the pinned NSH release and passes the built assets to the UAT deployment job.
 
-- **Automatic deploys:** Triggered via `workflow_run` after `moga-ci` completes with `conclusion == 'success'` on a trusted `push` to `main` (never `pull_request`, never forks). Checks out the exact `workflow_run.head_sha` that passed CI.
-- **Manual deploys:** Run **Actions → Deploy UAT → Run workflow** from branch `main`:
-  - `ref`: optional commit SHA or ref on `main` (verified via `git merge-base --is-ancestor <sha> origin/main`).
+- **Source branch:** UAT tracks `feature/wgpu`, the integration branch whose work UAT accepts. `main` holds the released line; deploying it would replace UAT with an older Hub and Studio, such as one that rejects TSX layer packages. GitHub runs `workflow_run` from the default branch's copy of the workflow, so `main` and `feature/wgpu` keep the same `deploy-uat.yml`.
+- **Automatic deploys:** Triggered via `workflow_run` after `moga-ci` completes with `conclusion == 'success'` on a trusted `push` to `feature/wgpu` (never `pull_request`, never forks). Checks out the exact `workflow_run.head_sha` that passed CI.
+- **Manual deploys:** Run **Actions → Deploy UAT → Run workflow** from branch `main` or `feature/wgpu`:
+  - `ref`: optional commit SHA or ref on `feature/wgpu` (default its head; verified via `git merge-base --is-ancestor <sha> origin/feature/wgpu`).
   - `skip_web`: deploy `moga-hub-uat` only.
   - `dry_run`: run config guards, Studio Web UAT build + bundle verification, and `wrangler deploy --dry-run` without touching Cloudflare.
-  - `allow_rollback`: explicitly permit deploying an older `main` commit than what is currently live on UAT (default `false`).
-- **Serialization & stale-run protection:** The `deploy` job uses `concurrency: { group: deploy-uat, cancel-in-progress: false }`. While holding the lock, `scripts/uat-deploy.ts check-stale` reads `GET https://uat-hub.trymoga.app/` (`env: "uat"`, `sha`) and compares commit ancestry against `origin/main`. If a delayed `workflow_run` is older than (or equal to) the live UAT SHA, it exits cleanly without rolling back UAT.
+  - `allow_rollback`: explicitly permit deploying an older `feature/wgpu` commit than what is currently live on UAT (default `false`).
+- **Serialization & stale-run protection:** The `deploy` job uses `concurrency: { group: deploy-uat, cancel-in-progress: false }`. While holding the lock, `scripts/uat-deploy.ts check-stale` reads `GET https://uat-hub.trymoga.app/` (`env: "uat"`, `sha`) and compares the target's ancestry with that live commit. If a delayed `workflow_run` is older than (or equal to) the live UAT SHA, it exits cleanly without rolling back UAT.
 - **Deploy order:**
   1. Dry-run Hub config & bundle validation (`migrate-hub --dry-run --require-config`, `deploy-hub --dry-run`).
   2. Build UAT Studio Web (`build-web`, which verifies `https://uat-hub.trymoga.app` and the fallback guard in `web/dist`) + `deploy-web --dry-run`.
