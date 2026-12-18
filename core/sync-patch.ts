@@ -239,6 +239,9 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 export type Bytes = { $bytes: { size: number; sha256: string; chunks: string[] } };
 export const isBytes = (v: unknown): v is Bytes =>
   isObj(v) && isObj(v.$bytes) && typeof v.$bytes.sha256 === 'string' && typeof v.$bytes.size === 'number' && Array.isArray(v.$bytes.chunks);
+/** Whether a file's replaced values are kept and put back (sync.md#offline): JSON and TSX trees only. A file read as
+ * bytes (media) or as text keeps the media path's own rules (sync.md#media), and JSON written back over it breaks it. */
+export const keepable = (file: unknown) => !!file && typeof file === 'object' && !isBytes(file);
 /** Every chunk the files' bytes point at. */
 export function chunksOf(files: Files): Set<string> {
   const out = new Set<string>();

@@ -9,11 +9,11 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { applyTake, type PerformanceInput } from '../core/performance-keys.ts';
 import { stopsOf, valueAt } from '../core/tsx-values.ts';
-import { applyAll, diff, formatFile, type Kept } from '../core/sync-patch.ts';
+import { applyAll, diff, formatFile, type Applied, type Change, type Kept } from '../core/sync-patch.ts';
 import { durableStore } from '../hub/room-store.ts';
-import { KEPT_FOR } from '../hub/room-kept.ts';
+import { fresh, KEPT_BYTES, KEPT_CHANGE_BYTES, KEPT_FOR, KEPT_PER_CHANGE, KEPT_TOTAL_BYTES, replaced } from '../hub/room-kept.ts';
 import { restoreInto } from '../ops/live-sync.ts';
-import { overlap } from '../ops/live-over.ts';
+import { overlap, Overs, putBackKept } from '../ops/live-over.ts';
 import { tsxProps } from '../ops/tsx-compile.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { member, ready, until, file, type Member } from './collaboration-member.ts';
@@ -182,15 +182,15 @@ test('two plain values set at the same moment in flight: the room says which it 
     room.applied.at(-1)!.over?.map((o) => [o.file, o.path.at(-1), o.device?.id]),
     [[file, 'x', 'A']],
   );
-  assert.deepEqual(a.sync.status().over, { n: 1, by: ['B'], mine: true });
-  assert.deepEqual(b.sync.status().over, { n: 1, by: ['A'], mine: false });
+  assert.deepEqual(a.sync.status().over, { n: 1, by: ['B'], mine: true, ids: ['4.0'] });
+  assert.deepEqual(b.sync.status().over, { n: 1, by: ['A'], mine: false, ids: ['4.0'] });
   assert.equal(room.saved.kept.length, 1);
   assert.equal(room.saved.kept[0].value, '{5}');
   // the room and both copies start again: the kept value is still there to put back, from the room's storage
   room.restart();
   for (const m of members) m.restart();
   await ready(room, members, 4);
-  assert.deepEqual(a.sync.status().over, { n: 1, by: ['B'], mine: true });
+  assert.deepEqual(a.sync.status().over, { n: 1, by: ['B'], mine: true, ids: ['4.0'] });
   assert.deepEqual(
     a.sync.status().kept?.map((k) => [k.by, k.replacedBy]),
     [['A', 'B']],
@@ -226,14 +226,14 @@ for (const mode of ['heard', 'flight', 'ack'] as Mode[])
     await land(room, a, b, mode, 2);
     assert.equal(roomX(room), withClash(base));
     // both are told, whether or not B heard A first
-    assert.deepEqual(a.sync.status().over, { n: 1, by: ['B'], mine: true });
-    assert.deepEqual(b.sync.status().over, { n: 1, by: ['A'], mine: false });
+    assert.deepEqual(a.sync.status().over, { n: 1, by: ['B'], mine: true, ids: ['4.0'] });
+    assert.deepEqual(b.sync.status().over, { n: 1, by: ['A'], mine: false, ids: ['4.0'] });
     assert.equal(room.saved.kept.length, 1);
     // a restart of everything keeps it
     room.restart();
     for (const m of members) m.restart();
     await ready(room, members, 4);
-    assert.deepEqual(a.sync.status().over, { n: 1, by: ['B'], mine: true });
+    assert.deepEqual(a.sync.status().over, { n: 1, by: ['B'], mine: true, ids: ['4.0'] });
     restoreInto(a.dir, a.sync);
     await ready(room, members, 5);
     // A's ranges back, B's range 2 kept; only the clash went A's way, and B's clashing stretch is kept in turn
@@ -244,7 +244,7 @@ for (const mode of ['heard', 'flight', 'ack'] as Mode[])
     );
     // A chose to: it is not told again; B is, and B's stretch is kept to put back in turn
     assert.equal(a.sync.status().over, undefined);
-    assert.deepEqual(b.sync.status().over, { n: 1, by: ['A'], mine: true });
+    assert.deepEqual(b.sync.status().over, { n: 1, by: ['A'], mine: true, ids: ['5.0'] });
     // and B can put its stretch back the same way
     restoreInto(b.dir, b.sync);
     await ready(room, members, 6);
@@ -358,4 +358,187 @@ test('a Durable Object keeps replaced values beside the change, finds them on wa
   );
   await store.save(2, 'o', {}, undefined, undefined, { put: [], drop: ['1.0'] });
   assert.deepEqual((await store.load()).kept, []);
+});
+
+// Review of #2044: what the room judges replaced, what it keeps and what a restore puts back.
+const A = { id: 'a', name: 'A-Mac' };
+const B = { id: 'b', name: 'BEAR-PC' };
+const json = 'compositions/main.json';
+/** The room's judgement of A's change cs (made on revision 10, the room at 11 after B's log entry). */
+const judge = (files: Record<string, unknown>, before: Record<string, unknown>, cs: { c: Change; prior: unknown }[], theirs: Change[], sent: never[] = []) =>
+  replaced(
+    'copyA',
+    sent,
+    A,
+    files,
+    cs,
+    before,
+    async () => [{ t: 'applied', rev: 11, by: 'copyB', seq: 1, changes: theirs, from: { device: B, commits: [] } } as Applied],
+    10,
+    11,
+    [],
+  );
+
+test("restoring with no id puts back only what the notice said, one way: never the device's own later edits", () => {
+  // B's x was replaced by A, then A's y by B: on B, the notice says one value of B's, and putting it back brings x only
+  const o = new Overs();
+  o.joined(
+    [
+      { id: '5.0', file: json, path: ['x'], value: 'B-x', rev: 5, at: Date.now(), by: B, replacedBy: A },
+      { id: '7.0', file: json, path: ['y'], value: 'A-y', rev: 7, at: Date.now(), by: A, replacedBy: B },
+    ],
+    7,
+  );
+  assert.deepEqual(o.status(B), { n: 1, by: ['A-Mac'], mine: true, ids: ['5.0'] });
+  assert.deepEqual(
+    o.pick(undefined, B).map((k) => k.id),
+    ['5.0'],
+  );
+  assert.deepEqual(
+    o.pick(undefined, A).map((k) => k.id),
+    ['7.0'],
+  );
+  // told here that B's own change replaced A's y: the notice says that one, and that is what goes back
+  const told = new Overs();
+  told.joined([], 7);
+  const before = { [json]: { x: 'B-x', y: 'A-y' } };
+  told.answered([{ file: json, path: ['y'], device: A }], before);
+  told.applied(
+    {
+      t: 'applied',
+      rev: 8,
+      by: 'copyB',
+      seq: 1,
+      changes: [{ file: json, path: ['y'], value: 'B-y' }],
+      kept: [
+        { id: '8.0', file: json, path: ['y'], value: 'A-y', rev: 8, at: Date.now(), by: A, replacedBy: B },
+        { id: '8.1', file: json, path: ['z'], value: 'B-z', rev: 8, at: Date.now(), by: B, replacedBy: A },
+      ],
+    },
+    B,
+  );
+  assert.deepEqual(told.status(B), { n: 1, by: ['A-Mac'], mine: false, ids: ['8.0'] });
+  assert.deepEqual(
+    told.pick(undefined, B).map((k) => k.id),
+    ['8.0'],
+  );
+});
+
+test('a reorder of the list that holds a value is not a write over it: no false over or kept', async () => {
+  const files = { [json]: { layers: { '#E': { x: 2 }, '#F': { x: 0 } } } };
+  const before = { [json]: { layers: { '#E': { x: 1 }, '#F': { x: 0 } } } };
+  const mine = [{ c: { file: json, path: ['layers', '#E', 'x'], value: 2 }, prior: 1 }];
+  assert.deepEqual(await judge(files, before, mine, [{ file: json, path: ['layers'], order: ['F', 'E'] }]), { over: [], kept: [] });
+  // the same place, inside it, or the whole of what holds it are
+  for (const theirs of [
+    { file: json, path: ['layers', '#E', 'x'], value: 1 },
+    { file: json, path: ['layers', '#E'], value: { x: 1 } },
+    { file: json, path: ['layers'], value: { '#E': { x: 1 }, '#F': { x: 0 } } },
+  ] as Change[]) {
+    const r = await judge(files, before, mine, [theirs]);
+    assert.deepEqual(
+      r.kept.map((k) => [k.value, k.by?.id]),
+      [[1, 'b']],
+      JSON.stringify(theirs.path),
+    );
+  }
+});
+
+test('media and text files are never judged or kept, and a kept value is never written over one', async () => {
+  const bytes = (h: string) => ({ $bytes: { sha256: h, size: 3, chunks: [h] } });
+  const clip = 'media/clip.mp4';
+  const brief = 'documents/brief.md';
+  for (const [f, was, now] of [
+    [clip, bytes('one'), bytes('two')],
+    [brief, 'the brief', 'my brief'],
+  ] as const) {
+    const r = await judge({ [f]: now }, { [f]: was }, [{ c: { file: f, path: [], value: now }, prior: was }], [{ file: f, path: [], value: was }]);
+    assert.deepEqual(r, { over: [], kept: [] }, f);
+  }
+  // one kept by a room before this rule is skipped where it would go into media or text
+  const files: Record<string, unknown> = { [clip]: 'binary as text', [brief]: 'my brief' };
+  const put = putBackKept(files, [
+    { id: '1.0', file: clip, path: [], value: bytes('one'), rev: 1, at: Date.now() },
+    { id: '1.1', file: brief, path: [], value: { not: 'text' }, rev: 1, at: Date.now() },
+  ]);
+  assert.deepEqual(put.files, []);
+  assert.deepEqual(files, { [clip]: 'binary as text', [brief]: 'my brief' });
+});
+
+test('one change keeps at most KEPT_PER_CHANGE values and KEPT_CHANGE_BYTES; the rest are said but not kept', async () => {
+  const n = KEPT_PER_CHANGE + 8;
+  const big = (i: number) => String(i).padEnd(KEPT_BYTES / 4, '.');
+  const before = { [json]: Object.fromEntries(Array.from({ length: n }, (_, i) => [`v${i}`, big(i)])) };
+  const files = { [json]: Object.fromEntries(Array.from({ length: n }, (_, i) => [`v${i}`, 'mine'])) };
+  const mine = Array.from({ length: n }, (_, i) => ({ c: { file: json, path: [`v${i}`], value: 'mine' }, prior: big(i) }));
+  const theirs = Array.from({ length: n }, (_, i) => ({ file: json, path: [`v${i}`], value: big(i) }));
+  const r = await judge(files, before, mine, theirs);
+  assert.equal(r.over.length, n, 'every value replaced is said');
+  assert.ok(r.kept.length < n && r.kept.length <= KEPT_PER_CHANGE);
+  assert.ok(JSON.stringify(r.kept).length <= KEPT_CHANGE_BYTES + r.kept.length);
+  // and in all, the room keeps the newest within KEPT_TOTAL_BYTES (a join says them)
+  const many: Kept[] = Array.from({ length: 40 }, (_, i) => ({ id: `${i}.0`, file: json, path: ['v'], value: big(i), rev: i, at: Date.now() }));
+  const left = fresh(many);
+  assert.ok(JSON.stringify(left).length <= KEPT_TOTAL_BYTES + left.length);
+  assert.equal(left.at(-1)!.id, '39.0');
+});
+
+test('a value said with the change is kept as it was at the place the change landed, even when the file was not sent', async () => {
+  // a change moved by the room (relocate): the file before is not in the sender's files; its value just before is
+  const files = { [json]: { x: 'mine' } };
+  const r = await replaced(
+    'copyA',
+    [{ file: json, path: ['x'], device: B }] as never,
+    A,
+    files,
+    [{ c: { file: json, path: ['x'], value: 'mine' }, prior: 'theirs' }],
+    {},
+    async () => [],
+    undefined,
+    11,
+    [],
+  );
+  assert.deepEqual(
+    r.kept.map((k) => k.value),
+    ['theirs'],
+  );
+});
+
+test('a value too large to keep is still told, and putting back brings it from the copy that was told beside the kept one', async (t) => {
+  const { room, a, b } = await start(t);
+  const members = [a, b];
+  const large = `{"${'a'.repeat(KEPT_BYTES)}"}`;
+  for (const m of members) m.hold(true);
+  await a.run('set_tsx_attrs', {
+    path: file,
+    sets: [
+      { element: 'bar', attr: 'x', value: large },
+      { element: 'bar', attr: 'y', value: '{1}' },
+    ],
+  });
+  await b.run('set_tsx_attrs', {
+    path: file,
+    sets: [
+      { element: 'bar', attr: 'x', value: '{7}' },
+      { element: 'bar', attr: 'y', value: '{2}' },
+    ],
+  });
+  await until(members, () => members.every((m) => m.up.length === 1));
+  a.up.shift()!();
+  await until(members, () => room.saved.rev === 3);
+  b.up.shift()!();
+  await until(members, () => room.saved.rev === 4);
+  for (const m of members) m.hold(false);
+  await ready(room, members, 4);
+  assert.equal(room.applied.at(-1)!.over?.length, 2, 'both said');
+  assert.deepEqual(
+    room.saved.kept.map((k) => k.value),
+    ['{1}'],
+    'the large one not kept',
+  );
+  assert.deepEqual(a.sync.status().over, { n: 2, by: ['B'], mine: true, ids: ['4.1'] });
+  assert.deepEqual(restoreInto(a.dir, a.sync).files, [file]);
+  await ready(room, members, 5);
+  const bar = parseTsx(formatFile(file, room.saved.files[file])).root[0].children[0].children[0].attrs;
+  assert.deepEqual([bar.x, bar.y], [large, '{1}']);
 });

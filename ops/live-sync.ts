@@ -30,7 +30,7 @@ import * as history from './history.ts';
 import { atomicWrites, writeFileAtomic } from './write-atomic.ts';
 import { checkedPath } from './branch-migrate.ts';
 import { onWritten, WRITTEN } from './write-signal.ts';
-import { putBackKept } from './live-over.ts';
+import { putBackKept, restorable } from './live-over.ts';
 import { LiveSync, type Agreed, type CopyRecord, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
 import { presenceLink, type PresenceLink } from './presence-live.ts';
 import { dropFramesOfGoneNotes } from './note-frame-files.ts';
@@ -638,26 +638,30 @@ export function liveSyncStatus(dir: string): SyncStatus | { state: 'off'; delete
  * overwrote, or this device's that another copy's overwrote, or the one kept value named by id (any device may). The
  * room keeps them (hub/room-kept.ts), so this works after a restart and on any copy. Written here as an edit, so they
  * sync like one. */
-export function restoreOverwritten(dir: string, id?: string): { files: string[] } {
+export function restoreOverwritten(dir: string, id?: string | string[]): { files: string[] } {
   const r = running.get(dir);
   return r ? restoreInto(dir, r.sync, id) : { files: [] };
 }
 
-/** restoreOverwritten on one copy's sync. */
-export function restoreInto(dir: string, sync: LiveSync, id?: string): { files: string[] } {
+/** restoreOverwritten on one copy's sync; id: one kept value, or several (the ones a notice told, status over.ids). */
+export function restoreInto(dir: string, sync: LiveSync, id?: string | string[]): { files: string[] } {
   const list = sync.keptBack(id);
-  // a room from before keeps nothing: this copy's own memory of the values is put back instead
-  const back = list.length || id !== undefined ? [] : sync.overBack();
+  // with no id, what this copy was told and the room did not keep (over its budget, a room from before) is put back
+  // from this copy's memory
+  const back = id === undefined ? sync.overBack(new Set(list.map((k) => JSON.stringify([k.file, k.path])))) : [];
   const files: Files = {};
   for (const f of new Set([...list.map((k) => k.file), ...back.map((c) => c.file)])) {
+    // only JSON and TSX are read: a kept value never goes into media or text (putBackKept, restorable)
+    if (!/\.(json|tsx)$/.test(f)) continue;
     try {
       files[f] = parseFile(f, fs.readFileSync(path.join(dir, f), 'utf8'));
     } catch {}
   }
   const put = putBackKept(files, list);
-  applyAll(files, back);
+  const fits = back.filter((c) => restorable({ id: '', rev: 0, at: 0, file: c.file, path: c.path, value: 'value' in c ? c.value : undefined }, files[c.file]));
+  applyAll(files, fits);
   sync.putBack(list, put.over);
-  const changed = new Set([...put.files, ...back.map((c) => c.file)].filter((f) => f in files));
+  const changed = new Set([...put.files, ...fits.map((c) => c.file)]);
   for (const f of changed) {
     const abs = path.join(dir, f);
     writeFileAtomic(abs, formatFile(f, files[f]));

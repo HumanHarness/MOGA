@@ -3,7 +3,7 @@
 // Every cloud project is live-synced (ops/live-sync.ts), with no switch; the rail's cloud (cloud-panel.tsx) says where
 // the project's room stands, from the status kept here.
 import type { Job } from './imports';
-import { signal, Text, View, type JSX } from 'nsh';
+import { signal, Storage, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { Switch } from '../ui/switch';
@@ -75,6 +75,22 @@ const load = (w = here()) => {
   );
 };
 
+/** The room's kept values (sync.md#offline) this device already told of, by cloud project and id, with when: the room keeps them 30 days
+ * and says them on every join, and a notice said once is not said again at each launch. Kept on this device only. */
+const SEEN_KEY = 'moga.sync.over-seen';
+const SEEN_FOR = 30 * 24 * 3600 * 1000;
+let overSeen: Record<string, number> = {};
+void Storage.getItem(SEEN_KEY).then((v) => {
+  try {
+    overSeen = { ...(v ? (JSON.parse(v) as Record<string, number>) : {}), ...overSeen };
+  } catch {}
+});
+const seeOver = (ids: string[]) => {
+  const now = Date.now();
+  overSeen = Object.fromEntries(Object.entries({ ...overSeen, ...Object.fromEntries(ids.map((id) => [id, now])) }).filter(([, at]) => now - at < SEEN_FOR));
+  void Storage.setItem(SEEN_KEY, JSON.stringify(overSeen));
+};
+
 /** Asks again what the project's last sync did; a new conflict says so once, with what the person can do. */
 onScope((s) => {
   let told = '';
@@ -130,9 +146,13 @@ onScope((s) => {
         const n = l && l.state !== 'off' ? (l.dropped ?? 0) : 0;
         if (n > dropped) tell(tr('cloud.live_dropped', { n: n - dropped }));
         dropped = n;
-        // values overwritten on reconnect, one way or the other: said once, with a way to put them back
+        // values overwritten on reconnect, one way or the other: said once, with a way to put them back (what it puts
+        // back is what it counts: live_sync_restore with no id); not again on a later launch for values told already
         const o = l && l.state !== 'off' ? l.over : undefined;
-        if (o && o.n > over) {
+        // (a kept value's id is the room's, so it is told apart by its cloud project)
+        const ids = o?.ids?.map((id) => `${status()?.project ?? ''}/${id}`);
+        if (o && o.n > over && !ids?.every((id) => id in overSeen)) {
+          if (ids) seeOver(ids);
           const by = o.by.join('、') || tr('cloud.live_over_someone');
           tell(tr(o.mine ? 'cloud.live_overwritten' : 'cloud.live_overwrote', { n: o.n, by }), {
             label: tr(o.mine ? 'cloud.live_over_mine_back' : 'cloud.live_over_theirs_back'),

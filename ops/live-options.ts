@@ -44,8 +44,9 @@ export type SyncStatus = {
   /** past the plan's limit: this copy only views the project and changes nothing, notes included (readOnly) */
   read?: string;
   /** values overwritten (sync.md#offline): n of them, whose device names; mine: this device's values another copy
-   * overwrote (else this copy's edits overwrote another's newer ones). Either may be put back (overBack). */
-  over?: { n: number; by: string[]; mine: boolean };
+   * overwrote (else this copy's edits overwrote another's newer ones). Either may be put back (overBack). ids: the
+   * room's kept values these are, which live_sync_restore with no id puts back (a value said but not kept has none). */
+  over?: { n: number; by: string[]; mine: boolean; ids?: string[] };
   /** the values the room replaced whole and keeps to put back (sync.md#offline), by id: live_sync_restore { id } */
   kept?: KeptInfo[];
 };

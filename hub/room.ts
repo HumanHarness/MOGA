@@ -265,7 +265,9 @@ export class RoomCore {
       const edits = await relocate(this.files, changes, { ...m, from }, rev, LOG, (n) => this.store.since(n));
       const stamped = stamp(edits.changes, rev + 1);
       const priors = stamped.map((c) => ({ c, prior: structuredClone(valueAt(this.files[c.file], c.path)) }));
+      // the files before, those a change was moved into (relocate) included
       const prior: Files = Object.fromEntries([...before].map(([f, b]) => [f, b?.v]));
+      for (const c of stamped) if (!(c.file in prior)) prior[c.file] = structuredClone(this.files[c.file]);
       const applied = applyAll(this.files, stamped);
       if (chunks) {
         const has = chunksOf(this.files);

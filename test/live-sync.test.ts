@@ -357,8 +357,8 @@ test('an offline edit over a newer value another device set meanwhile wins, both
   const xs = (s: LiveSync) => read(s.dir, 'compositions/main.json').scenes[0].layers.map((l: { props: { x: number } }) => l.props.x);
   // the later change wins, as before: a is one's; b, which one did not touch, is two's
   for (const s of [one, two]) assert.deepEqual(xs(s), [50, 80]);
-  assert.deepEqual(one.status().over, { n: 1, by: ['Desk'], mine: false });
-  assert.deepEqual(two.status().over, { n: 1, by: ['Laptop'], mine: true });
+  assert.deepEqual(one.status().over, { n: 1, by: ['Desk'], mine: false, ids: ['3.0'] });
+  assert.deepEqual(two.status().over, { n: 1, by: ['Laptop'], mine: true, ids: ['3.0'] });
   // the room keeps the replaced value (hub/room-kept.ts), named by both devices
   assert.deepEqual(
     two.status().kept?.map((k) => [k.path, k.by, k.replacedBy]),

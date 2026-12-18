@@ -3,9 +3,9 @@
 // set the same value cannot know, and nor can one whose answer was lost. It keeps the value it replaced in its own
 // storage (Kept), so either side can put it back from any device, after a restart or on a copy that joined later.
 import {
+  keepable,
   mergedCurve,
   same,
-  touches,
   valueAt,
   type Applied,
   type Change,
@@ -22,6 +22,12 @@ export const KEPT_MAX = 50;
 export const KEPT_FOR = 30 * 24 * 3600 * 1000;
 /** A replaced value larger than this (its JSON) is said but not kept: a whole file replaced is in the history. */
 export const KEPT_BYTES = 64 * 1024;
+/** At most this many replaced values, and this many bytes of them, are kept with one change: the rest are said but not
+ * kept, so the change as the room logs and broadcasts it stays far under a Durable Object value's 2 MB. */
+export const KEPT_PER_CHANGE = 32;
+export const KEPT_CHANGE_BYTES = 256 * 1024;
+/** At most this many bytes of kept values in all (the newest first), so a join's state or catch-up stays small. */
+export const KEPT_TOTAL_BYTES = 1024 * 1024;
 /** How far back the room looks for whose value a curve change replaced when the change names no base. */
 const WHO_BACK = 200;
 
@@ -30,12 +36,28 @@ export type KeptWrite = { put: Kept[]; drop: string[] };
 
 const key = (o: { file: string; path: string[] }) => JSON.stringify([o.file, o.path]);
 
-/** The kept values still young enough, newest last, at most KEPT_MAX. */
+const size = (k: Kept) => JSON.stringify(k).length;
+
+/** The kept values still young enough, newest last, at most KEPT_MAX of them and KEPT_TOTAL_BYTES in all. */
 export function fresh(list: Kept[], now = Date.now()): Kept[] {
-  return list
+  const young = list
     .filter((k) => now - k.at < KEPT_FOR)
-    .sort((a, b) => a.rev - b.rev)
+    .sort((a, b) => a.rev - b.rev || (a.id < b.id ? -1 : 1))
     .slice(-KEPT_MAX);
+  let bytes = 0;
+  let from = young.length;
+  while (from > 0 && (bytes += size(young[from - 1]!)) <= KEPT_TOTAL_BYTES) from--;
+  return young.slice(from);
+}
+
+/** Whether d wrote over the value c replaces: at c's path or inside it, or the whole value of a place that holds it.
+ * Reordering the items that hold it (or adding or removing one beside it) does not (as undoConflict in
+ * ops/live-over.ts). */
+export function wroteOver(c: { file: string; path: string[] }, d: Change): boolean {
+  if (c.file !== d.file) return false;
+  if (d.path.length >= c.path.length) return c.path.every((s, i) => s === d.path[i]);
+  if (!d.path.every((s, i) => s === c.path[i])) return false;
+  return !('order' in d) && !('merge' in d) && !('add' in d && d.add);
 }
 
 /** The revision a change was made on, when it says (its TSX base): another copy's write after it was not seen. */
@@ -46,7 +68,7 @@ export function baseOf(m: Extract<ToRoom, { t: 'change' }>, rev: number): number
 
 /** Whose value at this path the change replaced: the device of the last write to it by another copy in the log. */
 function writer(log: Applied[] | null, copy: string, c: { file: string; path: string[] }): Device | undefined {
-  for (const a of [...(log ?? [])].reverse()) if (a.by !== copy && a.changes.some((d) => touches({ ...c, value: null }, d))) return a.from?.device;
+  for (const a of [...(log ?? [])].reverse()) if (a.by !== copy && a.changes.some((d) => wroteOver(c, d))) return a.from?.device;
   return undefined;
 }
 
@@ -85,17 +107,21 @@ export async function replaced(
   const back = since ?? Math.max(0, rev - WHO_BACK);
   for (const { c, prior } of priors) {
     if ('order' in c || 'merge' in c || ('add' in c && c.add)) continue;
+    if (!keepable(files[c.file]) || !keepable(before[c.file] ?? files[c.file])) continue;
     const now = valueAt(files[c.file], c.path);
     if (same(prior, now)) continue;
     if ('curve' in c) {
       // a curve says what it was made on: anything else there now was not seen, and merged unless the stretches meet
       if (same(prior, c.curve) || mergedCurve(c, prior) !== undefined) continue;
-    } else if (since === undefined || !(await read(since))?.some((a) => a.by !== copy && a.changes.some((d) => touches(c, d)))) continue;
+    } else if (since === undefined || !(await read(since))?.some((a) => a.by !== copy && a.changes.some((d) => wroteOver(c, d)))) continue;
     found.set(key(c), { file: c.file, path: c.path, prior, ...('curve' in c ? { base: c.curve } : {}), device: writer(await read(back), copy, c) });
   }
   for (const o of sent) {
     if (found.has(key(o))) continue;
-    const prior = valueAt(before[o.file], o.path);
+    if (!keepable(files[o.file])) continue;
+    // the value just before the change at that path, as the room applied it (after relocate): else the file before
+    const at = priors.find(({ c }) => c.file === o.file && same(c.path, o.path));
+    const prior = at ? at.prior : valueAt(before[o.file], o.path);
     if (same(prior, valueAt(files[o.file], o.path))) continue;
     const back = settling.find((k) => k.file === o.file && same(k.path, o.path));
     const change = priors.find(({ c }) => c.file === o.file && same(c.path, o.path) && 'curve' in c)?.c;
@@ -106,6 +132,7 @@ export async function replaced(
   const over: Over[] = sent.map((o) => ({ file: o.file, path: o.path, ...(o.device ? { device: o.device } : {}) }));
   const kept: Kept[] = [];
   let i = 0;
+  let bytes = 0;
   for (const f of found.values()) {
     if (!sent.some((o) => key(o) === key(f))) over.push({ file: f.file, path: f.path, ...(f.device ? { device: f.device } : {}) });
     const k: Kept = {
@@ -119,7 +146,11 @@ export async function replaced(
       ...(f.device ? { by: f.device } : {}),
       ...(from ? { replacedBy: from } : {}),
     };
-    if (JSON.stringify(k).length <= KEPT_BYTES) kept.push(k);
+    // over a budget: said (over) but not kept; the copies told keep it in memory to put back (ops/live-over.ts back)
+    const n = size(k);
+    if (n > KEPT_BYTES || kept.length >= KEPT_PER_CHANGE || bytes + n > KEPT_CHANGE_BYTES) continue;
+    bytes += n;
+    kept.push(k);
   }
   return { over, kept };
 }

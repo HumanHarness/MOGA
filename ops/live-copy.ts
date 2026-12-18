@@ -221,8 +221,8 @@ export class LiveSync {
     return this.asks.show(c);
   }
 
-  /** The values the room keeps to put back (sync.md#offline): that one, or those this device's edits took part in. */
-  keptBack(id?: string): Kept[] {
+  /** The values the room keeps to put back (sync.md#offline): those named, or those status says (Overs.pick). */
+  keptBack(id?: string | string[]): Kept[] {
     return this.overs.pick(id, this.o.device);
   }
 
@@ -234,9 +234,10 @@ export class LiveSync {
     this.emit();
   }
 
-  /** The overwritten values to put back (the person asked), as changes to write here; said no more after. */
-  overBack(): Change[] {
-    const back = this.overs.restore();
+  /** The overwritten values to put back (the person asked), as changes to write here, except those a kept value puts
+   * back (keys: file and path, as JSON); said no more after. */
+  overBack(keys?: Set<string>): Change[] {
+    const back = this.overs.restore(keys);
     this.emit();
     return back;
   }
@@ -579,7 +580,7 @@ export class LiveSync {
       else if (answered) this.overs.answered(m.over, shadow);
       applyAll(shadow, m.changes, { published: true });
       this.rev = m.rev;
-      this.overs.applied(m);
+      this.overs.applied(m, this.o.device);
       const next = pickFiles(this.shadow!, files);
       if (answered) {
         for (const c of sent) this.snapshot.pending.delete(c.file);
