@@ -72,6 +72,31 @@ Reference a path in the same `Layer`. The alignment point stays 50 local pixels 
 For a fraction of the current length use `pathOffset={0.25}`. The baseline moves 8 pixels along each glyph's
 local normal, down on a path running to the right. A negative shift moves the other way.
 
+## Particle copies in a MOGA TSX composition
+
+In a `Layer`, draw one node per living particle from an `Emitter` or `Solver`.
+
+```tsx
+<Rect id="spark" w={(t, p) => 8 + p.age / p.life} h={3} fill="#fff" />
+<Instances
+  id="sparks"
+  in={ref('solver')}
+  of={ref('spark')}
+  align="velocity"
+  opacityOverLife={[{ at: 0, value: 1 }, { at: 1, value: 0 }]}
+  scaleOverLife={[{ at: 0, value: 1 }, { at: 1, value: 0.5 }]}
+  motionBlur={180}
+/>
+```
+
+The copied node reads birth coordinates `p.x`, `p.y`, elapsed seconds `p.age`, lifetime in seconds `p.life`, and
+current local velocity `p.vx`, `p.vy` in px/s including drag, gravity and wind. A zero lifetime draws no copy.
+Both curves multiply the authored values and use normalized age (`at` from 0 to 1). With `shrink`, scale also
+multiplies by `1 - p.age / p.life`. Alignment turns local +x along velocity before applying the copy's own rotation.
+A positive `motionBlur` overrides the inherited layer or camera shutter for particle travel. At 30 fps, 180 degrees
+exposes 1/60 s, so 120 px/s gives a 2 px trail. Use `motionBlurOff` to suppress it. A stationary particle keeps its
+authored angle and has no trail of its own.
+
 ## 1. A component is a folder
 
 ```

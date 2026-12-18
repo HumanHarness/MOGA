@@ -55,6 +55,8 @@ To check text reveal in a Row, use a project font and a different colour for eac
 
 Gradient paints: render the TSX example in the gradient pixel test (`engine/src/gpu.rs`) with the stage fonts at frames 0, 15 and 30. The two straight strokes run red to blue along their lengths, the text changes colour across the whole word, and the rectangle keeps its green-to-yellow border while its fill changes. Run `cargo test --manifest-path engine/Cargo.toml --workspace --lib gradient` for the pixel and keyframe checks.
 
+For particle copies, run `cargo test --manifest-path engine/Cargo.toml --test particle_life --test wind`. A falling rectangle turns, shrinks and fades by its own age. At 30 fps and a 180° shutter, 120 px/s produces one 2 px trail. A stationary copy keeps its angle. Seek backward across a gust and check the same velocity and position.
+
 ## Gotchas
 
 - Frames are numbered from 0 at the composition's fps: t = 1 at 30 fps is `f00030`.
