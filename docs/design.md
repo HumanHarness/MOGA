@@ -318,6 +318,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/tsx-compile.ts`
   - `ops/colour-config.ts`
   - `ops/project-colour.ts`
+  - `ops/colour-views.ts`
   - `ops/frame-keys.ts`
   - `ops/render-jobs.ts`
   - `ops/proxy-jobs.ts`

@@ -4,6 +4,7 @@
 // files, parallel workers and cancellation live. Every resource a job opens (a stage page, an ffmpeg process)
 // is acquired in the job's scope and released when the job ends, fails or is cancelled.
 //
+import { NO_VIEW } from '../core/project-colour.ts';
 import { connectProxies } from './proxy-service.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,7 +35,18 @@ export { RenderError };
 export type { Job, JobStatus, Progress } from './render-jobs.ts';
 
 export type Theme = 'light' | 'dark';
-export type StillOptions = { theme?: Theme; outDir: string; scale?: number; width?: number; componentPage?: string; transparent?: boolean };
+/** A display and view of the project's config the engine draws the finished frame through (moga-gpu `--view`,
+ * ops/colour-views.ts deliveryFor): the config file, the working space it starts in, and the view's fingerprint. */
+export type EngineView = { config: string; from: string; display: string; view: string; fingerprint: string };
+export type StillOptions = {
+  theme?: Theme;
+  outDir: string;
+  scale?: number;
+  width?: number;
+  componentPage?: string;
+  transparent?: boolean;
+  view?: EngineView;
+};
 export type StagePage = Page & { errors: string[] };
 export type VideoResult = {
   out: string;
@@ -73,6 +85,8 @@ export type VideoOptions = {
   alpha?: boolean;
   /** Only this part of the frame (composition pixels, before scale). */
   crop?: Crop;
+  /** drawn through a display and view (the engine's, a TSX composition) */
+  view?: EngineView;
   onFrame?: Progress;
 };
 type Encoder = ChildProcessWithoutNullStreams & { finished: Promise<{ code: number | null; stderr: string }> };
@@ -422,6 +436,7 @@ export class Renderer extends JobRunner {
   }
 
   videoE(target: Target, o: VideoOptions): Effect.Effect<VideoResult, RenderError> {
+    if (o.view) return Effect.fail(new RenderError({ message: NO_VIEW }));
     // written beside its name, moved there once whole: a failed render leaves no half a file, two never collide
     const ext = path.extname(o.out);
     const partial = path.join(path.dirname(o.out), `.${path.basename(o.out, ext)}.${process.pid}-${++partials}.partial${ext}`);
@@ -518,6 +533,7 @@ export class Renderer extends JobRunner {
 
   // PNG per frame number, transparent where the composition paints nothing; not cached: goldens and checks want a fresh paint. `width` (a cover's) is honoured by the engine (ops/engine-draw.ts); covers shrink these themselves.
   stillsE(target: Target, frames: number[], o: StillOptions): Effect.Effect<Still[], RenderError> {
+    if (o.view) return Effect.fail(new RenderError({ message: NO_VIEW }));
     return Effect.scoped(
       Effect.gen({ self: this }, function* () {
         fs.mkdirSync(o.outDir, { recursive: true });

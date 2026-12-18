@@ -18,7 +18,7 @@ import { soundReport, type SoundMaster } from '../core/sound-track.ts';
 import { RATE, conformSound } from './sound-conform.ts';
 import { hasSound, mixSounds } from './sound-mix.ts';
 import type { Target } from './project.ts';
-import { RenderError, Renderer, type Still, type StillOptions, type Theme, type VideoOptions, type VideoResult } from './render.ts';
+import { RenderError, Renderer, type EngineView, type Still, type StillOptions, type Theme, type VideoOptions, type VideoResult } from './render.ts';
 import { componentPixels } from './engine-page.ts';
 import { sessionStills } from './engine-session.ts';
 import type { Progress } from './render-jobs.ts';
@@ -91,7 +91,17 @@ function workingArgs(dir: string): string[] {
   return m ? ['--working', m.flat().join(',')] : [];
 }
 
-export async function engineStills(dir: string, rel: string, frames: number[], o: { theme?: Theme; outDir: string; transparent?: boolean }): Promise<Still[]> {
+/** The display and view the finished frame is drawn through (moga-gpu `--view`), or nothing for MOGA's own output. */
+function viewArgs(v: EngineView | undefined): string[] {
+  return v ? ['--view', JSON.stringify({ config: v.config, from: v.from, display: v.display, view: v.view })] : [];
+}
+
+export async function engineStills(
+  dir: string,
+  rel: string,
+  frames: number[],
+  o: { theme?: Theme; outDir: string; transparent?: boolean; view?: EngineView },
+): Promise<Still[]> {
   const file = path.join(dir, rel);
   const { fps, pages } = await formatOf(file);
   fs.mkdirSync(o.outDir, { recursive: true });
@@ -117,6 +127,7 @@ export async function engineStills(dir: string, rel: string, frames: number[], o
           tmp,
           ...(o.transparent ? ['--no-ground'] : []),
           ...workingArgs(dir),
+          ...viewArgs(o.view),
         ],
         pages,
         dir,
@@ -174,6 +185,7 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
         'auto',
         ...engineEncodeArgs(e, o.fast),
         ...workingArgs(dir),
+        ...viewArgs(o.view),
       ],
       f.pages,
       dir,
@@ -253,6 +265,7 @@ export class EngineRenderer extends Renderer {
     if (!rel) return super.stillsE(target, frames, o);
     const dir = this.project.dir;
     if (o.componentPage) {
+      if (o.view) return Effect.fail(new RenderError({ message: 'a component page is drawn without a display and view: ask for view none' }));
       const src = o.componentPage;
       return Effect.scoped(
         Effect.gen({ self: this }, function* () {
@@ -278,6 +291,9 @@ export class EngineRenderer extends Renderer {
         }),
       );
     }
+    // the kept engine draws MOGA's own output; a display and view is drawn by a run of its own until the engine
+    // protocol carries the config (docs/decisions/colour.md#views)
+    if (o.view) return attempt(() => engineStills(dir, rel, frames, o));
     return sessionStills(dir, rel, frames, o).pipe(
       Effect.mapError((e) => new RenderError({ message: e.message })),
       Effect.flatMap((drawn) => (drawn ? Effect.succeed(drawn) : attempt(() => engineStills(dir, rel, frames, o)))),

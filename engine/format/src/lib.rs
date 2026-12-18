@@ -278,6 +278,40 @@ mod web {
         super::ocio::json::convert(&b, from, to, pixels, alpha).map_err(|e| JsError::new(&e))
     }
 
+    #[cfg(feature = "ocio")]
+    #[wasm_bindgen]
+    pub fn ocio_views(
+        config: &str,
+        paths: Vec<String>,
+        lengths: Vec<u32>,
+        data: &[u8],
+        from: &str,
+    ) -> Result<String, JsError> {
+        let b = super::ocio::json::bundle(config, &paths, &lengths, data)
+            .map_err(|e| JsError::new(&e))?;
+        super::ocio::json::views(&b, from).map_err(|e| JsError::new(&e))
+    }
+
+    #[cfg(feature = "ocio")]
+    #[wasm_bindgen]
+    #[allow(clippy::too_many_arguments)]
+    pub fn ocio_view_convert(
+        config: &str,
+        paths: Vec<String>,
+        lengths: Vec<u32>,
+        data: &[u8],
+        from: &str,
+        display: &str,
+        view: &str,
+        pixels: &[f32],
+        alpha: &str,
+    ) -> Result<String, JsError> {
+        let b = super::ocio::json::bundle(config, &paths, &lengths, data)
+            .map_err(|e| JsError::new(&e))?;
+        super::ocio::json::view_convert(&b, from, display, view, pixels, alpha)
+            .map_err(|e| JsError::new(&e))
+    }
+
     #[cfg(feature = "compile")]
     #[wasm_bindgen]
     pub fn node_attributes(tag: &str) -> String {

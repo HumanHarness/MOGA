@@ -10,7 +10,8 @@ so it reads the same on any machine with nothing installed.
   MOGA cannot use (a built-in transform), and an sRGB display whose view transforms read a 9-point 3D `.cube`
   tetrahedrally and trilinearly. Its search path comes from an environment variable the config defines itself.
   - `luts/` are written by [`make-luts.py`](make-luts.py) (`python3 make-luts.py --check` compares them).
-  - `reference.json` is OpenColorIO 2.6.0's own conversion of 15 colours through 21 pairs of spaces, with the SHA-256
+  - `reference.json` is OpenColorIO 2.6.0's own conversion of 15 colours through 21 pairs of spaces and, under `views`,
+    six displays and views (DisplayViewTransform, two of them with a look added in memory: #2006), with the SHA-256
     of every file it read, written by [`reference.py`](reference.py) (see its header for the pinned install).
 
 A fixture's existing spaces, views, looks and files are never edited in place: the references would no longer be

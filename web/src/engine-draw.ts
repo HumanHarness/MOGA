@@ -302,18 +302,23 @@ export function engineVideo(project: string, rel: string, o: VideoItem['options'
   });
 }
 
+/** The web version draws MOGA's own output only so far: a display and view is drawn by the desktop's engine. */
+const WEB_NO_VIEW = "the web version writes MOGA's own output: a display and view is drawn by the desktop app, or ask for view none";
+
 /** The tab's renderer, with a TSX composition's stills and videos drawn by the engine. */
 export class EngineRenderer extends Renderer {
   override stills(
     target: Target,
     frames: number[],
-    o: { theme?: Theme; outDir: string; scale?: number; width?: number; transparent?: boolean },
+    o: { theme?: Theme; outDir: string; scale?: number; width?: number; transparent?: boolean; view?: unknown },
   ): Promise<Still[]> {
+    if (o.view) return Promise.reject(new Error(WEB_NO_VIEW));
     const rel = tsxTarget(this.project.dir, target);
     return rel ? engineStills(this.project.dir, rel, frames, o) : super.stills(target, frames, o);
   }
   override videosE(items: VideoItem[], onFrame?: Progress): (signal?: AbortSignal) => Promise<VideoResult[]> {
     const dir = this.project.dir;
+    if (items.some((it) => it.options.view)) return () => Promise.reject(new Error(WEB_NO_VIEW));
     if (!items.some(({ target }) => tsxTarget(dir, target))) return super.videosE(items, onFrame);
     return async (signal) => {
       const total = items.reduce((n, it) => n + it.options.range.toFrame - it.options.range.fromFrame, 0);

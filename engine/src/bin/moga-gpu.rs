@@ -39,6 +39,11 @@
 //! linear RGB to its own, a 3×3 matrix by rows (moga.json `colour.fromBt709`, ops/project-colour.ts); BT.709's unless
 //! set.
 //!
+//! `--view <json>` draws the finished frame once through an OpenColorIO display and view (docs/decisions/colour.md#views)
+//! in place of the `--colour` transform: `{"config": "<config.ocio>", "from": "<working space>", "display": "…", "view":
+//! "…"}` (ops/colour-views.ts deliveryFor). The view's codes are written as they are, tagged as `--colour` says, which
+//! must be the encoding the view ends in.
+//!
 //! `--colour srgb|p3|pq|hlg` is the colour space frames leave in (engine/src/colour.rs): sRGB 8-bit (and BT.709 video)
 //! unless set; Display P3; BT.2100 PQ or HLG (10-bit HEVC or ProRes). PNGs in any but sRGB are 16-bit, tagged with a
 //! cICP chunk.
@@ -252,6 +257,7 @@ fn run() -> Result<(), String> {
     let mut interpretations = Vec::new();
     let mut working = moga_gpu::colour::Working::BT709;
     let mut outside = None::<String>;
+    let mut view = None::<moga_gpu::ocio::Program>;
     // html/unexact: draw the frames again in reverse order and fail on any that differs
     let mut unexact = false;
     // <Html> frames kept on disk (outside/cache.rs): the folder, and the bytes it may hold
@@ -310,6 +316,7 @@ fn run() -> Result<(), String> {
                     std::array::from_fn(|c| n[r * 3 + c])
                 }))?;
             }
+            "--view" => view = Some(view_program(&args.next().ok_or("--view <json>")?)?),
             "--outside" => outside = args.next(),
             "--unexact" => unexact = true,
             "--page-cache" => page_cache = args.next(),
@@ -529,6 +536,7 @@ fn run() -> Result<(), String> {
     let info = adapter.get_info();
     let mut gpu = Renderer::new(device, queue);
     gpu.output = colour;
+    gpu.set_view(view.as_ref());
     // how many <Html> frames were read from disk, drawn and kept, said when the run ends
     let page_counts: Option<std::rc::Rc<std::cell::Cell<moga_gpu::outside::cache::Counts>>> =
         match outside.as_deref() {
@@ -896,6 +904,7 @@ impl Export {
             s.keyframe = k;
         }
         s.colour = gpu.output;
+        s.encoded = gpu.delivers_codes();
         s.working = painter.working;
         s.ten_bit = self.ten_bit;
         s.prioritize_speed = self.prioritize_speed;
@@ -1081,6 +1090,25 @@ fn put(
             .map_err(|e| format!("serve: {e}"))?;
     }
     out.flush().map_err(|e| format!("serve: {e}"))
+}
+
+/// The GPU program of `--view`: a config's display and view, from the working space it names.
+fn view_program(spec: &str) -> Result<moga_gpu::ocio::Program, String> {
+    #[derive(serde::Deserialize)]
+    struct View {
+        config: String,
+        from: String,
+        display: String,
+        view: String,
+    }
+    let v: View = serde_json::from_str(spec).map_err(|e| format!("--view: {e}"))?;
+    let bundle = moga_gpu::ocio::Bundle::read(std::path::Path::new(&v.config))
+        .map_err(|e| format!("--view: {e}"))?;
+    let config = moga_gpu::ocio::Config::load(&bundle).map_err(|e| format!("--view: {e}"))?;
+    let processor = config
+        .view_processor(&v.from, &v.display, &v.view)
+        .map_err(|e| format!("--view: {e}"))?;
+    Ok(processor.program())
 }
 
 /// The engine protocol on standard input and output (`--serve`), headless.
