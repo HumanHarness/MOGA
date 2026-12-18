@@ -17,6 +17,7 @@ jobs:
       engine: ${{ steps.paths.outputs.engine }}
       ui: ${{ steps.paths.outputs.ui }}
       formal: ${{ steps.paths.outputs.formal }}
+      sync: ${{ steps.paths.outputs.sync }}
       cef: ${{ steps.paths.outputs.cef }}
     steps:
       - uses: actions/checkout@v7
@@ -313,6 +314,34 @@ jobs:
             engine/target
           key: format-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock', 'engine/format/rust-toolchain.toml') }}
       - run: pnpm test:format
+  # Sync only needs Node, Java and the pinned TLC jar. Start before the
+  # package install and format Wasm cache that other models need.
+  sync:
+    needs: changes
+    if: needs.changes.outputs.sync == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [watcher, failures, remaining]
+    name: sync (${{ matrix.group }})
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, package-manager-cache: false }
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/moga-tla
+          key: tla-${{ hashFiles('formal/tlc.mjs') }}
+      - run: node formal/sync/check.mjs ${{ matrix.group }}
+  sync-result:
+    name: formal (sync)
+    needs: [changes, sync]
+    if: ${{ !cancelled() && needs.changes.outputs.sync == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.sync.result }}" = success
   # The formal models a change reaches (scripts/changes.ts formalModels: its folder, the code it names or that names it),
   # each in every order: every config gives the result its formal/<name>/check.mjs expects. The runner image has java;
   # TLC's jar is cached by formal/tlc.mjs's hash. Two checks import the code they stand for, so the project is installed.
