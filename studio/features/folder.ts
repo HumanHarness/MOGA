@@ -10,6 +10,7 @@ import { t as tr } from 'nsh/i18n';
 import { rpc, server, WEB, type ProjectEntry } from '../api';
 import { base64 } from '../file-url';
 import { powershell } from './engine';
+import { COLOUR_CONFIG_EXT } from '../../core/project-colour.ts';
 
 /** What picking gave: the project opened, nothing (the person cancelled), or no picker here (type the path). */
 export type FolderPick = ProjectEntry | null | 'unavailable';
@@ -168,10 +169,9 @@ const SKIP = new Set(['out', '.git', 'node_modules', '.DS_Store', 'Thumbs.db']);
 const kept = (rel: string) => !rel.split('/').some((p) => SKIP.has(p));
 
 async function pickInBrowser(): Promise<FolderPick> {
-  // NSH runs the Studio in a frame of the page: the page asks
-  const page = ((globalThis as { top?: PageWindow | null }).top ?? globalThis) as unknown as PageWindow;
-  const files = page.showDirectoryPicker ? await viaHandle(page.showDirectoryPicker) : await viaInput(page);
-  if (!files) return null;
+  const picked = await pickInPage('moga-project');
+  if (!picked) return null;
+  const { files } = picked;
   if (!files.some((f) => f.rel === 'moga.json')) throw new Error(tr('launcher.not_project'));
   const zip: Record<string, Uint8Array> = {};
   for (const f of files) zip[f.rel] = new Uint8Array(await f.file.arrayBuffer());
@@ -179,10 +179,29 @@ async function pickInBrowser(): Promise<FolderPick> {
   return rpc('open_pack', { data: base64(zipSync(zip, { level: 0 })) });
 }
 
-async function viaHandle(pick: NonNullable<PageWindow['showDirectoryPicker']>): Promise<Entry[] | null> {
+/** A folder picked in the browser, every file read: its name and its files. `id` lets the browser start where the
+ * same kind of pick last ended. */
+function pickInPage(id: string): Promise<{ name: string; files: Entry[] } | null> {
+  // NSH runs the Studio in a frame of the page: the page asks
+  const page = ((globalThis as { top?: PageWindow | null }).top ?? globalThis) as unknown as PageWindow;
+  return page.showDirectoryPicker ? viaHandle(page.showDirectoryPicker, id) : viaInput(page);
+}
+
+/** A colour configuration's folder picked in the browser (the project settings' 色彩管理): its name and the files a
+ * config uses (core/project-colour.ts COLOUR_CONFIG_EXT), with their bytes, to send as set_project_colour's files. */
+export async function pickConfigInBrowser(): Promise<{ name: string; files: { path: string; data: string }[] } | null> {
+  const picked = await pickInPage('moga-colour');
+  if (!picked) return null;
+  const files = [];
+  for (const f of picked.files.filter((f) => COLOUR_CONFIG_EXT.test(f.rel)))
+    files.push({ path: f.rel, data: base64(new Uint8Array(await f.file.arrayBuffer())) });
+  return { name: picked.name, files };
+}
+
+async function viaHandle(pick: NonNullable<PageWindow['showDirectoryPicker']>, id: string): Promise<{ name: string; files: Entry[] } | null> {
   let root: DirHandle;
   try {
-    root = await pick({ id: 'moga-project', mode: 'read' });
+    root = await pick({ id, mode: 'read' });
   } catch (e) {
     if ((e as Error).name === 'AbortError') return null;
     throw e;
@@ -197,12 +216,12 @@ async function viaHandle(pick: NonNullable<PageWindow['showDirectoryPicker']>): 
     }
   };
   await walk(root, '');
-  return out;
+  return { name: root.name, files: out };
 }
 
 /** Browsers without showDirectoryPicker (Firefox, Safari) pick a folder with a folder input: every file comes with
  * its path under the folder picked. */
-function viaInput(page: PageWindow): Promise<Entry[] | null> {
+function viaInput(page: PageWindow): Promise<{ name: string; files: Entry[] } | null> {
   return new Promise((done) => {
     const input = page.document.createElement('input');
     input.type = 'file';
@@ -210,7 +229,7 @@ function viaInput(page: PageWindow): Promise<Entry[] | null> {
     input.webkitdirectory = true;
     input.style.display = 'none';
     page.document.body.appendChild(input);
-    const finish = (v: Entry[] | null) => {
+    const finish = (v: { name: string; files: Entry[] } | null) => {
       input.remove();
       done(v);
     };
@@ -222,7 +241,7 @@ function viaInput(page: PageWindow): Promise<Entry[] | null> {
         if (!all.length) return finish(null);
         // `film/compositions/a.json`: the folder picked is the first part
         const entries = all.map((file) => ({ rel: file.webkitRelativePath.split('/').slice(1).join('/'), file })).filter((f) => f.rel && kept(f.rel));
-        finish(entries);
+        finish({ name: all[0].webkitRelativePath.split('/')[0], files: entries });
       },
       { once: true },
     );
