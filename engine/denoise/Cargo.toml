@@ -13,4 +13,3 @@ ndarray = "0.17"
 [[bin]]
 name = "moga-denoise"
 path = "src/bin/moga-denoise.rs"
-
