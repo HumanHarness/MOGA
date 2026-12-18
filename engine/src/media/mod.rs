@@ -216,6 +216,9 @@ pub struct Picture {
     /// Every pixel's alpha is full, as its decoder knows (a frame from Y′CbCr without an alpha plane): then
     /// [`Picture::premultiplied`] need not look. False when it may not be, and it is looked at.
     pub opaque: bool,
+    /// Its bytes in the preview's memory ledger, while a video reader holds it or anything after it does
+    /// ([`crate::memory`]).
+    pub charge: Option<crate::memory::Charge>,
 }
 
 /// Pixel buffers kept for reuse: a 4K frame is 33 MB, and fresh memory costs a page fault per page as it is first
@@ -297,6 +300,7 @@ impl Picture {
             #[cfg(not(target_arch = "wasm32"))]
             staged: None,
             opaque: false,
+            charge: None,
         }
     }
 
@@ -724,9 +728,6 @@ pub enum Pace {
 /// How many frames are asked for ahead of the one drawn: the stage reads up to 6 at once.
 pub const AHEAD: usize = 6;
 
-/// The most bytes of frames the clips playing hold read ahead, shared among them.
-pub const AHEAD_BYTES: usize = 1 << 30;
-
 /// A clip coming into view in real time shows a frame from the one it came in at for this many frames; past them (a
 /// jump), from the one drawn. As far as a native reader decodes forward rather than seek (ahead.rs `FORWARD`).
 const ENTERING: usize = 48;
@@ -972,6 +973,8 @@ pub struct Media {
     /// how the clips drawn in the draw being drawn kept to the clock ([`Media::timeliness`])
     timely: Timeliness,
     arrivals: Arc<ahead::Arrivals>,
+    /// what the clips' readers hold ahead counts here, and stays within its budget ([`crate::memory`])
+    ledger: Arc<crate::memory::Ledger>,
 }
 
 /// How the video clips of one draw kept to the clock: drawn at their own frame, drawn behind it (a frame from before,
@@ -1029,7 +1032,20 @@ impl Media {
             entering: (0, 0),
             timely: Timeliness::default(),
             arrivals: Arc::default(),
+            ledger: crate::memory::Ledger::shared(),
         }
+    }
+
+    /// Counts what the clips' readers hold in `ledger`, within its budget, rather than the process's shared one
+    /// (clips opened from now on).
+    pub fn with_ledger(mut self, ledger: Arc<crate::memory::Ledger>) -> Self {
+        self.ledger = ledger;
+        self
+    }
+
+    /// The ledger what the clips' readers hold is counted in.
+    pub fn ledger(&self) -> &Arc<crate::memory::Ledger> {
+        &self.ledger
     }
 
     pub fn backend(&self) -> &'static str {
@@ -1462,10 +1478,17 @@ impl Media {
         let (backend, path) = (self.backend.clone(), self.path(&key.src));
         let project = self.proxy_project(&path, &key);
         let colour = self.stream_colour(&key);
-        let arrivals = self.arrivals.clone();
+        let (arrivals, ledger) = (self.arrivals.clone(), self.ledger.clone());
         let opening = move || {
-            let reader =
-                ahead::Reader::open(backend, path, colour, project, overlap, arrivals.clone());
+            let reader = ahead::Reader::open(
+                backend,
+                path,
+                colour,
+                project,
+                overlap,
+                arrivals.clone(),
+                ledger,
+            );
             if done.send(reader).is_ok() {
                 arrivals.notify();
             }
@@ -1748,8 +1771,10 @@ impl Media {
             let colour = self.stream_colour(key);
             let got = match (self.pace, self.frames.get(src)) {
                 (Pace::Asked, Some(f)) => Ok(Source::Asked(f.decoder())),
-                (_, Some(f)) => ahead::Reader::frames(f.clone(), self.arrivals.clone())
-                    .map(|r| Source::Ahead(Box::new(r))),
+                (_, Some(f)) => {
+                    ahead::Reader::frames(f.clone(), self.arrivals.clone(), self.ledger.clone())
+                        .map(|r| Source::Ahead(Box::new(r)))
+                }
                 (Pace::Asked, None) => self.backend.open_clip(&path, colour).map(Source::Asked),
                 _ => match self.opening.remove(key) {
                     // being opened for a coming cut: wait for it there
@@ -1763,6 +1788,7 @@ impl Media {
                         self.proxy_project(&path, key),
                         false,
                         self.arrivals.clone(),
+                        self.ledger.clone(),
                     ),
                 }
                 .map(|r| Source::Ahead(Box::new(r))),
@@ -1896,7 +1922,8 @@ impl Media {
                 }
             }
         }
-        let readers = self.requested.len().max(1);
+        // each reader's share of the ledger's budget
+        let share = self.ledger.budget() as usize / self.requested.len().max(1);
         let clip = self.clip(&key)?;
         // in view on the frame drawn before this one (or this one): playing on, not coming back after a cut
         let in_view = clip.drawn + 1 >= frame && clip.last.is_some();
@@ -1959,7 +1986,8 @@ impl Media {
                     // becomes known on the first draw, before we release any of them.
                     let budget = clip.last.as_ref().map_or(AHEAD, |(_, p)| {
                         let bytes = p.layout.bytes(p.width, p.height).max(1);
-                        (AHEAD_BYTES / readers / bytes).max(1)
+                        // less the frame it shows
+                        (share / bytes).saturating_sub(1).max(1)
                     });
                     depth = depth.min(r.live_depth(frame == 1 && clip.last.is_none(), budget));
                 }
@@ -2568,6 +2596,43 @@ mod tests {
         m.next_frame();
         assert_eq!(m.still("c.mp4", 53, 30.0).unwrap_err().0, PENDING);
         wait_for_paused_picture(&mut m, 53);
+    }
+
+    /// Playing, jumping back and on again: what the reader holds (read ahead, and ahead of where a jump back left)
+    /// stays within the ledger's budget, and the preview still reaches every frame it is sent to.
+    #[test]
+    fn a_preview_holds_no_more_than_its_ledger_allows() {
+        let (m, _) = counted(400, 1, Pace::Live);
+        // 4 bytes a frame: the frame shown and 4 more
+        let ledger = Arc::new(crate::memory::Ledger::new(20));
+        let mut m = m.with_ledger(ledger.clone());
+        let reach = |m: &mut Media, k: i64| {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while shown(m, k, 30.0) != k as u8 {
+                assert!(std::time::Instant::now() < until, "never reached {k}");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                m.next_frame();
+            }
+        };
+        for round in 0..3 {
+            for k in 0..30 {
+                m.next_frame();
+                reach(&mut m, k);
+            }
+            // back to the start, then far on and back again
+            for k in [2, 200, 5] {
+                m.next_frame();
+                reach(&mut m, k);
+            }
+            assert!(
+                ledger.peak() <= ledger.budget(),
+                "round {round}: peak {} of {}",
+                ledger.peak(),
+                ledger.budget()
+            );
+        }
+        drop(m);
+        assert_eq!(ledger.used(), 0, "every frame given back");
     }
 
     #[test]

@@ -14,6 +14,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 
+use crate::memory::{Class, Ledger};
+
 use super::{Backend, Decoder, Error, Frames, Picture, Timing, err};
 
 /// One notification for a paused draw, shared by all its readers. A reply can arrive
@@ -70,6 +72,8 @@ struct Queue {
 
 struct Wanted {
     arrivals: Arc<Arrivals>,
+    /// where each frame decoded is counted while it is held ([`crate::memory`])
+    ledger: Arc<Ledger>,
     queue: Mutex<Queue>,
     more: Condvar,
     /// set as the reader goes: the frame being decoded is no longer wanted ([`Decoder::cancel_with`])
@@ -77,9 +81,10 @@ struct Wanted {
 }
 
 impl Wanted {
-    fn new(arrivals: Arc<Arrivals>) -> Arc<Self> {
+    fn new(arrivals: Arc<Arrivals>, ledger: Arc<Ledger>) -> Arc<Self> {
         Arc::new(Self {
             arrivals,
+            ledger,
             queue: Mutex::default(),
             more: Condvar::new(),
             cancel: Arc::default(),
@@ -192,9 +197,12 @@ fn work(mut decoder: Box<dyn Decoder>, wanted: &Wanted, turns: &Turns, put: &Sen
         };
         drop(turn);
         let ms = t.elapsed().as_secs_f64() * 1000.0;
-        // here, below the drawing, rather than on the drawing thread as it uploads it
-        #[cfg(not(target_arch = "wasm32"))]
         let got = got.map(|mut pic| {
+            // counted at its decoded size wherever it lives (pixels, a staging buffer, a decoder's surface)
+            let bytes = pic.layout.bytes(pic.width, pic.height) as u64;
+            pic.charge = Some(wanted.ledger.charge(Class::Ahead, bytes));
+            // here, below the drawing, rather than on the drawing thread as it uploads it
+            #[cfg(not(target_arch = "wasm32"))]
             super::staging::stage(&mut pic);
             pic
         });
@@ -300,8 +308,9 @@ impl Reader {
         project: Option<PathBuf>,
         overlap: bool,
         arrivals: Arc<Arrivals>,
+        ledger: Arc<Ledger>,
     ) -> Result<Self, Error> {
-        let wanted = Wanted::new(arrivals);
+        let wanted = Wanted::new(arrivals, ledger);
         let (put, read) = channel::<Read>();
         let (opened, open) = channel::<Result<(Timing, Option<&'static str>), Error>>();
         let w = wanted.clone();
@@ -337,8 +346,12 @@ impl Reader {
     }
 
     /// Frames that decode on their own: `frames.workers()` workers, each with a decoder of its own.
-    pub fn frames(frames: Arc<dyn Frames>, arrivals: Arc<Arrivals>) -> Result<Self, Error> {
-        let wanted = Wanted::new(arrivals);
+    pub fn frames(
+        frames: Arc<dyn Frames>,
+        arrivals: Arc<Arrivals>,
+        ledger: Arc<Ledger>,
+    ) -> Result<Self, Error> {
+        let wanted = Wanted::new(arrivals, ledger);
         let (put, read) = channel::<Read>();
         let threads = (0..frames.workers().max(1))
             .map(|k| {
@@ -412,6 +425,37 @@ impl Reader {
         drop(q);
         // let the pictures go outside the lock: their buffers go back to a pool
         drop(gone);
+    }
+
+    /// Past the ledger's budget: lets go of the frames held that are not about to be asked for (`frames`), but the one
+    /// shown (`at`). A jump back leaves the frames read ahead of where it left; they would stay until the playhead
+    /// passed them again.
+    fn shed(&mut self, frames: &[usize], at: usize) {
+        let keep: HashSet<usize> = frames
+            .iter()
+            .chain(&self.pinned)
+            .chain(&self.opening)
+            .copied()
+            .chain([at])
+            .collect();
+        let gone: Vec<usize> = self
+            .ready
+            .keys()
+            .copied()
+            .filter(|i| !keep.contains(i))
+            .collect();
+        if gone.is_empty() {
+            return;
+        }
+        let pictures: Vec<Arc<Picture>> =
+            gone.iter().filter_map(|i| self.ready.remove(i)).collect();
+        let mut q = self.wanted.queue.lock().unwrap();
+        for i in &gone {
+            q.taken.remove(i);
+        }
+        drop(q);
+        // let the pictures go outside the lock: their buffers go back to a pool
+        drop(pictures);
     }
 
     /// The playhead waits on frame `index`: when a worker takes it, it decodes it as fast as it can.
@@ -617,13 +661,24 @@ impl Reader {
         self.forward = from;
         let start = plan.partition_point(|&i| i < from);
         let mut previous = None;
-        self.ask(
-            plan[start..]
-                .iter()
-                .copied()
-                .filter(|&i| previous.replace(i) != Some(i))
-                .take(depth),
-        );
+        let frames: Vec<usize> = plan[start..]
+            .iter()
+            .copied()
+            .filter(|&i| previous.replace(i) != Some(i))
+            .take(depth)
+            .collect();
+        // before they are asked for: what is still held from before (frames ahead of where a jump back left) makes
+        // room for them rather than going past the budget with them
+        let each = held.1.layout.bytes(held.1.width, held.1.height) as u64;
+        let coming = frames
+            .iter()
+            .filter(|i| !self.ready.contains_key(i))
+            .count() as u64
+            * each;
+        if self.wanted.ledger.sheds(Class::Ahead, coming) {
+            self.shed(&frames, at);
+        }
+        self.ask(frames);
         ready.unwrap_or_else(|| held.clone())
     }
 }

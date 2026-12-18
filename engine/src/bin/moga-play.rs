@@ -34,7 +34,8 @@
 //! while each was due (`media::Media::timeliness`): every clip drawn at its own frame (`videoFresh`), one drawn from a
 //! frame before it while its decoder catches up (`videoBehind`), or one not drawn yet in real time (`videoWaiting`).
 //! `clipDraws` counts each clip at each draw the same three ways, so one track in a cut does not make every other
-//! track's frames late (`clipFreshShare`).
+//! track's frames late (`clipFreshShare`). `memoryPeak` is the most bytes its clips held at once in the memory ledger,
+//! against `memoryBudget` (`moga_gpu::memory`).
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -753,6 +754,8 @@ fn run() -> Result<(), String> {
         "pageFramesPerSecond": app.pages_fresh as f64 / seconds,
         "pageRequests": { "fresh": r.gpu.outside_fresh, "behind": r.gpu.outside_behind, "stale": r.gpu.outside_stale, "errors": errors, "first": page_errors },
         "pageReloads": app.page_reloads,
+        "memoryPeak": app.painter.media.as_ref().map(|m| m.ledger().peak()),
+        "memoryBudget": app.painter.media.as_ref().map(|m| m.ledger().budget()),
         "byPage": app.by_page.iter().map(|(k, v)| (k.clone(), serde_json::json!({ "fresh": v[0], "stale": v[1] }))).collect::<serde_json::Map<_, _>>(),
     });
     println!("{summary}");

@@ -1,0 +1,185 @@
+//! One ledger for the memory the preview keeps to play: the frames its video readers decode ahead and hold, and (as
+//! they come) the pages' frames and whole frames it keeps. Each part takes from it as it holds memory and gives back
+//! as it lets go, from any thread, so the parts share one budget rather than each counting on all of it.
+//!
+//! The budget is meant to be the preview's share of MOGA's one memory account (the person's cap in Settings, else half
+//! the machine: `ops/memory.ts`), which the process owning that account hands this one (#2102,
+//! `docs/decisions/resources.md`) through [`Ledger::set_budget`]. Until then, and in a player with no Studio around
+//! it (`moga-play`, an export), it is [`DEFAULT_BUDGET`].
+//!
+//! Each charge has a priority [`Class`]. Past the budget, holders of the lowest class holding anything give back
+//! first ([`Ledger::sheds`]); a higher class never waits on a lower one.
+//!
+//! A frame is counted at its decoded size wherever it lives (its pixels, a staging buffer, a decoder's surface), from
+//! the moment it is decoded until the last hold on it goes ([`Charge`] travels with the picture). The budget bounds
+//! what is read ahead; what is held past it (frames still ahead after a jump back) is shed.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
+
+/// The budget of a ledger nobody sized: what the video readers held ahead before there was a ledger.
+// sched: ahead via ledger
+pub const DEFAULT_BUDGET: u64 = 1 << 30;
+
+/// How pressing what a charge holds is, most first (`docs/decisions/resources.md`, priority classes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Class {
+    /// what a person waits on this moment: the frame the playhead shows
+    Now,
+    /// what playback needs next: clips' read-ahead
+    Ahead,
+    /// a job a person started and waits for
+    Asked,
+    /// work for later: filling a frame cache
+    Later,
+    /// sweeps and indexing
+    Upkeep,
+}
+
+const CLASSES: usize = 5;
+
+#[derive(Debug)]
+pub struct Ledger {
+    budget: AtomicU64,
+    used: AtomicU64,
+    /// bytes held by each class, by [`Class`] as an index
+    by_class: [AtomicU64; CLASSES],
+    peak: AtomicU64,
+}
+
+impl Default for Ledger {
+    fn default() -> Self {
+        Self::new(DEFAULT_BUDGET)
+    }
+}
+
+impl Ledger {
+    pub fn new(budget: u64) -> Self {
+        Self {
+            budget: AtomicU64::new(budget),
+            used: AtomicU64::new(0),
+            by_class: Default::default(),
+            peak: AtomicU64::new(0),
+        }
+    }
+
+    /// The process's ledger: every preview in it shares one budget, as the Studio leased it.
+    pub fn shared() -> Arc<Self> {
+        static SHARED: OnceLock<Arc<Ledger>> = OnceLock::new();
+        SHARED.get_or_init(Arc::default).clone()
+    }
+
+    /// Sizes the budget (bytes). What is held past a smaller one is shed as its holders next look.
+    pub fn set_budget(&self, bytes: u64) {
+        self.budget.store(bytes, Ordering::Relaxed);
+    }
+
+    pub fn budget(&self) -> u64 {
+        self.budget.load(Ordering::Relaxed)
+    }
+
+    /// Bytes held now.
+    pub fn used(&self) -> u64 {
+        self.used.load(Ordering::Relaxed)
+    }
+
+    /// The most bytes held at once since the ledger was made or [`Ledger::reset_peak`].
+    pub fn peak(&self) -> u64 {
+        self.peak.load(Ordering::Relaxed)
+    }
+
+    pub fn reset_peak(&self) {
+        self.peak.store(self.used(), Ordering::Relaxed);
+    }
+
+    /// Bytes `class` holds now.
+    pub fn held(&self, class: Class) -> u64 {
+        self.by_class[class as usize].load(Ordering::Relaxed)
+    }
+
+    /// Whether more is held than the budget allows.
+    pub fn over(&self) -> bool {
+        self.used() > self.budget()
+    }
+
+    /// Whether holders of `class` are to give back what they can do without before they take `coming` bytes more:
+    /// the budget would not hold it all, and no class below it holds anything left to give.
+    pub fn sheds(&self, class: Class, coming: u64) -> bool {
+        self.used() + coming > self.budget()
+            && (class as usize + 1..CLASSES).all(|c| self.by_class[c].load(Ordering::Relaxed) == 0)
+    }
+
+    /// Counts `bytes` of `class` held until the charge is dropped.
+    pub fn charge(self: &Arc<Self>, class: Class, bytes: u64) -> Charge {
+        self.by_class[class as usize].fetch_add(bytes, Ordering::Relaxed);
+        let used = self.used.fetch_add(bytes, Ordering::Relaxed) + bytes;
+        self.peak.fetch_max(used, Ordering::Relaxed);
+        Charge {
+            ledger: self.clone(),
+            class,
+            bytes,
+        }
+    }
+}
+
+/// Bytes counted in a [`Ledger`] while this lives.
+#[derive(Debug)]
+pub struct Charge {
+    ledger: Arc<Ledger>,
+    class: Class,
+    bytes: u64,
+}
+
+impl Charge {
+    pub fn bytes(&self) -> u64 {
+        self.bytes
+    }
+}
+
+impl Drop for Charge {
+    fn drop(&mut self) {
+        self.ledger.by_class[self.class as usize].fetch_sub(self.bytes, Ordering::Relaxed);
+        self.ledger.used.fetch_sub(self.bytes, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_charge_counts_until_dropped_and_the_peak_stays() {
+        let ledger = Arc::new(Ledger::new(100));
+        let a = ledger.charge(Class::Ahead, 60);
+        let b = ledger.charge(Class::Ahead, 60);
+        assert_eq!(ledger.used(), 120);
+        assert!(ledger.over());
+        drop(a);
+        assert_eq!(ledger.used(), 60);
+        assert!(!ledger.over());
+        assert_eq!(ledger.peak(), 120);
+        ledger.reset_peak();
+        assert_eq!(ledger.peak(), 60);
+        drop(b);
+        assert_eq!(ledger.used(), 0);
+    }
+
+    #[test]
+    fn past_the_budget_the_lowest_class_holding_anything_gives_back_first() {
+        let ledger = Arc::new(Ledger::new(100));
+        let ahead = ledger.charge(Class::Ahead, 70);
+        let later = ledger.charge(Class::Later, 50);
+        assert!(ledger.sheds(Class::Later, 0));
+        assert!(!ledger.sheds(Class::Ahead, 0));
+        assert_eq!(
+            (ledger.held(Class::Ahead), ledger.held(Class::Later)),
+            (70, 50)
+        );
+        drop(later);
+        assert!(!ledger.over());
+        assert!(!ledger.sheds(Class::Ahead, 30));
+        assert!(ledger.sheds(Class::Ahead, 31));
+        drop(ahead);
+        assert_eq!(ledger.held(Class::Ahead), 0);
+    }
+}
