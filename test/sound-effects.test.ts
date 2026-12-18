@@ -115,6 +115,15 @@ test(
     const keyed = await level();
     assert.ok(keyed.truePeak > cut.truePeak + 3, JSON.stringify({ cut, keyed }));
 
+    // a panel reads every value the effect turns, the ones not written at their defaults, with range and unit
+    await run('add_sound_effect', { composition: 'film', element: 'voice', effect: 'Eq', values: { gain: 4 } });
+    const eq = await run('element_params', { composition: 'film', element: 'eq' });
+    const byName = Object.fromEntries(eq.params.map((p: any) => [p.name, p]));
+    assert.equal(byName.gain.value, 4);
+    assert.equal(byName.gain.unit, 'dB');
+    assert.deepEqual([byName.frequency.value, byName.frequency.min, byName.frequency.max, byName.frequency.keyable], [1000, 20, 20000, true]);
+    assert.deepEqual([byName.shape.type, byName.shape.value, byName.shape.options], ['choice', 'peak', ['peak', 'lowShelf', 'highShelf', 'notch']]);
+
     await assert.rejects(run('add_sound_effect', { composition: 'film', element: 'voice', effect: 'Gate', values: { ratio: 4 } }), /ratio/);
     await assert.rejects(run('add_sound_effect', { composition: 'film', element: 'voice', effect: 'HighPass', values: { frequency: 9000 } }), /frequency/);
   },

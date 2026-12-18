@@ -25,7 +25,17 @@ import { isTrackTree, switchOf } from '../../core/tsx-tracks.ts';
 import { probeMedia, readAhead } from '../media-read.ts';
 import { videoPath } from '../media-ids.ts';
 import { canSwitchDepth, inDepth, depthInfo } from '../../core/layer-depth.ts';
-import { tsxCameras, compileTsx, tsxBoxesAt, tsxProps, type TsxProp, type TsxBox, type TsxDiagnostic, type TsxElement } from '../tsx-compile.ts';
+import {
+  tsxCameras,
+  compileTsx,
+  soundEffectKinds,
+  tsxBoxesAt,
+  tsxProps,
+  type TsxProp,
+  type TsxBox,
+  type TsxDiagnostic,
+  type TsxElement,
+} from '../tsx-compile.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { geometry } from './place.ts';
 import type { Lint } from '../../core/chat-rpc.ts';
@@ -332,6 +342,7 @@ export async function tsxElementParams(
         ...stops,
       };
     });
+  await withEffectTable(el.tag, params);
   const now = i.t === undefined ? undefined : await read(start + i.t);
   const top = tree.root[0]?.children;
   const layered = canSwitchDepth(el) && top?.includes(el);
@@ -352,6 +363,33 @@ export async function tsxElementParams(
     ...(proposal ? { proposal } : {}),
     ...(now ? { now: Object.fromEntries(params.map((p) => [p.name, now.get(p.name)?.value ?? p.value])) } : {}),
   };
+}
+
+/** A sound effect's values as its table has them (list_sound_effects): each written one given its label, range, unit
+ * and whether it keys; each not written added at its default, so a panel shows every value it can turn and where it
+ * starts. */
+async function withEffectTable(tag: string, params: ElementParams['params']) {
+  const kind = (await soundEffectKinds()).find((k) => k.tag === tag);
+  if (!kind) return;
+  for (const d of kind.params) {
+    const look = {
+      label: d.label,
+      min: d.minValue,
+      max: d.maxValue,
+      ...(d.type === 'int' ? { step: 1 } : {}),
+      ...(d.units ? { unit: d.units } : {}),
+      keyable: d.keys,
+    };
+    const at = params.findIndex((p) => p.name === d.id);
+    if (at >= 0) params[at] = { ...params[at]!, ...look };
+    else params.push({ name: d.id, prop: d.id, type: 'number', value: d.defaultValue, ...look });
+  }
+  const c = kind.choice;
+  if (!c) return;
+  const at = params.findIndex((p) => p.name === c.id);
+  const look = { label: c.label, type: 'choice' as const, options: c.values, keyable: false };
+  if (at >= 0) params[at] = { ...params[at]!, ...look };
+  else params.push({ name: c.id, prop: c.id, value: c.values[0], ...look });
 }
 
 /** `read_item` of a TSX composition (`name`) or one of its elements (`<composition>#<element>`, by id or path of ids):
