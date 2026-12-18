@@ -30,10 +30,17 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: node scripts/changes.ts "$BASE" >> "$GITHUB_OUTPUT"
-      # Publish a cold build before the jobs fan out. Otherwise every runner compiles
-      # the same Wasm, including check, whose time budget is for the fast suite.
+  # Only the installations need this cache. Rust builds and CEF can start as soon
+  # as the changed paths are known, including on a cold format Wasm cache.
+  format-wasm:
+    needs: changes
+    if: needs.changes.outputs.ci == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, package-manager-cache: false }
       - uses: ./.github/actions/format-wasm
-        if: steps.paths.outputs.ci != 'false'
   check:
     # Keep the required check green only when both groups pass.
     needs: [changes, fast]
@@ -42,7 +49,7 @@ jobs:
     steps:
       - run: test "${{ needs.fast.result }}" = success
   fast:
-    needs: changes
+    needs: [changes, format-wasm]
     if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -71,7 +78,7 @@ jobs:
         env:
           MOGA_FAST_GROUP: ${{ matrix.group }}
   web:
-    needs: changes
+    needs: [changes, format-wasm]
     if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -96,43 +103,100 @@ jobs:
   # wasm-bindgen at Cargo.lock's version), and the same frames drawn by both, the browser's in the engine worker over
   # SwiftShader against native's over lavapipe, so a native-only call breaks the PR that adds it. The toolchain is
   # rust-toolchain.toml's.
-  engine:
+  engine-build:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.engine == 'true' }}
+    if: needs.changes.outputs.engine == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [native, wasm]
     steps:
       - uses: actions/checkout@v7
       - run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: engine
-      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config
-      - uses: taiki-e/install-action@v2
+          key: ${{ matrix.target }}
+      - if: matrix.target == 'wasm'
+        uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@0.2.130
-      # the tests read the stage's faces, which the packages bring
+      - if: matrix.target == 'native'
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libfontconfig1-dev pkg-config
+      - if: matrix.target == 'native'
+        run: cargo build --release --bin moga-gpu --manifest-path engine/Cargo.toml
+      - if: matrix.target == 'wasm'
+        run: |
+          cargo build --release --lib --target wasm32-unknown-unknown --manifest-path engine/Cargo.toml
+          wasm-bindgen --target web --out-dir engine/pkg engine/target/wasm32-unknown-unknown/release/moga_gpu.wasm
+      # Share the actual binaries from this run, never a cached executable from another revision.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engine-${{ matrix.target }}
+          path: ${{ matrix.target == 'native' && 'engine/target/release/moga-gpu' || 'engine/pkg' }}
+          if-no-files-found: error
+          retention-days: 1
+  engine-test:
+    needs: [changes, format-wasm]
+    if: needs.changes.outputs.engine == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [native, wasm]
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+          key: ${{ matrix.target }}
+      - if: matrix.target == 'wasm'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - if: matrix.target == 'native'
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config
+      # The tests read the stage's faces from the packages.
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
       - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
-      - run: cargo test --release --lib --manifest-path engine/Cargo.toml
-      - run: cargo build --release --bin moga-gpu --manifest-path engine/Cargo.toml
-      - name: Verify equivalent GPU frames on software Vulkan
-        run: |
-          node engine/ax/verify.ts --index 1 --budget 0
-          node engine/ax/verify.ts --batching --index 1 --budget 0
-          node engine/ax/verify.ts --index 2 --budget 0
-          node engine/ax/verify.ts --seed 1 --index 3 --budget 0
-          node engine/ax/search.ts --seed 1 --budget 2
-      - run: cargo build --release --lib --target wasm32-unknown-unknown --manifest-path engine/Cargo.toml
-      - run: wasm-bindgen --target web --out-dir engine/pkg engine/target/wasm32-unknown-unknown/release/moga_gpu.wasm
-      # the clock and work-in-parallel seams on the web (web.md section 9): a baked frame's chunks decoded through them in
-      # Wasm, Zstandard included (zstd-sys built for wasm32 by the runner's clang), run in Node
-      - run: cargo test --target wasm32-unknown-unknown --lib --manifest-path engine/Cargo.toml parallel
+      - if: matrix.target == 'native'
+        run: cargo test --release --lib --manifest-path engine/Cargo.toml
+      - if: matrix.target == 'wasm'
+        run: cargo test --target wasm32-unknown-unknown --lib --manifest-path engine/Cargo.toml parallel
         env:
           CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
+  engine-compare:
+    needs: [engine-build, format-wasm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [frames, export]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-native
+          path: engine/target/release
+      - run: chmod +x engine/target/release/moga-gpu
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-wasm
+          path: engine/pkg
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers ffmpeg
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - uses: ./.github/actions/format-wasm
+      - run: pnpm install --frozen-lockfile
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6
@@ -140,7 +204,21 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - run: pnpm exec playwright install --only-shell chromium
+      - name: Verify equivalent GPU frames on software Vulkan
+        if: matrix.suite == 'frames'
+        run: |
+          node engine/ax/verify.ts --index 1 --budget 0
+          node engine/ax/verify.ts --batching --index 1 --budget 0
+          node engine/ax/verify.ts --index 2 --budget 0
+          node engine/ax/verify.ts --seed 1 --index 3 --budget 0
+          node engine/ax/search.ts --seed 1 --budget 2
+      # export in the browser (web.md section 10 row 8): the engine's planes handed to WebCodecs and muxed by Mediabunny,
+      # against the desktop's export through x264; the planes before any encoder, and the two films at CRF 18
+      - name: the browser exports the frames the desktop exports
+        if: matrix.suite == 'export'
+        run: node engine/web/export-check.ts --frames 0,12 --min-psnr 60 --min-film-psnr 48
       - name: the same frames, native and in the browser's engine worker
+        if: matrix.suite == 'frames'
         run: |
           node -e "import('./engine/fonts.ts').then((m) => m.writeFaces('engine/out/fonts', require('fs').readFileSync('engine/fixture/source/layers.tsx', 'utf8')))"
           engine/target/release/moga-gpu --source engine/fixture/source/layers.tsx --faces engine/out/fonts/faces.json --no-device-fonts --from 20 --to 60 --step 40 --out engine/out/gpu
@@ -149,6 +227,7 @@ jobs:
       # a picture and clips (VP9, and H.264 stored on its side): natively decoded by ffmpeg, in the browser by the engine worker's driver (mediabunny and
       # WebCodecs, NV12 into the engine's shader); the clip is made here, not kept in the repository
       - name: the same clip, decoded natively and by the engine worker's WebCodecs driver
+        if: matrix.suite == 'frames'
         run: |
           ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=30 -t 3 -c:v libvpx-vp9 -b:v 1M -pix_fmt yuv420p engine/fixture/source/media/testsrc.webm
           ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=30 -t 3 -c:v libx264 -pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 /tmp/phone.mp4
@@ -159,6 +238,7 @@ jobs:
       # the files seam (web.md section 6): an SVG and a grade's .cube table, read natively by the engine and handed in on
       # the web, from the stage's routes and from OPFS
       - name: the same SVG and colour table, read natively and handed in from the web's routes and OPFS
+        if: matrix.suite == 'frames'
         run: |
           engine/target/release/moga-gpu --source engine/fixture/source/files.tsx --media engine/fixture/source --no-device-fonts --from 0 --to 0 --step 1 --out engine/out/files/gpu
           mkdir -p engine/out/files/fonts && echo '[]' > engine/out/files/fonts/faces.json
@@ -167,6 +247,7 @@ jobs:
       # pictures in their own colours (web.md section 10 row 13): a Display P3 PNG and JPEG, the profile read natively
       # and handed in on the web (the browser decodes them unconverted), both held to Little CMS's conversion
       - name: Display P3 pictures drawn in their colours, natively and on the web, against Little CMS
+        if: matrix.suite == 'frames'
         run: |
           engine/target/release/moga-gpu --source engine/fixture/source/colour.tsx --media engine/fixture/source --no-device-fonts --from 0 --to 0 --step 1 --out engine/out/colour/gpu
           mkdir -p engine/out/colour/fonts && echo '[]' > engine/out/colour/fonts/faces.json
@@ -174,33 +255,45 @@ jobs:
       # a project's own fonts (web.md section 8, #1263): a face in the project's fonts/fonts.css, read natively from the
       # project and handed in on the web; a family the project does not carry falls back to sans on both, not to the device's
       - name: a project's own fonts, natively and on the web
+        if: matrix.suite == 'frames'
         run: |
           engine/target/release/moga-gpu --source engine/fixture/source/project-fonts.tsx --media engine/fixture/source --from 0 --to 0 --step 1 --out engine/out/project-fonts/gpu
           node engine/web/check.ts --source project-fonts.tsx --out engine/out/project-fonts --frames 0 --min-psnr 60
       # moga-media's check in the browser: each still is the right frame, played forward and sought in a scramble
       - name: the engine worker's driver shows the right frame of a clip, forward and sought
+        if: matrix.suite == 'frames'
         run: |
           node engine/web/media-check.ts engine/fixture/source/media/testsrc.webm --stills 20
           node engine/web/media-check.ts engine/fixture/source/media/phone.mp4 --stills 20 --shuffle
       # <Html> on the web (web.md section 7a): a page drawn by the browser with HTML-in-Canvas and handed to the engine
       # worker, beside the same page screenshotted on its own with the same clock, frames read going on and going back
       - name: the browser draws an Html page as the page alone shows it
+        if: matrix.suite == 'frames'
         run: node engine/web/pages-check.ts --min-psnr 50
-      # export in the browser (web.md section 10 row 8): the engine's planes handed to WebCodecs and muxed by Mediabunny,
-      # against the desktop's export through x264; the planes before any encoder, and the two films at CRF 18
-      - name: the browser exports the frames the desktop exports
-        run: node engine/web/export-check.ts --frames 0,12 --min-psnr 60 --min-film-psnr 48
       # the film's sound on the web (web.md section 10 row 9): the engine's mixer, fed what the browser decodes, against
       # the desktop's ffmpeg mix of the same sounds, and the export carrying it
       - name: the browser mixes a film's sound as the desktop does and exports it
+        if: matrix.suite == 'frames'
         run: node engine/web/sound-check.ts --min-snr 70
       - name: baked frames decode in the browser byte for byte as they were baked
+        if: matrix.suite == 'frames'
         run: node engine/web/baked-check.ts
+  # Keep the single engine status required by branch protection. Failed or skipped
+  # prerequisites must not turn a requested engine run green.
+  engine:
+    needs: [changes, engine-build, engine-test, engine-compare]
+    if: ${{ !cancelled() && needs.changes.outputs.engine == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          test "${{ needs.engine-build.result }}" = success
+          test "${{ needs.engine-test.result }}" = success
+          test "${{ needs.engine-compare.result }}" = success
   # The TSX format in Rust (engine/format): the crate's fmt, clippy and tests. Its Wasm (engine/format/dist, what
-  # ops/tsx-parse.ts runs) is cached by changes and restored before each install. Rust comes from
+  # ops/tsx-parse.ts runs) is cached by format-wasm and restored before each install. Rust comes from
   # engine/format/rust-toolchain.toml (rustup is on the runner).
   format:
-    needs: changes
+    needs: [changes, format-wasm]
     if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -224,7 +317,7 @@ jobs:
   # each in every order: every config gives the result its formal/<name>/check.mjs expects. The runner image has java;
   # TLC's jar is cached by formal/tlc.mjs's hash. Two checks import the code they stand for, so the project is installed.
   formal:
-    needs: changes
+    needs: [changes, format-wasm]
     if: ${{ !cancelled() && needs.changes.outputs.formal != '[]' && needs.changes.outputs.formal != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -283,11 +376,13 @@ jobs:
             ~/.cargo/registry
             engine/target
           key: cef-target-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}
-      - run: cargo build --release --features cef --bins --manifest-path engine/Cargo.toml
+      # Compile the binaries and integration test together so Cargo resolves the
+      # dev dependencies once and can reuse the release objects for the test run.
+      - run: cargo build --release --features cef --bins --test outside_cef --manifest-path engine/Cargo.toml
       - run: cargo test --release --features cef --manifest-path engine/Cargo.toml --test outside_cef -- --ignored
   # Chromium interaction and playback budgets on the built Studio. Keep the ui-perf check and artifact names.
   ui-perf:
-    needs: changes
+    needs: [changes, format-wasm]
     if: ${{ !cancelled() && needs.changes.outputs.ui != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45 # the first run of an NSH revision builds its CLI and web runtime (scripts/setup-nsh.ts); later runs restore them

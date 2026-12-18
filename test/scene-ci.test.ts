@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { parallelChecks, renderGroups, runChecks, type CheckLane } from '../scripts/check-plan.ts';
+import { testFiles } from '../scripts/tests.ts';
 import { PROJECTS, reached } from '../scripts/scene-ci.ts';
 import { reaches, reachesCef, reachesCi, reachesEngine, reachesUi, SKIP } from '../scripts/changes.ts';
 
@@ -78,4 +80,84 @@ test('the CEF job runs for the engine, its outside fixtures and the job itself, 
   for (const f of ['engine/format/src/lib.rs', 'engine/fixture/source/film.tsx', 'engine/README.md', 'studio/app.tsx', 'docs/decisions/gpu-engine.md'])
     assert.equal(reachesCef([f]), false, f);
   assert.equal(reachesCef(null), true);
+});
+
+const plan: { name: string; lane?: CheckLane }[] = [
+  { name: 'format' },
+  { name: 'fast', lane: 'fast' },
+  { name: 'build' },
+  { name: 'render', lane: 'render' },
+  { name: 'scenes', lane: 'render' },
+  { name: 'ui', lane: 'ui' },
+];
+
+test('pre-push finishes setup, overlaps independent checks and keeps rendering in order', async () => {
+  const calls: string[] = [];
+  const check = async ({ name }: (typeof plan)[number]) => {
+    calls.push(name);
+    await Promise.resolve();
+    calls.push(name + ' done');
+    return 0;
+  };
+  assert.equal(await runChecks(plan, true, check, () => false), 0);
+  assert.deepEqual(calls.slice(0, 7), ['format', 'format done', 'build', 'build done', 'fast', 'render', 'ui']);
+  assert.ok(calls.indexOf('render done') < calls.indexOf('scenes'));
+  assert.equal(calls.length, plan.length * 2);
+  calls.length = 0;
+  assert.equal(await runChecks(plan, false, check, () => false), 0);
+  assert.deepEqual(
+    calls,
+    plan.flatMap(({ name }) => [name, name + ' done']),
+  );
+  assert.equal(parallelChecks(4, 32 * 1024 ** 3), false);
+  assert.equal(parallelChecks(14, 4 * 1024 ** 3), false);
+  assert.equal(parallelChecks(14, 32 * 1024 ** 3), true);
+});
+
+test('pre-push drains started work, propagates failure and stops dependent checks', async () => {
+  const finished: string[] = [];
+  assert.equal(
+    await runChecks(
+      plan,
+      true,
+      async ({ name }) => {
+        if (name === 'render') return 7;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        finished.push(name);
+        return 0;
+      },
+      () => false,
+    ),
+    7,
+  );
+  assert.deepEqual(finished, ['format', 'build', 'fast', 'ui']);
+  assert.equal(
+    await runChecks(
+      plan,
+      true,
+      async ({ name }) => {
+        assert.equal(name, 'format');
+        return 2;
+      },
+      () => false,
+    ),
+    2,
+  );
+  assert.equal(
+    await runChecks(
+      plan,
+      true,
+      async () => assert.fail('interrupted'),
+      () => true,
+    ),
+    130,
+  );
+});
+
+test('pre-push runs every render file once with either worker plan', () => {
+  const files = testFiles('render');
+  assert.deepEqual(renderGroups(files, false), { render: files, pixels: [] });
+  const { render, pixels } = renderGroups(files, true);
+  assert.deepEqual(pixels, ['test/monkey-pixels.test.ts']);
+  assert.deepEqual([...render, ...pixels].sort(), files.sort());
 });
