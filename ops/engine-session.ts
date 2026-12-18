@@ -31,7 +31,7 @@ export const IDLE_MS = 30_000;
 type Rate = { num: number; den: number };
 type Answer = { json: Record<string, unknown> & { error?: string }; bytes: Buffer };
 type Loaded = { key: string; rate: Rate; pages: boolean };
-export type SessionStill = { frame: number; t: number; file: string; noGlyph?: string };
+export type SessionStill = { frame: number; t: number; file: string; noGlyph?: string; unsupportedGlyphs?: string[] };
 
 /** A running `moga-gpu --serve`: asked in order, answered in order. */
 type Engine = {
@@ -199,12 +199,18 @@ export const sessionStills = (
               a = yield* fail(`frame ${f}`, yield* e.ask(request));
               if ((a.json.pages as PageWanted[] | undefined)?.some((w) => w.owed)) return yield* Effect.fail(new Error(`frame ${f}: HTML page did not settle`));
             }
-            const { width, height, noGlyph } = a.json as { width: number; height: number; noGlyph?: string };
+            const { width, height, noGlyph, unsupportedGlyphs } = a.json as { width: number; height: number; noGlyph?: string; unsupportedGlyphs?: string[] };
             if (a.bytes.length !== width * height * 4)
               return yield* Effect.fail(new Error(`moga-gpu read back ${a.bytes.length} bytes for ${width}×${height}`));
             const file = path.join(o.outDir, `f${String(f).padStart(5, '0')}${o.theme ? '-' + o.theme : ''}.png`);
             fs.writeFileSync(file, png(a.bytes, width, height));
-            out.push({ frame: f, t: (f * loaded.rate.den) / loaded.rate.num, file, ...(noGlyph ? { noGlyph } : {}) });
+            out.push({
+              frame: f,
+              t: (f * loaded.rate.den) / loaded.rate.num,
+              file,
+              ...(noGlyph ? { noGlyph } : {}),
+              ...(unsupportedGlyphs ? { unsupportedGlyphs } : {}),
+            });
           }
           return out;
         }),

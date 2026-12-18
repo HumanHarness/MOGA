@@ -425,6 +425,9 @@ pub enum LayerBlend {
     Multiply,
     Screen,
     Add,
+    Overlay,
+    #[serde(rename = "softLight")]
+    SoftLight,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

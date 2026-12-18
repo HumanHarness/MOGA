@@ -10,7 +10,7 @@ Status: v0, December 2026. The names below are what MOGA ships today; a later ve
 
 ## Blending in a MOGA TSX composition
 
-`<Composition blend="linear">` blends layers in linear light (default). Choose `blend="srgb"` to match browser opacity, layer blend modes and antialiased edges. A nested composition inherits the parent's choice when omitted. An explicit choice applies inside it, then the parent blends the result as one layer. Blur and glow stay in linear light. On a layer, `blend` still selects `normal`, `multiply`, `screen` or `add`.
+`<Composition blend="linear">` blends layers in linear light (default). Choose `blend="srgb"` to match browser opacity, layer blend modes and antialiased edges. A nested composition inherits the parent's choice when omitted. An explicit choice applies inside it, then the parent blends the result as one layer. Blur and glow stay in linear light. On a layer or Group, `blend` selects `normal`, `multiply`, `screen`, `add`, `overlay` or `softLight`. Overlay multiplies over dark channels and screens over light ones. Soft light uses the top colour to darken or lighten the backdrop more gently.
 
 ## Card shadows in a MOGA TSX composition
 
@@ -425,7 +425,13 @@ where the path has no extent. A text shares one gradient across its layout, incl
 
 Keep the gradient kind, direction or radial geometry, and stop count the same across keys. Each stop moves to
 its next percentage and changes colour with the keyframe easing. At 0.5 seconds the example's stops are at 10%
-and 90%. Colour keys interpolate in premultiplied sRGB. To animate from a solid colour, repeat it at every stop.
+and 90%. To animate from a solid colour, repeat it at every stop.
+
+Put `colorSpace: "oklab"` or `colorSpace: "lch"` on the key you are moving **to**, just like `ease`. For example, `fill={[{ at: 0, value: "red" }, { at: 1, value: "blue", colorSpace: "oklab" }]}`. Each segment defaults to premultiplied sRGB. LCH follows the shorter hue arc. For gradient keys the choice applies to each matching pair of stop colours over time. It leaves stop positions, the gradient across the box and composition blending unchanged.
+
+### Colour fonts in MOGA TSX
+
+The engine draws COLR colour glyphs. When a glyph has only a CBDT bitmap or OpenType-SVG artwork, the engine skips it and reports the format and glyph in `unsupportedGlyphs` on frames returned by `look`, `still` and `export_frame`. Choose a font with COLR or an outline for that glyph.
 
 ## 10. Text reveal in MOGA TSX
 

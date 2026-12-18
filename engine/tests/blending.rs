@@ -112,3 +112,72 @@ fn the_composition_blends_its_contents_and_the_parent_blends_the_result() {
     assert!(a.chunks_exact(4).any(|p| (100..200).contains(&p[0])));
     assert!(a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 1));
 }
+
+#[test]
+fn layer_modes_read_the_backdrop_in_the_parent_space() {
+    let instance = wgpu::Instance::default();
+    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let mut gpu = Renderer::new(device, queue);
+    let mut painter = Painter::new(false);
+    let mut draw = |src: String, time| {
+        let out = compile(&src);
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let frame = out.comp.unwrap().frame(time);
+        pollster::block_on(protocol::read(&mut painter, &mut gpu, &frame, None))
+            .unwrap()
+            .2
+    };
+    let check = |p: &[u8], expected: [u8; 4]| {
+        assert!(
+            p.iter().zip(expected).all(|(x, y)| x.abs_diff(y) <= 2),
+            "{p:?} expected {expected:?}"
+        );
+    };
+    // Each channel exercises a different branch of soft light, including its cubic below 1/4.
+    let base = r##"<Rect id="base" x={16} y={16} w={32} h={32} fill="#2040c0"/>"##;
+    let top = r##"<Rect id="source" x={16} y={16} w={32} h={32} fill="#c040c0"/>"##;
+    for (mode, expected) in [
+        ("multiply", [24, 16, 145, 255]),
+        ("screen", [200, 112, 239, 255]),
+        ("overlay", [48, 32, 224, 255]),
+        ("softLight", [59, 40, 207, 255]),
+    ] {
+        let group = format!(r#"{base}<Group id="g" blend="{mode}">{top}</Group>"#);
+        let single = format!(
+            "{base}{}",
+            top.replace("<Rect", &format!(r#"<Rect blend="{mode}""#))
+        );
+        let pixels = draw(film(SRGB, &group), 0.);
+        check(&pixels[..4], expected);
+        let anchored = group.replace("<Group", "<Group x={8} y={6} anchorX={8} anchorY={6}");
+        assert_eq!(pixels, draw(film(SRGB, &anchored), 0.));
+        assert_eq!(pixels, draw(film(SRGB, &single), 0.));
+        assert_eq!(draw(film("", &group), 0.), draw(film(LINEAR, &group), 0.));
+    }
+    // Half opacity over a half-covered backdrop inside a cropped, masked group.
+    let masked = r##"export default (<Composition id="f" width={320} height={64} blend="srgb">
+      <Group id="outer" x={240} y={32} opacity={0.8}>
+        <Rect id="under" w={48} h={48} fill="red" opacity={0.5}/>
+        <Group id="mix" blend="overlay" opacity={0.5} mask="alpha">
+          <Rect id="mask" w={16} h={16} fill="white"/>
+          <Rect id="blue" w={48} h={48} fill="blue"/>
+        </Group>
+      </Group>
+    </Composition>);"##;
+    let pixels = draw(masked.into(), 0.);
+    let at = |x: usize| &pixels[(32 * 320 + x) * 4..][..4];
+    check(at(240), [102, 0, 51, 153]);
+    check(at(220), [102, 0, 0, 102]);
+    check(at(70), [0, 0, 0, 0]);
+
+    for (space, mid) in [
+        ("", [128, 0, 128, 255]),
+        (r#",colorSpace:"oklab""#, [140, 83, 162, 255]),
+        (r#",colorSpace:"lch""#, [245, 0, 134, 255]),
+    ] {
+        let body = format!(
+            r#"<Rect id="key" x={{16}} y={{16}} w={{32}} h={{32}} fill={{[{{at:0,value:"red"}},{{at:1,value:"blue"{space}}}]}}/>"#
+        );
+        check(&draw(film("", &body), 0.5)[..4], mid);
+    }
+}
