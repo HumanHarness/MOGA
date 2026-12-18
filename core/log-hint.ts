@@ -11,9 +11,14 @@
 //   neutral. Blender's "Tears of Steel", whose grade lifts its blacks to about code 120, is told apart by this.
 // - Not flat: a screen recording, a title card or a still slide piles most of its samples on one code; footage
 //   from a camera never does.
+// - Highlights under SDR white: an SDR picture's brightest 1 % nearly always reaches white (code 940 of 1023 in
+//   limited range), while a Log curve keeps code 940 for scene light many stops over grey. A daylight scene with no
+//   deep shadows lifts an SDR clip's blacks as Log lifts them (the GH6's Standard profile at 0.115) and is told
+//   apart by this.
 //
 // Calibrated on 2026-12-18 against 17 ALEXA 35 LogC4 H.264 proxies of ARRI's "Encounters" samples, those clips
-// re-encoded through S-Log3, V-Log, LogC3, D-Log, Canon Log 2 and 3, Apple Log and F-Log, and as SDR Netflix's
+// re-encoded through S-Log3, V-Log, LogC3, D-Log, Canon Log 2 and 3, Apple Log and F-Log, the GH6 V-Log samples
+// DPReview published beside the same scenes in its Standard and Cinelike D2 profiles, and as SDR Netflix's
 // "Chimera" (31 stretches, 8- and 10-bit), "Tears of Steel" (36 stretches) and MOGA's own screen recordings.
 
 /** How many sampled pixels fell on each code: Y′ (code / 1023 on 1024 bins) and chroma's distance from neutral,
@@ -34,6 +39,10 @@ const BLACK = 0.09;
 const CHROMA = 0.1;
 /** At most this share of samples on any one Y′ code. */
 const FLAT = 0.15;
+/** The brightest 1 % of Y′ at most this (code 921 of 1023). ARRI's LogC4 samples reach 0.684 and the GH6's V-Log 0.573;
+ * SDR reaches 0.882 ("Chimera") to 0.922 (the GH6's Standard). A Log clip whose brightest 1 % is light far over grey
+ * (S-Log3 puts 16 times grey at 0.90) can miss the hint; the cost is a notice not shown. */
+const WHITE = 0.9;
 /** Fewer samples than this say nothing (a tiny or unreadable clip). */
 const ENOUGH = 2000;
 
@@ -52,8 +61,9 @@ function quantile(h: Uint32Array, total: number, q: number): number {
   return 1;
 }
 
-/** What the samples measure: the lowest 1 % of Y′ (black), 90 % of chroma (chroma), the biggest share on one code. */
-export type CodeMeasures = { black: number; chroma: number; flat: number; samples: number };
+/** What the samples measure: the lowest 1 % of Y′ (black), the highest 1 % (white), 90 % of chroma (chroma), the
+ * biggest share on one code. */
+export type CodeMeasures = { black: number; white: number; chroma: number; flat: number; samples: number };
 
 export function measure(c: CodeCounts): CodeMeasures {
   let samples = 0,
@@ -64,6 +74,7 @@ export function measure(c: CodeCounts): CodeMeasures {
   }
   return {
     black: +quantile(c.luma, samples, 0.01).toFixed(3),
+    white: +quantile(c.luma, samples, 0.99).toFixed(3),
     chroma: +quantile(c.chroma, samples, 0.9).toFixed(3),
     flat: samples ? +(most / samples).toFixed(3) : 0,
     samples,
@@ -75,6 +86,7 @@ export function looksLog(m: CodeMeasures): { looksLog: boolean; why: string } {
   if (m.samples < ENOUGH) return { looksLog: false, why: 'too few frames could be read' };
   if (m.black < BLACK) return { looksLog: false, why: `its blacks reach code ${Math.round(m.black * 1023)}, under any Log curve's black` };
   if (m.chroma > CHROMA) return { looksLog: false, why: 'its colours are too saturated for Log' };
+  if (m.white > WHITE) return { looksLog: false, why: `its highlights reach code ${Math.round(m.white * 1023)}, the white of SDR video` };
   if (m.flat > FLAT) return { looksLog: false, why: 'most of it is one flat tone, as a screen recording or a title is' };
   return { looksLog: true, why: 'its blacks are lifted and its colours are flat, as Log footage is' };
 }

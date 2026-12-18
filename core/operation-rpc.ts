@@ -12,6 +12,7 @@ import {
   type TimeStretch,
 } from './timeline-rpc.ts';
 import { projectCoverInputs, type ProjectCover, type SetCover } from './project-cover-rpc.ts';
+import { projectColourInputs, type ProjectColourResults } from './project-colour-rpc.ts';
 import { fileImportInputs, type FileSource, type ImportedFile } from './file-import-rpc.ts';
 import { downloadInputs } from './download-rpc.ts';
 import { elementSearchInput, type ElementHit } from './element-search.ts';
@@ -126,6 +127,7 @@ export const rpcInputs = {
     },
   },
   ...projectCoverInputs,
+  ...projectColourInputs,
   ...fileImportInputs,
   ...downloadInputs,
   apply_take: applyTakeInput,
@@ -372,6 +374,7 @@ export const rpcInputs = {
 } as const;
 
 export type RpcResults = CurvePresetResults &
+  ProjectColourResults &
   TimelineEditResults &
   RenderResults &
   ProxyResults &
@@ -416,7 +419,7 @@ export type RpcResults = CurvePresetResults &
       path: string;
       looksLog: boolean;
       why: string;
-      measured: { black: number; chroma: number; flat: number; samples: number };
+      measured: { black: number; white: number; chroma: number; flat: number; samples: number };
       colour?: string;
       maker?: string;
       candidates: string[];

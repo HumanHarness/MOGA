@@ -243,8 +243,10 @@ impl Renderer {
         for (v, t) in views.chunks_exact_mut(stride).zip(targets) {
             v[..2].copy_from_slice(&t.slot.size.map(|n| n as f32));
             v[2..4].copy_from_slice(&t.origin);
-            v[4..20].copy_from_slice(&self.output.uniform());
+            v[4..20].copy_from_slice(&self.output.uniform(&self.working));
             v[20] = t.srgb();
+            // View.working, after srgb at the next 16-byte boundary
+            v[24..48].copy_from_slice(&self.working.uniform());
         }
         views
     }
