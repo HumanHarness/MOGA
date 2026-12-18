@@ -85,12 +85,14 @@ test('pre-push retries the entry file of a wrapped failure and falls back to the
   assert.deepEqual(retryFiles(report, entries, 0), ['entry.mjs']);
   assert.deepEqual(retryFiles(report, ['other.mjs'], 0), []);
   assert.deepEqual(retryFiles(report, ['other.mjs'], 1), ['other.mjs']);
+  // each test that finishes is said while its file still runs, and changes nothing about which files are run again
+  assert.match(fs.readFileSync(report, 'utf8'), /^1\n/);
   fs.writeFileSync(report, '{');
   assert.deepEqual(retryFiles(report, entries, 0), entries);
   assert.deepEqual(retryFiles(report, entries, 1), entries);
 });
 
-test('only completed files buy time for a busy suite and the deadline is bounded', async () => {
+test('only finished tests buy time for a busy suite and the deadline is bounded', async () => {
   const { remaining } = await import('../scripts/check-report.ts');
   assert.equal(remaining(0, 10, 0, 10), 0);
   assert.equal(remaining(0, 10, 8, 10), 8);

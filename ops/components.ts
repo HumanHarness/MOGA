@@ -230,7 +230,7 @@ export function moduleCode(projectDir: string, tag: string): string {
     const first = errors?.[0];
     if (!first) throw e;
     const where = first.location
-      ? `${path.relative(projectDir, path.resolve(projectDir, first.location.file))}:${first.location.line}:${first.location.column + 1} `
+      ? `${path.relative(projectDir, path.resolve(projectDir, first.location.file)).split(path.sep).join('/')}:${first.location.line}:${first.location.column + 1} `
       : '';
     throw new Error(`${tag}: does not build: ${where}${first.text}${errors.length > 1 ? ` (and ${errors.length - 1} more)` : ''}`);
   }

@@ -5,10 +5,10 @@
 //   node scripts/check.ts        what the change reaches
 //   node scripts/check.ts --all  every step, every example project
 // A push must not wait on a hang or fail on a machine's hiccup, so each step has a time limit (a step past it is killed
-// with everything it started, and the check names it), and a failing file is run once more: one that
-// passes then is reported as flaky and does not fail the push; one that fails again does. Scene CI does the same per
-// project (scripts/scene-ci.ts), and compares frames in a way another machine's text rendering does not move
-// (ops/frame-diff.ts).
+// with everything it started, and the check names it; a test suite whose tests still finish has up to three times it),
+// and a failing file is run once more: one that passes then is reported as flaky and does not fail the push; one that
+// fails again does. Scene CI does the same per project (scripts/scene-ci.ts), and compares frames in a way another
+// machine's text rendering does not move (ops/frame-diff.ts).
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,6 +16,7 @@ import path from 'node:path';
 import { changedFiles, reaches, reachesUi, SKIP } from './changes.ts';
 import { PROJECTS, reached } from './scene-ci.ts';
 import { parallelChecks, testGroups, runChecks, type CheckLane } from './check-plan.ts';
+import { holdBadPorts } from './hold-ports.ts';
 import { remaining, retryFiles } from './check-report.ts';
 import { testArgs, testFiles } from './tests.ts';
 
@@ -102,7 +103,8 @@ const steps: Step[] = [
   },
 ];
 
-/** Kill a stalled step and its children. Only the first fast suite can extend its deadline by completing files. */
+/** Kill a stalled step and its children. A test suite has longer while its tests still finish (`progress`, its report):
+ * how long they take in all follows the computer, not whether one hangs. */
 function run(cmd: string[], limit: number, progress?: string): Promise<{ code: number; timedOut: boolean }> {
   return new Promise((done) => {
     const win = process.platform === 'win32';
@@ -125,7 +127,7 @@ function run(cmd: string[], limit: number, progress?: string): Promise<{ code: n
         const report = fs.statSync(progress, { throwIfNoEntry: false });
         const left = remaining(start, Date.now(), report?.size ? report.mtimeMs : start, limit);
         if (left > 0) {
-          console.log(`check: test files are still finishing, checking again in ${Math.ceil(left / 1000)}s`);
+          console.log(`check: tests are still finishing, checking again in ${Math.ceil(left / 1000)}s`);
           timer = setTimeout(expire, left);
           return;
         }
@@ -151,6 +153,7 @@ function run(cmd: string[], limit: number, progress?: string): Promise<{ code: n
 }
 
 let interrupted = false;
+await holdBadPorts();
 const t0 = Date.now();
 const done: string[] = [];
 async function check(s: Step) {
@@ -166,7 +169,7 @@ async function check(s: Step) {
   else {
     const ts = testScript(s.tests);
     const first = path.join(scratch, `${s.tests}-1.json`);
-    r = await run(testCmd(ts, ts.files, first), s.limit, s.tests === 'fast' ? first : undefined);
+    r = await run(testCmd(ts, ts.files, first), s.limit, first);
     const pending = r.timedOut || interrupted ? [] : retryFiles(first, ts.files, r.code);
     if (pending.length) {
       const which = pending.length === ts.files.length ? 'the whole suite' : pending.join(', ');
@@ -176,7 +179,7 @@ async function check(s: Step) {
       // A synchronous file can exit before its last events reach the parent under --test-force-exit.
       // Let those files drain naturally on retry, still bounded by the step timeout.
       const retry = r.code === 0 ? { flags: ts.flags.filter((flag) => flag !== '--test-force-exit') } : ts;
-      r = await run(testCmd(retry, pending, again), s.limit);
+      r = await run(testCmd(retry, pending, again), s.limit, again);
       if (r.code === 0) {
         const missing = retryFiles(again, pending, r.code);
         if (missing.length) {

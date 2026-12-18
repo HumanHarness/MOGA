@@ -105,15 +105,17 @@ test('~ in a path is the home folder', async () => {
   const dir = project();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
   fs.writeFileSync(path.join(home, 'note.txt'), 'hi\n');
-  const prev = process.env.HOME;
-  process.env.HOME = home;
+  const name = process.platform === 'win32' ? 'USERPROFILE' : 'HOME'; // what os.homedir() reads
+  const prev = process.env[name];
+  process.env[name] = home;
   try {
     const tools = fileTools(input(dir, { dirs: [home] }));
     const r = await tools.call('read', { path: '~/note.txt' });
     assert.equal(r.ok, true);
     assert.match(r.text, /hi/);
   } finally {
-    process.env.HOME = prev;
+    if (prev === undefined) delete process.env[name];
+    else process.env[name] = prev;
   }
 });
 

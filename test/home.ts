@@ -14,6 +14,8 @@ import path from 'node:path';
 process.env.MOGA_TEST_TMPROOT ??= os.tmpdir();
 const tmp = fs.mkdtempSync(path.join(process.env.MOGA_TEST_TMPROOT, 'moga-t-'));
 process.env.TMPDIR = tmp;
+// Windows names it by these two, and os.tmpdir() reads no TMPDIR there
+if (process.platform === 'win32') process.env.TEMP = process.env.TMP = tmp;
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(tmp, 'home-'));
 // - Keys: a model service's key stays in the test's own providers.json, never in this computer's keychain (agent/secrets.ts).
 process.env.MOGA_KEY_STORE ??= 'file';
