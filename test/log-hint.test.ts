@@ -15,8 +15,10 @@ import { tmpProject } from './helpers.ts';
 
 const run = (ctx: ReturnType<typeof createContext>, name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, ctx);
 
-// Smooth moving gradients with sensor-like noise, as 10-bit HEVC: footage with no flat areas.
-const SCENE = 'gradients=s=320x180:d=2:speed=0.05,noise=alls=8:allf=t,format=yuv420p10le';
+// Smooth moving gradients with sensor-like noise, as 10-bit HEVC: footage with no flat areas. Its colours and seeds are
+// fixed: gradients otherwise picks both colours at random on every run (its seed moves only the line), and a run that
+// drew near-black ones failed the bright clip on its blacks.
+const SCENE = 'gradients=s=320x180:d=2:speed=0.05:c0=0x35577f:c1=0xc8925a:seed=1,noise=alls=8:allf=t:all_seed=1,format=yuv420p10le';
 const CLIPS = {
   // blacks lifted to code 100 and up, chroma pulled to a third: what a Log curve on a wide gamut records
   log: `${SCENE},lutyuv=y='val*0.45+100':u='(val-512)*0.3+512':v='(val-512)*0.3+512'`,

@@ -440,14 +440,14 @@ _Avoid_: badge, keyframe count
 ### Motion and look
 
 **Working colour space**:
-The space the engine uses for effects and the finished frame, and for blending by default, is linear light on sRGB's primaries, unbounded (a wider-gamut colour has a negative part, a highlight brighter than white is over 1), with 1.0 as the white of an ordinary screen. Pictures and clips come into it from their own colour tags; a frame leaves it for its output colour space (sRGB, Display P3, HDR as PQ or HLG) only at the end ([decision](docs/decisions/colour.md)).
+The space the engine uses for effects and the finished frame, and for blending by default, is linear light on sRGB's primaries, unbounded (a wider-gamut colour has a negative part, a highlight brighter than white is over 1), with 1.0 as the white of an ordinary screen. Pictures and clips come into it from their own colour tags; a frame leaves it for its output colour space (sRGB, Display P3, HDR as PQ or HLG) only at the end ([decision](docs/decisions/colour.md)). A project with a colour configuration chooses another linear one from it (ACEScg, say): the engine then composites, grades and blends on that space's primaries ([decision](docs/decisions/colour.md#project-colour)).
 _Avoid_: colour profile, gamut (for the space itself), HDR mode
 
 **Blending colour space**:
 The space in which a composition combines layers. `blend="linear"` uses the working colour space. `blend="srgb"` uses the extended sRGB curve. A composition inherits this choice when nested and defaults to linear light on its own. A layer's blend mode (normal, multiply, screen or add) selects the operation in that space ([decision](docs/decisions/colour.md#blending)).
 
 **Colour configuration** (色彩配置):
-An OpenColorIO config (`.ocio`) with the LUTs it names, kept and read as one bundle: its colour spaces, roles, displays and views. MOGA reads it only inside its own folder and evaluates a defined subset of its transforms; its fingerprint follows every byte it uses. MOGA's built-in colour stays the default ([decision](docs/decisions/colour.md#ocio)).
+An OpenColorIO config (`.ocio`) with the LUTs it names, kept and read as one bundle: its colour spaces, roles, displays and views. MOGA reads it only inside its own folder and evaluates a defined subset of its transforms; its fingerprint follows every byte it uses. MOGA's built-in colour stays the default. A project that chooses one keeps its own copy under `media/colour/`, so it travels with the project ([decision](docs/decisions/colour.md#ocio)).
 _Avoid_: OCIO profile, colour profile, LUT pack
 
 **Colour interpretation** (色彩解读):
