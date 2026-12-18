@@ -10,15 +10,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cefArchive, cefEnv, cefFound, cefState, ensureCef, type CefState } from '../ops/cef.ts';
 import { pageCacheArgs, pagesBinary } from '../ops/engine-render.ts';
+import { partReader } from '../ops/parts.ts';
 
 /** One framed message: its JSON, and the bytes beside it. */
 export function frame(json: unknown, bytes: Uint8Array = new Uint8Array()): Buffer {
   const j = Buffer.from(JSON.stringify(json));
-  const head = Buffer.alloc(4);
-  head.writeUInt32LE(j.length);
-  const len = Buffer.alloc(4);
-  len.writeUInt32LE(bytes.length);
-  return Buffer.concat([head, j, len, bytes]);
+  return Buffer.concat([lengthOf(j), j, lengthOf(bytes), bytes]);
+}
+
+/** A part's length as it is written before it. */
+function lengthOf(part: Uint8Array): Buffer {
+  const b = Buffer.alloc(4);
+  b.writeUInt32LE(part.length);
+  return b;
 }
 
 /** A page server: asks go one at a time, each answered by one framed message (its bytes as they came). `close`
@@ -44,7 +48,6 @@ export function stoppedWhy(code: number | null, stderr: string, platform: string
 /** Starts `command` as a page server (`moga-gpu --pages <dir>`, or a stand-in in tests). */
 export function pageServer(command: string, args: string[], cwd: string, env?: () => Record<string, string>): PageServer {
   let child: ChildProcessWithoutNullStreams | null = null;
-  let buf = Buffer.alloc(0);
   let waiting: { resolve(b: Buffer): void; reject(e: Error): void } | null = null;
   let queue: Promise<unknown> = Promise.resolve();
   let stderr = '';
@@ -52,27 +55,26 @@ export function pageServer(command: string, args: string[], cwd: string, env?: (
     const w = waiting;
     waiting = null;
     child = null;
-    buf = Buffer.alloc(0);
     w?.reject(e);
-  };
-  const take = () => {
-    if (!waiting || buf.length < 4) return;
-    const n = buf.readUInt32LE(0);
-    if (buf.length < 8 + n) return;
-    const m = buf.readUInt32LE(4 + n);
-    if (buf.length < 8 + n + m) return;
-    const whole = buf.subarray(0, 8 + n + m);
-    buf = buf.subarray(8 + n + m);
-    const w = waiting;
-    waiting = null;
-    w.resolve(Buffer.from(whole));
   };
   const start = () => {
     const c = spawn(command, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: env ? { ...process.env, ...env() } : process.env });
-    c.stdout.on('data', (d: Buffer) => {
-      buf = Buffer.concat([buf, d]);
-      take();
-    });
+    // an answer is two parts, its JSON and its bytes, handed on framed as they came
+    let json: Buffer | null = null;
+    c.stdout.on(
+      'data',
+      partReader((part) => {
+        if (!json) {
+          json = part;
+          return;
+        }
+        const whole = Buffer.concat([lengthOf(json), json, lengthOf(part), part]);
+        json = null;
+        const w = waiting;
+        waiting = null;
+        w?.resolve(whole);
+      }),
+    );
     c.stderr.on('data', (d: Buffer) => (stderr = (stderr + d.toString()).slice(-4000)));
     c.on('error', (e) => fail(e));
     c.on('exit', (code) => {

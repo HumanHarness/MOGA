@@ -397,20 +397,26 @@ export function setUpload(dir: string, rel: string, upload: MediaUpload | null):
 
 type Listed = { kind: string; name: string; media?: string; duration?: number; placeholder?: string };
 
+/** How many placeholders are worked out at once, each a run of ffmpeg. */
+const AT_ONCE = 4;
+
 /** The library's rows with their placeholders (ops/placeholder.ts), drawn in their colour interpretation: a
  * picture's, and a video's of the frame 40% in (the one its card shows). One not worked out yet is, for a second and a
  * half each listing; the rest come on a later one. */
 export async function withPlaceholders<T extends Listed>(rows: T[], dir: string, outDir: string): Promise<T[]> {
   const ph = placeholders(outDir);
   const until = Date.now() + 1500;
-  for (const r of rows) {
-    const video = r.kind === 'reference';
-    if (!video && !(r.kind === 'media' && r.media === 'image')) continue;
-    const f = path.resolve(dir, r.name);
-    const colour = colourAt(dir, f);
-    const p = Date.now() < until ? await ph.get(f, video ? +((r.duration ?? 0) * 0.4).toFixed(2) : 0, colour) : ph.peek(f, colour);
-    if (p) r.placeholder = p;
-  }
+  const left = rows.filter((r) => r.kind === 'reference' || (r.kind === 'media' && r.media === 'image'));
+  const next = async () => {
+    for (let r = left.shift(); r; r = left.shift()) {
+      const f = path.resolve(dir, r.name);
+      const colour = colourAt(dir, f);
+      const at = r.kind === 'reference' ? +((r.duration ?? 0) * 0.4).toFixed(2) : 0;
+      const p = Date.now() < until ? await ph.get(f, at, colour) : ph.peek(f, colour);
+      if (p) r.placeholder = p;
+    }
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, next));
   ph.save();
   return rows;
 }
