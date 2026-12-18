@@ -1,5 +1,5 @@
 import { graphKinds } from '../core/node-edits.ts';
-import { curvePresets, graphPresets, openNode } from './search-graph.ts';
+import { curvePresets, graphPresets } from './search-graph.ts';
 // The single source of every MOGA capability. Each operation is a name, a description, a JSON Schema
 // for its input and a run function. The CLI, the MCP server and the HTTP API (which the Studio uses)
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
@@ -7,8 +7,7 @@ import { curvePresets, graphPresets, openNode } from './search-graph.ts';
 import type { ItemText } from '../core/edit-rpc.ts';
 import type { FromSchema } from 'json-schema-to-ts';
 import { historyInputs } from '../core/change-rpc.ts';
-import { searchPage, searchDetail } from './search-page.ts';
-import { elementSearchInput } from '../core/element-search.ts';
+import { searchOperation } from './registry/search.ts';
 import type { timelineInput } from '../core/timeline-rpc.ts';
 import { FEEDBACK_EXPORT_OPERATIONS, feedbackEvents, feedbackOf } from './registry/feedback-events.ts';
 import { revert as revertCommit } from './revert.ts';
@@ -1213,59 +1212,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       'Judged examples, oldest first, without their snapshots. Each has an address: where it sits as one path (teaser/endcard/logo, teaser@5s-10s#x,y,w,h, asset:botCard, media/ref.mov@1.5s-3s). open=true: bad ones no rule guards yet and good ones not reused yet. get_example reads one with its snapshot and frame; check_examples tests the bad ones against their rules.',
     run: (ctx, i) => new Library(ctx.project).examples(i).map(({ snapshot: _s, ...e }) => e),
   }),
-  {
-    name: 'search',
-    fr: 'FR1',
-    description:
-      'Find project items by kind and words. Use kind component for TSX imports, element for text or /regex/ in a composition, token for resolved values, preset for motion, layer or curve (filter.family; target checks layer compatibility), node for this compiler’s ports and parameters. Use participant alone for anonymous activity. Media filter: {uses:path}, {missing:true} or {credits:true}. filter narrows one kind (e.g. {role:"enter"}). Repeat with cursor: nextCursor for more. Open one result or a list by ref alone. Concatenate jsonPart pages for long details.',
-    input: {
-      type: 'object',
-      properties: {
-        ref: { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1 }] },
-        cursor: { type: 'integer', minimum: 0 },
-        target: { type: 'object', required: ['path', 'element'], properties: { path: { type: 'string' }, element: { type: 'string' } } },
-        q: elementSearchInput.properties.q,
-        kind: {
-          anyOf: [{ enum: ALL_SEARCH_KINDS }, { type: 'array', items: { enum: ALL_SEARCH_KINDS } }],
-          description: "One kind, or a list of kinds (default: the project's own things)",
-        },
-        filter: { type: 'object', description: 'Options of that kind' },
-        composition: elementSearchInput.properties.composition,
-        folder: { type: 'string', description: 'Library folder ("" the top)' },
-        tag: { type: 'string', description: 'Keep hits with this tag (as #tag in q)' },
-        limit: elementSearchInput.properties.limit,
-      },
-    },
-    positional: ['q'],
-    run: async (ctx, i) => {
-      if (i.ref !== undefined) {
-        if (Object.keys(i).some((k) => k !== 'ref' && k !== 'cursor')) throw new Error('Open ref alone, without search filters.');
-        const open = async (ref: string) => {
-          if (ref.startsWith('node:')) return openNode(ref);
-          if (ref.startsWith('layer-preset:') || ref.startsWith('curve:')) {
-            const row = (ref.startsWith('curve:') ? curvePresets() : graphPresets(ctx.project.dir)).find((v) => v.ref === ref);
-            if (!row) throw new Error('Unknown preset ' + ref);
-            return row;
-          }
-          if (ref.startsWith('preset:')) {
-            const row = motionPresets(ctx.project).find((r) => r.name === ref.slice(7));
-            if (!row) throw new Error('Unknown preset ' + ref);
-            return row;
-          }
-          if (/^\{[^{}]+\}$/.test(ref)) {
-            const item = MG.flattenTokens(ctx.project.tokens())[ref.slice(1, -1)];
-            if (!item) throw new Error('Unknown token ' + ref);
-            return { ref, ...item };
-          }
-          return refs.open(ctx, ref);
-        };
-        return searchDetail(Array.isArray(i.ref) ? await Promise.all(i.ref.map(open)) : await open(i.ref), i.cursor);
-      }
-      const page = (ctx.surface === 'mcp' && ctx.by) || i.cursor !== undefined;
-      const result = await searchRows(ctx, page ? { ...i, limit: Number.MAX_SAFE_INTEGER } : i);
-      return page && Array.isArray(result) ? searchPage(result, i.cursor, i.limit ?? (i.kind === 'preset' ? 50 : 20)) : result;
-    },
-  },
+  searchOperation(ALL_SEARCH_KINDS, searchRows),
   rpcOperation('list_references', {
     fr: 'FR1',
     description:

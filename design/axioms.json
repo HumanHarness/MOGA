@@ -197,6 +197,8 @@
         "ops/element-search.ts",
         "ops/search-words.ts",
         "ops/search-rank.ts",
+        "ops/search-graph.ts",
+        "ops/search-page.ts",
         "ops/memo.ts",
         "ops/descriptions.ts",
         "ops/fonts.ts",

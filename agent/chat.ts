@@ -1,4 +1,4 @@
-import { unreadOn } from '../ops/inbox.ts';
+import { unreadFeedback } from '../ops/inbox.ts';
 // Conversations (DP8): a person talks to an agent about the video, pointing at moments, regions, elements, notes and examples.
 //   chats/<id>.json   one conversation: its engine, the engine's session to resume, and its messages
 //   skills/<name>/SKILL.md (MOGA's and the project's)   what a "/name" in a message asks the agent to do
@@ -339,15 +339,8 @@ export class Chats {
     // the composition the person is on, as it is now, so a turn starts editing instead of reading it; on none, the project
     const on = m.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
     if (!brief && on && !c.orchestrator && !c.mode) {
-      const unread = unreadOn({ project: this.project, surface: 'mcp', by: { chat: c.id } }, on);
-      if (unread.size)
-        parts.push(
-          'Unread feedback on this composition (open relevant refs with search): ' +
-            [...unread.keys()]
-              .slice(0, 8)
-              .map((id) => 'feedback:' + id)
-              .join(', '),
-        );
+      const refs = unreadFeedback({ project: this.project, surface: 'mcp', by: { chat: c.id } }, on);
+      if (refs.length) parts.push('Unread feedback on this composition (open relevant refs with search): ' + refs.join(', '));
     }
     const pointed = isPointed(m);
     const shown = !brief && now === undefined && on ? { composition: on, lines: tsxShownLines(this.project, on, pointed) } : undefined;
