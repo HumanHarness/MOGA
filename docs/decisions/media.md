@@ -421,7 +421,7 @@ with `volume` and the ceiling with `alimiter`, and measures with ffmpeg's `ebur1
 ## 9. A sound's effects are nodes inside it, run by the engine wherever it is heard
 
 A sound is changed as a picture is: by nodes inside its layer. `<HighPass>`, `<LowPass>`, `<Eq>` (one band: peak,
-lowShelf, highShelf or notch), `<Compressor>`, `<Gate>`, `<DeEsser>`, `<DeHum>` and `<Limiter>` are written inside an
+lowShelf, highShelf or notch), `<Compressor>`, `<Gate>`, `<DeEsser>`, `<DeHum>`, `<Limiter>` and `<Reverb>` are written inside an
 `<Audio>` or a `<Video>` (for its own sound) and run on its samples in the order written, before its volume and fades,
 as a channel strip's inserts come before its fader. They are written in Rust in the engine (`engine/src/effects.rs`), and
 the same code runs in every place the sound is heard: the engine's mix for a render, the native preview a buffer at a
@@ -441,16 +441,44 @@ Giannoulis, Massberg and Reiss 2012); the compressor has a soft knee and makeup 
 after the level falls; the de-esser turns a high shelf down by as much as the band above its frequency passes its
 threshold (a dynamic EQ, so the rest of the voice is untouched); de-hum notches the mains frequency and its harmonics.
 The limiter is the master's true-peak limiter, so a sound with one is late by its look-ahead, which the mixer reads
-ahead for: nothing moves later.
+ahead for: nothing moves later. The reverb is Freeverb's design (Jezar at Dreampoint, public domain: eight damped
+feedback combs into four all-passes per side, the right side's delays a little longer), its lengths taken to 48 kHz;
+`size` sets the combs' feedback, `damping` their low-pass, `width` how much each side hears the other, `mix` the share
+of the room, and `predelay` how long before the room answers. Its tail ends where the sound does.
 
 A preview starts in the middle of a sound: a window in the browser, a seek natively. Each runs the sound's effects from
-a second before (`PREROLL`), so a filter's ring and a compressor's release are as the whole mix has them there; tests
+a second before (`PREROLL`), or, with a reverb, as long before as its room takes to fall 80 dB (`preroll`: some 9 s for
+the largest), so a filter's ring and a compressor's release are as the whole mix has them there; tests
 hold a window and a seek to the whole mix within 1e-4. A mix without the engine (the ffmpeg fallback) refuses a sound
 with effects rather than leave them out.
 
+<a id="denoise"></a>
+
+## 10. Noise is taken out once for a whole file, by a speech model
+
+`<Denoise>` takes a voice's noise out with a model trained on speech: DeepFilterNet3 (Schröter, Escalante-B., Rosenkranz
+and Maier 2023; MIT or Apache-2.0, code and weights), a full-band deep filter that keeps a voice's highs, by default;
+or RNNoise (Valin 2018, BSD-3-Clause), a small recurrent network, as the light one. Both run in Rust on the CPU:
+DeepFilterNet3 through tract (`deep-filter-rt`, its inference with current dependencies), RNNoise through
+`nnnoiseless`, in `moga-denoise` (engine/denoise), a program apart from moga-gpu so the engine and the app's two builds
+of it carry no model runtime. On this container's CPU a 20 s stereo sound took 0.6 s with DeepFilterNet3 and 0.15 s
+with RNNoise.
+
+It is not run as the sound plays. A model looks ahead (DeepFilterNet3 30 ms, RNNoise 10 ms) and costs far more than a
+filter, and a voice's noise does not change from one preview to the next, so it is worked out once on the conformed
+sound and kept beside it (`out/footage/<file>.pcm/denoise-<model>-<reduce>.f32`, in the footage cache's budget), its
+delay taken off so it lines up with the file, as iZotope RX and Resolve's Voice Isolation render a clip before it is
+mixed. Everything that mixes the sound reads those samples: a render and the loudness meter (ops/denoise.ts
+`soundSamples`), the native preview and the desktop Studio's browser preview through the stage server
+(`/sound?src=…&denoise=<model>:<reduce>`). So it comes first in a sound, before the effects that run as it plays; the
+format refuses it elsewhere. `reduce` (dB) limits how far anything is lowered, keeping that share of the input, which
+sounds less processed than taking all of it. DeepFilterNet3's ONNX files (8 MB, pinned by size and sha256) are
+fetched from upstream into `<home>/denoise/` the first time it runs; RNNoise is built into the program. The browser
+tab has no server to run a model, so it plays such a sound as recorded for now.
+
 <a id="ducking"></a>
 
-## 10. Music ducked under speech is written into its volume
+## 11. Music ducked under speech is written into its volume
 
 `duck_music` lowers music while someone speaks by writing keys into the music's own `volume`, not by a sidechain that
 runs while it plays. A mix is balanced once and then left alone, so the dip is a curve a person sees on the timeline,

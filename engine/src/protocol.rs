@@ -1344,7 +1344,8 @@ mod tests {
         };
         assert_eq!(
             v,
-            json!({ "sounds": [{ "id": "a", "src": "a.wav", "at": 1.0, "dur": 3.0, "volume": 0.5 }] })
+            // `clock`: where the group's clock, which its volume's keys are on, starts on the film's
+            json!({ "sounds": [{ "id": "a", "src": "a.wav", "at": 1.0, "dur": 3.0, "volume": 0.5, "clock": 1.0 }] })
         );
         // as `mix` reads it
         let _: Vec<crate::mix::Sound> = serde_json::from_value(v["sounds"].clone()).unwrap();

@@ -16,7 +16,7 @@ import { checked } from './tsx-ops.ts';
 import { S } from './inputs.ts';
 
 /** The tags a sound may hold, as `list_sound_effects` names them. */
-const TAGS = ['HighPass', 'LowPass', 'Eq', 'Compressor', 'Gate', 'DeEsser', 'DeHum', 'Limiter'];
+const TAGS = ['Denoise', 'HighPass', 'LowPass', 'Eq', 'Compressor', 'Gate', 'DeEsser', 'DeHum', 'Limiter', 'Reverb'];
 
 const ids = (els: TsxEl[]): string[] => els.flatMap((e) => [e.id, ...ids(e.children)]);
 
@@ -26,7 +26,7 @@ export const SOUND_EFFECT_OPERATIONS: Operation[] = [
     fr: 'FR1',
     idempotent: true,
     description:
-      "The effects a sound may hold (inside an <Audio>, or a <Video> for its own sound), each with every value it takes: id, label, type, minValue, maxValue, defaultValue, units (the fields of a Web Audio Modules parameter descriptor) and keys (whether it keyframes). They run in the order written, on the sound's samples before its volume and fades, the same in the Studio's preview and in a render: HighPass and LowPass (Butterworth, slope 12 to 48 dB/oct), Eq (one band: peak, lowShelf, highShelf or notch; several for more bands), Compressor, Gate, DeEsser, DeHum (mains hum and its harmonics) and Limiter (true peak, 3 ms look-ahead).",
+      "The effects a sound may hold (inside an <Audio>, or a <Video> for its own sound), each with every value it takes: id, label, type, minValue, maxValue, defaultValue, units (the fields of a Web Audio Modules parameter descriptor) and keys (whether it keyframes). They run in the order written, on the sound's samples before its volume and fades, the same in the Studio's preview and in a render: HighPass and LowPass (Butterworth, slope 12 to 48 dB/oct), Eq (one band: peak, lowShelf, highShelf or notch; several for more bands), Compressor, Gate, DeEsser, DeHum (mains hum and its harmonics), Limiter (true peak, 3 ms look-ahead) and Reverb (a room: mix, size, damping, width, pre-delay). Denoise takes a voice's noise out with a speech model (model deepFilterNet3, the default, fetched the first time it is used, about 8 MB; or rnnoise, built in and lighter), worked out once for the whole file and kept, so it comes first in a sound; reduce limits how many dB anything is lowered.",
     input: { type: 'object', properties: {} },
     run: async () => ({ effects: await soundEffectKinds() }),
   },
@@ -35,7 +35,7 @@ export const SOUND_EFFECT_OPERATIONS: Operation[] = [
     fr: 'FR1',
     mutates: true,
     description:
-      "Put an effect on a sound: a node inside its <Audio> (or a <Video>, for its own sound), after the effects it already has, or at `at` among them (0 first): they run in that order. effect is its tag (list_sound_effects lists them and every value each takes); values sets numbers by name, each in its range (left out: its default); shape picks an Eq band's shape. Change or keyframe a value afterwards with set_param on the effect's id; take it away with delete_elements. A typical voice: HighPass 80 Hz, Gate, DeEsser, Compressor (threshold −18, ratio 3), Eq highShelf +2 dB at 8 kHz.",
+      "Put an effect on a sound: a node inside its <Audio> (or a <Video>, for its own sound), after the effects it already has, or at `at` among them (0 first): they run in that order. effect is its tag (list_sound_effects lists them and every value each takes); values sets numbers by name, each in its range (left out: its default); choice sets the value that is a name (an Eq band's shape, a Denoise's model). A Denoise always goes first. Change or keyframe a value afterwards with set_param on the effect's id; take it away with delete_elements. A typical voice: HighPass 80 Hz, Gate, DeEsser, Compressor (threshold −18, ratio 3), Eq highShelf +2 dB at 8 kHz.",
     input: {
       type: 'object',
       required: ['composition', 'element', 'effect'],
@@ -44,7 +44,11 @@ export const SOUND_EFFECT_OPERATIONS: Operation[] = [
         element: { type: 'string', minLength: 1, description: 'The <Audio> or <Video> whose sound it changes, by id or path' },
         effect: { enum: TAGS },
         values: { type: 'object', additionalProperties: { type: 'number' } },
-        shape: { enum: ['peak', 'lowShelf', 'highShelf', 'notch'] },
+        choice: {
+          type: 'string',
+          minLength: 1,
+          description: "An Eq's shape (peak, lowShelf, highShelf, notch) or a Denoise's model (deepFilterNet3, rnnoise)",
+        },
         at: { type: 'integer', minimum: 0 },
         id: { type: 'string', minLength: 1 },
       },
@@ -56,7 +60,9 @@ export const SOUND_EFFECT_OPERATIONS: Operation[] = [
       const kind = (await soundEffectKinds()).find((k) => k.tag === i.effect)!;
       for (const name of Object.keys(i.values ?? {}))
         if (!kind.params.some((p) => p.id === name)) throw new Error(`<${kind.tag}> takes ${kind.params.map((p) => p.id).join(', ')}; not ${name}`);
-      if (i.shape && !kind.shapes?.includes(i.shape)) throw new Error(`<${kind.tag}> has no shape: only <Eq> does`);
+      if (i.choice && !kind.choice) throw new Error(`<${kind.tag}> takes no choice: only <Eq> (shape) and <Denoise> (model) do`);
+      if (i.choice && !kind.choice!.values.includes(i.choice))
+        throw new Error(`<${kind.tag}> ${kind.choice!.id} is one of ${kind.choice!.values.join(', ')}; not ${i.choice}`);
       return checked(ctx, rel, () => {
         let tree = readTsx(ctx.project.dir, rel).tree;
         const found = findElement(tree, i.element);
@@ -72,9 +78,10 @@ export const SOUND_EFFECT_OPERATIONS: Operation[] = [
             taken,
           );
         const attrs: Record<string, string> = {};
-        if (i.shape) attrs.shape = `"${i.shape}"`;
+        if (i.choice) attrs[kind.choice!.id] = `"${i.choice}"`;
         for (const [k, v] of Object.entries(i.values ?? {})) attrs[k] = attrSource(v as number);
-        const at = Math.min(i.at ?? found.el.children.length, found.el.children.length);
+        // worked out on the whole file before the others run: always first
+        const at = kind.tag === 'Denoise' ? 0 : Math.min(i.at ?? found.el.children.length, found.el.children.length);
         tree = ok(editTree(tree, { edit: 'add', parent: found.path.join('/'), element: { tag: kind.tag, id, attrs }, at }));
         writeTsxTree(ctx.project.dir, rel, tree);
         return { composition: i.composition, element: found.el.id, effect: { id, tag: kind.tag, attrs } };

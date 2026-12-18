@@ -98,7 +98,7 @@ test(
       comp.params.find((p: any) => p.id === 'ratio'),
       { id: 'ratio', label: 'Ratio', type: 'float', minValue: 1, maxValue: 20, defaultValue: 3, units: ':1', keys: true },
     );
-    assert.deepEqual(effects.find((k: any) => k.tag === 'Eq').shapes, ['peak', 'lowShelf', 'highShelf', 'notch']);
+    assert.deepEqual(effects.find((k: any) => k.tag === 'Eq').choice.values, ['peak', 'lowShelf', 'highShelf', 'notch']);
 
     await run('put_composition', { name: 'film', tsx: film() });
     const plain = await level();

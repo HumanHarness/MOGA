@@ -223,6 +223,7 @@ enum Running {
         notches: Vec<Biquad>,
     },
     Limiter(Box<Limiter>),
+    Reverb(Box<Reverb>),
 }
 
 struct Stage {
@@ -262,7 +263,7 @@ impl Chain {
                     }
                     "Eq" => Running::Eq {
                         section: Biquad::default(),
-                        shape: match e.shape.as_deref() {
+                        shape: match e.choice.as_deref() {
                             Some("lowShelf") => Shape::LowShelf,
                             Some("highShelf") => Shape::HighShelf,
                             Some("notch") => Shape::Notch,
@@ -301,6 +302,9 @@ impl Chain {
                         crate::loudness::LOOKAHEAD,
                         v("release"),
                     ))),
+                    "Reverb" => Running::Reverb(Box::new(Reverb::new(v("predelay")))),
+                    // the noise is taken out of the whole file before it is mixed (ops/denoise.ts): what reaches the
+                    // chain is already the denoised sound
                     _ => return None,
                 };
                 Some(Stage {
@@ -324,6 +328,12 @@ impl Chain {
                 _ => 0,
             })
             .sum()
+    }
+
+    /// Seconds it is run before the first frame heard where it starts from silence: [`preroll`] of its effects.
+    pub fn preroll(&self) -> f64 {
+        let effects: Vec<Effect> = self.stages.iter().map(|s| s.effect.clone()).collect();
+        preroll(&effects)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -435,10 +445,135 @@ impl Chain {
                     let o = l.frame([y[0] as f32, y[1] as f32]);
                     [o[0] as f64, o[1] as f64]
                 }
+                Running::Reverb(r) => r.frame(
+                    y,
+                    v("size") / 100.0,
+                    v("damping") / 100.0,
+                    v("width") / 100.0,
+                    v("mix") / 100.0,
+                ),
             };
         }
         [y[0] as f32, y[1] as f32]
     }
+}
+
+/// Freeverb's tuning (Jezar at Dreampoint, 2000, public domain): eight feedback combs in parallel, each with a one-pole
+/// low-pass in its loop (the damping), into four all-passes in series, per channel, the right channel's delays 23
+/// samples longer so the two sides differ. The lengths are its 44.1 kHz ones taken to 48 kHz.
+const COMBS: [usize; 8] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
+const PASSES: [usize; 4] = [556, 441, 341, 225];
+const SPREAD: usize = 23;
+const INPUT: f64 = 0.015;
+const WET: f64 = 3.0;
+
+struct Line {
+    buf: Vec<f64>,
+    i: usize,
+    store: f64,
+}
+
+impl Line {
+    fn new(len: usize) -> Line {
+        Line {
+            buf: vec![0.0; (len * RATE as usize).div_ceil(44_100).max(1)],
+            i: 0,
+            store: 0.0,
+        }
+    }
+
+    fn comb(&mut self, x: f64, feedback: f64, damp: f64) -> f64 {
+        let out = self.buf[self.i];
+        self.store = out * (1.0 - damp) + self.store * damp;
+        self.buf[self.i] = x + self.store * feedback;
+        self.i = (self.i + 1) % self.buf.len();
+        out
+    }
+
+    fn pass(&mut self, x: f64) -> f64 {
+        let b = self.buf[self.i];
+        self.buf[self.i] = x + b * 0.5;
+        self.i = (self.i + 1) % self.buf.len();
+        b - x
+    }
+}
+
+pub(crate) struct Reverb {
+    combs: [Vec<Line>; 2],
+    passes: [Vec<Line>; 2],
+    pre: Vec<f64>,
+    at: usize,
+}
+
+impl Reverb {
+    fn new(predelay: f64) -> Reverb {
+        let side = |extra: usize, lens: &[usize]| {
+            lens.iter()
+                .map(|n| Line::new(n + extra))
+                .collect::<Vec<_>>()
+        };
+        Reverb {
+            combs: [side(0, &COMBS), side(SPREAD, &COMBS)],
+            passes: [side(0, &PASSES), side(SPREAD, &PASSES)],
+            pre: vec![0.0; ((predelay * 1e-3 * RATE as f64) as usize).max(1)],
+            at: 0,
+        }
+    }
+
+    /// A frame through the room: the dry sound and `mix` of the reverberated one, `size` and `damping` from 0 to 1.
+    fn frame(&mut self, y: [f64; 2], size: f64, damping: f64, width: f64, mix: f64) -> [f64; 2] {
+        let input = self.pre[self.at];
+        self.pre[self.at] = (y[0] + y[1]) * INPUT;
+        self.at = (self.at + 1) % self.pre.len();
+        let (feedback, damp) = (0.7 + 0.28 * size, 0.4 * damping);
+        let mut out = [0.0; 2];
+        for (c, o) in out.iter_mut().enumerate() {
+            let mut s: f64 = self.combs[c]
+                .iter_mut()
+                .map(|l| l.comb(input, feedback, damp))
+                .sum();
+            for l in &mut self.passes[c] {
+                s = l.pass(s);
+            }
+            *o = s;
+        }
+        let (w1, w2) = (WET * (width / 2.0 + 0.5), WET * (1.0 - width) / 2.0);
+        [
+            y[0] * (1.0 - mix) + (out[0] * w1 + out[1] * w2) * mix,
+            y[1] * (1.0 - mix) + (out[1] * w1 + out[0] * w2) * mix,
+        ]
+    }
+}
+
+/// What a sound's first effect asks to be taken out of its whole file before it is mixed, as the stage server's
+/// `/sound` names it (`denoise=<model>:<reduce>`, ops/denoise.ts): a `<Denoise>`'s model and most dB.
+pub fn denoise_param(effects: &[Effect]) -> Option<String> {
+    let e = effects.first().filter(|e| e.kind == "denoise")?;
+    let k = kind(&e.kind)?;
+    Some(format!(
+        "{}:{}",
+        e.choice.as_deref().unwrap_or("deepFilterNet3"),
+        value(e, k, "reduce", 0.0)
+    ))
+}
+
+/// Seconds a chain of `effects` started from silence is run before the first frame heard, so what it holds then (a
+/// filter's ring, a compressor's release, a room's tail) is as running the whole sound leaves it: [`PREROLL`], or as
+/// long as its largest room takes to fall 80 dB.
+pub fn preroll(effects: &[Effect]) -> f64 {
+    effects
+        .iter()
+        .filter(|e| kind(&e.kind).is_some_and(|k| k.tag == "Reverb"))
+        .map(|e| {
+            let size = e.values.get("size").map_or(0.5, |l| match l {
+                Level::Still(v) => v / 100.0,
+                Level::Curve(p) => p.iter().map(|q| q.1).fold(0.0, f64::max) / 100.0,
+            });
+            let feedback = (0.7 + 0.28 * size.clamp(0.0, 1.0)).min(0.999);
+            let loops = (1e-4f64).ln() / feedback.ln();
+            loops * (COMBS[COMBS.len() - 1] + SPREAD) as f64 / 44_100.0
+        })
+        .fold(PREROLL, f64::max)
 }
 
 /// An effect's value `name` at `t`, its default when not written, kept in its range.
@@ -462,7 +597,7 @@ mod tests {
                 .iter()
                 .map(|(k, v)| (k.to_string(), Level::Still(*v)))
                 .collect(),
-            shape: None,
+            choice: None,
         }
     }
 
@@ -503,13 +638,13 @@ mod tests {
     fn an_eq_band_raises_its_frequency_by_its_gain_and_little_else() {
         let band = |f: f64| {
             let mut e = effect("eq", &[("frequency", 1000.0), ("gain", 6.0), ("q", 1.0)]);
-            e.shape = Some("peak".into());
+            e.choice = Some("peak".into());
             settled(&run(&mut Chain::new(&[e]), &sine(f, 0.25, 1.0))) - db(0.25)
         };
         assert!((band(1000.0) - 6.0).abs() < 0.1);
         assert!(band(100.0).abs() < 0.3 && band(10000.0).abs() < 0.3);
         let mut shelf = effect("eq", &[("frequency", 200.0), ("gain", -6.0)]);
-        shelf.shape = Some("lowShelf".into());
+        shelf.choice = Some("lowShelf".into());
         assert!(
             (settled(&run(&mut Chain::new(&[shelf]), &sine(40.0, 0.25, 1.0))) - (db(0.25) - 6.0))
                 .abs()
@@ -624,5 +759,33 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_room_rings_on_after_a_click_and_mix_nothing_is_the_dry_sound() {
+        let click = |n: usize| (0..n).map(|i| if i == 0 { [1.0f32, 1.0] } else { [0.0; 2] });
+        let mut wet = Chain::new(&[effect("reverb", &[("size", 70.0), ("mix", 50.0)])]);
+        let out: Vec<[f32; 2]> = click(RATE as usize).map(|x| wet.frame(x)).collect();
+        let tail = |a: f64, b: f64| {
+            out[(a * RATE as f64) as usize..(b * RATE as f64) as usize]
+                .iter()
+                .map(|f| (f[0] as f64).powi(2))
+                .sum::<f64>()
+        };
+        assert!(tail(0.1, 0.3) > 1e-4, "{}", tail(0.1, 0.3));
+        assert!(tail(0.6, 0.8) < tail(0.1, 0.3));
+        // the two sides differ, as a room's do
+        assert!(
+            out[(0.2 * RATE as f64) as usize..]
+                .iter()
+                .any(|f| (f[0] - f[1]).abs() > 1e-4)
+        );
+        let mut dry = Chain::new(&[effect("reverb", &[("mix", 0.0)])]);
+        for x in click(1000) {
+            assert_eq!(dry.frame(x), x);
+        }
+        // a large room is run from further back than a second
+        assert!(preroll(&[effect("reverb", &[("size", 100.0)])]) > 5.0);
+        assert_eq!(preroll(&[effect("gate", &[])]), PREROLL);
     }
 }

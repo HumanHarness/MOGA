@@ -88,6 +88,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/proxy-variants.ts`
   - `ops/proxy-settings.ts`
   - `ops/sound-conform.ts`
+  - `ops/denoise.ts`
   - `ops/ffmpeg.ts`
   - `ops/codebases.ts`
   - `ops/sites.ts`

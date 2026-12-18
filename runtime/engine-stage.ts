@@ -290,6 +290,7 @@ const comparison = comparisonSound(
   engineMixer(
     () => ready,
     (src) => src.replace(/^\/?media\//, '../media/'),
+    (src, d) => (/^\/?media\//.test(src) ? `../sound?src=${encodeURIComponent(src)}&denoise=${encodeURIComponent(d)}` : null),
   ),
 );
 async function load(m: Msg) {

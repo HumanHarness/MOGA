@@ -11,7 +11,8 @@ import type { Sound } from '../core/types.ts';
 import { ceilingAt, type Loudness, type Mixed, type SoundMaster } from '../core/sound-track.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { engineBinary } from './engine-render.ts';
-import { CHANNELS, RATE, conformSound } from './sound-conform.ts';
+import { CHANNELS, RATE } from './sound-conform.ts';
+import { soundSamples } from './denoise.ts';
 
 /** A keyframed volume (gain points, seconds from the sound's start) as an ffmpeg expression of t, the time since
  * the trimmed sound begins (off seconds into it): straight lines between the points, flat before and after. */
@@ -68,7 +69,7 @@ export async function mixSounds(
     const at = s.at ?? 0;
     // one that plays only outside the stretch is not decoded for it
     if (at >= from + len || at + (s.dur ?? Infinity) <= from) continue;
-    placed.push({ ...s, src: (await conformSound(dir, f)).file });
+    placed.push({ ...s, src: (await soundSamples(dir, f, s.effects)).file });
   }
   if (!placed.length) return;
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-mix-'));

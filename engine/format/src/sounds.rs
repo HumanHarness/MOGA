@@ -342,7 +342,7 @@ fn effects(n: &Node, parent: impl Fn(f64) -> f64, dur: f64) -> Vec<Effect> {
             Some(Effect {
                 kind: crate::sound_effects::camel(k.tag),
                 values,
-                shape: c.str("shape"),
+                choice: k.choice.and_then(|ch| c.str(ch.id)),
             })
         })
         .collect()
@@ -442,7 +442,7 @@ mod tests {
         let mid = voice.effects[0].values["frequency"].at(0.5);
         assert!((mid - 140.0).abs() < 1.0, "{mid} {f:?}");
         assert_eq!(voice.effects[0].values["slope"], Level::Still(24.0));
-        assert_eq!(voice.effects[1].shape.as_deref(), Some("highShelf"));
+        assert_eq!(voice.effects[1].choice.as_deref(), Some("highShelf"));
         // what is not written is left to the effect's default
         assert!(!voice.effects[2].values.contains_key("attack"));
         let clip = t.sounds.iter().find(|s| s.id == "clip").unwrap();
@@ -481,6 +481,23 @@ mod tests {
         );
         assert!(
             !codes(r#"<Audio id="a" src="a.wav"><Rect id="r" w={10} h={10} /></Audio>"#).is_empty()
+        );
+        // a noise reduction works on the whole file before anything else: it comes first, with a model it knows
+        assert_eq!(
+            codes(r#"<Audio id="a" src="a.wav"><HighPass id="hp" /><Denoise id="d" /></Audio>"#),
+            ["node-order"]
+        );
+        assert_eq!(
+            codes(r#"<Audio id="a" src="a.wav"><Denoise id="d" model="krisp" /></Audio>"#),
+            ["out-of-range"]
+        );
+        assert_eq!(
+            codes(r#"<Audio id="a" src="a.wav"><Reverb id="r" model="rnnoise" /></Audio>"#),
+            ["unknown-prop"]
+        );
+        assert!(
+            codes(r#"<Audio id="a" src="a.wav"><Denoise id="d" model="rnnoise" reduce={24} /><Reverb id="r" mix={30} /></Audio>"#)
+                .is_empty()
         );
     }
 

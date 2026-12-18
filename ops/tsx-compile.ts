@@ -174,7 +174,7 @@ export type SoundEffectKind = {
   tag: string;
   label: string;
   params: { id: string; label: string; type: 'float' | 'int'; minValue: number; maxValue: number; defaultValue: number; units: string; keys: boolean }[];
-  shapes?: string[];
+  choice?: { id: string; label: string; values: string[] };
 };
 
 export async function nodeAttributes(tag: string) {

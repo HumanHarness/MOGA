@@ -6,8 +6,9 @@ publish = false
 description = "Prototype: MOGA's frames drawn by its own wgpu pipelines, natively and in the browser over WebGPU."
 
 [workspace]
-# the TSX format, compiled and checked with no GPU (engine/format): this crate paints what it compiles
-members = ["format"]
+# the TSX format, compiled and checked with no GPU (engine/format): this crate paints what it compiles; and a sound's
+# noise taken out by a speech model (engine/denoise), a program of its own so moga-gpu builds without its runtime
+members = ["format", "denoise"]
 
 [lib]
 crate-type = ["rlib", "cdylib"]

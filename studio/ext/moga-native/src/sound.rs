@@ -19,7 +19,7 @@
 //!
 //! A sound's own effects (engine/src/effects.rs `Chain`) run on its frames at [`RATE`] before its gain, as the export
 //! runs them, each sound keeping its chain while it plays on; where playing jumps, a chain starts again a second
-//! ([`PREROLL`]) before, so a filter's ring and a compressor's release are as the whole mix has them.
+//! (`Chain::preroll`) before, so a filter's ring and a compressor's release are as the whole mix has them.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, OutputCallbackInfo, SizedSample};
-use moga_gpu::effects::{Chain, PREROLL};
+use moga_gpu::effects::Chain;
 use moga_gpu::loudness::{LOOKAHEAD, Limiter, RELEASE};
 use moga_gpu::mix::{CHANNELS, RATE, Sound, Stretch};
 use moga_gpu::sounds::Master;
@@ -194,7 +194,11 @@ fn voices(sounds: &[Sound], origin: &str) -> Vec<Voice> {
         if !src.starts_with("media/") {
             continue;
         }
-        let url = format!("{origin}/sound?src={}", encode(src));
+        // a <Denoise> first in it: the server takes its noise out of the whole file once (ops/denoise.ts)
+        let url = match moga_gpu::effects::denoise_param(&s.effects) {
+            Some(d) => format!("{origin}/sound?src={}&denoise={}", encode(src), encode(&d)),
+            None => format!("{origin}/sound?src={}", encode(src)),
+        };
         let file = out.iter().position(|v| v.url == url).unwrap_or(out.len());
         out.push(Voice {
             sound: s.clone(),
@@ -493,11 +497,11 @@ impl Fx {
     }
 
     /// Frame `k` of the sound through its effects, `source(j)` its frame `j` before them (silence past `len`): played
-    /// on from the frame before, or started again [`PREROLL`] before `k` where playing jumped.
+    /// on from the frame before, or started again `Chain::preroll` before `k` where playing jumped.
     fn get(&mut self, k: i64, len: i64, source: &mut impl FnMut(i64) -> [f32; 2]) -> [f32; 2] {
         let delay = self.chain.delay() as i64;
         if self.at == i64::MIN || k < self.at - 1 || k > self.at + RATE as i64 {
-            let from = (k - (PREROLL * RATE as f64) as i64).max(0);
+            let from = (k - (self.chain.preroll() * RATE as f64) as i64).max(0);
             self.chain.restart(from);
             for j in from..from + delay {
                 self.chain.frame(if j < len { source(j) } else { [0.0; 2] });
@@ -584,11 +588,11 @@ fn mix_through<'a>(
 /// The windows of `s` the film's stretch [from, to) plays, when its file has `have` frames: along its map for one at
 /// another speed, with a little either side for the grains' search.
 fn windows_of(s: &Sound, have: usize, from: f64, to: f64) -> std::ops::Range<usize> {
-    // a sound with effects runs them from a second before where it is heard (Fx::get)
+    // a sound with effects runs them from a little before where it is heard (Fx::get)
     let from = if s.effects.is_empty() {
         from
     } else {
-        from - PREROLL
+        from - moga_gpu::effects::preroll(&s.effects)
     };
     if !s.map.is_empty() {
         let len = s.dur.unwrap_or_else(|| s.map.last().map_or(0.0, |p| p.0));
@@ -856,7 +860,7 @@ mod tests {
                 .iter()
                 .map(|(k, v)| (k.to_string(), Level::Still(*v)))
                 .collect(),
-            shape: None,
+            choice: None,
         };
         let mut s = sound(0.5, 0.0, Some(5.0));
         s.effects = vec![
@@ -1067,6 +1071,7 @@ mod tests {
                 frames: HashMap::from([(url.clone(), Some(PER_WIN))]),
                 windows: HashMap::from([((0, 0), Arc::new(sine.clone()))]),
             }),
+            silent: AtomicBool::new(false),
         };
         let mut mixer = Mixer::new(RATE as f64);
         let mut heard = vec![];

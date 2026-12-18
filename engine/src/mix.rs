@@ -22,7 +22,7 @@
 
 use craft_audio_dsp::stretch::Wsola;
 
-use crate::effects::{Chain, Effect, PREROLL};
+use crate::effects::{Chain, Effect};
 use serde::Deserialize;
 
 /// Samples a second, every sound's and the mix's.
@@ -337,12 +337,12 @@ pub fn mix<'a>(
         if begin >= end {
             continue;
         }
-        // its effects, run from a little before the first frame heard here (PREROLL) and read ahead by their delay
+        // its effects, run from a little before the first frame heard here (`Chain::preroll`) and read ahead by their delay
         let mut chain = Chain::new(&s.effects);
         let delay = chain.delay() as i64;
         let mut fed = 0;
         if !chain.is_empty() {
-            fed = (begin - start - (PREROLL * rate) as i64).max(0);
+            fed = (begin - start - (chain.preroll() * rate) as i64).max(0);
             chain.restart(fed);
         }
         for n in begin..end {
@@ -611,7 +611,7 @@ mod tests {
                 .iter()
                 .map(|(k, v)| (k.to_string(), crate::effects::Level::Still(*v)))
                 .collect(),
-            shape: None,
+            choice: None,
         }
     }
 
@@ -651,6 +651,8 @@ mod tests {
             effects: vec![
                 with("gate", &[("threshold", -30.0)]),
                 with("compressor", &[("threshold", -20.0)]),
+                // a large room: its tail from the words before is heard in the window, so it starts further back
+                with("reverb", &[("size", 90.0), ("mix", 30.0)]),
             ],
             ..Default::default()
         };

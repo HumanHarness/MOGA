@@ -113,9 +113,10 @@ only its type; `Path` is an outline with no paint, `Vector` paint that is still 
 | A shader file's instance    | 3     | `in`: Pixel, exactly 1                                                   | Pixel                             | its file's `params`                                                                                                                                                                                                                        |
 | `Output`                    | 6     | `in`: Pixel, exactly 1                                                   | the layer                         | the layer's transform, matte, blend                                                                                                                                                                                                        |
 
-A sound's effects (`HighPass`, `LowPass`, `Eq`, `Compressor`, `Gate`, `DeEsser`, `DeHum`, `Limiter`) are written
+A sound's effects (`Denoise`, `HighPass`, `LowPass`, `Eq`, `Compressor`, `Gate`, `DeEsser`, `DeHum`, `Limiter`, `Reverb`) are written
 inside its `<Audio>` or `<Video>` and run on its samples in the order written, before its volume and fades; they take
 no wires. Each value is keyable unless its effect says otherwise (`list_sound_effects`; [media](media.md#sound-effects)).
+A `Denoise` works on the whole file before the others run, so it comes first ([media](media.md#denoise)).
 
 Every wire is written; nothing is implicit ([layers and nodes](tsx-expressions.md#layers-and-nodes)). A vector
 layer holds one `Draw` and one `Output`; a pixel layer with effects holds one `Output`; a layer with no nodes is its

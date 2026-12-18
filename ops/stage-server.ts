@@ -10,7 +10,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import { footageFrameAsync, footageIndexAsync, referenceFile } from './references.ts';
-import { conformSound } from './sound-conform.ts';
+import { denoiseParam, withDenoise } from './denoise.ts';
 import { playIndexAsync, proxyTiming, readyProxy } from './proxy.ts';
 import path from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
@@ -176,7 +176,8 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
     const root = path.resolve(project.dir);
     const f = path.resolve(root, (u.searchParams.get('src') || '').replace(/^\//, ''));
     if (!f.startsWith(root + path.sep) || !fs.existsSync(f)) return (res.writeHead(404).end('not found'), true);
-    conformSound(project.dir, f).then(
+    // &denoise=<model>:<reduce>: with its noise taken out (ops/denoise.ts), as a <Denoise> first in it asks
+    withDenoise(project.dir, f, denoiseParam(u.searchParams.get('denoise'))).then(
       (c) => (u.searchParams.has('meta') ? json(res, 200, { frames: c.frames, rate: c.rate, channels: c.channels }) : sendFile(res, c.file, req.headers.range)),
       (e: Error) => json(res, 500, { ok: false, error: e.message }),
     );

@@ -673,14 +673,32 @@ impl Compiler<'_, '_> {
             if name == "id" {
                 continue;
             }
-            let shape = name == "shape" && !k.shapes.is_empty();
+            let choice = k.choice.filter(|c| c.id == name);
             let Some(p) = k.params.iter().find(|p| p.id == name) else {
-                if !shape {
+                if let Some(c) = choice {
+                    if let Some(Param::Fixed(Value::Str(v))) = props.get(c.id)
+                        && !c.values.contains(&v.as_str())
+                    {
+                        let v = v.clone();
+                        self.error(
+                            "out-of-range",
+                            &format!(
+                                "<{tag}> `{}` is one of {}; not \"{v}\"",
+                                c.id,
+                                c.values.join(", ")
+                            ),
+                            a.span,
+                            Some(id),
+                            Some(c.id),
+                            closest(&v, c.values).map(|n| format!("did you mean \"{n}\"?")),
+                        );
+                    }
+                } else {
                     let names: Vec<&str> = k
                         .params
                         .iter()
                         .map(|p| p.id)
-                        .chain((!k.shapes.is_empty()).then_some("shape"))
+                        .chain(k.choice.map(|c| c.id))
                         .collect();
                     self.error(
                         "unknown-prop",
@@ -689,21 +707,6 @@ impl Compiler<'_, '_> {
                         Some(id),
                         Some(&name),
                         closest(&name, &names).map(|n| format!("did you mean `{n}`?")),
-                    );
-                } else if let Some(Param::Fixed(Value::Str(v))) = props.get("shape")
-                    && !k.shapes.contains(&v.as_str())
-                {
-                    let v = v.clone();
-                    self.error(
-                        "out-of-range",
-                        &format!(
-                            "<{tag}> `shape` is one of {}; not \"{v}\"",
-                            k.shapes.join(", ")
-                        ),
-                        a.span,
-                        Some(id),
-                        Some("shape"),
-                        closest(&v, k.shapes).map(|n| format!("did you mean \"{n}\"?")),
                     );
                 }
                 continue;
@@ -4528,10 +4531,10 @@ pub fn node_attributes(tag: &str) -> String {
                 serde_json::json!({"type": "number", "keyable": p.keys, "range": [p.min_value, p.max_value], "unit": p.units, "default": p.default_value}),
             );
         }
-        if !k.shapes.is_empty() {
+        if let Some(c) = k.choice {
             params.insert(
-                "shape".into(),
-                serde_json::json!({"type": "string", "keyable": false, "choices": k.shapes}),
+                c.id.into(),
+                serde_json::json!({"type": "string", "keyable": false, "choices": c.values}),
             );
         }
         return serde_json::Value::Object(params).to_string();
@@ -4712,7 +4715,11 @@ fn sound_effect_specs() -> &'static [Spec] {
                 )),
             }
         }
-        all.push(self::p("shape", Type::String, false, None));
+        for c in crate::sound_effects::KINDS.iter().filter_map(|k| k.choice) {
+            if !all.iter().any(|s| s.name == c.id) {
+                all.push(self::p(c.id, Type::String, false, None));
+            }
+        }
         all
     });
     &SPECS
@@ -6691,6 +6698,23 @@ impl Compiler<'_, '_> {
             let outer = std::mem::replace(&mut self.in_sound, true);
             let held = self.children(el, &id);
             self.in_sound = outer;
+            // worked out for the whole file before anything runs on it, so nothing comes before it
+            for ch in held.iter().skip(1).filter(|c| {
+                matches!(c.props.get("effect"), Some(Param::Fixed(Value::Str(e))) if e == crate::sound_effects::OFFLINE)
+            }) {
+                self.error(
+                    "node-order",
+                    &format!(
+                        "<{}> `{}` works on the whole file before the sound's other effects run: it comes first in `{id}`",
+                        crate::sound_effects::OFFLINE,
+                        ch.id
+                    ),
+                    el.opening_element.span,
+                    Some(&ch.id),
+                    None,
+                    Some(format!("move <{}> to be the first thing inside `{id}`", crate::sound_effects::OFFLINE)),
+                );
+            }
             for ch in held.iter().filter(|c| c.kind != Kind::SoundEffect) {
                 self.error(
                     "node-type",

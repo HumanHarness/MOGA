@@ -13,8 +13,21 @@ import type { Mixer } from './sound.ts';
 const RATE = 48_000;
 const CHANNELS = 2;
 
-/** The mixer of the engine `engine()` answers, reading each file from `url(src)`. */
-export function engineMixer(engine: () => EngineClient | null, url: (src: string) => string): Mixer {
+/** What a `<Denoise>` first in a sound asks of the stage server's /sound (ops/denoise.ts `denoiseParam`). */
+function denoiseOf(s: Sound): string | null {
+  const e = s.effects?.[0];
+  if (e?.kind !== 'denoise') return null;
+  return `${e.choice ?? 'deepFilterNet3'}:${typeof e.values.reduce === 'number' ? e.values.reduce : 100}`;
+}
+
+/** The mixer of the engine `engine()` answers, reading each file from `url(src)`; a sound with a `<Denoise>` first
+ * reads its samples with the noise taken out from `denoised(src, denoise)` (the desktop's stage server works them out
+ * once, ops/denoise.ts), and where none answers (the browser tab has no server to run the model) plays as recorded. */
+export function engineMixer(
+  engine: () => EngineClient | null,
+  url: (src: string) => string,
+  denoised: (src: string, denoise: string) => string | null = () => null,
+): Mixer {
   // each file's seconds once handed to the engine; null when it has no sound
   const files = new Map<string, Promise<number | null>>();
   return {
@@ -22,13 +35,16 @@ export function engineMixer(engine: () => EngineClient | null, url: (src: string
     async mix(s: Sound) {
       const e = engine();
       if (!e || !(s.map || s.effects?.length)) return null;
-      let handed = files.get(s.src);
-      if (!handed) files.set(s.src, (handed = hand(e, s.src, url(s.src))));
+      const d = denoiseOf(s);
+      // the engine holds the denoised samples under a name of their own, beside the file's
+      const src = d ? `${s.src}#denoise=${d}` : s.src;
+      let handed = files.get(src);
+      if (!handed) files.set(src, (handed = (d ? handSamples(e, src, denoised(s.src, d)) : Promise.resolve(null)).then((n) => n ?? hand(e, src, url(s.src)))));
       const seconds = await handed;
       if (seconds === null) return null;
       const dur = Math.min(s.dur ?? Infinity, s.map ? reaches(s.map, seconds) : seconds - (s.in ?? 0));
       if (!(dur > 0 && Number.isFinite(dur))) return null;
-      const one = { src: s.src, video: s.video, in: s.in, dur: s.dur, map: s.map, pitch: s.pitch, effects: s.effects };
+      const one = { src, video: s.video, in: s.in, dur: s.dur, map: s.map, pitch: s.pitch, effects: s.effects };
       return {
         meta: { frames: Math.round(dur * RATE), rate: RATE, channels: CHANNELS },
         read: async (a: number, b: number) => {
@@ -41,6 +57,18 @@ export function engineMixer(engine: () => EngineClient | null, url: (src: string
       };
     },
   };
+}
+
+/** Hands the engine samples already at its rate and channels (the stage server's /sound): their seconds, or null when
+ * there is no such address or it does not answer. */
+async function handSamples(e: EngineClient, src: string, url: string | null): Promise<number | null> {
+  if (!url) return null;
+  const bytes = await fetch(url)
+    .then((r) => (r.ok ? r.arrayBuffer() : null))
+    .catch(() => null);
+  if (!bytes) return null;
+  await e.ask({ op: 'sound', src }, new Uint8Array(bytes));
+  return bytes.byteLength / 4 / CHANNELS / RATE;
 }
 
 /** Decodes the file at `url` and hands its samples to the engine as `src`: its seconds, or null when it has no sound. */

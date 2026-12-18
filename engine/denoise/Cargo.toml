@@ -1,0 +1,16 @@
+[package]
+name = "moga-denoise"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "A sound's noise taken out once, off line, by a speech model (DeepFilterNet3, or RNNoise as the light one): what a <Denoise> inside a sound plays (docs/decisions/media.md#denoise). Apart from moga-gpu, so the engine builds without the models' runtime."
+
+[dependencies]
+deep-filter-rt = "0.2.0"
+nnnoiseless = { version = "0.5.2", default-features = false }
+ndarray = "0.17"
+
+[[bin]]
+name = "moga-denoise"
+path = "src/bin/moga-denoise.rs"
+

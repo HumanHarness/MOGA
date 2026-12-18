@@ -133,6 +133,8 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     const exe = process.platform === 'win32' ? '.exe' : '';
     if (!process.env.MOGA_GPU && fs.existsSync(path.join(bin, `moga-gpu${exe}`))) process.env.MOGA_GPU = path.join(bin, `moga-gpu${exe}`);
     if (!process.env.MOGA_GPU_PAGES && fs.existsSync(path.join(bin, `moga-gpu-cef${exe}`))) process.env.MOGA_GPU_PAGES = path.join(bin, `moga-gpu-cef${exe}`);
+    // and the program that takes a sound's noise out (ops/denoise.ts)
+    if (!process.env.MOGA_DENOISE && fs.existsSync(path.join(bin, `moga-denoise${exe}`))) process.env.MOGA_DENOISE = path.join(bin, `moga-denoise${exe}`);
     const cef = path.join(bin, '..', 'cef');
     if (!process.env.MOGA_CEF_PATH && fs.existsSync(path.join(cef, '.complete'))) process.env.MOGA_CEF_PATH = path.resolve(cef);
     // it ends with the app, even one that quit without ending it (killed, crashed): an old MOGA left answering would

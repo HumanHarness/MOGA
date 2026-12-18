@@ -53,9 +53,9 @@ pub struct Effect {
     pub kind: String,
     #[serde(default)]
     pub values: BTreeMap<String, Level>,
-    /// a choice that is not a number (an `<Eq>`'s `shape`)
+    /// its choice that is not a number, when it has one (an `<Eq>`'s `shape`, a `<Denoise>`'s `model`)
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shape: Option<String>,
+    pub choice: Option<String>,
 }
 
 /// One value an effect takes, as an agent or a panel reads it: its name, range, unit and default, in the fields of
@@ -110,9 +110,18 @@ pub struct Kind {
     pub tag: &'static str,
     pub label: &'static str,
     pub params: &'static [Param],
-    /// the choices of its `shape`, when it has one
-    #[serde(skip_serializing_if = "<[_]>::is_empty")]
-    pub shapes: &'static [&'static str],
+    /// the value it takes that is a name, not a number, when it has one
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub choice: Option<Choice>,
+}
+
+/// A value an effect takes by name (an `<Eq>`'s `shape`): one of `values`, the first when not written. Held for the
+/// whole sound.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Choice {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub values: &'static [&'static str],
 }
 
 pub const KINDS: &[Kind] = &[
@@ -123,7 +132,7 @@ pub const KINDS: &[Kind] = &[
             float("frequency", "Frequency", 20.0, 2000.0, 80.0, "Hz"),
             int(held(float("slope", "Slope", 12.0, 48.0, 12.0, "dB/oct"))),
         ],
-        shapes: &[],
+        choice: None,
     },
     Kind {
         tag: "LowPass",
@@ -132,7 +141,7 @@ pub const KINDS: &[Kind] = &[
             float("frequency", "Frequency", 200.0, 20000.0, 12000.0, "Hz"),
             int(held(float("slope", "Slope", 12.0, 48.0, 12.0, "dB/oct"))),
         ],
-        shapes: &[],
+        choice: None,
     },
     Kind {
         tag: "Eq",
@@ -142,7 +151,11 @@ pub const KINDS: &[Kind] = &[
             float("gain", "Gain", -24.0, 24.0, 0.0, "dB"),
             float("q", "Q", 0.1, 18.0, 0.707, ""),
         ],
-        shapes: &["peak", "lowShelf", "highShelf", "notch"],
+        choice: Some(Choice {
+            id: "shape",
+            label: "Shape",
+            values: &["peak", "lowShelf", "highShelf", "notch"],
+        }),
     },
     Kind {
         tag: "Compressor",
@@ -155,7 +168,7 @@ pub const KINDS: &[Kind] = &[
             float("knee", "Knee", 0.0, 24.0, 6.0, "dB"),
             float("makeup", "Makeup gain", 0.0, 24.0, 0.0, "dB"),
         ],
-        shapes: &[],
+        choice: None,
     },
     Kind {
         tag: "Gate",
@@ -167,7 +180,7 @@ pub const KINDS: &[Kind] = &[
             float("hold", "Hold", 0.0, 1000.0, 50.0, "ms"),
             float("release", "Release", 5.0, 2000.0, 150.0, "ms"),
         ],
-        shapes: &[],
+        choice: None,
     },
     Kind {
         tag: "DeEsser",
@@ -177,7 +190,7 @@ pub const KINDS: &[Kind] = &[
             float("threshold", "Threshold", -60.0, 0.0, -30.0, "dB"),
             float("range", "Range", 0.0, 24.0, 8.0, "dB"),
         ],
-        shapes: &[],
+        choice: None,
     },
     Kind {
         tag: "DeHum",
@@ -194,7 +207,7 @@ pub const KINDS: &[Kind] = &[
             int(held(float("harmonics", "Harmonics", 1.0, 8.0, 4.0, ""))),
             held(float("q", "Q", 5.0, 100.0, 30.0, "")),
         ],
-        shapes: &[],
+        choice: None,
     },
     Kind {
         tag: "Limiter",
@@ -203,9 +216,35 @@ pub const KINDS: &[Kind] = &[
             held(float("ceiling", "Ceiling", -20.0, 0.0, -1.0, "dBTP")),
             held(float("release", "Release", 10.0, 1000.0, 100.0, "ms")),
         ],
-        shapes: &[],
+        choice: None,
+    },
+    Kind {
+        tag: "Reverb",
+        label: "Reverb",
+        params: &[
+            float("mix", "Mix", 0.0, 100.0, 20.0, "%"),
+            float("size", "Room size", 0.0, 100.0, 50.0, "%"),
+            float("damping", "Damping", 0.0, 100.0, 50.0, "%"),
+            float("width", "Width", 0.0, 100.0, 100.0, "%"),
+            held(float("predelay", "Pre-delay", 0.0, 200.0, 10.0, "ms")),
+        ],
+        choice: None,
+    },
+    // worked out once for the whole file, before the sound is mixed (ops/denoise.ts): first in a sound, held
+    Kind {
+        tag: "Denoise",
+        label: "Noise reduction",
+        params: &[held(float("reduce", "Reduction", 0.0, 100.0, 100.0, "dB"))],
+        choice: Some(Choice {
+            id: "model",
+            label: "Model",
+            values: &["deepFilterNet3", "rnnoise"],
+        }),
     },
 ];
+
+/// The effect that is worked out off line for the whole file before anything else runs: a sound holds it first.
+pub const OFFLINE: &str = "Denoise";
 
 /// The effect a tag names, as the track writes its kind (lower camel case) or as TSX writes its tag.
 pub fn kind(name: &str) -> Option<&'static Kind> {

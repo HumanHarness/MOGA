@@ -68,7 +68,7 @@ What is done to a composition's whole mix after its sounds are mixed: the loudne
 _Avoid_: master bus, mastering chain
 
 **Sound effect**:
-A node inside an audio element or a video element that changes its sound: a high-pass, an EQ band, a compressor, a gate, a de-esser, de-hum or a limiter, run in order before its volume ([decision](docs/decisions/media.md#sound-effects)). Not a sound file of a sound effect (a whoosh), which is an audio element.
+A node inside an audio element or a video element that changes its sound: noise reduction, a high-pass, an EQ band, a compressor, a gate, a de-esser, de-hum, a limiter or a reverb, run in order before its volume ([decision](docs/decisions/media.md#sound-effects)). Not a sound file of a sound effect (a whoosh), which is an audio element.
 _Avoid_: plugin, insert, filter (for the whole set); 音效 for this sense, use 音频效果
 
 **Ducking**:
