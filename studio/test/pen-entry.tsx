@@ -75,6 +75,14 @@ keymap.bind(
       editor.run(() => {
         const state = tsxState();
         const root = state.tree!.root[0]!;
+        const previous = root.children[0];
+        let d = '"M60 200 C120 80 160 80 220 140 C280 200 380 250 460 150"';
+        if (previous?.id === 'curve') {
+          playhead.set(1);
+          const z = previous.attrs.d?.startsWith('{') ? ' Z' : '';
+          const frame = (y: number) => 'M60 200 C120 80 160 80 220 140 C280 200 380 250 460 150 L510 190 L530 240 L380 ' + y + ' L160 245' + z;
+          d = `{[{at:0,value:'${frame(230)}'},{at:2,value:'${frame(300)}',ease:'smooth'}]}`;
+        }
         tsxState.set({
           ...state,
           tree: {
@@ -82,9 +90,7 @@ keymap.bind(
             root: [
               {
                 ...root,
-                children: [
-                  { tag: 'Path', id: 'curve', attrs: { x: '{40}', y: '{20}', d: '"M60 200 C120 80 160 80 220 140 C280 200 380 250 460 150"' }, children: [] },
-                ],
+                children: [{ tag: 'Path', id: 'curve', attrs: { x: '{40}', y: '{20}', d }, children: [] }],
               },
             ],
           },

@@ -131,7 +131,7 @@ export function tsxParams(path: string, tree: TsxTree, includeResting = false, n
         stops: stops.map((s, i) => ({
           t: s.at + offset,
           v: s.value,
-          ...(isDiscrete(type) ? { ease: 'hold' } : s.ease !== undefined || i > 0 ? { ease: s.ease ?? 'linear' } : {}),
+          ...(isDiscrete(type) && !(n.tag === 'Path' && attr === 'd') ? { ease: 'hold' } : s.ease !== undefined || i > 0 ? { ease: s.ease ?? 'linear' } : {}),
         })),
         node,
       });

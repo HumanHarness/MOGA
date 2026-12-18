@@ -2,6 +2,11 @@
 // as its tree does, an element's children shown only while it is open, a layer's nodes in the order written, any other
 // element's children as given (top first). The timeline_rows answer of a real file, and a monkey over random trees and
 // random opened sets.
+import { tsxParamAt } from '../studio/features/tsx-sample.ts';
+import { tsxParams } from '../studio/features/tsx-keys.ts';
+import { parseTsx } from '../ops/tsx-parse.ts';
+import { readOutline } from '../core/pen-edit.ts';
+import type { ElementParams } from '../core/params.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -138,4 +143,71 @@ test("a value's diamond on an element in TSX: a keyframe of the value then; take
   assert.deepEqual(tsxKeyToggle([a, b], b, 1, 500), { op: 'set_param', input: { t: 1, remove: true } });
   assert.deepEqual(tsxKeyToggle([a], a, 0, 300), { op: 'set_tsx_attr', value: '{300}' });
   assert.deepEqual(tsxKeyToggle([{ t: 0, v: '#ff0000' }], { t: 0, v: '#ff0000' }, 0, '#ff0000'), { op: 'set_tsx_attr', value: '"#ff0000"' });
+});
+test('timeline and preview insert the sampled TSX path and paint on the same frame, preserving both endpoints', async () => {
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  const composition = 'compositions/Ink.tsx',
+    element = 'Logo/Leaf';
+  const a = 'M0 0 L10 10 L20 20 L30 30 L40 20 L50 10 L60 0 Z';
+  const b = a.replace('L30 30', 'L30 80');
+  fs.writeFileSync(
+    path.join(dir, composition),
+    `export default (<Composition id="Ink" width={960} height={540} fps={30} duration={4}>
+    <Layer id="Logo" start={1}><Path id="Leaf" d="${a}" fill="#53D9AC" stroke="#124B56" strokeWidth={6}/>
+    <Draw id="draw" in={[ref('Leaf')]}/><Output id="out" in={ref('draw')}/></Layer></Composition>);`,
+  );
+  const ctx = createContext(dir);
+  const read = async () => (await registry.run('element_params', { composition, element }, ctx)) as ElementParams;
+  const write = (name: string, t: number, value: unknown) => registry.run('set_param', { composition, element, name, t, value }, ctx);
+  const tracks = [
+    ['fill', '#53D9AC', '#d98453', '#96af80'],
+    ['stroke', '#124B56', '#60d8f0', '#3992a3'],
+    ['strokeWidth', 6, 36, 21],
+    ['d', a, b, null],
+  ] as const;
+  const initial = await read();
+  for (const [name, start, end] of tracks) {
+    const x = initial.params.find((y) => y.name === name)!;
+    assert.equal(x.value, start);
+    await write(name, 0, x.value);
+    await write(name, 2, end);
+  }
+  const p = await read();
+  assert.equal(p.start, 1);
+  const preview = tsxParams(composition, parseTsx(fs.readFileSync(path.join(dir, composition), 'utf8')));
+  const sample = (x: ElementParams['params'][number], t: number) =>
+    tsxParamAt(
+      x,
+      t,
+      30,
+      () => ({}),
+      (s) => s,
+    );
+  for (const [name, , , middle] of tracks) {
+    const x = p.params.find((y) => y.name === name)!;
+    const at = sample(x, 2 - p.start);
+    assert.equal(
+      at,
+      sample(
+        preview.params.find((y) => y.prop === name)!,
+        2,
+      ),
+    );
+    if (name === 'd') assert.deepEqual(readOutline(String(at))?.points[3]?.point, [30, 55]);
+    else assert.equal(at, middle);
+    const edit = tsxKeyToggle(x.stops!, undefined, 1, at);
+    assert.equal(edit.op, 'set_param');
+    if (edit.op === 'set_param') await write(name, edit.input.t, edit.input.value);
+  }
+  const saved = await read();
+  for (const [name, start, end] of tracks) {
+    const x = saved.params.find((y) => y.name === name)!;
+    assert.deepEqual(
+      x.stops!.map((s) => s.t),
+      [0, 1, 2],
+    );
+    assert.equal(x.stops![0]!.v, start);
+    assert.equal(x.stops![2]!.v, end);
+  }
 });

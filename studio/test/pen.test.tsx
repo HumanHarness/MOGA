@@ -92,6 +92,45 @@ for (const [action, key, result] of [
     else expect(d.includes(result)).toBe(true);
   });
 
+for (const [shape, action] of [
+  ['open', 'anchor'],
+  ['closed', 'handle'],
+  ['closed', 'insert'],
+  ['open', 'delete'],
+] as const)
+  test('keyed seven-point ' + shape + ' path ' + action, async () => {
+    const app = await open('./pen-entry.tsx', { width: 640, height: 416, locale: 'zh-CN' });
+    await app.waitFor('id:camera-tool-pen');
+    for (let i = 0; i < (shape === 'open' ? 2 : 3); i++) await app.keyboard.press('f8');
+    await app.keyboard.press('g');
+    await app.waitFor('id:pen-edit');
+    const writes = () => app.requests().filter((r) => r.url.endsWith('/set_tsx_attr'));
+    if (action === 'anchor') {
+      await app.keyboard.press('f9');
+      expect(writes().length).toBe(0);
+      await app.keyboard.press('f10');
+    } else if (action === 'handle') await app.keyboard.press('f11');
+    else if (action === 'insert') await app.keyboard.press('f5');
+    else {
+      await app.keyboard.press('f3');
+      await app.keyboard.press('backspace');
+    }
+    await app.wait(250);
+    expect(writes().length).toBe(1);
+    const write = JSON.parse(writes()[0]!.body!);
+    expect(write.attr).toBe('d');
+    expect(write.element).toBe('curve');
+    const frames = write.value.match(/M[^']+/g) as string[];
+    expect(frames.length).toBe(action === 'anchor' || action === 'handle' ? 3 : 2);
+    for (const d of frames) {
+      expect(d.endsWith('Z')).toBe(shape === 'closed');
+      expect(d.match(/[MLC]/g)!.length).toBe(action === 'insert' ? 8 : action === 'delete' ? 6 : 7);
+    }
+    if (action === 'anchor') expect(frames[1]!.includes('260 90')).toBe(true);
+    if (action === 'handle') expect(frames[1]!.includes('C280 80')).toBe(true);
+    expect(write.value.includes('smooth')).toBe(true);
+  });
+
 test('the compact preview offers the pen without a camera', async () => {
   const app = await open('./pen-entry.tsx', { width: 400, height: 600, locale: 'zh-CN' });
   await app.waitFor('id:camera-tool-pen');

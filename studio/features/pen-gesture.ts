@@ -1,5 +1,5 @@
 import { apply, type Pt } from '../../core/preview-boxes.ts';
-import { distance, movePart, onCurve, splitAt, toggleAnchor, transform, writeOutline, type Outline, type Part } from '../../core/pen-edit.ts';
+import { distance, lifted, movePart, onCurve, splitAt, toggleAnchor, transform, writeOutline, type Outline, type Part } from '../../core/pen-edit.ts';
 import { scoped, scopedComputed } from '../scope';
 import { playhead, selection } from '../store';
 import type { Point } from '../ui/spot';
@@ -35,12 +35,12 @@ const controls = (t: PenTarget, o = t.contour) => o.points.map((a) => transform(
 type Drag = { target: PenTarget; key: string; from: Pt; index: number; part: Part; ids: number[]; alt: boolean; next?: Outline; box?: Pt };
 const drag = scoped<Drag | null>(null);
 
-function adapter(t: PenTarget) {
-  return tsxHeld({ layer: t.layer, node: t.node, attr: 'd', read: () => writeOutline(t.contour), source: t.source });
+function adapter(t: PenTarget, source = t.source) {
+  return tsxHeld({ layer: t.layer, node: t.node, attr: 'd', read: () => writeOutline(t.contour), source });
 }
-function save(t: PenTarget, o: Outline) {
-  const a = adapter(t);
-  held().hold(a, writeOutline(o));
+function save(t: PenTarget, d: string, source = t.source) {
+  const a = adapter(t, source);
+  held().hold(a, d);
   void held().commit(a.key);
 }
 export function cancelEdit() {
@@ -87,10 +87,16 @@ export function editPress(e: Point, k: number) {
     return begin(index, part, group);
   }
   if (e.modifiers?.shift) return begin(-1, 'point', [], from);
-  const segment = onCurve(points, t.contour.closed, from, 6 / k);
+  const segment = onCurve(
+    lifted(t.contour, true).map((p) => transform(p, t.matrix)),
+    t.contour.closed,
+    from,
+    6 / k,
+  );
   if (segment) {
-    if (!t.keyed) {
-      save(t, splitAt(t.contour, segment.index, segment.t));
+    const edit = t.reshape((o) => splitAt(o, segment.index, segment.t));
+    if (edit) {
+      save(t, edit.d, () => edit.src);
       select(t, [segment.index + 1]);
     }
     return true;
@@ -133,7 +139,7 @@ export function editRelease(cancel: boolean) {
   if (d.next) void held().commit(adapter(d.target).key);
   else if (d.alt && d.part === 'point' && !d.box) {
     const next = toggleAnchor(t.contour, d.index);
-    if (!t.keyed || t.contour.implicit === next.implicit) save(t, next);
+    save(t, writeOutline(next));
   }
 }
 
@@ -143,10 +149,10 @@ export function deleteAnchors() {
   const ids = picked(t);
   if (!ids.length) return true;
   if (drag()) return cancelEdit();
-  const points = t.contour.points.filter((_, i) => !ids.includes(i));
-  if (!t.keyed && points.length >= 2) {
+  const edit = t.reshape((o) => ({ ...o, points: o.points.filter((_, i) => !ids.includes(i)) }));
+  if (edit) {
     selected.set(null);
-    save(t, { ...t.contour, points });
+    save(t, edit.d, () => edit.src);
   }
   return true;
 }
