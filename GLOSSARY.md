@@ -491,7 +491,7 @@ A skill (front matter `kind: guide`) on how to make a kind of film (3D, an expla
 _Avoid_: handbook, craft, playbook
 
 **Tour**:
-A walk through part of the Studio an agent writes on the spot for what a person asked (`show_in_studio { tour }`): each step lights one control by its testID and says what it is for, played by the same pointer and cards as the onboarding; `guide_targets` lists what it can point at.
+A walk through part of the Studio an agent writes on the spot for what a person asked (`show_in_studio { tour }`): each step lights one control by its testID and says what it is for, played by the same pointer and cards as the onboarding; `studio_map` lists what it can point at, from the Studio's map (`studio/onboarding/features.yml`).
 _Avoid_: guide (that is a skill), walkthrough, Driver.js tour
 
 **Render**:

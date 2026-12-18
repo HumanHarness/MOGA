@@ -46,7 +46,7 @@ export const PRESENCE_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      "Points the person's Studio at something, so they look at what you mean: opens the composition (or asset) in a tab, goes to second t, and picks the element; or, with guide, plays the onboarding (a pointer shows each task on the real Studio, then the person does it) or a panel's own guide (how a panel is used, by mouse, touchpad and touch); or, with tour, a tour you write now for what the person asked (find the controls with guide_targets). Nothing in the project changes; an open Studio follows at once.",
+      "Points the person's Studio at something, so they look at what you mean: opens the composition (or asset) in a tab, goes to second t, and picks the element; or, with guide, plays the onboarding (a pointer shows each task on the real Studio, then the person does it) or a panel's own guide (how a panel is used, by mouse, touchpad and touch); or, with tour, a tour you write now for what the person asked (find the controls with studio_map). Nothing in the project changes; an open Studio follows at once.",
     input: {
       type: 'object',
       properties: {

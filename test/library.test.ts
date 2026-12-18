@@ -417,12 +417,16 @@ test('show_in_studio points the Studio at a moment without changing the project'
 });
 
 test('show_in_studio plays a tour an agent writes, pointing only at controls the Studio has', async () => {
-  // guide_targets: the panels first, then one panel's controls with the words on them
-  const all = await run('guide_targets', {});
-  assert.ok(all.panels.some((p: { id: string }) => p.id === 'library'));
-  const lib = await run('guide_targets', { panel: 'library' });
+  // studio_map: each panel and what it is for, every feature; then a question finds the feature and its controls
+  const all = await run('studio_map', {});
+  assert.ok(all.panels.some((p: { id: string; what: string }) => p.id === 'library' && p.what.includes('素材')));
+  assert.ok(all.features.some((f: { id: string }) => f.id === 'preview-history'));
+  const found = await run('studio_map', { q: '透明' });
+  assert.ok(found.features.some((f: { id: string }) => f.id === 'export-part'));
+  assert.ok(found.controls.some((c: { id: string; features?: string[] }) => c.id === 'export-offer-layer' && c.features?.includes('export-part')));
+  const lib = await run('studio_map', { panel: 'library' });
   assert.ok(lib.controls.some((c: { id: string; label?: string }) => c.id === 'import' && c.label?.includes('添加素材')));
-  assert.ok((await run('guide_targets', { q: '新对话' })).controls.some((c: { id: string }) => c.id === 'new-chat'));
+  assert.ok((await run('studio_map', { q: '新对话' })).controls.some((c: { id: string }) => c.id === 'new-chat'));
   // each step's panel is filled in from the catalogue; a pattern's id (rail-*) is matched
   const s = await run('show_in_studio', {
     tour: {

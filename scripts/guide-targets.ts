@@ -1,6 +1,6 @@
 // Writes the catalogue of what an agent's tour can point at (ops/registry/guide-targets.json): every control the Studio
 // gives a testID, with the panel it is drawn in, the words a person sees on it, and the file that draws it. The
-// guide_targets operation answers from it and show_in_studio checks a tour's steps against it, so an agent writing a
+// studio_map operation answers from it and show_in_studio checks a tour's steps against it, so an agent writing a
 // tour on the spot names real places. It is read from the source, not guessed: a panel is what registerPanel names,
 // and a control belongs to a panel when the file drawing it is reached from that panel's view through the Studio's own
 // imports and from no other panel's. A testID built at run time (`item-${kind}-${name}`) is kept as a pattern with `*`.
@@ -14,6 +14,8 @@ import { parse } from 'yaml';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const STUDIO = path.join(ROOT, 'studio');
 const OUT = path.join(ROOT, 'ops', 'registry', 'guide-targets.json');
+const MAP = path.join(STUDIO, 'onboarding', 'features.yml');
+const UNDESCRIBED = path.join(ROOT, 'ops', 'registry', 'guide-undescribed.json');
 
 const walk = (dir: string): string[] =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -97,15 +99,33 @@ type Target = {
   label?: { en?: string; zh?: string };
   file: string;
 };
-const said = (attrs: string) => {
+/** The words a person sees on the element: a `label`, `title`, `placeholder` or `hint` in its own opening tag, else the
+ * text it starts with. */
+const said = (attrs: string, after: string) => {
   for (const k of ['label', 'title', 'placeholder', 'hint']) {
-    const m = attrs.match(new RegExp(`\\b${k}=\\{tr\\('([\\w.]+)'`));
+    // the first of its words when it says one of several (`label={on() ? tr('a') : tr('b')}`)
+    const m = attrs.match(new RegExp(`\\b${k}=\\{[^}]*?\\btr\\('([\\w.]+)'`));
     if (m && words.has(m[1]!)) return words.get(m[1]!);
     const lit = attrs.match(new RegExp(`\\b${k}="([^"]+)"`));
     if (lit) return { en: lit[1], zh: lit[1] };
   }
-  const child = attrs.match(/>\s*\{tr\('([\w.]+)'/);
+  const child = after.match(/^\s*\{tr\('([\w.]+)'/);
   return child ? words.get(child[1]!) : undefined;
+};
+/** Where the opening tag that starts at `open` ends: its `>` outside braces and quotes (an arrow's `=>` is inside braces). */
+const tagEnd = (s: string, open: number) => {
+  let depth = 0;
+  let quote = '';
+  for (let k = open + 1; k < s.length; k++) {
+    const c = s[k]!;
+    if (quote) {
+      if (c === quote && s[k - 1] !== '\\') quote = '';
+    } else if (c === '"' || c === "'" || c === '`') quote = c;
+    else if (c === '{') depth++;
+    else if (c === '}') depth--;
+    else if (c === '>' && depth === 0) return k;
+  }
+  return s.length;
 };
 const found = new Map<string, Target>();
 for (const [f, s] of src) {
@@ -116,17 +136,20 @@ for (const [f, s] of src) {
     // an id that is almost all filled in at run time (`${a}-${b}`) says nothing about where it is
     if (!/^[a-z0-9*-]+$/.test(id) || id.replace(/[*-]/g, '').length < 3) continue;
     // the element the testID is on: back to its opening tag, on to the end of that tag (or a little of its children)
-    const open = s.lastIndexOf('<', m.index);
+    // the element the testID is on: the last tag opened before it, to the end of that tag
+    let open = -1;
+    for (const o of s.slice(0, m.index).matchAll(/<([A-Z][\w.]*|[a-z]+)[\s/>]/g)) open = o.index;
     const tag = s.slice(open + 1).match(/^([A-Z][\w.]*|[a-z]+)/)?.[1] ?? '';
-    const close = s.indexOf('>', m.index);
-    const attrs = s.slice(open, Math.min(s.length, close + 200));
+    const close = tagEnd(s, open);
+    const attrs = s.slice(open, close + 1);
+    const after = s.slice(close + 1, close + 120);
     const own = owners.get(f) ?? [];
     const t: Target = {
       id,
       panel: own.length === 1 ? own[0]! : null,
       ...(own.length > 1 ? { panels: own } : {}),
       kind: tag,
-      ...(said(attrs) ? { label: said(attrs) } : {}),
+      ...(said(attrs, after) ? { label: said(attrs, after) } : {}),
       file: rel(f),
     };
     const had = found.get(id);
@@ -140,25 +163,91 @@ for (const [f, s] of src) {
 }
 const targets = [...found.values()].sort((a, b) => (a.panel ?? '~').localeCompare(b.panel ?? '~') || a.id.localeCompare(b.id));
 
+// ---- the map (studio/onboarding/features.yml): what each panel is for, and each feature with the controls that do it
+type Words = { title: string; what: string };
+type Feature = { id: string; panel?: string; en: Words; zh: Words; controls: string[]; keywords?: string[] };
+const map = parse(fs.readFileSync(MAP, 'utf8')) as { panels: Record<string, { en: string; zh: string }>; features: Feature[] };
+const problems: string[] = [];
+const patternOf = (id: string) =>
+  targets.find((t) => t.id === id) ??
+  targets.find(
+    (t) =>
+      t.id.includes('*') &&
+      new RegExp(
+        `^${t.id
+          .split('*')
+          .map((x) => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+          .join('[^]+')}$`,
+      ).test(id),
+  );
+for (const p of panels)
+  if (!map.panels?.[p.id]?.en || !map.panels[p.id]!.zh) problems.push(`panel "${p.id}" does not say what it is for (panels.${p.id} en and zh)`);
+for (const k of Object.keys(map.panels ?? {})) if (!panels.some((p) => p.id === k)) problems.push(`panels.${k}: the Studio has no panel "${k}"`);
+const ids = new Set<string>();
+/** Each control's features, by the catalogue's id (a pattern's, for a control named by its filled-in id). */
+const featuresOf = new Map<string, string[]>();
+for (const f of map.features ?? []) {
+  if (ids.has(f.id)) problems.push(`feature "${f.id}" twice`);
+  ids.add(f.id);
+  if (!f.en?.title || !f.en.what || !f.zh?.title || !f.zh.what) problems.push(`feature "${f.id}": title and what in en and zh`);
+  if (f.panel && !panels.some((p) => p.id === f.panel)) problems.push(`feature "${f.id}": no panel "${f.panel}"`);
+  if (!f.controls?.length) problems.push(`feature "${f.id}": name the controls that do it`);
+  for (const c of f.controls ?? []) {
+    const t = patternOf(c);
+    if (!t) problems.push(`feature "${f.id}": the Studio has no control "${c}" (renamed or removed?)`);
+    else featuresOf.set(t.id, [...(featuresOf.get(t.id) ?? []), f.id]);
+  }
+}
+// a control a person sees words on is a feature's, or waits in the list of those not described yet, which only shrinks
+const undescribed = targets.filter((t) => t.label && !featuresOf.has(t.id)).map((t) => t.id);
+const before: string[] = fs.existsSync(UNDESCRIBED) ? JSON.parse(fs.readFileSync(UNDESCRIBED, 'utf8')).controls : undescribed;
+const waiting = new Set(before);
+const fresh = undescribed.filter((id) => !waiting.has(id));
+for (const id of fresh) {
+  const t = targets.find((x) => x.id === id)!;
+  problems.push(
+    `new control "${id}" (${t.label?.zh ?? t.label?.en}, ${t.file}) is in no feature: add it to a feature's controls in studio/onboarding/features.yml`,
+  );
+}
+const shrunk = before.filter((id) => undescribed.includes(id));
+
 const json = `${JSON.stringify(
   {
-    note: 'Written by scripts/guide-targets.ts from the Studio source; do not edit. What a tour (show_in_studio { tour }) can point at.',
-    panels: panels.map((p) => ({ id: p.id, title: p.title, place: p.place, file: rel(p.root) })),
-    targets,
+    note: 'Written by scripts/guide-targets.ts from the Studio source and studio/onboarding/features.yml; do not edit. What the Studio can do and where (studio_map), and what a tour (show_in_studio { tour }) can point at.',
+    panels: panels.map((p) => ({ id: p.id, title: p.title, what: map.panels?.[p.id] ?? {}, place: p.place, file: rel(p.root) })),
+    features: (map.features ?? []).map((f) => ({
+      id: f.id,
+      panel: f.panel ?? null,
+      en: f.en,
+      zh: f.zh,
+      controls: f.controls,
+      ...(f.keywords ? { keywords: f.keywords } : {}),
+    })),
+    targets: targets.map((t) => ({ ...t, ...(featuresOf.has(t.id) ? { features: featuresOf.get(t.id) } : {}) })),
   },
   null,
   1,
 )}\n`;
+const undescribedJson = `${JSON.stringify({ note: 'Controls with words on them that no feature in studio/onboarding/features.yml names yet. It may only shrink: describe them there.', controls: shrunk }, null, 1)}\n`;
+const same = (file: string, text: string) =>
+  fs.existsSync(file) && JSON.stringify(JSON.parse(fs.readFileSync(file, 'utf8'))) === JSON.stringify(JSON.parse(text));
 if (process.argv.includes('--check')) {
-  // the content, not the bytes: the formatter lays the file out its own way
-  const now = fs.existsSync(OUT) ? JSON.stringify(JSON.parse(fs.readFileSync(OUT, 'utf8'))) : '';
-  if (now !== JSON.stringify(JSON.parse(json))) {
-    console.error('ops/registry/guide-targets.json is stale: run node scripts/guide-targets.ts');
+  // the content, not the bytes: the formatter lays the files out its own way
+  if (!same(OUT, json)) problems.push('ops/registry/guide-targets.json is stale: run node scripts/guide-targets.ts');
+  if (!same(UNDESCRIBED, undescribedJson)) problems.push('ops/registry/guide-undescribed.json can shrink: run node scripts/guide-targets.ts');
+  if (problems.length) {
+    console.error(`studio map:\n  ${problems.join('\n  ')}`);
     process.exit(1);
   }
 } else {
+  if (problems.length) {
+    console.error(`studio map:\n  ${problems.join('\n  ')}`);
+    process.exit(1);
+  }
   fs.writeFileSync(OUT, json);
+  fs.writeFileSync(UNDESCRIBED, undescribedJson);
   const by = new Map<string, number>();
   for (const t of targets) by.set(t.panel ?? '(window)', (by.get(t.panel ?? '(window)') ?? 0) + 1);
   console.log(`${targets.length} targets, ${panels.length} panels: ${[...by].map(([k, n]) => `${k} ${n}`).join(', ')}`);
+  console.log(`${map.features.length} features; ${shrunk.length} controls with words not in a feature yet`);
 }

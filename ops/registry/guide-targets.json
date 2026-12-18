@@ -1,11 +1,15 @@
 {
-  "note": "Written by scripts/guide-targets.ts from the Studio source; do not edit. What a tour (show_in_studio { tour }) can point at.",
+  "note": "Written by scripts/guide-targets.ts from the Studio source and studio/onboarding/features.yml; do not edit. What the Studio can do and where (studio_map), and what a tour (show_in_studio { tour }) can point at.",
   "panels": [
     {
       "id": "chat",
       "title": {
         "en": "Chat",
         "zh": "对话"
+      },
+      "what": {
+        "en": "Talk to the agent: ask for a film or a change, answer its questions, see what it changed.",
+        "zh": "和 Agent 对话：让它做片子或改片子，回答它的提问，看它改了什么。"
       },
       "place": "side",
       "file": "studio/features/chat.tsx"
@@ -16,6 +20,10 @@
         "en": "Exports",
         "zh": "导出"
       },
+      "what": {
+        "en": "Render the composition to a video, export one layer or element, and follow what is rendering.",
+        "zh": "把合成渲染成视频，导出单个图层或元素，查看正在导出的进度。"
+      },
       "place": "side",
       "file": "studio/features/export-pane.tsx"
     },
@@ -24,6 +32,10 @@
       "title": {
         "en": "Comments",
         "zh": "批注"
+      },
+      "what": {
+        "en": "Every comment on the project, by who wrote it and what it is about.",
+        "zh": "工程里的所有批注，按作者和相关内容查看。"
       },
       "place": "side",
       "file": "studio/features/feedback-panel.tsx"
@@ -34,6 +46,10 @@
         "en": "Library",
         "zh": "素材"
       },
+      "what": {
+        "en": "Everything the project uses: compositions, assets, media and documents, searched, filed in folders and brought in.",
+        "zh": "工程用到的所有东西：合成、素材、媒体和文档，在这里搜索、整理进文件夹、添加进来。"
+      },
       "place": "side",
       "file": "studio/features/assets.tsx"
     },
@@ -42,6 +58,10 @@
       "title": {
         "en": "Market",
         "zh": "素材市场"
+      },
+      "what": {
+        "en": "The Marketplace: packages, projects and media from MOGA Hub, browsed, previewed and imported.",
+        "zh": "素材市场：MOGA Hub 上的组件包、工程和素材，在这里浏览、预览、导入。"
       },
       "place": "side",
       "file": "studio/features/market.tsx"
@@ -52,6 +72,10 @@
         "en": "Preview",
         "zh": "预览"
       },
+      "what": {
+        "en": "Play a composition, pick elements on the frame, comment, and go back through its versions.",
+        "zh": "播放合成，在画面上选中元素、留批注，翻看历史版本。"
+      },
       "place": "sub",
       "file": "studio/features/preview.tsx"
     },
@@ -61,8 +85,538 @@
         "en": "Timeline",
         "zh": "时间线"
       },
+      "what": {
+        "en": "The composition over time: tracks and clips, keyframes and their curves.",
+        "zh": "合成的时间线：轨道和片段、关键帧和它们的曲线。"
+      },
       "place": "sub",
       "file": "studio/features/timeline-panel.tsx"
+    }
+  ],
+  "features": [
+    {
+      "id": "chat-ask",
+      "panel": "chat",
+      "en": {
+        "title": "Ask the agent",
+        "what": "Say what film you want or what to change; attach files, mention assets with @, call a skill with /, pick the model, stop it."
+      },
+      "zh": {
+        "title": "让 Agent 做事",
+        "what": "一句话说想做什么片子、改哪里；可以附文件、用 @ 提到素材、用 / 调用技能、选模型、随时停止。"
+      },
+      "controls": ["composer-box", "send", "stop", "composer-add", "composer-at", "composer-slash", "engine-pick"],
+      "keywords": ["AI", "prompt", "发消息", "模型"]
+    },
+    {
+      "id": "chat-sessions",
+      "panel": "chat",
+      "en": {
+        "title": "Conversations",
+        "what": "Start a new conversation, find an old one and go back to it."
+      },
+      "zh": {
+        "title": "对话列表",
+        "what": "开新对话，搜索并回到以前的对话。"
+      },
+      "controls": ["new-chat", "sessions", "session-search", "session-list"]
+    },
+    {
+      "id": "chat-answer",
+      "panel": "chat",
+      "en": {
+        "title": "Answer the agent's questions",
+        "what": "When the agent asks or needs permission, answer, allow, refuse or let it decide."
+      },
+      "zh": {
+        "title": "回答 Agent 的提问",
+        "what": "Agent 提问或请求许可时，在这里回答、允许、拒绝，或者让它自己决定。"
+      },
+      "controls": ["question-answer", "ask-send", "ask-skip", "ask-allow", "ask-deny"]
+    },
+    {
+      "id": "chat-changes",
+      "panel": "chat",
+      "en": {
+        "title": "What a reply changed",
+        "what": "See a reply's changes before and after on the film, take a message back, quote one into the composer."
+      },
+      "zh": {
+        "title": "看一轮改动",
+        "what": "在片子上对比一轮回答前后的改动，撤回消息，或把一条消息引用到输入框。"
+      },
+      "controls": ["turn-open-*", "turn-frames-film", "turn-frames-close", "withdraw-*", "quote-*"],
+      "keywords": ["对比", "diff", "撤回"]
+    },
+    {
+      "id": "chat-external-agent",
+      "panel": "chat",
+      "en": {
+        "title": "Use your own agent",
+        "what": "Copy the MCP prompt for Claude Code, Codex or another agent to work on this project."
+      },
+      "zh": {
+        "title": "用自己的 Agent",
+        "what": "复制 MCP 提示词，让 Claude Code、Codex 等外部 Agent 来做这个工程。"
+      },
+      "controls": ["chat-copy-mcp"],
+      "keywords": ["MCP", "Claude Code", "Codex"]
+    },
+    {
+      "id": "chat-context",
+      "panel": "chat",
+      "en": {
+        "title": "Context used",
+        "what": "See how much of the model's context the conversation takes, and by what."
+      },
+      "zh": {
+        "title": "上下文用量",
+        "what": "看这段对话占了模型多少上下文，分别用在哪里。"
+      },
+      "controls": ["context-ring", "context-breakdown"],
+      "keywords": ["token"]
+    },
+    {
+      "id": "chat-starters",
+      "panel": "chat",
+      "en": {
+        "title": "Examples to try",
+        "what": "Start from an example request, ask the agent what MOGA can do (it answers and shows you round with a guided tour), or watch the tutorial."
+      },
+      "zh": {
+        "title": "试试案例",
+        "what": "从一个案例开始，问 Agent MOGA 能做什么（它会介绍并在界面上带你走一遍），或看演示教程。"
+      },
+      "controls": ["starters-try", "starters-learn", "starters-tutorial"],
+      "keywords": ["新手", "引导", "tour", "教程", "help"]
+    },
+    {
+      "id": "chat-orchestration",
+      "panel": "chat",
+      "en": {
+        "title": "Orchestration",
+        "what": "Let one conversation hand parts of the work to others and follow them."
+      },
+      "zh": {
+        "title": "编排",
+        "what": "让一个对话把工作分给其他对话，并跟进它们。"
+      },
+      "controls": ["new-orchestrator", "assignments", "back-to-orchestrator"]
+    },
+    {
+      "id": "library-find",
+      "panel": "library",
+      "en": {
+        "title": "Find in the library",
+        "what": "Search by name, tag or what it shows (Chinese, pinyin or English), and filter by kind."
+      },
+      "zh": {
+        "title": "找素材",
+        "what": "按名字、标签或画面内容搜索（中文、拼音、英文都行），按类型筛选。"
+      },
+      "controls": ["browse-search"],
+      "keywords": ["搜索", "search", "筛选"]
+    },
+    {
+      "id": "library-import",
+      "panel": "library",
+      "en": {
+        "title": "Add assets",
+        "what": "Bring files in from the computer, or drop them on the library."
+      },
+      "zh": {
+        "title": "添加素材",
+        "what": "从电脑里选文件，或直接拖进素材里。"
+      },
+      "controls": ["import", "library-drop"],
+      "keywords": ["导入", "import", "上传"]
+    },
+    {
+      "id": "library-folders",
+      "panel": "library",
+      "en": {
+        "title": "Folders",
+        "what": "Make folders and move items into them."
+      },
+      "zh": {
+        "title": "文件夹",
+        "what": "新建文件夹，把素材移进去。"
+      },
+      "controls": ["new-folder", "move-*-*", "folder-up"]
+    },
+    {
+      "id": "library-pick",
+      "panel": "library",
+      "en": {
+        "title": "Pick several",
+        "what": "Pick several items to quote them in the chat, move them or import them together."
+      },
+      "zh": {
+        "title": "多选",
+        "what": "选中多个素材，一起引用到对话、移动或导入。"
+      },
+      "controls": ["picked-bar", "picked-cite", "picked-move", "picked-import", "picked-clear", "cite-*-*"]
+    },
+    {
+      "id": "library-new-composition",
+      "panel": "library",
+      "en": {
+        "title": "New composition",
+        "what": "Start a new composition."
+      },
+      "zh": {
+        "title": "新建合成",
+        "what": "新建一个合成。"
+      },
+      "controls": ["new-composition"]
+    },
+    {
+      "id": "library-codebase",
+      "panel": "library",
+      "en": {
+        "title": "Link a codebase or site",
+        "what": "Link a repository or website the film is about, so the agent tells its story with its own words."
+      },
+      "zh": {
+        "title": "关联代码库或网站",
+        "what": "关联片子要讲的代码库或网站，让 Agent 用它自己的内容来讲。"
+      },
+      "controls": ["codebase-path", "codebase-link"],
+      "keywords": ["GitHub", "网站", "repository"]
+    },
+    {
+      "id": "market-browse",
+      "panel": "market",
+      "en": {
+        "title": "Browse the Marketplace",
+        "what": "Search the Marketplace, sort it and narrow it by kind."
+      },
+      "zh": {
+        "title": "逛素材市场",
+        "what": "搜索素材市场，排序，按类型筛选。"
+      },
+      "controls": ["market-search", "market-sort", "market-kind-*", "market-list"],
+      "keywords": ["Hub", "组件", "下载"]
+    },
+    {
+      "id": "market-detail",
+      "panel": "market",
+      "en": {
+        "title": "A package's page",
+        "what": "See what a package holds, favorite it and share its link."
+      },
+      "zh": {
+        "title": "素材详情",
+        "what": "看一个包里有什么，收藏，分享链接。"
+      },
+      "controls": ["market-detail-items", "market-detail-favorite", "market-detail-share"]
+    },
+    {
+      "id": "market-publish",
+      "panel": "market",
+      "en": {
+        "title": "Publish this project",
+        "what": "Publish the open project to the Marketplace as a project package."
+      },
+      "zh": {
+        "title": "发布工程",
+        "what": "把当前工程作为工程包发布到素材市场。"
+      },
+      "controls": ["market-publish-project"],
+      "keywords": ["发布", "publish", "分享"]
+    },
+    {
+      "id": "preview-play",
+      "panel": "preview",
+      "en": {
+        "title": "Play",
+        "what": "Play and pause, loop, see the time, undo and redo."
+      },
+      "zh": {
+        "title": "播放",
+        "what": "播放、暂停、循环播放，看时间，撤回和重做。"
+      },
+      "controls": ["play", "loop", "clock", "playbar-undo", "playbar-redo"]
+    },
+    {
+      "id": "preview-pick",
+      "panel": "preview",
+      "en": {
+        "title": "Pick on the frame",
+        "what": "Click an element on the frame to pick it, or draw round a part; choose what a click does."
+      },
+      "zh": {
+        "title": "在画面上选中",
+        "what": "在画面上点一下选中元素，或者圈出一块；可以选择点击画面时做什么。"
+      },
+      "controls": ["stage-frame", "pick-tool", "preview-tools", "lasso", "marquee"],
+      "keywords": ["选中", "圈选"]
+    },
+    {
+      "id": "preview-comment",
+      "panel": "preview",
+      "en": {
+        "title": "Comment on the frame",
+        "what": "Comment on what the preview shows and hand comments to the agent, built in or external."
+      },
+      "zh": {
+        "title": "批注",
+        "what": "对预览画面留批注，并把批注交给内置或外部 Agent。"
+      },
+      "controls": ["comment-frame", "batch-tab", "batch-to-chat", "batch-send-all"],
+      "keywords": ["反馈", "feedback", "评论"]
+    },
+    {
+      "id": "preview-history",
+      "panel": "preview",
+      "en": {
+        "title": "History",
+        "what": "Every version of the composition, what changed and why; go back to one."
+      },
+      "zh": {
+        "title": "历史版本",
+        "what": "合成的每个版本、改了什么、为什么改；可以回到任意一个版本。"
+      },
+      "controls": ["history-open", "history-popup"],
+      "keywords": ["版本", "回退", "undo"]
+    },
+    {
+      "id": "preview-tabs",
+      "panel": "preview",
+      "en": {
+        "title": "Tabs",
+        "what": "Open compositions, assets or references in tabs, and close them."
+      },
+      "zh": {
+        "title": "标签页",
+        "what": "在标签页里打开合成、素材或参考，关闭标签页。"
+      },
+      "controls": ["open-tab", "tab-strip", "close-*-*"]
+    },
+    {
+      "id": "preview-elements",
+      "panel": "preview",
+      "en": {
+        "title": "Elements",
+        "what": "The composition's elements: open one, jump to its start, show only what a version changed."
+      },
+      "zh": {
+        "title": "元素列表",
+        "what": "合成里的元素：打开某个、跳到它的开始，只看某个版本改动的。"
+      },
+      "controls": ["element-list", "element-list-toggle", "element-open-*", "element-seek-start-*", "element-diff-only"]
+    },
+    {
+      "id": "preview-quality",
+      "panel": "preview",
+      "en": {
+        "title": "Preview quality",
+        "what": "Set the preview resolution and motion blur."
+      },
+      "zh": {
+        "title": "预览质量",
+        "what": "设置预览分辨率和运动模糊。"
+      },
+      "controls": ["preview-quality", "preview-resolution", "preview-motion"],
+      "keywords": ["卡顿", "FPS", "分辨率"]
+    },
+    {
+      "id": "preview-compare",
+      "panel": "preview",
+      "en": {
+        "title": "Compare versions",
+        "what": "Lay two versions side by side and see every change together."
+      },
+      "zh": {
+        "title": "版本对比",
+        "what": "把两个版本并排对比，一起看所有改动。"
+      },
+      "controls": ["compare-edit-all"]
+    },
+    {
+      "id": "preview-follow",
+      "panel": "preview",
+      "en": {
+        "title": "Follow the agent",
+        "what": "Let the preview follow what the agent works on."
+      },
+      "zh": {
+        "title": "跟随 Agent",
+        "what": "让预览跟着 Agent 正在改的地方走。"
+      },
+      "controls": ["follow-toggle"]
+    },
+    {
+      "id": "timeline-keys",
+      "panel": "timeline",
+      "en": {
+        "title": "Keyframes",
+        "what": "Go to the next or previous keyframe, copy, delete, and set the curve into one."
+      },
+      "zh": {
+        "title": "关键帧",
+        "what": "跳到上一个或下一个关键帧，复制、删除，设置到某个关键帧的曲线。"
+      },
+      "controls": ["timeline-key-before-*", "timeline-key-after-*", "timeline-key-copy", "timeline-key-delete", "timeline-key-ease"],
+      "keywords": ["动画", "缓动", "ease"]
+    },
+    {
+      "id": "timeline-layers",
+      "panel": "timeline",
+      "en": {
+        "title": "Layers and tracks",
+        "what": "Search the layers, rename them, add one."
+      },
+      "zh": {
+        "title": "图层和轨道",
+        "what": "搜索图层、重命名、新建。"
+      },
+      "controls": ["timeline-search", "timeline-rename-*", "timeline-add"]
+    },
+    {
+      "id": "timeline-time",
+      "panel": "timeline",
+      "en": {
+        "title": "Move through time",
+        "what": "Drag on the ruler to scrub, with snapping."
+      },
+      "zh": {
+        "title": "拖动时间",
+        "what": "在时间尺上拖动来回看，可以吸附。"
+      },
+      "controls": ["timeline-ruler", "timeline-playhead", "timeline-snap"]
+    },
+    {
+      "id": "timeline-curves",
+      "panel": "timeline",
+      "en": {
+        "title": "Curves",
+        "what": "See and edit the speed curves between keyframes."
+      },
+      "zh": {
+        "title": "曲线",
+        "what": "查看和编辑关键帧之间的速度曲线。"
+      },
+      "controls": ["timeline-curves"]
+    },
+    {
+      "id": "export-render",
+      "panel": "exports",
+      "en": {
+        "title": "Render a video",
+        "what": "Render the composition to MP4, WebM or ProRes, with its settings."
+      },
+      "zh": {
+        "title": "渲染视频",
+        "what": "把合成渲染成 MP4、WebM 或 ProRes，可以调设置。"
+      },
+      "controls": ["exports-render", "export-offer-render-now", "export-offer-settings"],
+      "keywords": ["导出", "render", "mp4"]
+    },
+    {
+      "id": "export-part",
+      "panel": "exports",
+      "en": {
+        "title": "Export a part",
+        "what": "Export one layer as a transparent video, an element, or a code layer as a package."
+      },
+      "zh": {
+        "title": "导出一部分",
+        "what": "把一个图层导出成透明视频、导出一个元素，或把代码层打包。"
+      },
+      "controls": ["export-offer-layer", "export-offer-asset", "export-offer-component"],
+      "keywords": ["透明", "alpha"]
+    },
+    {
+      "id": "export-queue",
+      "panel": "exports",
+      "en": {
+        "title": "What is exporting",
+        "what": "Follow exports, stop or retry one, show the file, clear the finished."
+      },
+      "zh": {
+        "title": "导出进度",
+        "what": "查看导出进度，停止或重试，打开文件所在位置，清除已结束的。"
+      },
+      "controls": ["export-list", "export-stop-*", "export-retry-*", "export-show-*", "export-clear"]
+    },
+    {
+      "id": "feedback-list",
+      "panel": "feedback",
+      "en": {
+        "title": "All comments",
+        "what": "Read every comment, by author, or only those about what is picked."
+      },
+      "zh": {
+        "title": "所有批注",
+        "what": "查看所有批注，按作者筛选，或只看和选中内容有关的。"
+      },
+      "controls": ["feedback-list", "feedback-filter", "feedback-about-pick"]
+    },
+    {
+      "id": "rail",
+      "panel": null,
+      "en": {
+        "title": "Panels",
+        "what": "The rail's switches open each panel; drag one out to put its panel where it lands."
+      },
+      "zh": {
+        "title": "面板",
+        "what": "左边栏的按钮打开各个面板；拖出去可以把面板放到别的位置。"
+      },
+      "controls": ["rail-*"]
+    },
+    {
+      "id": "search",
+      "panel": null,
+      "en": {
+        "title": "Search MOGA",
+        "what": "Search everything in the project and MOGA (⌘K)."
+      },
+      "zh": {
+        "title": "全局搜索",
+        "what": "搜索工程和 MOGA 里的一切（⌘K）。"
+      },
+      "controls": ["palette-input"]
+    },
+    {
+      "id": "settings",
+      "panel": null,
+      "en": {
+        "title": "Settings",
+        "what": "Language, the default agent, notifications, the zoom of the interface, the onboarding again."
+      },
+      "zh": {
+        "title": "设置",
+        "what": "语言、默认 Agent、系统通知、界面缩放，重新看新手引导。"
+      },
+      "controls": ["settings-lang", "settings-engine", "settings-notify", "settings-zoom", "settings-guide"]
+    },
+    {
+      "id": "projects",
+      "panel": null,
+      "en": {
+        "title": "Projects",
+        "what": "Open a project folder or a .moga package, or go back to a recent project."
+      },
+      "zh": {
+        "title": "工程",
+        "what": "打开工程文件夹或 .moga 工程包，回到最近的工程。"
+      },
+      "controls": ["launch-open-folder", "launch-open-pack", "launch-recent"]
+    },
+    {
+      "id": "project-settings",
+      "panel": null,
+      "en": {
+        "title": "Project settings",
+        "what": "The project's name and description."
+      },
+      "zh": {
+        "title": "工程设置",
+        "what": "工程的名字和简介。"
+      },
+      "controls": ["project-settings", "project-settings-name"]
     }
   ],
   "targets": [
@@ -83,10 +637,10 @@
       "id": "*-add-end",
       "panel": null,
       "panels": ["market", "preview", "timeline"],
-      "kind": "",
+      "kind": "Chip",
       "label": {
-        "en": "Ends at %{at}. Drag sideways to move it, tap to see it",
-        "zh": "到 %{at} 结束。左右拖动来移动，点一下看这一帧"
+        "en": "End",
+        "zh": "结束"
       },
       "file": "studio/features/time-chips.tsx"
     },
@@ -209,7 +763,7 @@
       "id": "*-family-*",
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
-      "kind": "",
+      "kind": "Hint",
       "file": "studio/features/model-picker.tsx"
     },
     {
@@ -264,10 +818,6 @@
       "panel": null,
       "panels": ["market", "preview"],
       "kind": "View",
-      "label": {
-        "en": "Back",
-        "zh": "返回"
-      },
       "file": "studio/features/market-item-detail.tsx"
     },
     {
@@ -358,10 +908,6 @@
       "panel": null,
       "panels": ["market", "preview"],
       "kind": "IconButton",
-      "label": {
-        "en": "Drag the bar, or hold and drag left or right on the empty space around the frame, to move through time; hold Alt (Option) to drag slowly, Shift to drag fast. Over the bar, the mouse wheel or a pinch zooms in and out; zoomed in, two fingers sideways or Shift + wheel move along. Over the frame, two fingers sideways or the mouse wheel (Shift + wheel too) scrub; Alt (Option) + wheel steps one frame. A tap on that space plays or pauses.",
-        "zh": "拖动进度条，或在画面外的空白处按住左右拖动，可以移动时间；按住 Alt（Option）拖得慢，按住 Shift 拖得快。在进度条上滚动滚轮或双指捏合可以放大缩小；放大后双指左右滑动或 Shift + 滚轮可以左右移动。在画面上双指左右滑动或滚动滚轮（也可按住 Shift）也能拖动时间；按住 Alt（Option）滚动一次走一帧。在空白处点一下可以播放或暂停。"
-      },
       "file": "studio/features/market-player.tsx"
     },
     {
@@ -507,11 +1053,7 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "View",
-      "file": "studio/features/online.tsx",
-      "label": {
-        "en": "Sign in",
-        "zh": "登录"
-      }
+      "file": "studio/features/online.tsx"
     },
     {
       "id": "account-buy-team",
@@ -535,7 +1077,11 @@
       "id": "account-identity-*",
       "panel": null,
       "panels": ["chat", "exports", "feedback", "library", "market", "preview", "timeline"],
-      "kind": "",
+      "kind": "Button",
+      "label": {
+        "en": "Members",
+        "zh": "管理成员"
+      },
       "file": "studio/features/identity.tsx"
     },
     {
@@ -553,7 +1099,11 @@
       "id": "account-identity-personal",
       "panel": null,
       "panels": ["chat", "exports", "feedback", "library", "market", "preview", "timeline"],
-      "kind": "",
+      "kind": "Button",
+      "label": {
+        "en": "Plan & billing",
+        "zh": "方案与账单"
+      },
       "file": "studio/features/identity.tsx"
     },
     {
@@ -583,10 +1133,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Chip",
-      "label": {
-        "en": "Account settings",
-        "zh": "账号设置"
-      },
       "file": "studio/features/online.tsx"
     },
     {
@@ -594,11 +1140,7 @@
       "panel": null,
       "panels": ["chat", "exports", "feedback", "library", "market", "preview", "timeline"],
       "kind": "View",
-      "file": "studio/features/account.tsx",
-      "label": {
-        "en": "Sign in to publish your own components",
-        "zh": "登录后可以发布自己的素材"
-      }
+      "file": "studio/features/account.tsx"
     },
     {
       "id": "account-page-sign-in",
@@ -763,10 +1305,6 @@
       "panel": null,
       "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
       "kind": "TextField",
-      "label": {
-        "en": "Cancel",
-        "zh": "取消"
-      },
       "file": "studio/ui/ask.tsx"
     },
     {
@@ -796,6 +1334,10 @@
       "id": "basis-go",
       "panel": null,
       "kind": "Button",
+      "label": {
+        "en": "Show on timeline",
+        "zh": "在时间线上看"
+      },
       "file": "studio/features/basis.tsx"
     },
     {
@@ -904,10 +1446,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "View",
-      "label": {
-        "en": "Name",
-        "zh": "名字"
-      },
       "file": "studio/features/beta.tsx"
     },
     {
@@ -960,8 +1498,8 @@
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Button",
       "label": {
-        "en": "I have a code",
-        "zh": "我有邀请码"
+        "en": "Sending…",
+        "zh": "正在提交…"
       },
       "file": "studio/features/beta.tsx"
     },
@@ -1003,10 +1541,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "View",
-      "label": {
-        "en": "Invite code",
-        "zh": "邀请码"
-      },
       "file": "studio/features/beta.tsx"
     },
     {
@@ -1014,6 +1548,10 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Button",
+      "label": {
+        "en": "Copied",
+        "zh": "已复制"
+      },
       "file": "studio/features/beta.tsx"
     },
     {
@@ -1043,10 +1581,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "View",
-      "label": {
-        "en": "MOGA inside the app didn't start: %{why}",
-        "zh": "App 内置的 MOGA 没能启动：%{why}"
-      },
       "file": "studio/features/beta.tsx"
     },
     {
@@ -1054,10 +1588,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "LinearProgress",
-      "label": {
-        "en": "Setting up MOGA for this version. The first launch takes up to a minute.",
-        "zh": "正在为这个版本准备 MOGA，第一次打开最多需要一分钟。"
-      },
       "file": "studio/features/beta.tsx"
     },
     {
@@ -1180,8 +1710,8 @@
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Button",
       "label": {
-        "en": "Needs Node.js 26 or newer. Keep the terminal open while you use MOGA.",
-        "zh": "需要 Node.js 26 或更新版本。使用 MOGA 时请保持终端开着。"
+        "en": "Copied",
+        "zh": "已复制"
       },
       "file": "studio/features/beta.tsx"
     },
@@ -1271,8 +1801,8 @@
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Button",
       "label": {
-        "en": "Join the waitlist",
-        "zh": "加入 Waitlist"
+        "en": "Unlocking…",
+        "zh": "正在解锁…"
       },
       "file": "studio/features/beta.tsx"
     },
@@ -1422,8 +1952,8 @@
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Text",
       "label": {
-        "en": "Zoom in",
-        "zh": "放大"
+        "en": "%{n}×",
+        "zh": "%{n}×"
       },
       "file": "studio/features/camera.tsx"
     },
@@ -1431,7 +1961,11 @@
       "id": "camera-zoom-out",
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
-      "kind": "",
+      "kind": "IconButton",
+      "label": {
+        "en": "Zoom out",
+        "zh": "缩小"
+      },
       "file": "studio/features/camera.tsx"
     },
     {
@@ -1518,6 +2052,10 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Button",
+      "label": {
+        "en": "Checking…",
+        "zh": "检查中…"
+      },
       "file": "studio/features/providers.tsx"
     },
     {
@@ -1558,8 +2096,8 @@
       "panels": ["chat", "library", "market", "preview"],
       "kind": "KeyField",
       "label": {
-        "en": "Pick a model",
-        "zh": "选模型"
+        "en": "API key",
+        "zh": "API key"
       },
       "file": "studio/features/providers.tsx"
     },
@@ -1568,10 +2106,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "View",
-      "label": {
-        "en": "Or sign in to Claude Code or Codex on this computer, then check again.",
-        "zh": "也可以在这台电脑上登录 Claude Code 或 Codex，再检查一次。"
-      },
       "file": "studio/features/providers.tsx"
     },
     {
@@ -1597,6 +2131,10 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Button",
+      "label": {
+        "en": "Checking…",
+        "zh": "检查中…"
+      },
       "file": "studio/features/providers.tsx"
     },
     {
@@ -1639,10 +2177,6 @@
       "panel": null,
       "panels": ["chat", "library"],
       "kind": "View",
-      "label": {
-        "en": "In the cloud",
-        "zh": "在云端"
-      },
       "file": "studio/features/library-cover.tsx"
     },
     {
@@ -1807,10 +2341,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "View",
-      "label": {
-        "en": "Sync projects to the cloud automatically",
-        "zh": "自动同步工程到云端"
-      },
       "file": "studio/features/cloud-sync.tsx"
     },
     {
@@ -1829,10 +2359,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Text",
-      "label": {
-        "en": "Open the cloud’s version",
-        "zh": "打开云端版本"
-      },
       "file": "studio/features/cloud-sync.tsx"
     },
     {
@@ -1872,6 +2398,10 @@
       "id": "cloud-turn-on",
       "panel": null,
       "kind": "Button",
+      "label": {
+        "en": "Uploading to the cloud…",
+        "zh": "正在上传到云端…"
+      },
       "file": "studio/features/cloud-panel.tsx"
     },
     {
@@ -1918,10 +2448,6 @@
       "panel": null,
       "panels": ["chat", "feedback", "library", "market", "preview", "timeline"],
       "kind": "View",
-      "label": {
-        "en": "Side by side",
-        "zh": "并排"
-      },
       "file": "studio/features/compare.tsx"
     },
     {
@@ -1972,6 +2498,10 @@
       "panel": null,
       "panels": ["chat", "feedback", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
+      "label": {
+        "en": "Pause",
+        "zh": "暂停"
+      },
       "file": "studio/features/compare.tsx"
     },
     {
@@ -2123,10 +2653,6 @@
       "panel": null,
       "panels": ["chat", "exports", "feedback", "library", "market", "preview", "timeline"],
       "kind": "Dialog",
-      "label": {
-        "en": "Cover of %{name}",
-        "zh": "%{name} 的封面"
-      },
       "file": "studio/features/account.tsx"
     },
     {
@@ -2189,10 +2715,6 @@
       "panel": null,
       "panels": ["chat", "exports", "feedback", "library", "market", "preview", "timeline"],
       "kind": "View",
-      "label": {
-        "en": "Invite code",
-        "zh": "邀请码"
-      },
       "file": "studio/features/creator.tsx"
     },
     {
@@ -2224,7 +2746,11 @@
       "id": "crop-*",
       "panel": null,
       "panels": ["market", "preview", "timeline"],
-      "kind": "",
+      "kind": "Hint",
+      "label": {
+        "en": "Drag to show less or more of the nested composition",
+        "zh": "拖动以显示嵌套合成的更少或更多部分"
+      },
       "file": "studio/features/crop-trim.tsx"
     },
     {
@@ -2246,10 +2772,6 @@
       "panel": null,
       "panels": ["chat", "library"],
       "kind": "Press",
-      "label": {
-        "en": "Library",
-        "zh": "素材"
-      },
       "file": "studio/features/assets-folders.tsx"
     },
     {
@@ -2376,7 +2898,7 @@
       "id": "curve-preset-*",
       "panel": null,
       "panels": ["preview", "timeline"],
-      "kind": "",
+      "kind": "Hint",
       "file": "studio/features/curve-presets-pop.tsx"
     },
     {
@@ -2482,10 +3004,6 @@
       "panel": null,
       "panels": ["preview", "timeline"],
       "kind": "View",
-      "label": {
-        "en": "Smooth keyframes",
-        "zh": "平滑关键帧"
-      },
       "file": "studio/features/key-smooth-pop.tsx"
     },
     {
@@ -2493,10 +3011,6 @@
       "panel": null,
       "panels": ["preview", "timeline"],
       "kind": "Text",
-      "label": {
-        "en": "Cancel",
-        "zh": "取消"
-      },
       "file": "studio/features/key-smooth-pop.tsx"
     },
     {
@@ -2537,6 +3051,10 @@
       "panel": null,
       "panels": ["preview", "timeline"],
       "kind": "IconButton",
+      "label": {
+        "en": "Pick one value to see its curve",
+        "zh": "先选一个参数，再看它的曲线"
+      },
       "file": "studio/features/curve-area.tsx"
     },
     {
@@ -2562,10 +3080,6 @@
       "panel": null,
       "panels": ["chat", "exports", "feedback", "library", "market", "preview", "timeline"],
       "kind": "Dialog",
-      "label": {
-        "en": "Delete %{name}?",
-        "zh": "删除 %{name}？"
-      },
       "file": "studio/features/account.tsx"
     },
     {
@@ -2631,10 +3145,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Text",
-      "label": {
-        "en": "The %{s} seconds recorded",
-        "zh": "刚录的 %{s} 秒"
-      },
       "file": "studio/features/diagnostics-perf.tsx"
     },
     {
@@ -2660,6 +3170,10 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Button",
+      "label": {
+        "en": "Exporting…",
+        "zh": "导出中…"
+      },
       "file": "studio/features/diagnostics.tsx"
     },
     {
@@ -2678,6 +3192,10 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Button",
+      "label": {
+        "en": "Exporting…",
+        "zh": "导出中…"
+      },
       "file": "studio/features/diagnostics.tsx"
     },
     {
@@ -2685,6 +3203,10 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Button",
+      "label": {
+        "en": "Exporting…",
+        "zh": "导出中…"
+      },
       "file": "studio/features/diagnostics.tsx"
     },
     {
@@ -2692,6 +3214,10 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Button",
+      "label": {
+        "en": "Exporting…",
+        "zh": "导出中…"
+      },
       "file": "studio/features/diagnostics.tsx"
     },
     {
@@ -2699,10 +3225,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Text",
-      "label": {
-        "en": "Recent errors",
-        "zh": "最近的错误"
-      },
       "file": "studio/features/diagnostics.tsx"
     },
     {
@@ -2753,10 +3275,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Summary",
-      "label": {
-        "en": "Nothing yet: play a film or bring in files, then look here.",
-        "zh": "还没有数据：播放一段影片或下载素材后再来看。"
-      },
       "file": "studio/features/diagnostics-perf.tsx"
     },
     {
@@ -2775,10 +3293,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Text",
-      "label": {
-        "en": "Export feedback for the MOGA team",
-        "zh": "导出反馈给 MOGA 团队"
-      },
       "file": "studio/features/diagnostics.tsx"
     },
     {
@@ -2786,10 +3300,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "ShareOptions",
-      "label": {
-        "en": "Export log",
-        "zh": "导出日志"
-      },
       "file": "studio/features/diagnostics.tsx"
     },
     {
@@ -2858,10 +3368,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Text",
-      "label": {
-        "en": "Copy command",
-        "zh": "复制命令"
-      },
       "file": "studio/features/doctor.tsx"
     },
     {
@@ -2880,6 +3386,10 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Button",
+      "label": {
+        "en": "Downloading…",
+        "zh": "正在下载…"
+      },
       "file": "studio/features/doctor.tsx"
     },
     {
@@ -2887,10 +3397,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "View",
-      "label": {
-        "en": "MOGA needs a few things on this computer",
-        "zh": "MOGA 还需要在这台电脑上装几样东西"
-      },
       "file": "studio/features/doctor.tsx"
     },
     {
@@ -2946,6 +3452,10 @@
       "panel": null,
       "panels": ["chat", "feedback", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
+      "label": {
+        "en": "Hidden: press to show %{name} again",
+        "zh": "已隐藏：点一下，重新显示 %{name}"
+      },
       "file": "studio/features/visibility.tsx"
     },
     {
@@ -2960,6 +3470,10 @@
       "panel": null,
       "panels": ["market", "preview", "timeline"],
       "kind": "Chip",
+      "label": {
+        "en": "Show all %{n} values",
+        "zh": "显示全部 %{n} 个值"
+      },
       "file": "studio/features/param-rows.tsx"
     },
     {
@@ -2971,7 +3485,11 @@
     {
       "id": "error-notice-close",
       "panel": null,
-      "kind": "",
+      "kind": "Hint",
+      "label": {
+        "en": "Close",
+        "zh": "关闭"
+      },
       "file": "studio/features/snackbar.tsx"
     },
     {
@@ -3113,10 +3631,6 @@
       "panel": null,
       "panels": ["chat", "exports", "library", "market", "preview"],
       "kind": "Segmented",
-      "label": {
-        "en": "The browser encodes to a bitrate: a CRF becomes about the bitrate that gives that quality, and the encoder speed is the browser’s own.",
-        "zh": "浏览器按码率编码：CRF 会换算成差不多画质的码率，编码速度由浏览器决定。"
-      },
       "file": "studio/features/export-encoding.tsx"
     },
     {
@@ -3124,10 +3638,6 @@
       "panel": null,
       "panels": ["chat", "exports", "library", "market", "preview"],
       "kind": "Scroll",
-      "label": {
-        "en": "What to export",
-        "zh": "导出哪些"
-      },
       "file": "studio/features/export.tsx"
     },
     {
@@ -3146,10 +3656,6 @@
       "panel": null,
       "panels": ["chat", "exports", "library", "market", "preview"],
       "kind": "Segmented",
-      "label": {
-        "en": "Rate control",
-        "zh": "码率控制"
-      },
       "file": "studio/features/export-encoding.tsx"
     },
     {
@@ -3233,10 +3739,6 @@
       "panel": null,
       "panels": ["chat", "exports", "library", "market", "preview"],
       "kind": "Chip",
-      "label": {
-        "en": "Size",
-        "zh": "尺寸"
-      },
       "file": "studio/features/export.tsx"
     },
     {
@@ -3274,8 +3776,8 @@
       "panels": ["chat", "exports", "library", "market", "preview"],
       "kind": "Chip",
       "label": {
-        "en": "Export",
-        "zh": "导出"
+        "en": "Exporting %{pct}% · %{n} more",
+        "zh": "导出中 %{pct}% · 还有 %{n} 个"
       },
       "file": "studio/features/export.tsx"
     },
@@ -3291,10 +3793,6 @@
       "panel": null,
       "panels": ["chat", "exports", "library", "market", "preview"],
       "kind": "Segmented",
-      "label": {
-        "en": "Only this layer, cut to its own width and height. A layer with no size keeps the whole frame.",
-        "zh": "只导出这个图层，画面裁成它自己的宽高。没有宽高的图层保留整个画面。"
-      },
       "file": "studio/features/export.tsx"
     },
     {
@@ -3320,17 +3818,17 @@
     {
       "id": "export-success-close",
       "panel": null,
-      "kind": "",
+      "kind": "Hint",
+      "label": {
+        "en": "Close",
+        "zh": "关闭"
+      },
       "file": "studio/features/snackbar.tsx"
     },
     {
       "id": "export-success-show",
       "panel": null,
       "kind": "Press",
-      "label": {
-        "en": "Show in folder",
-        "zh": "在文件夹中显示"
-      },
       "file": "studio/features/snackbar.tsx"
     },
     {
@@ -3344,10 +3842,6 @@
       "panel": null,
       "panels": ["chat", "exports", "library", "market", "preview"],
       "kind": "Chip",
-      "label": {
-        "en": "Each video is named after its composition.",
-        "zh": "每条视频用合成自己的名字命名。"
-      },
       "file": "studio/features/export.tsx"
     },
     {
@@ -3403,8 +3897,8 @@
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Text",
       "label": {
-        "en": "Server",
-        "zh": "服务器"
+        "en": "Needs the MOGA desktop app: a browser tab cannot reach the folders on your computer.",
+        "zh": "需要 MOGA 桌面版：浏览器标签页无法访问你电脑上的文件夹。"
       },
       "file": "studio/features/settings.tsx"
     },
@@ -3420,10 +3914,6 @@
       "panel": null,
       "panels": ["library", "preview"],
       "kind": "Scroll",
-      "label": {
-        "en": "Name",
-        "zh": "名字"
-      },
       "file": "studio/features/format.tsx"
     },
     {
@@ -3500,6 +3990,10 @@
       "panel": null,
       "panels": ["library", "preview"],
       "kind": "Button",
+      "label": {
+        "en": "Create",
+        "zh": "新建"
+      },
       "file": "studio/features/format.tsx"
     },
     {
@@ -3543,17 +4037,13 @@
       "panel": null,
       "panels": ["library", "preview"],
       "kind": "Chip",
-      "label": {
-        "en": "Colour token or colour",
-        "zh": "颜色 token 或颜色值"
-      },
       "file": "studio/features/format.tsx"
     },
     {
       "id": "handle-*",
       "panel": null,
       "panels": ["chat", "exports", "feedback", "library", "market", "preview", "timeline"],
-      "kind": "",
+      "kind": "Text",
       "file": "studio/ui/panel.tsx"
     },
     {
@@ -3601,8 +4091,8 @@
       "panels": ["chat", "feedback", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
-        "en": "No changes yet",
-        "zh": "还没有改动"
+        "en": "Hide code-only changes",
+        "zh": "隐藏只改了代码的版本"
       },
       "file": "studio/features/history.tsx"
     },
@@ -3662,10 +4152,6 @@
       "id": "home-day",
       "panel": null,
       "kind": "Text",
-      "label": {
-        "en": "Less",
-        "zh": "少"
-      },
       "file": "studio/features/home.tsx"
     },
     {
@@ -3710,20 +4196,12 @@
       "id": "home-folder-*",
       "panel": null,
       "kind": "Place",
-      "label": {
-        "en": "Other locations",
-        "zh": "其他位置"
-      },
       "file": "studio/features/home-sidebar.tsx"
     },
     {
       "id": "home-folder-grid",
       "panel": null,
       "kind": "Projects",
-      "label": {
-        "en": "Other locations",
-        "zh": "其他位置"
-      },
       "file": "studio/features/home-views.tsx"
     },
     {
@@ -3742,10 +4220,6 @@
       "id": "home-market",
       "panel": null,
       "kind": "View",
-      "label": {
-        "en": "Market",
-        "zh": "素材市场"
-      },
       "file": "studio/features/home-views.tsx"
     },
     {
@@ -3818,10 +4292,6 @@
       "id": "home-new",
       "panel": null,
       "kind": "Dialog",
-      "label": {
-        "en": "New project",
-        "zh": "新建工程"
-      },
       "file": "studio/features/home-new.tsx"
     },
     {
@@ -3886,10 +4356,6 @@
       "id": "home-places",
       "panel": null,
       "kind": "Scroll",
-      "label": {
-        "en": "Home",
-        "zh": "首页"
-      },
       "file": "studio/features/home-sidebar.tsx"
     },
     {
@@ -3916,10 +4382,10 @@
       "id": "home-render-*",
       "panel": null,
       "panels": ["chat", "exports", "library", "market", "preview"],
-      "kind": "",
+      "kind": "IconButton",
       "label": {
-        "en": "Private to you. A share link works for the time you pick, then stops.",
-        "zh": "仅你自己可见。分享链接按你选的有效期生效，到期自动失效。"
+        "en": "Delete",
+        "zh": "删除"
       },
       "file": "studio/features/cloud-renders.tsx"
     },
@@ -3978,10 +4444,6 @@
       "panel": null,
       "panels": ["chat", "exports", "library", "market", "preview"],
       "kind": "View",
-      "label": {
-        "en": "No videos in the cloud yet",
-        "zh": "云端还没有成品"
-      },
       "file": "studio/features/cloud-renders.tsx"
     },
     {
@@ -4068,10 +4530,6 @@
       "panel": null,
       "panels": ["chat", "library", "preview"],
       "kind": "View",
-      "label": {
-        "en": "Packages",
-        "zh": "云端素材"
-      },
       "file": "studio/features/cloud-space.tsx"
     },
     {
@@ -4115,20 +4573,12 @@
       "panel": null,
       "panels": ["chat", "library", "preview"],
       "kind": "ChipGroup",
-      "label": {
-        "en": "Mine",
-        "zh": "我的"
-      },
       "file": "studio/features/cloud-space.tsx"
     },
     {
       "id": "home-storage",
       "panel": null,
       "kind": "View",
-      "label": {
-        "en": "%{used} of %{quota} used",
-        "zh": "已用 %{used} / %{quota}"
-      },
       "file": "studio/features/home-sidebar.tsx"
     },
     {
@@ -4258,10 +4708,6 @@
       "panel": null,
       "panels": ["market", "preview"],
       "kind": "Press",
-      "label": {
-        "en": "Part of the bundle %{pack}",
-        "zh": "属于素材包 %{pack}"
-      },
       "file": "studio/features/market-item-detail.tsx"
     },
     {
@@ -4312,6 +4758,10 @@
       "panel": null,
       "panels": ["market", "preview"],
       "kind": "Video",
+      "label": {
+        "en": "Back",
+        "zh": "返回"
+      },
       "file": "studio/features/market-item-detail.tsx"
     },
     {
@@ -4373,10 +4823,6 @@
       "panel": null,
       "panels": ["market", "preview"],
       "kind": "View",
-      "label": {
-        "en": "Can't reach the online library",
-        "zh": "连不上在线素材库"
-      },
       "file": "studio/features/market-items.tsx"
     },
     {
@@ -4459,10 +4905,6 @@
       "panel": null,
       "panels": ["market", "preview", "timeline"],
       "kind": "View",
-      "label": {
-        "en": "New keyframe",
-        "zh": "新关键帧"
-      },
       "file": "studio/features/key-popover.tsx"
     },
     {
@@ -4481,10 +4923,6 @@
       "panel": null,
       "panels": ["chat", "library"],
       "kind": "Chip",
-      "label": {
-        "en": "Asset type",
-        "zh": "素材种类"
-      },
       "file": "studio/features/assets-filters.tsx"
     },
     {
@@ -4508,17 +4946,13 @@
     {
       "id": "launch-account",
       "panel": null,
-      "kind": "",
+      "kind": "Hint",
       "file": "studio/features/home-sidebar.tsx"
     },
     {
       "id": "launch-actions",
       "panel": null,
       "kind": "View",
-      "label": {
-        "en": "Sign in",
-        "zh": "登录"
-      },
       "file": "studio/features/home-sidebar.tsx"
     },
     {
@@ -4670,10 +5104,6 @@
       "id": "launch-open-choice",
       "panel": null,
       "kind": "View",
-      "label": {
-        "en": "Project folder",
-        "zh": "工程文件夹"
-      },
       "file": "studio/features/launcher.tsx"
     },
     {
@@ -4684,7 +5114,8 @@
         "en": "Project folder",
         "zh": "工程文件夹"
       },
-      "file": "studio/features/launcher.tsx"
+      "file": "studio/features/launcher.tsx",
+      "features": ["projects"]
     },
     {
       "id": "launch-open-pack",
@@ -4694,16 +5125,13 @@
         "en": ".moga file",
         "zh": ".moga 工程包"
       },
-      "file": "studio/features/launcher.tsx"
+      "file": "studio/features/launcher.tsx",
+      "features": ["projects"]
     },
     {
       "id": "launch-problem",
       "panel": null,
       "kind": "Text",
-      "label": {
-        "en": "Cancel",
-        "zh": "取消"
-      },
       "file": "studio/features/home-new.tsx"
     },
     {
@@ -4731,20 +5159,13 @@
       "id": "launch-recent",
       "panel": null,
       "kind": "CardGrid",
-      "label": {
-        "en": "No project matches “%{q}”",
-        "zh": "没有找到「%{q}」"
-      },
-      "file": "studio/features/home-views.tsx"
+      "file": "studio/features/home-views.tsx",
+      "features": ["projects"]
     },
     {
       "id": "launch-recent-empty",
       "panel": null,
       "kind": "View",
-      "label": {
-        "en": "Projects you make or open show up here.",
-        "zh": "新建或打开的工程会出现在这里。"
-      },
       "file": "studio/features/home-views.tsx"
     },
     {
@@ -4787,10 +5208,6 @@
       "id": "launch-side",
       "panel": null,
       "kind": "View",
-      "label": {
-        "en": "Results for “%{q}”",
-        "zh": "“%{q}”的搜索结果"
-      },
       "file": "studio/features/home-views.tsx"
     },
     {
@@ -4873,10 +5290,6 @@
       "panel": null,
       "panels": ["chat", "library"],
       "kind": "View",
-      "label": {
-        "en": "Filter",
-        "zh": "筛选"
-      },
       "file": "studio/features/assets-filters.tsx"
     },
     {
@@ -4895,10 +5308,6 @@
       "panel": null,
       "panels": ["chat", "library"],
       "kind": "View",
-      "label": {
-        "en": "Type",
-        "zh": "类型"
-      },
       "file": "studio/features/assets-filters.tsx"
     },
     {
@@ -5062,6 +5471,10 @@
       "panel": null,
       "panels": ["chat", "library", "preview"],
       "kind": "Button",
+      "label": {
+        "en": "Working…",
+        "zh": "处理中…"
+      },
       "file": "studio/features/missing.tsx"
     },
     {
@@ -5150,8 +5563,8 @@
       "panels": ["chat", "exports", "feedback", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
-        "en": "Request publication",
-        "zh": "申请公开"
+        "en": "Publishing…",
+        "zh": "发布中…"
       },
       "file": "studio/features/account.tsx"
     },
@@ -5182,10 +5595,6 @@
       "panel": null,
       "panels": ["feedback", "market", "preview", "timeline"],
       "kind": "View",
-      "label": {
-        "en": "Changed in %{n} places since this was said; it may be out of date",
-        "zh": "说完之后这里又改过 %{n} 处，这条可能已经过时"
-      },
       "file": "studio/features/note-detail.tsx"
     },
     {
@@ -5194,8 +5603,8 @@
       "panels": ["feedback", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
-        "en": "Send",
-        "zh": "发送"
+        "en": "What's still wrong",
+        "zh": "哪里还不行"
       },
       "file": "studio/features/note-detail.tsx"
     },
@@ -5221,7 +5630,7 @@
       "id": "note-span-*",
       "panel": null,
       "panels": ["market", "preview", "timeline"],
-      "kind": "",
+      "kind": "Hint",
       "file": "studio/features/time-chips.tsx"
     },
     {
@@ -5331,6 +5740,10 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Button",
+      "label": {
+        "en": "Update to %{version}",
+        "zh": "更新到 %{version}"
+      },
       "file": "studio/features/online.tsx"
     },
     {
@@ -5477,7 +5890,11 @@
       "id": "org-add-seats",
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
-      "kind": "",
+      "kind": "Button",
+      "label": {
+        "en": "Add seats for $%{price}",
+        "zh": "加席位 $%{price}"
+      },
       "file": "studio/features/org-billing.tsx"
     },
     {
@@ -5521,10 +5938,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "View",
-      "label": {
-        "en": "Team",
-        "zh": "Team"
-      },
       "file": "studio/features/orgs.tsx"
     },
     {
@@ -5542,10 +5955,10 @@
       "id": "org-change-seats",
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
-      "kind": "",
+      "kind": "Button",
       "label": {
-        "en": "Cancel renewal",
-        "zh": "取消续订"
+        "en": "Change to %{seats} seats",
+        "zh": "改为 %{seats} 个席位"
       },
       "file": "studio/features/org-billing.tsx"
     },
@@ -5605,6 +6018,10 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "ListRow",
+      "label": {
+        "en": "Make member",
+        "zh": "改为成员"
+      },
       "file": "studio/features/orgs.tsx"
     },
     {
@@ -5649,8 +6066,8 @@
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Button",
       "label": {
-        "en": "Add seats for $%{price}",
-        "zh": "加席位 $%{price}"
+        "en": "Renew",
+        "zh": "续费"
       },
       "file": "studio/features/org-billing.tsx"
     },
@@ -5718,8 +6135,8 @@
       "panels": ["chat", "library", "market", "preview"],
       "kind": "IconButton",
       "label": {
-        "en": "Remove",
-        "zh": "移出组织"
+        "en": "Make member",
+        "zh": "改为成员"
       },
       "file": "studio/features/orgs.tsx"
     },
@@ -5763,36 +6180,29 @@
       "id": "palette-input",
       "panel": null,
       "kind": "KeyCap",
-      "label": {
-        "en": "Search MOGA",
-        "zh": "搜索 MOGA"
-      },
-      "file": "studio/features/palette.tsx"
+      "file": "studio/features/palette.tsx",
+      "features": ["search"]
     },
     {
       "id": "palette-input-key",
       "panel": null,
       "kind": "KeyCap",
-      "label": {
-        "en": "Search MOGA",
-        "zh": "搜索 MOGA"
-      },
       "file": "studio/features/palette.tsx"
     },
     {
       "id": "palette-keys",
       "panel": null,
       "kind": "View",
-      "label": {
-        "en": "Select",
-        "zh": "选择"
-      },
       "file": "studio/features/palette.tsx"
     },
     {
       "id": "palette-kind-*",
       "panel": null,
       "kind": "Chip",
+      "label": {
+        "en": "Elements",
+        "zh": "元素"
+      },
       "file": "studio/features/palette.tsx"
     },
     {
@@ -5887,6 +6297,10 @@
       "panel": null,
       "panels": ["market", "preview", "timeline"],
       "kind": "IconButton",
+      "label": {
+        "en": "Remove this keyframe",
+        "zh": "删掉这个关键帧"
+      },
       "file": "studio/features/param-rows.tsx"
     },
     {
@@ -5953,7 +6367,11 @@
       "id": "param-stops-toggle-*",
       "panel": null,
       "panels": ["market", "preview", "timeline"],
-      "kind": "",
+      "kind": "Hint",
+      "label": {
+        "en": "%{n} keyframes",
+        "zh": "%{n} 个关键帧"
+      },
       "file": "studio/features/param-rows.tsx"
     },
     {
@@ -6112,10 +6530,6 @@
       "id": "phone-preview",
       "panel": null,
       "kind": "View",
-      "label": {
-        "en": "Back to workspace",
-        "zh": "返回工作区"
-      },
       "file": "studio/features/phone-preview.tsx"
     },
     {
@@ -6144,11 +6558,7 @@
       "id": "phone-settings",
       "panel": null,
       "kind": "View",
-      "file": "studio/features/phone-settings.tsx",
-      "label": {
-        "en": "Back to workspace",
-        "zh": "返回工作区"
-      }
+      "file": "studio/features/phone-settings.tsx"
     },
     {
       "id": "phone-settings-*",
@@ -6252,6 +6662,10 @@
       "id": "pick-close",
       "panel": null,
       "kind": "IconButton",
+      "label": {
+        "en": "Clear selection",
+        "zh": "取消选中"
+      },
       "file": "studio/features/pick-toolbar.tsx"
     },
     {
@@ -6268,6 +6682,10 @@
       "id": "pick-confirm",
       "panel": null,
       "kind": "Button",
+      "label": {
+        "en": "Insert %{n}",
+        "zh": "插入 %{n} 个"
+      },
       "file": "studio/features/palette.tsx"
     },
     {
@@ -6275,8 +6693,8 @@
       "panel": null,
       "kind": "IconButton",
       "label": {
-        "en": "Comment",
-        "zh": "批注"
+        "en": "Show all",
+        "zh": "看全部"
       },
       "file": "studio/features/pick-toolbar.tsx"
     },
@@ -6290,12 +6708,20 @@
       "id": "pick-hide",
       "panel": null,
       "kind": "IconButton",
+      "label": {
+        "en": "Show %{name}",
+        "zh": "显示 %{name}"
+      },
       "file": "studio/features/pick-toolbar.tsx"
     },
     {
       "id": "pick-quote",
       "panel": null,
       "kind": "IconButton",
+      "label": {
+        "en": "Quote in the chat",
+        "zh": "引用到对话"
+      },
       "file": "studio/features/pick-toolbar.tsx"
     },
     {
@@ -6353,10 +6779,6 @@
       "panel": null,
       "panels": ["chat", "exports", "feedback", "library", "market", "preview", "timeline"],
       "kind": "Dialog",
-      "label": {
-        "en": "Cancel your subscription?",
-        "zh": "要取消订阅吗？"
-      },
       "file": "studio/features/plan.tsx"
     },
     {
@@ -6397,10 +6819,6 @@
       "panel": null,
       "panels": ["chat", "exports", "feedback", "library", "market", "preview", "timeline"],
       "kind": "Text",
-      "label": {
-        "en": "Choose a plan",
-        "zh": "选择档位"
-      },
       "file": "studio/features/plan.tsx"
     },
     {
@@ -6452,10 +6870,6 @@
       "panel": null,
       "panels": ["chat", "exports", "feedback", "library", "market", "preview", "timeline"],
       "kind": "Chip",
-      "label": {
-        "en": "Trial, %{days} days left",
-        "zh": "试用中，还剩 %{days} 天"
-      },
       "file": "studio/features/plan.tsx"
     },
     {
@@ -6541,14 +6955,14 @@
       "id": "playbar-key-ghost",
       "panel": null,
       "panels": ["market", "preview", "timeline"],
-      "kind": "",
+      "kind": "Hint",
       "file": "studio/features/param-keys.tsx"
     },
     {
       "id": "playbar-keys",
       "panel": null,
       "panels": ["market", "preview", "timeline"],
-      "kind": "",
+      "kind": "Hint",
       "file": "studio/features/param-keys.tsx"
     },
     {
@@ -6576,7 +6990,7 @@
       "id": "playbar-zoom-bar",
       "panel": null,
       "panels": ["market", "preview", "timeline"],
-      "kind": "",
+      "kind": "View",
       "file": "studio/features/preview-time.tsx"
     },
     {
@@ -6626,6 +7040,10 @@
       "panel": null,
       "panels": ["chat", "feedback", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
+      "label": {
+        "en": "Stop following",
+        "zh": "停止跟随"
+      },
       "file": "studio/features/presence.tsx"
     },
     {
@@ -6633,10 +7051,6 @@
       "panel": null,
       "panels": ["chat", "feedback", "library", "market", "preview", "timeline"],
       "kind": "View",
-      "label": {
-        "en": "On this project",
-        "zh": "在这个工程上"
-      },
       "file": "studio/features/presence.tsx"
     },
     {
@@ -6754,11 +7168,8 @@
       "panel": null,
       "panels": ["chat", "library", "preview"],
       "kind": "Dialog",
-      "label": {
-        "en": "Project settings",
-        "zh": "工程设置"
-      },
-      "file": "studio/features/project-settings.tsx"
+      "file": "studio/features/project-settings.tsx",
+      "features": ["project-settings"]
     },
     {
       "id": "project-settings-about",
@@ -6798,7 +7209,8 @@
         "en": "Name",
         "zh": "名字"
       },
-      "file": "studio/features/project-settings.tsx"
+      "file": "studio/features/project-settings.tsx",
+      "features": ["project-settings"]
     },
     {
       "id": "project-settings-save",
@@ -6845,10 +7257,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Scroll",
-      "label": {
-        "en": "Anyone with the link sees this project as it is now, in a browser, without an account. They cannot change it.",
-        "zh": "拿到链接的人都能在浏览器里看到这个工程的最新状态，不需要账号，也不能修改。"
-      },
       "file": "studio/features/public-share.tsx"
     },
     {
@@ -6888,10 +7296,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Text",
-      "label": {
-        "en": "Stop sharing",
-        "zh": "停止分享"
-      },
       "file": "studio/features/public-share.tsx"
     },
     {
@@ -6964,10 +7368,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "CoverPicker",
-      "label": {
-        "en": "Goes to",
-        "zh": "放到"
-      },
       "file": "studio/features/publish.tsx"
     },
     {
@@ -6986,10 +7386,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Dialog",
-      "label": {
-        "en": "Publish %{title}",
-        "zh": "发布 %{title}"
-      },
       "file": "studio/features/publish.tsx"
     },
     {
@@ -6997,6 +7393,10 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Button",
+      "label": {
+        "en": "Publishing…",
+        "zh": "发布中…"
+      },
       "file": "studio/features/publish.tsx"
     },
     {
@@ -7029,10 +7429,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Segmented",
-      "label": {
-        "en": "Who sees it",
-        "zh": "谁能看到"
-      },
       "file": "studio/features/publish.tsx"
     },
     {
@@ -7109,8 +7505,9 @@
     {
       "id": "rail-*",
       "panel": null,
-      "kind": "",
-      "file": "studio/features/rail.tsx"
+      "kind": "Text",
+      "file": "studio/features/rail.tsx",
+      "features": ["rail"]
     },
     {
       "id": "rail-alert-*",
@@ -7133,7 +7530,7 @@
     {
       "id": "rail-cloud",
       "panel": null,
-      "kind": "",
+      "kind": "Text",
       "file": "studio/features/cloud-panel.tsx"
     },
     {
@@ -7163,7 +7560,7 @@
     {
       "id": "rail-home",
       "panel": null,
-      "kind": "",
+      "kind": "Text",
       "file": "studio/features/rail.tsx"
     },
     {
@@ -7241,10 +7638,6 @@
       "panel": null,
       "panels": ["chat", "preview"],
       "kind": "View",
-      "label": {
-        "en": "You can only view this project here",
-        "zh": "这台设备上只能看"
-      },
       "file": "studio/features/read-only.tsx"
     },
     {
@@ -7347,10 +7740,6 @@
       "panel": null,
       "panels": ["feedback", "market", "preview", "timeline"],
       "kind": "View",
-      "label": {
-        "en": "Good now",
-        "zh": "好了"
-      },
       "file": "studio/features/note-detail.tsx"
     },
     {
@@ -7358,6 +7747,10 @@
       "panel": null,
       "panels": ["feedback", "market", "preview", "timeline"],
       "kind": "View",
+      "label": {
+        "en": "Close",
+        "zh": "关闭"
+      },
       "file": "studio/features/playbar-ticks.tsx"
     },
     {
@@ -7383,6 +7776,10 @@
       "panel": null,
       "panels": ["feedback", "market", "preview", "timeline"],
       "kind": "Chip",
+      "label": {
+        "en": "No longer in the composition",
+        "zh": "已不在合成里"
+      },
       "file": "studio/features/said-targets.tsx"
     },
     {
@@ -7411,10 +7808,6 @@
       "panel": null,
       "panels": ["chat", "library"],
       "kind": "Chip",
-      "label": {
-        "en": "Sort by",
-        "zh": "排序"
-      },
       "file": "studio/features/assets-filters.tsx"
     },
     {
@@ -7453,10 +7846,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "View",
-      "label": {
-        "en": "Model IDs added by hand",
-        "zh": "手动添加的模型 ID"
-      },
       "file": "studio/features/providers.tsx"
     },
     {
@@ -7482,10 +7871,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Segmented",
-      "label": {
-        "en": "Frame-by-frame preview (experimental)",
-        "zh": "逐帧预览（实验性）"
-      },
       "file": "studio/features/settings.tsx"
     },
     {
@@ -7493,10 +7878,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Segmented",
-      "label": {
-        "en": "Panels",
-        "zh": "面板"
-      },
       "file": "studio/features/settings.tsx"
     },
     {
@@ -7504,10 +7885,6 @@
       "panel": null,
       "panels": ["chat", "exports", "feedback", "library", "market", "preview", "timeline"],
       "kind": "View",
-      "label": {
-        "en": "View on the website",
-        "zh": "在网站上看"
-      },
       "file": "studio/features/changelog.tsx"
     },
     {
@@ -7537,6 +7914,10 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Button",
+      "label": {
+        "en": "Checking…",
+        "zh": "正在检查…"
+      },
       "file": "studio/features/update.tsx"
     },
     {
@@ -7559,7 +7940,8 @@
         "en": "Default agent",
         "zh": "默认 Agent"
       },
-      "file": "studio/features/settings.tsx"
+      "file": "studio/features/settings.tsx",
+      "features": ["settings"]
     },
     {
       "id": "settings-folder",
@@ -7592,7 +7974,8 @@
         "en": "Start",
         "zh": "开始"
       },
-      "file": "studio/features/settings.tsx"
+      "file": "studio/features/settings.tsx",
+      "features": ["settings"]
     },
     {
       "id": "settings-key",
@@ -7622,8 +8005,8 @@
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Button",
       "label": {
-        "en": "Get a key",
-        "zh": "去拿 key"
+        "en": "Checking…",
+        "zh": "检查中…"
       },
       "file": "studio/features/providers.tsx"
     },
@@ -7643,17 +8026,14 @@
         "en": "Preview language",
         "zh": "预览语言"
       },
-      "file": "studio/features/settings.tsx"
+      "file": "studio/features/settings.tsx",
+      "features": ["settings"]
     },
     {
       "id": "settings-launch",
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Segmented",
-      "label": {
-        "en": "App icon",
-        "zh": "应用图标"
-      },
       "file": "studio/features/settings.tsx"
     },
     {
@@ -7704,7 +8084,8 @@
         "en": "System notifications",
         "zh": "系统通知"
       },
-      "file": "studio/features/settings.tsx"
+      "file": "studio/features/settings.tsx",
+      "features": ["settings"]
     },
     {
       "id": "settings-notify-*",
@@ -7736,10 +8117,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Text",
-      "label": {
-        "en": "What to notify about",
-        "zh": "通知哪些事"
-      },
       "file": "studio/features/settings.tsx"
     },
     {
@@ -7776,10 +8153,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Segmented",
-      "label": {
-        "en": "Connections",
-        "zh": "连接"
-      },
       "file": "studio/features/settings.tsx"
     },
     {
@@ -7805,10 +8178,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Segmented",
-      "label": {
-        "en": "Camera panel",
-        "zh": "摄像头面板"
-      },
       "file": "studio/features/settings.tsx"
     },
     {
@@ -7816,10 +8185,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "LanguagePick",
-      "label": {
-        "en": "Disk for the baked preview",
-        "zh": "烘焙预览占用的磁盘"
-      },
       "file": "studio/features/settings.tsx"
     },
     {
@@ -7845,11 +8210,8 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Text",
-      "label": {
-        "en": "Zoom In",
-        "zh": "放大界面"
-      },
-      "file": "studio/features/settings.tsx"
+      "file": "studio/features/settings.tsx",
+      "features": ["settings"]
     },
     {
       "id": "settings-zoom-in",
@@ -7866,7 +8228,11 @@
       "id": "settings-zoom-out",
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
-      "kind": "",
+      "kind": "IconButton",
+      "label": {
+        "en": "Zoom Out",
+        "zh": "缩小界面"
+      },
       "file": "studio/features/settings.tsx"
     },
     {
@@ -7896,10 +8262,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "LanguagePick",
-      "label": {
-        "en": "Light or dark",
-        "zh": "明暗"
-      },
       "file": "studio/features/setup.tsx"
     },
     {
@@ -7907,10 +8269,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "View",
-      "label": {
-        "en": "Language",
-        "zh": "界面语言"
-      },
       "file": "studio/features/setup.tsx"
     },
     {
@@ -7943,10 +8301,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Dialog",
-      "label": {
-        "en": "Copy to your cloud",
-        "zh": "复制到你的云端"
-      },
       "file": "studio/features/public-share.tsx"
     },
     {
@@ -7983,10 +8337,6 @@
       "panel": null,
       "panels": ["chat", "feedback", "library", "market", "preview", "timeline"],
       "kind": "ShareOptions",
-      "label": {
-        "en": "You can change this any time in Settings › Diagnostics.",
-        "zh": "之后可以随时在设置 › 诊断里修改。"
-      },
       "file": "studio/features/feedback-share.tsx"
     },
     {
@@ -8081,10 +8431,6 @@
       "panel": null,
       "panels": ["chat", "exports", "feedback", "library", "market", "preview", "timeline"],
       "kind": "Button",
-      "label": {
-        "en": "Sign in",
-        "zh": "登录"
-      },
       "file": "studio/features/account.tsx"
     },
     {
@@ -8099,6 +8445,10 @@
       "panel": null,
       "panels": ["market", "preview", "timeline"],
       "kind": "IconButton",
+      "label": {
+        "en": "Snapping on: dragging time stops at keyframes",
+        "zh": "吸附：开（拖动时间会停在关键帧上）"
+      },
       "file": "studio/features/param-keys.tsx"
     },
     {
@@ -8139,10 +8489,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "PlatformIcon",
-      "label": {
-        "en": "Open",
-        "zh": "打开"
-      },
       "file": "studio/features/social.tsx"
     },
     {
@@ -8150,6 +8496,10 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Button",
+      "label": {
+        "en": "Copied",
+        "zh": "已复制"
+      },
       "file": "studio/features/social.tsx"
     },
     {
@@ -8175,10 +8525,6 @@
       "panel": null,
       "panels": ["chat", "library"],
       "kind": "Chip",
-      "label": {
-        "en": "Clear filters",
-        "zh": "清除筛选"
-      },
       "file": "studio/features/assets-filters.tsx"
     },
     {
@@ -8286,10 +8632,6 @@
       "panel": null,
       "panels": ["chat", "library"],
       "kind": "Chip",
-      "label": {
-        "en": "Projects",
-        "zh": "范围"
-      },
       "file": "studio/features/assets-filters.tsx"
     },
     {
@@ -8304,10 +8646,6 @@
       "panel": null,
       "panels": ["chat", "library"],
       "kind": "Chip",
-      "label": {
-        "en": "No tags yet",
-        "zh": "还没有标签"
-      },
       "file": "studio/features/assets-tags.tsx"
     },
     {
@@ -8395,10 +8733,6 @@
       "panel": null,
       "panels": ["chat", "exports", "feedback", "library", "market", "preview", "timeline"],
       "kind": "Dialog",
-      "label": {
-        "en": "Team",
-        "zh": "Team"
-      },
       "file": "studio/features/team-flow.tsx"
     },
     {
@@ -8444,7 +8778,11 @@
       "id": "team-fewer",
       "panel": null,
       "panels": ["chat", "exports", "feedback", "library", "market", "preview", "timeline"],
-      "kind": "",
+      "kind": "IconButton",
+      "label": {
+        "en": "One seat fewer",
+        "zh": "少一个席位"
+      },
       "file": "studio/features/team-flow.tsx"
     },
     {
@@ -8485,10 +8823,6 @@
       "panel": null,
       "panels": ["chat", "exports", "feedback", "library", "market", "preview", "timeline"],
       "kind": "View",
-      "label": {
-        "en": "%{months} months, once",
-        "zh": "单次 %{months} 个月"
-      },
       "file": "studio/features/team-flow.tsx"
     },
     {
@@ -8540,10 +8874,6 @@
       "panel": null,
       "panels": ["chat", "exports", "feedback", "library", "market", "preview", "timeline"],
       "kind": "Button",
-      "label": {
-        "en": "Invite later",
-        "zh": "稍后再邀请"
-      },
       "file": "studio/features/team-flow.tsx"
     },
     {
@@ -8562,10 +8892,6 @@
       "panel": null,
       "panels": ["chat", "exports", "feedback", "library", "market", "preview", "timeline"],
       "kind": "Text",
-      "label": {
-        "en": "One seat more",
-        "zh": "多一个席位"
-      },
       "file": "studio/features/team-flow.tsx"
     },
     {
@@ -8574,8 +8900,8 @@
       "panels": ["chat", "exports", "feedback", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
-        "en": "Go to the team",
-        "zh": "进入组织"
+        "en": "Send %{count} invitations",
+        "zh": "发送 %{count} 份邀请"
       },
       "file": "studio/features/team-flow.tsx"
     },
@@ -8625,14 +8951,14 @@
       "id": "tick-*",
       "panel": null,
       "panels": ["feedback", "market", "preview", "timeline"],
-      "kind": "",
+      "kind": "Hint",
       "file": "studio/features/playbar-ticks.tsx"
     },
     {
       "id": "tick-cluster",
       "panel": null,
       "panels": ["feedback", "market", "preview", "timeline"],
-      "kind": "",
+      "kind": "Hint",
       "file": "studio/features/playbar-ticks.tsx"
     },
     {
@@ -8696,6 +9022,10 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
+      "label": {
+        "en": "Unfold the group",
+        "zh": "展开这个组"
+      },
       "file": "studio/features/timeline-group.tsx"
     },
     {
@@ -8742,10 +9072,6 @@
       "panel": null,
       "panels": ["chat", "library"],
       "kind": "Dialog",
-      "label": {
-        "en": "Some tokens are already here",
-        "zh": "有同名的 token"
-      },
       "file": "studio/features/assets-tokens.tsx"
     },
     {
@@ -8786,6 +9112,10 @@
       "panel": null,
       "panels": ["chat", "library", "preview"],
       "kind": "Button",
+      "label": {
+        "en": "Back to the design system",
+        "zh": "恢复设计系统的值"
+      },
       "file": "studio/features/tokens.tsx"
     },
     {
@@ -8836,10 +9166,6 @@
       "panel": null,
       "panels": ["chat", "library", "preview"],
       "kind": "Segmented",
-      "label": {
-        "en": "New",
-        "zh": "新建"
-      },
       "file": "studio/features/tokens.tsx"
     },
     {
@@ -8885,10 +9211,6 @@
       "id": "toolbar-actions",
       "panel": null,
       "kind": "View",
-      "label": {
-        "en": "Note",
-        "zh": "批注"
-      },
       "file": "studio/features/selection-toolbar.tsx"
     },
     {
@@ -8929,6 +9251,10 @@
       "id": "toolbar-close",
       "panel": null,
       "kind": "IconButton",
+      "label": {
+        "en": "Clear selection",
+        "zh": "取消选中"
+      },
       "file": "studio/features/selection-toolbar.tsx"
     },
     {
@@ -8964,6 +9290,10 @@
       "id": "toolbar-focus",
       "panel": null,
       "kind": "IconButton",
+      "label": {
+        "en": "Show all",
+        "zh": "看全部"
+      },
       "file": "studio/features/selection-toolbar.tsx"
     },
     {
@@ -8976,6 +9306,10 @@
       "id": "toolbar-hide",
       "panel": null,
       "kind": "IconButton",
+      "label": {
+        "en": "Show %{name}",
+        "zh": "显示 %{name}"
+      },
       "file": "studio/features/selection-toolbar.tsx"
     },
     {
@@ -9010,7 +9344,7 @@
       "id": "trim-*",
       "panel": null,
       "panels": ["market", "preview", "timeline"],
-      "kind": "",
+      "kind": "Hint",
       "file": "studio/features/crop-trim.tsx"
     },
     {
@@ -9122,10 +9456,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "View",
-      "label": {
-        "en": "Model",
-        "zh": "模型"
-      },
       "file": "studio/features/usage.tsx"
     },
     {
@@ -9144,10 +9474,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "View",
-      "label": {
-        "en": "Model",
-        "zh": "模型"
-      },
       "file": "studio/features/usage.tsx"
     },
     {
@@ -9162,6 +9488,10 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Button",
+      "label": {
+        "en": "Show recent only",
+        "zh": "只看最近的"
+      },
       "file": "studio/features/usage.tsx"
     },
     {
@@ -9208,10 +9538,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "View",
-      "label": {
-        "en": "Filter projects",
-        "zh": "筛选项目"
-      },
       "file": "studio/features/usage.tsx"
     },
     {
@@ -9237,10 +9563,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "View",
-      "label": {
-        "en": "Saved by the cache",
-        "zh": "缓存省下"
-      },
       "file": "studio/features/usage.tsx"
     },
     {
@@ -9248,10 +9570,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Figure",
-      "label": {
-        "en": "Saved by the cache",
-        "zh": "缓存省下"
-      },
       "file": "studio/features/usage.tsx"
     },
     {
@@ -9259,10 +9577,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Text",
-      "label": {
-        "en": "Model calls",
-        "zh": "模型调用"
-      },
       "file": "studio/features/usage.tsx"
     },
     {
@@ -9270,10 +9584,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "UpMark",
-      "label": {
-        "en": "Compositions that use this one: go up to one",
-        "zh": "用到这个合成的合成：回到其中一个"
-      },
       "file": "studio/features/used-in.tsx"
     },
     {
@@ -9298,7 +9608,7 @@
       "id": "version-*",
       "panel": null,
       "panels": ["chat", "feedback", "library", "market", "preview", "timeline"],
-      "kind": "",
+      "kind": "Hint",
       "file": "studio/features/history.tsx"
     },
     {
@@ -9348,6 +9658,10 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview", "timeline"],
       "kind": "Chip",
+      "label": {
+        "en": "Volume",
+        "zh": "音量"
+      },
       "file": "studio/features/volume.tsx"
     },
     {
@@ -9361,6 +9675,10 @@
       "panel": null,
       "panels": ["chat", "feedback", "library", "market", "preview", "timeline"],
       "kind": "View",
+      "label": {
+        "en": "Side by side",
+        "zh": "并排"
+      },
       "file": "studio/features/compare.tsx"
     },
     {
@@ -9368,10 +9686,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "View",
-      "label": {
-        "en": "Zoom out",
-        "zh": "缩小"
-      },
       "file": "studio/features/preview-zoom.tsx"
     },
     {
@@ -9401,10 +9715,6 @@
       "panel": null,
       "panels": ["chat", "library", "market", "preview"],
       "kind": "Text",
-      "label": {
-        "en": "Zoom in",
-        "zh": "放大"
-      },
       "file": "studio/features/preview-zoom.tsx"
     },
     {
@@ -9432,7 +9742,8 @@
         "en": "Allow",
         "zh": "允许"
       },
-      "file": "studio/features/chat-message.tsx"
+      "file": "studio/features/chat-message.tsx",
+      "features": ["chat-answer"]
     },
     {
       "id": "ask-deny",
@@ -9442,7 +9753,8 @@
         "en": "Deny",
         "zh": "不行"
       },
-      "file": "studio/features/chat-message.tsx"
+      "file": "studio/features/chat-message.tsx",
+      "features": ["chat-answer"]
     },
     {
       "id": "ask-goes-on",
@@ -9462,7 +9774,8 @@
         "en": "Send",
         "zh": "发送"
       },
-      "file": "studio/features/chat-message.tsx"
+      "file": "studio/features/chat-message.tsx",
+      "features": ["chat-answer"]
     },
     {
       "id": "ask-skip",
@@ -9472,16 +9785,13 @@
         "en": "Let the agent decide",
         "zh": "让 Agent 决定"
       },
-      "file": "studio/features/chat-message.tsx"
+      "file": "studio/features/chat-message.tsx",
+      "features": ["chat-answer"]
     },
     {
       "id": "ask-title",
       "panel": "chat",
       "kind": "Text",
-      "label": {
-        "en": "Allow",
-        "zh": "允许"
-      },
       "file": "studio/features/chat-message.tsx"
     },
     {
@@ -9516,13 +9826,15 @@
       "id": "assignments",
       "panel": "chat",
       "kind": "View",
-      "file": "studio/features/assignments.tsx"
+      "file": "studio/features/assignments.tsx",
+      "features": ["chat-orchestration"]
     },
     {
       "id": "back-to-orchestrator",
       "panel": "chat",
       "kind": "Press",
-      "file": "studio/features/assignments.tsx"
+      "file": "studio/features/assignments.tsx",
+      "features": ["chat-orchestration"]
     },
     {
       "id": "before-*",
@@ -9538,7 +9850,8 @@
         "en": "Copy MCP prompt",
         "zh": "复制 MCP 提示词"
       },
-      "file": "studio/features/chat-sessions.tsx"
+      "file": "studio/features/chat-sessions.tsx",
+      "features": ["chat-external-agent"]
     },
     {
       "id": "chat-drop-cover",
@@ -9550,10 +9863,6 @@
       "id": "chat-empty",
       "panel": "chat",
       "kind": "Scroll",
-      "label": {
-        "en": "Your taste, agent-made.",
-        "zh": "你的品味，Agent 来做。"
-      },
       "file": "studio/features/chat.tsx"
     },
     {
@@ -9582,7 +9891,8 @@
         "en": "Add files (or drop them anywhere on the conversation, or paste)",
         "zh": "添加文件（也可以拖到对话里任何地方，或直接粘贴）"
       },
-      "file": "studio/features/chat-sessions.tsx"
+      "file": "studio/features/chat-sessions.tsx",
+      "features": ["chat-ask"]
     },
     {
       "id": "composer-area",
@@ -9598,22 +9908,20 @@
         "en": "Mention assets, elements, feedback",
         "zh": "提到素材、组件、反馈"
       },
-      "file": "studio/features/chat.tsx"
+      "file": "studio/features/chat.tsx",
+      "features": ["chat-ask"]
     },
     {
       "id": "composer-box",
       "panel": "chat",
       "kind": "View",
-      "file": "studio/features/chat.tsx"
+      "file": "studio/features/chat.tsx",
+      "features": ["chat-ask"]
     },
     {
       "id": "composer-drop-zone",
       "panel": "chat",
       "kind": "View",
-      "label": {
-        "en": "Not now",
-        "zh": "不用了"
-      },
       "file": "studio/features/chat.tsx"
     },
     {
@@ -9630,7 +9938,8 @@
         "en": "Use a skill",
         "zh": "用技能"
       },
-      "file": "studio/features/chat.tsx"
+      "file": "studio/features/chat.tsx",
+      "features": ["chat-ask"]
     },
     {
       "id": "composer-view-only",
@@ -9648,7 +9957,8 @@
       "id": "context-breakdown",
       "panel": "chat",
       "kind": "View",
-      "file": "studio/features/context-ring.tsx"
+      "file": "studio/features/context-ring.tsx",
+      "features": ["chat-context"]
     },
     {
       "id": "context-cost",
@@ -9666,7 +9976,8 @@
       "id": "context-ring",
       "panel": "chat",
       "kind": "ContextRing",
-      "file": "studio/features/chat.tsx"
+      "file": "studio/features/chat.tsx",
+      "features": ["chat-context"]
     },
     {
       "id": "context-tool-*",
@@ -9745,12 +10056,13 @@
     {
       "id": "engine-pick",
       "panel": "chat",
-      "kind": "",
+      "kind": "ModelMenu",
       "label": {
         "en": "Answering model",
         "zh": "回答的模型"
       },
-      "file": "studio/features/chat.tsx"
+      "file": "studio/features/chat.tsx",
+      "features": ["chat-ask"]
     },
     {
       "id": "later-*",
@@ -9778,7 +10090,8 @@
         "en": "New chat",
         "zh": "新对话"
       },
-      "file": "studio/features/chat-sessions.tsx"
+      "file": "studio/features/chat-sessions.tsx",
+      "features": ["chat-sessions"]
     },
     {
       "id": "new-orchestrator",
@@ -9788,7 +10101,8 @@
         "en": "New orchestrator",
         "zh": "新建编排"
       },
-      "file": "studio/features/assignments.tsx"
+      "file": "studio/features/assignments.tsx",
+      "features": ["chat-orchestration"]
     },
     {
       "id": "option-*",
@@ -9838,7 +10152,8 @@
       "id": "question-answer",
       "panel": "chat",
       "kind": "Text",
-      "file": "studio/features/chat-message.tsx"
+      "file": "studio/features/chat-message.tsx",
+      "features": ["chat-answer"]
     },
     {
       "id": "quote-*",
@@ -9848,7 +10163,8 @@
         "en": "Quote this message",
         "zh": "引用这条消息"
       },
-      "file": "studio/features/chat-message.tsx"
+      "file": "studio/features/chat-message.tsx",
+      "features": ["chat-changes"]
     },
     {
       "id": "quote-moment",
@@ -9871,7 +10187,7 @@
     {
       "id": "reply-model",
       "panel": "chat",
-      "kind": "",
+      "kind": "Hint",
       "file": "studio/features/chat-message.tsx"
     },
     {
@@ -9890,10 +10206,6 @@
       "id": "reply-streaming",
       "panel": "chat",
       "kind": "View",
-      "label": {
-        "en": "Answering…",
-        "zh": "正在回答…"
-      },
       "file": "studio/features/chat-message.tsx"
     },
     {
@@ -9918,16 +10230,16 @@
       "id": "reports",
       "panel": "chat",
       "kind": "View",
-      "label": {
-        "en": "Reports",
-        "zh": "汇报"
-      },
       "file": "studio/features/assignments.tsx"
     },
     {
       "id": "resolve-assignment",
       "panel": "chat",
       "kind": "Button",
+      "label": {
+        "en": "Reopen",
+        "zh": "重新打开"
+      },
       "file": "studio/features/assignments.tsx"
     },
     {
@@ -9946,7 +10258,8 @@
       "id": "send",
       "panel": "chat",
       "kind": "IconButton",
-      "file": "studio/features/held.tsx"
+      "file": "studio/features/held.tsx",
+      "features": ["chat-ask"]
     },
     {
       "id": "session-*",
@@ -9958,11 +10271,8 @@
       "id": "session-list",
       "panel": "chat",
       "kind": "Scroll",
-      "label": {
-        "en": "No chats yet",
-        "zh": "还没有对话"
-      },
-      "file": "studio/features/chat-sessions.tsx"
+      "file": "studio/features/chat-sessions.tsx",
+      "features": ["chat-sessions"]
     },
     {
       "id": "session-menu-*",
@@ -9978,7 +10288,8 @@
         "en": "Search chats",
         "zh": "搜索对话"
       },
-      "file": "studio/features/chat-sessions.tsx"
+      "file": "studio/features/chat-sessions.tsx",
+      "features": ["chat-sessions"]
     },
     {
       "id": "session-title",
@@ -9998,7 +10309,8 @@
         "en": "All chats",
         "zh": "所有对话"
       },
-      "file": "studio/features/chat-sessions.tsx"
+      "file": "studio/features/chat-sessions.tsx",
+      "features": ["chat-sessions"]
     },
     {
       "id": "starter-market-list",
@@ -10020,10 +10332,6 @@
       "id": "starter-row-assets",
       "panel": "chat",
       "kind": "Icon",
-      "label": {
-        "en": "%{kind}: %{text}",
-        "zh": "%{kind}：%{text}"
-      },
       "file": "studio/features/starters.tsx"
     },
     {
@@ -10046,11 +10354,18 @@
       "id": "starters-actions",
       "panel": "chat",
       "kind": "View",
-      "label": {
-        "en": "Try an example",
-        "zh": "试试案例"
-      },
       "file": "studio/features/starters.tsx"
+    },
+    {
+      "id": "starters-learn",
+      "panel": "chat",
+      "kind": "Button",
+      "label": {
+        "en": "What can MOGA do?",
+        "zh": "了解 MOGA 能做什么"
+      },
+      "file": "studio/features/starters.tsx",
+      "features": ["chat-starters"]
     },
     {
       "id": "starters-try",
@@ -10060,7 +10375,8 @@
         "en": "Try an example",
         "zh": "试试案例"
       },
-      "file": "studio/features/starters.tsx"
+      "file": "studio/features/starters.tsx",
+      "features": ["chat-starters"]
     },
     {
       "id": "starters-tutorial",
@@ -10070,7 +10386,8 @@
         "en": "Watch the tutorial",
         "zh": "查看演示教程"
       },
-      "file": "studio/features/starters.tsx"
+      "file": "studio/features/starters.tsx",
+      "features": ["chat-starters"]
     },
     {
       "id": "stop",
@@ -10080,7 +10397,8 @@
         "en": "Stop",
         "zh": "停止"
       },
-      "file": "studio/features/held.tsx"
+      "file": "studio/features/held.tsx",
+      "features": ["chat-ask"]
     },
     {
       "id": "suggestions",
@@ -10092,6 +10410,10 @@
       "id": "tab-context",
       "panel": "chat",
       "kind": "Chip",
+      "label": {
+        "en": "Looking at %{name}",
+        "zh": "正在看 %{name}"
+      },
       "file": "studio/features/chat.tsx"
     },
     {
@@ -10198,7 +10520,8 @@
         "en": "Hide before and after",
         "zh": "收起前后对比"
       },
-      "file": "studio/features/turn-compare.tsx"
+      "file": "studio/features/turn-compare.tsx",
+      "features": ["chat-changes"]
     },
     {
       "id": "turn-frames-film",
@@ -10208,12 +10531,17 @@
         "en": "Whole film",
         "zh": "全片"
       },
-      "file": "studio/features/turn-compare.tsx"
+      "file": "studio/features/turn-compare.tsx",
+      "features": ["chat-changes"]
     },
     {
       "id": "turn-frames-play",
       "panel": "chat",
       "kind": "IconButton",
+      "label": {
+        "en": "Pause",
+        "zh": "暂停"
+      },
       "file": "studio/features/turn-compare.tsx"
     },
     {
@@ -10226,10 +10554,6 @@
       "id": "turn-look",
       "panel": "chat",
       "kind": "Segmented",
-      "label": {
-        "en": "Whole film",
-        "zh": "全片"
-      },
       "file": "studio/features/turn-compare.tsx"
     },
     {
@@ -10240,7 +10564,8 @@
         "en": "Before and after · %{n} changes",
         "zh": "看前后对比 · %{n} 处改动"
       },
-      "file": "studio/features/turn-compare.tsx"
+      "file": "studio/features/turn-compare.tsx",
+      "features": ["chat-changes"]
     },
     {
       "id": "turn-part-*",
@@ -10252,11 +10577,8 @@
       "id": "withdraw-*",
       "panel": "chat",
       "kind": "Press",
-      "label": {
-        "en": "Take back",
-        "zh": "撤回"
-      },
-      "file": "studio/features/held.tsx"
+      "file": "studio/features/held.tsx",
+      "features": ["chat-changes"]
     },
     {
       "id": "export-clear",
@@ -10266,7 +10588,8 @@
         "en": "Clear finished",
         "zh": "清除已结束"
       },
-      "file": "studio/features/export-pane.tsx"
+      "file": "studio/features/export-pane.tsx",
+      "features": ["export-queue"]
     },
     {
       "id": "export-detail-*",
@@ -10278,6 +10601,10 @@
       "id": "export-details-*",
       "panel": "exports",
       "kind": "IconButton",
+      "label": {
+        "en": "Hide settings",
+        "zh": "收起导出设置"
+      },
       "file": "studio/features/export-pane.tsx"
     },
     {
@@ -10316,11 +10643,8 @@
       "id": "export-list",
       "panel": "exports",
       "kind": "View",
-      "label": {
-        "en": "Exporting",
-        "zh": "正在导出"
-      },
-      "file": "studio/features/export-pane.tsx"
+      "file": "studio/features/export-pane.tsx",
+      "features": ["export-queue"]
     },
     {
       "id": "export-offer-asset",
@@ -10330,7 +10654,8 @@
         "en": "Export this element",
         "zh": "导出这个元素"
       },
-      "file": "studio/features/export-pane.tsx"
+      "file": "studio/features/export-pane.tsx",
+      "features": ["export-part"]
     },
     {
       "id": "export-offer-component",
@@ -10340,7 +10665,8 @@
         "en": "Package the code layer",
         "zh": "打包代码层"
       },
-      "file": "studio/features/export-pane.tsx"
+      "file": "studio/features/export-pane.tsx",
+      "features": ["export-part"]
     },
     {
       "id": "export-offer-layer",
@@ -10350,7 +10676,8 @@
         "en": "Transparent video of this layer",
         "zh": "这个图层的透明视频"
       },
-      "file": "studio/features/export-pane.tsx"
+      "file": "studio/features/export-pane.tsx",
+      "features": ["export-part"]
     },
     {
       "id": "export-offer-render",
@@ -10366,7 +10693,8 @@
         "en": "Render video",
         "zh": "渲染视频"
       },
-      "file": "studio/features/export-pane.tsx"
+      "file": "studio/features/export-pane.tsx",
+      "features": ["export-render"]
     },
     {
       "id": "export-offer-settings",
@@ -10376,7 +10704,8 @@
         "en": "Settings…",
         "zh": "设置…"
       },
-      "file": "studio/features/export-pane.tsx"
+      "file": "studio/features/export-pane.tsx",
+      "features": ["export-render"]
     },
     {
       "id": "export-offer-specs",
@@ -10388,20 +10717,12 @@
       "id": "export-offers",
       "panel": "exports",
       "kind": "View",
-      "label": {
-        "en": "Nothing exported yet",
-        "zh": "还没有导出"
-      },
       "file": "studio/features/export-pane.tsx"
     },
     {
       "id": "export-progress-*",
       "panel": "exports",
       "kind": "LinearProgress",
-      "label": {
-        "en": "Stop",
-        "zh": "停止"
-      },
       "file": "studio/features/export-pane.tsx"
     },
     {
@@ -10412,7 +10733,8 @@
         "en": "Export again",
         "zh": "重新导出"
       },
-      "file": "studio/features/export-pane.tsx"
+      "file": "studio/features/export-pane.tsx",
+      "features": ["export-queue"]
     },
     {
       "id": "export-row-*",
@@ -10428,7 +10750,8 @@
         "en": "Show in folder",
         "zh": "在文件夹中显示"
       },
-      "file": "studio/features/export-pane.tsx"
+      "file": "studio/features/export-pane.tsx",
+      "features": ["export-queue"]
     },
     {
       "id": "export-stop-*",
@@ -10438,16 +10761,13 @@
         "en": "Stop",
         "zh": "停止"
       },
-      "file": "studio/features/export-pane.tsx"
+      "file": "studio/features/export-pane.tsx",
+      "features": ["export-queue"]
     },
     {
       "id": "exports-actions",
       "panel": "exports",
       "kind": "View",
-      "label": {
-        "en": "Render this composition",
-        "zh": "渲染当前合成"
-      },
       "file": "studio/features/export-pane.tsx"
     },
     {
@@ -10458,7 +10778,8 @@
         "en": "Render this composition",
         "zh": "渲染当前合成"
       },
-      "file": "studio/features/export-pane.tsx"
+      "file": "studio/features/export-pane.tsx",
+      "features": ["export-render"]
     },
     {
       "id": "feedback-about-pick",
@@ -10468,7 +10789,8 @@
         "en": "Only about what is picked",
         "zh": "只看和选中有关的"
       },
-      "file": "studio/features/feedback-panel.tsx"
+      "file": "studio/features/feedback-panel.tsx",
+      "features": ["feedback-list"]
     },
     {
       "id": "feedback-author-*",
@@ -10490,27 +10812,21 @@
       "id": "feedback-authors",
       "panel": "feedback",
       "kind": "View",
-      "label": {
-        "en": "Everyone",
-        "zh": "所有人"
-      },
       "file": "studio/features/feedback-panel.tsx"
     },
     {
       "id": "feedback-filter",
       "panel": "feedback",
       "kind": "Segmented",
-      "label": {
-        "en": "Everyone",
-        "zh": "所有人"
-      },
-      "file": "studio/features/feedback-panel.tsx"
+      "file": "studio/features/feedback-panel.tsx",
+      "features": ["feedback-list"]
     },
     {
       "id": "feedback-list",
       "panel": "feedback",
       "kind": "Scroll",
-      "file": "studio/features/feedback-panel.tsx"
+      "file": "studio/features/feedback-panel.tsx",
+      "features": ["feedback-list"]
     },
     {
       "id": "feedback-none",
@@ -10542,7 +10858,8 @@
         "en": "Search",
         "zh": "搜索"
       },
-      "file": "studio/features/assets.tsx"
+      "file": "studio/features/assets.tsx",
+      "features": ["library-find"]
     },
     {
       "id": "browser",
@@ -10574,7 +10891,8 @@
         "en": "Quote %{kind} %{title} in the chat",
         "zh": "在对话里引用%{kind} %{title}"
       },
-      "file": "studio/features/assets.tsx"
+      "file": "studio/features/assets.tsx",
+      "features": ["library-pick"]
     },
     {
       "id": "cloud-chip-*",
@@ -10594,7 +10912,8 @@
         "en": "Add",
         "zh": "加入"
       },
-      "file": "studio/features/assets.tsx"
+      "file": "studio/features/assets.tsx",
+      "features": ["library-codebase"]
     },
     {
       "id": "codebase-path",
@@ -10604,13 +10923,15 @@
         "en": "Codebase or website",
         "zh": "代码库或网站"
       },
-      "file": "studio/features/assets.tsx"
+      "file": "studio/features/assets.tsx",
+      "features": ["library-codebase"]
     },
     {
       "id": "folder-up",
       "panel": "library",
       "kind": "Press",
-      "file": "studio/features/assets.tsx"
+      "file": "studio/features/assets.tsx",
+      "features": ["library-folders"]
     },
     {
       "id": "import",
@@ -10620,29 +10941,31 @@
         "en": "Add assets",
         "zh": "添加素材"
       },
-      "file": "studio/features/assets.tsx"
+      "file": "studio/features/assets.tsx",
+      "features": ["library-import"]
     },
     {
       "id": "import-*-*",
       "panel": "library",
       "kind": "Button",
+      "label": {
+        "en": "Importing…",
+        "zh": "导入中…"
+      },
       "file": "studio/features/assets.tsx"
     },
     {
       "id": "library-actions",
       "panel": "library",
       "kind": "View",
-      "label": {
-        "en": "Add assets",
-        "zh": "添加素材"
-      },
       "file": "studio/features/assets.tsx"
     },
     {
       "id": "library-drop",
       "panel": "library",
       "kind": "View",
-      "file": "studio/features/assets.tsx"
+      "file": "studio/features/assets.tsx",
+      "features": ["library-import"]
     },
     {
       "id": "library-drop-hint",
@@ -10692,7 +11015,8 @@
         "en": "Move %{title} to a folder",
         "zh": "把 %{title} 移动到文件夹"
       },
-      "file": "studio/features/assets.tsx"
+      "file": "studio/features/assets.tsx",
+      "features": ["library-folders"]
     },
     {
       "id": "new-*-*",
@@ -10712,7 +11036,8 @@
         "en": "New composition…",
         "zh": "新建合成…"
       },
-      "file": "studio/features/assets.tsx"
+      "file": "studio/features/assets.tsx",
+      "features": ["library-new-composition"]
     },
     {
       "id": "new-folder",
@@ -10722,7 +11047,8 @@
         "en": "New folder",
         "zh": "新建文件夹"
       },
-      "file": "studio/features/assets.tsx"
+      "file": "studio/features/assets.tsx",
+      "features": ["library-folders"]
     },
     {
       "id": "open-*-*",
@@ -10738,11 +11064,8 @@
       "id": "picked-bar",
       "panel": "library",
       "kind": "View",
-      "label": {
-        "en": "%{n} selected",
-        "zh": "选了 %{n} 个"
-      },
-      "file": "studio/features/assets.tsx"
+      "file": "studio/features/assets.tsx",
+      "features": ["library-pick"]
     },
     {
       "id": "picked-cite",
@@ -10752,7 +11075,8 @@
         "en": "Quote these %{n} in the chat",
         "zh": "在对话里引用这 %{n} 个"
       },
-      "file": "studio/features/assets.tsx"
+      "file": "studio/features/assets.tsx",
+      "features": ["library-pick"]
     },
     {
       "id": "picked-clear",
@@ -10762,7 +11086,8 @@
         "en": "Clear selection",
         "zh": "不选了"
       },
-      "file": "studio/features/assets.tsx"
+      "file": "studio/features/assets.tsx",
+      "features": ["library-pick"]
     },
     {
       "id": "picked-clear-theirs",
@@ -10782,7 +11107,8 @@
         "en": "Import %{n}",
         "zh": "导入 %{n} 个"
       },
-      "file": "studio/features/assets.tsx"
+      "file": "studio/features/assets.tsx",
+      "features": ["library-pick"]
     },
     {
       "id": "picked-move",
@@ -10792,16 +11118,13 @@
         "en": "Move these %{n} to a folder",
         "zh": "把这 %{n} 个移动到文件夹"
       },
-      "file": "studio/features/assets.tsx"
+      "file": "studio/features/assets.tsx",
+      "features": ["library-pick"]
     },
     {
       "id": "picked-theirs",
       "panel": "library",
       "kind": "View",
-      "label": {
-        "en": "%{n} selected",
-        "zh": "选了 %{n} 个"
-      },
       "file": "studio/features/assets.tsx"
     },
     {
@@ -10814,6 +11137,10 @@
       "id": "row-*-*",
       "panel": "library",
       "kind": "TileRow",
+      "label": {
+        "en": "%{title}, %{kind}",
+        "zh": "%{title}，%{kind}"
+      },
       "file": "studio/features/assets.tsx"
     },
     {
@@ -10882,10 +11209,6 @@
       "id": "market-detail-facts",
       "panel": "market",
       "kind": "View",
-      "label": {
-        "en": "Version %{v}",
-        "zh": "版本 %{v}"
-      },
       "file": "studio/features/market-detail.tsx"
     },
     {
@@ -10896,7 +11219,8 @@
         "en": "%{n} favorites",
         "zh": "%{n} 人收藏"
       },
-      "file": "studio/features/market-detail.tsx"
+      "file": "studio/features/market-detail.tsx",
+      "features": ["market-detail"]
     },
     {
       "id": "market-detail-item-grid",
@@ -10908,20 +11232,13 @@
       "id": "market-detail-items",
       "panel": "market",
       "kind": "View",
-      "label": {
-        "en": "What's inside",
-        "zh": "包含的内容"
-      },
-      "file": "studio/features/market-detail.tsx"
+      "file": "studio/features/market-detail.tsx",
+      "features": ["market-detail"]
     },
     {
       "id": "market-detail-license",
       "panel": "market",
       "kind": "Chip",
-      "label": {
-        "en": "%{n} downloads",
-        "zh": "%{n} 次下载"
-      },
       "file": "studio/features/market-detail.tsx"
     },
     {
@@ -10950,7 +11267,8 @@
         "en": "Share",
         "zh": "分享"
       },
-      "file": "studio/features/market-detail.tsx"
+      "file": "studio/features/market-detail.tsx",
+      "features": ["market-detail"]
     },
     {
       "id": "market-detail-stage",
@@ -10974,10 +11292,6 @@
       "id": "market-found-items",
       "panel": "market",
       "kind": "View",
-      "label": {
-        "en": "Single items",
-        "zh": "单个素材"
-      },
       "file": "studio/features/market.tsx"
     },
     {
@@ -10990,17 +11304,15 @@
       "id": "market-kind-*",
       "panel": "market",
       "kind": "Chip",
-      "label": {
-        "en": "Publish this project",
-        "zh": "发布这个工程"
-      },
-      "file": "studio/features/market.tsx"
+      "file": "studio/features/market.tsx",
+      "features": ["market-browse"]
     },
     {
       "id": "market-list",
       "panel": "market",
       "kind": "Scroll",
-      "file": "studio/features/market.tsx"
+      "file": "studio/features/market.tsx",
+      "features": ["market-browse"]
     },
     {
       "id": "market-publish-project",
@@ -11010,7 +11322,8 @@
         "en": "Publish this project",
         "zh": "发布这个工程"
       },
-      "file": "studio/features/market.tsx"
+      "file": "studio/features/market.tsx",
+      "features": ["market-publish"]
     },
     {
       "id": "market-search",
@@ -11020,7 +11333,8 @@
         "en": "Search the Marketplace",
         "zh": "搜索素材市场"
       },
-      "file": "studio/features/market.tsx"
+      "file": "studio/features/market.tsx",
+      "features": ["market-browse"]
     },
     {
       "id": "market-sort",
@@ -11030,7 +11344,8 @@
       "label": {
         "en": "Sort",
         "zh": "排序"
-      }
+      },
+      "features": ["market-browse"]
     },
     {
       "id": "market-tags",
@@ -11042,16 +11357,16 @@
       "id": "*-editing",
       "panel": "preview",
       "kind": "View",
-      "label": {
-        "en": "Editing",
-        "zh": "在改"
-      },
       "file": "studio/features/presence-rows.tsx"
     },
     {
       "id": "bake-play",
       "panel": "preview",
       "kind": "IconButton",
+      "label": {
+        "en": "Stop baking",
+        "zh": "停止烘焙"
+      },
       "file": "studio/features/bake-play.tsx"
     },
     {
@@ -11089,21 +11404,13 @@
     {
       "id": "batch-leave-hint",
       "panel": "preview",
-      "kind": "",
-      "label": {
-        "en": "Outside agent",
-        "zh": "外部 Agent"
-      },
+      "kind": "Hint",
       "file": "studio/features/hand-feedback.tsx"
     },
     {
       "id": "batch-list",
       "panel": "preview",
       "kind": "Scroll",
-      "label": {
-        "en": "No notes sent yet",
-        "zh": "还没有发送过批注"
-      },
       "file": "studio/features/hand-feedback.tsx"
     },
     {
@@ -11115,7 +11422,11 @@
     {
       "id": "batch-row-*",
       "panel": "preview",
-      "kind": "",
+      "kind": "IconButton",
+      "label": {
+        "en": "Delete this note",
+        "zh": "删除这条批注"
+      },
       "file": "studio/features/hand-feedback.tsx"
     },
     {
@@ -11136,13 +11447,15 @@
         "en": "Outside agent",
         "zh": "外部 Agent"
       },
-      "file": "studio/features/hand-feedback.tsx"
+      "file": "studio/features/hand-feedback.tsx",
+      "features": ["preview-comment"]
     },
     {
       "id": "batch-tab",
       "panel": "preview",
       "kind": "Segmented",
-      "file": "studio/features/hand-feedback.tsx"
+      "file": "studio/features/hand-feedback.tsx",
+      "features": ["preview-comment"]
     },
     {
       "id": "batch-to-chat",
@@ -11152,13 +11465,15 @@
         "en": "Built-in agent",
         "zh": "内置 Agent"
       },
-      "file": "studio/features/hand-feedback.tsx"
+      "file": "studio/features/hand-feedback.tsx",
+      "features": ["preview-comment"]
     },
     {
       "id": "clock",
       "panel": "preview",
       "kind": "Input",
-      "file": "studio/features/preview-clock.tsx"
+      "file": "studio/features/preview-clock.tsx",
+      "features": ["preview-play"]
     },
     {
       "id": "clock-chip",
@@ -11180,7 +11495,8 @@
         "en": "Close %{name}",
         "zh": "关闭 %{name}"
       },
-      "file": "studio/features/tabs.tsx"
+      "file": "studio/features/tabs.tsx",
+      "features": ["preview-tabs"]
     },
     {
       "id": "comment-frame",
@@ -11190,15 +11506,16 @@
         "en": "Comment",
         "zh": "批注"
       },
-      "file": "studio/features/item-notes.tsx"
+      "file": "studio/features/item-notes.tsx",
+      "features": ["preview-comment"]
     },
     {
       "id": "comment-frame-hint",
       "panel": "preview",
-      "kind": "",
+      "kind": "Hint",
       "label": {
-        "en": "Comment",
-        "zh": "批注"
+        "en": "Comment on what this tab shows, as a whole, at this moment (%{keys})",
+        "zh": "批注这个标签页里的对象（整体），在当前时刻（%{keys}）"
       },
       "file": "studio/features/item-notes.tsx"
     },
@@ -11216,16 +11533,13 @@
         "en": "All of them together",
         "zh": "全部一起看"
       },
-      "file": "studio/features/compare-edits.tsx"
+      "file": "studio/features/compare-edits.tsx",
+      "features": ["preview-compare"]
     },
     {
       "id": "compare-edits",
       "panel": "preview",
       "kind": "Scroll",
-      "label": {
-        "en": "All of them together",
-        "zh": "全部一起看"
-      },
       "file": "studio/features/compare-edits.tsx"
     },
     {
@@ -11256,6 +11570,10 @@
       "id": "element-adjust-*",
       "panel": "preview",
       "kind": "IconButton",
+      "label": {
+        "en": "Fold the values",
+        "zh": "收起参数"
+      },
       "file": "studio/features/tab-elements.tsx"
     },
     {
@@ -11284,7 +11602,8 @@
         "en": "Only what this version changed",
         "zh": "只看这个版本改动的"
       },
-      "file": "studio/features/tab-elements.tsx"
+      "file": "studio/features/tab-elements.tsx",
+      "features": ["preview-elements"]
     },
     {
       "id": "element-diff-rest",
@@ -11308,13 +11627,15 @@
       "id": "element-list",
       "panel": "preview",
       "kind": "View",
-      "file": "studio/features/tab-elements.tsx"
+      "file": "studio/features/tab-elements.tsx",
+      "features": ["preview-elements"]
     },
     {
       "id": "element-list-toggle",
       "panel": "preview",
       "kind": "Press",
-      "file": "studio/features/tab-elements.tsx"
+      "file": "studio/features/tab-elements.tsx",
+      "features": ["preview-elements"]
     },
     {
       "id": "element-menu-*",
@@ -11340,7 +11661,8 @@
         "en": "Open %{name} in a tab",
         "zh": "在标签页中打开 %{name}"
       },
-      "file": "studio/features/tab-elements.tsx"
+      "file": "studio/features/tab-elements.tsx",
+      "features": ["preview-elements"]
     },
     {
       "id": "element-presence-*",
@@ -11363,7 +11685,7 @@
     {
       "id": "element-row-*",
       "panel": "preview",
-      "kind": "",
+      "kind": "Hint",
       "file": "studio/features/tab-elements.tsx"
     },
     {
@@ -11380,13 +11702,19 @@
         "en": "Go to the start of %{name}",
         "zh": "跳到 %{name} 的开始帧"
       },
-      "file": "studio/features/tab-elements.tsx"
+      "file": "studio/features/tab-elements.tsx",
+      "features": ["preview-elements"]
     },
     {
       "id": "follow-toggle",
       "panel": "preview",
       "kind": "IconButton",
-      "file": "studio/features/follow.tsx"
+      "label": {
+        "en": "You took over the preview: following waits for your next message. Press to follow again",
+        "zh": "你动了预览，跟随会等到你下一条消息。按一下继续跟随"
+      },
+      "file": "studio/features/follow.tsx",
+      "features": ["preview-follow"]
     },
     {
       "id": "hand-feedback",
@@ -11418,13 +11746,15 @@
         "en": "History",
         "zh": "历史"
       },
-      "file": "studio/features/history-popover.tsx"
+      "file": "studio/features/history-popover.tsx",
+      "features": ["preview-history"]
     },
     {
       "id": "history-popup",
       "panel": "preview",
       "kind": "View",
-      "file": "studio/features/history-popover.tsx"
+      "file": "studio/features/history-popover.tsx",
+      "features": ["preview-history"]
     },
     {
       "id": "history-scope",
@@ -11460,12 +11790,17 @@
       "id": "lasso",
       "panel": "preview",
       "kind": "Outline",
-      "file": "studio/features/preview.tsx"
+      "file": "studio/features/preview.tsx",
+      "features": ["preview-pick"]
     },
     {
       "id": "layer-source",
       "panel": "preview",
       "kind": "IconButton",
+      "label": {
+        "en": "Show the preview",
+        "zh": "查看预览"
+      },
       "file": "studio/features/preview.tsx"
     },
     {
@@ -11478,7 +11813,12 @@
       "id": "loop",
       "panel": "preview",
       "kind": "IconButton",
-      "file": "studio/features/play-options.tsx"
+      "label": {
+        "en": "Loop: on. Turn off",
+        "zh": "循环播放：开。点按关闭"
+      },
+      "file": "studio/features/play-options.tsx",
+      "features": ["preview-play"]
     },
     {
       "id": "market-preview-close",
@@ -11500,7 +11840,8 @@
       "id": "marquee",
       "panel": "preview",
       "kind": "Box",
-      "file": "studio/features/picture-region.tsx"
+      "file": "studio/features/picture-region.tsx",
+      "features": ["preview-pick"]
     },
     {
       "id": "media-chip-progress",
@@ -11530,10 +11871,6 @@
       "id": "media-wait-progress",
       "panel": "preview",
       "kind": "LinearProgress",
-      "label": {
-        "en": "It plays here once it is in.",
-        "zh": "下载完就在这里播放。"
-      },
       "file": "studio/features/preview-media.tsx"
     },
     {
@@ -11588,7 +11925,8 @@
         "en": "Open a composition, asset or reference",
         "zh": "打开合成、素材或参考"
       },
-      "file": "studio/features/tabs.tsx"
+      "file": "studio/features/tabs.tsx",
+      "features": ["preview-tabs"]
     },
     {
       "id": "panel-preview",
@@ -11612,7 +11950,8 @@
       "id": "pick-tool",
       "panel": "preview",
       "kind": "Segmented",
-      "file": "studio/features/preview-pick.tsx"
+      "file": "studio/features/preview-pick.tsx",
+      "features": ["preview-pick"]
     },
     {
       "id": "picked-box-*",
@@ -11666,7 +12005,12 @@
       "id": "play",
       "panel": "preview",
       "kind": "IconButton",
-      "file": "studio/features/preview.tsx"
+      "label": {
+        "en": "Pause",
+        "zh": "暂停"
+      },
+      "file": "studio/features/preview.tsx",
+      "features": ["preview-play"]
     },
     {
       "id": "playbar-redo",
@@ -11676,7 +12020,8 @@
         "en": "Redo",
         "zh": "重做"
       },
-      "file": "studio/features/preview.tsx"
+      "file": "studio/features/preview.tsx",
+      "features": ["preview-play"]
     },
     {
       "id": "playbar-undo",
@@ -11686,16 +12031,13 @@
         "en": "Undo",
         "zh": "撤回"
       },
-      "file": "studio/features/preview.tsx"
+      "file": "studio/features/preview.tsx",
+      "features": ["preview-play"]
     },
     {
       "id": "preview-around",
       "panel": "preview",
       "kind": "View",
-      "label": {
-        "en": "No compositions in this project yet",
-        "zh": "这个工程还没有合成"
-      },
       "file": "studio/features/preview.tsx"
     },
     {
@@ -11708,26 +12050,20 @@
       "id": "preview-motion",
       "panel": "preview",
       "kind": "Segmented",
-      "label": {
-        "en": "Preview resolution",
-        "zh": "预览分辨率"
-      },
-      "file": "studio/features/preview-quality-menu.tsx"
+      "file": "studio/features/preview-quality-menu.tsx",
+      "features": ["preview-quality"]
     },
     {
       "id": "preview-quality",
       "panel": "preview",
       "kind": "View",
-      "file": "studio/features/preview-quality-menu.tsx"
+      "file": "studio/features/preview-quality-menu.tsx",
+      "features": ["preview-quality"]
     },
     {
       "id": "preview-quality-panel",
       "panel": "preview",
       "kind": "View",
-      "label": {
-        "en": "Motion blur in the preview",
-        "zh": "预览运动模糊"
-      },
       "file": "studio/features/preview-quality-menu.tsx"
     },
     {
@@ -11744,17 +12080,15 @@
         "en": "Preview resolution",
         "zh": "预览分辨率"
       },
-      "file": "studio/features/preview-quality-menu.tsx"
+      "file": "studio/features/preview-quality-menu.tsx",
+      "features": ["preview-quality"]
     },
     {
       "id": "preview-tools",
       "panel": "preview",
       "kind": "View",
-      "label": {
-        "en": "Selection tools",
-        "zh": "选择工具"
-      },
-      "file": "studio/features/preview-tools.tsx"
+      "file": "studio/features/preview-tools.tsx",
+      "features": ["preview-pick"]
     },
     {
       "id": "preview-tools-inline",
@@ -11766,10 +12100,6 @@
       "id": "preview-tools-panel",
       "panel": "preview",
       "kind": "View",
-      "label": {
-        "en": "Clicking the frame",
-        "zh": "点击画面时"
-      },
       "file": "studio/features/preview-tools.tsx"
     },
     {
@@ -11794,10 +12124,6 @@
       "id": "revert-conflicts",
       "panel": "preview",
       "kind": "Dialog",
-      "label": {
-        "en": "Changed again since",
-        "zh": "后来又改过"
-      },
       "file": "studio/features/element-revert.tsx"
     },
     {
@@ -11850,7 +12176,8 @@
       "id": "stage-frame",
       "panel": "preview",
       "kind": "View",
-      "file": "studio/features/stage-frame.tsx"
+      "file": "studio/features/stage-frame.tsx",
+      "features": ["preview-pick"]
     },
     {
       "id": "stage-progress",
@@ -11871,7 +12198,11 @@
     {
       "id": "stage-refreshing",
       "panel": "preview",
-      "kind": "",
+      "kind": "Hint",
+      "label": {
+        "en": "Updating the preview…",
+        "zh": "正在更新预览…"
+      },
       "file": "studio/features/stage-refresh.tsx"
     },
     {
@@ -11906,6 +12237,10 @@
       "id": "tab-*-*",
       "panel": "preview",
       "kind": "View",
+      "label": {
+        "en": "Close %{name}",
+        "zh": "关闭 %{name}"
+      },
       "file": "studio/features/tabs.tsx"
     },
     {
@@ -11948,7 +12283,8 @@
       "id": "tab-strip",
       "panel": "preview",
       "kind": "Scroll",
-      "file": "studio/features/tabs.tsx"
+      "file": "studio/features/tabs.tsx",
+      "features": ["preview-tabs"]
     },
     {
       "id": "tabs-handle",
@@ -12060,12 +12396,13 @@
         "en": "New",
         "zh": "新建"
       },
-      "file": "studio/features/timeline-add.tsx"
+      "file": "studio/features/timeline-add.tsx",
+      "features": ["timeline-layers"]
     },
     {
       "id": "timeline-cache-*",
       "panel": "timeline",
-      "kind": "",
+      "kind": "Hint",
       "file": "studio/features/timeline-ruler.tsx"
     },
     {
@@ -12096,7 +12433,8 @@
       "id": "timeline-curves",
       "panel": "timeline",
       "kind": "View",
-      "file": "studio/features/timeline-curves.tsx"
+      "file": "studio/features/timeline-curves.tsx",
+      "features": ["timeline-curves"]
     },
     {
       "id": "timeline-gap",
@@ -12124,7 +12462,8 @@
         "en": "Next keyframe",
         "zh": "下一个关键帧"
       },
-      "file": "studio/features/timeline-keys.tsx"
+      "file": "studio/features/timeline-keys.tsx",
+      "features": ["timeline-keys"]
     },
     {
       "id": "timeline-key-before-*",
@@ -12134,7 +12473,8 @@
         "en": "Previous keyframe",
         "zh": "上一个关键帧"
       },
-      "file": "studio/features/timeline-keys.tsx"
+      "file": "studio/features/timeline-keys.tsx",
+      "features": ["timeline-keys"]
     },
     {
       "id": "timeline-key-box",
@@ -12150,15 +12490,16 @@
         "en": "Copy the picked keyframes (⌘V pastes them at the playhead)",
         "zh": "复制所选关键帧（⌘V 粘贴到播放头）"
       },
-      "file": "studio/features/timeline-keys.tsx"
+      "file": "studio/features/timeline-keys.tsx",
+      "features": ["timeline-keys"]
     },
     {
       "id": "timeline-key-curve",
       "panel": "timeline",
       "kind": "IconButton",
       "label": {
-        "en": "Copy the picked keyframes (⌘V pastes them at the playhead)",
-        "zh": "复制所选关键帧（⌘V 粘贴到播放头）"
+        "en": "Show their curves under the lanes",
+        "zh": "在轨道下显示它们的曲线"
       },
       "file": "studio/features/timeline-keys.tsx"
     },
@@ -12170,7 +12511,8 @@
         "en": "Delete the picked keyframes",
         "zh": "删除所选关键帧"
       },
-      "file": "studio/features/timeline-keys.tsx"
+      "file": "studio/features/timeline-keys.tsx",
+      "features": ["timeline-keys"]
     },
     {
       "id": "timeline-key-ease",
@@ -12180,7 +12522,8 @@
         "en": "Curve into this keyframe",
         "zh": "到这个关键帧的曲线"
       },
-      "file": "studio/features/timeline-keys.tsx"
+      "file": "studio/features/timeline-keys.tsx",
+      "features": ["timeline-keys"]
     },
     {
       "id": "timeline-key-head-*",
@@ -12191,7 +12534,7 @@
     {
       "id": "timeline-key-lane-*-*",
       "panel": "timeline",
-      "kind": "",
+      "kind": "View",
       "file": "studio/features/timeline-keys.tsx"
     },
     {
@@ -12237,8 +12580,8 @@
       "panel": "timeline",
       "kind": "IconButton",
       "label": {
-        "en": "Next keyframe",
-        "zh": "下一个关键帧"
+        "en": "Remove the keyframe here",
+        "zh": "删除这里的关键帧"
       },
       "file": "studio/features/timeline-keys.tsx"
     },
@@ -12251,7 +12594,7 @@
     {
       "id": "timeline-keys-*",
       "panel": "timeline",
-      "kind": "",
+      "kind": "Hint",
       "file": "studio/features/timeline-keys.tsx"
     },
     {
@@ -12292,6 +12635,10 @@
       "id": "timeline-open-*",
       "panel": "timeline",
       "kind": "IconButton",
+      "label": {
+        "en": "Hide its values",
+        "zh": "收起属性"
+      },
       "file": "studio/features/timeline-panel.tsx"
     },
     {
@@ -12304,7 +12651,8 @@
       "id": "timeline-playhead",
       "panel": "timeline",
       "kind": "View",
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-panel.tsx",
+      "features": ["timeline-time"]
     },
     {
       "id": "timeline-playhead-head",
@@ -12320,7 +12668,8 @@
         "en": "Rename",
         "zh": "重命名"
       },
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-panel.tsx",
+      "features": ["timeline-layers"]
     },
     {
       "id": "timeline-row-*",
@@ -12332,7 +12681,8 @@
       "id": "timeline-ruler",
       "panel": "timeline",
       "kind": "View",
-      "file": "studio/features/timeline-ruler.tsx"
+      "file": "studio/features/timeline-ruler.tsx",
+      "features": ["timeline-time"]
     },
     {
       "id": "timeline-ruler-area",
@@ -12360,7 +12710,8 @@
         "en": "Search layers",
         "zh": "搜索图层"
       },
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-panel.tsx",
+      "features": ["timeline-layers"]
     },
     {
       "id": "timeline-slip-*",
@@ -12376,7 +12727,12 @@
       "id": "timeline-snap",
       "panel": "timeline",
       "kind": "IconButton",
-      "file": "studio/features/timeline-panel.tsx"
+      "label": {
+        "en": "Stop snapping",
+        "zh": "关闭吸附"
+      },
+      "file": "studio/features/timeline-panel.tsx",
+      "features": ["timeline-time"]
     },
     {
       "id": "timeline-snap-line",

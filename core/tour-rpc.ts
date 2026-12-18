@@ -7,9 +7,9 @@
 /** What the pointer does at a step: rests on the control, presses it, or types `text` into it. */
 export type TourDo = 'point' | 'press' | 'type';
 export type TourStep = {
-  /** The control's testID, as guide_targets lists it (a listed pattern's `*` filled in: `rail-library`). */
+  /** The control's testID, as studio_map lists it (a listed pattern's `*` filled in: `rail-library`). */
   target: string;
-  /** The panel to bring to the front first; guide_targets knows each control's, so it is filled in when left out. */
+  /** The panel to bring to the front first; studio_map knows each control's, so it is filled in when left out. */
   panel?: string;
   /** The step's name in the stepper, a few words. */
   title: string;
@@ -28,7 +28,7 @@ export const TOUR_SCHEMA = {
   type: 'object',
   required: ['title', 'steps'],
   description:
-    "A tour you write now, for what the person asked: each step points at one control of the Studio, by its testID from guide_targets, and says what it is for. The Studio brings the control's panel to the front, dims the window round it, moves its pointer there and shows the step's card; with do press or type the pointer works the control for real (the panel opens, the field fills), so a later step can point at what that shows. Write in the person's language, one idea per step, the order they would do it in.",
+    "A tour you write now, for what the person asked: each step points at one control of the Studio, by its testID from studio_map, and says what it is for. The Studio brings the control's panel to the front, dims the window round it, moves its pointer there and shows the step's card; with do press or type the pointer works the control for real (the panel opens, the field fills), so a later step can point at what that shows. Write in the person's language, one idea per step, the order they would do it in.",
   properties: {
     title: { type: 'string', description: 'What the tour teaches, a few words.' },
     steps: {
@@ -39,8 +39,8 @@ export const TOUR_SCHEMA = {
         type: 'object',
         required: ['target', 'title', 'body'],
         properties: {
-          target: { type: 'string', description: 'A testID from guide_targets; for a listed pattern with *, the real id (rail-library).' },
-          panel: { type: 'string', description: 'The panel to bring to the front; left out, the one guide_targets gives.' },
+          target: { type: 'string', description: 'A testID from studio_map; for a listed pattern with *, the real id (rail-library).' },
+          panel: { type: 'string', description: 'The panel to bring to the front; left out, the one studio_map gives.' },
           title: { type: 'string', description: 'The step in a few words.' },
           body: { type: 'string', description: 'One or two short sentences the card says.' },
           do: { type: 'string', enum: ['point', 'press', 'type'], description: 'point (default) rests there; press presses it; type types text into it.' },
