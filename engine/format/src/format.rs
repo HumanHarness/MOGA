@@ -1955,6 +1955,8 @@ impl std::fmt::Debug for Memo {
 pub enum Value {
     Num(f64),
     Str(String),
+    /// Declared HTML text, even when its contents look like a colour (e.g. "#fff").
+    PageText(String),
     Bool(bool),
     /// SVG path data, parsed once when the source is compiled, and the key it is cached under
     Path(Arc<BezPath>, u64),
@@ -4958,7 +4960,7 @@ impl Compiler<'_, '_> {
     /// what they give, at render. What is wrong in the page itself (its block, a network load, a real-time clock) is
     /// said against the page's own file, once per page. A page that cannot be read (no such file, or a source compiled
     /// on its own, with no project to read from) is not checked here.
-    fn page_check(&mut self, el: &JSXElement, id: &str) {
+    fn page_bindings(&mut self, el: &JSXElement, id: &str, props: &mut Props) {
         use crate::html_page::{self, ParamValue};
         let attrs: Vec<&JSXAttribute> = el
             .opening_element
@@ -5105,6 +5107,23 @@ impl Compiler<'_, '_> {
                 && let Some(why) = html_page::param_value_issue(name, p, &v)
             {
                 self.error("html/param-type", &why, a.span, Some(id), Some(&full), None);
+            }
+        }
+
+        // Fill the compiled instance only. The source stays unbound, so changing the page's
+        // declaration still updates every instance that did not supply its own value.
+        for (name, p) in declared.params {
+            let key = intern(&format!("param:{name}"));
+            let value = props.entry(key).or_insert_with(|| {
+                Param::Fixed(match p.default {
+                    ParamValue::Num(n) => Value::Num(n),
+                    ParamValue::Text(s) => Value::Str(s),
+                })
+            });
+            if p.ty == html_page::ParamType::String
+                && let Param::Fixed(Value::Str(text)) = value
+            {
+                *value = Param::Fixed(Value::PageText(std::mem::take(text)));
             }
         }
     }
@@ -6219,7 +6238,7 @@ impl Compiler<'_, '_> {
             );
         }
         if kind == Kind::Html {
-            self.page_check(el, &id);
+            self.page_bindings(el, &id, &mut props);
         }
         if is_effect(kind, el) {
             self.effect_in(el, &tag, &id);
@@ -10715,7 +10734,9 @@ impl Comp {
             at
         };
         match given.or_else(|| n.prop(attr)) {
-            Some(Param::Fixed(Value::Str(s))) => Some(serde_json::Value::String(s.clone())),
+            Some(Param::Fixed(Value::Str(s) | Value::PageText(s))) => {
+                Some(serde_json::Value::String(s.clone()))
+            }
             Some(Param::Fixed(Value::Bool(b))) => Some(serde_json::Value::Bool(*b)),
             Some(Param::Fixed(Value::Num(v))) => number(*v),
             Some(Param::Keys(keys)) => number(sample_keys(keys, at.t)),
@@ -12001,6 +12022,7 @@ impl Node {
             .filter_map(|(k, p)| {
                 let name = k.strip_prefix("param:")?;
                 let v = match p {
+                    Param::Fixed(Value::PageText(s)) => ParamValue::String(s.clone()),
                     Param::Fixed(Value::Str(s)) => {
                         match self.color_of(Some(p), t).and_then(|c| crate::color(&c)) {
                             Some(c) => ParamValue::Color(straight(c)),
@@ -15032,6 +15054,44 @@ void main() {
             .filter(|d| d.file.as_deref().unwrap_or("main.tsx") == file)
             .map(|d| (d.code, d.param.clone()))
             .collect()
+    }
+
+    #[test]
+    fn page_defaults_reach_the_renderer_and_explicit_values_win() {
+        use crate::outside::ParamValue::{Color, Number, String as Text};
+        let sample = |attrs: &str, time: f64| {
+            let out = with_page(attrs);
+            assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+            let frame = out.comp.unwrap().frame(time);
+            let Item::Outside { params, .. } = &frame.items[0] else {
+                panic!("expected the HTML page")
+            };
+            params.clone()
+        };
+        let purple = Color([0x67, 0x50, 0xa4, 255]);
+        assert_eq!(
+            sample("", 0.0),
+            vec![
+                ("color".into(), purple.clone()),
+                ("label".into(), Text("Hello".into())),
+                ("size".into(), Number(40.0)),
+            ]
+        );
+        assert_eq!(
+            sample(r##"param:label="#abc""##, 0.0)[1].1,
+            Text("#abc".into())
+        );
+        let attrs = r#"param:label="" param:size={[{at:0,value:0},{at:0.5,value:120}]}"#;
+        for (time, size) in [(0.5, 120.0), (0.0, 0.0)] {
+            assert_eq!(
+                sample(attrs, time),
+                vec![
+                    ("color".into(), purple.clone()),
+                    ("label".into(), Text(String::new())),
+                    ("size".into(), Number(size)),
+                ]
+            );
+        }
     }
 
     #[test]

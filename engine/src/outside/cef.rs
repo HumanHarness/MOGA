@@ -143,16 +143,43 @@ fn load() -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+// CEF creates the V8 context in the renderer process, before the host can send
+// the first goto. Carry the initial state with the browser, including on reload.
+thread_local! {
+    static INITIAL: RefCell<HashMap<i32, (String, String)>> = RefCell::new(HashMap::new());
+}
+
 wrap_render_process_handler! {
     struct ShimHandler { _x: (), }
     impl RenderProcessHandler {
-        fn on_context_created(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
+        fn on_browser_created(&self, browser: Option<&mut Browser>, extra_info: Option<&mut DictionaryValue>) {
+            let (Some(browser), Some(info)) = (browser, extra_info) else { return };
+            let read = |key: &str| CefString::from(&info.string(Some(&key.into()))).to_string();
+            INITIAL.with_borrow_mut(|map| map.insert(browser.identifier(), (read("url"), read("state"))));
+        }
+        fn on_browser_destroyed(&self, browser: Option<&mut Browser>) {
+            if let Some(b) = browser {
+                INITIAL.with_borrow_mut(|map| map.remove(&b.identifier()));
+            }
+        }
+        fn on_context_created(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
             let (Some(frame), Some(context)) = (frame, context) else { return };
             if frame.is_main() != 1 {
                 return;
             }
             let (mut ret, mut exc) = (None, None);
             context.eval(Some(&SHIM.into()), Some(&"moga:clock".into()), 1, Some(&mut ret), Some(&mut exc));
+            let Some(browser) = browser else { return };
+            // Do not carry local parameters into a navigation to a different document.
+            let url = CefString::from(&frame.url()).to_string();
+            let initial = INITIAL.with_borrow(|map| {
+                let (src, state) = map.get(&browser.identifier())?;
+                (src == &url).then(|| serde_json::Value::String(state.clone()))
+            });
+            if let Some(json) = initial {
+                let script = format!("window.__moga.init(JSON.parse({json}))");
+                context.eval(Some(&script.as_str().into()), Some(&"moga:params".into()), 1, Some(&mut ret), Some(&mut exc));
+            }
         }
     }
 }
@@ -964,12 +991,8 @@ impl Cef {
         Ok(file_url(&file.to_string_lossy()))
     }
 
-    fn open(
-        &mut self,
-        src: &str,
-        css: [u32; 2],
-        scale: f32,
-    ) -> Result<(String, [u32; 2], u32), String> {
+    fn open(&mut self, request: &Request) -> Result<(String, [u32; 2], u32), String> {
+        let (src, css, scale) = (request.src, request.css, request.scale);
         let key = (src.to_string(), css, scale.to_bits());
         if self.pages.contains_key(&key) {
             return Ok(key);
@@ -1006,12 +1029,24 @@ impl Cef {
                 },
             )
         });
+        let mut initial = None;
+        if url.starts_with("file:") && !request.params.is_empty() {
+            let info = dictionary_value_create().ok_or("CEF could not allocate page parameters")?;
+            let mut state = super::page_state(request);
+            state["fps"] = request.fps.into();
+            info.set_string(Some(&"url".into()), Some(&url.as_str().into()));
+            info.set_string(
+                Some(&"state".into()),
+                Some(&state.to_string().as_str().into()),
+            );
+            initial = Some(info);
+        }
         let browser = browser_host_create_browser_sync(
             Some(&info),
             Some(&mut client),
             Some(&url.as_str().into()),
             Some(&settings),
-            None,
+            initial.as_mut(),
             None,
         )
         .ok_or_else(|| format!("{src}: CEF made no browser"))?;
@@ -1145,7 +1180,7 @@ impl OutsideRenderer for Cef {
         let start = Instant::now();
         let fps = if request.fps > 0.0 { request.fps } else { 30.0 };
         let n = (request.t * fps + 1e-6).floor().max(0.0) as i64;
-        let key = self.open(request.src, request.css, request.scale)?;
+        let key = self.open(request)?;
         let page = self.pages.get_mut(&key).unwrap();
         page.used = self.frames;
         let id = page.id;
