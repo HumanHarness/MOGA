@@ -1,11 +1,12 @@
 // Reading a picture, video or sound file: what it is (probeMedia), a still of it (stillOf), a video's strip of frames
-// (stripOf), its sound as samples (samplesOf), and a stretch of its sound to hear (soundClip). On the desktop ffprobe
+// (stripOf), its code values (codesOf), its sound as samples (samplesOf), and a stretch of its sound to hear (soundClip). On the desktop ffprobe
 // and ffmpeg read it; in a browser tab, web/src/media-read.ts reads it with the browser's own decoders (mediabunny,
 // WebCodecs) and answers the same, so nothing that uses a file's facts or pictures runs a program on the web.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { count, emptyCounts, SAMPLE_FRAMES, SAMPLE_WIDTH, type CodeCounts } from '../core/log-hint.ts';
 import { footageFps } from '../core/rate.ts';
 import { ffmpeg } from './ffmpeg.ts';
 
@@ -261,4 +262,23 @@ export async function soundClip(file: string, o: { from: number; seconds: number
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+/** A video's code values, for whether it looks like Log (core/log-hint.ts): SAMPLE_FRAMES frames, one from the middle
+ * of each equal stretch (the key frame at or before it, so nothing is decoded but those), shrunk by averaging to
+ * SAMPLE_WIDTH across and read as 16-bit Y′CbCr in the file's own range, so a sample over 65535 is its code over the
+ * full scale (Y′ code / 1023 for 10 bits) as the engine reads a Log clip. */
+export async function codesOf(file: string): Promise<CodeCounts> {
+  const counts = emptyCounts();
+  const duration = probeMedia(file).duration ?? 0;
+  for (let k = 0; k < SAMPLE_FRAMES; k++) {
+    const at = duration > 0 ? (duration * (k + 0.5)) / SAMPLE_FRAMES : 0;
+    // prettier-ignore
+    const b = ffmpegOut(['-skip_frame', 'nokey', '-noaccurate_seek', '-ss', String(at), '-i', file, '-fps_mode', 'passthrough', '-frames:v', '1', '-vf', `scale='min(${SAMPLE_WIDTH},iw)':-2:flags=area,format=yuv444p16le`, '-f', 'rawvideo', 'pipe:1']);
+    // copied: the buffer Node gives may start at an odd byte
+    const s = new Uint16Array(b.slice().buffer, 0, Math.floor(b.length / 2));
+    const n = Math.floor(s.length / 3);
+    for (let i = 0; i < n; i++) count(counts, s[i]! / 65535, s[n + i]! / 65535, s[2 * n + i]! / 65535);
+  }
+  return counts;
 }

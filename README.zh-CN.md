@@ -299,6 +299,8 @@ Studio 是人看片和评判的地方。播放视频，在画面上点选或圈�
 
 自动识别支持 ARRI 和 Fujifilm MXF 中的部分相机元数据，以及 Sony MP4、MOV 或 M4V 中的 S-Log3 元数据。按路径导入时，请把 Sony 的 XML 和视频放在同一目录，例如 `C0765M01.XML` 和 `C0765.MP4`。
 
+没有这类元数据、但黑位抬高且色彩偏灰的视频，导入后会提示「看起来像 Log 素材」。点**选择曲线**会打开曲线列表，文件写明了相机厂商时，该厂商的曲线排在前面。选定之前不会套用任何预设。`moga colour_hint media/clip.mp4` 会给出同样的判断和依据。
+
 在工程目录运行第一条命令可套用 Sony S-Log3 / S-Gamut3.Cine，运行第二条可清除预设。请把 `media/clip.mp4` 换成你的素材路径，并按拍摄设置选择[预设 ID](core/colour-interpretations.json)。
 
 ```sh

@@ -213,7 +213,7 @@ export const reviewed = {
   media: {
     person: [
       'hub_import import_item update_original set_media_info link_reference relink_reference refetch_media',
-      'add_font clip_height clean interpret_media import_package move_media delete_reference',
+      'add_font clip_height clean interpret_media colour_hint import_package move_media delete_reference',
     ].join(' '),
     both: 'fetch_media relink_media import_file',
   },

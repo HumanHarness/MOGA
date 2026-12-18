@@ -223,6 +223,7 @@ test/market-preview.test.ts
 test/market-rpc.test.ts
 test/mcp.test.ts
 test/media-colour.test.ts
+test/log-hint.test.ts
 test/media-later.test.ts
 test/media-machine.test.ts
 test/media-packages.test.ts
