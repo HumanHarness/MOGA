@@ -591,3 +591,13 @@ export function editTop(comp: TsxEl, e: NodeEdit): Written {
       return refuse(`straight in the composition only notes, sections and markers are written: add, delete, rename or value, not ${e.edit}`);
   }
 }
+
+/** The editor's input constraints, indexed by the TSX names the compiler accepts. */
+export function graphKinds() {
+  return [...new Set([...PATHS, 'Text', ...Object.keys(TAKES), ...POINTS, ...EFFECTS])].map((name) => ({
+    name,
+    ref: 'node:' + name,
+    input: TAKES[name]?.says ?? (EFFECTS.has(name) ? 'one Pixel' : undefined),
+    output: isPoints(name) ? 'Points' : isPath(name) ? 'Path' : EFFECTS.has(name) ? 'Pixel' : 'Vector',
+  }));
+}

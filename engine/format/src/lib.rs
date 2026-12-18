@@ -222,6 +222,12 @@ mod web {
 
     #[cfg(feature = "compile")]
     #[wasm_bindgen]
+    pub fn node_attributes(tag: &str) -> String {
+        super::format::node_attributes(tag)
+    }
+
+    #[cfg(feature = "compile")]
+    #[wasm_bindgen]
     pub fn compile(entry: &str, files: &str) -> Result<String, JsError> {
         super::compile_json(entry, files).map_err(|e| JsError::new(&e))
     }

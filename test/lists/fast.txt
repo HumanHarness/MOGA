@@ -3,6 +3,7 @@ test/about.test.ts
 test/account-packages-rpc.test.ts
 test/account-rpc.test.ts
 test/activity.test.ts
+test/agent-search-page.test.ts
 test/agent-surface.test.ts
 test/agent-tools.test.ts
 test/analytics.test.ts
@@ -399,6 +400,7 @@ test/tsx-notes.test.ts
 test/tsx-open.test.ts
 test/tsx-ops-monkey.test.ts
 test/tsx-paste.test.ts
+test/tsx-project-rules.test.ts
 test/tsx-read.test.ts
 test/tsx-refactor-sync.test.ts
 test/tsx-review.test.ts

@@ -33,10 +33,10 @@ test('MCP lists exactly the allowed operations with their schemas and annotation
     assert.equal(hints('note')!.readOnlyHint, false);
     // writes outside the history (a job, a file in out/) is not read-only either
     assert.equal(hints('jobs')!.readOnlyHint, false);
-    assert.equal(hints('export_item')!.readOnlyHint, false);
+    assert.equal(hints('export_frame')!.readOnlyHint, false);
     // the element-by-element edits and whole-file writes are the person's: an agent edits the composition's file
     for (const n of ['edit_elements', 'put_composition', 'get_composition', 'new_composition']) assert.ok(!tools.some((t) => t.name === n), n);
-    assert.equal(hints('hub_import')!.openWorldHint, true);
+    assert.equal(hints('fetch_media')!.openWorldHint, true);
     assert.equal(hints('search')!.readOnlyHint, true);
     // one that another covers answers with that one
     const covered = await client.callTool({ name: 'list_compositions', arguments: {} });
@@ -49,7 +49,7 @@ test('MCP lists exactly the allowed operations with their schemas and annotation
     assert.deepEqual(JSON.parse(((await client.callTool({ name: 'pending_changes', arguments: {} })).content as { text: string }[])[0].text), []);
     const lint = await client.callTool({ name: 'lint', arguments: { composition: 'teaser', render: false } });
     assert.equal(JSON.parse((lint.content as { text: string }[])[0].text).errors, 0);
-    const bad = await client.callTool({ name: 'lookup', arguments: { ref: 'asset:missing' } });
+    const bad = await client.callTool({ name: 'search', arguments: { ref: 'asset:missing' } });
     assert.equal(bad.isError, true);
     // what it changes in the file waits for review as one batch, named after the program that connected
     const teaser = path.join(dir, 'compositions/teaser.tsx');
@@ -85,14 +85,25 @@ test("by default MCP lists the core tools, with load_tools and run for the rest,
     assert.deepEqual([placement.now.x, placement.now.y], [960, 540]);
     assert.ok(placement.params.some((p: { prop: string; keyable: boolean }) => p.prop === 'x' && p.keyable));
     const load = tools.find((t) => t.name === 'load_tools')!;
-    assert.match(load.description!, /Versions: history, pin/);
+    assert.match(load.description!, /Versions: history/);
     assert.match(
-      text(await client.callTool({ name: 'load_tools', arguments: { names: ['pin', 'undo', 'nope'] } })),
-      /^pin: Freeze[\s\S]*input: \{[\s\S]*undo is the person's[\s\S]*no such operation: nope/,
+      text(await client.callTool({ name: 'load_tools', arguments: { names: ['history', 'undo', 'nope'] } })),
+      /^history: [\s\S]*input: \{[\s\S]*undo is the person's[\s\S]*no such operation: nope/,
     );
     const history = await client.callTool({ name: 'run', arguments: { name: 'history', input: {} } });
     assert.equal(history.isError, undefined);
-    for (const name of ['get_composition', 'put_composition', 'new_composition', 'edit_elements', 'nest_composition', 'use_template']) {
+    for (const name of [
+      'get_composition',
+      'put_composition',
+      'new_composition',
+      'edit_elements',
+      'nest_composition',
+      'use_template',
+      'fork_branch',
+      'set_branch_attr',
+      'read_branch',
+      'list_branches',
+    ]) {
       const direct = await client.callTool({ name, arguments: {} });
       assert.equal(direct.isError, true);
       assert.match(text(direct), /use read|change the composition's file/);
@@ -280,7 +291,7 @@ test('an edit answers an outside agent with ok and what it needs next, never the
   }
 });
 
-test('the CLI and MCP read the same project vocabulary and an agent can only suggest new tags', async () => {
+test('the CLI keeps the project vocabulary and an agent can only suggest new tags', async () => {
   const dir = tmpProject();
   const cli = (...args: string[]) =>
     JSON.parse(execFileSync(process.execPath, [path.join(REPO, 'cli/moga.ts'), ...args, '--json', '--project', dir], { encoding: 'utf8' }));
@@ -299,7 +310,7 @@ test('the CLI and MCP read the same project vocabulary and an agent can only sug
   try {
     const call = (name: string, input: Record<string, unknown>) => client.callTool({ name: 'run', arguments: { name, input } });
     const tags = await call('list_feedback_tags', {});
-    assert.deepEqual(JSON.parse((tags.content as { text: string }[])[0].text), ['Keep  Space']);
+    assert.equal(tags.isError, true);
     const ref = { composition: 'teaser', id: n.id };
     assert.equal((await call('tag_note', { ...ref, tag: '👍' })).isError, true);
     assert.equal((await call('note', { composition: 'teaser', t: 1, text: 'New', tags: ['👍'] })).isError, true);

@@ -480,3 +480,26 @@ model where noted.
 | F9  | Resolve and reopen hide and show; lapsed resolved in one press; the rebuilt mark cleared when opened                                                   | web test                                                                                                                                                           |
 
 Later: feedback on a node's own graph view, once the node panel exists; region targets that follow an element.
+
+## 16. Checks a person approves for TSX compositions
+
+A comment stays feedback. When the person agrees on a measurable constraint, the agent can add it to
+`lint/rules.json`. Start with one composition in `compositions`, inspect the findings with the person,
+and remove that scope only after project-wide approval. The file travels in project history. The
+[rule guide](../../skills/rule/SKILL.md) shows both forms.
+
+- A numeric rule applies to an explicit attribute on a matching TSX tag in the composition source.
+  Bounds use that attribute's units. Check each numeric key at its local time. An expression needs
+  review. This cannot prove what an interpolated value does between keys.
+- A pair rule samples two visible elements at chosen composition times in seconds. Its maximum is
+  the intersection area of the screen-aligned bounds in square pixels. Text bounds are estimates.
+  Use `look` for the actual painted frame. No common visible sample leaves the check open.
+- A rule has a stable id, defaults to a warning and can be an error. A composition can override the
+  bounds or severity, or give a reason for an exception. A malformed configuration is an error.
+
+On a file edit the compiler runs first. Project checks are opt-in. The built-in editor compares the
+previous and saved source and reports new findings, remaining errors and resolved findings within
+a bounded reply. Editing an import also schedules its dependent compositions for checking.
+`lint` includes the full list. Request `render: true` to sample frame bounds, as the turn-end check
+does. A result whose source or rules changed during sampling needs a fresh check. The existing code
+rules for JSON compositions continue to use their own document model.

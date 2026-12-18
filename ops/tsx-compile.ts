@@ -117,3 +117,7 @@ export async function tsxCameras(dir: string, rel: string, frame = 0): Promise<i
   const got = files(dir, rel);
   return JSON.parse(m.cameras(got.entry, JSON.stringify(got.files), frame));
 }
+
+export async function nodeAttributes(tag: string) {
+  return JSON.parse((await load()).node_attributes(tag)) as Record<string, { type: string; keyable: boolean; range?: [number, number] }> | null;
+}

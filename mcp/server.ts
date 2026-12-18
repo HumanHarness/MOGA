@@ -1,3 +1,4 @@
+import { changedRules } from '../ops/tsx-rules.ts';
 // MOGA MCP server: the core operations, with load_tools and run for the rest (MOGA_MCP_TOOLS=all lists one tool per operation),
 // same names, same JSON Schemas, plus use_project. Renders come back as images so a model can look at the frame it changed.
 // One server can work on any of the person's projects: it starts on the one it was given (--project, or the folder it
@@ -30,7 +31,8 @@ type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: strin
 /** An outside agent's own tools: CORE, and what making a film takes besides its own file tools, so a first film needs
  * no load_tools. It changes a composition as its file (compositions/<name>.tsx, a new file a new composition), and
  * lint answers what does not compile (issue #1905). */
-export const MCP_CORE = [...CORE, 'timeline', 'element_params', 'note', 'render', 'jobs', 'link'];
+const EDITOR_OUTSIDE = new Set(['list_projects', 'new_project', 'jobs', 'cancel', 'inbox', 'wait_feedback', 'info']);
+export const MCP_CORE = [...CORE, 'inbox', 'timeline', 'element_params', 'note', 'render', 'jobs', 'link'];
 
 /** These pick the project the tools after them work on. */
 const SWITCHES = new Set(['open_project', 'new_project']);
@@ -101,7 +103,7 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
   );
   // an agent gets the operations pinned for agents (agent/tools.json); one connected from outside also picks its project
   // and follows its jobs, while one answering in a MOGA conversation (by) works on that conversation's project
-  const exposed = (name: string) => AGENT_OPS.has(name) || (!by && OUTSIDE_OPS.has(name));
+  const exposed = (name: string) => AGENT_OPS.has(name) || (!by && (ALL_TOOLS ? OUTSIDE_OPS : EDITOR_OUTSIDE).has(name));
   const offered = registry.operations.filter((o) => !(fixedProject && SWITCHES.has(o.name)) && exposed(o.name));
   const tool = (o: Operation) => ({ name: o.name, description: o.description, inputSchema: o.input, annotations: annotations(o) });
   const mode = by && start ? modeOf(start.chats.get(by.chat).mode) : undefined;
@@ -278,12 +280,8 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
         ...(server.getClientVersion()?.name ? { client: server.getClientVersion()!.name } : {}),
       };
       const raw = await registry.run(name, args || {}, called);
-      const made =
-        project && was !== undefined
-          ? commitsAfter(project, was)
-              .filter((c) => c.author.session === session)
-              .map((c) => c.id)
-          : [];
+      const writes = project && was !== undefined ? commitsAfter(project, was).filter((c) => c.author.session === session) : [];
+      const made = writes.map((c) => c.id);
       const result = edits
         ? compactEdit(raw, named, before, settled ? [settled.id, ...made] : made)
         : settled && raw && typeof raw === 'object' && !Array.isArray(raw)
@@ -292,6 +290,13 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
       // a person reviewing while the agent edits: each edit, and the first call after it changed a file, says how many
       // notes have news for it (ops/inbox.ts)
       if ((edits || settled) && result && typeof result === 'object' && !Array.isArray(result)) {
+        const paths = [...writes, ...(settled ? [settled] : [])]
+          .flatMap((c) => c.changes.map((x) => x.path))
+          .filter((f) => f.endsWith('.tsx') || f === 'lint/rules.json');
+        if (paths.length) {
+          const notes = await changedRules(called.project.dir, paths).catch((e: Error) => 'Check failed after saving: ' + e.message);
+          if (notes) (result as Record<string, unknown>).diagnostics = notes;
+        }
         const n = unreadCount(called);
         if (n) (result as Record<string, unknown>).inbox = n;
       }
@@ -382,11 +387,11 @@ export function unwrap(v: unknown, op?: Operation): Record<string, unknown> | un
 }
 
 /** What an agent connected from outside reads first (the server's instructions): how to make a film in few calls. Kept
- * short; the details are in the guides (skills/<name>/SKILL.md), read on demand with lookup. MOGA's own agent has its
+ * short; the details are in the guides (skills/<name>/SKILL.md), read on demand with search by ref. MOGA's own agent has its
  * own system prompt (agent/chat.ts). */
 export const guide = (guides = guideNames()) => `How to work with MOGA, in few calls:
 - Draw any outline with <Path d="…"> relative to x,y. Keyframe d with matching anchors or use <Morph> for different outlines. convert_path turns a static Rect, Ellipse, Star or Polygon into a Path.
-- Plan the film first (shots with times, exact words, look), then build it in a few large calls, not many small ones. An empty project has nothing to search: do not list templates, tokens or examples there. Read a guide only for its details, all you need in one call: lookup { ref: ["skill:elements", "skill:explainer"] }. Guides: ${guides}.
+- Plan the film first (shots with times, exact words, look), then build it in a few large calls, not many small ones. An empty project has nothing to search: do not list templates, tokens or examples there. Read a guide only for its details, all you need in one call: search { ref: ["skill:elements", "skill:explainer"] }. Guides: ${guides}.
 - On TSX Text, use marks={[{text:"red",color:"#f00"},{text:"blue",color:"#00f"}]} for separate colours, or mark and markColor for one animated highlight. With path={ref("line")}, pathOffset="50px" stays 50 pixels along it as it changes, pathOffset={0.25} stays a quarter along it, and baselineShift={8} moves across it (down on a rightward line). Keep typed for typing.
 - For TSX cuts use camera_rig {composition, at, cuts: true} for the camera filming then (active), the gaps and effective [start,end) frames; add camera to inspect one Camera even while another films. For a moving Camera key position with [{at,value:[x,y,z]}] and write orient="path" with no target; to aim, write target={[x,y,z]} with no orient; with neither it turns by its own rotation. Inspect world.forward at turns.
 - ${CAMERA_GUIDE} Use look to check the frames.
@@ -399,8 +404,8 @@ export const guide = (guides = guideNames()) => `How to work with MOGA, in few c
   2. One code element for a complex, continuous timeline: write the whole scene as one page whose window.seek = (t) => { … } draws time t (canvas, SVG, DOM or three.js), save it as an .html file in the project and place it over the frame with <Html id="scene" src="scene.html" x y w h /> in the composition. To change it, edit the page. It is the quickest to write and needs no components.
   Every project you make opens in the Studio later, where a person selects and changes elements, so either way: put words people may change or translate in text elements over a code element where you can; declare the values someone may want to tune (a colour, a speed, where the key object sits) as params, which become knobs in the Studio (suggested, not required); and when a part of a code scene is worth reusing (in another shot or another film), make it its own component or asset rather than copying its code, so films are built from parts like building blocks.
 - Batch: look at everything you want to check at once, then fix everything it showed before you look again, in one edit of the file; run { calls: [{ name, input }, …] } runs several operations in order in one call. Edits to files that do not depend on each other go out together in one step (parallel calls).
-- Check cheaply: lint once after building (overlap, overflow, small text, contrast); look { composition, t: [1, 3.5, 7, …] } shows the moments you choose in one contact sheet; render { composition, from, to, quality: "draft", scale: 0.5 } renders only a stretch.
-- For shared work, run presence {} to check where others are working. Use history { composition } for recent edits, history { commit } for changed fields, search { kind: "note" } and trail { composition } for discussions. Presence does not lock work.
+- Check cheaply: lint { composition, render: true } checks TSX compiler diagnostics and project rules, including configured frame bounds; look { composition, t: [1, 3.5, 7, …] } shows the moments you choose in one contact sheet; render { composition, from, to, quality: "draft", scale: 0.5 } renders only a stretch.
+- For shared work, run search { kind: "participant" } to check where others are working. Use history { composition } for recent edits, history { commit } for changed fields, search { kind: "feedback" } and trail { composition } for discussions. Presence does not lock work.
 - A person may review while you work, leaving notes on the film. An edit whose answer says inbox: n has n notes with news for you: read them with inbox (it marks them read), answer each with note { id, text }, or note { id, text, resolve: true } once fixed, then go on. Before you finish, call inbox once more.
 - When the person should check something (a change you made, a composition), give them link { composition, diff: <the commit an edit answered> }: it opens that change before and after in MOGA, in the app on this computer (desktop) or in the browser (web, for a cloud project).
 - Know when to stop: build, one or two rounds of check and fix, then render. Fix what is wrong (overlaps, cut-off or unreadable words, a missing beat of the brief), not what could be a little nicer.

@@ -20,7 +20,7 @@ const REPORT_TOOL = 'report_to_orchestrator';
 
 /** What the agent reaches for on almost every turn besides the file tools: find, look, check, find feedback. A
  * composition is changed as its file, with edit and write (issue #1856), each write answering the compiler's errors. */
-export const CORE = ['search', 'lookup', 'look', 'lint', 'describe', 'inbox', 'trail'];
+export const CORE = ['search', 'look', 'lint'];
 /** What an agent may call, and nothing else (issue #1905): the operations pinned in tools.json, sent from the start or
  * loaded with load_tools, and those an A/B bench showed do better than editing the file (approved, with why). Every
  * other operation is the person's, in the Studio or on the command line: a new one is theirs until it is pinned here. */
@@ -29,7 +29,7 @@ export const AGENT_OPS: ReadonlySet<string> = new Set([...pinned.sent, ...pinned
  * waiting on the person's feedback, handing work to assignments, and the app's own reads it reports from. */
 export const OUTSIDE_OPS: ReadonlySet<string> = new Set(
   (
-    'list_projects working_projects open_project new_project export_project pack_project layer_dependencies pack_layer jobs cancel ci info logs list_skills ' +
+    'inbox list_projects working_projects open_project new_project export_project pack_project layer_dependencies pack_layer jobs cancel ci info logs list_skills ' +
     'wait_feedback pending_changes create_assignment send_to_assignment resolve_assignment wait_assignments list_assignments ' +
     'read_assignment chat_context prompt_preview cut_still proxy_demand upload_part add_font list_fonts timeline_rows convert_path'
   ).split(' '),
@@ -44,7 +44,12 @@ const INSTEAD: Record<string, string> = {
       .split(' ')
       .map((n) => [n, 'search']),
   ),
-  ...Object.fromEntries('get_asset get_template get_example read_item recall_feedback'.split(' ').map((n) => [n, 'lookup'])),
+  ...Object.fromEntries('lookup get_asset get_template get_example read_item recall_feedback'.split(' ').map((n) => [n, 'search with ref'])),
+  source_uses: 'search kind media with filter.uses',
+  missing_media: 'search kind media with filter.missing',
+  media_credits: 'search kind media with filter.credits',
+  curve_presets: 'search kind preset with filter.family curve',
+  inbox: 'search kind feedback',
   ...Object.fromEntries('still preview sheet reference_frame'.split(' ').map((n) => [n, 'look'])),
   ...Object.fromEntries('add_note reply_note resolve_note'.split(' ').map((n) => [n, 'note'])),
   ...Object.fromEntries('diff changes show pending_changes'.split(' ').map((n) => [n, 'history'])),
@@ -66,82 +71,15 @@ export const LOAD = 'load_tools';
 /** load_tools lists the operations it does not send by area, as names alone: a name says what it does, and the area
  * says what it is about (an operation in none is listed under Other). */
 export const AREAS: [string, string[]][] = [
-  [
-    'Make and change',
-    [
-      'cut',
-      'find_silence',
-      'split_element',
-      'slip_elements',
-      'separate_audio',
-      'nest_elements',
-      'convert_text',
-      'move_camera',
-      'look_at',
-      'camera_rig',
-      'bake_control',
-      'control_bake_target',
-      'fork_branch',
-      'set_branch_attr',
-      'list_branches',
-      'read_branch',
-      'save_preset',
-      'update_original',
-      'rename',
-      'put_tool_panel',
-      'tool_panel',
-      'remove_tool_panel',
-    ],
-  ],
-  ['Read a composition', ['timeline', 'element_params']],
-  [
-    'Feedback, taste and checks',
-    [
-      'note',
-      'list_feedback_tags',
-      'taste',
-      'features',
-      'cases',
-      'distill',
-      'mark_example',
-      'promote_example',
-      'accept_rule',
-      'guard_example',
-      'check_lint_rule',
-      'motion',
-      'compare',
-      'profile',
-    ],
-  ],
-  ['Versions', ['history', 'link', 'pin']],
-  ['Current participants', ['presence']],
-  [
-    'Files, references, library',
-    [
-      'put_token',
-      'import_file',
-      'import_item',
-      'import_tokens',
-      'link_reference',
-      'relink_reference',
-      'source_uses',
-      'missing_media',
-      'relink_media',
-      'refetch_media',
-      'fetch_media',
-      'media_state',
-      'media_credits',
-      'set_media_info',
-      'downloads',
-      'add_site',
-      'link_codebase',
-      'read_document',
-      'curve_presets',
-      'show_in_studio',
-    ],
-  ],
-  ['Output', ['render', 'export_html', 'export_frame', 'export_item']],
-  ['MOGA Hub', ['hub_import', 'market_preview']],
+  ['Cut and arrange', ['cut', 'find_silence', 'split_element', 'slip_elements', 'separate_audio', 'nest_elements']],
+  ['Camera', ['camera_rig', 'look_at', 'move_camera']],
+  ['Text', ['convert_text']],
+  ['Animation', ['bake_control', 'control_bake_target', 'save_preset']],
+  ['Inspect', ['timeline', 'element_params', 'read_document']],
+  ['Media', ['import_file', 'fetch_media', 'relink_media', 'media_state', 'describe']],
+  ['Feedback', ['note', 'trail', 'inbox']],
+  ['Versions', ['history', 'link']],
+  ['Output', ['render', 'export_frame']],
   // an agent connected from outside over MCP (OUTSIDE_OPS)
   [
     'Projects, jobs and assignments',
@@ -253,22 +191,22 @@ export type Toolset = {
   input(name: string, input: unknown): unknown;
 };
 
-/** The toolset of a conversation: CORE, the file tools and any operation its first message names, the rest through
+// Older conversations cached both the public functions and the instructions for using them.
+export function staleTools(sent: string[] | undefined) {
+  return sent?.some((n) => !AGENT_OPS.has(n) && n !== ASK_TOOL && n !== REPORT_TOOL) ?? false;
+}
+
+/** The toolset of a conversation: CORE, the file tools, the rest through
  * load_tools (which answers with their schemas) and run. Given the names an earlier turn sent, exactly those. */
-export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMode | 'orchestrate'): Toolset {
+export function toolset(all: Tool[], _prompt = '', sent?: string[], mode?: ChatMode | 'orchestrate'): Toolset {
   if (mode === 'orchestrate') return orchestratorToolset(all);
   const usable = all.filter((t) => AGENT_OPS.has(t.name) || t.name === ASK_TOOL || t.name === REPORT_TOOL);
   const exists = new Set(all.map((t) => t.name));
   if (mode) return modeToolset(new Map(usable.map((t) => [t.name, t])));
   const byName = new Map(usable.map((t) => [t.name, t]));
   const on = new Set<string>();
-  if (sent) {
-    for (const n of sent) if (byName.has(n)) on.add(n);
-  } else {
-    for (const t of byName.values()) if (pinned.sent.includes(t.name) || t.name === ASK_TOOL || t.name === REPORT_TOOL) on.add(t.name);
-    // a skill or a message that names an operation will use it: send it from the start
-    for (const name of byName.keys()) if (!on.has(name) && name.includes('_') && new RegExp(`\\b${name}\\b`).test(prompt)) on.add(name);
-  }
+  const defaults = [...byName.keys()].filter((n) => pinned.sent.includes(n) || n === ASK_TOOL || n === REPORT_TOOL);
+  for (const n of sent && !staleTools(sent) ? sent : defaults) if (byName.has(n)) on.add(n);
   // written from the full list, so the text is the same whatever was sent
   const rest = [...byName.keys()].filter((n) => !on.has(n));
   const loader = {

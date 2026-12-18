@@ -103,3 +103,8 @@ export async function deletePreset(id: string) {
   const r = await sync();
   return { deleted: id, ...answer(load().presets, session()?.user.id, r.synced, r.error) };
 }
+
+/** Discovery is read-only. It must never start an account sync. */
+export function localCurves() {
+  return shown(load().presets, session()?.user.id).map(strip);
+}

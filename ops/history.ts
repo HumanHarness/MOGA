@@ -98,6 +98,7 @@ export function tracked(p: Project): string[] {
     ...inDir('locales', '.json'),
     // the project's own rules written as code, and its own skills: files an agent edits with its own tools
     ...inDir('lint', '.ts'),
+    ...one('lint/rules.json'),
     ...(fs.existsSync(path.join(p.dir, 'skills'))
       ? fs
           .readdirSync(path.join(p.dir, 'skills'))

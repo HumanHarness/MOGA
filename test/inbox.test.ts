@@ -97,7 +97,7 @@ test('the person writes while the agent works: its next edit over MCP says inbox
     assert.equal((await edit()).inbox, 1);
     const box = await call('inbox', {});
     assert.equal(box.notes[0].new[0].text, '200 左右');
-    const component = await call('lookup', { ref: box.notes[0].mentions[0] });
+    const component = await call('search', { ref: box.notes[0].mentions[0] });
     assert.equal(component.id, 'm3e-button');
     assert.equal(component.detail.properties.variant.default, 'filled');
     await client.callTool({ name: 'note', arguments: { composition: 'teaser', id: n.id, text: '放大到 200', resolve: true } });

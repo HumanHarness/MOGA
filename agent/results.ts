@@ -10,15 +10,30 @@ const FILE = new Set(['read', 'grep', 'find', 'ls', 'bash']);
 /** The answer as the model gets it: compact JSON, at most MAX_RESULT characters. */
 export function compactResult(tool: string, text: string, max = FILE.has(tool) ? FILE_MAX : MAX_RESULT): string {
   let out = text;
+  let json = false;
   const t = text.trimStart();
   if (t.startsWith('{') || t.startsWith('[')) {
     try {
       out = JSON.stringify(edited(JSON.parse(text)));
+      json = true;
     } catch {
       // not JSON after all: kept as it is
     }
   }
   if (out.length <= max) return out;
+  if (json) {
+    const notice = { truncated: true, tool, characters: out.length, hint: FILE.has(tool) ? 'Read a smaller range' : 'Narrow the query or request one item' };
+    const short = JSON.stringify(notice);
+    if (short.length > max) return '{"truncated":true}';
+    let lo = 0,
+      hi = max;
+    while (lo < hi) {
+      const n = Math.ceil((lo + hi) / 2);
+      if (JSON.stringify({ ...notice, preview: out.slice(0, n) }).length <= max) lo = n;
+      else hi = n - 1;
+    }
+    return lo ? JSON.stringify({ ...notice, preview: out.slice(0, lo) }) : short;
+  }
   return `${out.slice(0, max)}\n… [${tool}: ${out.length - max} more characters cut; ${FILE.has(tool) ? 'read on from where it stops' : 'ask for less (one element or stretch)'}]`;
 }
 
