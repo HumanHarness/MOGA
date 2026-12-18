@@ -191,7 +191,7 @@ features:
 
   - id: graph-edit
     panel: graph
-    en: { title: 'Edit nodes', what: "Add and find nodes, wire and unwire them, group them and leave notes on them." }
+    en: { title: 'Edit nodes', what: 'Add and find nodes, wire and unwire them, group them and leave notes on them.' }
     zh: { title: '编辑节点', what: '添加、搜索节点，连线和断开连线，分组，加便签。' }
     controls: [graph-add, graph-find-field, graph-unlink, graph-cut-tool*, graph-frame-add, graph-note-add, graph-delete]
     keywords: [节点, node, 连线, wire]
@@ -207,7 +207,7 @@ features:
     controls: [graph-presets-*, graph-preset-save, graph-preset-apply-**]
   - id: graph-controls
     panel: graph
-    en: { title: 'Controls and mapping', what: "Map a control to a value with a range or an expression, and trace what drives what." }
+    en: { title: 'Controls and mapping', what: 'Map a control to a value with a range or an expression, and trace what drives what.' }
     zh: { title: '控件和映射', what: '把控件映射到数值（范围或表达式），追踪谁驱动了谁。' }
     controls: [graph-controls, graph-show-map, graph-show-trace, rig-add, rig-range, rig-expression]
     keywords: [rig, 表达式, expression]

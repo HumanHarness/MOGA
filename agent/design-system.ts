@@ -1,6 +1,6 @@
 // The standing instructions for the default conversation. Keep turn-specific context in the message.
 import { CAMERA_GUIDE } from './modes.ts';
-import { CITING } from './ref-material.ts';
+import { CITING, TOURS } from './ref-material.ts';
 
 export function designSystem(project: string, guides: string, code: string): string {
   const parts = [
