@@ -50,7 +50,7 @@ export const FILE_OPERATIONS: Operation[] = [
   rpcOperation('interpret_media', {
     mutates: true,
     fr: 'FR1',
-    description: `Say what a video or picture was recorded in when its file does not say: a camera's Log curve and gamut (colour: ${INTERPRETATION_IDS.join(', ')}), as an editor's "interpret footage" does. Camera Log footage is tagged as plain BT.709 or not at all, so it draws flat and grey until it is interpreted; then every preview, render and export decodes it from the camera's codes into the film's colour, and a <Grade> or the maker's LUT works on its whole range. colour null goes by the file's own tags again. Kept with the file's id in library/media.json (a linked video too), so it follows the file when it moves. Returns the file, its path and its interpretation.`,
+    description: `Say what a video or picture was recorded in when its file does not say: a camera's Log curve and gamut (colour: ${INTERPRETATION_IDS.join(', ')}), as an editor's "interpret footage" does. Camera Log footage is tagged as plain BT.709 or not at all, so it draws flat and grey until it is interpreted; then previews, renders and exports use it by default. A Video or Image layer may override it with logPreset, logEnabled and logStrength. The engine decodes the footage from the camera's codes into the film's colour, and a <Grade> or the maker's LUT works on its whole range. colour null goes by the file's own tags again. Kept with the file's id in library/media.json (a linked video too), so it follows the file when it moves. Returns the file, its path and its interpretation.`,
     positional: ['media', 'colour'],
     run: (ctx, i) => {
       const ref = String(i.media);

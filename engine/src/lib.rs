@@ -241,8 +241,16 @@ pub struct BoxPrim {
     pub stroke_paint: Option<u32>,
 }
 
+/// The camera reading and the original sample to mix in linear light.
+pub struct LayerLog {
+    pub source: colour::Source,
+    pub original: u32,
+    pub strength: f32,
+}
+
 /// A box as [`BoxPrim`] draws it, with a picture inside its border, fitted and clipped to its rounded corners.
 pub struct PicturePrim {
+    pub log: Option<LayerLog>,
     pub transform: Affine,
     pub size: [f32; 2],
     pub radius: f32,
@@ -302,6 +310,13 @@ struct GlyphKey {
 }
 
 #[derive(Clone)]
+struct HeldPicture {
+    picture: Arc<media::Picture>,
+    original: Option<Arc<media::Picture>>,
+    log: scene::Log,
+}
+
+#[derive(Clone)]
 enum GlyphPaint {
     Layers(Arc<colr::ColourGlyph>),
     Unsupported(&'static str),
@@ -325,7 +340,7 @@ pub struct Painter {
     shaders: shader::Cache,
     /// The picture each video's track (else the video itself) showed: in the frame drawn before, and in this one. In a
     /// real-time preview a clip not decoded yet shows its track's picture from the draw before ([`media::Media::set_real_time`]).
-    held: [HashMap<String, Arc<media::Picture>>; 2],
+    held: [HashMap<String, HeldPicture>; 2],
     /// the characters the last frame drew with no face that has them (as boxes), each once
     no_glyph: String,
     unsupported_glyphs: Vec<String>,
@@ -1053,6 +1068,7 @@ impl Painter {
                         size,
                     });
                     out.ops.push(Op::Picture(PicturePrim {
+                        log: None,
                         paint: None,
                         stroke_paint: None,
                         transform,
@@ -1112,6 +1128,7 @@ impl Painter {
                         duration: *duration,
                     });
                     out.ops.push(Op::Picture(PicturePrim {
+                        log: None,
                         paint: None,
                         stroke_paint: None,
                         transform,
@@ -1135,6 +1152,7 @@ impl Painter {
                     }));
                 }
                 Item::Image {
+                    log,
                     place,
                     w,
                     h,
@@ -1146,6 +1164,7 @@ impl Painter {
                     stroke_width,
                 }
                 | Item::Video {
+                    log,
                     place,
                     w,
                     h,
@@ -1198,6 +1217,8 @@ impl Painter {
                         );
                         continue;
                     }
+                    let mut original = None;
+                    let mut held_log = None;
                     let got = match (&mut self.media, item) {
                         (None, _) => Err(media::Error("no media to draw from".into())),
                         (
@@ -1215,17 +1236,47 @@ impl Painter {
                             } else {
                                 track.clone()
                             };
-                            let got = match m.still_for(src, id, *still, *fps) {
-                                // not decoded yet in a real-time preview: the track holds what it showed
+                            let reading = if log.strength == 0. {
+                                Some("original")
+                            } else {
+                                log.preset.as_deref()
+                            };
+                            let next =
+                                m.layer_frame(src, id, *still, *fps, reading)
+                                    .and_then(|picture| {
+                                        let raw = if log.strength > 0.
+                                            && log.strength < 1.
+                                            && picture.colour.is_log()
+                                        {
+                                            Some(m.layer_frame(
+                                                src,
+                                                id,
+                                                *still,
+                                                *fps,
+                                                Some("original"),
+                                            )?)
+                                        } else {
+                                            None
+                                        };
+                                        Ok(HeldPicture {
+                                            picture,
+                                            original: raw,
+                                            log: log.clone(),
+                                        })
+                                    });
+                            // Hold both readings together when either decoder is waiting.
+                            let ready = match next {
                                 Err(e) if e.0 == media::PENDING && m.real_time() => {
                                     self.held[0].get(&hold).cloned().ok_or(e)
                                 }
                                 got => got,
                             };
-                            if let Ok(p) = &got {
-                                self.held[1].insert(hold, p.clone());
-                            }
-                            got
+                            ready.map(|frame| {
+                                self.held[1].insert(hold, frame.clone());
+                                original = frame.original;
+                                held_log = Some(frame.log);
+                                frame.picture
+                            })
                         }
                         (Some(m), _) => m.picture(src),
                     };
@@ -1260,14 +1311,28 @@ impl Painter {
                     };
                     let (uv, dest) =
                         fitted(&pic, fit.as_deref().unwrap_or("cover"), *w, *h, border);
-                    let index = match out.pictures.iter().position(|q| q.id == pic.id) {
-                        Some(i) => i,
-                        None => {
-                            out.pictures.push(pic);
-                            out.pictures.len() - 1
+                    let log = held_log.as_ref().unwrap_or(log);
+                    let source = log
+                        .preset
+                        .as_deref()
+                        .and_then(colour::Source::interpret)
+                        .unwrap_or(pic.colour);
+                    let mut register = |p: std::sync::Arc<media::Picture>| {
+                        if let Some(i) = out.pictures.iter().position(|q| q.id == p.id) {
+                            return i as u32;
                         }
+                        out.pictures.push(p);
+                        (out.pictures.len() - 1) as u32
                     };
+                    let index = register(pic);
+                    let log = (source.is_log() && (log.strength < 1. || log.preset.is_some()))
+                        .then(|| LayerLog {
+                            source,
+                            original: original.map(register).unwrap_or(index),
+                            strength: log.strength as f32,
+                        });
                     out.ops.push(Op::Picture(PicturePrim {
+                        log,
                         paint,
                         stroke_paint,
                         transform,
@@ -1277,7 +1342,7 @@ impl Painter {
                         fill: fill.unwrap_or([0.0; 4]),
                         stroke: stroke.unwrap_or([0.0; 4]),
                         opacity,
-                        picture: index as u32,
+                        picture: index,
                         uv,
                         dest,
                     }));

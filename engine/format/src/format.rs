@@ -3773,6 +3773,7 @@ pub enum Type {
     BlendSpace,
     Mask,
     Fit,
+    LogPreset,
     /// how a sound at another speed sounds: `keep` its pitch (time stretched) or `shift` it with its speed
     Pitch,
     /// light or dark
@@ -3992,6 +3993,22 @@ const HTML: &[Spec] = &[
     p("frames", Type::String, false, None),
     p("offset", Type::Number, false, None),
 ];
+pub const LOG_PRESETS: &[&str] = &[
+    "inherit",
+    "slog3-sgamut3",
+    "slog3-sgamut3cine",
+    "vlog-vgamut",
+    "clog2-cgamut",
+    "clog3-cgamut",
+    "logc3-awg3",
+    "logc4-awg4",
+    "applelog",
+    "applelog2-awg",
+    "dlog-dgamut",
+    "flog-fgamut",
+    "flog2-fgamut",
+    "flog2c-fgamutc",
+];
 const FITS: &[&str] = &["cover", "contain", "fill", "none", "scale-down"];
 /// how a sound at another speed sounds (engine/src/mix.rs `Pitch`)
 const PITCHES: &[&str] = &["keep", "shift"];
@@ -4000,6 +4017,9 @@ const IMAGE: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("fit", Type::Fit, true, None),
+    p("logPreset", Type::LogPreset, true, None),
+    p("logEnabled", Type::Bool, true, None),
+    p("logStrength", Type::Number, true, Some((0.0, 100.0))),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
     paint("fill"),
     paint("stroke"),
@@ -4021,6 +4041,9 @@ const VIDEO: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("fit", Type::Fit, true, None),
+    p("logPreset", Type::LogPreset, true, None),
+    p("logEnabled", Type::Bool, true, None),
+    p("logStrength", Type::Number, true, Some((0.0, 100.0))),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
     paint("fill"),
     paint("stroke"),
@@ -7547,6 +7570,7 @@ impl Compiler<'_, '_> {
             | Type::BlendSpace
             | Type::Mask
             | Type::Fit
+            | Type::LogPreset
             | Type::Pitch
             | Type::Split
             | Type::Order
@@ -7587,6 +7611,10 @@ impl Compiler<'_, '_> {
                     Type::Split => (SPLITS, "split is chars, words, auto or lines"),
                     Type::Order => (ORDERS, "staggerFrom is start, end, center, edges or random"),
                     Type::Orient => (&["path"], "orient is path"),
+                    Type::LogPreset => (
+                        LOG_PRESETS,
+                        "logPreset is inherit or a camera colour interpretation id",
+                    ),
                     Type::Pitch => (PITCHES, "pitch is keep or shift"),
                     Type::Velocity => (&["velocity"], "align is velocity"),
                     Type::On => (&["area", "edge"], "on is area or edge"),
@@ -7747,7 +7775,10 @@ impl Compiler<'_, '_> {
             && let Some((ty, param)) = self.typed.get(id).and_then(|r| r.get(attr))
             && (*ty == spec.ty
                 || (*ty == Type::String
-                    && matches!(spec.ty, Type::Fit | Type::Align | Type::Blend)))
+                    && matches!(
+                        spec.ty,
+                        Type::Fit | Type::LogPreset | Type::Align | Type::Blend
+                    )))
             && (spec.keys || matches!(param, Param::Fixed(_)))
         {
             if let Param::Fixed(Value::Str(v)) = param
@@ -7965,7 +7996,12 @@ impl Compiler<'_, '_> {
                 if spec.keys
                     && matches!(
                         spec.ty,
-                        Type::Bool | Type::String | Type::Align | Type::Fit | Type::Blend
+                        Type::Bool
+                            | Type::String
+                            | Type::Align
+                            | Type::Fit
+                            | Type::LogPreset
+                            | Type::Blend
                     ) =>
             {
                 self.step_keys(arr, spec, el, path)
@@ -10614,6 +10650,7 @@ fn type_name(t: Type) -> &'static str {
         Type::BlendSpace => "blending colour space",
         Type::Mask => "mask mode",
         Type::Fit => "fit",
+        Type::LogPreset => "camera Log preset",
         Type::Pitch => "keep or shift",
         Type::Split => "split",
         Type::Order => "unit order",
@@ -13147,6 +13184,22 @@ impl Node {
     }
 
     /// An adjustment's grade at `t`.
+    fn log_reading(&self, t: At) -> crate::scene::Log {
+        let enabled = match self.prop("logEnabled") {
+            Some(Param::Steps(keys)) => !matches!(step_at(keys, t.t), Some(Value::Bool(false))),
+            Some(Param::Fixed(Value::Bool(b))) => *b,
+            _ => true,
+        };
+        crate::scene::Log {
+            preset: self.str_at("logPreset", t.t).filter(|id| id != "inherit"),
+            strength: if enabled {
+                self.num("logStrength", t, 100.).clamp(0., 100.) / 100.
+            } else {
+                0.
+            },
+        }
+    }
+
     fn grade(&self, t: At) -> crate::scene::Grade {
         crate::scene::Grade {
             exposure: self.num("exposure", t, 0.0),
@@ -13689,6 +13742,7 @@ impl Node {
                 self.draw_path(place, t, cx, items);
             }
             Kind::Image => items.push(Item::Image {
+                log: self.log_reading(t),
                 place,
                 w: self.num("w", t, 100.0),
                 h: self.num("h", t, 100.0),
@@ -13709,6 +13763,7 @@ impl Node {
                     start,
                 );
                 items.push(Item::Video {
+                    log: self.log_reading(t),
                     id: self.id.clone(),
                     track: self.str("track").unwrap_or_default(),
                     place,
@@ -13747,6 +13802,7 @@ impl Node {
                 } else if let Some(frames) = self.str("frames") {
                     let n = (local * t.fps + 1e-6).floor().max(0.0) as i64;
                     items.push(Item::Image {
+                        log: Default::default(),
                         place,
                         w: self.num("w", t, 100.0),
                         h: self.num("h", t, 100.0),
@@ -20195,6 +20251,32 @@ export default (
             ),
             at(r#"<Rect id="r" w={20} h={10} />"#)
         );
+    }
+
+    #[test]
+    fn layer_log_steps_the_switch_and_preset_but_eases_strength() {
+        let src = r#"export default (
+          <Composition id="c" width={100} height={100} fps={24} duration={4}>
+            <Video id="v" src="c.mp4" logEnabled={[{at:0,value:true},{at:2,value:false}]}
+              logPreset={[{at:0,value:"inherit"},{at:1,value:"applelog"}]}
+              logStrength={[{at:0,value:0},{at:2,value:100,ease:"linear"}]} />
+          </Composition>);"#;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        for (at, preset, amount) in [
+            (0.5, None, 0.25),
+            (1., Some("applelog"), 0.5),
+            (2., Some("applelog"), 0.),
+        ] {
+            let frame = comp.frame(at);
+            let Item::Video { log, .. } = &frame.items[0] else {
+                panic!()
+            };
+            assert_eq!(log.preset.as_deref(), preset);
+            assert!((log.strength - amount).abs() < 1e-6);
+        }
+        assert!(compile(&src.replace("applelog", "made-up")).errors() > 0);
     }
 
     #[test]

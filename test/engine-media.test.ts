@@ -195,4 +195,27 @@ test('an interpreted clip comes in as its own planes, code for code', async () =
   const n = asked.length;
   await driver.interpret('log.mp4', 'slog3-sgamut3cine');
   assert.equal(asked.length, n);
+
+  // One file can be visible with two camera presets and its original at the same time.
+  const readings = ['applelog', 'logc4-awg4', 'original'];
+  driver.want(readings.map((reading) => ({ src: 'log.mp4', reading, frames: [], waited: true, open: true })));
+  await settle();
+  assert.deepEqual(
+    asked
+      .slice(n)
+      .filter((a) => a.req.op === 'clip')
+      .map((a) => a.req.reading)
+      .sort(),
+    readings,
+  );
+  driver.want(readings.slice(0, 2).map((reading) => ({ src: 'log.mp4', reading, frames: [0], waited: true })));
+  await settle();
+  assert.deepEqual(
+    asked
+      .slice(n)
+      .filter((a) => a.req.op === 'frame')
+      .map((a) => a.req.reading)
+      .sort(),
+    readings.slice(0, 2),
+  );
 });

@@ -104,6 +104,22 @@ impl PathOffset {
     }
 }
 
+/// Per-placement camera decoding. An absent preset follows the project's media table.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Log {
+    pub preset: Option<String>,
+    pub strength: f64,
+}
+
+impl Default for Log {
+    fn default() -> Self {
+        Self {
+            preset: None,
+            strength: 1.0,
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Item {
@@ -289,6 +305,8 @@ pub enum Item {
     /// drawn inside the edge over it. `src` is a path, relative to the project's folder.
     #[serde(rename_all = "camelCase")]
     Image {
+        #[serde(default)]
+        log: Log,
         place: Place,
         w: f64,
         h: f64,
@@ -309,6 +327,8 @@ pub enum Item {
     /// `rate` as the stage does (`runtime/preview-clips.ts`): `floor((in + max(0, t − start) × rate) × fps)`.
     #[serde(rename_all = "camelCase")]
     Video {
+        #[serde(default)]
+        log: Log,
         #[serde(default)]
         id: String,
         /// The track it is on (a track composition's): in a real-time preview, a clip whose frame is not decoded yet

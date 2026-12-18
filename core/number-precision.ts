@@ -92,6 +92,7 @@ const RATIO = new Set([
   'saturation',
   'temperature',
   'tint',
+  'logStrength',
   'lutMix',
   'letterSpacing',
   'lineHeight',

@@ -192,6 +192,8 @@ pub struct Picture {
     pub turn: u8,
     /// Its own colour, from its tags: what the renderer converts it from into the working space.
     pub colour: crate::colour::Source,
+    /// Original tags when a decoded picture is handed to us before its interpretation.
+    pub tags: Option<crate::colour::Source>,
     /// The decoder's own IOSurface-backed buffer, which the renderer samples as a Metal texture with nothing copied
     /// (BGRA), or turns into `layout` on the GPU from its planes (Y′CbCr).
     #[cfg(target_vendor = "apple")]
@@ -284,6 +286,7 @@ impl Picture {
             pixels,
             turn: turn % 4,
             colour: crate::colour::Source::SRGB,
+            tags: None,
             #[cfg(target_vendor = "apple")]
             surface: None,
             #[cfg(windows)]
@@ -818,6 +821,8 @@ pub struct Wanted {
     /// Playback only. A host may supply proxy frames for this element, never for a readback.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub preview: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reading: Option<String>,
     pub frames: Vec<usize>,
     /// a frame drawn was not there
     pub waited: bool,
@@ -850,6 +855,8 @@ impl Source {
 /// A live video element has its own cursor, even when another element draws the same file.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Ord, PartialOrd)]
 struct Stream {
+    /// None uses the project. A layer may request the original or its own preset.
+    reading: Option<String>,
     src: String,
     element: String,
 }
@@ -857,6 +864,7 @@ struct Stream {
 impl Stream {
     fn file(src: &str) -> Self {
         Self {
+            reading: None,
             src: src.into(),
             element: String::new(),
         }
@@ -1103,6 +1111,7 @@ impl Media {
     /// `picture` in `src`'s colour interpretation, if it has one.
     fn interpreted(&self, src: &str, mut picture: Picture) -> Picture {
         if let Some(c) = self.colour_of(src) {
+            picture.tags = Some(picture.colour);
             picture.colour = c;
         }
         picture
@@ -1184,11 +1193,18 @@ impl Media {
     /// A clip the host decodes itself, with its frames' times: its frames are asked for with [`Media::wants`] and
     /// handed in with [`Media::put_frame`]. Replaces a clip of that name.
     pub fn feed(&mut self, src: &str, timing: Timing) {
-        self.feed_for(src, String::new(), timing);
+        self.feed_for(src, String::new(), None, timing);
     }
 
-    pub(crate) fn feed_for(&mut self, src: &str, element: String, timing: Timing) {
+    pub(crate) fn feed_for(
+        &mut self,
+        src: &str,
+        element: String,
+        reading: Option<String>,
+        timing: Timing,
+    ) {
         let key = Stream {
+            reading,
             src: src.into(),
             element,
         };
@@ -1216,21 +1232,26 @@ impl Media {
 
     /// Frame `index` (in presentation order) of a clip the host decodes ([`Media::feed`]).
     pub fn put_frame(&mut self, src: &str, index: usize, picture: Picture) -> Result<(), Error> {
-        self.put_frame_for(src, String::new(), index, picture)
+        self.put_frame_for(src, String::new(), None, index, picture)
     }
 
     pub(crate) fn put_frame_for(
         &mut self,
         src: &str,
         element: String,
+        reading: Option<String>,
         index: usize,
         picture: Picture,
     ) -> Result<(), Error> {
         let key = Stream {
+            reading,
             src: src.into(),
             element,
         };
-        let picture = self.interpreted(src, picture);
+        let mut picture = picture;
+        if let Some(colour) = self.stream_colour(&key) {
+            picture.colour = colour;
+        }
         match self.clips.get_mut(&key) {
             Some(Ok(Clip {
                 decoder: Source::Fed(f),
@@ -1269,6 +1290,7 @@ impl Media {
                     Some(Wanted {
                         src: src.src.clone(),
                         preview: src.element.clone(),
+                        reading: src.reading.clone(),
                         frames: std::mem::take(&mut f.wanted),
                         waited: std::mem::take(&mut f.waited),
                         open: false,
@@ -1283,6 +1305,7 @@ impl Media {
                 .map(|key| Wanted {
                     src: key.src,
                     preview: key.element,
+                    reading: key.reading,
                     frames: vec![],
                     waited: true,
                     open: true,
@@ -1419,16 +1442,23 @@ impl Media {
         self.backend.has_room(h.finish(), software)
     }
 
-    fn proxy_project(&self, path: &Path) -> Option<PathBuf> {
-        (self.pace == Pace::Live && self.original.as_deref() != Some(path))
+    fn stream_colour(&mut self, key: &Stream) -> Option<crate::colour::Source> {
+        match key.reading.as_deref() {
+            None => self.colour_for(&key.src),
+            Some(id) => crate::colour::Source::interpret(id),
+        }
+    }
+
+    fn proxy_project(&self, path: &Path, key: &Stream) -> Option<PathBuf> {
+        (self.pace == Pace::Live && key.reading.is_none() && self.original.as_deref() != Some(path))
             .then(|| self.root.clone())
     }
 
     fn start_open(&mut self, key: Stream, overlap: bool) {
         let (done, opened) = std::sync::mpsc::channel();
         let (backend, path) = (self.backend.clone(), self.path(&key.src));
-        let project = self.proxy_project(&path);
-        let colour = self.colour_for(&key.src);
+        let project = self.proxy_project(&path, &key);
+        let colour = self.stream_colour(&key);
         let opening = move || {
             let _ = done.send(ahead::Reader::open(backend, path, colour, project, overlap));
         };
@@ -1707,7 +1737,7 @@ impl Media {
         }
         if !self.clips.contains_key(key) {
             let path = self.path(src);
-            let colour = self.colour_for(src);
+            let colour = self.stream_colour(key);
             let got = match (self.pace, self.frames.get(src)) {
                 (Pace::Asked, Some(f)) => Ok(Source::Asked(f.decoder())),
                 (_, Some(f)) => {
@@ -1723,7 +1753,7 @@ impl Media {
                         self.backend.clone(),
                         path.clone(),
                         colour,
-                        self.proxy_project(&path),
+                        self.proxy_project(&path, key),
                         false,
                     ),
                 }
@@ -1764,7 +1794,23 @@ impl Media {
         k: i64,
         fps: f64,
     ) -> Result<Arc<Picture>, Error> {
-        let got = self.still_drawn(src, element, k, fps);
+        self.layer_frame(src, element, k, fps, None)
+    }
+
+    pub(crate) fn layer_frame(
+        &mut self,
+        src: &str,
+        element: &str,
+        k: i64,
+        fps: f64,
+        reading: Option<&str>,
+    ) -> Result<Arc<Picture>, Error> {
+        let mut key = self.stream(src, element);
+        // A camera decoder and a decoder following file tags need different YUV ranges.
+        if !self.frames.contains_key(src) {
+            key.reading = reading.map(str::to_owned);
+        }
+        let got = self.still_drawn(key, k, fps);
         match &got {
             Ok((_, true)) => self.timely.exact += 1,
             Ok((_, false)) => self.timely.behind += 1,
@@ -1777,12 +1823,11 @@ impl Media {
     /// [`Media::still_for`], and whether the picture is the clip's own frame `k` (not one from before it).
     fn still_drawn(
         &mut self,
-        src: &str,
-        element: &str,
+        key: Stream,
         k: i64,
         fps: f64,
     ) -> Result<(Arc<Picture>, bool), Error> {
-        let key = self.stream(src, element);
+        let src = key.src.as_str();
         let rate = Rate::from_f64(fps);
         if let Some(p) = self.given.get(&(src.to_owned(), k)) {
             return Ok((p.clone(), true));
@@ -1795,7 +1840,7 @@ impl Media {
                 self.entering.0 += 1;
                 return Err(err(PENDING));
             }
-            let colour = self.colour_for(src);
+            let colour = self.stream_colour(&key);
             let mut decoder = self.backend.open_clip(&self.path(src), colour)?;
             let frames = still_frames(decoder.timing(), rate);
             let index = frames
@@ -2576,6 +2621,7 @@ mod tests {
             m.wants(),
             vec![Wanted {
                 preview: String::new(),
+                reading: None,
                 src: "clip.mp4".into(),
                 frames: (0..=AHEAD).collect(),
                 waited: true,
@@ -2647,6 +2693,7 @@ mod tests {
             m.wants(),
             vec![Wanted {
                 preview: String::new(),
+                reading: None,
                 src: "clip.mp4".into(),
                 frames: vec![400, 401, 402, 403],
                 waited: false,
@@ -2759,6 +2806,7 @@ mod tests {
         assert_eq!(m.picture("p.png").unwrap_err().0, PENDING);
         let open = |src: &str| Wanted {
             preview: String::new(),
+            reading: None,
             src: src.into(),
             frames: vec![],
             waited: true,
@@ -2779,6 +2827,34 @@ mod tests {
         assert_eq!(m.still("a.mp4", 0, 30.0).unwrap().pixels[0], 1);
         assert!(m.wants().iter().all(|w| !w.open && !w.waited));
 
+        // The web host must be able to return the same frame with two different code ranges.
+        for reading in ["original", "applelog"] {
+            assert_eq!(
+                m.layer_frame("mix.mp4", "", 0, 30., Some(reading))
+                    .unwrap_err()
+                    .0,
+                PENDING
+            );
+            let w = m.wants().into_iter().find(|w| w.src == "mix.mp4").unwrap();
+            assert_eq!(w.reading.as_deref(), Some(reading));
+            m.feed_for(
+                "mix.mp4",
+                String::new(),
+                w.reading.clone(),
+                Timing {
+                    times: vec![0.],
+                    end: 1.,
+                },
+            );
+            m.put_frame_for("mix.mp4", String::new(), w.reading, 0, px(3))
+                .unwrap();
+        }
+        for reading in ["applelog", "original"] {
+            let p = m.layer_frame("mix.mp4", "", 0, 30., Some(reading)).unwrap();
+            assert_eq!(p.colour.is_log(), reading == "applelog");
+        }
+        m.forget_source(m.path("mix.mp4"));
+
         // During playback each layer has its own fed cursor. Late replies cannot
         // replace a full-resolution frame, even when a readback interleaves them.
         m.host_preview = true;
@@ -2788,12 +2864,14 @@ mod tests {
             m.feed_for(
                 "a.mp4",
                 id.into(),
+                None,
                 Timing {
                     times: vec![0.],
                     end: 1.,
                 },
             );
-            m.put_frame_for("a.mp4", id.into(), 0, px(colour)).unwrap();
+            m.put_frame_for("a.mp4", id.into(), None, 0, px(colour))
+                .unwrap();
         }
         assert_eq!(m.still_for("a.mp4", "left", 0, 30.).unwrap().pixels[0], 2);
         assert_eq!(m.still_for("a.mp4", "right", 0, 30.).unwrap().pixels[0], 3);
@@ -2803,7 +2881,8 @@ mod tests {
             m.next_frame();
         }
         assert_eq!(m.still_for("a.mp4", "left", 0, 30.).unwrap().pixels[0], 1);
-        m.put_frame_for("a.mp4", "left".into(), 0, px(4)).unwrap();
+        m.put_frame_for("a.mp4", "left".into(), None, 0, px(4))
+            .unwrap();
         assert_eq!(m.clips.len(), 3);
         m.host_preview = true;
         m.next_frame();
