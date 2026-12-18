@@ -210,6 +210,10 @@ enum Kind {
     Picture(u64, u64),
     /// one direction of a Gaussian blur, read from the texture at this target
     Blur(usize),
+    /// the texture at this target averaged into a smaller one, a texel for each `scale` × `scale` px
+    Shrink(usize),
+    /// the small texture at this target drawn back at full size, between its texels
+    Grow(usize),
     /// a filter's shader over the layer it reads ([`FilterJob`]), drawn once in its bounds
     Filter(usize),
 }
@@ -316,6 +320,9 @@ pub struct Renderer {
     blend: wgpu::RenderPipeline,
     pictures: wgpu::RenderPipeline,
     blur: wgpu::RenderPipeline,
+    /// a wide blur's picture averaged into a small texture, and the blurred small one drawn back ([`blur_scale`])
+    shrink: wgpu::RenderPipeline,
+    grow: wgpu::RenderPipeline,
     group2: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     /// pictures' textures by picture id
@@ -575,6 +582,8 @@ impl Renderer {
         let blend = pipeline(&with_backdrop, "layer_vs", "blend_fs", WORK, None);
         let pictures = pipeline(&with_picture, "picture_vs", "picture_fs", WORK, over);
         let blur = pipeline(&with_layer, "layer_vs", "blur_fs", WORK, None);
+        let shrink = pipeline(&with_layer, "layer_vs", "shrink_fs", WORK, None);
+        let grow = pipeline(&with_layer, "layer_vs", "grow_fs", WORK, None);
         let presents = [output, FORMAT]
             .into_iter()
             .map(|f| (f, present_pipeline(&device, &shader, &with_layer, f)))
@@ -597,6 +606,8 @@ impl Renderer {
             blend,
             pictures,
             blur,
+            shrink,
+            grow,
             group2,
             sampler,
             textures: HashMap::new(),
@@ -1159,7 +1170,8 @@ impl Renderer {
                             o.target
                         };
                     let scratch = targets.len();
-                    if shows && (filter.is_some() || o.blur > 0.0) {
+                    let scale = blur_scale(o.blur);
+                    if shows && (filter.is_some() || (o.blur > 0.0 && scale == 1)) {
                         targets.push(targets[target].scratch());
                     }
                     if let (true, Some(filter)) = (shows, filter) {
@@ -1193,29 +1205,43 @@ impl Renderer {
                         });
                     }
                     if shows && o.blur > 0.0 {
-                        // separable: across into scratch, then down back into its own
-                        let (n, step) = blur_taps(o.blur);
-                        for (from, to, dir) in [
-                            (target, scratch, [step, 0.0]),
-                            (scratch, target, [0.0, step]),
-                        ] {
+                        // separable: across into scratch, then down back into its own. A wide one runs on a small
+                        // copy (blur_scale): averaged down, blurred across and down there, and drawn back between
+                        // its texels, so it costs about the same at any radius.
+                        let mut step = |kind, to, streak: [f32; 4], k: u32| {
                             passes.push(Pass {
                                 target: to,
                                 clear: Some([0.0; 4]),
-                                draws: vec![(
-                                    Kind::Blur(from),
-                                    layers.len() as u32..layers.len() as u32 + 1,
-                                )],
+                                draws: vec![(kind, layers.len() as u32..layers.len() as u32 + 1)],
                             });
                             layers.push(LayerData {
-                                inv: [0.0; 4],
-                                inv_t: [0.0; 4],
                                 bounds: region,
-                                clip: [0.0; 4],
-                                corners: [0.0; 4],
-                                streak: [dir[0], dir[1], o.blur, n],
+                                streak,
+                                // the scale of the texture it reads
+                                gradient: [k as f32, 0.0, 0.0, 0.0],
                                 ..bytemuck::Zeroable::zeroed()
                             });
+                        };
+                        if scale == 1 {
+                            let (n, at) = blur_taps(o.blur);
+                            step(Kind::Blur(target), scratch, [at, 0.0, o.blur, n], 1);
+                            step(Kind::Blur(scratch), target, [0.0, at, o.blur, n], 1);
+                        } else {
+                            let (a, b) = (targets.len(), targets.len() + 1);
+                            let area = Target {
+                                area: region,
+                                ..targets[target]
+                            };
+                            targets.push(area.small(scale, 0));
+                            targets.push(area.small(scale, 1));
+                            // what is left of the blur in small texels, once averaging k × k (a box, variance
+                            // k²/12) and drawing back between texels (a tent, k²/6) have done their share
+                            let sigma = (o.blur * o.blur / (scale * scale) as f32 - 0.25).sqrt();
+                            let (n, at) = blur_taps(sigma);
+                            step(Kind::Shrink(target), a, [0.0; 4], 1);
+                            step(Kind::Blur(a), b, [at, 0.0, sigma, n], scale);
+                            step(Kind::Blur(b), a, [0.0, at, sigma, n], scale);
+                            step(Kind::Grow(a), target, [0.0; 4], scale);
                         }
                     }
                     let parent = open.last().map_or(root, |p| p.target);
@@ -1420,6 +1446,14 @@ impl Renderer {
                     }
                     Kind::Blur(d) => {
                         rp.set_pipeline(&self.blur);
+                        rp.set_bind_group(1, &surface(*d).read, &[]);
+                    }
+                    Kind::Shrink(d) => {
+                        rp.set_pipeline(&self.shrink);
+                        rp.set_bind_group(1, &surface(*d).read, &[]);
+                    }
+                    Kind::Grow(d) => {
+                        rp.set_pipeline(&self.grow);
                         rp.set_bind_group(1, &surface(*d).read, &[]);
                     }
                     Kind::Filter(i) => {
@@ -3380,6 +3414,17 @@ mod tests {
             assert_eq!(super::half(v), bits, "{v}");
         }
     }
+}
+
+/// How many frame px each texel of a blur's working copy holds: 1 up to σ = 8 px, then the largest power of two
+/// at most σ / 4 (to 32), so σ stays at least 4 texels there. The taps a blur takes are capped (`blur_taps`), so
+/// past σ = 8 they were spaced wider and every pixel still paid for 2 × 49 of them; drawn small, a pixel's share of
+/// the work falls with k², and averaging before the blur keeps a thin line from falling between taps.
+fn blur_scale(sigma: f32) -> u32 {
+    if sigma < 8.0 {
+        return 1;
+    }
+    1 << ((sigma / 4.0).log2().floor() as u32).min(5)
 }
 
 /// How many taps a blur takes either side, and how far apart (px): out to 3σ, at most 24, never under a pixel apart.
