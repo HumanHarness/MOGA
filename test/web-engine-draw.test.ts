@@ -23,7 +23,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-web-engine-draw-'));
 // a second of a 440 Hz tone at 44.1 kHz (ffmpeg's sine is at 1/8), so the tab resamples it to the mixer's 48 kHz
 const tone = path.join(tmp, 'tone.wav');
 spawnSync(ffmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:duration=1', '-ac', '2', tone]);
-const mediaOf = (name: string) => (name === 'tone.wav' ? tone : path.join(fixture, name));
+const video = path.join(tmp, 'testsrc.webm');
+const mediaOf = (name: string) => (name === 'tone.wav' ? tone : name === 'testsrc.webm' ? video : path.join(fixture, name));
 // MOGA_KEEP=1 keeps the pictures and films compared (printed at the end)
 after(() => !process.env.MOGA_KEEP && fs.rmSync(tmp, { recursive: true, force: true }));
 
@@ -64,6 +65,25 @@ test(
   'the tab draws a TSX composition with the engine as the desktop does',
   { skip: !ready && 'needs engine/pkg and moga-gpu built', timeout: 600_000 },
   async () => {
+    // CI makes this fixture for the engine checks. A clean local checkout has no generated clip.
+    const clip = spawnSync(ffmpeg(), [
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'testsrc2=size=640x360:rate=30',
+      '-t',
+      '3',
+      '-c:v',
+      'libvpx-vp9',
+      '-b:v',
+      '1M',
+      '-pix_fmt',
+      'yuv420p',
+      video,
+    ]);
+    assert.equal(clip.status, 0, clip.error?.message ?? clip.stderr.toString());
     const real = process.env.MOGA_WEB_DIST;
     const dist = real ? path.resolve(real) : path.join(tmp, 'dist');
     if (!real) {
