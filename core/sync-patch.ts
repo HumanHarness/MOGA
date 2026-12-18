@@ -11,6 +11,8 @@ import { curveSpan, mergeCurve, separate } from './keyframe-merge.ts';
 import { inPackage } from './source-package-file.ts';
 import { branchHash } from './branch-file.ts';
 import { freeId, isTree, isTsxPath, printTree, type TsxTree } from './tsx-tree.ts';
+import type { Ask, AskState, Device, Landed, Lease, LeaseWhy } from './sync-ask.ts';
+export type { Ask, AskState, Device, Landed, Lease, LeaseWhy } from './sync-ask.ts';
 
 /** A step into a value: an object's key, `#<id>` for the item with that id in an id-keyed array, or `@<prop>` for the
  * items with that prop in a prop-keyed one. */
@@ -106,7 +108,6 @@ export type ToRoom =
   /** who is on the project on this device now (presence, studio.md#presence): passed on, never kept; device: its name;
    * fresh: this copy just joined, so the others tell theirs back */
   | { t: 'presence'; list: RoomPresence[]; device?: string; fresh?: true };
-export type Device = { id: string; name: string };
 /** One participant as a device tells the others (ops/presence.ts Participant, without its clocks). */
 export type RoomPresence = {
   id: string;
@@ -155,20 +156,6 @@ export type Over = { file: string; path: Seg[]; device?: Device; base?: unknown 
  * base: for a curve, the one the replacing change was made on, so putting it back brings only the stretches that clash;
  * by: whose value it was; replacedBy: the device whose change replaced it; at: when (ms). */
 export type Kept = { id: string; file: string; path: Seg[]; value?: unknown; base?: unknown; rev: number; at: number; by?: Device; replacedBy?: Device };
-/** A message sent to a chat from a copy that is not its home device (sync.md#chats): the room keeps it until the home
- * device has run it, and tells every copy it waits. input is chat_send's, without stream. */
-export type Ask = { id: string; chat: string; home: Device; input: Record<string, unknown>; at: string };
-/** An ask's lease: the room gave the home device's copy this epoch when it took the ask. */
-export type Lease = { ask: string; epoch: number };
-/** Where an ask is in the room: waiting for its home, taken under a lease, or unknown (a lease ended with something
- * done under it and no result: never run again unless a person confirms). */
-export type AskState = 'waiting' | 'taken' | 'unknown';
-/** A change the room applied under an ask's lease: its revision, and the commits it carried. */
-export type Landed = { rev: number; commits?: { op: string; message: string }[] };
-/** Why an ask's lease is refused or ended: gone (done or cancelled), access (its asker may not edit now), home (the
- * home copy only views), stale (another lease, or not this copy's), unknown (its outcome is unknown), cancelled (a
- * person cancelled it while it was taken). */
-export type LeaseWhy = 'gone' | 'access' | 'home' | 'stale' | 'unknown' | 'cancelled';
 
 /** One change a room applied, as it tells every copy; dropped: how many of the sender's changes could not apply (what
  * they changed was removed meanwhile). */

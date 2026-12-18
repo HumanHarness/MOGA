@@ -26,7 +26,19 @@ keymap.bind(
               at,
               status: 'error',
               error: '无法确认是否已执行',
-              unknown: { ask: 'a1', commits: [{ rev: 3, commits: [{ op: 'set_param', message: '片头标题' }, { op: 'add_keyframe', message: '淡入' }] }], actions: ['confirm', 'abandon'] },
+              unknown: {
+                ask: 'a1',
+                commits: [
+                  {
+                    rev: 3,
+                    commits: [
+                      { op: 'set_param', message: '片头标题' },
+                      { op: 'add_keyframe', message: '淡入' },
+                    ],
+                  },
+                ],
+                actions: ['confirm', 'abandon'],
+              },
             },
             { id: 'a2', role: 'user', text: '把结尾的音乐换成轻一点的', at },
             {
