@@ -297,6 +297,7 @@ test('/mcp is a stateless MCP server: read-only tools that answer from the publi
   assert.match(spec, /Particle copies in a MOGA TSX composition.*align="velocity".*opacityOverLife.*scaleOverLife.*p\.vx.*p\.vy.*motionBlurOff/s);
   assert.match(spec, /Shape strokes in a MOGA TSX composition.*lineCap.*lineJoin.*miterLimit.*dash=.*dashOffset/s);
   assert.match(spec, /Text marks and paths in a MOGA TSX composition.*marks=.*pathOffset="50px".*baselineShift=.*pathOffset=\{0\.25\}/s);
+  assert.match(spec, /<Emitter>.*10,000 particle candidates.*particle-limit.*older candidates first/s);
   const missing = (await rpc('tools/call', { name: 'get_component', arguments: { name: 'moga/nothing' } })).body.result;
   assert.equal(missing.isError, true);
   assert.equal((await rpc('tools/call', { name: 'nope' })).body.error.code, -32602);

@@ -3,6 +3,7 @@
 // first and last on screen and where it went; with element, that element as written; elements_at answers the same
 // frames; lint gives the compiler's findings. Each from the engine's own compiler run as Wasm, with no renderer.
 import { test } from 'node:test';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -396,4 +397,15 @@ test('the content and alignment jump on the given frame, with links and fixed pr
   await assert.rejects(key('x', 1, 12), /formula/);
   await assert.rejects(key('align', 1, 'far'));
   assert.equal(text(), before);
+});
+
+test('CLI lint names the capped emitter once and clears the warning below capacity', () => {
+  const source = fs.readFileSync(path.resolve(import.meta.dirname, '../engine/fixture/source/particles.tsx'), 'utf8');
+  const { dir } = project(source.replace('rate={60}', 'rate={10000}'));
+  const lint = () => execFileSync(process.execPath, ['cli/moga.ts', 'lint', 'film', '--project', dir], { encoding: 'utf8' });
+  const warning = lint();
+  assert.equal(warning.match(/particle-limit/g)?.length, 1);
+  assert.match(warning, /spout.*10,000.*truncated.*oldest first/);
+  fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), source);
+  assert.match(lint(), /film: no lint issues/);
 });
