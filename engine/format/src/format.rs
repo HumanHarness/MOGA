@@ -1530,9 +1530,20 @@ fn through(effect: &Node, map: Option<&Node>, mut content: Vec<Node>) -> Vec<Nod
             props.insert("displaceY", take("y").unwrap_or(fixed(Value::Num(10.0))));
             let mut m = map.clone();
             m.id = format!("{}:map", effect.id);
-            let mut children = vec![m];
-            children.extend(content);
-            vec![made(effect.id.clone(), Kind::Group, props, children)]
+            // the picture in a group of its own: an adjustment in it (a grade or a filter before this effect)
+            // takes what is drawn before it in its container, which would otherwise be the map too
+            let picture = made(
+                format!("{}:picture", effect.id),
+                Kind::Group,
+                Props::default(),
+                content,
+            );
+            vec![made(
+                effect.id.clone(),
+                Kind::Group,
+                props,
+                vec![m, picture],
+            )]
         }
         Kind::Shader => {
             // marked a filter: an adjustment drawing what is before it through its shader, not a box of its own
