@@ -38,7 +38,7 @@ struct BoxPrim {
   stroke: vec4<f32>,
   paints: vec4<f32>,  // fill and stroke gradient offsets + 1, or zero for a solid colour
   uv: vec4<f32>,      // a picture's (pictures.wgsl): box space to texture coordinates, a b c d; a box's corner radii
-  uv_t: vec4<f32>,    // e f
+  uv_t: vec4<f32>,    // e f for a picture; for a box, first outer shadow, first inset and end in segs
   dest: vec4<f32>,    // where the picture lies in the box: x0 y0 x1 y1
 };
 
@@ -118,6 +118,32 @@ fn box_vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out
   return Out(corner(boxes[i].bounds, v), i);
 }
 
+// A shadow follows the offset, spread box. An inset shadow is the complement
+// of a shrinking hole. A collapsed hole shades the whole inside.
+fn shadow_coverage(p: vec2<f32>, size: vec2<f32>, radii: vec4<f32>, aa: f32, params: vec4<f32>, inset: bool) -> f32 {
+  let spread = select(params.w, -params.w, inset);
+  let extent = size + vec2(2.0 * spread);
+  if (min(extent.x, extent.y) <= 0.0) {
+    return select(0.0, 1.0, inset);
+  }
+  let limit = min(extent.x, extent.y) * 0.5;
+  // CSS reduces positive spread at small radii so a square corner stays square.
+  var growth = vec4(spread);
+  if (spread > 0.0) {
+    let k = max(vec4(1.0) - radii / spread, vec4(0.0));
+    growth *= vec4(1.0) - k * k * k;
+  }
+  let corners = clamp(radii + growth, vec4(0.0), vec4(limit));
+  let sd = rounded4(p - params.xy + vec2(spread), extent, corners);
+  let d = select(sd, -sd, inset);
+  if (params.z <= 0.0) {
+    return coverage(d, aa);
+  }
+  // Gaussian edge integral (tanh approximation), sigma = blur / 2.
+  let x = d / max(0.5 * params.z, 0.4 * aa);
+  return 0.5 - 0.5 * tanh(0.79788456 * x * (1.0 + 0.044715 * x * x));
+}
+
 @fragment
 fn box_fs(in: Out) -> @location(0) vec4<f32> {
   let frame_px = in.pos.xy + view.origin;
@@ -127,6 +153,7 @@ fn box_fs(in: Out) -> @location(0) vec4<f32> {
   let outer = coverage(rounded4(p, b.size.xy, b.uv), aa);
   let fill = paint(b.fill, b.paints.x, frame_px);
   var color = fill * outer;
+  var inside = outer;
   let border = b.size.w;
   if (border > 0.0) {
     // CSS: the fill reaches the outer edge, the border lies over it inside the edge, its inner corners r − border
@@ -135,9 +162,28 @@ fn box_fs(in: Out) -> @location(0) vec4<f32> {
     if (inner_size.x > 0.0 && inner_size.y > 0.0) {
       inner = coverage(rounded4(p - vec2(border), inner_size, max(b.uv - vec4(border), vec4(0.0))), aa);
     }
+    inside = inner;
     let ring = max(outer - inner, 0.0);
     let stroke = paint(b.stroke, b.paints.y, frame_px);
     color = fill * inner + (stroke + fill * (1.0 - stroke.a)) * ring;
+  }
+  if (b.uv_t.z > b.uv_t.x) {
+    var outside_shadow = vec4(0.0);
+    var inside_shadow = vec4(0.0);
+    for (var i = u32(b.uv_t.x); i < u32(b.uv_t.z); i += 2u) {
+      let inset = i >= u32(b.uv_t.y);
+      let border_width = select(0.0, border, inset);
+      let size = b.size.xy - vec2(2.0 * border_width);
+      let radii = max(b.uv - vec4(border_width), vec4(0.0));
+      let shade = segs[i + 1u] * shadow_coverage(p - vec2(border_width), size, radii, aa, segs[i], inset);
+      // First in the list is on top. Accumulate front to back before clipping once.
+      if (inset) {
+        inside_shadow += shade * (1.0 - inside_shadow.a);
+      } else {
+        outside_shadow += shade * (1.0 - outside_shadow.a);
+      }
+    }
+    color += outside_shadow * (1.0 - outer) + (inside_shadow - fill * inside_shadow.a) * inside;
   }
   return color * b.inv_t.w;
 }

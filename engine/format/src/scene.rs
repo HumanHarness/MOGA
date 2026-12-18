@@ -88,6 +88,8 @@ pub enum Item {
         /// each corner's own radius (top left, top right, bottom right, bottom left), in place of `radius`
         #[serde(default, skip_serializing_if = "Option::is_none")]
         corners: Option<[f64; 4]>,
+        #[serde(skip)]
+        shadows: Option<std::sync::Arc<[crate::paint::BoxShadow]>>,
         #[serde(default)]
         fill: Option<String>,
         #[serde(default)]

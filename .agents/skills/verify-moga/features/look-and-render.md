@@ -33,6 +33,8 @@ node cli/moga.ts look teaser --t '[0.5, 2, 3.5]' --project $RUN/project   # → 
 
 On the web: `pnpm test:web` (`test/web-boot.test.ts`, "look at several times in the tab") looks at two times of a composition with a code element and checks the grid's size and the code element's colour in each tile; "a model that calls look in the tab is shown the picture" checks the picture reaches the model.
 
+Card shadows (#1941). Read `lookup { ref: "skill:elements" }` on local MCP and `read_spec` on Hub MCP. Put the card example on a light ground beside a clipped Row and Column with the same `boxShadow`. Use `still` at 0 and MCP `look` at 0, 0.5 and 1 second. Check the soft shadow below each card and the dark inner rim along the top. Remove the attribute and check the layout stays put. Run `cargo test --release --manifest-path engine/Cargo.toml --test box_shadow` for transparent fills, layer opacity, shadow order, spread, transforms and nested clipping.
+
 Shape strokes: open `lookup { ref: "skill:elements" }` over local MCP and put its dashed `route` path in a 30 fps composition on a dark background. Call `look` at `[0, 0.5, 1]`. The dashes move half a cycle and return. Run `cargo test --manifest-path engine/Cargo.toml --release --test stroke_styles` for pixel checks on shared paths, sharp corners and cap styles.
 
 For tapered strokes, render the pen example in `skills/elements/SKILL.md` on black at frame 0 with `still`. Compare it with the same path without `taper`. Check that the tips narrow to points and the middle stays 18 px thick. Run `cargo test --manifest-path engine/Cargo.toml --test taper` for Trim, shared outlines and unchanged uniform strokes.

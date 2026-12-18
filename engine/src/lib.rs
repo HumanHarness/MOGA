@@ -224,6 +224,7 @@ pub enum Op {
 }
 
 pub struct BoxPrim {
+    pub shadows: Option<Arc<[paint::BoxShadow]>>,
     /// From the box's own space to frame pixels.
     pub transform: Affine,
     pub size: [f32; 2],
@@ -765,6 +766,7 @@ impl Painter {
                     h,
                     radius,
                     corners,
+                    shadows,
                     fill,
                     stroke,
                     stroke_width,
@@ -772,7 +774,7 @@ impl Painter {
                     tally.items += 1;
                     let (fill, grad) = paint_of(fill.as_deref());
                     let (stroke, edge) = paint_of(stroke.as_deref());
-                    if (fill.is_none() && stroke.is_none())
+                    if (fill.is_none() && stroke.is_none() && shadows.is_none())
                         || place.opacity <= 0.0
                         || (stroke.is_none() && (*w <= 0.0 || *h <= 0.0))
                     {
@@ -783,6 +785,7 @@ impl Painter {
                     let [paint, stroke_paint] =
                         out.lay([grad.as_ref(), edge.as_ref()], *w, *h, transform);
                     out.ops.push(Op::Box(BoxPrim {
+                        shadows: shadows.clone(),
                         paint,
                         stroke_paint,
                         transform,
@@ -1226,6 +1229,7 @@ impl Painter {
                             out.missing.push(format!("{src}: {e}"));
                             if fill.is_some() || stroke.is_some() {
                                 out.ops.push(Op::Box(BoxPrim {
+                                    shadows: None,
                                     paint,
                                     stroke_paint,
                                     transform,
@@ -2438,6 +2442,7 @@ fn draw_svg(out: &mut Prims, m: Affine, svg: Option<&svg::Svg>, src: &str, b: Sv
     let size = [b.w as f32, b.h as f32];
     if let Some(fill) = b.fill {
         out.ops.push(Op::Box(BoxPrim {
+            shadows: None,
             paint: b.paint,
             stroke_paint: None,
             transform: m,
@@ -2526,6 +2531,7 @@ fn draw_svg(out: &mut Prims, m: Affine, svg: Option<&svg::Svg>, src: &str, b: Sv
     }
     if let Some(stroke) = b.stroke {
         out.ops.push(Op::Box(BoxPrim {
+            shadows: None,
             paint: None,
             stroke_paint: b.stroke_paint,
             transform: m,

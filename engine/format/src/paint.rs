@@ -62,6 +62,72 @@ pub struct Laid {
     pub stops: Vec<(f32, [f32; 4])>,
 }
 
+/// In local box coordinates, with a premultiplied sRGB colour.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BoxShadow {
+    pub offset: [f32; 2],
+    pub blur: f32,
+    pub spread: f32,
+    pub inset: bool,
+    pub color: crate::Rgba,
+}
+
+impl BoxShadow {
+    pub fn parse(css: &str) -> Result<Vec<Self>, &'static str> {
+        if css.trim().eq_ignore_ascii_case("none") {
+            return Ok(vec![]);
+        }
+        let mut shadows = vec![];
+        for part in split_commas(css) {
+            let mut depth = 0;
+            let words = part.split(|c: char| {
+                match c {
+                    '(' => depth += 1,
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+                depth == 0 && c.is_ascii_whitespace()
+            });
+            let mut inset = false;
+            let mut color = None;
+            let mut lengths = [0.0; 4];
+            let mut n = 0;
+            for word in words.filter(|w| !w.is_empty()) {
+                if word.eq_ignore_ascii_case("inset") && !inset {
+                    inset = true;
+                } else if let Ok(v) = word.strip_suffix("px").unwrap_or(word).parse::<f32>() {
+                    if !v.is_finite() || v.abs() > 1e5 || n == 4 {
+                        return Err("expected up to four lengths within ±100000 px");
+                    }
+                    lengths[n] = v;
+                    n += 1;
+                } else if color.is_none() {
+                    color = Some(straight(word).ok_or("expected a CSS colour or a length in px")?);
+                } else {
+                    return Err("expected one colour per shadow");
+                }
+            }
+            let [x, y, blur, spread] = lengths;
+            if n < 2 || blur < 0.0 {
+                return Err("expected x y, optional non-negative blur and optional spread");
+            }
+            let [r, g, b, a] = color.unwrap_or([0.0, 0.0, 0.0, 1.0]);
+            if a > 0.0 {
+                shadows.push(Self {
+                    offset: [x, y],
+                    blur,
+                    spread,
+                    inset,
+                    color: [r * a, g * a, b * a, a],
+                });
+            }
+        }
+        // Keep CSS order (front first) within each side of the box.
+        shadows.sort_by_key(|s| s.inset);
+        Ok(shadows)
+    }
+}
+
 /// The top-level commas of `s`, outside parentheses.
 fn split_commas(s: &str) -> Vec<&str> {
     let (mut out, mut depth, mut from) = (vec![], 0i32, 0);
