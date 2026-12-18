@@ -415,7 +415,29 @@ three handle modes, named curves and springs as presets, and the source writes t
   every gesture on the frame does. A camera and a null have no arrows (a null is moved by what follows it; a camera
   by the camera tools), nor does a flat layer or an element on a motion path. Checked by
   `formal/frame-gesture/AxisHandle.tla` (a config per protection that must fail) and walked at random against the
-  engine in `test/axis-handles.test.ts`. Not yet: arrows along the element's own (local) axes, and rotation rings.
+  engine in `test/axis-handles.test.ts`.
+- **Rotation rings turn an element in depth about X, Y or Z; the axes are the world's or its own** (2026-12-19,
+  #2000). After Effects' rotation tool rings and its world / local axis modes, on the same transform box: around the
+  arrows, three rings (X red, Y green, Z blue) about the point the element turns about, its anchor pushed by `originZ`
+  through what it follows. The tools menu of the preview chooses world or local axes (`axis-space.tsx`, kept between
+  sessions, no tool of its own): world axes are the container's, as the arrows were; local ones are the element's
+  own, turned by its own rotateX, rotateY and rotate and those of what it follows, mirrored where its scale or a
+  parent's is negative (a parent's scale stretches but does not turn them). The engine says how a box is turned
+  (`Depth.turn`: its own angles, the turn of what it follows, the point it turns about and its mirroring), and
+  `core/axis-rings.ts` draws and reads the rings from it. Hit order: an arrow (outer four fifths or tip) first, then a
+  ring's line, then the box; on a tie the last drawn. A ring seen within about 8.6° of edge on (its minor axis under
+  15% of its major) is a line: decided at the press, a drag along it turns by its length over the ring's half width
+  in radians, the ring's near side going with the hand; otherwise the point pressed on the ring is turned to where
+  the pointer's line of sight meets the ring's plane. Shift turns by 15° (the transform box's turn step); about its
+  own Z, the step lands its rotate on a multiple of 15°. A turn about any axis is read back as the rotateX, rotateY
+  and rotate nearest the old ones (of the two readings, across ±180°; at the quarter turn about Y, the old rotate
+  kept), so about its own Z only rotate changes. The readout beside the pointer (the hint's look) says the axis and
+  how far, in degrees or pixels. The write is `transform_elements { rotate: { x, y, z } }` (degrees added to its
+  rotateX, rotateY and rotate), only the angles that changed (to 4 places), keyed at the playhead when keyed, a link or
+  an expression refused; a camera and a null are refused as for a move; one drag is one step of the history, Escape
+  writes nothing, and the write is refused when the element was changed since the press. A switch of the axes during
+  a drag leaves it as pressed: the axes, the ring's way of being read (round or a line) and the geometry are the
+  press's. Checked by `formal/frame-gesture/AxisRotate.tla` and walked at random in `test/axis-handles.test.ts`.
 - **They edit the document.** Each drag is one operation (`move_camera { camera, at, orbit | pan | dolly }`), held and
   committed as the transform box (TB35) does through the held-value state machine; on a camera with keyframes it sets
   a keyframe at the playhead, as any value does.
@@ -510,8 +532,8 @@ As of 2026-12-16 (issues 1637 and 1639):
   or down changes source order. The motion blur column preserves the authored shutter or blur angle with
   `motionBlurOff`. An initial press with no angle sets 180 degrees. The preview tab groups transform and lens
   properties. Alternate units edit literal values only, keeping expressions and animated tracks intact.
-- **Axis handles (#2000).** Moving an element in depth along world X, Y or Z on the preview (section 10); rotation
-  rings and local axes are not yet built.
+- **Axis handles (#2000).** Moving an element in depth along X, Y or Z on the preview and turning it about them with
+  rotation rings, in the world's axes or its own (section 10).
 - **Not yet.** Rotation about X or Y without a camera. The free view with the frustum and the 3D path
   (task 9) and the shutter A/B comparison (task 10) also remain open.
 

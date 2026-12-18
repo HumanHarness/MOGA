@@ -365,6 +365,14 @@ _Avoid_: 3D layer, layer stack, z-order, track order
 One of the three arrows the preview draws from the anchor of an element in depth picked alone, along X, Y or Z of the space it is in; dragging one moves the element along that axis only, written as a change of its own x, y and z ([decision](docs/decisions/camera.md), section 10).
 _Avoid_: gizmo, manipulator, axis tool
 
+**Rotation ring** (旋转环):
+One of the three rings the preview draws around an element in depth picked alone, about X, Y or Z, centred on the point it turns about; dragging one turns the element about that axis only, written as a change of its own rotateX, rotateY and rotate ([decision](docs/decisions/camera.md), section 10).
+_Avoid_: rotate gizmo, trackball, arcball
+
+**World axes / local axes** (世界轴 / 本地轴):
+Which X, Y and Z the axis handles and rotation rings follow, chosen in the preview's tools menu: world axes are those of the space the element is in, local ones its own, turned and mirrored with it and with what it follows.
+_Avoid_: global, object space, coordinate mode
+
 **Card**:
 An element and the elements put on it (their `card` names it): they travel, turn, scale and fade with it as one plane, each keeping its place on it, and are drawn in its depth in element order, so a card of several parts (a background, a title, an icon) turns whole without a part slipping behind its own background.
 _Avoid_: group, rig; a card is more than a parent (a parent only moves what follows it; a card also fades it and draws it in its plane)
