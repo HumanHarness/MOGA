@@ -12,10 +12,12 @@ export function searchAlone(ctx: Context, asked: string[], i: In, presence: Oper
     return presence.run({ ...ctx, surface: 'mcp' }, {});
   }
   if (asked.includes('branch')) {
-    // read-only: name, base, head and the project-relative paths each changes; nothing about who made them or where
-    if (asked.length !== 1 || Object.keys(i).some((k) => !['kind', 'composition', 'limit'].includes(k)))
+    // read-only: name, base, head and the project-relative paths each changes; nothing about who made them or where.
+    // Rows, as the other kinds answer: limit keeps the first, and search pages them with cursor (search-page.ts)
+    if (asked.length !== 1 || Object.keys(i).some((k) => !['kind', 'composition', 'limit', 'cursor'].includes(k)))
       throw new Error('Ask for kind branch alone, with an optional composition.');
-    return listBranches(ctx.project, i.composition);
+    const rows = listBranches(ctx.project, i.composition).branches.map((b) => ({ kind: 'branch', ...b }));
+    return i.limit ? rows.slice(0, i.limit) : rows;
   }
   return undefined;
 }

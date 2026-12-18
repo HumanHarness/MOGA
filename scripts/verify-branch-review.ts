@@ -30,7 +30,9 @@ type Call = { name: string; input: object };
 type Pin = { composition: string; branch: string; version: string; title: string };
 type Review = { compare: Pin[]; t: number };
 type Listed = { branch: string; base: string; head: string; paths: string[] };
-type Result = { compare?: Pin[]; branches?: Listed[]; desktop?: string };
+type Result = { compare?: Pin[]; items?: Listed[]; desktop?: string };
+/** search's rows: a page of them in a chat (items), all of them for an outside client that asked no cursor. */
+const rows = (r: Result): Listed[] => (Array.isArray(r) ? (r as Listed[]) : r.items!);
 
 /** The person's own command line on this project: branches are made, edited and read there (and in Studio). */
 function cli(name: string, ...args: string[]) {
@@ -60,7 +62,7 @@ function prepare(base: string, prefix: string, offset: number) {
 // must get the versions from actual tool results: the chat leaves them to link, the outside client gives them.
 function* sequence(prefix: string, heads: Record<string, string>, explicit: boolean): Generator<Call, Review, Result> {
   const found = yield { name: 'search', input: { kind: 'branch', composition: 'main' } };
-  const mine = found.branches!.filter((b) => b.branch.startsWith(prefix + ' '));
+  const mine = rows(found).filter((b) => b.branch.startsWith(prefix + ' '));
   assert.deepEqual(Object.fromEntries(mine.map((b) => [b.branch, b.head])), heads);
   assert.ok(mine.every((b) => b.paths.length === 1 && b.paths[0] === entry));
   assert.ok(!JSON.stringify(found).includes(root));
@@ -305,7 +307,7 @@ async function verify() {
     const newer = edit(pin.branch, pin.version, 500);
     assert.ok(newer.head && newer.head !== pin.version);
     const listed = await run('search', { kind: 'branch' });
-    assert.equal(listed.branches!.find((b) => b.branch === pin.branch)?.head, newer.head);
+    assert.equal(rows(listed).find((b) => b.branch === pin.branch)?.head, newer.head);
     await assert.rejects(run('link', { compare: [pin, { ...pin, version: next.value.compare[0]!.version }] }), /does not retain version/);
     await replayChat(api, root, id, chatReview, next.value);
     assert.equal(contents(entry), source);

@@ -223,10 +223,11 @@ test('a chat turn pins the directions it wrote, finds the person’s branches an
   }
   const found = await call('search', { kind: 'branch' });
   assert.deepEqual(found, {
-    branches: ['Cool', 'Warm'].map((branch) => ({ branch, base, head: heads[branch], paths: ['compositions/main.tsx'] })),
+    items: ['Cool', 'Warm'].map((branch) => ({ kind: 'branch', branch, base, head: heads[branch], paths: ['compositions/main.tsx'] })),
+    total: 2,
   });
   assert.deepEqual(await call('search', { kind: 'branch', composition: 'main' }), found);
-  assert.deepEqual(await call('search', { kind: 'branch', composition: 'dir-a' }), { branches: [] });
+  assert.deepEqual(await call('search', { kind: 'branch', composition: 'dir-a' }), { items: [], total: 0 });
   assert.ok(!JSON.stringify(found).includes(dir) && !JSON.stringify(found).includes('private-title'));
   const r = await chat.call('search', { kind: ['branch', 'composition'] });
   assert.equal(r.ok, false);
