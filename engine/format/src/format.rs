@@ -4329,7 +4329,7 @@ const GLOW: &[Spec] = &[
 ];
 /// particles born and sent out (`seed` an integer, not keyed; `rate` read where it starts)
 const EMITTER: &[Spec] = &[
-    p("rate", Type::Number, true, Some((0.0, 10000.0))),
+    p("rate", Type::Number, true, Some((0.0, 100_000.0))),
     p("seed", Type::Number, false, None),
     p("x", Type::Number, true, None),
     p("y", Type::Number, true, None),
@@ -14263,7 +14263,7 @@ pub struct Particle {
 }
 
 /// Keep the newest candidates before testing each lifetime at birth.
-const PARTICLES: usize = 10_000;
+const PARTICLES: usize = 100_000;
 
 /// The particles an `<Emitter>`, or a `<Solver>` over one, has living at `t`, oldest first. Each is born at
 /// n / rate and sent from the emitter's place at its birth; a solver's gravity and drag are worked out exactly
@@ -14287,7 +14287,7 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
     let rate = window.rate;
     let seed = window.seed;
     let rand = |n, k| particle_forces::draw(seed, n, k);
-    let forces = particle_forces::Forces::new(points, t, gravity, drag);
+    let forces = particle_forces::Forces::new(points, gravity, drag, seed, rate);
     let mut launches = Vec::new();
     // with a path, each is born on its area or its edge as the path is at that birth
     let from = emitter.children.first().map(|shape| {
@@ -14379,9 +14379,7 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
         );
     }
     if let Some(forces) = forces {
-        for (p, launch) in out.iter_mut().zip(launches) {
-            forces.apply(p, launch, seed, rate, &history);
-        }
+        forces.apply(points, t, &mut out, &launches, &history);
     }
     out
 }
@@ -14511,6 +14509,15 @@ mod wind {
             let initial = self.states[(start - self.origin) as usize];
             let now = self.states[(end - self.origin) as usize];
             now.x - initial.x - initial.v * carry(drag, (end - start) as f64 / HZ as f64)
+        }
+
+        /// Each step's displacement and velocity, folded into one word, from its first step.
+        pub(super) fn samples(&self) -> (i64, Vec<u64>) {
+            let states = self
+                .states
+                .iter()
+                .map(|s| super::key_of(&[s.x.to_bits(), s.v.to_bits()]));
+            (self.origin, states.collect())
         }
     }
 

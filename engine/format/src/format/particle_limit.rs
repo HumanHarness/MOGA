@@ -149,7 +149,7 @@ impl Comp {
                 Limit::Possible => "Candidates were dropped oldest first. With varying life, some may have still been alive.",
                 Limit::Truncated => "The emitter truncated the candidates, discarding the oldest first.",
             };
-            let message = format!("<Emitter> `{id}` reached the 10,000 particle candidate limit at frame {frame}. {action}");
+            let message = format!("<Emitter> `{id}` reached the 100,000 particle candidate limit at frame {frame}. {action}");
             Some((id, message))
         }).collect()
     }
