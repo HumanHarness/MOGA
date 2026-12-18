@@ -4,7 +4,8 @@
 // and moga-native then share one core, at this revision. Change the rev there and run this again.
 //
 //   node scripts/setup-nsh.ts            # checkout and build once per revision, then print the folder to put on PATH
-//   node scripts/setup-nsh.ts --link     # the same, then link it as ~/.local/bin/nsh (macOS, Linux: scripts/dev-tools.sh)
+//   node scripts/setup-nsh.ts --link     # the same, then link it as ~/.local/bin/nsh (scripts/dev-tools.sh); on Windows
+//                                        # ~/.cache/moga-nsh/current becomes its folder, to put on PATH once
 //
 // The checkout stays next to its build (~/.cache/moga-nsh/<rev>, or MOGA_NSH_DIR), as NSH's own `install.sh --source`
 // keeps it: the CLI builds development hosts and runtimes from it. On Linux x86_64 (the cloud, CI) the CLI itself is
@@ -114,7 +115,13 @@ function setup(): string {
 if (import.meta.filename === process.argv[1]) {
   const bin = setup();
   console.log(`${execFileSync(path.join(bin, 'nsh'), ['-V'], { encoding: 'utf8' }).trim()} from ${bin}`);
-  if (process.argv.includes('--link') && process.platform !== 'win32') {
+  if (process.argv.includes('--link') && process.platform === 'win32') {
+    // a junction needs no administrator; nsh finds its checkout through one
+    const current = path.join(os.homedir(), '.cache', 'moga-nsh', 'current');
+    fs.rmSync(current, { force: true, recursive: false });
+    fs.symlinkSync(bin, current, 'junction');
+    console.log(`linked ${current}: keep it on PATH, before any other nsh`);
+  } else if (process.argv.includes('--link')) {
     const link = path.join(os.homedir(), '.local', 'bin', 'nsh');
     fs.mkdirSync(path.dirname(link), { recursive: true });
     fs.rmSync(link, { force: true });
