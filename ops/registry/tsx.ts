@@ -14,7 +14,7 @@ import { CONVERT_PROJECT } from './convert-project.ts';
 import { TRACK_CUT_OPERATIONS } from './tsx-cut.ts';
 import { applyPresetTo, listPresets, savePreset } from '../tsx-presets.ts';
 import { editTsx, placeTsxNodes, prepareTsxAttr, prepareTsxAttrs, readTsx, tsxCompositions, writeTsxNodes, writeTsxTree } from '../tsx-nodes.ts';
-import { unknownAttrs } from '../tsx-compile.ts';
+import { compileTsx, type TsxSummary } from '../tsx-compile.ts';
 import { textToOutline, textToUnits, type TextConversion } from '../../core/text-convert.ts';
 import { convertPath } from '../../core/path-convert.ts';
 
@@ -34,6 +34,20 @@ function convertText(dir: string, rel: string, element: string, to: TextConversi
 }
 
 import { graphChange } from '../tsx-graph.ts';
+
+/** What an attribute edit writes that its element's tag does not take (the compiler's unknown-prop on the proposed
+ * source, which the file as it is did not have). An attribute taken away, or one the file already had wrong, is not
+ * this edit's to refuse. */
+async function unknownAttrs(dir: string, rel: string, proposed: string, sets: { element: string; attr: string; value: string | null }[]) {
+  const key = (element: string | undefined, param: string | undefined) => `${element}\u0000${param}`;
+  const wanted = new Set(sets.filter((s) => s.value !== null).map((s) => key(s.element.split('/').at(-1), s.attr)));
+  if (!wanted.size) return [];
+  const unknown = (s: TsxSummary) => s.diagnostics.filter((d) => d.code === 'unknown-prop' && wanted.has(key(d.element, d.param)));
+  const now = unknown(await compileTsx(dir, rel, proposed));
+  if (!now.length) return [];
+  const was = new Set(unknown(await compileTsx(dir, rel)).map((d) => key(d.element, d.param)));
+  return now.filter((d) => !was.has(key(d.element, d.param)));
+}
 
 /** Writes an attribute edit worked out, unless it writes an attribute its element's tag does not take: then it is
  * refused with the compiler's words and the file is left as it was (#1805: `text` on a group used to be written, and

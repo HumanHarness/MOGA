@@ -66,20 +66,6 @@ export async function compileTsx(dir: string, rel: string, proposed?: string): P
   return JSON.parse(m.compile(got.entry, JSON.stringify(got.files))) as TsxSummary;
 }
 
-/** What an attribute edit writes that its element's tag does not take (the compiler's unknown-prop on the proposed
- * source, which the file as it is did not have): set_tsx_attr and set_tsx_attrs refuse it, since the file would then
- * fail to compile. An attribute taken away, or one the file already had wrong, is not this edit's to refuse. */
-export async function unknownAttrs(dir: string, rel: string, proposed: string, sets: { element: string; attr: string; value: string | null }[]) {
-  const key = (element: string | undefined, param: string | undefined) => `${element}\u0000${param}`;
-  const wanted = new Set(sets.filter((s) => s.value !== null).map((s) => key(s.element.split('/').at(-1), s.attr)));
-  if (!wanted.size) return [];
-  const unknown = (s: TsxSummary) => s.diagnostics.filter((d) => d.code === 'unknown-prop' && wanted.has(key(d.element, d.param)));
-  const now = unknown(await compileTsx(dir, rel, proposed));
-  if (!now.length) return [];
-  const was = new Set(unknown(await compileTsx(dir, rel)).map((d) => key(d.element, d.param)));
-  return now.filter((d) => !was.has(key(d.element, d.param)));
-}
-
 /** Compile a pinned project version without consulting any files in the working project. */
 export async function compileTsxSources(entry: string, sources: Record<string, string>): Promise<TsxSummary> {
   const m = await load();
