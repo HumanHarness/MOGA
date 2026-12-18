@@ -13,5 +13,7 @@ so it reads the same on any machine with nothing installed.
   - `reference.json` is OpenColorIO 2.6.0's own conversion of 15 colours through 21 pairs of spaces, with the SHA-256
     of every file it read, written by [`reference.py`](reference.py) (see its header for the pinned install).
 
-A fixture is never edited in place: the references would no longer be OpenColorIO's figures for it. Change it as a new
-version (`mini-v2/`) with its own `reference.json`, and keep the old one for as long as a test names it.
+A fixture's existing spaces, views, looks and files are never edited in place: the references would no longer be
+OpenColorIO's figures for them. Change one as a new version (`mini-v2/`) with its own `reference.json`, and keep the old
+one for as long as a test names it. A space or role may be added (as `ACES2065-1` and `aces_interchange` were for the
+working space, #2003): run `reference.py` again, and only the config's hash in `reference.json` may change.

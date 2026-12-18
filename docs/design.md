@@ -130,6 +130,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/project-info.ts`
   - `ops/memory.ts`
   - `ops/trash.ts`
+  - `ops/reveal.ts`
   - `ops/write-atomic.ts`
   - `ops/disk-guard.ts`
   - `ops/exchange.ts`
@@ -143,6 +144,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/media-package.ts`
   - `ops/media-import.ts`
   - `ops/project-package.ts`
+  - `core/project-colour.ts`
+  - `ops/project-working.ts`
   - `ops/package-format.ts`
   - `ops/hub.ts`
   - `ops/user-agent.ts`
@@ -311,9 +314,11 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/engine-preview.ts`
   - `ops/tsx-compile.ts`
   - `ops/colour-config.ts`
+  - `ops/project-colour.ts`
   - `ops/frame-keys.ts`
   - `ops/render-jobs.ts`
   - `ops/proxy-jobs.ts`
+  - `ops/speech-job.ts`
   - `ops/proxy-service.ts`
   - `ops/render-outputs.ts`
   - `ops/encode.ts`
@@ -387,6 +392,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/download-rpc.ts`
   - `core/file-import-rpc.ts`
   - `core/project-cover-rpc.ts`
+  - `core/project-colour-rpc.ts`
   - `core/render-rpc.ts`
   - `core/proxy-rpc.ts`
   - `core/account-rpc.ts`

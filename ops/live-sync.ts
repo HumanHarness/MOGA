@@ -9,7 +9,7 @@ import { applyAll, formatFile, isDevicesFull, isProjectDeleted, parseFile, type 
 import { fingerprint, thisDevice } from './device.ts';
 import { mediaTable, setUpload, withCopies, type MediaUpload } from './media-ids.ts';
 import { liveMediaFrom } from './media-away.ts';
-import { hubUrl, session, token } from './hub.ts';
+import { hubStatus, hubUrl, session, token } from './hub.ts';
 import {
   bindingOf,
   cloudProjects,
@@ -694,8 +694,9 @@ export async function deleteUnmade() {
       await deleteCloudProject(id);
       markUnmade(id, false);
     } catch (e) {
-      // gone already: nothing left to delete
-      if (/no such project|404/.test((e as Error).message)) markUnmade(id, false);
+      // gone already, as the Hub itself answers: nothing left to delete. Only its status says so; an offline error
+      // names the Hub's address, whose port may hold 404 (#1917)
+      if (hubStatus(e) === 404) markUnmade(id, false);
     }
   }
 }

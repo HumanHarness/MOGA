@@ -70,18 +70,12 @@ test('new, opened, exported and revealed projects keep their answers through HTT
     assert.equal(nowhere.error, 'say where to (to), or add a folder to index in Settings first');
     assert.ok(nowhere.ref);
 
-    // reveal resolves a path in the request URL's project; no file manager is started here (PATH is empty)
+    // reveal resolves a path in the request URL's project; no file manager is started here (test/home.ts)
     fs.writeFileSync(path.join(other.project.dir, 'shown.txt'), 'x');
-    const PATH = process.env.PATH;
-    process.env.PATH = '';
-    try {
-      assert.deepEqual(await (await requestOperation(scoped, 'reveal', { path: 'shown.txt' })).json(), {
-        ok: true,
-        result: { path: path.join(other.project.dir, 'shown.txt') },
-      });
-    } finally {
-      process.env.PATH = PATH;
-    }
+    assert.deepEqual(await (await requestOperation(scoped, 'reveal', { path: 'shown.txt' })).json(), {
+      ok: true,
+      result: { path: path.join(other.project.dir, 'shown.txt') },
+    });
     const missing = await (await requestOperation(scoped, 'reveal', { path: 'gone.txt' })).json();
     assert.ok(!missing.ok);
     assert.equal(missing.error, `no such file: ${path.join(other.project.dir, 'gone.txt')}`);

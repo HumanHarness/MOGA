@@ -11,6 +11,9 @@ const EXPECT = {
   ProjectLink: 'pass',
   // a turn-on that made its cloud project and failed leaves it in the cloud for good
   NoCleanup: 'temporal violated (NoOrphan)',
+  // the pending deletion let go after a try that never reached the Hub (an offline error naming a Hub at a 404 port read
+  // as not-found, #1917): the cloud project stays for good, listed nowhere
+  NoAnswer: 'Pending violated',
   // forgetting what was agreed as soon as deleting starts: the Hub refuses, the folder is live again, takes the room's
   // files whole, and an edit made meanwhile is gone
   NoKeep: 'NoLostEdit violated',

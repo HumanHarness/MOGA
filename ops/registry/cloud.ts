@@ -37,7 +37,7 @@ export const CLOUD_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'For a TSX mapping give composition, element and attr. For 2–4 saved versions give only compare and optional t. Pin each version for replay in chat. A link that opens this project in MOGA at a place in it, to hand the person when they should look at something (a change to check, a composition): desktop opens it in the MOGA app on this computer (moga://), web in the browser on any computer the person signs in on (only for a project saved to the cloud: cloud_save). composition, asset or reference: the tab in front; diff: a version (the commit an edit answered) shows that change before and after, or from..to two versions; t: where the playhead stands, in seconds. The project is remembered as opened, so the app finds it.',
+      'For a TSX mapping give composition, element and attr. For 2–4 saved versions give only compare and optional t: it answers the versions it pinned (compare), which chat replays; files a chat turn wrote so far are saved first. A link that opens this project in MOGA at a place in it, to hand the person when they should look at something (a change to check, a composition): desktop opens it in the MOGA app on this computer (moga://), web in the browser on any computer the person signs in on (only for a project saved to the cloud: cloud_save). composition, asset or reference: the tab in front; diff: a version (the commit an edit answered) shows that change before and after, or from..to two versions; t: where the playhead stands, in seconds. The project is remembered as opened, so the app finds it.',
     input: {
       type: 'object',
       properties: {
@@ -73,7 +73,9 @@ export const CLOUD_OPERATIONS: Operation[] = [
         diff: diff ? (diff.length > 1 ? { from: diff[0]!, to: diff[1]! } : { to: diff[0]! }) : undefined,
         t: typeof i.t === 'number' ? i.t : undefined,
       };
-      return placeLinks(place, process.env.MOGA_WEB_URL || WEB_APP);
+      // a comparison answers the versions it pinned (a saved composition's, a branch's head) beside its links, so a
+      // conversation keeps them with the call and reopens exactly those (studio/features/call-touches.ts comparisonsOf)
+      return { ...placeLinks(place, process.env.MOGA_WEB_URL || WEB_APP), ...(compare ? { compare } : {}) };
     },
   },
   rpcOperation('cloud_save', {

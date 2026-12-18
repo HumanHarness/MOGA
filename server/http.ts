@@ -26,9 +26,10 @@ import type { Context } from '../ops/context.ts';
 import { UIStream, type registry as Registry } from '../ops/registry.ts';
 import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
-import { colourTable } from '../ops/media-ids.ts';
+import { colourTable, placeholdersLater } from '../ops/media-ids.ts';
 import { readOwn } from '../ops/tokens.ts';
 import { flattenTokens } from '../core/core.ts';
+import { projectWorking } from '../ops/project-working.ts';
 import { enginePreview, nativeFolders, packSheets, pickable, referencePreview, tsxPreview } from '../ops/engine-preview.ts';
 import { branchSource } from '../ops/registry/branch-store.ts';
 import { versionProject, versionSource } from '../ops/engine-history.ts';
@@ -194,6 +195,9 @@ export function createHandler(
 ): RequestListener {
   // this process serves the Studio: it holds who is on the project; agents in other processes write to it
   presenceHost();
+  // and its event stream says when a library's placeholders are in, so no listing waits for them (a browser tab's
+  // stream is web/src/serve.ts's: there a listing still waits)
+  if (!inTab) placeholdersLater.tell = (dir) => heard.forEach((f) => f(path.resolve(dir), 'out/placeholders.json'));
   const appDir = path.join(REPO, 'studio-web');
   return async (req, res) => {
     const u = new URL(req.url || '/', 'http://x');
@@ -242,6 +246,7 @@ export function createHandler(
               sheets: packSheets(project.dir),
               ...nativeFolders(project.dir),
               colours: colourTable(project.dir),
+              working: projectWorking(project.dir),
             });
           } catch (e) {
             return json(res, 404, { error: (e as Error).message });
@@ -252,7 +257,7 @@ export function createHandler(
         if (pkg !== null) {
           try {
             const { source, dir } = await marketSource(pkg, u.searchParams.get('item') ?? '', u.searchParams.get('theme') || undefined);
-            return json(res, 200, { ...source, sheets: packSheets(dir), ...nativeFolders(dir), colours: colourTable(dir) });
+            return json(res, 200, { ...source, sheets: packSheets(dir), ...nativeFolders(dir), colours: colourTable(dir), working: projectWorking(dir) });
           } catch (e) {
             return json(res, 404, { error: (e as Error).message });
           }
@@ -279,6 +284,7 @@ export function createHandler(
               sheets: packSheets(project.dir),
               ...nativeFolders(project.dir),
               colours: colourTable(project.dir),
+              working: projectWorking(project.dir),
             });
           } catch (e) {
             return json(res, 404, { error: (e as Error).message });
@@ -304,6 +310,7 @@ export function createHandler(
           sheets: packSheets(project.dir),
           ...nativeFolders(project.dir),
           colours: colourTable(project.dir),
+          working: projectWorking(project.dir),
           pickable: pickable(compiled),
         });
       }

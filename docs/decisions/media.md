@@ -174,6 +174,7 @@ memory lease and competes for a slot again before encoding. Existing encoders ke
 process priority. No new job starts during a render. The process can
 run two jobs, one of them in software. A failed or cancelled source version waits for an explicit retry.
 A process that exits leaves no committed result for an unfinished copy. A future request can start again.
+A transcription takes one of the same two places (section 7).
 
 Device preferences choose automatic playback, originals or proxies independently of bake resolution. Automatic
 playback starts with 720p H.264 for material outside a 1280 by 720 box in either orientation or unsupported by
@@ -346,6 +347,26 @@ yue, ja, en and ko, with word times within one 60 ms row. On 4 cores the WASM bu
 recording in 12.6 s, model loading and start-up included (about 0.05 of real time once loaded, so an hour takes about
 three minutes); the GPU (WebGPU) backend is left until a measurement on real machines shows it pays for its larger
 download and less even support.
+
+**A transcription shares the queue and never runs on slower cores (#2011).** On desktop it takes a place in the queue
+the proxies use (`holdPlace` in `ops/proxy-jobs.ts`): none starts during a render or a gesture, and with two jobs
+running it waits. The model's download comes before the place. It then runs in a process of its own
+(`ops/speech-job.ts`), so its memory goes back when it ends and the server's other answers never wait on it. The process
+follows the decoders' rule (section 1, #1822): below the Studio in priority, opted out of Windows' execution speed
+throttling, before it loads anything else. Without that, Windows runs it on the efficiency cores while the app that
+started it is behind another: on BEAR-PC a 160 s recording took 33 to 43 s, and takes 10 to 14 s now. A short one takes
+2.3 to 2.8 s wherever the window is: 2.6 to 4.6 s before from behind, but 1.1 to 1.8 s in front, as the process and its
+WASM runtime now start for each file. Before, the server answered nothing while a file was transcribed. Node has no call for
+it, so the process makes Windows' own through `node:ffi`, an experiment in Node 26; where that fails it transcribes all
+the same and logs `speech.throttled`. The tab transcribes in its worker, as before.
+
+**A transcription never holds the file's sound whole (#2083).** Six hours of it at 16 kHz is 1.4 GB of floats, and
+reading it at once ended the process near two hours. `sampleChunks` (`ops/media-read.ts`, the tab's in `web/src/media-read.ts`) gives it a stretch
+at a time as it is decoded, ffmpeg waiting for its reader (`streamFfmpeg`) and the tab resampling as it goes
+(`web/src/resample.ts`). It is decoded twice: the first pass keeps only the VAD's scores (4 bytes per 32 ms) to find
+the segments as one pass over the whole would, the second keeps only the stretch the segment being read needs (at most
+28 s and its margins). Decoding again costs a few percent of a run, against keeping the decoded sound on disk or
+deciding segments before the sound after them is known; the words are the same as before, word for word.
 
 ## Ownership
 

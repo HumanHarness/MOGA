@@ -50,6 +50,7 @@ const INSTEAD: Record<string, string> = {
   media_credits: 'search kind media with filter.credits',
   curve_presets: 'search kind preset with filter.family curve',
   inbox: 'search kind feedback',
+  list_branches: 'search kind branch',
   ...Object.fromEntries('still preview sheet reference_frame'.split(' ').map((n) => [n, 'look'])),
   ...Object.fromEntries('add_note reply_note resolve_note'.split(' ').map((n) => [n, 'note'])),
   ...Object.fromEntries('diff changes show pending_changes'.split(' ').map((n) => [n, 'history'])),
@@ -185,6 +186,9 @@ export type Toolset = {
   remoteLoad?: boolean;
   /** What load_tools answers: each operation's description and input schema, for run (an unknown name is reported). */
   load(names: string[]): string;
+  /** Of names, those the source did not list at all: the desktop MCP server lists only an agent's operations, so it
+   * answers what the others are (the person's, or none). */
+  unlisted?(names: string[]): string[];
   /** The names sent, to send the same ones on the conversation's next turn. */
   loaded(): string[];
   /** A call's input as its operation takes it (a mode fills in what its schemas leave out). */
@@ -258,6 +262,7 @@ export function toolset(all: Tool[], _prompt = '', sent?: string[], mode?: ChatM
         ...(unknown.length ? [`no such operation: ${unknown.join(', ')}. Edit compositions/<name>.tsx to change a composition.`] : []),
       ].join('\n\n');
     },
+    unlisted: (names) => names.filter((n) => !exists.has(n)),
     loaded: () => [...on],
     input: (_, input) => input,
   };
