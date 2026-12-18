@@ -19,9 +19,11 @@ function section(file, start, end) {
   return text.slice(first, last);
 }
 
-// Keep the real enum and slot layout, omitting serde so the probe still builds with rustc alone.
+// Keep the real enum and slot layout, omitting serde (derive and field attributes) so the probe still builds with rustc alone.
 const blendSpace = section('../../engine/format/src/scene.rs', 'pub enum BlendSpace {', '\n}') + '\n}';
-const types = section('../../engine/src/gpu/targets.rs', '#[derive(', 'pub(super) struct Surface').replace(', serde::Serialize', '');
+const types = section('../../engine/src/gpu/targets.rs', '#[derive(', 'pub(super) struct Surface')
+  .replace(', serde::Serialize', '')
+  .replace(/#\[serde\([^\]]*\)\]\s*/g, '');
 const fits = section('../../engine/src/gpu/batch.rs', 'fn fits(', '\n}') + '\n}';
 const bounds = section('../../engine/src/gpu.rs', 'fn union(', '/// What a draw covers');
 const rust = `mod targets {
