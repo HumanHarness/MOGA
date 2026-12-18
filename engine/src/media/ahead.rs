@@ -16,6 +16,9 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use super::{Backend, Decoder, Error, Frames, Picture, Timing, err};
 
+/// Catch-ups a reader remembers the time of ([`Reader::catch_up_lead`]).
+const CATCH_UPS: usize = 8;
+
 /// One notification for a paused draw, shared by all its readers. A reply can arrive
 /// between sampling a clip and finding out that the draw used an older picture.
 #[derive(Default)]
@@ -276,9 +279,9 @@ pub(super) struct Reader {
     pub workers: usize,
     /// The frame a catch-up sent the decoder to and when ([`Reader::live`]), until it comes back.
     catching: Option<(usize, Instant)>,
-    /// How long a catch-up takes until its frame is back, in milliseconds: a moving average like `read_ms`; 0 until
-    /// one has.
-    catch_up_ms: f64,
+    /// How long the last catch-ups took until their frame was back, in milliseconds, oldest first
+    /// ([`Reader::catch_up_lead`]).
+    catch_ups: std::collections::VecDeque<f64>,
     /// the decode threads, joined when the reader goes: a clip's decoder is freed before anything it uses (a shared
     /// hardware device, the libraries themselves as the process exits)
     threads: Vec<std::thread::JoinHandle<()>>,
@@ -328,7 +331,7 @@ impl Reader {
             read_ms: 0.0,
             workers,
             catching: None,
-            catch_up_ms: 0.0,
+            catch_ups: std::collections::VecDeque::new(),
             threads,
         }
     }
@@ -560,6 +563,21 @@ impl Reader {
         }
     }
 
+    /// How far ahead of the clock a catch-up sends the decoder, in source frames: where the clock will be when one of
+    /// the faster of its last catch-ups ends (the lower quartile). One that lands early holds the picture before
+    /// until the clock reaches it, a freeze; one that lands a little late plays on from a few frames behind. Sending
+    /// it by their average landed most catch-ups on the clock but held each about 0.3 s longer (16 tracks of 4K,
+    /// BEAR-PC): their time varies from 0.13 to 1.8 s.
+    fn catch_up_lead(&self) -> usize {
+        let mut ms: Vec<f64> = self.catch_ups.iter().copied().collect();
+        if ms.is_empty() {
+            return 0;
+        }
+        ms.sort_by(f64::total_cmp);
+        let quartile = ms[(ms.len() - 1) / 4];
+        (quartile / 1000.0 * self.timing.rate()).ceil() as usize
+    }
+
     /// Frame `index`, decoding it first if it has not come back, with `next` (the frames wanted after it) asked for
     /// behind it. Frames before `index` are let go.
     pub fn frame(
@@ -662,12 +680,11 @@ impl Reader {
         if let Some((target, since)) = self.catching
             && (self.ready.contains_key(&target) || ready.as_ref().is_some_and(|r| r.0 >= target))
         {
-            let ms = since.elapsed().as_secs_f64() * 1000.0;
-            self.catch_up_ms = if self.catch_up_ms > 0.0 {
-                0.8 * self.catch_up_ms + 0.2 * ms
-            } else {
-                ms
-            };
+            if self.catch_ups.len() == CATCH_UPS {
+                self.catch_ups.pop_front();
+            }
+            self.catch_ups
+                .push_back(since.elapsed().as_secs_f64() * 1000.0);
             self.catching = None;
         }
         // Rejoin the clock only once per full forward run, never while the last seek is in flight.
@@ -676,7 +693,7 @@ impl Reader {
             // Where the clock will be once the decoder is back from its seek, not where it is now: rejoining at
             // the clock left a track that cannot keep up still about 25 frames behind after a 0.9 s hold (16 tracks
             // of 4K, BEAR-PC), so it fell behind again sooner.
-            let lead = (self.catch_up_ms / 1000.0 * self.timing.rate()).ceil() as usize;
+            let lead = self.catch_up_lead();
             let target = index + lead.min(FORWARD);
             first = plan[plan.partition_point(|&i| i < target).min(plan.len() - 1)].max(index);
             self.catching = Some((first, Instant::now()));
