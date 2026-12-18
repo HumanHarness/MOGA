@@ -498,14 +498,22 @@ fn blur_fs(in: Out) -> @location(0) vec4<f32> {
   let s = l.streak.z;
   // in the texels of what it reads (and writes): k frame px each for a wide blur's small copy
   let p = (frame_px - l.origins.xy) / max(l.gradient.x, 1.0);
-  var sum = vec4(0.0);
-  var total = 0.0;
-  for (var i = -n; i <= n; i++) {
+  // tap i weighs exp(-i² c / 2), c = |step|² / σ²: each weight is the last times r, and r grows by exp(-c), so the
+  // loop takes no exp, and the taps either side of the centre share a weight
+  let c = dot(l.streak.xy, l.streak.xy) / (s * s);
+  let grow = exp(-c);
+  var r = exp(-0.5 * c);
+  var w = 1.0;
+  var sum = textureLoad(layer_tex, clamp(vec2<i32>(floor(p)), vec2(0), size - 1), 0);
+  var total = 1.0;
+  for (var i = 1; i <= n; i++) {
+    w *= r;
+    r *= grow;
     let d = l.streak.xy * f32(i);
-    let w = exp(-dot(d, d) / (2.0 * s * s));
-    total += w;
-    let at = clamp(vec2<i32>(floor(p + d)), vec2(0), size - 1);
-    sum += textureLoad(layer_tex, at, 0) * w;
+    let a = clamp(vec2<i32>(floor(p + d)), vec2(0), size - 1);
+    let b = clamp(vec2<i32>(floor(p - d)), vec2(0), size - 1);
+    sum += (textureLoad(layer_tex, a, 0) + textureLoad(layer_tex, b, 0)) * w;
+    total += 2.0 * w;
   }
   return sum / total;
 }
