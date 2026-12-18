@@ -49,6 +49,7 @@ test/codebase.test.ts
 test/collaboration-agent.test.ts
 test/collaboration-batch.test.ts
 test/collaboration-branches.test.ts
+test/collaboration-interleaved-keys.test.ts
 test/collaboration-keyframes.test.ts
 test/collaboration-media.test.ts
 test/collaboration-monkey.test.ts
@@ -84,6 +85,7 @@ test/design-lint.test.ts
 test/design.test.ts
 test/diag.test.ts
 test/diagnostics-rpc.test.ts
+test/disk-total.test.ts
 test/doctor.test.ts
 test/documents.test.ts
 test/download.test.ts
@@ -328,6 +330,7 @@ test/sample-package.test.ts
 test/sampler.test.ts
 test/scale-lock.test.ts
 test/scene-ci.test.ts
+test/sched-lint.test.ts
 test/search-words.test.ts
 test/secrets.test.ts
 test/send-keys.test.ts

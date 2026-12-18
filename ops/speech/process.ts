@@ -5,7 +5,8 @@ import { belowTheStudio } from './priority.ts';
 import type { SpeechLanguage } from './sense-voice.ts';
 import type { Transcribed, TranscribeStep } from './transcribe.ts';
 
-export type SpeechAsk = { file: string; lang?: SpeechLanguage };
+/** `keep`: the file a run is kept in (runs.ts), picked up from where it stopped when one is there. */
+export type SpeechAsk = { file: string; lang?: SpeechLanguage; keep?: string };
 export type SpeechSays = { throttled: string } | { step: TranscribeStep; done: number; total: number } | { result: Transcribed } | { error: string };
 
 const say = (m: SpeechSays) => new Promise<void>((resolve) => process.send!(m, () => resolve()));
@@ -16,15 +17,19 @@ const loaded = lowered.then(() => import('./transcribe.ts'));
 loaded.catch(() => {}); // told when asked
 
 process.once('disconnect', () => process.exit()); // MOGA is gone: nobody reads the answer
-process.once('message', async ({ file, lang }: SpeechAsk) => {
+process.once('message', async ({ file, lang, keep }: SpeechAsk) => {
   const throttled = await lowered;
   if (throttled) await say({ throttled });
   try {
-    const { transcribeFile } = await loaded;
+    const [{ transcribeFile }, runs] = await Promise.all([loaded, import('./runs.ts')]);
+    const resume = keep ? runs.readRun(keep) : undefined;
     const result = await transcribeFile(file, {
       ...(lang ? { lang } : {}),
+      ...(resume ? { resume } : {}),
+      ...(keep ? { kept: runs.keeper(keep) } : {}),
       progress: (step, done, total) => void say({ step, done, total }),
     });
+    if (keep) runs.forgetRun(keep);
     await say({ result });
   } catch (e) {
     await say({ error: e instanceof Error ? e.message : String(e) });

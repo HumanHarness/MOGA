@@ -1,0 +1,270 @@
+//! OpenColorIO conversions run on the GPU (`ocio.wgsl`) land where the CPU's do (moga-format `ocio::Program`): every
+//! conversion of the fixture (engine/fixture/ocio/mini-v1, the one held to OpenColorIO 2.6.0 in moga-format's
+//! tests) over its reference colours and a sweep of values below 0, in range and above white.
+
+use super::*;
+use crate::ocio::{Bundle, Config, Program};
+
+fn fixture() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixture/ocio/mini-v1")
+}
+
+/// Every conversion between two spaces of the fixture that MOGA evaluates, with the processor's program.
+fn programs() -> Vec<(String, Program)> {
+    let b = Bundle::read(&fixture().join("config.ocio")).unwrap();
+    let config = Config::load(&b).unwrap();
+    let names: Vec<String> = config
+        .inspect()
+        .spaces
+        .into_iter()
+        .filter(|s| s.usable)
+        .map(|s| s.name)
+        .collect();
+    let mut out = vec![];
+    for from in &names {
+        for to in &names {
+            if let Ok(p) = config.processor(from, to)
+                && !p.is_identity()
+            {
+                out.push((format!("{from} → {to}"), p.program()));
+            }
+        }
+    }
+    out
+}
+
+/// Colours run through programs on the GPU: each `(rgb, start)`.
+fn run(gpu: &mut Renderer, colours: &[([f32; 3], u32)]) -> Vec<[f32; 3]> {
+    let device = &gpu.device;
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("ocio test"),
+        source: wgpu::ShaderSource::Wgsl(
+            [
+                "@group(0) @binding(5) var colour_programs: texture_2d<f32>;\n",
+                include_str!("../ocio.wgsl"),
+                "@group(0) @binding(0) var<storage, read> input: array<vec4<f32>>;\n\
+                 @group(0) @binding(1) var<storage, read_write> output: array<vec4<f32>>;\n\
+                 @compute @workgroup_size(64)\n\
+                 fn main(@builtin(global_invocation_id) id: vec3<u32>) {\n\
+                   if (id.x >= arrayLength(&input)) { return; }\n\
+                   let c = input[id.x];\n\
+                   output[id.x] = vec4(ocio_run(c.rgb, bitcast<u32>(c.w)), 1.0);\n\
+                 }\n",
+            ]
+            .concat()
+            .into(),
+        ),
+    });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("ocio test"),
+        layout: None,
+        module: &module,
+        entry_point: Some("main"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    let input: Vec<u8> = colours
+        .iter()
+        .flat_map(|(c, s)| [c[0].to_bits(), c[1].to_bits(), c[2].to_bits(), *s])
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    let size = input.len() as u64;
+    use wgpu::util::DeviceExt;
+    let inputs = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: None,
+        contents: &input,
+        usage: wgpu::BufferUsages::STORAGE,
+    });
+    let outputs = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let read = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: inputs.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: outputs.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: wgpu::BindingResource::TextureView(&gpu.programs.view),
+            },
+        ],
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    {
+        let mut pass = encoder.begin_compute_pass(&Default::default());
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups((colours.len() as u32).div_ceil(64), 1, 1);
+    }
+    encoder.copy_buffer_to_buffer(&outputs, 0, &read, 0, size);
+    gpu.queue.submit([encoder.finish()]);
+    read.slice(..)
+        .map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let bytes = read.slice(..).get_mapped_range().unwrap().to_vec();
+    bytes
+        .as_chunks::<16>()
+        .0
+        .iter()
+        .map(|t| {
+            std::array::from_fn(|i| f32::from_le_bytes(t[i * 4..i * 4 + 4].try_into().unwrap()))
+        })
+        .collect()
+}
+
+fn renderer() -> Renderer {
+    let instance = wgpu::Instance::default();
+    let (adapter, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+    eprintln!("adapter: {}", adapter.get_info().name);
+    Renderer::new(device, queue)
+}
+
+/// How far apart two results are: relative to the value, absolute below 1.
+fn off(a: [f32; 3], b: [f32; 3]) -> f32 {
+    (0..3)
+        .map(|i| {
+            if a[i] == b[i] {
+                0.0
+            } else {
+                (a[i] - b[i]).abs() / a[i].abs().max(1.0)
+            }
+        })
+        .fold(0.0, f32::max)
+}
+
+/// Values below 0, through the range and past white, on each channel: the reference's kinds of colour.
+fn sweep() -> Vec<[f32; 3]> {
+    let steps = [
+        -0.25, 0.0, 0.002, 0.018, 0.09, 0.18, 0.35, 0.5, 0.71, 0.9, 1.0, 2.5, 16.0,
+    ];
+    let mut out = vec![];
+    for &r in &steps {
+        for &g in &steps {
+            for &b in &steps {
+                out.push([r, g, b]);
+            }
+        }
+    }
+    out
+}
+
+/// How close the GPU must land to the CPU: its logarithms, exponentials and powers are within a few ULP in the WGSL
+/// spec, not correctly rounded, and the error grows with the steps a conversion takes. Measured: 257 thousand
+/// colours within 2.2e-5 (Mesa's llvmpipe, the CI's adapter); the margin is for a GPU's own approximations.
+const TOLERANCE: f32 = 2e-4;
+
+#[test]
+fn every_conversion_of_the_fixture_lands_on_the_gpu_where_it_does_on_the_cpu() {
+    let mut gpu = renderer();
+    let programs = programs();
+    assert!(programs.len() >= 20, "{}", programs.len());
+    let colours = sweep();
+    let mut asked = vec![];
+    let mut want = vec![];
+    for (name, p) in &programs {
+        let start = gpu.colour_program(p);
+        for c in &colours {
+            asked.push((*c, start));
+            want.push((name.as_str(), *c, p.apply_rgb(*c)));
+        }
+    }
+    let got = run(&mut gpu, &asked);
+    let mut worst = (0.0f32, "");
+    let mut compared = 0;
+    for ((name, c, cpu), gpu) in want.iter().zip(&got) {
+        // a value the CPU cannot hold (an overflow) is not compared
+        if cpu.iter().any(|v| !v.is_finite()) {
+            continue;
+        }
+        // `off` takes the largest of three differences with f32::max, which passes over a NaN
+        assert!(
+            gpu.iter().all(|v| v.is_finite()),
+            "{name} of {c:?}: CPU {cpu:?}, GPU {gpu:?}"
+        );
+        compared += 1;
+        let d = off(*cpu, *gpu);
+        assert!(
+            d <= TOLERANCE,
+            "{name} of {c:?}: CPU {cpu:?}, GPU {gpu:?} ({d:e})"
+        );
+        if d > worst.0 {
+            worst = (d, name);
+        }
+    }
+    eprintln!(
+        "{compared} of {} colours within {:e} of the CPU (worst: {}; the rest overflow on the CPU)",
+        got.len(),
+        worst.0,
+        worst.1
+    );
+}
+
+#[test]
+fn a_program_is_kept_once_and_others_follow_it() {
+    let mut gpu = renderer();
+    let programs = programs();
+    let (a, b) = (&programs[0].1, &programs[1].1);
+    let first = gpu.colour_program(a);
+    let second = gpu.colour_program(b);
+    assert_eq!(
+        gpu.colour_program(a),
+        first,
+        "the same program is stored once"
+    );
+    assert_eq!(second, first + a.texels().len() as u32);
+    // the engine's matrix after a processor: into the working space
+    let then = a
+        .clone()
+        .then_matrix([[0.5, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 1.0]]);
+    let start = gpu.colour_program(&then);
+    let c = [0.3, 0.4, 0.5];
+    let got = run(&mut gpu, &[(c, start), (c, first)]);
+    let cpu = a.apply_rgb(c);
+    assert!(
+        off([cpu[0] * 0.5, cpu[1] * 2.0, cpu[2]], got[0]) <= TOLERANCE,
+        "{got:?}"
+    );
+    assert!(off(cpu, got[1]) <= TOLERANCE, "{got:?}");
+}
+
+#[test]
+fn programs_past_the_first_row_are_read_where_they_were_put() {
+    let mut gpu = renderer();
+    let programs = programs();
+    // enough programs to fill several rows of the texture, so it is made again larger and every program uploaded
+    let mut starts = vec![];
+    for k in 0..40 {
+        let p = programs[k % programs.len()].1.clone().then_matrix([
+            [1.0 + k as f64, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+        ]);
+        starts.push((gpu.colour_program(&p), p));
+    }
+    assert!(gpu.programs.rows > 1, "{} rows", gpu.programs.rows);
+    let c = [0.18, 0.5, 0.9];
+    let got = run(
+        &mut gpu,
+        &starts.iter().map(|(s, _)| (c, *s)).collect::<Vec<_>>(),
+    );
+    for ((_, p), g) in starts.iter().zip(&got) {
+        let cpu = p.apply_rgb(c);
+        assert!(off(cpu, *g) <= TOLERANCE, "{cpu:?} {g:?}");
+    }
+}

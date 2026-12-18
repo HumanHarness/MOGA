@@ -80,6 +80,8 @@ export type ToRoom =
       tsx?: { rev: number; into?: number };
       from?: Origin;
       over?: Over[];
+      /** kept versions (Kept ids) this change puts back: the room lets them go (sync.md#offline) */
+      settle?: string[];
       seed?: true;
       /** made while this copy ran an ask under this lease: the room applies it only while the lease is current, else
        * answers `fenced` (sync.md#chats) */
@@ -144,8 +146,15 @@ export function presenceList(v: unknown): RoomPresence[] | null {
   }
   return out;
 }
-/** A value a change set over a newer one another copy set while it was away; device: whose value it was. */
-export type Over = { file: string; path: Seg[]; device?: Device };
+/** A value a change set over a newer one another copy set while it was away; device: whose value it was; base: for a
+ * curve, the one both sides edited (the room keeps it with the replaced value, so putting it back brings only the
+ * stretches that clash; never passed on). */
+export type Over = { file: string; path: Seg[]; device?: Device; base?: unknown };
+/** A value the room replaced whole with a change made without it (sync.md#offline), kept in the room's storage so the
+ * value can be put back from any device, after a restart or on a new copy. value: what was there (absent: nothing);
+ * base: for a curve, the one the replacing change was made on, so putting it back brings only the stretches that clash;
+ * by: whose value it was; replacedBy: the device whose change replaced it; at: when (ms). */
+export type Kept = { id: string; file: string; path: Seg[]; value?: unknown; base?: unknown; rev: number; at: number; by?: Device; replacedBy?: Device };
 /** A message sent to a chat from a copy that is not its home device (sync.md#chats): the room keeps it until the home
  * device has run it, and tells every copy it waits. input is chat_send's, without stream. */
 export type Ask = { id: string; chat: string; home: Device; input: Record<string, unknown>; at: string };
@@ -163,7 +172,20 @@ export type LeaseWhy = 'gone' | 'access' | 'home' | 'stale' | 'unknown' | 'cance
 
 /** One change a room applied, as it tells every copy; dropped: how many of the sender's changes could not apply (what
  * they changed was removed meanwhile). */
-export type Applied = { t: 'applied'; moved?: true; rev: number; by: string; seq: number; changes: Change[]; from?: Origin; dropped?: number; over?: Over[] };
+export type Applied = {
+  t: 'applied';
+  moved?: true;
+  rev: number;
+  by: string;
+  seq: number;
+  changes: Change[];
+  from?: Origin;
+  dropped?: number;
+  over?: Over[];
+  /** the values this change replaced, now kept by the room; settled: kept versions it put back, let go */
+  kept?: Kept[];
+  settled?: string[];
+};
 /** What a room says to a copy. last: the last number of this copy's changes the room applied (a copy that said hello
  * with its id, sync.md#reconnect); keys: the room takes changes to a prop-keyed array (`@<prop>`, sync.md#keyframes). */
 export type FromRoom =
@@ -182,6 +204,8 @@ export type FromRoom =
       keys?: true;
       /** the copy's first upload refused: the room had a project by then, and this is it */
       refused?: true;
+      /** every value the room keeps to put back (sync.md#offline): a room from before says none */
+      kept?: Kept[];
     }
   | {
       t: 'catchup';
@@ -190,6 +214,7 @@ export type FromRoom =
       applied: Applied[];
       last?: number;
       keys?: true;
+      kept?: Kept[];
     }
   | Applied
   | { t: 'progress'; by: string; file: string; done: number; total: number; name?: string }
@@ -259,6 +284,9 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 export type Bytes = { $bytes: { size: number; sha256: string; chunks: string[] } };
 export const isBytes = (v: unknown): v is Bytes =>
   isObj(v) && isObj(v.$bytes) && typeof v.$bytes.sha256 === 'string' && typeof v.$bytes.size === 'number' && Array.isArray(v.$bytes.chunks);
+/** Whether a file's replaced values are kept and put back (sync.md#offline): JSON and TSX trees only. A file read as
+ * bytes (media) or as text keeps the media path's own rules (sync.md#media), and JSON written back over it breaks it. */
+export const keepable = (file: unknown) => !!file && typeof file === 'object' && !isBytes(file);
 /** Every chunk the files' bytes point at. */
 export function chunksOf(files: Files): Set<string> {
   const out = new Set<string>();
@@ -374,6 +402,10 @@ function setValue(file: string, path: Seg[], a: unknown, b: unknown): Change {
   const value = clone(b);
   return curveSpan(file, path, a, b) ? { file, path, value, curve: clone(a) } : { file, path, value };
 }
+
+/** One path holds the other (or they are the same value): a change to either changes what the other said. */
+const within = (a: Seg[], b: Seg[]) => a.length <= b.length && a.every((s, i) => s === b[i]);
+export const touches = (a: Change, b: Change) => a.file === b.file && (within(a.path, b.path) || within(b.path, a.path));
 
 export function mergedCurve(c: Change, current: unknown) {
   if ('curve' in c && 'value' in c) return mergeCurve(c.file, c.path, c.curve, c.value, current);

@@ -28,7 +28,13 @@ export const cloudInputs = {
       },
     },
   },
-  live_sync_restore: { type: 'object', properties: {} },
+  live_sync_restore: {
+    type: 'object',
+    properties: {
+      id: { type: 'string', description: 'One kept value, as live_sync_status lists it under kept' },
+      ids: { type: 'array', items: { type: 'string' }, description: 'Several kept values: those live_sync_status counts under over.ids' },
+    },
+  },
   live_sync_seen: { type: 'object', properties: {} },
   live_sync_reconnect: { type: 'object', properties: {} },
   cloud_projects: { type: 'object', properties: { space: { type: 'string', description: 'An organization (org_…), or all' } } },
@@ -99,7 +105,7 @@ export type LiveSyncStatus = {
   /** past the plan's limit: this copy only views the project and changes nothing, notes included */
   read?: string;
   /** values overwritten on reconnect: n of them, whose device names; mine: this device's values another copy overwrote */
-  over?: { n: number; by: string[]; mine: boolean };
+  over?: { n: number; by: string[]; mine: boolean; ids?: string[] };
 };
 /** How a project's live sync stands (ops/live-sync.ts liveSyncStatus): off (deleted: when its cloud project was), its
  * room, or, in a process that does not sync, its room with a note saying who does. */

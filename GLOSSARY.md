@@ -290,6 +290,10 @@ _Avoid_: cover (MOGA's cover is the card picture it draws itself), still (a stil
 A media file whose bytes are on one device only and named by the project everywhere, with the reason on its entry: still uploading, the device offline, the space full, or kept off the cloud on purpose. Every copy shows it so; it is never a missing file.
 _Avoid_: half-synced, partial sync, missing (for this)
 
+**Kept value** (保留的值):
+A value the room replaced whole with a change made without it (two devices set it at once, or one came back from offline over the other's), kept in the room's storage for 30 days, at most 50 (1 MiB in all), so it can be put back from any device, after a restart or on a new copy (`live_sync_status` lists them under `kept`; `live_sync_restore`). A keyframe curve put back brings only its own stretches, over the other side's only where the two clash. Putting one back replaces a value in turn, which the room keeps the same way.
+_Avoid_: conflict copy, backup, version (a version is a commit)
+
 **Reservation**:
 Room in a space taken for one upload before its first chunk is sent: the whole file's size, counted in the quota until the room links the file or the reservation lapses (a day without a chunk). An upload that does not fit is refused before it starts.
 _Avoid_: hold, lock, quota check (for this)
@@ -593,6 +597,14 @@ _Avoid_: frame, 画面框, safe area (a guide inside the bounds)
 **Operation**:
 One thing MOGA can do, reachable the same way from the command line, an agent and the Studio.
 _Avoid_: tool (for this), command, endpoint, API
+
+**Account** (资源账本):
+What lends one kind of a device's resources (memory, cores, video memory, the hardware decoder, cache disk) to the parts of MOGA that use them, so none sizes itself from the whole machine ([decision](docs/decisions/resources.md#accounts)).
+_Avoid_: budget (one account's size), pool (one account's form), scheduler
+
+**Priority class** (优先级):
+How urgently a piece of work needs what it takes: `now`, `ahead`, `asked`, `later` or `upkeep`. A higher class may make a lower one give back, never the other way round ([decision](docs/decisions/resources.md#classes)).
+_Avoid_: priority number, QoS (the system's own setting)
 
 **Extension** (扩展):
 A contribution that gives a person or agent another way to work in MOGA, such as a control or a skill.

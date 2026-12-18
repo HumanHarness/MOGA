@@ -41,8 +41,10 @@ use std::time::{Duration, Instant};
 
 use moga_gpu::format::{self, Comp};
 use moga_gpu::gpu::Renderer;
+use moga_gpu::playback::{Playback, frame_start};
 use moga_gpu::protocol::{At, RateIn, Request, Session, Step};
 use moga_gpu::scene::Item;
+use moga_gpu::time::Rate;
 
 use crate::sound::Speaker;
 use nsh_core::JsonValue;
@@ -84,9 +86,6 @@ fn placing(film: (f64, f64), view: (f64, f64), placed: Option<Placed>) -> [f64; 
 /// The film frame last drawn while playing: its number, the view's size, where the frame was in it, what it drew.
 type Last = (i64, (u32, u32), Option<Placed>, moga_gpu::Prims);
 
-/// How far ahead clips are read while playing, as moga-play reads them (seconds).
-const PREROLL: f64 = 0.5;
-
 /// What `/api/engine-source` answers (server/http.ts).
 #[derive(serde::Deserialize)]
 struct Source {
@@ -125,28 +124,6 @@ struct Loaded {
     rate: RateIn,
     /// its videos are on tracks (`<Video track>`): it plays in real time unless the Studio says otherwise
     tracks: bool,
-}
-
-/// The start of the frame that holds `t`, at `fps`. A frame's own start counts as in it, though `t * fps` comes out a
-/// hair under its number (123 / 30 * 30 is 122.99999…): exact playing clamps `t` to a frame's start, and without the
-/// allowance it drew the frame before again forever, as `render` takes film frames with the same allowance.
-fn frame_start(t: f64, fps: f64) -> f64 {
-    (t * fps + 1e-6).floor() / fps
-}
-
-/// Exact playing's time, and how far the clock ran ahead of the film: `t` on the clock, `last` the film frame last
-/// drawn. The frame after `last` is drawn whenever the clock is in it, however late in its span the display asks for
-/// it (the ticker asks at its start, and the frame comes a few milliseconds after); only a clock already past it would
-/// skip it, so the film is held at its start and falls behind by the rest. Holding it whenever the clock was past its
-/// start moved the film's start on by each frame's lateness, every frame: it played at about three quarters speed.
-fn exact(t: f64, last: i64, rate: RateIn) -> (f64, f64) {
-    let per = rate.den as f64 / rate.num.max(1) as f64;
-    let next = (last + 1) as f64 * per;
-    if (t / per + 1e-6).floor() as i64 > last + 1 {
-        (next, t - next)
-    } else {
-        (t, 0.0)
-    }
 }
 
 /// Whether a composition's videos are on tracks: the converter writes `track` on every video of a track composition
@@ -594,13 +571,8 @@ pub struct Stage {
     opened: Option<String>,
     /// what the source drawn lets the Studio pick, answered again when the same source loads again
     pickable: JsonValue,
-    /// the time shown while paused, and where playing started from
-    t: f64,
-    playing: bool,
-    /// when playing started, on the view's clock (`GpuFrame::time`): set by the first frame drawn playing
-    started: Option<Duration>,
-    /// whether the clips of the first half second were cued since the last load or play
-    cued: bool,
+    /// the play's clock on the view's (`GpuFrame::time`), and whether its clips were cued since the last load or play
+    playback: Playback,
     /// the Studio's newest frame request, answered with `shown` once a frame is drawn for it
     request: Option<i64>,
     /// the film frame last drawn while playing, at the view's size, with what it drew: a display frame that falls in
@@ -735,7 +707,7 @@ impl Stage {
                             }
                             self.shown = Some(loaded);
                             self.pickable = pickable;
-                            self.cued = false;
+                            self.playback.cue_again();
                             self.last = None;
                             self.drawn = hash;
                             self.loaded(events);
@@ -894,34 +866,31 @@ impl Stage {
     /// The time to draw: the paused time, or where playing has got to on the view's clock.
     fn now(&mut self, clock: Duration, events: &mut Vec<(&'static str, JsonValue)>) -> f64 {
         let duration = self.comp().map_or(0.0, |c| c.duration);
-        if !self.playing {
-            return self.t.clamp(0.0, duration);
-        }
-        let started = *self.started.get_or_insert(clock);
-        let mut t = self.t + (clock.saturating_sub(started)).as_secs_f64();
-        self.behind = false;
         // exact plays every frame (#1534): the film falls behind the clock rather than skip one
-        if !self.real_time_now()
-            && let (Some((last, ..)), Some(shown)) = (&self.last, &self.shown)
-        {
-            let (held, lag) = exact(t, *last, shown.rate);
-            self.behind = lag > 0.0;
-            if self.behind {
-                self.started = Some(started + Duration::from_secs_f64(lag));
-                t = held;
-            }
+        let exact = match (&self.last, &self.shown) {
+            (Some((last, ..)), Some(shown)) if !self.real_time_now() => Some((
+                *last,
+                Rate {
+                    num: shown.rate.num,
+                    den: shown.rate.den,
+                },
+            )),
+            _ => None,
+        };
+        let playing = self.playback.playing();
+        let now = self.playback.now(clock, duration, exact);
+        if !playing {
+            return now.t;
         }
-        self.heard = t;
-        if t >= duration {
-            self.playing = false;
-            self.started = None;
-            self.t = duration;
+        self.behind = now.behind;
+        self.heard = now.t;
+        if now.ended {
             events.push(("ended", json!({})));
             return duration;
         }
         // the frame that holds t, drawn at its start as an export draws it
         let fps = self.comp().map_or(30.0, |c| c.fps).max(1.0);
-        frame_start(t, fps)
+        frame_start(now.t, fps)
     }
 }
 
@@ -963,15 +932,14 @@ impl GpuRenderer for Stage {
                 }
             },
             "t" => {
-                self.t = value.and_then(JsonValue::as_f64).unwrap_or(0.0).max(0.0);
-                self.started = None;
+                self.playback
+                    .seek(value.and_then(JsonValue::as_f64).unwrap_or(0.0));
                 self.last = None;
             }
             // a play asked while playing (Home, a layer's stretch played over): from `t` again, its clips cued again
             "plays" => {
-                self.started = None;
+                self.playback.restart();
                 self.last = None;
-                self.cued = false;
             }
             "request" => self.request = value.and_then(JsonValue::as_i64),
             "view" => {
@@ -1028,11 +996,8 @@ impl GpuRenderer for Stage {
             }
             "playing" => {
                 let playing = value.and_then(JsonValue::as_bool).unwrap_or(false);
-                if playing != self.playing {
-                    self.playing = playing;
-                    self.started = None;
+                if self.playback.set_playing(playing) {
                     self.last = None;
-                    self.cued = false;
                 }
             }
             _ => {}
@@ -1055,9 +1020,13 @@ impl GpuRenderer for Stage {
         if let Some(speaker) = &self.speaker {
             // the sound plays on from where the film is now, held while paused or while exact playing is behind
             speaker.at(
-                if self.playing { self.heard } else { t },
+                if self.playback.playing() {
+                    self.heard
+                } else {
+                    t
+                },
                 Instant::now(),
-                self.playing,
+                self.playback.playing(),
                 self.behind,
             );
         }
@@ -1101,16 +1070,18 @@ impl GpuRenderer for Stage {
             frame: film,
             rate: *rate,
         };
-        if self.playing
-            && let (Some(ticker), Some(started)) = (&self.ticker, self.started)
+        if self.playback.playing()
+            && let (Some(ticker), Some(started)) = (&self.ticker, self.playback.started())
         {
             // the next film frame's start, on the view's clock, then on the system's
             let next = Duration::from_secs_f64(
-                ((film + 1) as f64 * rate.den as f64 / rate.num.max(1) as f64 - self.t).max(0.0),
+                ((film + 1) as f64 * rate.den as f64 / rate.num.max(1) as f64
+                    - self.playback.from())
+                .max(0.0),
             ) + started;
             ticker.at(Instant::now() + next.saturating_sub(frame.time()));
         }
-        if self.playing {
+        if self.playback.playing() {
             if let Some((f, size, placed, prims)) = &self.last
                 && *f == film
                 && *size == (width, height)
@@ -1137,14 +1108,9 @@ impl GpuRenderer for Stage {
             events.push(("time", time));
         }
         // as a player cues its playhead: the clips of the next half second opened and their first frames decoded
-        if !self.cued
-            && let Some(comp) = &session.comp
-        {
-            self.cued = true;
+        if let Some(comp) = &session.comp {
             let until = std::time::Instant::now() + Duration::from_millis(500);
-            session
-                .painter
-                .cue(t, PREROLL, until, |p, s| comp.frame_lay(s, &mut *p));
+            self.playback.cue(&mut session.painter, comp, t, until);
         }
         let mut drawn = match session.frame_at(at) {
             Ok(drawn) => drawn,
@@ -1181,36 +1147,28 @@ impl GpuRenderer for Stage {
         drawn.width = w;
         drawn.height = h;
         let (prims, _) = session.painter.paint(&drawn);
-        if !self.playing
+        if !self.playback.playing()
             && let (Some(media), Some(waker)) = (&session.painter.media, &self.waker)
         {
             let waker = waker.clone();
             media.redraw_when_ready(move || waker.wake());
         }
-        if self.playing
+        // read ahead: the cuts of the next half second, so a cut waits on nothing
+        if self.playback.playing()
             && let Some(comp) = &session.comp
         {
-            let painter = &mut session.painter;
-            // read ahead: the cuts of the next half second, so a cut waits on nothing
-            for step in 1..=moga_gpu::media::PREROLL_STEPS {
-                let lead = PREROLL * step as f64;
-                if t + lead >= comp.duration {
-                    break;
-                }
-                let at = t + lead;
-                let soon = comp.frame_lay(at, &mut *painter);
-                painter.preroll_from(t, at, &soon, |p, s| comp.frame_lay(s, &mut *p));
-            }
+            self.playback.read_ahead(&mut session.painter, comp, t);
         }
         // the engine submits its own work, before NSH submits the frame's encoder and shows the frame
         gpu.draw(&prims, frame.target());
         self.last = self
-            .playing
+            .playback
+            .playing()
             .then_some((film, (width, height), self.placed, prims));
         if let Some(request) = self.request.take() {
             events.push(("shown", json!({ "request": request, "t": t })));
         }
-        let behind = self.playing && self.behind;
+        let behind = self.playback.playing() && self.behind;
         if behind != self.told {
             self.told = behind;
             events.push(("waiting", json!({ "waiting": behind })));
@@ -1369,45 +1327,6 @@ mod tests {
             placing((1920.0, 1080.0), (960.0, 540.0), Some(p)),
             [1.0, 0.0, 0.0, 1.0, -480.0, -135.0]
         );
-    }
-
-    #[test]
-    fn a_frames_start_is_in_that_frame() {
-        for f in 0..3000 {
-            let t = f as f64 / 30.0;
-            assert_eq!((frame_start(t, 30.0) * 30.0).round() as i64, f, "frame {f}");
-        }
-    }
-
-    /// Exact playing keeps the clock's pace when each frame comes late in its span, and falls behind only when a frame
-    /// takes longer than one.
-    #[test]
-    fn exact_playing_falls_behind_only_for_a_frame_slower_than_one() {
-        let rate = RateIn { num: 30, den: 1 };
-        let run = |late: f64| {
-            // the clock when each frame is drawn: asked at the next frame's start, drawn `late` seconds after
-            let (mut start, mut last, mut behind) = (0.0, 0_i64, 0);
-            let mut clock = 0.0_f64;
-            for _ in 0..300 {
-                let next = (last + 1) as f64 / 30.0 + start;
-                clock = clock.max(next) + late;
-                let (t, lag) = exact(clock - start, last, rate);
-                start += lag;
-                behind += (lag > 0.0) as i32;
-                last = (t * 30.0 + 1e-6).floor() as i64;
-            }
-            (last, clock, behind)
-        };
-        // 12 ms late each frame: still 300 frames in 10 s, never behind
-        let (last, clock, behind) = run(0.012);
-        assert_eq!(last, 300);
-        assert!((clock - 10.012).abs() < 1e-9, "{clock}");
-        assert_eq!(behind, 0);
-        // 50 ms a frame: every frame drawn, each behind the clock
-        let (last, clock, behind) = run(0.05);
-        assert_eq!(last, 300);
-        assert!(clock > 14.0, "{clock}");
-        assert_eq!(behind, 300);
     }
 
     /// A track composition (its videos on tracks, nested too) plays in real time, any other exact.

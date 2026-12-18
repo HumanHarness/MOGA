@@ -7,6 +7,10 @@
 // time: once to find the segments, keeping only the VAD's scores, then again to read each segment, keeping only the
 // stretch that segment needs. The second decode costs a few percent of the run and leaves every word as one pass
 // over the whole sound made it.
+//
+// A run says how far it got after each segment (kept), as a TranscribeRun; given one back (resume), a later run of the
+// same file starts after its last segment instead of from the start (#2084), and ends with the same words. Where it is
+// kept is the caller's: on the desktop, ops/speech/runs.ts.
 import type { SpeechSegment, Transcript, TranscriptWord } from '../../core/transcript.ts';
 import { sampleChunks } from '../media-read.ts';
 import { RATE } from './fbank.ts';
@@ -26,10 +30,34 @@ export type TranscribeProgress = (step: TranscribeStep, done: number, total: num
 
 export type Transcribed = Pick<Transcript, 'duration' | 'lang' | 'by' | 'segments' | 'words'>;
 
+export const RUN_VERSION = 1;
+
+/** How far a run got: the segments it found (those read so far with the ends their words gave them), how many it has
+ * read, their words, and how long each language was heard. */
+export type TranscribeRun = {
+  version: typeof RUN_VERSION;
+  by: string;
+  /** the language it was asked for, or auto */
+  asked: SpeechLanguage;
+  duration: number;
+  segments: SpeechSegment[];
+  read: number;
+  words: TranscriptWord[];
+  langs: [string, number][];
+};
+
 /** Transcribes a media file's sound. `lang` names the language spoken, or leaves it to the model (auto). */
 export async function transcribeFile(
   file: string,
-  o: { lang?: SpeechLanguage; signal?: AbortSignal; progress?: TranscribeProgress } = {},
+  o: {
+    lang?: SpeechLanguage;
+    signal?: AbortSignal;
+    progress?: TranscribeProgress;
+    /** an earlier run of this same file that stopped: used when it was made by this model and asked the same */
+    resume?: TranscribeRun;
+    /** told after each segment how far the run got; it changes as the run goes on, so read it before returning */
+    kept?: (run: TranscribeRun) => void;
+  } = {},
 ): Promise<Transcribed> {
   const say = (step: TranscribeStep, done: number, total: number) => o.progress?.(step, done, total);
   const [model, tokens, vad] = await Promise.all(
@@ -42,18 +70,26 @@ export async function transcribeFile(
   );
   o.signal?.throwIfAborted();
   const sound = () => floats(sampleChunks(file, { rate: RATE, channels: 1, ...(o.signal ? { signal: o.signal } : {}) }));
-  // reading and finding are one pass over the sound
+  const asked = o.lang ?? 'auto';
+  const earlier = o.resume && o.resume.version === RUN_VERSION && o.resume.by === SPEECH_MODEL && o.resume.asked === asked ? o.resume : undefined;
+  // reading and finding are one pass over the sound; a run that resumes has its segments already
   say('read', 0, 1);
   say('find', 0, 1);
-  const found = await speechScores(sound(), vad!, o.signal ? { signal: o.signal } : {});
-  const duration = found.samples / RATE;
-  const segments: SpeechSegment[] = segmentsOf(found.scores, duration);
+  let duration: number, segments: SpeechSegment[];
+  if (earlier) ({ duration, segments } = earlier);
+  else {
+    const found = await speechScores(sound(), vad!, o.signal ? { signal: o.signal } : {});
+    duration = found.samples / RATE;
+    segments = segmentsOf(found.scores, duration);
+  }
+  const first = earlier?.read ?? 0;
   const sv = await loadSenseVoice(model!, new TextDecoder().decode(tokens!));
-  const words: TranscriptWord[] = [];
-  const langs = new Map<string, number>();
-  const stretches = new Stretches(segments.length ? sound() : empty());
+  const words: TranscriptWord[] = earlier?.words ?? [];
+  const langs = new Map<string, number>(earlier?.langs);
+  const stretches = new Stretches(first < segments.length ? sound() : empty());
+  if (first < segments.length) stretches.drop(Math.floor(Math.max(0, segments[first]!.start - MARGIN) * RATE));
   try {
-    for (let i = 0; i < segments.length; i++) {
+    for (let i = first; i < segments.length; i++) {
       o.signal?.throwIfAborted();
       say('transcribe', i, segments.length);
       const s = segments[i]!;
@@ -72,6 +108,7 @@ export async function transcribeFile(
       // the next segment reads from its own start less MARGIN at the earliest
       const next = segments[i + 1];
       if (next) stretches.drop(Math.floor(Math.max(0, next.start - MARGIN) * RATE));
+      o.kept?.({ version: RUN_VERSION, by: SPEECH_MODEL, asked, duration, segments, read: i + 1, words, langs: [...langs] });
     }
   } finally {
     await stretches.close();
