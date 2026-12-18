@@ -35,6 +35,19 @@ function place(x: number, y: number, dx = 0, dy = 0) {
 }
 keymap.bind(
   {
+    'shift+f9': () =>
+      editor.run(() => {
+        penPress(point(260, 160), 2);
+        penMove({ ...point(180, 120), modifiers: { platform: false, shift: true, alt: true } }, 2);
+      }),
+    'shift+f8': () =>
+      editor.run(() => {
+        const state = tsxState(),
+          root = state.tree!.root[0]!;
+        const attrs = { w: '{40}', h: '{20}', fill: '"{md.sys.color.primary-container}"', stroke: '"{md.sys.color.primary}"', strokeWidth: '{2}' };
+        tsxState.set({ ...state, tree: { ...state.tree!, root: [{ ...root, children: [{ tag: 'Rect', id: 'box', attrs, children: [] }] }] } });
+        pickTsx({ kind: 'layer', layer: 'box' });
+      }),
     f1: () => compact.set(true),
     f2: () =>
       editor.run(() => {
@@ -120,7 +133,17 @@ mount(() => {
         <View class="h-14 flex-row items-center justify-end px-(--space-4)">
           <PreviewTools on={true} compact={compact()} />
         </View>
-        <View class="flex-1 bg-surface-container">
+        <View
+          class="flex-1 bg-surface-container"
+          testID="drawing-frame"
+          onStartShouldSetResponder={() => true}
+          onResponderGrant={(e: Point) => {
+            penPress(e, 1);
+          }}
+          onResponderMove={(e: Point) => penMove(e, 1)}
+          onResponderRelease={() => penRelease()}
+          onResponderTerminate={() => penRelease(true)}
+        >
           <PenOverlay k={1} ax={0} ay={0} />
         </View>
       </View>

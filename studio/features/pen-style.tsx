@@ -24,8 +24,8 @@ const lastDisabled = scoped<Partial<Record<Paint, { id: string; color: string }>
 const selected = scopedComputed(() => {
   const open = tsxOpen(),
     pick = pathPick();
-  if (!open || !pick || drawingPath()) return null;
-  const path = pickedPath(open.tree, pick);
+  if (!open || !pick || drawingPath() || cameraTool() === 'shape') return null;
+  const path = pickedPath(open.tree, pick, cameraTool() === 'select');
   if (!path) return null;
   const { root, layer, node } = path;
   const parent = layer === node ? '' : layer.id;
@@ -143,7 +143,9 @@ function PaintRow(props: { attr: Paint }) {
 function PaintPanel() {
   return (
     <View class="gap-(--space-3)" testID="pen-style-panel">
-      <Text class="text-(length:--type-label-large) font-medium text-foreground">{selected()?.node ?? tr('preview.pen_defaults')}</Text>
+      <Text class="text-(length:--type-label-large) font-medium text-foreground">
+        {selected()?.node ?? tr(cameraTool() === 'shape' ? 'preview.shape' : 'preview.pen_defaults')}
+      </Text>
       <PaintRow attr="fill" />
       <PaintRow attr="stroke" />
       <If when={enabled('stroke')}>
@@ -169,7 +171,7 @@ function PaintPanel() {
           </If>
         </View>
       </If>
-      <If when={!selected()}>
+      <If when={!selected() && cameraTool() !== 'shape'}>
         <Text class="text-(length:--type-body-small) text-muted-foreground">{tr('preview.pen_open')}</Text>
       </If>
     </View>
@@ -180,7 +182,7 @@ export function PenStyleButton() {
   const open = signal(false);
   const title = () => tr('attr.fill') + ' / ' + tr('attr.stroke');
   return (
-    <If when={canDraw() && (cameraTool() === 'pen' || (cameraTool() === 'select' && !!selected()))}>
+    <If when={canDraw() && (cameraTool() === 'pen' || cameraTool() === 'shape' || (cameraTool() === 'select' && !!selected()))}>
       <Popover
         open={open()}
         onOpenChange={(e) => open.set(e.open)}
