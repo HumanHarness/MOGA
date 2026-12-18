@@ -1,6 +1,5 @@
 // #1627. The real desktop tool process and a second stdio client on the same live copy.
 // The Studio watcher handles local requests. Only RoomCore and the Studio window are in memory.
-import {execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,7 +11,7 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { presenceHost } from '../ops/presence-agent.ts';
 import { dropRemote, heardRemote, reportHere } from '../ops/presence.ts';
-import { agentPresence, watchPresenceRequests } from '../ops/presence-view.ts';
+import { watchPresenceRequests } from '../ops/presence-view.ts';
 import { head } from '../ops/history.ts';
 import { REPO } from './helpers.ts';
 import { edit, file, member, ready } from './collaboration-member.ts';
@@ -24,7 +23,7 @@ process.env.MOGA_HOME = home;
 process.env.MOGA_ANALYTICS = '0';
 after(() => fs.rmSync(home, { recursive: true, force: true }));
 
-test('desktop chat and external MCP see changes and notes while presence stays in the Studio', async (t) => {
+test('desktop chat and external MCP see a peer working, its project changes and notes, without private activity', async (t) => {
   const room = memoryRoom('owner', 100, 'org_team');
   const a = member(t, room, 'A', true);
   await ready(room, [a], 1);
@@ -83,7 +82,7 @@ test('desktop chat and external MCP see changes and notes while presence stays i
       return JSON.parse(r.text);
     };
     assert.equal((await client.call('run',{name:'presence',input:{}})).ok,false);
-    const active=await agentPresence(b.dir,'chat-'+conversation,false);
+    const active=await read('search',{kind:'participant'});
     assert.equal(active.scope, 'studio');
     assert.doesNotMatch(JSON.stringify(active), /private-/);
     assert.ok(!JSON.stringify(active).includes(conversation));
@@ -117,11 +116,7 @@ test('desktop chat and external MCP see changes and notes while presence stays i
     [],
   );
   watchPresenceRequests(b.dir, false);
-  // Exercise the disconnected view in a fresh process with no local Studio participants.
-  const local=JSON.parse(execFileSync(process.execPath,['--input-type=module','-e',`
-    import {agentPresence} from './ops/presence-view.ts';
-    console.log(JSON.stringify(await agentPresence(process.argv[1],process.argv[2],false)));
-  `,b.dir,'chat-'+conversation],{cwd:REPO,encoding:'utf8'}));
+  const local = JSON.parse((await chat.call('search', {kind:'participant'})).text);
   assert.equal(local.scope, 'local-agents');
   assert.deepEqual(
     local.participants.map((p: { kind: string }) => p.kind),

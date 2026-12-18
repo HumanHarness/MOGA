@@ -148,7 +148,7 @@ const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any)
   reference: { op: (i) => (i.filter?.missing ? 'missing_references' : 'list_references') },
 };
 /** Every kind search takes: what its index holds and what it lists through LISTS. */
-const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', 'element', 'component', 'node', ...Object.keys(LISTS)])];
+const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', 'element', 'component', 'node', 'participant', ...Object.keys(LISTS)])];
 
 /** One kind of search, listed by the operation that lists it: words go to its own query when it has one, else every
  * word must match somewhere in an item; filter is checked against that operation's input. */
@@ -198,6 +198,11 @@ async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
 
 async function searchRows(ctx: Context, i: In) {
   const asked: string[] = i.kind === undefined ? [] : [i.kind].flat();
+  if (asked.includes('participant')) {
+    if (asked.length !== 1 || Object.keys(i).some((k) => !['kind', 'limit'].includes(k))) throw new Error('Ask for kind participant alone.');
+    // Always use the public, anonymous view, even outside MCP.
+    return OPS.presence!.run({ ...ctx, surface: 'mcp' }, {});
+  }
   if (i.target && !asked.includes('preset')) throw new Error('Use target with kind preset');
   if (asked.length === 1 && asked[0] === 'media' && i.filter) {
     const { uses, missing, credits } = i.filter;
@@ -1212,7 +1217,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     name: 'search',
     fr: 'FR1',
     description:
-      'Find project items by kind and words. Use kind component for TSX imports, element for text or /regex/ in a composition, token for resolved values, preset for motion, layer or curve (filter.family; target checks layer compatibility), node for this compiler’s ports and parameters. Media filter: {uses:path}, {missing:true} or {credits:true}. filter narrows one kind (e.g. {role:"enter"}). Repeat with cursor: nextCursor for more. Open one result or a list by ref alone. Concatenate jsonPart pages for long details.',
+      'Find project items by kind and words. Use kind component for TSX imports, element for text or /regex/ in a composition, token for resolved values, preset for motion, layer or curve (filter.family; target checks layer compatibility), node for this compiler’s ports and parameters. Use participant alone for anonymous activity. Media filter: {uses:path}, {missing:true} or {credits:true}. filter narrows one kind (e.g. {role:"enter"}). Repeat with cursor: nextCursor for more. Open one result or a list by ref alone. Concatenate jsonPart pages for long details.',
     input: {
       type: 'object',
       properties: {
