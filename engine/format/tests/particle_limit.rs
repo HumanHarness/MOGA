@@ -95,3 +95,28 @@ fn a_long_lived_early_birth_is_discarded_even_when_later_births_have_expired() {
     let warnings = out.comp.unwrap().particle_limits(std::iter::once(90));
     assert!(warnings[0].1.contains("truncated"));
 }
+
+#[test]
+fn a_birth_inside_the_discarded_interval_can_outlive_both_ends() {
+    // At local 3 s, births 0 and 2000 have expired, but birth 800 is alive and discarded.
+    for (layer, frame) in [("", 90), ("start={1}", 120)] {
+        let out = film(4000, "t => t < 0.1 ? 3 : t < 0.4 ? 4 : 0.25", layer);
+        let warnings = out.comp.unwrap().particle_limits(std::iter::once(frame));
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].1.contains("truncated"));
+    }
+}
+
+#[test]
+fn an_unchecked_interval_is_only_a_possible_loss_and_a_proven_cut_takes_priority() {
+    let out = film(4000, "t => t < 0.0001 ? 5.5 : 0.25", "");
+    let comp = out.comp.unwrap();
+    // At 5.5 s, birth 0 has expired and the discarded interval exceeds the probe budget.
+    let warnings = comp.particle_limits(std::iter::once(165));
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].1.contains("may have"));
+    assert!(!warnings[0].1.contains("truncated"));
+    let both = comp.particle_limits([165, 90].into_iter());
+    assert_eq!(both.len(), 1);
+    assert!(both[0].1.contains("truncated") && both[0].1.contains("frame 90"));
+}
