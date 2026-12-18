@@ -949,22 +949,30 @@ impl Renderer {
                     if bounds[0] >= bounds[2] || bounds[1] >= bounds[3] {
                         continue;
                     }
-                    add(&mut passes, Kind::Path, paths.len() as u32);
                     grow(&mut open, bounds);
-                    paths.push(PathData {
-                        bounds,
-                        ranges: [p.fill.0, p.fill.1, p.stroke.0, p.stroke.1],
-                        fill: ink(p.fill_color),
-                        stroke: ink(p.stroke_color),
-                        extra: [
-                            p.opacity,
-                            paint(p.paint),
-                            if p.text { 1.0 } else { 0.0 },
-                            paint(p.stroke_paint),
-                        ],
-                        m: [p.matrix[0], p.matrix[1], p.matrix[2], p.matrix[3]],
-                        mt: [p.matrix[4], p.matrix[5], 0.0, 0.0],
-                    });
+                    let whole = [p.fill.0, p.fill.1, p.stroke.0, p.stroke.1];
+                    let mut parts = bands(p, bounds, &mut table);
+                    if parts.is_empty() {
+                        parts.push((bounds, whole));
+                    }
+                    // one instance a band: they share no row, so their order and the pass's blending are as for one
+                    for (bounds, ranges) in parts {
+                        add(&mut passes, Kind::Path, paths.len() as u32);
+                        paths.push(PathData {
+                            bounds,
+                            ranges,
+                            fill: ink(p.fill_color),
+                            stroke: ink(p.stroke_color),
+                            extra: [
+                                p.opacity,
+                                paint(p.paint),
+                                if p.text { 1.0 } else { 0.0 },
+                                paint(p.stroke_paint),
+                            ],
+                            m: [p.matrix[0], p.matrix[1], p.matrix[2], p.matrix[3]],
+                            mt: [p.matrix[4], p.matrix[5], 0.0, 0.0],
+                        });
+                    }
                 }
                 Op::Push {
                     opacity,
@@ -3412,6 +3420,114 @@ mod tests {
             assert_eq!(super::half(v), bits, "{v}");
         }
     }
+}
+
+/// Rows of frame px in a path's band ([`bands`]).
+const BAND: u32 = 16;
+
+/// A large path cut into bands of [`BAND`] rows of frame px, each drawn as its own instance over only the pixels its
+/// segments can reach, reading only those segments. Every pixel of a path used to read all of its segments over the
+/// path's whole bounding box: one 1,500-point outline with its stroke on a 1080p frame took seconds, and a long thin
+/// strand turned across the frame filled a box mostly empty. A row's coverage takes only the segments it crosses
+/// (`area` skips the rest), so a band's copies give the same pixels; and left of every segment a row crosses, or
+/// right of them all (each subpath is closed, `flatten`), a pixel's coverage is nothing, so a band is drawn only
+/// between its segments' leftmost and rightmost x within its rows. Each band's fill and stroke segments are copied
+/// after the frame's other tables; returns each band's bounds and ranges (fill start, count, stroke start, count),
+/// or none to draw the path whole.
+///
+/// The cost of a path's pixels is how many pixels run times how many segments each reads: bands are used whenever
+/// they cut that, short paths too (a thin one turned across many rows crosses two or three segments a row), so no
+/// segment count is assumed.
+fn bands(
+    p: &crate::PathPrim,
+    bounds: [f32; 4],
+    table: &mut std::borrow::Cow<'_, [[f32; 4]]>,
+) -> Vec<([f32; 4], [u32; 4])> {
+    let (fill, stroke) = (p.fill, p.stroke);
+    let rows = bounds[3] - bounds[1];
+    let n = BAND as f32;
+    let total = fill.1 + stroke.1;
+    // a closed outline's row crosses at least two segments, and one band is the path read whole
+    if total <= 2 || rows < 2.0 * n {
+        return Vec::new();
+    }
+    let count = (rows / n).ceil() as usize;
+    let k = p.matrix;
+    // in frame px, as the shader places them
+    let at = |x: f32, y: f32| (k[0] * x + k[2] * y + k[4], k[1] * x + k[3] * y + k[5]);
+    // a band's pixel rows have their centres in [top, bottom) and read the segments crossing [top - ½, bottom + ½]
+    let rows_of = |b: usize| {
+        let top = bounds[1] + b as f32 * n;
+        (top, (top + n).min(bounds[3]))
+    };
+    let mut lists: Vec<[Vec<u32>; 2]> = vec![Default::default(); count];
+    let mut reach = vec![[f32::INFINITY, f32::NEG_INFINITY]; count];
+    for (which, (start, len)) in [fill, stroke].into_iter().enumerate() {
+        for i in start..start + len {
+            let s = table[i as usize];
+            let (a, b) = (at(s[0], s[1]), at(s[2], s[3]));
+            let (y0, y1) = (a.1.min(b.1) - 0.5, a.1.max(b.1) + 0.5);
+            if y1 < bounds[1] || y0 >= bounds[3] {
+                continue;
+            }
+            let first = ((y0 - bounds[1]) / n).floor().max(0.0) as usize;
+            let last = (((y1 - bounds[1]) / n).floor() as usize).min(count - 1);
+            for band in first..=last {
+                lists[band][which].push(i);
+                // where the segment lies within the band's rows (half a pixel wider): its x there
+                let (top, bottom) = rows_of(band);
+                let x_at = |y: f32| {
+                    if b.1 == a.1 {
+                        return (a.0.min(b.0), a.0.max(b.0));
+                    }
+                    let t = ((y - a.1) / (b.1 - a.1)).clamp(0.0, 1.0);
+                    let x = a.0 + t * (b.0 - a.0);
+                    (x, x)
+                };
+                let (p0, p1) = (x_at(top - 0.5), x_at(bottom + 0.5));
+                let r = &mut reach[band];
+                r[0] = r[0].min(p0.0).min(p1.0);
+                r[1] = r[1].max(p0.1).max(p1.1);
+            }
+        }
+    }
+    // a pixel past either end of what its band reaches may still sit on the segment's own pixel: one more either side
+    let boxes: Vec<[f32; 4]> = (0..count)
+        .map(|band| {
+            let (top, bottom) = rows_of(band);
+            let [x0, x1] = reach[band];
+            [
+                (x0.floor() - 1.0).max(bounds[0]),
+                top,
+                (x1.ceil() + 1.0).min(bounds[2]),
+                bottom,
+            ]
+        })
+        .collect();
+    // pixels run times segments each reads, whole and banded
+    let whole = (bounds[2] - bounds[0]) * rows * total as f32;
+    let banded: f32 = boxes
+        .iter()
+        .zip(&lists)
+        .map(|(b, [f, s])| (b[2] - b[0]).max(0.0) * (b[3] - b[1]) * (f.len() + s.len()) as f32)
+        .sum();
+    if banded >= whole {
+        return Vec::new();
+    }
+    let table = table.to_mut();
+    let mut parts = Vec::with_capacity(count);
+    for (b, [f, s]) in boxes.into_iter().zip(&lists) {
+        if f.is_empty() && s.is_empty() || b[0] >= b[2] {
+            continue;
+        }
+        let at = table.len() as u32;
+        for &i in f.iter().chain(s) {
+            table.push(table[i as usize]);
+        }
+        let nf = f.len() as u32;
+        parts.push((b, [at, nf, at + nf, s.len() as u32]));
+    }
+    parts
 }
 
 /// How many taps a blur takes either side, and how far apart (px): out to 3σ, at most 24, never under a pixel apart.
