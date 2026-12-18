@@ -34,3 +34,12 @@ test('a header without actions only needs More when the inactive tabs cannot fit
   assert.equal(fitHeader(105, 150, 3, []).hideTabs, true);
   assert.equal(fitHeader(106, 150, 3, [{ width: 0, priority: 1 }]).more, false);
 });
+
+test('preview reserves More and shortens its title before folding pinned tools', () => {
+  const groups = [
+    { width: 120, priority: 20, pinned: true },
+    { width: 36, priority: 14, pinned: true },
+  ];
+  assert.deepEqual(fitHeader(218, 60, 1, groups, true), { compact: true, hideTabs: false, more: true, modes: ['full', 'full'] });
+  assert.deepEqual(fitHeader(217, 60, 1, groups, true).modes, ['full', 'more']);
+});

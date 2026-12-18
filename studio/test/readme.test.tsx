@@ -1,3 +1,4 @@
+import { openHistoryMenu } from './place';
 // The README's Studio pictures: one per feature, in English and Chinese, light and dark, on the web target.
 // Each language runs against its own seeded project (see "Desktop app" in AGENTS.md):
 //   node scripts/studio-seed.ts --lang en   then   node cli/moga.ts serve --project <dir> --port 8791
@@ -318,7 +319,7 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
 
         // History, from the preview's header: the project's versions, one of them compared with the one before
         await openVersion(app, L.version);
-        await app.press('id:history-open');
+        await openHistoryMenu(app);
         await app.waitFor('id:history-popup', { timeout: 10000 });
         if (app.shows('id:history-scope-project')) await app.press('id:history-scope-project');
         await shot(app, 'history', lang, scheme, 1500);

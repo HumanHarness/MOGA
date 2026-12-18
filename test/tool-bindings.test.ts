@@ -525,7 +525,7 @@ test('independent composition and layer controls key and record at the source, r
     [320, 260, 40],
     [200, 260, 160],
   ]);
-  const spec = { path: rel, element: 'wind', control: 0 };
+  const spec = { path: rel, element: 'wind', control: 0, perFrame: true };
   const plan = async () =>
     (await registry.run('control_bake_target', spec, ctx)) as { before: string; targets: { element: string; attr: string; keys: number }[] };
   const bake = (before: string) => registry.run('bake_control', { ...spec, before }, ctx);
@@ -564,7 +564,7 @@ test('a layer control preserves input keys outside a take and bakes only its own
   await apply({ ...(await pick('size')), points, recorded: true });
   const source = keys('size', 'value');
   assert.deepEqual(source.at(-1), { at: 3.5, value: 0.125 });
-  const spec = { path: rel, element: 'size', control: 1 };
+  const spec = { path: rel, element: 'size', control: 1, perFrame: true };
   const { before } = (await registry.run('control_bake_target', spec, ctx)) as { before: string };
   const text = read();
   await registry.run('bake_control', { ...spec, before }, ctx);
@@ -589,7 +589,7 @@ test('bake disambiguates a layer named like its composition and repeated node id
   assert.ok('el' in direct && 'el' in node);
   assert.equal(direct.el.attrs.w, '{55}');
   assert.equal(controlSections(rel, tree()).groups.get('badge')?.[0]?.title, 'Size');
-  assert.equal(stopsOf(node.el.attrs.w!)?.length, 120);
+  assert.deepEqual(stopsOf(node.el.attrs.w!), [{ at: 0, value: 200, ease: 'hold' }]);
 });
 
 test('fractional frame rates do not leak a threshold jump into the previous frame', async () => {
@@ -615,6 +615,35 @@ test('fractional frame rates do not leak a threshold jump into the previous fram
   assert.deepEqual(await read(), before);
 });
 
+test('a delayed target at 29.97 fps keeps the first visible sample and each local hold', async () => {
+  const control = { element: 'height', attr: 'value', scope: 'composition', type: 'slider', min: 0, max: 300, step: 1 };
+  const { ctx, dir, keys } = fixture(
+    composition(
+      [control],
+      `<Null id="height" value={[{at:0,value:160},{at:1,value:240}]} />
+    <Rect id="letter" start={0.5} duration={2} w={t => prop("height","value") + t} h={10} fill="red" />`,
+    ).replace('fps={30}', 'fps={29.97}'),
+  );
+  const spec = { path: rel, element: 'height', control: 0 };
+  const read = async () => {
+    const boxes = await tsxBoxesAt(
+      dir,
+      rel,
+      Array.from({ length: 60 }, (_, i) => ((15 + i) * 1001) / 30000),
+    );
+    assert.ok('frames' in boxes);
+    return boxes.frames.map((f) => f.find((e) => e.id === 'letter')!.w);
+  };
+  const live = await read();
+  const plan = (await registry.run('control_bake_target', spec, ctx)) as { before: string; targets: { first: number; sampled: number; maxError: number }[] };
+  assert.equal(plan.targets[0].first, 15);
+  assert.equal(plan.targets[0].sampled, 60);
+  assert.equal(plan.targets[0].maxError, 0);
+  await registry.run('bake_control', { ...spec, before: plan.before }, ctx);
+  assert.equal(keys('letter', 'w')[0].at, 0.0005);
+  assert.deepEqual(await read(), live);
+});
+
 test('the control row and keyframe track share the public label and fall back to the title', () => {
   const control = { scope: 'composition', type: 'slider', element: 'wind', attr: 'value', min: -2, max: 4, step: 0.25, title: 'Strength' };
   for (const [label, expected] of [
@@ -626,4 +655,122 @@ test('the control row and keyframe track share the public label and fall back to
     assert.equal(controlSections(rel, tree).groups.get('')?.[0]?.title, expected);
     assert.equal(tsxParams(rel, tree).params.find((p) => p.name === 'wind/value')?.label, expected);
   }
+});
+
+test('a delayed jump bakes local time against a keyed composition control, previewing the verified result', async () => {
+  const letter = `<Text id="letter" text="J" start={0.5} duration={2} size={100} color="black"
+    y={t => { const phase = clamp(t - 0.2,0,1); return 540 - prop("height","value") * 4 * phase * (1 - phase); }}
+    scaleY={t => { const phase = clamp(t - 0.2,0,1); return 1 + prop("height","value") / 2000 * 4 * phase * (1 - phase); }} />`;
+  const control = { element: 'height', attr: 'value', scope: 'composition', type: 'slider', min: 0, max: 300, step: 1 };
+  const { ctx, dir, file, read, keys, undo } = fixture(
+    composition([control], '<Null id="height" value={[{at:0,value:160},{at:0.7,value:240,ease:"hold"}]}/>' + letter),
+  );
+  const original = read();
+  const spec = { path: rel, element: 'height', control: 0 };
+  const tolerances = { y: 0.25, scaleY: 0.002 };
+  const plan = (opts: object = {}) =>
+    registry.run('control_bake_target', { ...spec, ...opts }, ctx) as Promise<{
+      before: string;
+      targets: { keys: number; sampled: number; attr: 'y' | 'scaleY'; first: number; maxError: number; worstFrame: number }[];
+    }>;
+  const bake = (before: string, opts: object = {}) => registry.run('bake_control', { ...spec, ...opts, before }, ctx);
+  const at = async (frame: number) => {
+    const props = await tsxProps(dir, rel, 'letter', frame / 30);
+    assert.ok(Array.isArray(props));
+    return { y: Number(props.find((p) => p.name === 'y')?.value), scaleY: Number(props.find((p) => p.name === 'scaleY')?.value) };
+  };
+  const live: { y: number; scaleY: number }[] = [];
+  for (let frame = 15; frame < 75; frame++) live.push(await at(frame));
+  assert.equal(live[21].y, 300);
+  assert.ok(Math.abs(live[21].scaleY - 1.12) < 1e-12);
+  const dense = await plan({ perFrame: true });
+  const exact = await plan();
+  const preview = await plan({ tolerances });
+  assert.equal(read(), original);
+  assert.equal(preview.targets.length, 2);
+  assert.ok(dense.targets.every((t) => t.keys === 60));
+  assert.ok(exact.targets.every((t) => t.keys === 31 && t.maxError === 0));
+  await assert.rejects(bake(preview.before), /changed/);
+  await assert.rejects(plan({ tolerances: { typo: 1 } }), /No linked attribute/);
+  await assert.rejects(plan({ perFrame: true, tolerances }), /perFrame/);
+  assert.equal(read(), original);
+  await bake(preview.before, { tolerances });
+  const after: typeof live = [];
+  for (let frame = 15; frame < 75; frame++) after.push(await at(frame));
+  for (const target of preview.targets) {
+    const { attr } = target;
+    assert.equal(target.first, 15);
+    assert.equal(target.sampled, 60);
+    assert.equal(target.keys, keys('letter', attr).length);
+    assert.ok(target.keys <= 5);
+    assert.deepEqual(
+      keys('letter', attr).map((k) => k.at),
+      [0.2, 0.7, 1.2],
+    );
+    const errors: number[] = live.map((v, i) => Math.abs(v[attr] - after[i][attr]));
+    assert.equal(Math.max(...errors), target.maxError);
+    assert.equal(errors[target.worstFrame - 15], target.maxError);
+    assert.ok(target.maxError <= tolerances[attr]);
+    assert.ok(errors.every((e, i) => (i > 6 && i < 36) || e === 0));
+  }
+  assert.equal(keys('height', 'value').length, 2);
+  await undo();
+  assert.equal(read(), original);
+  await bake(preview.before, { tolerances });
+  const edited = read().replace('value: 300', 'value: 310');
+  assert.notEqual(edited, read());
+  fs.writeFileSync(file, edited);
+  await assert.rejects(bake(preview.before, { tolerances }), /changed/);
+  assert.equal(read(), edited);
+});
+
+test('a hold stays a step when fitting and repeated node ids resolve within their own layer', async () => {
+  const source = example('controls')
+    .replace('id="wind" value={0.5}', 'id="wind" value={[{at:0,value:0},{at:1,value:1}]}')
+    .replace("80 + 240 * prop('wind', 'value')", "prop('wind','value') > 0.5 ? 10000 : 20")
+    .replace('<Layer id="badge"', '<Rect id="ring" w={77} h={20} fill="red" /><Layer id="badge"');
+  const { ctx, read, tree, undo } = fixture(source);
+  const spec = { path: rel, element: 'wind', control: 0, tolerances: { w: 0.25, h: 0.25 } };
+  const plan = (await registry.run('control_bake_target', spec, ctx)) as { before: string; targets: { attr: string; keys: number }[] };
+  assert.equal(plan.targets.find((t) => t.attr === 'w')?.keys, 2);
+  await registry.run('bake_control', { ...spec, before: plan.before }, ctx);
+  const node = findElement(tree(), 'controls/badge/ring');
+  assert.ok('el' in node);
+  const keys = stopsOf(node.el.attrs.w!)!;
+  assert.equal(keys[1].ease, 'hold');
+  assert.equal(keys[1].at, 0.533333);
+  assert.equal(tree().root[0].children.find((n) => n.id === 'ring')!.attrs.w, '{77}');
+  await undo();
+  assert.equal(read(), source);
+});
+
+test('a long channel falls back to exact holds and a changed project configuration invalidates the preview', async () => {
+  const source = example('controls')
+    .replace('duration={4}', 'duration={18}')
+    .replace('id="wind" value={0.5}', 'id="wind" value={[{at:0,value:0},{at:1,value:1}]}');
+  const { ctx, dir, file, read, keys, undo } = fixture(source);
+  const spec = { path: rel, element: 'wind', control: 0, tolerances: { w: 0.25 } };
+  const plan = async () =>
+    registry.run('control_bake_target', spec, ctx) as Promise<{
+      before: string;
+      targets: { attr: string; fallback: boolean; sampled: number; keys: number; maxError: number }[];
+    }>;
+  const { before, targets } = await plan();
+  const width = targets.find((t) => t.attr === 'w')!;
+  assert.equal(width.fallback, true);
+  assert.equal(width.sampled, 540);
+  assert.equal(width.keys, 31);
+  assert.equal(width.maxError, 0);
+  assert.equal(targets.find((t) => t.attr === 'h')?.fallback, false);
+  fs.appendFileSync(path.join(dir, 'moga.json'), '\n');
+  await assert.rejects(registry.run('bake_control', { ...spec, before }, ctx), /changed/);
+  assert.equal(read(), source);
+  await registry.run('bake_control', { ...spec, before: (await plan()).before }, ctx);
+  assert.equal(keys('ring', 'w').length, width.keys);
+  await undo();
+  assert.equal(read(), source);
+  const tooLong = source.replace('duration={18}', 'duration={601}');
+  fs.writeFileSync(file, tooLong);
+  await assert.rejects(plan(), /36000/);
+  assert.equal(read(), tooLong);
 });

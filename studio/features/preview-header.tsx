@@ -1,16 +1,19 @@
 import { activeSource, ColourPicker } from './media-colour';
 import { HoldOriginal } from './hold-original';
-import { canvasZoom, ZoomMenu } from './preview-zoom';
-import { composition, lint, reference } from '../store';
+import { View } from 'nsh';
+import { canvasZoom, showTitleSafe } from './preview-zoom';
+import { Button, ButtonWords } from '../ui/button';
+import { previewFormat } from './preview-format';
+import { PreviewHistory } from './preview-history';
+import { composition, lint, reference, shownComposition } from '../store';
 import { ReadOnlyChip } from './read-only';
 import { SourceButton } from './source-button';
 import { layerFocus } from './layer-focus';
 import { PanelHeader } from '../ui/panel';
 import { PREVIEW } from '../panels';
-import { ExportButton } from './export';
-import { PreviewQuality } from './preview-quality-menu';
+import { ExportButton, ExportProgress } from './export';
+import { PreviewQuality, PreviewMotion, PreviewRatio } from './preview-quality-menu';
 import { CompareScope, comparing } from './compare';
-import { HistoryButton } from './history-popover';
 import { CheckCount } from './inbox';
 import { StageRefresh } from './stage-refresh';
 import { uses, UsedIn } from './used-in';
@@ -29,12 +32,63 @@ export function Toolbar(props: { still: () => boolean }) {
   const still = props.still;
   const frame = () => !!(composition() || tsxShown()) && !still();
   const picking = () => frame() && !comparing();
+  const source = () => !!(composition() || tsxShown() || layerFocus()) && !comparing();
+  const canExport = () => !!shownComposition() && !reference() && !still() && !layerFocus();
   return (
     <PanelHeader
       icon="video"
       title={tr('panel.preview')}
       handle={PREVIEW}
+      end={() => (
+        <If when={canExport()}>
+          <View class="ml-(--space-2)">
+            <ExportButton />
+          </View>
+        </If>
+      )}
+      footer={(close) => (
+        <View class="gap-(--space-2)">
+          <If when={source()}>
+            <ButtonWords.Provider value={true}>
+              <SourceButton close={close} />
+            </ButtonWords.Provider>
+          </If>
+          <If when={canvasZoom()?.on()}>
+            <View class="flex-row items-center gap-(--space-2)">
+              <Button
+                size="sm"
+                label={tr('preview.safe_area')}
+                icon="square-dashed"
+                variant={showTitleSafe() ? 'tonal' : 'text'}
+                onPress={() => showTitleSafe.set(!showTitleSafe())}
+                testID="preview-safe-toggle"
+              />
+              <Button
+                size="sm"
+                label={tr('preview.zoom_fit')}
+                icon="scan"
+                variant="text"
+                onPress={() => {
+                  canvasZoom()?.whole();
+                  close();
+                }}
+                testID="preview-fit"
+              />
+            </View>
+          </If>
+          <PreviewHistory close={close} />
+        </View>
+      )}
       groups={[
+        {
+          leading: true,
+          pinned: true,
+          priority: 20,
+          when: () => picking() || hasCamera(),
+          render: () => <PreviewTools on={picking()} />,
+          menu: () => <PreviewToolOptions on={picking()} folded />,
+          compact: { width: 142, render: () => <PreviewTools on={picking()} compact /> },
+        },
         { leading: true, priority: 2, when: () => !!composition() && uses().length > 0, render: () => <UsedIn /> },
         { leading: true, priority: 12, when: () => ready() && (failed() || refreshSlow()), render: () => <StageRefresh /> },
         {
@@ -48,36 +102,25 @@ export function Toolbar(props: { still: () => boolean }) {
         { leading: true, priority: 11, when: readerNow, render: () => <ReadOnlyChip />, compact: { width: 32, render: () => <ReadOnlyChip compact /> } },
         { priority: 10, when: () => !!activeSource()?.colour, render: () => <HoldOriginal /> },
         { priority: 9, when: () => !!activeSource(), render: () => <ColourPicker /> },
-        { leading: true, priority: 1, when: () => others().length > 0, render: () => <PresenceStack /> },
-        {
-          priority: 6,
-          when: () => picking() || hasCamera(),
-          render: () => <PreviewTools on={picking()} />,
-          menu: () => <PreviewToolOptions on={picking()} />,
-          compact: { width: 36, render: () => <PreviewTools on={picking()} compact /> },
-        },
         { priority: 7, when: () => !!comparing(), render: () => <CompareScope /> },
-        { priority: 8, when: () => !!canvasZoom()?.on(), render: () => <ZoomMenu /> },
+        { priority: 5, when: () => !!composition() && !still() && !!lint(), render: () => <CheckCount /> },
+        { priority: 6, when: canExport, render: () => <ExportProgress /> },
         {
-          priority: 4,
+          priority: 16,
+          pinned: true,
+          when: () => others().length > 0,
+          render: () => <PresenceStack />,
+          compact: { width: 48, render: () => <PresenceStack compact /> },
+        },
+        {
+          priority: 14,
+          pinned: true,
           when: frame,
           render: () => <PreviewQuality />,
-          compact: { width: 36, render: () => <PreviewQuality compact /> },
+          compact: { width: 32, render: () => <PreviewQuality compact /> },
         },
-        { priority: 5, when: () => !!composition() && !still() && !!lint(), render: () => <CheckCount /> },
-        { priority: 3, words: true, render: () => <HistoryButton /> },
-        {
-          priority: 2,
-          when: () => !!(composition() || tsxShown()) && !comparing(),
-          words: true,
-          render: () => <SourceButton />,
-        },
-        {
-          priority: 9,
-          when: () => !!composition() && !reference() && !still() && !layerFocus(),
-          words: true,
-          render: () => <ExportButton />,
-        },
+        { priority: 9, when: frame, render: () => <PreviewMotion /> },
+        { priority: 8, when: () => frame() && !!previewFormat(), render: () => <PreviewRatio /> },
       ]}
     />
   );

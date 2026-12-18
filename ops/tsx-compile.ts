@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isTsxPath } from '../core/tsx-tree.ts';
 import { sourceFiles } from './engine-preview.ts';
-import { coded } from '../core/error-code.ts';
+import { coded, isErrorCode } from '../core/error-code.ts';
 
 type Full = typeof import('../engine/format/dist/full/moga_format.js');
 let full: Promise<Full> | undefined;
@@ -102,14 +102,53 @@ export async function tsxProps(dir: string, rel: string, id: string, t: number):
   return JSON.parse(m.props(got.entry, JSON.stringify(got.files), id, t)) as TsxProp[] | null | { diagnostics: TsxDiagnostic[] };
 }
 
-/** Read every linked expression from a single compilation of the checked source. */
+export type ControlTrack = { element: string; attr: string; first: number; offset: number; values: number[] };
+
+/** Evaluate both the bindings and the printed keys against the same imported files. */
 export async function controlTracks(dir: string, rel: string, source: string, expected: string) {
+  return sampledTracks(dir, rel, expected, (m, entry, sources) => m.control_tracks(entry, sources, source));
+}
+
+/** Sample named numeric expressions alone (compiler paths without the composition id), checked like controlTracks. */
+export async function expressionTracks(dir: string, rel: string, targets: [string, string][], expected: string) {
+  return sampledTracks(dir, rel, expected, (m, entry, sources) => m.expression_tracks(entry, sources, JSON.stringify(targets)));
+}
+
+// The engine refuses a bake as JSON with its code (engine/format/src/format/controls.rs refusal).
+function refusing(run: () => string) {
+  try {
+    return run();
+  } catch (e) {
+    const why = (() => {
+      try {
+        return JSON.parse((e as Error).message) as { code: string; element: string; attr: string; frame: number | null; message: string };
+      } catch {
+        return null;
+      }
+    })();
+    if (!why || !isErrorCode(why.code) || !why.code.startsWith('bake/')) throw e;
+    throw coded(why.code, { element: why.element, attr: why.attr, frame: why.frame ?? undefined } as never, why.message);
+  }
+}
+
+async function sampledTracks(dir: string, rel: string, expected: string, sample: (m: Full, entry: string, sources: string) => string) {
   const m = await load();
   const got = files(dir, rel);
-  if (got.files[got.entry] !== expected) throw Error('Control target changed');
-  return JSON.parse(m.control_tracks(got.entry, JSON.stringify(got.files), source)) as {
-    fps: number;
-    tracks: { element: string; attr: string; values: number[] }[];
+  if (got.files[got.entry] !== expected) throw coded('bake/changed', {}, 'Bake target changed since its preview');
+  const sources = JSON.stringify(got.files);
+  const { fps, tracks } = JSON.parse(refusing(() => sample(m, got.entry, sources))) as { fps: number; tracks: ControlTrack[] };
+  const requests = JSON.stringify(tracks.map((t) => [t.element, t.attr]));
+  return {
+    fps,
+    tracks,
+    sources,
+    verify(text: string) {
+      const candidate = JSON.stringify({ ...got.files, [got.entry]: text });
+      return JSON.parse(refusing(() => m.baked_tracks(got.entry, candidate, requests))) as ControlTrack[];
+    },
+    checkCurrent() {
+      if (JSON.stringify(files(dir, rel).files) !== sources) throw coded('bake/changed', {}, 'Bake target changed since its preview');
+    },
   };
 }
 

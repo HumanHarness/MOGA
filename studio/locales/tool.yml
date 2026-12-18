@@ -1712,6 +1712,16 @@ tool.market_preview:
   de: 'Marktvorschau'
   fr: 'Aperçu du marché'
   pt: 'Prévia do mercado'
+tool.colour_hint:
+  en: 'Check footage for Log'
+  zh: '检查素材是否为 Log'
+  zh-Hant: '檢查素材是否為 Log'
+  ja: 'フッテージが Log か確認'
+  ko: '푸티지가 Log인지 확인'
+  es: 'Comprobar si el metraje es Log'
+  de: 'Footage auf Log prüfen'
+  fr: 'Vérifier si le métrage est en Log'
+  pt: 'Verificar se a filmagem é Log'
 tool.interpret_media:
   en: 'Interpret footage'
   zh: '解读素材色彩'

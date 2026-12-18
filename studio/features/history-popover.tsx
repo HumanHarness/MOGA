@@ -1,9 +1,9 @@
-// History, from the preview header: a button by the code button that opens the versions over the preview. It opens on
+// History, from the preview header: a button beside recent versions that opens the versions over the preview. It opens on
 // what is in front (a layer's tab: that element, with a component layer's code; a composition: that composition), so
 // what an agent just did to it is looked at before and after and taken back without leaving it, and without restoring
 // the rest of the project. Its second tab is every version of the whole project, as the History panel was
 // (docs/decisions/studio.md#history-in-the-preview).
-import { computed, Scroll, signal, Text, View } from 'nsh';
+import { computed, Scroll, signal, Text, View, windowSize } from 'nsh';
 import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { Button, Hint, IconButton } from '../ui/button';
@@ -56,10 +56,10 @@ export function HistoryButton() {
       margin={8}
       popupClass="rounded-(--radius-lg) bg-surface-container-high shadow-lg"
       trigger={
-        <View tooltip={<Hint off={open()}>{tr('panel.history')}</Hint>} ref={spot('history-open')}>
+        <View tooltip={<Hint off={open()}>{tr('history.full')}</Hint>} ref={spot('history-open')}>
           <IconButton
-            icon="rotate-ccw-clock"
-            label={tr('panel.history')}
+            icon="external-link"
+            label={tr('history.full')}
             size="sm"
             variant={open() ? 'tonal' : 'standard'}
             onPress={() => setOpen(!open())}
@@ -80,7 +80,11 @@ export function HistoryButton() {
         </View>
       }
     >
-      <View class="gap-(--space-2) pt-(--space-3)" style={{ width: 420, height: 480 }} testID="history-popup">
+      <View
+        class="gap-(--space-2) pt-(--space-3)"
+        style={{ width: Math.min(420, windowSize().width - 16), height: Math.min(480, windowSize().height - 72) }}
+        testID="history-popup"
+      >
         <If
           when={picking() && scope()}
           else={

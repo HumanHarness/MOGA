@@ -1,3 +1,4 @@
+import { openHistoryMenu } from './place';
 // Operations in the Studio's language (issue 1820, test/operation-words.test.ts checks every one has words), on the web
 // target: a reply's tool cards in the chat name the operations it ran (添加摄像机, 改元素, 删除关键帧), and the history
 // names each version by what made it. Pictures land in out/studio-nsh/operation-words-*.png.
@@ -32,7 +33,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:palette-row-composition:props', { timeout: 5000 });
     await app.press('id:palette-row-composition:props');
     await app.wait(1500);
-    await app.press('id:history-open');
+    await openHistoryMenu(app);
     await app.waitFor('id:history-popup', { timeout: 5000 });
     await app.wait(800);
     for (const word of ['添加摄像机', '删除关键帧']) expect(app.shows(`text:${word}`)).toBe(true);

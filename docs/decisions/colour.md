@@ -405,8 +405,27 @@ curve and one camera gamut, kept with the file. What a clip is drawn as: its int
     A file imported by path can also bring this information from its sibling
     [M01.XML](https://huggingface.co/marcosprun/videos/blob/31aeb8311ff68bd7a8609a04fc77afe78f5be061/C0765M01.XML).
     A copied video is checked beside the original, before the link to that folder is lost.
-  - A clip with no recognised metadata keeps its own tags. A future Studio hint based on raised blacks, low
-    saturation and bit depth must never set an interpretation by itself (Vain, 2026-12-17).
+  - A clip with no recognised metadata keeps its own tags. A hint never sets an interpretation by itself
+    (Vain, 2026-12-17); see the next item.
+- <a id="log-hint"></a>**A suspected Log clip.** After an import, the Studio asks `colour_hint` about each video
+  that got no interpretation. It reads five frames' code values (`codesOf` in `ops/media-read.ts`, the key frame at
+  or before the middle of each fifth, shrunk by averaging to 160 samples across; the browser reads the decoder's own
+  planes and averages them the same way, `countPlanes`) and `core/log-hint.ts` calls it Log when all three hold:
+  - the lowest 1 % of Y′ is at least code 92 of 1023: every Log curve's black is at code 92–128, SDR video's at 64;
+  - 90 % of the samples' chroma is within 0.1 of neutral: a camera gamut and a Log curve keep colours flat;
+  - no Y′ code holds more than 15 % of the samples: screen recordings and title cards pile up on one grey.
+
+  Calibrated (2026-12-18) on 17 ALEXA 35 LogC4 H.264 proxies of ARRI's "Encounters" (black 0.145–0.278, chroma
+  0.006–0.083, flat ≤ 0.117: all hinted), those clips decoded and re-encoded through the other curves (black ≥ 0.095),
+  and SDR negatives: Netflix's "Chimera" 8- and 10-bit (black 0.062), Blender's "Tears of Steel", whose grade lifts
+  its blacks to 0.117 but whose chroma is 0.11, and MOGA's own screen recordings (flat 0.32 and 0.43). Bit depth does
+  not decide it: H.264 proxies of Log are 8-bit. A curve with more contrast than LogC4 spreads chroma more, so
+  S-Log3 and F-Log footage of saturated scenes may go unhinted; the cost is a notice not shown.
+
+  The notice names the clip (and its camera's maker when QuickTime's make or Sony's XML names one,
+  `cameraMaker`) and its action opens the preview's curve menu with that maker's curves first. Neither the
+  operation nor the notice writes the interpretation; the person's pick does, through `interpret_media`. A batch
+  gets one notice, after the notice of what metadata set.
 
 - **Choosing an interpretation in the Studio.** The preview header and the library menu for a video or
   picture offer the engine's presets and the file's own colours. The library shows the current preset on

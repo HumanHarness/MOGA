@@ -21,6 +21,14 @@ export const fileImportInputs = {
     },
   },
 
+  colour_hint: {
+    type: 'object',
+    required: ['media'],
+    properties: {
+      media: { type: 'string', description: "The video: media:<id>, its path under media/, or a linked video's path" },
+    },
+  },
+
   upload_part: {
     type: 'object',
     required: ['upload', 'data', 'offset'],

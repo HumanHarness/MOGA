@@ -1,3 +1,4 @@
+import { openHistoryMenu } from './place';
 // Compare mode's 撤回此改动 under a changed row of the element list: a field a later edit changed again is listed first
 // (the field, its value before the change and now) with 撤回其余字段 / 仍然覆盖 / 取消; with none, the row's part of the
 // change goes back at once, as a version of its own, and the row says 已撤回.
@@ -52,7 +53,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:revert-conflicts')).toBe(false);
     await app.waitFor('id:element-reverted-logo', { timeout: 10000 });
     // a version of its own on top of the history
-    await app.press('id:history-open');
+    await openHistoryMenu(app);
     await app.waitFor('id:history-popup', { timeout: 10000 });
     await app.waitFor('id:history-popup >> text:撤回 logo', { timeout: 10000 });
     await app.keyboard.press('Escape');

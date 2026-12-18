@@ -8,7 +8,7 @@ import { DEFAULT_ICON, LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel, layerName } from './labels';
 import { Scroll, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
-import { Button, IconButton } from '../ui/button';
+import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Segmented } from '../ui/tabs';
@@ -556,7 +556,7 @@ export function exportVia(v: string) {
 
 /** The preview header's export controls: Export opens the dialog; while the queue runs, its progress as a chip that
  * opens the Exports panel. */
-export function ExportButton() {
+export function ExportProgress() {
   return (
     <>
       <If when={running()}>
@@ -568,9 +568,12 @@ export function ExportButton() {
           testID="export-progress"
         />
       </If>
-      <IconButton icon="download" label={tr('export.button')} size="sm" onPress={() => openExport()} testID="export-video" />
     </>
   );
+}
+
+export function ExportButton() {
+  return <Button variant="tonal" icon="download" label={tr('export.button')} size="sm" onPress={() => openExport()} testID="export-video" />;
 }
 
 export function ExportDialog() {

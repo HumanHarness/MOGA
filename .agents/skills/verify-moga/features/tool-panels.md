@@ -24,11 +24,30 @@ Check the two destinations, cancel, then confirm. Undo restores both expressions
 
 Copy controls.tsx into compositions. Call `control_bake_target` with
 `{"path":"compositions/controls.tsx","element":"wind","control":0}`.
-Expect 120 keys for badge/ring.w and 120 for meter/bar.h. Send those inputs
-plus the returned before token to `bake_control`. Check that Size still
-drives ring.h and that Wind still has its input keys. Undo once and repeat
-with a changed formula. The old token must fail. Run test/tool-bindings.test.ts
-for the frame comparison.
+Expect one key from 120 identical samples for each of badge/ring.w and
+meter/bar.h. Preview again with `perFrame: true` to see 120 keys each. The two
+tokens differ. Confirm the original preview with its original inputs plus
+`before` using `bake_control`. Size still drives ring.h and Wind keeps its input.
+Undo once. Change the formula and confirm that the old token fails.
+
+Run `node scripts/tests.ts fast test/tool-bindings.test.ts`. In the delayed
+jump, height changes on the composition clock and the letter starts at 0.5 s.
+Use `tolerances: { y: 0.25, scaleY: 0.002 }` in both calls. Check the preview
+against the printed keys, the landing and the worst error across all 60 active
+frames. Change the options or edit a key between calls and expect a refusal.
+Undo restores the live expressions. The threshold case checks that a sudden
+change stays a step even when fitting is enabled.
+
+Open [jump.tsx](../../../../examples/camera-pad/jump.tsx). Open J's properties and press
+the bake button on 位置 Y. Choose 自动简化 (y 0.25), preview: 60 frames, 3 keys, frames
+15–74. Switch to 逐帧保留 and the preview is gone; preview again for 60 keys, cancel,
+then apply the 3-key fit. 缩放 Y still reads Jump height. From the composition's
+Jump height, 烘焙关联属性… lists only J.scaleY now. Undo twice restores both
+expressions. Over CLI or HTTP call `expression_bake_target` with
+`{"path":"compositions/jump.tsx","element":"J","attr":"y","tolerance":0.25}`, then
+`bake_expression` with the same input and `before`. Neither is in the MCP catalog.
+`node scripts/test-bake-expression.ts` drives this in the web Studio (light, dark,
+1000 px) and writes pictures under out/studio-nsh.
 
 Launch an isolated project. Put the example under compositions/inline.tsx.
 Call CLI `tool-gesture-target` with path compositions/inline.tsx, element rig and inline true.

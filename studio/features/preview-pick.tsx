@@ -12,10 +12,21 @@ export type CameraToolName = 'select' | 'orbit' | 'pan' | 'dolly';
 export const cameraTool = scoped<CameraToolName | 'pen' | 'shape'>('select');
 export type PickToolName = 'box' | 'lasso' | 'hand';
 export const pickTool = signal<PickToolName>('box');
-void Storage.getItem('moga.pickTool').then((v) => (v === 'box' || v === 'lasso') && pickTool.set(v));
+let dragTool: 'box' | 'lasso' = 'box';
+void Storage.getItem('moga.pickTool').then((v) => {
+  if (v !== 'box' && v !== 'lasso') return;
+  dragTool = v;
+  if (pickTool() !== 'hand') pickTool.set(v);
+});
+export const leaveHand = () => {
+  if (pickTool() === 'hand') pickTool.set(dragTool);
+};
 export const setPickTool = (v: PickToolName) => {
   pickTool.set(v);
-  if (v !== 'hand') void Storage.setItem('moga.pickTool', v);
+  if (v !== 'hand') {
+    dragTool = v;
+    void Storage.setItem('moga.pickTool', v);
+  }
 };
 
 /** The lasso's edge, as thick as the marquee's; while drawing, the least step between two points kept. */
@@ -64,7 +75,6 @@ export function PickTool(props: { words?: boolean }) {
       items={[
         { value: 'box', label: tr('preview.tool_box'), icon: props.words ? undefined : 'square-dashed' },
         { value: 'lasso', label: tr('preview.tool_lasso'), icon: props.words ? undefined : 'lasso' },
-        { value: 'hand', label: tr('preview.tool_hand'), icon: props.words ? undefined : 'hand' },
       ]}
       onChange={setPickTool}
       testID="pick-tool"

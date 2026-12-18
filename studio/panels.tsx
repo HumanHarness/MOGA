@@ -26,6 +26,8 @@ export type HeaderGroup = {
   menu?: () => JSX.Element;
   words?: boolean;
   leading?: boolean;
+  /** Shorten the panel title before moving this group into More. */
+  pinned?: boolean;
   /** Lower priorities leave the row first, regardless of alignment. */
   priority: number;
   when?: () => boolean;
