@@ -41,6 +41,14 @@ const TAKEOVER = {
   NoLease: 'Once violated', // the tool ran, the home is killed, the sender takes the ask back and runs it again
   Unfenced: 'NoStaleWrite violated', // the asker leaves after the tool ran; the room takes the turn's result anyway
   NoExecCheck: 'NoLateExec violated', // the asker leaves after the take; the tool runs for them
+  // a tool's check answered a moment ago is reused: a tool may run for an asker who left within that bound, never past it
+  Strict: 'NoLateExecStrict violated',
+  // a check that cannot reach the room refuses: the turn stops under a lease still its own, starts again, and runs the
+  // tool that already ran a second time
+  DropRefuse: 'Once violated',
+  // the conversation answers any message it has: a turn whose process stopped before its tool (the ask waiting again)
+  // or a confirmed one is done without running
+  DedupAny: 'DoneRan violated',
 };
 
 check(here, 'Agent', EXPECT, [
