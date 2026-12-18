@@ -3425,10 +3425,9 @@ const BAND: u32 = 16;
 /// frame's other tables, then one entry per band (fill start, count, stroke start, count); returns where those
 /// entries start, plus 1 (0: a path small enough to read whole).
 ///
-/// Banded from 16 segments: a thin stroke-like shape turned across the frame (an ink strand of ~34 segments) covers
-/// hundreds of rows while each row crosses only two or three of its segments, so even a short path read whole costs
-/// every pixel of its bounds ten times what its band does. Below that, the band's entry and copies cost about what
-/// they save.
+/// Bands are used whenever they cut what a pixel reads: a pixel reads every segment when the path is whole, and its
+/// band's segments plus the band's entry when banded. That holds for a short path too when it is thin and turned
+/// across many rows (each row crosses two or three segments of it), so no segment count is assumed.
 fn bands(
     p: &crate::PathPrim,
     bounds: [f32; 4],
@@ -3437,7 +3436,9 @@ fn bands(
     let (fill, stroke) = (p.fill, p.stroke);
     let rows = bounds[3] - bounds[1];
     let n = BAND as f32;
-    if fill.1 + stroke.1 < 16 || rows < 2.0 * n {
+    let total = fill.1 + stroke.1;
+    // a closed outline's row crosses at least two segments, and one band is the path read whole
+    if total <= 2 || rows < 2.0 * n {
         return 0.0;
     }
     let count = (rows / n).ceil() as usize;
@@ -3463,6 +3464,11 @@ fn bands(
                 list[which].push(i);
             }
         }
+    }
+    // reads per pixel, averaged over the bands (each the same height): banded only when that is fewer
+    let banded = lists.iter().map(|[f, s]| f.len() + s.len() + 1).sum::<usize>() as f32 / count as f32;
+    if banded >= total as f32 {
+        return 0.0;
     }
     let table = table.to_mut();
     let mut heads = Vec::with_capacity(count);
