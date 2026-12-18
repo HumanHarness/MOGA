@@ -99,7 +99,10 @@ The subset only parses, it never runs, so every element and wire is found static
 - One element is one layer or one node, with an id (lint adds a missing one).
 - An effect is a child of what it changes, never a sibling wired to it ([layers and nodes](#layers-and-nodes)).
 - `const` names, functions of one's own and `map` over written data (tiers 1 to 3) are inlined or unrolled when
-  compiling; nothing else holds a value.
+  compiling; nothing else holds a value. A top-level `const` of a written value (keys, a `{ keys, loop }` object, a
+  colour, a number) may be named by any attribute that takes it (`opacity={fade}`): it is read where it is written,
+  so every element naming it shares one definition and a key edited on any of them is written back into the const
+  (decided December 2026, #2035).
 - No spread attributes, computed element names or `cond && <X />`: an element shown or not says so with `when={…}`
   (tier 1), so the switch is visible in the graph too.
 - An expression is pure: it reads `t`, `p`, parameters and references only.
