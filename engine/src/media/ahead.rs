@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 
-use crate::memory::{Class, Ledger};
+use crate::memory::{Charge, Class, Ledger};
 
 use super::{Backend, Decoder, Error, Frames, Picture, Timing, err};
 
@@ -75,7 +75,8 @@ struct Queue {
 
 struct Wanted {
     arrivals: Arc<Arrivals>,
-    /// where each frame decoded is counted while it is held ([`crate::memory`])
+    /// where each frame asked for is counted, from when it is asked for until the last hold on it goes
+    /// ([`crate::memory`], [`Reader::ask`])
     ledger: Arc<Ledger>,
     queue: Mutex<Queue>,
     more: Condvar,
@@ -235,12 +236,9 @@ fn work(
             continue;
         }
         let ms = t.elapsed().as_secs_f64() * 1000.0;
+        // here, below the drawing, rather than on the drawing thread as it uploads it
+        #[cfg(not(target_arch = "wasm32"))]
         let got = got.map(|mut pic| {
-            // counted at its decoded size wherever it lives (pixels, a staging buffer, a decoder's surface)
-            let bytes = pic.layout.bytes(pic.width, pic.height) as u64;
-            pic.charge = Some(wanted.ledger.charge(Class::Ahead, bytes));
-            // here, below the drawing, rather than on the drawing thread as it uploads it
-            #[cfg(not(target_arch = "wasm32"))]
             super::staging::stage(&mut pic);
             pic
         });
@@ -282,6 +280,11 @@ pub(super) struct Reader {
     pub read_ms: f64,
     /// how many frames decode at once
     pub workers: usize,
+    /// Room in the ledger held for each frame asked for and not back yet, at the size of the last one back
+    /// ([`Reader::ask`]).
+    reserved: HashMap<usize, Charge>,
+    /// a frame's decoded size, as the last one back: 0 until one is
+    frame_bytes: u64,
     /// the decode threads, joined when the reader goes: a clip's decoder is freed before anything it uses (a shared
     /// hardware device, the libraries themselves as the process exits)
     threads: Vec<std::thread::JoinHandle<()>>,
@@ -330,6 +333,8 @@ impl Reader {
             base: Vec::new(),
             read_ms: 0.0,
             workers,
+            reserved: HashMap::new(),
+            frame_bytes: 0,
             threads,
         }
     }
@@ -426,8 +431,14 @@ impl Reader {
             self.started = true;
         }
         self.previous = got.is_ok().then_some(i);
+        // the room held for it goes, and the frame itself is counted, at its decoded size wherever it lives (pixels,
+        // a staging buffer, a decoder's surface), until the last hold on it goes
+        self.reserved.remove(&i);
         match got {
-            Ok(p) => {
+            Ok(mut p) => {
+                let bytes = p.layout.bytes(p.width, p.height) as u64;
+                self.frame_bytes = bytes;
+                p.charge = Some(self.wanted.ledger.charge(Class::Ahead, bytes));
                 self.ready.insert(i, Arc::new(p));
             }
             Err(e) => {
@@ -575,7 +586,7 @@ impl Reader {
     pub fn ask(&mut self, frames: impl IntoIterator<Item = usize>) {
         self.base = frames.into_iter().collect();
         let mut seen = HashSet::new();
-        let frames: Vec<usize> = self
+        let mut frames: Vec<usize> = self
             .base
             .iter()
             .chain(&self.pinned)
@@ -583,6 +594,7 @@ impl Reader {
             .filter(|i| seen.insert(*i))
             .filter(|i| !self.ready.contains_key(i) && !self.failed.contains_key(i))
             .collect();
+        self.reserve(&mut frames);
         let shown = self.live.is_some();
         if frames != self.asked || shown != self.shown {
             self.asked.clone_from(&frames);
@@ -595,6 +607,42 @@ impl Reader {
             drop(q);
             self.wanted.more.notify_all();
         }
+    }
+
+    /// Holds room in the ledger for each of `frames` (asked for, not back) as it is asked for, so that readers asking
+    /// at once never each count on the same room; the frames past what the budget holds are not asked for yet. The
+    /// first is always asked for, and the frames pinned for a coming cut are counted but never left out, so a cut
+    /// still waits on nothing. Room held for frames no longer asked for and not being decoded goes back.
+    /// Counting a frame only once it was decoded let 16 readers of 4K, each behind, ask for the same room: 30 % past
+    /// the budget on BEAR-PC.
+    fn reserve(&mut self, frames: &mut Vec<usize>) {
+        let ledger = self.wanted.ledger.clone();
+        {
+            let q = self.wanted.queue.lock().unwrap();
+            self.reserved.retain(|i, _| {
+                frames.contains(i) || (q.taken.contains(i) && !self.ready.contains_key(i))
+            });
+        }
+        let each = self.frame_bytes;
+        if each == 0 {
+            return;
+        }
+        let mut full = false;
+        let mut k = 0;
+        frames.retain(|&i| {
+            let first = k == 0;
+            k += 1;
+            if self.reserved.contains_key(&i) {
+                return true;
+            }
+            let pinned = self.pinned.contains(&i);
+            full = full || (!first && ledger.used() + each > ledger.budget());
+            if full && !pinned {
+                return false;
+            }
+            self.reserved.insert(i, ledger.charge(Class::Ahead, each));
+            true
+        });
     }
 
     /// Frame `index`, decoding it first if it has not come back, with `next` (the frames wanted after it) asked for
@@ -709,7 +757,7 @@ impl Reader {
         self.forward = from;
         let start = plan.partition_point(|&i| i < from);
         let mut previous = None;
-        let mut frames: Vec<usize> = plan[start..]
+        let frames: Vec<usize> = plan[start..]
             .iter()
             .copied()
             .filter(|&i| previous.replace(i) != Some(i))
@@ -720,25 +768,16 @@ impl Reader {
         let each = held.1.layout.bytes(held.1.width, held.1.height).max(1) as u64;
         let missing = frames
             .iter()
-            .filter(|i| !self.ready.contains_key(i))
+            .filter(|i| !self.ready.contains_key(i) && !self.reserved.contains_key(i))
             .count();
-        let ledger = self.wanted.ledger.clone();
-        if ledger.sheds(Class::Ahead, missing as u64 * each) {
+        if self
+            .wanted
+            .ledger
+            .sheds(Class::Ahead, missing as u64 * each)
+        {
             self.shed(&frames, at);
-            // What others hold (the pictures every clip shows, other readers' frames) can leave less room than this
-            // reader's share: ask only for as many as fit, and always for the first. Overloaded, 16 readers of 4K
-            // went 30 % past the budget before this (BEAR-PC).
-            let room = ledger.budget().saturating_sub(ledger.used()) / each;
-            let mut fit = room.max(1) as usize;
-            frames.retain(|i| {
-                if self.ready.contains_key(i) {
-                    return true;
-                }
-                let asked = fit > 0;
-                fit = fit.saturating_sub(1);
-                asked
-            });
         }
+        // asks for as many as the budget holds ([`Reader::reserve`])
         self.ask(frames);
         if jumped {
             self.give_up_passed();

@@ -2738,6 +2738,32 @@ mod tests {
         assert_eq!(ledger.used(), 0);
     }
 
+    /// Clips whose decoders cannot keep up, all asking at once: the room each asks for is held as it asks, so they
+    /// never each count on the same room. Past the budget by at most the one frame each waits on.
+    #[test]
+    fn readers_behind_at_once_stay_within_the_ledger() {
+        let (m, _) = counted(400, 15, Pace::Live);
+        // 4 bytes a frame, 16 clips: a share of 5 frames each
+        let ledger = Arc::new(crate::memory::Ledger::new(16 * 4 * 5));
+        let mut m = m.with_ledger(ledger.clone());
+        let names: Vec<String> = (0..16).map(|i| format!("{i}.mp4")).collect();
+        let clips: Vec<&str> = names.iter().map(String::as_str).collect();
+        let start = std::time::Instant::now();
+        while start.elapsed() < std::time::Duration::from_millis(1500) {
+            m.next_frame();
+            // the clock runs at 60 frames a second, faster than the decoders
+            let k = (start.elapsed().as_secs_f64() * 60.0) as i64;
+            for c in &clips {
+                let _ = m.still(c, k, 30.0);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let most = ledger.budget() + clips.len() as u64 * 4;
+        assert!(ledger.peak() <= most, "peak {} past {most}", ledger.peak());
+        drop(m);
+        assert_eq!(ledger.used(), 0);
+    }
+
     #[test]
     fn a_preview_never_waits_on_a_seek() {
         let (mut m, _) = counted(400, 80, Pace::Live);
