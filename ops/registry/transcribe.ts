@@ -52,7 +52,7 @@ export const TRANSCRIPT_OPERATIONS: Operation[] = [
     name: 'transcribe',
     fr: 'FR1',
     writes: true,
-    description: `Write down what is said in a video or sound under media/, word by word with each word's start and end in seconds of the file, by a speech model (${SPEECH_MODEL}: Chinese, English, Japanese, Korean, Cantonese) run on this computer: nothing is sent anywhere. The model is not part of MOGA: the first time, transcribe answers how much it would download (${Math.round(SPEECH_BYTES / 1e6)} MB) and fetches nothing; ask the person, then call it again with download: true, which fetches the model once and keeps it for later runs. Kept as transcripts/<id>.json in the project (synced like media), with the stretches of speech (segments: the gaps between them are silence); transcript reads it. A file transcribed already answers its transcript at once unless the file changed since or replace is true. Over MCP it is a job waited for at most 45 s, then handed back still running (jobs { job, wait: true }); background: true hands the job back at once. Chinese and Japanese words are single characters; times come from the model and are within about a tenth of a second.`,
+    description: `Write down what is said in a video or sound under media/, word by word with each word's start and end in seconds of the file, by a speech model (${SPEECH_MODEL}: Chinese, English, Japanese, Korean, Cantonese) run on this computer: nothing is sent anywhere. The model is not part of MOGA: the first time, transcribe answers how much it would download (${Math.round(SPEECH_BYTES / 1e6)} MB) and fetches nothing; ask the person, then call it again with download: true, which fetches the model once and keeps it for later runs. Kept as transcripts/<id>.json in the project (synced like media), with the stretches of speech (segments: the gaps between them are silence); transcript reads it. A file transcribed already answers its transcript at once unless the file changed since or replace is true. On the desktop a run that stopped before its end (cancelled, MOGA quit) goes on from about where it stopped when the same file is transcribed again. Over MCP it is a job waited for at most 45 s, then handed back still running (jobs { job, wait: true }); background: true hands the job back at once. Chinese and Japanese words are single characters; times come from the model and are within about a tenth of a second.`,
     input: {
       type: 'object',
       required: ['media'],
@@ -83,6 +83,7 @@ export const TRANSCRIPT_OPERATIONS: Operation[] = [
         async (signal, progress) => {
           const t = await transcribe({
             file: m.file,
+            hash: m.hash,
             ...(i.lang ? { lang: i.lang as SpeechLanguage } : {}),
             signal,
             queued: (why) => progress(share, 100, 'queued', why),

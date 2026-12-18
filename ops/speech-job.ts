@@ -11,6 +11,7 @@ import type { QueueReason } from './render-jobs.ts';
 import { SPEECH_FILES, speechBytesMissing, speechFile } from './speech/files.ts';
 import { priorityFlags } from './speech/priority.ts';
 import type { SpeechAsk, SpeechSays } from './speech/process.ts';
+import { runFile } from './speech/runs.ts';
 import type { Transcribed, TranscribeProgress } from './speech/transcribe.ts';
 
 /** What the process takes at its peak, in GiB: the model, its session and ffmpeg's sound (measured on BEAR-PC). */
@@ -22,7 +23,9 @@ export const speechProgram = () => {
   return fs.existsSync(source) ? source : path.resolve(import.meta.dirname, '../dist/transcribe.js');
 };
 
-export type SpeechJob = SpeechAsk & {
+export type SpeechJob = Omit<SpeechAsk, 'keep'> & {
+  /** the file's fingerprint: a run of it that stopped is picked up where it stopped (#2084) */
+  hash?: string;
   signal: AbortSignal;
   progress?: TranscribeProgress;
   /** Told each time it waits for something else in the queue. */
@@ -31,13 +34,14 @@ export type SpeechJob = SpeechAsk & {
   program?: string;
 };
 
-export async function transcribe({ file, lang, signal, progress, queued, program }: SpeechJob): Promise<Transcribed> {
+export async function transcribe({ file, lang, hash, signal, progress, queued, program }: SpeechJob): Promise<Transcribed> {
   // fetched here, before it takes a place: a download is the network's work, not the computer's
   if (!program && (await speechBytesMissing()) > 0)
     for (const [k, f] of Object.entries(SPEECH_FILES))
       await speechFile(f, { signal, onProgress: (d) => k === 'model' && progress?.('fetch', d.received, d.total ?? f.size) });
   const leave = await holdPlace({ gib: SPEECH_GIB, signal, ...(queued ? { queued } : {}) });
-  return inProcess(program ?? speechProgram(), { file, ...(lang ? { lang } : {}) }, { signal, leave, ...(progress ? { progress } : {}) });
+  const ask: SpeechAsk = { file, ...(lang ? { lang } : {}), ...(hash ? { keep: runFile(hash, lang) } : {}) };
+  return inProcess(program ?? speechProgram(), ask, { signal, leave, ...(progress ? { progress } : {}) });
 }
 
 /** Asks the program and answers as soon as it has; `leave` gives the place back once its process has ended. Cancelled,
