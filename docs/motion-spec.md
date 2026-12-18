@@ -103,6 +103,38 @@ Reference a path in the same `Layer`. The alignment point stays 50 local pixels 
 For a fraction of the current length use `pathOffset={0.25}`. The baseline moves 8 pixels along each glyph's
 local normal, down on a path running to the right. A negative shift moves the other way.
 
+## Repeated copies and looping numeric keys in a MOGA TSX composition
+
+```tsx
+<Repeat id="copies" count={4} gap={90} x={320} y={180} stagger={0.1} rotateEach={20} scaleEach={0.9} opacityEach={0.75}>
+  <Rect
+    id="tile"
+    w={50}
+    h={30}
+    fill="#fff"
+    y={{
+      keys: [
+        { at: 0, value: 0 },
+        { at: 0.5, value: 80 },
+      ],
+      loop: 'pingpong',
+    }}
+  />
+</Repeat>
+```
+
+Copies count from zero in row order. Copy `i` appears `i * stagger` seconds after the Repeat starts.
+Its children share that delay and retain their own starts and durations. The Repeat's duration still bounds the whole grid.
+Each copy rotates around its grid point by `i * rotateEach` degrees. Its scale and opacity are multiplied
+by `scaleEach ** i` and `opacityEach ** i`. The first copy is unchanged. Delay and rotation default to 0,
+both factors to 1. Use a nonnegative delay and an opacity factor from 0 to 1.
+
+For a numeric attribute, pair `keys` with either `loop` or `expr`. At 30 fps, `at: "15f"` also works
+for the second key above. Keep `stagger` in seconds. The two loop modes act like
+`loopOut("cycle")` and `loopOut("pingpong")` on all segments. The first pass includes the exact last key.
+After it, `cycle` repeats from the first key and `pingpong` alternates backward and forward over the same curves.
+In this example the fourth tile starts at 0.3 s, reaches 80 at 0.8 s and returns to 0 at 1.3 s.
+
 ## Particle copies in a MOGA TSX composition
 
 In a `Layer`, draw one node per living particle from an `Emitter` or `Solver`.

@@ -56,14 +56,16 @@ const PX = new Set([
 ]);
 
 /** Angles, in degrees (and a shutter's, motion blur's and a spread's). */
-const DEG = new Set(['rotate', 'rotateX', 'rotateY', 'roll', 'angle', 'unitRotateX', 'motionBlur', 'shutter', 'spread']);
+const DEG = new Set(['rotate', 'rotateEach', 'rotateX', 'rotateY', 'roll', 'angle', 'unitRotateX', 'motionBlur', 'shutter', 'spread']);
 
 /** Ratios, seconds, speeds and other fine values: two decimals. Listed so every number of the format has a kind. */
 const RATIO = new Set([
   'opacity',
+  'opacityEach',
   'opacityOverLife',
   'unitOpacity',
   'scale',
+  'scaleEach',
   'scaleOverLife',
   'scaleX',
   'scaleY',
