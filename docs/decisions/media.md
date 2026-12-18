@@ -368,6 +368,15 @@ the segments as one pass over the whole would, the second keeps only the stretch
 28 s and its margins). Decoding again costs a few percent of a run, against keeping the decoded sound on disk or
 deciding segments before the sound after them is known; the words are the same as before, word for word.
 
+**A long transcription goes on where it stopped (#2084).** Six hours takes about half an hour on a fast machine and
+several times that on a slower one, so a run that is cancelled, or ends with MOGA, should not start again from zero.
+After each segment `transcribeFile` says how far it got (a `TranscribeRun`: the segments found, how many are read, their
+words and the languages heard), and given one back it skips finding the segments and reads on from the next one; the
+words are the same as one run's, word for word. On desktop the speech process keeps it in `<home>/speech/runs/`, one
+file per fingerprint and language asked (`ops/speech/runs.ts`), written whole at most every 15 s (a stop loses at most
+that much) and removed when the run ends well; one nobody picks up within two weeks is swept then. It is the device's
+state, never synced. The tab keeps none: its files are in memory.
+
 ## Ownership
 
 - This work owns `engine/src/media`, `engine/src/encode`, `engine/src/apple_surface.rs`, `engine/src/pictures.wgsl`
