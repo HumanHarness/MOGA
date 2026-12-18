@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import type { Sound } from '../core/types.ts';
+import type { Loudness, Sound, SoundMaster } from '../core/types.ts';
+import { ceilingAt } from './encode.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { engineBinary } from './engine-render.ts';
 import { CHANNELS, RATE, conformSound } from './sound-conform.ts';
@@ -40,9 +41,45 @@ export function hasSound(f: string): boolean {
   return v;
 }
 
-/** The composition's sounds, mixed under a rendered stretch [from, from + len) seconds of the video (AAC; Opus in a WebM). */
-export async function mixSounds(dir: string, video: string, sounds: Sound[], from: number, len: number, kbps = 192) {
-  if (!fs.existsSync(engineBinary())) return mixWithFfmpeg(dir, video, sounds, from, len, kbps);
+/** What a mix came to: its loudness after its master, and the deepest its limiter went (dB, 0 when it never acted). */
+export type Mixed = { loudness: Loudness; limited: number };
+/** A render's sound as its answer tells it: the mix's loudness, with a warning when its true peak passes 0 dBTP. */
+export type SoundReport = Mixed & { warning?: string };
+
+/** The report of a mix written, its numbers to a tenth. */
+export function soundReport(m: Mixed | undefined): SoundReport | undefined {
+  if (!m) return undefined;
+  const r1 = (v: number | null) => (v === null ? null : Math.round(v * 10) / 10);
+  const l = m.loudness;
+  const loudness: Loudness = {
+    ...l,
+    integrated: r1(l.integrated),
+    range: r1(l.range) ?? 0,
+    truePeak: r1(l.truePeak),
+    maxMomentary: r1(l.maxMomentary),
+    maxShortTerm: r1(l.maxShortTerm),
+  };
+  const out: SoundReport = { loudness, limited: Math.round(m.limited * 10) / 10 };
+  if ((l.truePeak ?? -Infinity) > 0)
+    out.warning = `the sound's true peak is ${l.truePeak!.toFixed(1)} dBTP, over 0: it clips once decoded. Bring it down with normalize_loudness (a truePeak ceiling), or lower the loudest sounds' volume.`;
+  return out;
+}
+
+/** The composition's sounds, mixed under a rendered stretch [from, from + len) seconds of the video (AAC; Opus in a WebM),
+ * through its master (gain, then its true-peak limiter, docs/decisions/media.md#loudness); answers the mix's loudness, or
+ * undefined when nothing sounds in the stretch. */
+export async function mixSounds(
+  dir: string,
+  video: string,
+  sounds: Sound[],
+  from: number,
+  len: number,
+  kbps = 192,
+  master: SoundMaster = {},
+): Promise<Mixed | undefined> {
+  // lossy sound at a low rate peaks higher once decoded: its ceiling comes down a dB
+  const m: SoundMaster = master.truePeak === undefined ? master : { ...master, truePeak: ceilingAt(master.truePeak, kbps) };
+  if (!fs.existsSync(engineBinary())) return mixWithFfmpeg(dir, video, sounds, from, len, kbps, m);
   const placed: Sound[] = [];
   for (const s of sounds) {
     const f = path.resolve(dir, s.src.replace(/^\//, ''));
@@ -57,11 +94,13 @@ export async function mixSounds(dir: string, video: string, sounds: Sound[], fro
   try {
     const spec = path.join(work, 'mix.json');
     const pcm = path.join(work, 'mix.f32');
-    fs.writeFileSync(spec, JSON.stringify({ sounds: placed, from, len }));
-    const m = spawnSync(engineBinary(), ['--mix', spec, pcm], { encoding: 'utf8' });
-    if (m.status) throw new Error(`moga-gpu --mix: ${(m.stderr || m.error?.message || '').trim()}`);
-    if (!(JSON.parse(m.stdout) as { frames: number }).frames) return;
+    fs.writeFileSync(spec, JSON.stringify({ sounds: placed, from, len, master: m }));
+    const r = spawnSync(engineBinary(), ['--mix', spec, pcm], { encoding: 'utf8' });
+    if (r.status) throw new Error(`moga-gpu --mix: ${(r.stderr || r.error?.message || '').trim()}`);
+    const said = JSON.parse(r.stdout) as { frames: number } & Partial<Mixed>;
+    if (!said.frames) return;
     mux(video, ['-f', 'f32le', '-ar', String(RATE), '-ac', String(CHANNELS), '-i', pcm], ['-map', '0:v', '-map', '1:a'], kbps);
+    return said.loudness ? { loudness: said.loudness, limited: said.limited ?? 0 } : undefined;
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
@@ -94,8 +133,9 @@ function mux(video: string, input: string[], maps: string[], kbps: number) {
 }
 
 /** The same mix as an ffmpeg graph, where the engine is not built. Its gain steps once per decoded frame (1,024
- * samples), not at every sample as the engine's does. */
-function mixWithFfmpeg(dir: string, video: string, sounds: Sound[], from: number, len: number, kbps = 192) {
+ * samples), not at every sample as the engine's does; its master's limiter is ffmpeg's alimiter, which holds the
+ * sample peak rather than the true peak, and its loudness is ffmpeg's ebur128 filter's reading of the sound written. */
+function mixWithFfmpeg(dir: string, video: string, sounds: Sound[], from: number, len: number, kbps: number, master: SoundMaster): Mixed | undefined {
   const inputs: string[] = [];
   const chains: string[] = [];
   sounds.forEach((s, i) => {
@@ -118,13 +158,38 @@ function mixWithFfmpeg(dir: string, video: string, sounds: Sound[], from: number
     );
     chains.push(`[${k + 1}:a]${f2.join(',')}[a${i}]`);
   });
-  if (!chains.length) return;
+  if (!chains.length) return undefined;
   const labels = chains.map((c) => c.slice(c.lastIndexOf('[')));
   // amix stamps its first frame with a broken time when a delayed input starts it (ffmpeg 6.1), and the muxer then
   // cuts the sound to a fraction of a second: its frames are stamped again from their count
   const graph = [
     ...chains,
-    `${labels.join('')}amix=inputs=${labels.length}:normalize=0:dropout_transition=0,asetpts=N/SR/TB,apad,atrim=duration=${len.toFixed(3)}[mix]`,
+    `${labels.join('')}amix=inputs=${labels.length}:normalize=0:dropout_transition=0,asetpts=N/SR/TB,apad,atrim=duration=${len.toFixed(3)}${masterChain(master)}[mix]`,
   ].join(';');
   mux(video, inputs, ['-filter_complex', graph, '-map', '0:v', '-map', '[mix]'], kbps);
+  return { loudness: measureWithFfmpeg(video), limited: 0 };
+}
+
+/** A master as ffmpeg filters after the mix: its gain, then alimiter at its ceiling (3 ms look-ahead, 100 ms release,
+ * as the engine's limiter). */
+function masterChain(m: SoundMaster): string {
+  const out: string[] = [];
+  if (m.gain) out.push(`volume=${m.gain.toFixed(3)}dB`);
+  if (m.truePeak !== undefined) out.push(`alimiter=limit=${Math.pow(10, m.truePeak / 20).toFixed(5)}:attack=3:release=100:level=disabled`);
+  return out.map((f) => ',' + f).join('');
+}
+
+/** A file's sound as ffmpeg's ebur128 filter measures it (BS.1770, its true peak 4× oversampled). */
+export function measureWithFfmpeg(file: string): Loudness {
+  const r = spawnSync(ffmpeg(), ['-hide_banner', '-nostats', '-i', file, '-map', '0:a:0', '-af', 'ebur128=peak=true', '-f', 'null', '-'], { encoding: 'utf8' });
+  if (r.status) throw new Error('ffmpeg: ' + r.stderr.trim());
+  const summary = r.stderr.slice(r.stderr.lastIndexOf('Summary:'));
+  const read = (label: string) => {
+    const m = new RegExp(`${label}:\\s+(-?[\\d.]+|-inf)`).exec(summary);
+    return m && m[1] !== '-inf' ? Number(m[1]) : null;
+  };
+  const integrated = read('I');
+  // ebur128 says −70 when every block is gated out
+  const silent = integrated === null || integrated <= -70;
+  return { integrated: silent ? null : integrated, range: read('LRA') ?? 0, truePeak: read('Peak'), maxMomentary: null, maxShortTerm: null, silent };
 }
