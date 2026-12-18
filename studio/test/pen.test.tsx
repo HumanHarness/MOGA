@@ -159,3 +159,54 @@ for (const finish of ['enter', 'escape', 'f7', 'v'])
       expect(call.edit.node.attrs.strokeWidth).toBe('{4}');
       expect('fill' in call.edit.node.attrs).toBe(finish === 'f7');
     });
+
+for (const attr of ['fill', 'stroke', 'strokeWidth']) {
+  for (const auto of [false, true])
+    test('pen style key ' + attr + (auto ? ' inserts once on release' : ' starts at the playhead'), async () => {
+      const app = await open('./pen-entry.tsx', { width: 740, height: 660, colorScheme: 'light', locale: 'zh-CN' });
+      await app.waitFor('id:camera-tool-pen');
+      await app.keyboard.press('f12');
+      if (auto) await app.keyboard.press('f12');
+      await app.waitFor('id:pen-style');
+      await app.press('id:pen-style');
+      const key = 'id:pen-' + attr + '-key';
+      await app.waitFor(key);
+      if (!auto) await app.press(key);
+      else if (attr === 'strokeWidth') {
+        await app.wait(300);
+        await app.screenshot('../out/pen/style-keys.png');
+        await app.drag('id:pen-stroke-width', { x: 30 });
+      } else {
+        await app.press('id:pen-' + attr + '-color');
+        await app.waitFor('id:pen-' + attr + '-color-area');
+        if (attr === 'stroke') await app.press('id:color-format-hsl');
+        await app.drag('id:pen-' + attr + '-color-area', { x: 32, y: 15 });
+      }
+      await app.wait(200);
+      const writes = app.requests().filter((r) => r.url.endsWith('/set_tsx_attr'));
+      expect(writes.length).toBe(1);
+      const write = JSON.parse(writes[0]!.body!);
+      expect(write.attr).toBe(attr);
+      if (auto && attr !== 'strokeWidth') expect(write.value.includes('#')).toBe(true);
+      expect(write.value.match(/at: [\d.]+/g).join(',')).toBe(auto ? 'at: 0,at: 1,at: 2' : 'at: 0');
+    });
+}
+
+test('pen style key removes just the stop at the playhead', async () => {
+  const app = await open('./pen-entry.tsx', { width: 740, height: 660, colorScheme: 'dark', locale: 'zh-CN' });
+  await app.waitFor('id:camera-tool-pen');
+  for (let i = 0; i < 3; i++) await app.keyboard.press('f12');
+  await app.waitFor('id:pen-style');
+  await app.press('id:pen-style');
+  await app.waitFor('id:pen-fill-key');
+  await app.wait(250);
+  await app.screenshot('../out/pen/style-keys-dark.png');
+  await app.press('id:pen-fill-key');
+  await app.wait(200);
+  const writes = app.requests().filter((r) => r.url.endsWith('/set_tsx_attr'));
+  expect(writes.length).toBe(1);
+  const write = JSON.parse(writes[0]!.body!);
+  expect(write.attr).toBe('fill');
+  expect(write.value.match(/at: [\d.]+/g).join(',')).toBe('at: 0');
+  expect(write.value.includes('{md.sys.color.primary}')).toBe(true);
+});

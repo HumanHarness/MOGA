@@ -7,7 +7,7 @@ import { printTree } from '../core/tsx-tree.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { compileTsxSources } from '../ops/tsx-compile.ts';
 import { blendOutline, movePart, onCurve, readOutline, splitAt, toggleAnchor, writeOutline } from '../core/pen-edit.ts';
-import { penTarget } from '../studio/features/pen-target.ts';
+import { penTarget, paintTrack, penClock, pickedPath } from '../studio/features/pen-target.ts';
 import { valueOf } from '../core/tsx-values.ts';
 import { tsxParams } from '../studio/features/tsx-keys.ts';
 
@@ -140,4 +140,78 @@ test('a keyed path edits the layer-local frame and keeps both surrounding keys',
   await check(printTree(tree));
   assert.equal(tsxParams('test.tsx', tree).params.find((x) => x.prop === 'd')?.stops?.length, 3);
   assert.equal(blendOutline(t.contour, readOutline('M0 0 L1 1 Z')!, 0.5), null);
+});
+
+const paint = (src: string, at: number) =>
+  paintTrack(
+    src,
+    { at, fps: 30, offset: 1 },
+    () => ({}),
+    (s) => s,
+  );
+test('pen paint keys start in layer time, auto-insert, replace and return to a constant', async () => {
+  const tree = composition(
+    '<Layer id="l" start={1}><Path id="p" d="M0 0 L20 20 Z" fill="#123456" stroke="#112233" strokeWidth={4}/><Draw id="draw" in={[ref(\'p\')]}/><Output id="out" in={ref(\'draw\')}/></Layer>',
+  );
+  const path = pickedPath(tree, { kind: 'layer', layer: 'l' })!;
+  assert.equal(penClock(tree, path, 0), null);
+  assert.equal(penClock(tree, path, 3), null);
+  const clock = penClock(tree, path, 1.501);
+  assert.deepEqual(clock, { fps: 30, at: 1.5, offset: 1 });
+  const attrs = path.node.attrs;
+  for (const name of ['fill', 'stroke', 'strokeWidth']) {
+    const src = attrs[name]!;
+    const first: string = paintTrack(
+      src,
+      clock,
+      () => ({}),
+      (s) => s,
+    ).toggle()!;
+    assert.equal(paint(first, 1.5).here, true);
+    assert.equal(paint(first, 1.5).toggle(), src);
+    attrs[name] = first;
+    await check(printTree(tree));
+    const next = name === 'strokeWidth' ? 8 : '#abcdef';
+    const two = paint(first, 2).source(next);
+    assert.equal(paint(two, 2).value, next);
+    const three = paint(two, 1.75).toggle()!;
+    assert.equal(paint(three, 1.75).toggle(), two);
+    const replaced = paint(three, 1.75).source(next);
+    assert.equal(paint(replaced, 1.75).value, next);
+    assert.equal(paint(replaced, 1.75).toggle(), two);
+    attrs[name] = replaced;
+    const row = tsxParams('test.tsx', tree).params.find((p) => p.prop === name);
+    assert.deepEqual(
+      row?.stops?.map((s) => s.t),
+      [1.5, 53 / 30, 2],
+    );
+  }
+  await check(printTree(tree));
+});
+test('pen paint sampling respects alpha, tokens and easing, and edits preserve adjacent stops', () => {
+  const colors = '{[{at:0,value:"#ff000000"},{at:1,value:"#0000ff"}]}';
+  assert.equal(paint(colors, 1.5).value, '#0000ff80');
+  const held = '{[{at:0,value:"{md.sys.color.primary}"},{at:1,value:"#fff",ease:"hold"}]}';
+  assert.equal(paint(held, 1.5).value, '{md.sys.color.primary}');
+  const widths = '{[{at:0,value:0},{at:1,value:8,ease:"smooth"}]}';
+  assert.equal(paint(widths, 1.25).value, 1.25);
+  const updated = paint(widths, 2).source(10);
+  assert.deepEqual(valueOf(updated), {
+    kind: 'keys',
+    numeric: true,
+    stops: [
+      { at: 0, value: 0 },
+      { at: 1, value: 10, ease: 'smooth' },
+    ],
+  });
+  assert.equal(paint('{time * 4}', 1).toggle(), undefined);
+  assert.equal(
+    paintTrack(
+      widths,
+      null,
+      () => ({}),
+      (s) => s,
+    ).source(2),
+    widths,
+  );
 });

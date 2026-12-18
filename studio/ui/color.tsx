@@ -26,6 +26,8 @@ export function ColorValue(props: {
   color: string;
   /** What it is called: a token's name, else the colour as written. */
   title: string;
+  /** Keep the saved colour independent of the field's display format when the editor samples it. */
+  outputFormat?: ColorFormat;
   presets: { title: string; items: ColorPreset[] }[];
   /** The colour set, once: a preset pressed, the picker let go (a drag on its area or sliders ended, a field left). */
   onChange: (value: string) => void;
@@ -87,7 +89,7 @@ export function ColorValue(props: {
         <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{tr('review.color_custom')}</Text>
         <ColorPicker
           value={props.color}
-          format={format()}
+          format={props.outputFormat ?? format()}
           onChange={(e) => props.onMove?.(e.formatted)}
           onChangeEnd={(e) => props.onChange(e.formatted)}
           class="gap-(--space-3)"
