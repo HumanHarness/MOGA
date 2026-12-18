@@ -1,5 +1,6 @@
 // Ways to begin, on the chat panel while a conversation is empty and a model can answer: 试试案例 opens two starters,
-// and 查看演示教程 starts the tour. One starter shows what is hot on the Marketplace (MOGA Hub) as its own cards in a
+// 了解能做什么 hands the composer a message asking the agent to say what MOGA does, ask what the person wants to learn
+// and show it with a tour in their Studio (studio_map, show_in_studio { tour }), and 查看演示教程 starts the onboarding. One starter shows what is hot on the Marketplace (MOGA Hub) as its own cards in a
 // row that scrolls sideways: a card's 导入 brings it in as in the Marketplace panel, then the composer is handed the
 // start of a message that uses it, and 更多 opens the Marketplace panel; the other hands the composer the
 // start of a message and a place to drop or pick the person's own files (documents, pictures, audio, video), which
@@ -46,6 +47,9 @@ function MarketCards() {
 /** 更多: the Marketplace panel, every package with its own search. */
 const openMarket = () => reveal('market');
 
+/** The person sends it as their own words: the agent answers it with studio_map and, once they pick, a tour. */
+const learn = () => prefill.set(tr('starter.learn.prefill'));
+
 const useFiles = () => {
   prefill.set(tr('starter.assets.prefill'));
   asking.set(tr('starter.assets.asking'));
@@ -67,6 +71,7 @@ export function Starters() {
           onPress={() => open.set(!open())}
           testID="starters-try"
         />
+        <Button label={tr('starter.learn')} icon="lightbulb" variant="text" size="sm" onPress={learn} testID="starters-learn" />
         <Button label={tr('starter.tutorial')} icon="mouse-pointer-click" variant="text" size="sm" onPress={() => startGuide()} testID="starters-tutorial" />
       </View>
       {open() ? (

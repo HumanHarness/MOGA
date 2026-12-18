@@ -1,0 +1,38 @@
+{
+  "title": "找素材，再交给 AI",
+  "steps": [
+    {
+      "target": "rail-library",
+      "title": "打开素材",
+      "body": "左边的「素材」里是这个工程用到的所有东西。",
+      "do": "press"
+    },
+    {
+      "target": "browse-search",
+      "title": "搜一下",
+      "body": "在这里输入名字，中文、拼音都能找到。",
+      "do": "type",
+      "text": "卡片"
+    },
+    {
+      "target": "import",
+      "title": "放进新素材",
+      "body": "没有的素材，点「添加素材」从电脑里选，或者直接拖进来。"
+    },
+    {
+      "target": "play",
+      "title": "看一遍",
+      "body": "在预览里放一遍，看看哪里不对。"
+    },
+    {
+      "target": "history-open",
+      "title": "每个版本都在",
+      "body": "改过的每个版本都在「历史」里，随时能回去。"
+    },
+    {
+      "target": "new-chat",
+      "title": "交给 AI",
+      "body": "开一个新对话，一句话说想怎么改。"
+    }
+  ]
+}

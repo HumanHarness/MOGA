@@ -407,6 +407,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/diagnostics-rpc.ts`
   - `core/composition-rpc.ts`
   - `core/edit-rpc.ts`
+  - `core/tour-rpc.ts`
   - `core/frame-rpc.ts`
   - `core/chat-rpc.ts`
   - `core/chat-turn-rpc.ts`
