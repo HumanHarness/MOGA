@@ -1,9 +1,12 @@
 // Colour configurations (FR1, docs/decisions/colour.md#ocio): an OpenColorIO config read and checked, and colours
 // converted between two of its spaces, headless, by the engine's own evaluation. Part of the operation registry (DP6):
-// ops/registry/files.ts lists these beside interpret_media. Neither changes the project.
-import type { Operation } from '../operation.ts';
+// ops/registry/files.ts lists these beside interpret_media. The first two take a config by its path and change nothing;
+// the rest choose the project's own (ops/project-colour.ts).
+import { rpcOperation, type Operation } from '../operation.ts';
 import { configFile, convertColour, inspectColourConfig } from '../colour-config.ts';
 import { relPath } from '../rel.ts';
+import { liveBring } from '../live-sync.ts';
+import { projectColour, resetProjectColour, setProjectColour } from '../project-colour.ts';
 
 const CONFIG = {
   type: 'string',
@@ -55,4 +58,28 @@ export const COLOUR_CONFIG_OPERATIONS: Operation[] = [
       return { from: r.from, to: r.to, identity: r.identity, fingerprint: r.fingerprint, config: r.config, pixels };
     },
   },
+  rpcOperation('project_colour', {
+    fr: 'FR1',
+    description:
+      "How this project manages colour. mode built-in: MOGA's own colour management (no config chosen; every project starts here and nothing is written for it). mode config: the OpenColorIO config it keeps its own copy of (config: the copy's .ocio under media/colour/, name, version, description, fingerprint), its working space (working, and workingSpace: the space's own name, fromEngine and toEngine, the 3×3 matrices between its linear RGB and the engine's linear BT.709, and anchor, the space its aces_interchange role names), and choices: every colour space with ok and, when it cannot be the working space, why (a working space must be scene-referred linear light). When the copy no longer reads (a file missing, perhaps still syncing) or the working space no longer works, problem says what and recovery what to do. Reads only.",
+    run: (ctx) => projectColour(ctx.project, (rel) => liveBring(ctx.project.dir, rel)),
+  }),
+  rpcOperation('set_project_colour', {
+    fr: 'FR1',
+    writes: true,
+    idempotent: true,
+    description:
+      "Choose this project's OpenColorIO config, its working space, or both, so every computer that opens the project converts its colours the same way. config: a .ocio file or a folder holding config.ocio (in the project or an absolute path), or files and name: the folder sent whole. It is read and checked as inspect_colour_config does, then copied with every file it uses into media/colour/<its folder's name>/, which syncs and saves with the project; a config already under media/colour/ is used where it is. Choosing another config replaces the one before, and removes its copy. working: the working space, a name, alias or role (default: the working space chosen before, else the config's scene_linear role); it must be scene-referred linear light the config ties to its ACES2065-1 through the aces_interchange role. Everything is checked before anything is written: a config that does not read, or a working space that cannot be one, changes nothing and says the spaces that can. The engine composites, grades and blends in the working space's primaries (docs/decisions/colour.md#working-space-ocio). Returns what project_colour returns.",
+    positional: ['config'],
+    run: (ctx, i) => setProjectColour(ctx.project, i),
+  }),
+  rpcOperation('reset_project_colour', {
+    fr: 'FR1',
+    writes: true,
+    idempotent: true,
+    destructive: true,
+    description:
+      "Go back to MOGA's built-in colour management: the project's colour setting is removed from moga.json and its copy of the config (media/colour/<folder>/) is deleted. Media, their colour interpretations and every element's own edits stay as they are. Returns { mode: 'built-in' }.",
+    run: (ctx) => resetProjectColour(ctx.project),
+  }),
 ];
