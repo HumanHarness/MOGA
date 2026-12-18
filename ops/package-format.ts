@@ -555,7 +555,9 @@ function checkProject(m: ProjectManifest, files: Record<string, Uint8Array>): vo
   if (new Set(m.compositions).size !== m.compositions.length) throw new Error('the project package lists a composition twice');
   for (const c of m.compositions) {
     if (typeof c !== 'string' || !COMPOSITION_NAME.test(c)) throw new Error(`invalid composition name ${JSON.stringify(c)}`);
-    if (!(`compositions/${c}.json` in m.files)) throw new Error(`the project package lists composition ${c} but has no compositions/${c}.json`);
+    // a composition is a document (.json) or TSX (.tsx, docs/decisions/tsx-format.md)
+    if (!(`compositions/${c}.json` in m.files) && !(`compositions/${c}.tsx` in m.files))
+      throw new Error(`the project package lists composition ${c} but has no compositions/${c}.json or .tsx`);
   }
   for (const rel of Object.keys(m.files)) if (!projectPathKept(rel)) throw new Error(`a project package never holds ${rel}`);
 }
