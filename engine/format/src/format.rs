@@ -2499,13 +2499,16 @@ fn unit_runs(text: &str, split: &str, span: impl Fn([usize; 2]) -> [f64; 4]) -> 
 
 /// What `p` reads of the unit a `<Units>` is drawing, by name: its box's centre from the text's place and its size,
 /// the word and line it is in (from 0), and 1 when it is a punctuation mark or a Chinese, Japanese or Korean character.
-const UNIT_FIELDS: [&str; 8] = ["x", "y", "w", "h", "word", "line", "punct", "cjk"];
+/// A particle shares x and y with a text unit and supplies the last four fields.
+const UNIT_FIELDS: [&str; 12] = [
+    "x", "y", "w", "h", "word", "line", "punct", "cjk", "age", "life", "vx", "vy",
+];
 
 /// The unit a `<Units>` is drawing: its own text, what `p` reads of it (`UNIT_FIELDS`), and the text it is a unit of,
 /// whose look a `<Text>` in it with no `text` of its own takes.
 pub(crate) struct UnitNow {
     text: String,
-    info: [f64; 8],
+    info: [f64; UNIT_FIELDS.len()],
     /// the text it is a unit of; none for a particle, whose `p.x`, `p.y` are where it was born
     source: Option<std::rc::Rc<Item>>,
 }
@@ -3705,6 +3708,7 @@ pub enum Type {
     Curve,
     /// where an `<Emitter>` with a path gives birth: `area` or `edge`
     On,
+    Velocity,
     Orient,
     Align,
     Blend,
@@ -4213,6 +4217,9 @@ const SOLVER: &[Spec] = &[
 const INSTANCES: &[Spec] = &[
     p("scale", Type::Number, true, None),
     p("shrink", Type::Bool, false, None),
+    p("align", Type::Velocity, false, None),
+    p("opacityOverLife", Type::Number, true, Some((0.0, 1.0))),
+    p("scaleOverLife", Type::Number, true, None),
 ];
 /// an effect: its picture moved by a map node's red (across, up to `x` px) and green (down, up to `y`)
 const DISPLACE: &[Spec] = &[
@@ -7398,6 +7405,7 @@ impl Compiler<'_, '_> {
             | Type::Order
             | Type::Orient
             | Type::On
+            | Type::Velocity
             | Type::Theme
             | Type::Seed
             | Type::Variant => {
@@ -7428,6 +7436,7 @@ impl Compiler<'_, '_> {
                     Type::Order => (ORDERS, "staggerFrom is start, end, center, edges or random"),
                     Type::Orient => (&["path"], "orient is path"),
                     Type::Pitch => (PITCHES, "pitch is keep or shift"),
+                    Type::Velocity => (&["velocity"], "align is velocity"),
                     Type::On => (&["area", "edge"], "on is area or edge"),
                     _ => (FITS, "fit is cover, contain, fill, none or scale-down"),
                 };
@@ -8669,7 +8678,7 @@ impl Compiler<'_, '_> {
                     other => bad(
                         self,
                         &format!(
-                            "`p` has no `{other}`: it has `i` (the index), `n` (how many) and `u` (0 to 1 along them), and in a <Units> `x`, `y`, `w`, `h`, `word`, `line`, `punct` and `cjk`"
+                            "`p` has no `{other}`: it has `i` (the index), `n` (how many) and `u` (0 to 1 along them), and in a <Units> `x`, `y`, `w`, `h`, `word`, `line`, `punct` and `cjk`, or in an <Instances> copy `x`, `y`, `age`, `life`, `vx` and `vy`"
                         ),
                         m.property.span,
                         Some("p.i".into()),
@@ -9707,6 +9716,19 @@ impl Compiler<'_, '_> {
                                 computed: false,
                             });
                             if key == "at" {
+                                if matches!(spec.name, "opacityOverLife" | "scaleOverLife")
+                                    && !(0.0..=1.0).contains(&n)
+                                {
+                                    self.error(
+                                        "bad-keyframe",
+                                        "a life key's `at` is age / life, from 0 to 1",
+                                        v.span(),
+                                        Some(el),
+                                        Some(spec.name),
+                                        None,
+                                    );
+                                    ok = false;
+                                }
                                 at = Some(n);
                             } else {
                                 self.check_range(n, v.span(), spec, el);
@@ -10318,6 +10340,7 @@ fn type_name(t: Type) -> &'static str {
         Type::Curve => "curve",
         Type::Orient => "path",
         Type::On => "area or edge",
+        Type::Velocity => "velocity",
         Type::Theme => "theme",
         Type::Seed => "seed colour",
         Type::Variant => "scheme variant",
@@ -10724,6 +10747,8 @@ pub struct At {
     pub cam: Option<Cam>,
     /// and where that camera was when its shutter opened, for motion blur (None: no shutter)
     pub cam_prev: Option<Cam>,
+    /// Seconds of particle travel exposed by the camera or enclosing layer, even after placement clears cam.
+    pub particle_shutter: f64,
     /// how far the groups it is in stretch depth (`scaleZ` of each, multiplied; None: 1): its z is read times this
     pub depth: Option<f64>,
 }
@@ -11596,6 +11621,20 @@ impl Node {
                 }
             })
             .collect()
+    }
+
+    fn particle_shutter(&self, t: At) -> f64 {
+        if self.bool("motionBlurOff") {
+            return 0.;
+        }
+        let angle = self.num("motionBlur", t, 0.);
+        if angle > 0. && t.fps > 0. {
+            angle / 360. / t.fps
+        } else if self.fixed() {
+            0.
+        } else {
+            t.particle_shutter
+        }
     }
 
     /// How far it moved while the shutter was open, when it is motion blurred: by its own `motionBlur`, or by the
@@ -13661,6 +13700,7 @@ impl Node {
                     },
                     cam: through,
                     cam_prev: through.and(t.cam_prev),
+                    particle_shutter: self.particle_shutter(t),
                     // seen through, its scaleZ stretches the depth of what it holds; placed, they are drawn flat
                     depth: through.and(self.stretched(t).depth),
                     ..t
@@ -13692,30 +13732,53 @@ impl Node {
                 });
                 let scale = self.num("scale", t, 1.0);
                 let shrink = self.bool("shrink");
+                let align = self.str("align").as_deref() == Some("velocity");
+                let shutter = self.particle_shutter(t);
                 for p in particles(points, t, cx.paths) {
-                    let k = scale * if shrink { 1.0 - p.age / p.life } else { 1.0 };
+                    // its copy reads where the particle was born as `p.x`, `p.y`
+                    let was = UNIT.with(|c| {
+                        c.replace(Some(UnitNow {
+                            text: String::new(),
+                            info: [
+                                p.born[0], p.born[1], 0., 0., 0., 0., 0., 0., p.age, p.life, p.vx,
+                                p.vy,
+                            ],
+                            source: None,
+                        }))
+                    });
+                    let age = p.age / p.life;
+                    let at = At {
+                        t: age,
+                        i: p.index as f64,
+                        ..t
+                    };
+                    let k = scale
+                        * self.num("scaleOverLife", at, 1.)
+                        * if shrink { 1. - age } else { 1. };
+                    let moving = p.vx != 0. || p.vy != 0.;
+                    let matrix = if align && moving {
+                        let speed = p.vx.hypot(p.vy);
+                        let (x, y) = (p.vx / speed * k, p.vy / speed * k);
+                        [x, y, -y, x, p.x, p.y]
+                    } else {
+                        [k, 0., 0., k, p.x, p.y]
+                    };
+                    // The renderer transforms this local displacement by the parent, independent of the copy's size.
+                    let streak = (shutter > 0. && moving).then(|| [p.vx * shutter, p.vy * shutter]);
                     items.push(Item::Push {
-                        matrix: [k, 0.0, 0.0, k, p.x, p.y],
-                        opacity: 1.0,
+                        matrix,
+                        opacity: self.num("opacityOverLife", at, 1.).clamp(0., 1.),
                         clip: None,
                         corners: None,
                         grade: None,
                         blend: Default::default(),
                         blend_space: None,
                         mask: None,
-                        streak: None,
+                        streak,
                         blur: 0.0,
                         warp: None,
                         filter: None,
                         displace: None,
-                    });
-                    // its copy reads where the particle was born as `p.x`, `p.y`
-                    let was = UNIT.with(|c| {
-                        c.replace(Some(UnitNow {
-                            text: String::new(),
-                            info: [p.born[0], p.born[1], 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-                            source: None,
-                        }))
                     });
                     of.paint(
                         At {
@@ -13824,6 +13887,10 @@ impl Node {
                         u.line as f64,
                         u.punct as u8 as f64,
                         u.cjk as u8 as f64,
+                        0.,
+                        0.,
+                        0.,
+                        0.,
                     ];
                     let was = UNIT.with(|c| {
                         c.replace(Some(UnitNow {
@@ -13919,6 +13986,9 @@ pub struct Particle {
     pub y: f64,
     /// where it was born, which a copy of an `<Instances>` reads as `p.x`, `p.y`
     pub born: [f64; 2],
+    /// Final velocity in local px/s, including the Solver's forces.
+    pub vx: f64,
+    pub vy: f64,
     pub age: f64,
     pub life: f64,
 }
@@ -14007,17 +14077,20 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
         let (sn, cs) = angle.to_radians().sin_cos();
         let (vx, vy) = (cs * speed, sn * speed);
         // how far a unit of starting speed carries it after `age`, slowed by drag
-        let (carry, fall) = if drag < 1e-9 {
-            (age, age * age / 2.0)
+        let (decay, carry, fall) = if drag < 1e-9 {
+            (1., age, age * age / 2.0)
         } else {
-            let e = (1.0 - (-drag * age).exp()) / drag;
-            (e, (age - e) / drag)
+            let decay = (-drag * age).exp();
+            let e = (1.0 - decay) / drag;
+            (decay, e, (age - e) / drag)
         };
         out.push(Particle {
             index: n,
             x: bx + vx * carry,
             y: by + vy * carry + gravity * fall,
             born: [bx, by],
+            vx: vx * decay,
+            vy: vy * decay + gravity * carry,
             age,
             life,
         });
@@ -14178,6 +14251,8 @@ mod wind {
                 // velocity would have covered under drag, without any further wind. Remove both.
                 let age = (end - start) as f64 / HZ as f64;
                 p.x += now.x - birth.x - birth.v * carry(drag, age);
+                let decay = if drag < 1e-9 { 1. } else { (-drag * age).exp() };
+                p.vx += now.v - birth.v * decay;
             }
         }
     }
@@ -14207,6 +14282,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
     // flat, the whole group is moved, turned and zoomed about the frame's centre
     let flat = filming(children, inner).and_then(|c| {
         let cam = camera(c, children, inner);
+        inner.particle_shutter = cam.shutter / 360. / inner.fps;
         if cam.lens > 0.0 {
             inner.cam = Some(cam);
             // the shutter opened a moment ago on this same camera, never on the one filming then (a cut does not smear)

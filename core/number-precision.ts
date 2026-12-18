@@ -60,8 +60,10 @@ const DEG = new Set(['rotate', 'rotateX', 'rotateY', 'roll', 'angle', 'unitRotat
 /** Ratios, seconds, speeds and other fine values: two decimals. Listed so every number of the format has a kind. */
 const RATIO = new Set([
   'opacity',
+  'opacityOverLife',
   'unitOpacity',
   'scale',
+  'scaleOverLife',
   'scaleX',
   'scaleY',
   'scaleZ',

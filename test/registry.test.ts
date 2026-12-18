@@ -294,6 +294,7 @@ test('/mcp is a stateless MCP server: read-only tools that answer from the publi
   const spec = (await rpc('tools/call', { name: 'read_spec' })).body.result.content[0].text;
   assert.match(spec, /^# Motion components: the spec/);
   assert.match(spec, /<Composition blend="linear">.*blend="srgb"/s);
+  assert.match(spec, /Particle copies in a MOGA TSX composition.*align="velocity".*opacityOverLife.*scaleOverLife.*p\.vx.*p\.vy.*motionBlurOff/s);
   assert.match(spec, /Shape strokes in a MOGA TSX composition.*lineCap.*lineJoin.*miterLimit.*dash=.*dashOffset/s);
   assert.match(spec, /Text marks and paths in a MOGA TSX composition.*marks=.*pathOffset="50px".*baselineShift=.*pathOffset=\{0\.25\}/s);
   const missing = (await rpc('tools/call', { name: 'get_component', arguments: { name: 'moga/nothing' } })).body.result;
