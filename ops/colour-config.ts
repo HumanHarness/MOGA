@@ -5,9 +5,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { load } from './tsx-compile.ts';
+import type { ColourConfigFault, WorkingSpace } from '../core/project-colour.ts';
 
-/** What went wrong in the engine's own words: a stable code and, when it is about one, the file and the colour space. */
-export type ColourConfigFault = { code: string; message: string; path?: string; space?: string };
+// What went wrong in the engine's own words (a stable code and, when it is about one, the file and the colour space),
+// and a working space: core/project-colour.ts, which the Studio reads too
+export type { ColourConfigFault, WorkingSpace };
 
 /** A colour space as a person picks it. */
 export type ColourSpaceInfo = {
@@ -68,12 +70,14 @@ export function configFile(projectDir: string, file: string): string {
   return at;
 }
 
-type Bundle = { config: string; paths: string[]; lengths: Uint32Array; data: Uint8Array };
+export type Bundle = { config: string; paths: string[]; lengths: Uint32Array; data: Uint8Array };
 
-/** The bundle: the config's text and the files it may name that exist, each inside the config's folder once links
+/** The bundle: the config's text and the files it may name that exist (`bring` gets each from the cloud first, for a
+ * project's own copy on a copy that leaves media there), each inside the config's folder once links
  * are followed. Which paths to read the engine says (`ocio_wants`), so a config beside a large folder reads only them. */
-async function bundle(file: string): Promise<Bundle> {
+export async function bundle(file: string, bring?: (rel: string) => Promise<unknown>): Promise<Bundle> {
   const m = await load();
+  await bring?.(path.basename(file));
   const config = fs.readFileSync(file, 'utf8');
   let wants: string[];
   try {
@@ -85,6 +89,8 @@ async function bundle(file: string): Promise<Bundle> {
   const root = fs.realpathSync(dir);
   const paths: string[] = [];
   const parts: Buffer[] = [];
+  // a copy that leaves media in the cloud (the web version) brings each file the config may name first
+  if (bring) await Promise.all(wants.map((rel) => bring(rel)));
   for (const rel of wants) {
     const at = path.join(dir, ...rel.split('/'));
     if (!fs.existsSync(at)) continue;
@@ -106,12 +112,7 @@ async function bundle(file: string): Promise<Bundle> {
 /** A colour configuration read and checked: its spaces, roles, displays and views, what MOGA cannot use and why, and its
  * fingerprint. Fails when a file it names is missing, leaves its folder or does not read. */
 export async function inspectColourConfig(file: string): Promise<ColourConfigInfo> {
-  const [m, b] = await Promise.all([load(), bundle(file)]);
-  try {
-    return JSON.parse(m.ocio_inspect(b.config, b.paths, b.lengths, b.data));
-  } catch (e) {
-    throw fault(e);
-  }
+  return inspectBundle(await bundle(file));
 }
 
 /** RGBA pixels (four numbers each) converted from one colour space of the config to another. */
@@ -119,6 +120,31 @@ export async function convertColour(file: string, from: string, to: string, pixe
   const [m, b] = await Promise.all([load(), bundle(file)]);
   try {
     return JSON.parse(m.ocio_convert(b.config, b.paths, b.lengths, b.data, from, to, Float32Array.from(pixels), alpha));
+  } catch (e) {
+    throw fault(e);
+  }
+}
+
+/** A working space: linear light, and the matrices (rows) between its RGB and the engine's own (linear BT.709, D65). */
+/** Every colour space as a working-space choice: its matrices, or why it cannot be one. */
+export type WorkingChoice = { name: string; working?: WorkingSpace; error?: ColourConfigFault };
+
+/** The named working space checked (or, without a name, every space as a choice), with the config's fingerprint.
+ * A working space must be linear light tied to the engine's colours through the config's aces_interchange role. */
+export async function workingSpaces(b: Bundle, name = ''): Promise<{ config: string; choices: WorkingChoice[] }> {
+  const m = await load();
+  try {
+    return JSON.parse(m.ocio_working(b.config, b.paths, b.lengths, b.data, name));
+  } catch (e) {
+    throw fault(e);
+  }
+}
+
+/** inspectColourConfig on a bundle already read. */
+export async function inspectBundle(b: Bundle): Promise<ColourConfigInfo> {
+  const m = await load();
+  try {
+    return JSON.parse(m.ocio_inspect(b.config, b.paths, b.lengths, b.data));
   } catch (e) {
     throw fault(e);
   }
