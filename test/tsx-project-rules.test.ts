@@ -3,6 +3,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { createContext } from '../ops/context.ts';
+import { tracked } from '../ops/history.ts';
 import { registry } from '../ops/registry.ts';
 import { compileNote } from '../ops/open-chats.ts';
 import { affectedCompositions, changedRules } from '../ops/tsx-rules.ts';
@@ -31,6 +32,7 @@ async function fixture(t: TestContext) {
 test('project bounds apply across compositions, support exceptions and report resolved keys', async (t) => {
   const { dir, write, source, rules, lint } = await fixture(t);
   rules(rule);
+  assert.ok(tracked(createContext(dir).project).includes('lint/rules.json'));
   for (const n of ['one', 'two']) assert.equal((await lint(n)).errors, 1);
   rules({ ...rule, overrides: { two: { min: 28 } } });
   assert.equal((await lint('two')).errors, 0);
@@ -72,6 +74,23 @@ test('file and operation edits cover their actual compositions, failed lint is n
   }
   assert.equal(touch(touched, 'bake_control', { path: 'compositions/other.tsx' }), true);
   assert.deepEqual([...touched.keys()].sort(), ['nested', 'one', 'other']);
+  const batch: Touched = new Map();
+  assert.ok(
+    touch(
+      batch,
+      'run',
+      {
+        calls: [
+          { name: 'split_element', input: { composition: 'one' } },
+          { name: 'cut', input: { composition: 'two' } },
+        ],
+      },
+      (file) => (file === 'compositions/one.tsx' ? ['parent'] : []),
+    ),
+  );
+  assert.deepEqual([...batch.keys()].sort(), ['one', 'parent', 'two']);
+  assert.ok(touch(batch, 'write', { path: 'lint/rules.json' }, () => ['other']));
+  assert.ok(batch.has('other'));
   assert.match(
     await lintReport(async () => {
       throw Error('unavailable');

@@ -25,7 +25,7 @@ type Rule = Bounds & {
 const schema = new Ajv({ strictRequired: false });
 const word = { type: 'string', pattern: '\\S' };
 const number = { type: 'number' };
-const validate = schema.compile<{ rules: Rule[] }>({
+export const ruleSchema = {
   type: 'object',
   required: ['rules'],
   additionalProperties: false,
@@ -64,7 +64,8 @@ const validate = schema.compile<{ rules: Rule[] }>({
       },
     },
   },
-});
+};
+const validate = schema.compile<{ rules: Rule[] }>(ruleSchema);
 export const RULE_FILE = 'lint/rules.json';
 
 function parse(source: string): Rule[] {

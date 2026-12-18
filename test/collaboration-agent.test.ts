@@ -81,8 +81,8 @@ test('desktop chat and external MCP see a peer working, its project changes and 
       assert.ok(r.ok, r.text);
       return JSON.parse(r.text);
     };
-    assert.equal((await client.call('run',{name:'presence',input:{}})).ok,false);
-    const active=await read('search',{kind:'participant'});
+    assert.equal((await client.call('run', { name: 'presence', input: {} })).ok, false);
+    const active = await read('search', { kind: 'participant' });
     assert.equal(active.scope, 'studio');
     assert.doesNotMatch(JSON.stringify(active), /private-/);
     assert.ok(!JSON.stringify(active).includes(conversation));
@@ -116,7 +116,7 @@ test('desktop chat and external MCP see a peer working, its project changes and 
     [],
   );
   watchPresenceRequests(b.dir, false);
-  const local = JSON.parse((await chat.call('search', {kind:'participant'})).text);
+  const local = JSON.parse((await chat.call('search', { kind: 'participant' })).text);
   assert.equal(local.scope, 'local-agents');
   assert.deepEqual(
     local.participants.map((p: { kind: string }) => p.kind),

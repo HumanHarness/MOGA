@@ -221,7 +221,7 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         const call = { name, input, ok: r.ok };
         calls.push(call);
         if (!r.ok || !(endsWith(name) || HANDOUTS.test(name))) final = false;
-        if (r.ok && touch(touched, name, input)) edited = true;
+        if (r.ok && touch(touched, name, input, i.affected)) edited = true;
         on({ kind: 'tool', call });
         messages.push({ role: 'tool', tool_call_id: tc.id, content: compactResult(name, r.text) || '(no output)' });
         // said before the call made its version: the version it cites as "this" is the one it answered with

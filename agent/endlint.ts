@@ -35,17 +35,36 @@ const FILE_WRITES = /^(write|edit|Write|Edit|MultiEdit)$/;
 
 /** Notes what a call changed; true when it changed a composition. A file tool's change to a composition written in
  * TSX may touch any of its elements. */
-export function touch(touched: Touched, name: string, input: unknown): boolean {
+export function touch(touched: Touched, name: string, input: unknown, affected?: (file: string) => string[]): boolean {
+  const args = rec(input);
+  if (name === 'run') {
+    const calls = Array.isArray(args.calls) ? args.calls : [args];
+    let changed = false;
+    for (const step of calls) if (typeof step?.name === 'string' && step.name !== 'run') changed = touch(touched, step.name, step.input, affected) || changed;
+    return changed;
+  }
+  function include(file: string) {
+    if (!affected) return false;
+    try {
+      const names = affected(file);
+      for (const id of names) touched.set(id, null);
+      return names.length > 0;
+    } catch {
+      // Preserve the direct check even when the import graph is unreadable.
+      return false;
+    }
+  }
   if (FILE_WRITES.test(name)) {
     const file = rec(input).path ?? rec(input).file_path;
     const c = typeof file === 'string' ? /(?:^|[\\/])compositions[\\/]([^\\/]+)\.tsx$/.exec(file)?.[1] : undefined;
-    if (!c) return false;
+    const others = typeof file === 'string' && include(file);
+    if (!c) return others;
     touched.set(c, null);
     return true;
   }
-  const args = rec(input);
   const c = args.composition ?? (typeof args.path === 'string' ? /^compositions\/([^/]+)\.tsx$/.exec(args.path)?.[1] : undefined);
   if (!EDITS.test(name) || typeof c !== 'string') return false;
+  include('compositions/' + c + '.tsx');
   const ls = /^(cut|split_element|separate_audio|nest_elements|slip_elements|bake_control|convert_text)$/.test(name) ? null : layersOf(name, input);
   if (name === 'nest_elements' && typeof args.name === 'string') touched.set(args.name, null);
   const had = touched.get(c);
@@ -56,6 +75,7 @@ export function touch(touched: Touched, name: string, input: unknown): boolean {
 /** Lints what was touched, rendered, and says the errors on it as a message to the agent ('' when there are none). */
 export async function lintReport(call: (name: string, input: unknown) => Promise<{ text: string }>, touched: Touched): Promise<string> {
   const out: string[] = [];
+  let errorsFound = false;
   for (const [composition, layers] of touched) {
     const r = await call('lint', { composition, render: true }).catch(() => undefined);
     let issues: Issue[] = [];
@@ -70,11 +90,12 @@ export async function lintReport(call: (name: string, input: unknown) => Promise
     const at = (x: Issue) => x.element ?? x.layer;
     const errors = issues.filter((x) => x.severity === 'error' && (!layers || !at(x) || layers.has(at(x)!)));
     if (!errors.length) continue;
+    errorsFound = true;
     out.push(
       `<lint composition="${composition}" errors="${errors.length}">`,
       ...errors.slice(0, 8).map((x) => `- ${x.rule}${at(x) ? ` on ${at(x)}` : ''}: ${x.message ?? ''}${x.fix ? ` (${x.fix})` : ''}`),
       '</lint>',
     );
   }
-  return out.length ? `${out.join('\n')}\nLint of what you changed found these errors. Fix them, then reply again.` : '';
+  return errorsFound ? `${out.join('\n')}\nLint of what you changed found these errors. Fix them, then reply again.` : out.join('\n');
 }

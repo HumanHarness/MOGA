@@ -405,9 +405,17 @@ export function recordWrite<T>(project: Project, by: { chat: string; message: st
 
 /** What a conversation turn's file tools record and answer with (TurnInput.record and compiled): each write a change of
  * the turn's, answering what the compiler refuses in it; nothing without checks (a test opening conversations alone). */
-export function turnWrites(project: Project, checks: WriteChecks | undefined, by: { chat: string; message: string }): Pick<TurnInput, 'record' | 'compiled'> {
+export function turnWrites(
+  project: Project,
+  checks: WriteChecks | undefined,
+  by: { chat: string; message: string },
+): Pick<TurnInput, 'record' | 'compiled' | 'affected'> {
   return checks
-    ? { record: (w, write) => recordWrite(project, by, checks.refs, w, write), compiled: (p, before) => checks.compiled(project.dir, p, before) }
+    ? {
+        affected: checks.affected ? (file) => checks.affected!(project.dir, file) : undefined,
+        record: (w, write) => recordWrite(project, by, checks.refs, w, write),
+        compiled: (p, before) => checks.compiled(project.dir, p, before),
+      }
     : {};
 }
 

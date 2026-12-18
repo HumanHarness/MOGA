@@ -1,4 +1,4 @@
-import { changedRules } from './tsx-rules.ts';
+import { affectedCompositions, changedRules } from './tsx-rules.ts';
 // A project's conversations as MOGA opens them: their agent's file writes are checked as MOGA's operations check
 // theirs, against what the compiler refuses in a composition written and the feedback and refs a write names
 // (agent/turn.ts WriteChecks). The conversations do not import the compiler or the registry's refs (those depend on
@@ -10,7 +10,15 @@ import { compileTsx } from './tsx-compile.ts';
 import { checkChangeRefs } from './registry/change-refs.ts';
 
 export function openChats(project: Project, repo = REPO): Chats {
-  const chats: Chats = new Chats(project, repo, { compiled: compileNote, refs: (w) => checkChangeRefs({ project, chats }, w) });
+  const chats: Chats = new Chats(project, repo, {
+    compiled: compileNote,
+    affected: (dir, file) => {
+      const rel = path.relative(dir, path.resolve(dir, file)).split(path.sep).join('/');
+      if (rel.startsWith('../') || path.isAbsolute(rel)) return [];
+      return affectedCompositions(dir, [rel]).map((name) => path.basename(name, '.tsx'));
+    },
+    refs: (w) => checkChangeRefs({ project, chats }, w),
+  });
   return chats;
 }
 
