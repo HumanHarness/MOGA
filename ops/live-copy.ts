@@ -26,6 +26,7 @@ import { keepView, needsProjectFiles, syncedBytes, syncedNow } from './sync-kind
 import { keepLegacy, skipLegacyWrite } from './sync-source-kinds.ts';
 import { TsxFiles } from './live-tsx.ts';
 import { hashFile, livePointer, type Cached } from './cloud.ts';
+import { hubStatus } from './hub.ts';
 import { trySealOf } from './seal.ts';
 import { dropLater } from './media-later.ts';
 import { namesWithCopies } from './media-ids.ts';
@@ -296,8 +297,9 @@ export class LiveSync {
         this.full = undefined;
       } catch (e) {
         // not sent: the file stays changed here and goes again later (a cut upload resumes at the next chunk)
-        const message = (e as Error).message;
-        if (/full|413/.test(message)) this.full = c.file;
+        // the space is full as the Hub answers it (cloud/full: a 413 it marks full), never as the words say: an offline
+        // error names its address, and a chunk too large is a 413 too
+        if (hubStatus(e) === 413 && (e as { code?: string }).code === 'cloud/full') this.full = c.file;
         this.uploading = undefined;
         if ((this.link as Link) === up) this.link = move(this.link, { s: 'idle' });
         this.emit();

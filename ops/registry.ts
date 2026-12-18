@@ -77,7 +77,8 @@ import { componentFiles, componentsDir, checkTag, readProjectComponents, compone
 import { listSites } from './sites.ts';
 import { prepareProxy } from './proxy.ts';
 import { listMedia, mediaKind, probeReference, readReferences, referenceFile } from './references.ts';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
+import { reveal } from './reveal.ts';
 import { filed, folderPath, folders, forget, KINDS, renamed, tagged as taggedItems } from './organize.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
 import { boundOf, listStyles, checkRule, writeRule, CODE_RULE_ID } from './taste.ts';
@@ -119,6 +120,7 @@ import { tsxRouted } from './registry/tsx-ops.ts';
 import { PICTURES } from './registry/still.ts';
 import { previewHint } from './component-build.ts';
 import { PROFILE } from './registry/profile.ts';
+import { searchAlone } from './registry/search-alone.ts';
 
 export type { In, Operation } from './operation.ts';
 export { UIStream } from './registry/inputs.ts';
@@ -147,7 +149,7 @@ const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any)
   reference: { op: (i) => (i.filter?.missing ? 'missing_references' : 'list_references') },
 };
 /** Every kind search takes: what its index holds and what it lists through LISTS. */
-const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', 'element', 'component', 'node', 'participant', ...Object.keys(LISTS)])];
+const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', 'element', 'component', 'node', 'participant', 'branch', ...Object.keys(LISTS)])];
 
 /** One kind of search, listed by the operation that lists it: words go to its own query when it has one, else every
  * word must match somewhere in an item; filter is checked against that operation's input. */
@@ -197,11 +199,8 @@ async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
 
 async function searchRows(ctx: Context, i: In) {
   const asked: string[] = i.kind === undefined ? [] : [i.kind].flat();
-  if (asked.includes('participant')) {
-    if (asked.length !== 1 || Object.keys(i).some((k) => !['kind', 'limit'].includes(k))) throw new Error('Ask for kind participant alone.');
-    // Always use the public, anonymous view, even outside MCP.
-    return OPS.presence!.run({ ...ctx, surface: 'mcp' }, {});
-  }
+  const alone = searchAlone(ctx, asked, i, OPS.presence!);
+  if (alone !== undefined) return alone;
   if (i.target && !asked.includes('preset')) throw new Error('Use target with kind preset');
   if (asked.length === 1 && asked[0] === 'media' && i.filter) {
     const { uses, missing, credits } = i.filter;
@@ -2469,15 +2468,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     run: (ctx, i) => {
       const f = path.resolve(ctx.project.dir, i.path);
       if (!fs.existsSync(f)) throw new Error(`no such file: ${f}`);
-      const [cmd, args] =
-        process.platform === 'darwin'
-          ? ['open', ['-R', f]]
-          : process.platform === 'win32'
-            ? ['explorer.exe', [`/select,"${f}"`]]
-            : ['xdg-open', [path.dirname(f)]];
-      spawn(cmd, args, { detached: true, stdio: 'ignore', windowsVerbatimArguments: process.platform === 'win32' })
-        .on('error', () => {})
-        .unref();
+      reveal(f);
       return { path: f };
     },
   }),

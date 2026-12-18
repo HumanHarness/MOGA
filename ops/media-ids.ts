@@ -4,7 +4,7 @@
 // video linked where it is. The stage, renders and bundles see the file's current path (resolveMedia); a document
 // read with an old path (/media/x.webp) gets the file's id (mediaIds), written by its next edit. A file moved outside
 // MOGA is found again by its size and hash under media/ (a linked video that moved is relinked: relink_reference).
-import { CONFIG_SPACE, configSpaceFor, configSpaceOf, lookOf } from './input-look.ts';
+import { CONFIG_SPACE, configSpaceFor, configSpaceOf, lookOf, type Look } from './input-look.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -444,24 +444,59 @@ type Listed = { kind: string; name: string; media?: string; duration?: number; p
 
 /** How many placeholders are worked out at once, each a run of ffmpeg. */
 const AT_ONCE = 4;
+/** How long one listing works them out for; the rest come on a later one. */
+const WORK_MS = 1500;
 
-/** The library's rows with their placeholders (ops/placeholder.ts), drawn in their colour interpretation: a
- * picture's, and a video's of the frame 40% in (the one its card shows). One not worked out yet is, for a second and a
- * half each listing; the rest come on a later one. */
-export async function withPlaceholders<T extends Listed>(rows: T[], dir: string, outDir: string): Promise<T[]> {
-  const ph = placeholders(outDir);
-  const until = Date.now() + 1500;
-  const left = rows.filter((r) => r.kind === 'reference' || (r.kind === 'media' && r.media === 'image'));
+/** Set where a Studio listens (server/http.ts): a listing then answers with the placeholders there are, the missing ones
+ * are worked out after it, and `tell` says when some are in. Unset (the CLI, a test), a listing waits for them. */
+export const placeholdersLater: { tell?: (dir: string) => void } = {};
+/** The folders whose placeholders are being worked out after a listing. */
+const working = new Set<string>();
+
+type Still = { row: Listed; file: string; at: number; look?: Look };
+
+async function workOut(ph: ReturnType<typeof placeholders>, left: Still[]): Promise<boolean> {
+  let made = false;
+  const until = Date.now() + WORK_MS;
   const next = async () => {
-    for (let r = left.shift(); r; r = left.shift()) {
-      const f = path.resolve(dir, r.name);
-      const look = await lookOf(dir, colourAt(dir, f));
-      const at = r.kind === 'reference' ? +((r.duration ?? 0) * 0.4).toFixed(2) : 0;
-      const p = Date.now() < until ? await ph.get(f, at, look) : ph.peek(f, look);
-      if (p) r.placeholder = p;
+    for (let s = left.shift(); s && Date.now() < until; s = left.shift()) {
+      const p = await ph.get(s.file, s.at, s.look);
+      if (!p) continue;
+      s.row.placeholder = p;
+      made = true;
     }
   };
   await Promise.all(Array.from({ length: AT_ONCE }, next));
   ph.save();
+  return made;
+}
+
+/** The library's rows with their placeholders (ops/placeholder.ts), drawn in their colour interpretation: a
+ * picture's, and a video's of the frame 40% in (the one its card shows). */
+export async function withPlaceholders<T extends Listed>(rows: T[], dir: string, outDir: string): Promise<T[]> {
+  const ph = placeholders(outDir);
+  const left: Still[] = [];
+  for (const row of rows) {
+    if (row.kind !== 'reference' && !(row.kind === 'media' && row.media === 'image')) continue;
+    const file = path.resolve(dir, row.name);
+    const look = await lookOf(dir, colourAt(dir, file));
+    const had = ph.known(file, look?.key);
+    if (had) row.placeholder = had.placeholder ?? undefined;
+    else left.push({ row, file, at: row.kind === 'reference' ? +((row.duration ?? 0) * 0.4).toFixed(2) : 0, look });
+  }
+  if (!left.length) return rows;
+  const { tell } = placeholdersLater;
+  if (!tell) await workOut(ph, left);
+  else if (!working.has(outDir)) {
+    working.add(outDir);
+    // rows of its own: the ones answered are on their way out already
+    void workOut(
+      ph,
+      left.map((s) => ({ ...s, row: { ...s.row } })),
+    )
+      .then((made) => made && tell(dir))
+      .catch(() => {}) // none kept (a folder deleted meanwhile): the next listing tries again
+      .finally(() => working.delete(outDir));
+  }
   return rows;
 }

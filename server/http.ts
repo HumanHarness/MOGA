@@ -26,7 +26,7 @@ import type { Context } from '../ops/context.ts';
 import { UIStream, type registry as Registry } from '../ops/registry.ts';
 import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
-import { colourTable } from '../ops/media-ids.ts';
+import { colourTable, placeholdersLater } from '../ops/media-ids.ts';
 import { readOwn } from '../ops/tokens.ts';
 import { flattenTokens } from '../core/core.ts';
 import { projectColourBundle, projectWorking } from '../ops/project-working.ts';
@@ -195,6 +195,9 @@ export function createHandler(
 ): RequestListener {
   // this process serves the Studio: it holds who is on the project; agents in other processes write to it
   presenceHost();
+  // and its event stream says when a library's placeholders are in, so no listing waits for them (a browser tab's
+  // stream is web/src/serve.ts's: there a listing still waits)
+  if (!inTab) placeholdersLater.tell = (dir) => heard.forEach((f) => f(path.resolve(dir), 'out/placeholders.json'));
   const appDir = path.join(REPO, 'studio-web');
   return async (req, res) => {
     const u = new URL(req.url || '/', 'http://x');

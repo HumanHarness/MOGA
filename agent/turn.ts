@@ -1,6 +1,7 @@
 // What one conversation turn takes and gives (DP8), shared by the engines and the loop they run API models with.
 import type { Usage } from '../ops/usage.ts';
 import type { ChatMode } from './modes.ts';
+import type { ComparisonSource } from '../core/history.ts';
 
 /** A tool as a source lists it, and the source: the MCP server, the file tools, an orchestrator's own (api-chat.ts). */
 export type Tool = { name: string; description?: string; inputSchema: unknown };
@@ -13,7 +14,10 @@ export type Tools = {
 };
 /** A tool the agent called; `at` is how much of the reply's text came before it, so a chat shows text and tools in
  * the order they happened. */
-export type ToolCall = { name: string; input?: unknown; ok?: boolean; at?: number };
+export type ToolCall = { name: string; input?: unknown; ok?: boolean; at?: number; result?: KeptResult };
+/** What of a call's answer the conversation keeps (results.ts keptResult): only what the Studio replays from it, the
+ * versions a comparison link pinned (a link that left them to the server names none in its input). */
+export type KeptResult = { compare: ComparisonSource[] };
 /** Something the agent wants to do that the person's settings do not allow by themselves: a command, an edit; or, with
  * questions, what it asks the person before it goes on (a request of one sentence leaves the film's length, look or
  * voice open), each answered by picking options or in their own words. */

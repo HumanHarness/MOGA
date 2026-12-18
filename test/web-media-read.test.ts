@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { build, preview } from 'vite';
 import type { Page, Worker } from 'playwright';
-import { probeMedia, samplesOf, soundClip, stillOf, stripOf } from '../ops/media-read.ts';
+import { probeMedia, sampleChunks, samplesOf, soundClip, stillOf, stripOf } from '../ops/media-read.ts';
 import { launchChromium } from './web-chromium.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
@@ -243,6 +243,17 @@ test('the tab reads pictures, videos and sounds as the desktop does, and its ope
   const [a, b] = [env(tab), env(desk)];
   const worst = Math.max(...a.map((v, k) => Math.abs(v - b[k]) / 32768));
   assert.ok(worst < 0.03, `the waveforms' peaks differ by ${worst.toFixed(3)} at most`);
+
+  // the whole sound a stretch at a time (transcribe, #2083) is the sound read at once, on both
+  for (const name of ['tone.wav', 'clip.webm']) {
+    const o = { rate: 16000, channels: 1 };
+    const once = await samplesOf(path.join(media, name), o);
+    const parts: Int16Array[] = [];
+    for await (const c of sampleChunks(path.join(media, name), o)) parts.push(c);
+    assert.deepEqual(Int16Array.from(parts.flatMap((p) => Array.from(p))), once, `${name} on the desktop`);
+    const tabOnce = (await inTab(w, 'samplesOf', at(name), o)) as Int16Array;
+    assert.deepEqual((await inTab(w, 'sampleStream', at(name), o)) as Int16Array, tabOnce, `${name} in the tab`);
+  }
 
   // An audio control reads a bounded window, including when it starts inside a decoded packet.
   const window = { rate: 16000, channels: 1, from: 0.357, seconds: 1.2 };

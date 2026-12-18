@@ -12,6 +12,7 @@ import type { Env } from '../hub/worker.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { contentHash, readAny, readPackage, sha, zipPackage, type ProjectManifest } from '../ops/package-format.ts';
+import { compositionNames } from '../ops/tsx-list.ts';
 import { tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -79,6 +80,29 @@ test('pack_project_package takes the compositions and what they need, and says w
   await assert.rejects(run(ctx, 'pack_project_package', { version: '1.0.0', composition: 'nope', preview: false }), /no composition "nope"/);
 });
 
+test('a project written in TSX packs every composition, its media and the compositions it imports, and counts them all', async () => {
+  const ctx = createContext(tmpProject('sample'));
+  const d = ctx.project.dir;
+  for (const f of fs.readdirSync(path.join(d, 'compositions'))) fs.rmSync(path.join(d, 'compositions', f));
+  fs.writeFileSync(
+    path.join(d, 'compositions/orbit.tsx'),
+    `export default <Composition id="orbit" width={1920} height={1080} fps={24} duration="2s">\n  <Image id="cup" src="media/coffee.webp" />\n</Composition>\n`,
+  );
+  fs.writeFileSync(
+    path.join(d, 'compositions/tracks.tsx'),
+    `import Orbit from "./orbit.tsx";\n\nexport default <Composition id="tracks" width={1920} height={1080} fps={24} duration="2s">\n  <Orbit id="a" />\n</Composition>\n`,
+  );
+  fs.writeFileSync(path.join(d, 'compositions/linked.tsx'), `export default <Composition id="linked" width={1920} height={1080} fps={24} duration="2s" />\n`);
+  const r = await run(ctx, 'pack_project_package', { version: '1.0.0', name: 'tsx-orbit', composition: 'tracks', preview: false });
+  // the card counts what opening it brings back: three compositions, the cover's first
+  assert.deepEqual(r.compositions, ['tracks', 'linked', 'orbit']);
+  for (const f of ['compositions/tracks.tsx', 'compositions/linked.tsx', 'compositions/orbit.tsx', 'media/coffee.webp']) assert.ok(r.files.includes(f), f);
+  assert.equal(Object.fromEntries(r.skipped.map((s: { path: string; why: string }) => [s.path, s.why]))['media/app.webm'], 'no composition uses it');
+  // opening it brings back the same three
+  const opened = await run(createContext(tmpProject()), 'open_pack', { data: Buffer.from(fs.readFileSync(r.file)).toString('base64'), name: 'TSX orbit' });
+  assert.deepEqual(compositionNames(createContext(opened.dir).project), ['linked', 'orbit', 'tracks']);
+});
+
 test('a project package opens as a new project; it never goes into an open one', async () => {
   const ctx = sample();
   const r = await run(ctx, 'pack_project_package', { version: '1.0.0', name: 'moga-sample', preview: false });
@@ -123,7 +147,7 @@ test('a project package is checked whole: a changed file or a path a project pac
   assert.equal(readAny(zipPackage(manifest(files), files)).manifest.kind, 'project');
   const chats = { ...files, 'chats/c.json': new TextEncoder().encode('{}') };
   assert.throws(() => readAny(zipPackage(manifest(chats), chats)), /never holds chats\/c.json/);
-  assert.throws(() => readAny(zipPackage(manifest(files, ['b']), files)), /lists composition b but has no compositions\/b.json/);
+  assert.throws(() => readAny(zipPackage(manifest(files, ['b']), files)), /lists composition b but has no compositions\/b.json or .tsx/);
   const { 'moga.json': _, ...bare } = files;
   assert.throws(() => readAny(zipPackage(manifest(bare), bare)), /no moga.json/);
 });

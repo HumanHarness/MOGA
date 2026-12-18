@@ -594,6 +594,14 @@ _Avoid_: frame, 画面框, safe area (a guide inside the bounds)
 One thing MOGA can do, reachable the same way from the command line, an agent and the Studio.
 _Avoid_: tool (for this), command, endpoint, API
 
+**Account** (资源账本):
+What lends one kind of a device's resources (memory, cores, video memory, the hardware decoder, cache disk) to the parts of MOGA that use them, so none sizes itself from the whole machine ([decision](docs/decisions/resources.md#accounts)).
+_Avoid_: budget (one account's size), pool (one account's form), scheduler
+
+**Priority class** (优先级):
+How urgently a piece of work needs what it takes: `now`, `ahead`, `asked`, `later` or `upkeep`. A higher class may make a lower one give back, never the other way round ([decision](docs/decisions/resources.md#classes)).
+_Avoid_: priority number, QoS (the system's own setting)
+
 **Extension** (扩展):
 A contribution that gives a person or agent another way to work in MOGA, such as a control or a skill.
 
