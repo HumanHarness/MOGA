@@ -103,7 +103,9 @@ test('an encoder that stops fails the render at once with what it said, not afte
   const t0 = Date.now();
   try {
     await assert.rejects(
-      run('render', { composition: 'teaser', from: 0, to: 2, out: 'out/refused.mp4' }),
+      // One page feeds the failing encoder. Waiting for unrelated parallel captures to
+      // close would include their own 30 s display timeout in the encoder deadline.
+      run('render', { composition: 'teaser', from: 0, to: 2, workers: 1, out: 'out/refused.mp4' }),
       /ffmpeg stopped at frame \d+ of 60 \(exit 1\): Error while opening encoder/,
     );
   } finally {
