@@ -21,9 +21,12 @@ import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { Effect, Semaphore, type Scope } from 'effect';
 import type { PageWanted } from '../runtime/engine-pages.ts';
-import { PNG } from 'pngjs';
 import { engineBinary } from './engine-render.ts';
 import { sourceFiles } from './engine-preview.ts';
+import { partReader } from './parts.ts';
+import { writePng } from './png-work.ts';
+import { workingChange } from '../runtime/engine-colours.ts';
+import { projectWorking } from './project-working.ts';
 
 /** How long a project's engine is kept after its last still. */
 export const IDLE_MS = 30_000;
@@ -58,7 +61,6 @@ function start(dir: string): Engine {
   });
   const waiting: ((a: Answer | Error) => void)[] = [];
   let err = '';
-  let buf: Buffer = Buffer.alloc(0);
   let json: Buffer | null = null;
   // held (keeping this process running) only while an answer is owed
   const hold = (on: boolean) => {
@@ -82,23 +84,19 @@ function start(dir: string): Engine {
       }),
     close: () => p.stdin.end(),
   };
-  p.stdout.on('data', (d: Buffer) => {
-    buf = buf.length ? Buffer.concat([buf, d]) : d;
-    for (;;) {
-      if (buf.length < 4) return;
-      const len = buf.readUInt32LE(0);
-      if (buf.length < 4 + len) return;
-      const part = buf.subarray(4, 4 + len);
-      buf = buf.subarray(4 + len);
-      if (!json) json = Buffer.from(part);
-      else {
-        const said = JSON.parse(json.toString()) as Answer['json'];
-        json = null;
-        waiting.shift()?.({ json: said, bytes: Buffer.from(part) });
-        if (!waiting.length) hold(false);
+  p.stdout.on(
+    'data',
+    partReader((part) => {
+      if (!json) {
+        json = part;
+        return;
       }
-    }
-  });
+      const said = JSON.parse(json.toString()) as Answer['json'];
+      json = null;
+      waiting.shift()?.({ json: said, bytes: part });
+      if (!waiting.length) hold(false);
+    }),
+  );
   p.stderr.on('data', (d: Buffer) => (err = (err + d).slice(-4000)));
   const end = (why: string) => {
     if (engine.ended) return;
@@ -140,6 +138,9 @@ const fail = (what: string, a: Answer) => (a.json.error ? Effect.fail(new Error(
 /** `rel` loaded into `e`, unless it is already and nothing it imports changed. */
 const load = (e: Engine, dir: string, rel: string) =>
   Effect.gen(function* () {
+    // the project's working space (ops/project-colour.ts), before any frame is drawn: a change draws every frame anew
+    const working = workingChange(e, projectWorking(dir));
+    if (working) yield* fail('working', yield* e.ask(working));
     const src = sourceFiles(path.join(dir, rel));
     const key = JSON.stringify([src.entry, Object.entries(src.files).sort(([a], [b]) => a.localeCompare(b))]);
     if (e.loaded?.key === key) return e.loaded;
@@ -155,17 +156,6 @@ const load = (e: Engine, dir: string, rel: string) =>
     e.loaded = { key, rate: meta.rate, pages: paged.json.none !== true };
     return e.loaded;
   });
-
-/** RGBA as the engine reads it back (premultiplied) as a PNG. */
-function png(rgba: Buffer, width: number, height: number): Buffer {
-  const out = new PNG({ width, height });
-  for (let i = 0; i < rgba.length; i += 4) {
-    const a = rgba[i + 3]!;
-    for (let c = 0; c < 3; c++) out.data[i + c] = a === 0 || a === 255 ? rgba[i + c]! : Math.min(255, Math.round((rgba[i + c]! * 255) / a));
-    out.data[i + 3] = a;
-  }
-  return PNG.sync.write(out);
-}
 
 /** PNGs of these frames of the TSX composition `rel` of the project in `dir`, named as the renderer names stills
  * (f00012.png), at most `width` wide (in proportion; the composition's own size when it is narrower or none is
@@ -203,7 +193,7 @@ export const sessionStills = (
             if (a.bytes.length !== width * height * 4)
               return yield* Effect.fail(new Error(`moga-gpu read back ${a.bytes.length} bytes for ${width}×${height}`));
             const file = path.join(o.outDir, `f${String(f).padStart(5, '0')}${o.theme ? '-' + o.theme : ''}.png`);
-            fs.writeFileSync(file, png(a.bytes, width, height));
+            fs.writeFileSync(file, yield* Effect.tryPromise({ try: () => writePng(a.bytes, width, height), catch: (e) => e as Error }));
             out.push({
               frame: f,
               t: (f * loaded.rate.den) / loaded.rate.num,

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import type { Sort, Order } from '../core/library.ts';
-import { probeMedia } from './media-read.ts';
+import { probeMedia, readAhead } from './media-read.ts';
 export { SORT_INPUT, SORTS, type Sort, type Order } from '../core/library.ts';
 
 type Sortable = {
@@ -87,12 +87,14 @@ const words = new Intl.Collator(undefined, {
 });
 
 /** Gives each row its times (and a sound its length), then puts the rows in the order asked for. */
-export function sortRows<T extends Sortable>(rows: T[], dir: string, sort: Sort = 'default', order?: Order): T[] {
+export async function sortRows<T extends Sortable>(rows: T[], dir: string, sort: Sort = 'default', order?: Order): Promise<T[]> {
+  const sound = (r: T) => r.kind === 'media' && r.media === 'audio' && r.duration === undefined;
+  await readAhead(rows.filter(sound).flatMap((r) => fileOf(dir, r) ?? []));
   for (const r of rows) {
     const f = fileOf(dir, r);
     if (!f) continue;
     Object.assign(r, timesOf(f));
-    if (r.kind === 'media' && r.media === 'audio' && r.duration === undefined) {
+    if (sound(r)) {
       const d = soundLength(f);
       if (d !== undefined) r.duration = d;
     }

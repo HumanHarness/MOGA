@@ -22,7 +22,7 @@ import { drivers, earlier, planMapping, readMap } from '../../core/tsx-mapping.t
 import { layerRef, valueOf } from '../../core/tsx-values.ts';
 import { numberOf } from '../../core/tsx-time.ts';
 import { isTrackTree, switchOf } from '../../core/tsx-tracks.ts';
-import { probeMedia } from '../media-read.ts';
+import { probeMedia, readAhead } from '../media-read.ts';
 import { videoPath } from '../media-ids.ts';
 import { canSwitchDepth, inDepth, depthInfo } from '../../core/layer-depth.ts';
 import { tsxCameras, compileTsx, tsxBoxesAt, tsxProps, type TsxProp, type TsxBox, type TsxDiagnostic, type TsxElement } from '../tsx-compile.ts';
@@ -476,11 +476,18 @@ function holdsOf(el: TsxEl, at: number, clip: { start: number; end: number }, le
   return from < clip.end - 1e-6 ? [{ start: +from.toFixed(6), end: clip.end }] : [];
 }
 
+/** The files the videos at and under `el` play, as their rows read their lengths. */
+function clipFiles(dir: string, el: TsxEl): string[] {
+  const src = el.tag === 'Video' && el.attrs.src ? valueOf(el.attrs.src) : null;
+  return [...(src?.kind === 'text' ? [path.resolve(dir, videoPath(dir, src.text))] : []), ...el.children.flatMap((k) => clipFiles(dir, k))];
+}
+
 export async function tsxTimelineRows(ctx: Context, rel: string): Promise<TimelineRows> {
   const c = (await compiled(ctx, rel)).composition;
   const tree = parseTsx(fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8'));
   const root = tree.root[0]!;
   const plan = root.children.some((el) => el.tag === 'Camera') ? await tsxCameras(ctx.project.dir, rel) : null;
+  await readAhead(clipFiles(ctx.project.dir, root));
   const rows: TimelineRow[] = [];
   const groups: NonNullable<TimelineRows['groups']> = [];
   const keyed = (el: TsxEl) => Object.values(el.attrs).some((src) => valueOf(src).kind === 'keys');

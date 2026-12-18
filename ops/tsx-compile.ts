@@ -12,7 +12,8 @@ import { coded, isErrorCode } from '../core/error-code.ts';
 
 type Full = typeof import('../engine/format/dist/full/moga_format.js');
 let full: Promise<Full> | undefined;
-const load = () =>
+/** The module, loaded once (ops/colour-config.ts reads colour configurations with it too). */
+export const load = () =>
   (full ??= Promise.all([import('../engine/format/dist/full/moga_format.js'), import('../engine/format/dist/full/moga_format_bytes.js')]).then(([m, bytes]) => {
     m.initSync({ module: Uint8Array.from(atob(bytes.default), (ch) => ch.charCodeAt(0)) });
     return m;

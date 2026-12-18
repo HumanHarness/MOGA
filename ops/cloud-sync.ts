@@ -23,6 +23,8 @@ export const PROJECT_WRITES = new Set([
   'rename_project',
   'project_settings',
   'set_cover',
+  'set_project_colour',
+  'reset_project_colour',
   'e2ee_project',
   'add_font',
   'put_tool_panel',

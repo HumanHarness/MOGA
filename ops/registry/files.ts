@@ -22,6 +22,7 @@ import { TSX_OPERATIONS } from './tsx.ts';
 import { CAMERA_OPERATIONS } from './tsx-camera.ts';
 import { CAMERA_MOVE_OPERATIONS } from './tsx-camera-moves.ts';
 import { SPEED_OPERATIONS } from './tsx-speed.ts';
+import { COLOUR_CONFIG_OPERATIONS } from './colour-config.ts';
 
 /** The library's rows for compositions written in TSX (browse). */
 export { tsxRows } from './tsx.ts';
@@ -72,7 +73,7 @@ export const FILE_OPERATIONS: Operation[] = [
   }),
   rpcOperation('colour_hint', {
     fr: 'FR1',
-    description: `Whether a video looks like camera Log footage that its file does not name, for a person to choose its interpretation (interpret_media): a few frames read as code values, with lifted blacks, flat colours and no flat graphics. Only a hint: the picture cannot tell one Log curve from another, nor Log from a flat grade, so this never sets an interpretation. Returns looksLog, why (what decided it), measured (black: the lowest 1 % of Y′ as code / 1023; chroma: 90 % of chroma's distance from neutral; flat: the largest share of samples on one code), colour (its interpretation now, if any), maker (the camera's maker when its metadata names one) and candidates (the colour interpretations, the maker's first). Read-only.`,
+    description: `Whether a video looks like camera Log footage that its file does not name, for a person to choose its interpretation (interpret_media): a few frames read as code values, with lifted blacks, highlights under SDR white, flat colours and no flat graphics. Only a hint: the picture cannot tell one Log curve from another, nor Log from a flat grade, so this never sets an interpretation. Returns looksLog, why (what decided it), measured (black: the lowest 1 % of Y′ as code / 1023; white: the highest 1 %; chroma: 90 % of chroma's distance from neutral; flat: the largest share of samples on one code), colour (its interpretation now, if any), maker (the camera's maker when its metadata names one) and candidates (the colour interpretations, the maker's first). Read-only.`,
     positional: ['media'],
     run: async (ctx, i) => {
       const ref = String(i.media);
@@ -88,6 +89,7 @@ export const FILE_OPERATIONS: Operation[] = [
       return { media: `media:${id}`, path: at, ...looksLog(measured), measured, ...(colour ? { colour } : {}), ...(maker ? { maker } : {}), candidates };
     },
   }),
+  ...COLOUR_CONFIG_OPERATIONS,
   {
     name: 'find_media',
     fr: 'FR1',

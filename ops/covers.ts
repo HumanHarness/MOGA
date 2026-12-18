@@ -16,12 +16,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PNG } from 'pngjs';
 import { bakeFrameKeyer, fingerprint } from '../core/bake-key.ts';
 import { cacheFolder } from './cache-store.ts';
 import { coverBudget } from './disk-budget.ts';
 import { bakedStamp } from './engine-baked.ts';
 import { sourceFiles } from './engine-preview.ts';
+import { pngWidth } from './png-work.ts';
 import { thumbOf } from './thumb.ts';
 import { tsxTarget } from './tsx-target.ts';
 import type { Project, Target } from './project.ts';
@@ -74,7 +74,7 @@ export async function covers(
       for (const [i, s] of drawn.entries()) {
         const png = fs.readFileSync(s.file);
         // drawn at the width asked (the engine shrinks on the GPU): kept only at it; drawn whole: kept whole too
-        if (width && PNG.sync.read(png).width <= width) await store.put(sized(names[i]!), Buffer.from(await thumbOf(png, width)));
+        if (width && pngWidth(png) <= width) await store.put(sized(names[i]!), Buffer.from(await thumbOf(png, width)));
         else await store.put(whole(names[i]!), png);
       }
       wrote = true;

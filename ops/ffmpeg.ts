@@ -52,20 +52,34 @@ export class FfmpegError extends Error {
 /** Runs `cmd` (ffmpeg's path, or 'ffprobe') with `args`; its stdout once it ends well. Fails with what it said when it
  * ends badly, when it shows no progress for `stallMs`, or with the signal's reason when stopped (it is killed). ffmpeg
  * is asked for progress lines (`-progress pipe:2`), so a long encode that is moving is never taken for a stalled one. */
-export function runFfmpeg(
-  cmd: string,
-  args: string[],
-  o: { signal?: AbortSignal; stallMs?: number; firstFrameMs?: number; progress?: (frame: number) => void; background?: boolean } = {},
-): Promise<string> {
+export const runFfmpeg = (cmd: string, args: string[], o: RunOptions = {}): Promise<string> => runFfmpegBytes(cmd, args, o).then((b) => b.toString());
+
+type RunOptions = {
+  signal?: AbortSignal;
+  stallMs?: number;
+  firstFrameMs?: number;
+  progress?: (frame: number) => void;
+  background?: boolean;
+  /** what it reads from its stdin (pipe:0) */
+  input?: Uint8Array;
+};
+
+/** runFfmpeg, its stdout as the bytes it wrote (a picture, samples). */
+export function runFfmpegBytes(cmd: string, args: string[], o: RunOptions = {}): Promise<Buffer<ArrayBuffer>> {
   if (!exitHooked) {
     exitHooked = true;
     process.once('exit', killAll);
   }
-  return new Promise<string>((ok, fail) => {
+  return new Promise<Buffer<ArrayBuffer>>((ok, fail) => {
     if (o.signal?.aborted) return fail(o.signal.reason);
     const isProbe = /ffprobe(\.exe)?$/.test(cmd);
-    const p = spawn(cmd, isProbe ? args : ['-nostats', '-progress', 'pipe:2', ...args], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(cmd, isProbe ? args : ['-nostats', '-progress', 'pipe:2', ...args], {
+      windowsHide: true,
+      stdio: [o.input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+    });
     live.add(p);
+    // it may stop reading once it has what it needs (one picture): how it ends says whether that went well
+    p.stdin?.on('error', () => {}).end(o.input);
     if (o.background && p.pid) {
       try {
         os.setPriority(p.pid, os.constants.priority.PRIORITY_LOW);
@@ -87,7 +101,7 @@ export function runFfmpeg(
     const moved = () => timer.refresh();
     const stop = () => end(o.signal!.reason ?? new Error('stopped'));
     o.signal?.addEventListener('abort', stop, { once: true });
-    p.stdout.on('data', (d: Buffer) => (out.push(d), moved()));
+    p.stdout!.on('data', (d: Buffer) => (out.push(d), moved()));
     let partial = '';
     let lastFrame = -1;
     let lastTime = -Infinity;
@@ -105,7 +119,7 @@ export function runFfmpeg(
         lastTime = Number(time[1]);
       } else if (s && !/^\w+=/.test(s)) err = (err + s + '\n').slice(-ERR_KEEP);
     };
-    p.stderr.setEncoding('utf8').on('data', (d: string) => {
+    p.stderr!.setEncoding('utf8').on('data', (d: string) => {
       const lines = (partial + d).split(/\r?\n/);
       partial = lines.pop()!.slice(-ERR_KEEP);
       for (const s of lines) line(s);
@@ -123,7 +137,7 @@ export function runFfmpeg(
       o.signal?.removeEventListener('abort', stop);
       if (why) fail(why);
       else if (code !== 0) fail(new FfmpegError(cmd, err.trim() || `exit ${code ?? sig}`));
-      else ok(Buffer.concat(out).toString());
+      else ok(Buffer.concat(out));
     });
   });
 }

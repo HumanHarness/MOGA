@@ -282,9 +282,11 @@ impl Renderer {
             let k = t.scale();
             v[..2].copy_from_slice(&t.slot.size.map(|n| (n * k) as f32));
             v[2..4].copy_from_slice(&t.origin);
-            v[4..20].copy_from_slice(&self.output.uniform());
+            v[4..20].copy_from_slice(&self.output.uniform(&self.working));
             v[20] = t.srgb();
             v[21] = k as f32;
+            // View.working, after srgb and scale at the next 16-byte boundary
+            v[24..48].copy_from_slice(&self.working.uniform());
         }
         views
     }
