@@ -39,3 +39,21 @@ Replay `node scripts/tests.ts fast test/keys-from-script.test.ts` for engine com
 ### Controlled comparison before tool admission
 
 Give each run a clean copy of the same letter, the same formulas and the same sequence of changes. Compare direct TSX edits, a Null with controls read by `prop()` followed by `control_bake_target` and `bake_control`, and the candidate CLI. Start on the composition clock for all three. Repeat with the half-second start and record unsupported cases. Check every frame against the formula, the landing and the frames on both sides, then change the height, move the start, edit the landing, regenerate, undo and reopen. Count lost edits and failures before comparing token use, time, key counts and file bytes. Keep the per-frame holds (`tolerance: 0`) as a reference. Record subframe differences separately. Agent and MCP access needs a winning comparison and Vain's approval.
+
+### What the one-letter comparison establishes
+
+Run `node scripts/tests.ts fast test/keys-from-script.test.ts` and look for “the same jump”. This is a deterministic engine comparison. It does not measure Agent task success, tokens or speed.
+
+The composition is three seconds at 30 fps. The letter plays for two seconds. The jump runs from local frame 6 to 36. At heights 160 and 240 the test checks all 60 local frames against the parabola, then checks the written keys again after a half-second move. For a live height control it reads `prop("height", "value")` and computes the arc from local `t` with that delayed start. For a control that drives both properties it keys progress from 0 to 1 and checks the live result before conversion. Undo restores the expressions. Conversion of a delayed target is refused.
+
+At height 240 the following are the output keys on the letter and the bytes of the entire TSX file as written by each fixture. Formatting, the control and the saved source count towards bytes. The control's own two input keys are outside the output counts.
+
+| Method | y keys | scaleY keys | TSX bytes | y at local frame 35.5 |
+| --- | ---: | ---: | ---: | ---: |
+| Direct TSX with two cubic segments | 3 | 3 | 534 | 524.27 |
+| Progress control after `bake_control` | 90 | 90 | 7877 | 509.07 |
+| `keys_from_script` including both seams | 5 | 5 | 1457 | 509.07 |
+
+All three meet the whole-frame tolerances. The two conversions hold the last sample until landing. Half a frame before landing the continuous parabola gives 524.27 px, so either conversion can change a subframe. Check slow playback and motion blur separately.
+
+Keep live controls for a jump that still needs tuning. For this parabola direct keys give the smallest editable result. A saved key script adds value when a person needs both a reusable formula in the composition and protection for edits to its generated keys. This case does not establish that an Agent should use a new tool.

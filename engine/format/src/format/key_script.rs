@@ -205,6 +205,7 @@ pub fn key_values(
                 layer
                     .group_time(At {
                         t: time,
+                        fps: c.fps,
                         ..At::default()
                     })
                     .t

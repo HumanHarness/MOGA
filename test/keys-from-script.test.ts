@@ -8,6 +8,7 @@ import { registry } from '../ops/registry.ts';
 import { tsxProps } from '../ops/tsx-compile.ts';
 import { readTsx } from '../ops/tsx-nodes.ts';
 import { metaOf } from '../ops/tsx-meta.ts';
+import { sourceOf, stopsOf } from '../core/tsx-values.ts';
 import type { Report, Script } from '../ops/key-script.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -209,4 +210,101 @@ test('a moved start follows the element and a malformed stored formula stays ine
   await assert.rejects(f.run({ id: script.id }), /jump-1.y/);
   await f.apply({ id: script.id, detach: true });
   assert.deepEqual(await tsxProps(f.dir, rel, 'letter', 1.7), props);
+});
+
+test('the same jump stays editable as direct keys, a live control or a saved key script', async (t) => {
+  const plain = letter.replace(' start={0.5}', '');
+  const direct = fixture(plain);
+  const heightControl = fixture();
+  const live = fixture(plain);
+  const generated = fixture(plain);
+  const spec = { path: rel, element: 'progress', control: 0 };
+  const plan = () => registry.run('control_bake_target', spec, createContext(live.dir)) as Promise<{ before: string }>;
+  const check = async (f: ReturnType<typeof fixture>, height: number, start: number) => {
+    const errors = { y: 0, scaleY: 0 };
+    for (let frame = 0; frame < 60; frame++) {
+      const props = await tsxProps(f.dir, rel, 'letter', start + frame / 30);
+      assert.ok(Array.isArray(props), JSON.stringify(props));
+      const u = (frame - 6) / 30;
+      const arc = Math.max(0, 4 * u * (1 - u));
+      for (const attr of ['y', 'scaleY'] as const) {
+        const actual: number = Number(props.find((p) => p.name === attr)?.value);
+        const expected = attr === 'y' ? 540 - height * arc : 1 + 0.12 * arc;
+        const error = Math.abs(actual - expected);
+        assert.ok(error <= (arc === 0 ? 0 : script.outputs[attr].tolerance), `${attr} at ${frame}: ${actual} vs ${expected}`);
+        errors[attr] = Math.max(errors[attr], error);
+      }
+    }
+    return errors;
+  };
+  for (const height of [160, 240]) {
+    // This particular parabola has an exact two-segment cubic representation.
+    const curve = (base: number, peak: number) =>
+      sourceOf({
+        kind: 'keys',
+        numeric: true,
+        stops: [
+          { at: 0.2, value: base },
+          { at: 0.7, value: peak, ease: [1 / 3, 2 / 3, 2 / 3, 1] },
+          { at: 1.2, value: base, ease: [1 / 3, 0, 2 / 3, 1 / 3] },
+        ],
+      });
+    fs.writeFileSync(direct.file, direct.original.replace('{540}', curve(540, 540 - height)).replace('scaleY={1}', 'scaleY=' + curve(1, 1.12)));
+    const control = { element: 'progress', attr: 'value', type: 'slider', min: 0, max: 1, step: 0.01, scope: 'composition' };
+    const timed = (v: string) => `{t => { const phase = clamp(t - 0.2, 0, 1); return ${v} * 4 * phase * (1 - phase); }}`;
+    const timedLetter = heightControl.original
+      .replace('{"title":"J"}', JSON.stringify({ title: 'J', controls: [{ ...control, element: 'height', max: 300, step: 1 }] }))
+      .replace('<Text', `<Null id="height" value={${height}} /><Text`)
+      .replace('{540}', timed('540 - prop("height","value")'))
+      .replace('scaleY={1}', 'scaleY=' + timed('1 + 0.12'));
+    fs.writeFileSync(heightControl.file, timedLetter);
+    await check(heightControl, height, 0.5);
+    const link = (v: string) => `{t => { const phase = prop("progress","value"); return ${v} * 4 * phase * (1 - phase); }}`;
+    const linked = live.original
+      .replace('{"title":"J"}', JSON.stringify({ title: 'J', controls: [control] }))
+      .replace('<Text', '<Null id="progress" value={[{at:0.2,value:0},{at:1.2,value:1}]} /><Text')
+      .replace('{540}', link('540 - ' + height))
+      .replace('scaleY={1}', 'scaleY=' + link('1 + 0.12'));
+    fs.writeFileSync(live.file, linked);
+    await check(live, height, 0);
+    await registry.run('bake_control', { ...spec, before: (await plan()).before }, createContext(live.dir));
+    await assert.rejects(plan(), /No linked/);
+    await generated.apply(height === 160 ? { script } : { id: script.id, params: { height } });
+    for (const [name, f] of Object.entries({ direct, baked: live, generated })) {
+      const errors = await check(f, height, 0);
+      const node = readTsx(f.dir, rel).tree.root[0].children.find((n) => n.id === 'letter')!;
+      const keys = ['y', 'scaleY'].map((attr) => stopsOf(node.attrs[attr])!.length);
+      const beforeLanding = await tsxProps(f.dir, rel, 'letter', 35.5 / 30);
+      assert.ok(Array.isArray(beforeLanding));
+      const halfFrameY = beforeLanding.find((p) => p.name === 'y')?.value;
+      t.diagnostic(JSON.stringify({ name, height, keys, bytes: Buffer.byteLength(f.text()), errors, halfFrameY }));
+      const original = f.text();
+      fs.writeFileSync(f.file, original.replace('<Text', '<Text start={0.5}'));
+      await check(f, height, 0.5);
+      fs.writeFileSync(f.file, original);
+    }
+    await live.undo();
+    assert.equal(live.text(), linked);
+    fs.writeFileSync(live.file, linked.replace('<Text', '<Text start={0.5}'));
+    await assert.rejects(plan(), /composition clock/);
+  }
+  await generated.undo();
+  await check(generated, 160, 0);
+});
+
+test('keys follow a delayed layer at 29.97 fps on the composition frame grid', async () => {
+  const time = (frame: number) => (frame * 1001) / 30000;
+  const f = fixture(
+    `<Layer id="letters" start={${time(15)}} duration={2}>
+    <Text id="letter" text="J" y={540} size={100} color="#000000" />
+    <Draw id="draw" in={[ref("letter")]} /><Output id="out" in={ref("draw")} />
+  </Layer>`,
+    29.97,
+  );
+  await f.apply({ script: { ...script, element: 'jump/letters/letter', outputs: { y: { expr: 't => t < 0.7 ? 10 : 30', tolerance: 0 } } } });
+  for (let frame = 0; frame < 60; frame++) {
+    const props = await tsxProps(f.dir, rel, 'letter', time(15 + frame));
+    assert.ok(Array.isArray(props));
+    assert.equal(props.find((p) => p.name === 'y')?.value, frame < 6 || frame >= 36 ? 540 : frame < 21 ? 10 : 30, 'frame ' + frame);
+  }
 });
