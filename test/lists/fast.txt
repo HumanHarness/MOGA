@@ -123,6 +123,7 @@ test/feedback-share.test.ts
 test/feedback-state.test.ts
 test/feedback-targets.test.ts
 test/ffmpeg-run.test.ts
+test/file-manager.test.ts
 test/file-paths.test.ts
 test/files.test.ts
 test/film-allow.test.ts

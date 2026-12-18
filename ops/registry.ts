@@ -77,7 +77,8 @@ import { componentFiles, componentsDir, checkTag, readProjectComponents, compone
 import { listSites } from './sites.ts';
 import { prepareProxy } from './proxy.ts';
 import { listMedia, mediaKind, probeReference, readReferences, referenceFile } from './references.ts';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
+import { showInFileManager } from './file-manager.ts';
 import { filed, folderPath, folders, forget, KINDS, renamed, tagged as taggedItems } from './organize.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
 import { boundOf, listStyles, checkRule, writeRule, CODE_RULE_ID } from './taste.ts';
@@ -2465,19 +2466,12 @@ export const OPERATIONS: Operation[] = tsxRouted([
     writes: true,
     fr: 'FR4',
     description:
-      "Show a file in the system's file manager on the computer MOGA runs on, selected where the system can (Finder: open -R; Explorer: /select; elsewhere its folder opens): an exported video, a .moga file. path is absolute or relative to the project. Returns the path.",
+      "Show a file in the system's file manager on the computer MOGA runs on, selected where the system can (Finder: open -R; Explorer: /select; elsewhere its folder opens): an exported video, a .moga file. Tests, checks and runs with MOGA_UNATTENDED=1 open no window. path is absolute or relative to the project. Returns the path.",
     run: (ctx, i) => {
       const f = path.resolve(ctx.project.dir, i.path);
       if (!fs.existsSync(f)) throw new Error(`no such file: ${f}`);
-      const [cmd, args] =
-        process.platform === 'darwin'
-          ? ['open', ['-R', f]]
-          : process.platform === 'win32'
-            ? ['explorer.exe', [`/select,"${f}"`]]
-            : ['xdg-open', [path.dirname(f)]];
-      spawn(cmd, args, { detached: true, stdio: 'ignore', windowsVerbatimArguments: process.platform === 'win32' })
-        .on('error', () => {})
-        .unref();
+      // a test, a check or an agent's run opens no window on the person's screen (ops/file-manager.ts)
+      showInFileManager(f);
       return { path: f };
     },
   }),

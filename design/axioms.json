@@ -137,6 +137,7 @@
         "core/tsx-reader.ts",
         "ops/inbox.ts",
         "ops/projects.ts",
+        "ops/file-manager.ts",
         "core/project-info.ts",
         "ops/memory.ts",
         "ops/trash.ts",

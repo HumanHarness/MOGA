@@ -41,6 +41,7 @@ const mapping = process.argv.includes('--mapping');
 const theme = process.argv.includes('--dark') ? 'dark' : 'light';
 process.env.MOGA_HOME = path.join(run, 'home');
 process.env.MOGA_ANALYTICS = '0';
+process.env.MOGA_UNATTENDED = '1'; // the in-process server opens no Finder window (ops/file-manager.ts)
 fs.cpSync(path.join(repo, 'engine/fixture/projects/kiko'), dir, { recursive: true });
 const entryFile = path.join(dir, file);
 const driver = `export const meta = {"controls":[{"id":"wind","element":"drift","attr":"value","type":"slider","scope":"composition","min":0,"max":1,"step":0.01}]};`;

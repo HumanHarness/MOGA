@@ -19,6 +19,9 @@ import { parallelChecks, testGroups, runChecks, type CheckLane } from './check-p
 import { remaining, retryFiles } from './check-report.ts';
 import { testArgs, testFiles } from './tests.ts';
 
+// Nothing a check starts opens a Finder, Explorer or browser window on the person's screen (ops/file-manager.ts).
+process.env.MOGA_UNATTENDED = '1';
+
 const REPO = path.resolve(import.meta.dirname, '..');
 const all = process.argv.includes('--all');
 const files = all ? null : changedFiles();

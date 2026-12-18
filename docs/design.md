@@ -127,6 +127,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-reader.ts`
   - `ops/inbox.ts`
   - `ops/projects.ts`
+  - `ops/file-manager.ts`
   - `core/project-info.ts`
   - `ops/memory.ts`
   - `ops/trash.ts`
