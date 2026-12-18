@@ -20,6 +20,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     });
     await app.waitFor('id:rail-library', { timeout: 20000 });
     const shot = (name: string) => app.screenshot(out(`${name}-${colorScheme}`));
+    await shot('0-before');
     // step 1 presses the rail's switch: the library opens
     await app.waitFor('id:guide-step-step-1', { timeout: 30000 });
     await app.waitFor('id:library-drop', { timeout: 20000 });
