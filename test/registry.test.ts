@@ -296,6 +296,7 @@ test('/mcp is a stateless MCP server: read-only tools that answer from the publi
   assert.match(spec, /^# Motion components: the spec/);
   assert.match(spec, /<Composition blend="linear">.*blend="srgb"/s);
   assert.match(spec, /Particle copies in a MOGA TSX composition.*align="velocity".*opacityOverLife.*scaleOverLife.*p\.vx.*p\.vy.*motionBlurOff/s);
+  assert.match(spec, /Camera framing in MOGA TSX.*1× to 4×.*2×.*focusOn=\{ref\("subject"\)\}.*focusDistance/s);
   assert.match(spec, /Shape strokes in a MOGA TSX composition.*lineCap.*lineJoin.*miterLimit.*dash=.*dashOffset/s);
   assert.match(spec, /Trimming paths in a MOGA TSX composition.*trimStart.*trimEnd.*trimBy="length".*trimBy="parameter".*trimOffset=\{-0\.25\}.*<Trim>/s);
   assert.match(spec, /Text marks and paths in a MOGA TSX composition.*marks=.*pathOffset="50px".*baselineShift=.*pathOffset=\{0\.25\}/s);

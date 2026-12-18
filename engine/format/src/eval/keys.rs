@@ -152,6 +152,8 @@ pub struct Key {
     pub value: f64,
     /// how the segment arriving at this key goes
     pub ease: Ease,
+    /// Camera zoom interpolates ratios after easing when both ends are positive.
+    pub geometric: bool,
     pub mode: HandleMode,
     /// the incoming handle (towards the key before)
     pub input: Handle,
@@ -168,10 +170,25 @@ impl Key {
             at,
             value,
             ease,
+            geometric: false,
             mode: HandleMode::Auto,
             input: Handle::default(),
             out: Handle::default(),
             live: None,
+        }
+    }
+
+    fn between(&self, a: f64, b: f64, progress: f64) -> f64 {
+        if self.geometric && a > 0.0 && b > 0.0 {
+            if progress == 0.0 || a == b {
+                return a;
+            }
+            if progress == 1.0 {
+                return b;
+            }
+            a * (b / a).powf(progress)
+        } else {
+            a + (b - a) * progress
         }
     }
 
@@ -270,6 +287,9 @@ pub fn sample(keys: &[Key], t: f64) -> f64 {
     }
     // the segment that is running ends at the first key after t
     let i = keys.iter().rposition(|k| k.at <= t).unwrap_or(0);
+    if keys[i].geometric && t == keys[i].at {
+        return keys[i].value;
+    }
     let j = if i + 1 < keys.len() {
         i + 1
     } else if i > 0 && matches!(keys[i].ease, Ease::Spring { .. }) {
@@ -288,10 +308,17 @@ pub fn sample(keys: &[Key], t: f64) -> f64 {
         Ease::Spring { k, z } => spring(t - a.at, *k, *z),
         Ease::Smooth | Ease::Bezier => {
             let (out, input) = handles(keys, j, b.ease == Ease::Smooth);
-            return bezier_segment(a, b, out, input, t);
+            let v = bezier_segment(a, b, out, input, t);
+            if !b.geometric || a.value <= 0.0 || b.value <= 0.0 {
+                return v;
+            }
+            if a.value == b.value {
+                return a.value;
+            }
+            (v - a.value) / (b.value - a.value)
         }
     };
-    a.value + (b.value - a.value) * p
+    b.between(a.value, b.value, p)
 }
 
 /// The value of keys that may be live at `t`: each live key takes the value `resolve(index, t)` has on this frame,
@@ -304,6 +331,12 @@ pub fn sample_live(keys: &[Key], t: f64, resolve: &dyn Fn(u32, f64) -> f64) -> f
     }
     let at = |k: &Key| k.live.map_or(k.value, |i| resolve(i, t));
     let i = keys.iter().rposition(|k| k.at <= t);
+    if let Some(i) = i
+        && keys[i].geometric
+        && t == keys[i].at
+    {
+        return at(&keys[i]);
+    }
     let shaped = i.filter(|&i| {
         i + 1 < keys.len()
             && (keys[i].live.is_some() || keys[i + 1].live.is_some())
@@ -339,7 +372,7 @@ pub fn sample_live(keys: &[Key], t: f64, resolve: &dyn Fn(u32, f64) -> f64) -> f
         t,
     );
     let (from, to) = (at(a), at(b));
-    from + (to - from) * p
+    b.between(from, to, p)
 }
 
 /// How long past the last key a spring that arrives there is integrated before it counts as settled.

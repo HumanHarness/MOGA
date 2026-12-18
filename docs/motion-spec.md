@@ -335,6 +335,32 @@ An intervening group without both dimensions inherits that frame. If no group su
 the composition. A 400 × 300 group at (100, 100) puts the centre at (200, 150) locally, or (300, 250) in the
 composition. `clip` only cuts off what lies outside the box.
 
+Between positive `zoom` keys the camera multiplies by equal ratios for equal steps of eased progress.
+From 1× to 4× over two seconds with linear easing, the zoom at one second is 2×. A 100 px wide subject
+at life size then spans 200 px. Keys keep their exact values. A segment with a zero endpoint uses ordinary
+numeric interpolation. Key times start when the camera starts.
+
+Use `focusOn={ref("subject")}` to keep a moving element sharp with a nonzero `aperture`. The camera
+measures the subject's centre along its view axis every frame. This leaves its aim unchanged. Choose
+either `focusOn` or `focusDistance` in pixels. For a pull between two subjects, key `focusDistance`
+with `depthOf("a")` and `depthOf("b")`.
+
+```tsx
+<Camera
+  id="cam"
+  x={320}
+  y={180}
+  lens={600}
+  zoom={[
+    { at: 0, value: 1 },
+    { at: 2, value: 4 },
+  ]}
+  aperture={24}
+  focusOn={ref("subject")}
+/>
+<Rect id="subject" x={320} y={180} z={t => 100 * (t - 1)} w={100} h={60} fill="#fff" />
+```
+
 ## 9. Gradient paints in MOGA TSX
 
 In a TSX composition, `fill`, `stroke` and `Text.color` accept CSS `linear-gradient(…)` and `radial-gradient(…)`.

@@ -23,6 +23,12 @@ Ask the agent for a shot that flies through depth, or edit the camera from the C
    In the inner group put a `<Camera>` and an 80 × 80 red square, both at (200, 150). Check a still at frame 0 with
    and without `lens={600}`. The square should be centred at (300, 250) in both. Remove `clip` and check again.
    The engine tests in `engine/format/tests/camera_frame.rs` also check a turned camera and fixed elements.
+6. In a 640 × 360 TSX composition at 30 fps, centre a camera and a 100 × 60 rectangle at (320, 180).
+   Key `zoom={[{at:0,value:1},{at:2,value:4}]}`. At frames 0, 30 and 60 check widths of 100, 200 and 400 px
+   against the camera rig, value and box probes. Delay the camera inside a group and repeat on its own clock.
+7. Add `lens={600} aperture={40} focusOn={ref("subject")}` and move the subject in depth. Compare its edges
+   to the sharp frame with aperture zero and turn the camera to check view-axis distance. Check the compiler
+   rejects a missing subject, a cycle and a simultaneous `focusDistance`. Run `cargo test --manifest-path engine/Cargo.toml -p moga-format --test camera_frame` and `cargo test --manifest-path engine/Cargo.toml --test camera_focus`.
 
 ## Gotchas
 
