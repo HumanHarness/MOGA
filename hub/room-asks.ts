@@ -154,7 +154,26 @@ export class RoomAsks {
         await this.put(waiting);
         item = waiting;
       }
-      out.push({ to: resend || lapsed ? 'all' : copy, msg: this.told(item, connected) });
+      // its home device is here again: every copy hears it is online (they were told it was away)
+      out.push({ to: resend || lapsed || mine === ask.home.id ? 'all' : copy, msg: this.told(item, connected) });
+    }
+    return out;
+  }
+
+  /** A device's last copy left the room: every copy hears that the asks for it wait on a device that is away. */
+  left(device: string, online: (device: string) => boolean): Out[] {
+    if (online(device)) return [];
+    return [...this.asks.values()].filter((a) => a.home.id === device).map((a) => ({ to: 'all', msg: this.told(a, false) }));
+  }
+
+  /** Leases whose holder has been away LEASE_MS end (lapse): looked at with every ask message, as the room keeps no
+   * alarm of its own for them (a hello of the holder's device ends them too: pending). */
+  private async expire(online: (device: string) => boolean): Promise<Out[]> {
+    const out: Out[] = [];
+    for (const a of this.asks.values()) {
+      const t = a.taken;
+      if (a.state === 'taken' && t && !online(t.device) && Date.now() - t.at > LEASE_MS)
+        out.push({ to: 'all', msg: this.told(await this.lapse(a), online(a.home.id)) });
     }
     return out;
   }
@@ -176,14 +195,15 @@ export class RoomAsks {
     await this.put({ ...a, acted: true, commits: [...(a.commits ?? []), { rev, ...(commits.length ? { commits } : {}) }].slice(-LANDED) });
   }
 
-  /** In one turn: the asker is still a member, its copy edits (when joined), and the home copy edits. */
-  private async verify(a: Waiting, copy: string, peer: Peer): Promise<LeaseWhy | null> {
+  /** In one turn: the asker is still a member, its copy edits (when joined), and the home copy edits. retry: the
+   * membership service could not say (a transient error is never a refusal: the copy asks again). */
+  private async verify(a: Waiting, copy: string, peer: Peer): Promise<LeaseWhy | 'retry' | null> {
     if (peer.reads?.(copy)) return 'home';
     if (a.from && peer.reads?.(a.from)) return 'access';
     if (a.requester && this.store.access) {
       this.store.access.begin();
       const member = await this.store.access.member(a.requester.space, a.requester.user).catch(() => null);
-      if (member === null) return 'home';
+      if (member === null) return 'retry';
       if (!member) return 'access';
     }
     return null;
@@ -196,6 +216,18 @@ export class RoomAsks {
     m: Extract<ToRoom, { t: 'ask' | 'done' | 'turn' | 'stop' | 'take' | 'check' | 'confirm' | 'giveup' }>,
     online: (device: string) => boolean,
     peer: Peer = {},
+  ): Promise<Out[]> {
+    const ended = await this.expire(online);
+    return [...ended, ...(await this.answer(copy, who, space, m, online, peer))];
+  }
+
+  private async answer(
+    copy: string,
+    who: Who,
+    space: string | null,
+    m: Extract<ToRoom, { t: 'ask' | 'done' | 'turn' | 'stop' | 'take' | 'check' | 'confirm' | 'giveup' }>,
+    online: (device: string) => boolean,
+    peer: Peer,
   ): Promise<Out[]> {
     const back = (msg: FromRoom) => [{ to: copy, msg }];
     const said = this.copies.get(copy);
@@ -252,6 +284,7 @@ export class RoomAsks {
           { to: 'all', msg: { t: 'done', id: a.id } },
         ];
       }
+      if (why === 'retry') return back(retry);
       if (why) return back({ t: 'lease', id: a.id, why });
       const epoch = (a.epoch ?? 0) + 1;
       const taken: Waiting = {
@@ -279,6 +312,7 @@ export class RoomAsks {
           { to: 'all', msg: { t: 'done', id: a.id } },
         ];
       }
+      if (why === 'retry') return back(retry);
       if (why) return back({ t: 'lease', id: a.id, why });
       // a tool runs now: from here on its outcome is not nothing
       if (!a.acted) await this.put({ ...a, acted: true });

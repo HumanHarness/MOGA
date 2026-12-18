@@ -80,8 +80,14 @@ export type LiveSyncOptions = {
   /** Runs fn while no other operation changes the project (history.exclusiveDir); tests run it at once. */
   lock?: <T>(fn: () => T) => Promise<T>;
   /** Where the change about to be sent came from (this device, the commits it carries); asked inside the lock, once
-   * per message sent. */
-  origin?: () => Origin | undefined;
+   * per message sent. files: the change's files when it carries only some of what changed here (an ask's run and the
+   * person's own edits go apart): only the commits that touched them. */
+  origin?: (files?: string[]) => Origin | undefined;
+  /** While a chat ask from another device runs here: which of these changed files a person (or another conversation)
+   * changed with an operation of their own and the run did not touch since (history says whose each file's last
+   * change is). They go to the room as theirs, outside the run's lease, and stay when the run's result is set aside
+   * (sync.md#chats); anything else that changed meanwhile is the run's. */
+  theirs?: (chat: string, files: string[]) => Set<string>;
   /** Records another copy's change in this project's history, inside the lock: `from` is where it came from, absent
    * for the room's own project taken in whole. */
   commit?: (from: Origin | undefined, superseded?: Commit['superseded']) => void;

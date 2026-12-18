@@ -627,8 +627,8 @@ export class Chats {
     reports?: Message['reports'];
     /** While a turn runs: wait for a turn of its own instead of steering the one running. */
     queue?: boolean;
-    /** The id the person's message keeps (another device's ask: its id). A conversation that has it already answers
-     * that message, and runs no turn for it again (sync.md#chats). */
+    /** The id the person's message keeps (another device's ask: its id). A conversation that answered it already
+     * answers that reply, and runs no turn for it again (sync.md#chats). */
     message?: string;
   }): Promise<{ chat: Chat; reply: Message }> {
     // an orchestrator takes one message at a time: the next waits for the turn in flight (it is short: it hands out)
@@ -638,13 +638,13 @@ export class Chats {
       return this.send(i);
     }
     const had = i.message ? (this.held.running(i.chat) ?? this.get(i.chat)) : undefined;
-    const again = had && answered(had.messages, i.chat, i.message);
+    const again = had && answered(had.messages, i.chat, i.message, !!this.held.running(i.chat), (r) => this.live.get(i.chat)?.reply === r);
     if (again) return { chat: had, reply: again };
     // under the lock (history.checkpointLocked), and before what follows, which runs in one go
     const checkpoint = await versions.checkpointLocked(this.project);
     const held = this.held.running(i.chat);
     if (held) {
-      const m = this.held.add(held, userMessage(i), !!i.queue);
+      const m = this.held.add(held, userMessage(i, held.messages), !!i.queue);
       this.save(held);
       return { chat: held, reply: m };
     }
@@ -664,7 +664,7 @@ export class Chats {
     const engine = ENGINES[c.engine];
     const ok = engine.available(c.provider);
     if (!ok.ok) throw new Error(`${engine.label} is not available: ${ok.detail}`);
-    const user = userMessage(i);
+    const user = userMessage(i, c.messages);
     const on = user.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
     // an engine goes on from the conversation as the model last read it (an api engine's transcript, prefix cached; a
     // session engine's resumed session): the composition's index once, then only what changed since the agent last

@@ -122,9 +122,17 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
         onclose: null,
         onerror: null,
         close: () => {
-          if (!sockets.has(id)) return;
+          const was = sockets.get(id);
+          if (!was) return;
           sockets.delete(id);
           setTimeout(() => s.onclose?.(), 0);
+          // as Room.webSocketClose: the asks waiting for its device hear it is away, if no copy of it is left
+          const device = was.device;
+          if (was.joined && device)
+            chain = chain.then(async () => {
+              const here = (d: string) => [...sockets.values()].some((x) => x.joined && x.device === d);
+              for (const { msg } of await core.left(device, here)) for (const x of sockets.values()) if (x.joined) deliver(x.s, msg);
+            });
         },
         send: (text) => {
           const m = JSON.parse(text) as ToRoom;

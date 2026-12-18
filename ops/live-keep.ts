@@ -101,10 +101,10 @@ export class CopyKeep {
   // Keep font sheets with their faces and snapshot repairs together. Other media follow the documents
   // in the next change, carrying the same attribution when no new commit was made meanwhile.
   private later?: Origin;
-  batch(all: Change[], o: LiveSyncOptions, recover: Set<string>) {
+  batch(all: Change[], o: LiveSyncOptions, recover: Set<string>, files?: string[]) {
     const bytes = (c: Change) => 'value' in c && isBytes(c.value) && !!o.media && !projectFont(c.file) && !recover.has(c.file);
     const changes = all.some(bytes) && !all.every(bytes) ? all.filter((c) => !bytes(c)) : all;
-    let from = changes.length ? o.origin?.() : undefined;
+    let from = changes.length ? o.origin?.(files) : undefined;
     if (from && !from.commits?.length && this.later) from = this.later;
     this.later = changes.length < all.length ? from : undefined;
     return { changes, from };

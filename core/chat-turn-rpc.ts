@@ -93,7 +93,7 @@ export const chatTurnInputs = {
       message: {
         type: 'string',
         description:
-          "The id the message keeps. A conversation that already has a message with it answers that message's reply and runs no turn (a request from another device delivered again).",
+          'The id the message keeps. A conversation that already answered a message with it (a finished reply) answers that reply and runs no turn (a request from another device delivered again); one left unanswered by a process that stopped runs again.',
       },
       confirm: {
         type: 'string',

@@ -15,7 +15,6 @@ import {
   type Device,
   type Files,
   type Landed,
-  type LeaseWhy,
   type Origin,
 } from '../core/sync-patch.ts';
 import { fingerprint, thisDevice } from './device.ts';
@@ -44,6 +43,8 @@ import { checkedPath } from './branch-migrate.ts';
 import { onWritten, WRITTEN } from './write-signal.ts';
 import { putBackKept, restorable } from './live-over.ts';
 import { LiveSync, type Agreed, type CopyRecord, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
+import type { Refusal } from './live-asks.ts';
+import { theirEdits } from './live-fence.ts';
 import { presenceLink, type PresenceLink } from './presence-live.ts';
 import { dropFramesOfGoneNotes } from './note-frame-files.ts';
 import { keptLink, linkOf, markUnmade, moveLink, unmade, type LinkState } from './project-link.ts';
@@ -173,14 +174,16 @@ export function liveAsk(
     if (!sync.asks.confirm(doubt.id)) throw unknownOutcome(doubt);
     if (!String(input.text ?? '').trim()) return { confirmed: doubt.id };
   }
-  if (!chat.home || chat.home.id === thisDevice().id || !HOME_ENGINES.has(engine)) return { carried: sync.takeBack(chat.id) };
+  if (!chat.home || chat.home.id === thisDevice().id || !HOME_ENGINES.has(engine)) return { carried: sync.asks.takeBack(chat.id) };
   const { stream: _stream, background: _background, confirm: _confirm, ...rest } = input;
   return { ask: sync.ask(chat.id, chat.home, rest) };
 }
 /** Why a tool of a turn running another device's ask may not run, as the agent reads it (its turn stops). */
-const GATE_WORDS: Record<LeaseWhy, string> = {
+const GATE_WORDS: Record<Refusal, string> = {
   access: 'stopped: the person who sent this request may no longer edit this project',
-  home: 'stopped: this device may not edit the project now, or its room could not be reached to confirm the request still holds',
+  home: 'stopped: this device may not edit the project now',
+  unreached:
+    'stopped: the project room could not be reached for 30 s to confirm the request still holds; what was done so far is kept and goes to the room once back',
   gone: 'stopped: this request was withdrawn',
   cancelled: 'stopped: this request was cancelled',
   stale: 'stopped: another device has taken this request over',
@@ -211,8 +214,8 @@ function unknownOutcome(doubt: { id: string; commits: Landed[] }) {
 /** A person gives up on a chat's message whose home went silent, or whose outcome is unknown: false when there is none. */
 export function liveAbandon(dir: string, chat: string): boolean {
   const sync = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync;
-  const doubt = sync?.asks.unknown(chat);
-  return !!doubt && sync!.asks.abandon(doubt.id);
+  const stuck = sync?.asks.stuck(chat);
+  return !!stuck && sync!.asks.abandon(stuck);
 }
 /** What get_chat says of a chat's message with an unknown outcome. */
 export function liveUnknown(dir: string, chat: string): { waiting: string; state: 'unknown'; commits: Landed[] } | undefined {
@@ -229,7 +232,7 @@ export function liveStop(dir: string, chat: { id: string; engine: string; home?:
 /** A chat as this copy shows it, with what waits for its home device and the turn running elsewhere. */
 export function liveShow<C extends { id: string; messages: unknown[] }>(dir: string, chat: C): C {
   const sync = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync;
-  return sync ? (sync.show(chat as never) as C) : chat;
+  return sync ? (sync.asks.show(chat as never) as C) : chat;
 }
 
 /** Told when another copy's change was written into a project here. */
@@ -386,6 +389,7 @@ function begin(dir: string, room: string): LiveSync {
   const keep = view ? undefined : host.keep;
   /** The last commit here whose change was sent (or that came from the room). */
   let sent: string | null = kept?.through ?? history.head(project)?.id ?? null;
+  const told = new Set<string>();
   /** Writes why a file is only here on its entry, as an operation would (under the project's lock), and sends it. */
   const say = async (rel: string, upload: MediaUpload | null) => {
     if (await history.exclusiveAfter(dir, () => setUpload(dir, rel, upload))) sync.noteWrite(path.join(dir, 'library', 'media.json'));
@@ -404,12 +408,19 @@ function begin(dir: string, room: string): LiveSync {
     run: (chat, input, id) => asks.run(dir, chat, input, id),
     stop: (chat) => asks.stop(dir, chat),
     onChat: (chat) => heard.forEach((f) => f(path.resolve(dir), `chats/${chat}.json`)),
-    origin: () => {
-      // the commits made here since the last message: whose they are travels with the change
-      const commits = history.commitsAfter(project, sent).filter((c) => !c.synced && c.op !== 'start');
-      sent = history.head(project)?.id ?? sent;
+    origin: (files) => {
+      // the commits made here since the last message: whose they are travels with the change; with files, only those
+      // that touched them (the rest go with the change that carries their files)
+      const after = history.commitsAfter(project, sent).filter((c) => !c.synced && c.op !== 'start' && !told.has(c.id));
+      const commits = files ? after.filter((c) => c.changes.some((x) => files.includes(x.path))) : after;
+      for (const c of commits) told.add(c.id);
+      if (commits.length === after.length) {
+        sent = history.head(project)?.id ?? sent;
+        told.clear();
+      }
       return { device: thisDevice(), commits: commits.map((c) => ({ op: c.op, message: c.message, author: c.author })) };
     },
+    theirs: (chat, files) => theirEdits(project, chat, files),
     commit: (from, superseded) => {
       // a copy that has no history yet (one that just joined) starts it with the project as it came, so what changes
       // from here on is recorded, with its device

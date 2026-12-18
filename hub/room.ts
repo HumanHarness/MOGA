@@ -164,6 +164,13 @@ export class RoomCore {
     return run;
   }
 
+  /** A device's last copy left (its socket closed): the asks waiting for it are told as away (room-asks.ts left). */
+  left(device: string, online: (device: string) => boolean): Promise<Out[]> {
+    const run = this.turn.then(async () => (await this.load(), this.asks.left(device, online)));
+    this.turn = run.catch(() => {});
+    return run;
+  }
+
   private async answer(copy: string, who: Who | null, m: ToRoom, online: (device: string) => boolean, peer: Peer): Promise<Out[]> {
     await this.load();
     const back = (msg: FromRoom) => [{ to: copy, msg }];
@@ -784,6 +791,9 @@ export class Room {
         for (const s of joined) if (await this.access.admitted(s, s.deserializeAttachment() as Attachment)) s.send(gone);
       }
       if (!x.read) await this.promote();
+      // the asks waiting for its device hear that it is away, if no copy of it is left
+      const here = (d: string) => joined.some((s) => (s.deserializeAttachment() as Attachment).device === d);
+      if (x.device) await this.fanOut(await this.core.left(x.device, here));
     });
   }
 }

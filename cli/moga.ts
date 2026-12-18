@@ -7,6 +7,7 @@ import { findProject } from '../ops/project.ts';
 import type { Context } from '../ops/context.ts';
 import { createContext } from '../ops/context.ts';
 import { asks, host as liveHost, isLive, keepLive } from '../ops/live-sync.ts';
+import { runAsk } from '../agent/ask-turn.ts';
 import { writeFileAtomic } from '../ops/write-atomic.ts';
 import { createHandler, listen, servedProjects, withProjects } from '../server/http.ts';
 import { endPages } from '../server/pages.ts';
@@ -200,9 +201,15 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
       if (!askers.has(d)) askers.set(d, { ...createContext(d, { opened: true }), surface: 'cli' as const });
       return askers.get(d)!;
     };
-    // the ask's id is the person's message's: a conversation that has it already runs no turn for it again
-    asks.run = async (dir, chat, input, id) =>
-      void (await registry.run('chat_send', { ...input, chat, queue: true, ...(id ? { message: id } : {}) }, askerOf(dir)));
+    // the ask's id is the person's message's: a conversation that answered it already runs no turn for it again; queued
+    // behind a turn running in the chat, it is done once its own turn ended (agent/ask-turn.ts runAsk)
+    asks.run = (dir, chat, input, id) =>
+      runAsk(
+        (i) => registry.run('chat_send', { ...i, chat }, askerOf(dir)),
+        () => askerOf(dir).chats.get(chat),
+        input,
+        id,
+      );
     asks.stop = (dir, chat) => void askerOf(dir).chats.stop(chat);
     // this computer's one copy of each project keeps who it is to its room across a restart (sync.md#reconnect)
     liveHost.keep = async (file, text) => writeFileAtomic(file, text);

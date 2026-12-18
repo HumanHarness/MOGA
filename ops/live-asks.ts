@@ -29,14 +29,26 @@ type AskLink = {
   fence: (ask: Ask, why: LeaseWhy, landed: Landed[]) => Promise<void>;
 };
 
-type Known = { ask: Ask; online: boolean; state?: AskState; taken?: { copy: string; epoch: number }; acted?: true; commits?: Landed[] };
-type Running = { ask: Ask; complete: boolean; epoch?: number; lost?: LeaseWhy; landed: Landed[]; checked?: number; checks: number };
+type Known = {
+  ask: Ask;
+  online: boolean;
+  state?: AskState;
+  taken?: { copy: string; epoch: number };
+  acted?: true;
+  commits?: Landed[];
+  confirmed?: number;
+};
+type Running = { ask: Ask; complete: boolean; epoch?: number; confirmed?: number; lost?: LeaseWhy; landed: Landed[]; checked?: number; checks: number };
+/** Why a tool may not run: the room refused or ended the lease (LeaseWhy), or the room could not be reached to ask
+ * within CHECK_WAIT_MS (unreached: the lease is not lost, and the run's changes still go under it once back). */
+export type Refusal = LeaseWhy | 'unreached';
 
 /** A tool check the room answered stays good this long (ms) and for this many tools, within the same lease. */
 const CHECK_FRESH_MS = 20_000;
 const CHECK_REUSE = 8;
-/** How long a tool waits for the room's answer before the turn stops (ms). */
-const CHECK_WAIT_MS = 30_000;
+/** How long a tool waits for the room's answer, offline or not, before it is refused as unreached (ms): a check that
+ * waits is sent again each time this copy joins the room again. */
+export const CHECK_WAIT_MS = 30_000;
 
 export class LiveAsks {
   private o: LiveSyncOptions;
@@ -60,8 +72,11 @@ export class LiveAsks {
   private finished = new Set<string>();
   /** Each chat's turn as it grows on the copy running it, heard from the room. */
   private streams = new Map<string, unknown>();
-  /** Tool checks waiting on the room's answer. */
-  private checks = new Map<string, (why: LeaseWhy | null) => void>();
+  /** Tool checks waiting on the room's answer: the lease they ask about, and what hears the answer. */
+  private checks = new Map<string, { epoch: number; done: (why: Refusal | null) => void }>();
+  /** Asks a person gave up on while their holder was silent with nothing done under them: cancelled once the room has
+   * them waiting again (abandon). */
+  private dropping = new Set<string>();
   /** The room said its asks without a state: a room from before leases. */
   legacy = false;
 
@@ -115,13 +130,20 @@ export class LiveAsks {
     this.link.send({ t: 'confirm', id });
     return true;
   }
-  /** A person gives up on an ask: one whose home went silent after taking it becomes unknown (or waits again); one
-   * whose outcome is unknown is let go. */
+  /** An ask of this chat a person may give up on: its outcome is unknown, or its home went silent after taking it. */
+  stuck(chat: string): string | undefined {
+    return [...this.asks.values()].find((k) => k.ask.chat === chat && (this.uncertain(k) || (k.state === 'taken' && !k.online)))?.ask.id;
+  }
+  /** A person gives up on an ask: one whose home went silent after taking it becomes unknown when something was done
+   * under it, else it waits again and is then cancelled (nothing ran: stopping it is what the person asked); one whose
+   * outcome is unknown is let go. */
   abandon(id: string): boolean {
     const k = this.asks.get(id);
     if (!k || !this.link.live()) return false;
-    if (k.state === 'taken' && !k.online) this.link.send({ t: 'giveup', id });
-    else this.link.send({ t: 'done', id });
+    if (k.state === 'taken' && !k.online) {
+      if (!k.acted) this.dropping.add(id);
+      this.link.send({ t: 'giveup', id });
+    } else this.link.send({ t: 'done', id });
     return true;
   }
 
@@ -202,6 +224,14 @@ export class LiveAsks {
         }
         this.finished.delete(m.ask.id);
       }
+      // given up on with nothing done under it: back to waiting, so the person's stop cancels it now
+      if (this.dropping.has(m.ask.id) && m.state !== 'taken') {
+        this.dropping.delete(m.ask.id);
+        if (m.state === 'waiting' && this.link.live()) {
+          this.link.send({ t: 'done', id: m.ask.id });
+          return;
+        }
+      }
       this.asks.set(m.ask.id, {
         ask: m.ask,
         online: m.online,
@@ -209,6 +239,7 @@ export class LiveAsks {
         ...(m.taken ? { taken: m.taken } : {}),
         ...(m.acted ? { acted: m.acted } : {}),
         ...(m.commits ? { commits: m.commits } : {}),
+        ...(m.confirmed ? { confirmed: m.confirmed } : {}),
       });
       const r = this.running;
       // the lease this copy runs under is not the room's now
@@ -223,11 +254,11 @@ export class LiveAsks {
       const k = this.asks.get(m.id);
       if (!k || this.finished.has(m.id) || this.running) return;
       this.asks.set(m.id, { ...k, state: 'taken', taken: { copy: m.by, epoch: m.epoch } });
-      this.start(k.ask, m.epoch);
+      this.start(k.ask, m.epoch, k.confirmed);
       return;
     }
     if (m.t === 'checked') {
-      this.checks.get(m.id)?.(null);
+      this.checks.get(m.id)?.done(null);
       return;
     }
     if (m.t === 'lease') {
@@ -241,7 +272,7 @@ export class LiveAsks {
         }
         return;
       }
-      this.checks.get(m.id)?.(m.why);
+      this.checks.get(m.id)?.done(m.why);
       if (this.running?.ask.id === m.id) this.lose(m.why);
       return;
     }
@@ -287,7 +318,7 @@ export class LiveAsks {
     if (r.lost && r.lost !== 'gone') return;
     const first = !r.lost;
     r.lost = why;
-    for (const [id, f] of this.checks) if (id === r.ask.id) f(why);
+    this.checks.get(r.ask.id)?.done(why);
     if (first) this.o.stop?.(r.ask.chat);
   }
 
@@ -296,14 +327,20 @@ export class LiveAsks {
     const r = this.running;
     return r && r.epoch !== undefined && !r.lost ? { ask: r.ask.id, epoch: r.epoch } : undefined;
   }
+  /** The chat of the ask running here under a lease (lost or not), until its end is told. */
+  runs(): string | undefined {
+    return this.running?.epoch === undefined ? undefined : this.running.ask.chat;
+  }
   /** The run in progress lost its lease: what changes here is kept aside once it ends, not sent. */
   fencing(): boolean {
     return !!this.running?.lost;
   }
 
   /** Before a tool of the turn running in this chat: null when it may run (the room says the lease holds and its asker
-   * may still edit, or said so a moment ago), else why not. Undefined when no ask of this chat runs here. */
-  gate(chat: string): ((tool: string) => Promise<LeaseWhy | null>) | undefined {
+   * may still edit, or said so a moment ago), else why not. Undefined when no ask of this chat runs here. Offline, the
+   * check waits for this copy to join again (sent again then) up to CHECK_WAIT_MS: a network drop is never a refusal,
+   * only the room's answer is (formal/agent/Takeover.tla Drop). */
+  gate(chat: string): ((tool: string) => Promise<Refusal | null>) | undefined {
     const r = this.running;
     if (!r || r.ask.chat !== chat || r.epoch === undefined) return undefined;
     return async () => {
@@ -312,20 +349,20 @@ export class LiveAsks {
         r.checks++;
         return null;
       }
-      const why = await new Promise<LeaseWhy | null>((resolve) => {
-        const timer = setTimeout(() => done('home'), CHECK_WAIT_MS);
-        const done = (w: LeaseWhy | null) => {
+      const why = await new Promise<Refusal | null>((resolve) => {
+        const timer = setTimeout(() => done('unreached'), CHECK_WAIT_MS);
+        const done = (w: Refusal | null) => {
           clearTimeout(timer);
-          this.checks.delete(r.ask.id);
+          if (this.checks.get(r.ask.id)?.done === done) this.checks.delete(r.ask.id);
           resolve(w);
         };
-        this.checks.get(r.ask.id)?.('home');
-        this.checks.set(r.ask.id, done);
+        this.checks.get(r.ask.id)?.done('unreached');
+        this.checks.set(r.ask.id, { epoch: r.epoch!, done });
         if (this.link.live()) this.link.send({ t: 'check', id: r.ask.id, epoch: r.epoch! });
-        else done('home');
       });
-      if (why) this.lose(why);
-      else {
+      // unreached: this tool does not run, the lease stays (what ran under it goes to the room once back)
+      if (why && why !== 'unreached') this.lose(why);
+      else if (!why) {
         r.checked = Date.now();
         r.checks = 1;
       }
@@ -341,6 +378,8 @@ export class LiveAsks {
     this.streams.clear();
     this.taking = undefined;
     this.flush();
+    // a tool's check that waited while this copy was away (or whose answer the dropped socket lost) is asked again
+    if (this.link.live()) for (const [id, c] of this.checks) this.link.send({ t: 'check', id, epoch: c.epoch });
     for (const chat of chats) this.o.onChat?.(chat);
   }
 
@@ -380,7 +419,7 @@ export class LiveAsks {
       if (ask.home.id !== me || this.finished.has(ask.id) || this.link.kept().hasRun(ask.id)) continue;
       // the lease this process holds (its taken answer was lost on a dropped socket): it goes on under it
       if (k.state === 'taken' && k.taken?.copy === this.link.you()) {
-        this.start(ask, k.taken.epoch);
+        this.start(ask, k.taken.epoch, k.confirmed);
         return;
       }
       if (k.state === 'taken' || k.state === 'unknown') continue;
@@ -395,15 +434,17 @@ export class LiveAsks {
     }
   }
 
-  private start(ask: Ask, epoch: number | undefined) {
-    const run: Running = { ask, complete: false, landed: [], checks: 0, ...(epoch !== undefined ? { epoch } : {}) };
+  private start(ask: Ask, epoch: number | undefined, confirmed?: number) {
+    const run: Running = { ask, complete: false, landed: [], checks: 0, ...(epoch !== undefined ? { epoch } : {}), ...(confirmed ? { confirmed } : {}) };
     this.running = run;
     void this.runAsk(run);
   }
 
   private async runAsk(run: Running) {
     try {
-      await this.o.run!(run.ask.chat, run.ask.input, run.ask.id);
+      // the person's message keeps the ask's id; a run they confirmed after an unknown outcome is a message of its own
+      // (the first one's conversation stays as it was), so it is never taken for that one already answered
+      await this.o.run!(run.ask.chat, run.ask.input, run.confirmed ? `${run.ask.id}-r${run.confirmed}` : run.ask.id);
     } catch {}
     this.link.finished(() => {
       run.complete = true;
