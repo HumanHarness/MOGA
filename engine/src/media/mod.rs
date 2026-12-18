@@ -424,6 +424,19 @@ pub struct Timing {
     pub end: f64,
 }
 
+impl Timing {
+    /// Frames a second, on average over the clip (30 when it cannot say).
+    pub fn rate(&self) -> f64 {
+        let n = self.times.len() as f64;
+        let span = self.end - self.times.first().copied().unwrap_or(0.0);
+        if n > 0.0 && span > 0.0 {
+            n / span
+        } else {
+            30.0
+        }
+    }
+}
+
 /// One open video clip, decoded by a platform's own decoder.
 pub trait Decoder {
     fn timing(&self) -> &Timing;

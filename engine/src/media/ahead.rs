@@ -274,6 +274,11 @@ pub(super) struct Reader {
     pub read_ms: f64,
     /// how many frames decode at once
     pub workers: usize,
+    /// The frame a catch-up sent the decoder to and when ([`Reader::live`]), until it comes back.
+    catching: Option<(usize, Instant)>,
+    /// How long a catch-up takes until its frame is back, in milliseconds: a moving average like `read_ms`; 0 until
+    /// one has.
+    catch_up_ms: f64,
     /// the decode threads, joined when the reader goes: a clip's decoder is freed before anything it uses (a shared
     /// hardware device, the libraries themselves as the process exits)
     threads: Vec<std::thread::JoinHandle<()>>,
@@ -322,6 +327,8 @@ impl Reader {
             base: Vec::new(),
             read_ms: 0.0,
             workers,
+            catching: None,
+            catch_up_ms: 0.0,
             threads,
         }
     }
@@ -637,20 +644,37 @@ impl Reader {
             first = index;
             self.forward = index;
         }
-        let ready = self
-            .ready
-            .range(first..=index)
-            .next_back()
+        // a catch-up lands ahead of the clock (below): until the clock reaches it the picture before stays
+        let ready = (first <= index)
+            .then(|| self.ready.range(first..=index).next_back())
+            .flatten()
             .map(|(&i, p)| (i, p.clone()));
         let at = ready.as_ref().map_or(first, |p| p.0);
         if ready.is_some() {
             self.shown(at);
             self.let_go(at);
         }
+        if let Some((target, since)) = self.catching
+            && (self.ready.contains_key(&target) || at >= target)
+        {
+            let ms = since.elapsed().as_secs_f64() * 1000.0;
+            self.catch_up_ms = if self.catch_up_ms > 0.0 {
+                0.8 * self.catch_up_ms + 0.2 * ms
+            } else {
+                ms
+            };
+            self.catching = None;
+        }
         // Rejoin the clock only once per full forward run, never while the last seek is in flight.
         let catch_up = index > at + FORWARD && at >= first + FORWARD;
         if catch_up {
-            first = index;
+            // Where the clock will be once the decoder is back from its seek, not where it is now: rejoining at
+            // the clock left a track that cannot keep up still about 25 frames behind after a 0.9 s hold (16 tracks
+            // of 4K, BEAR-PC), so it fell behind again sooner.
+            let lead = (self.catch_up_ms / 1000.0 * self.timing.rate()).ceil() as usize;
+            let target = index + lead.min(FORWARD);
+            first = plan[plan.partition_point(|&i| i < target).min(plan.len() - 1)].max(index);
+            self.catching = Some((first, Instant::now()));
         }
         self.live = Some((index, first));
         let from = if ready.is_none() || catch_up {
