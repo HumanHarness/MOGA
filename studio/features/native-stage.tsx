@@ -9,7 +9,7 @@
 // composition's sound plays from the renderer too (ext/moga-native/src/sound.rs), at the listening volume (`volume`).
 import { cleanup, gpuView, signal, untracked, type WebViewRef } from 'nsh';
 import { nearestOver } from '../../core/near.ts';
-import { pickAnswer, type Under } from '../../core/pick-under.ts';
+import { pickAnswer, pointUnder, type Under } from '../../core/pick-under.ts';
 import type { PreviewBox } from '../../core/preview-boxes.ts';
 import { picks, type Box, type Outline } from '../../runtime/region.ts';
 import { base } from '../api';
@@ -276,6 +276,11 @@ export function EngineView(props: {
         m.picked ?? [],
       );
       return say({ type: 'pick', hover: !!m.hover, seq: m.seq, ...picked });
+    }
+    if (m.type === 'point' && typeof m.x === 'number' && typeof m.y === 'number') {
+      // where the scene under the point stands in the filming camera's space, by the hit a click picks by
+      const hit = await ask<Under[]>({ op: 'hit', at: at(typeof m.t === 'number' ? m.t : now), x: m.x, y: m.y });
+      return say({ type: 'point', seq: m.seq, point: pointUnder(hit) });
     }
     if (m.type === 'hit' && m.region) {
       const r = m.region;

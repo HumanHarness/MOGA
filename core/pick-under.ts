@@ -11,7 +11,11 @@
 /** One thing drawn under the point: the elements holding it, innermost first, and how opaque it is drawn there.
  * `nested`: how many of `ids`, from the innermost, are inside a composition placed in the one shown (its own
  * elements); the element placing it comes next. */
-export type Under = { ids: string[]; alpha: number; nested?: number };
+export type Under = { ids: string[]; alpha: number; nested?: number; point?: Point3 };
+
+/** A point of the scene, [x, y, z] in the space of the camera filming the composition: its container's, as camera_rig
+ * reads the camera's pose and move_camera takes `about`. */
+export type Point3 = [number, number, number];
 
 /** Below this opacity a thing is a veil: a click passes through it to what is drawn clearer beneath. */
 export const SEEN = 0.25;
@@ -48,6 +52,15 @@ export function entered(under: Under[], picked: string[]): string | undefined {
   if (!u) return undefined;
   const at = u.ids.findIndex((id) => picked.includes(id));
   return at > 0 ? u.ids[at - 1] : undefined;
+}
+
+/** The point of the scene under a frame point, as the stage's `hit` says it (engine/format/src/boxes.rs `hit`): where
+ * the nearest thing a person sees there stands in the space of the camera filming, passing a veil as a click does and
+ * what that camera does not see (a fixed caption, a composition with a camera of its own); null where nothing in that
+ * space is drawn. Asked once per press (preview-stage.ts `pointAt`): what a camera tool orbits about (camera-tool.tsx). */
+export function pointUnder(under: Under[]): Point3 | null {
+  const seen = under.find((u) => u.alpha >= SEEN && u.point) ?? under.find((u) => u.point);
+  return seen?.point ?? null;
 }
 
 /** Every element under the point, for 选择图层: what drew each thing, top first, then the groups holding them,
