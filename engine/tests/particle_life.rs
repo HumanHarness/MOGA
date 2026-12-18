@@ -142,3 +142,34 @@ fn pixels_turn_fade_shrink_and_trail_along_the_velocity() {
     assert!((1..255).contains(&red(&faded, 103, 87)));
     assert_eq!(red(&faded, 103, 97), 0);
 }
+
+#[test]
+fn life_keys_stay_normalized_when_instances_or_an_ancestor_starts_late() {
+    for (start, outer, end) in [
+        ("start={1}", "", ""),
+        ("", r#"<Repeat id="wrap" start={1} count={1}>"#, "</Repeat>"),
+    ] {
+        let src = format!(
+            r##"export default (
+          <Composition id="r" width={{240}} height={{160}} fps={{30}} duration={{4}}>
+            {outer}
+            <Instances id="copies" {start}
+                opacityOverLife={{[{{at:0,value:1}},{{at:1,value:0}}]}}
+                scaleOverLife={{[{{at:0,value:1}},{{at:1,value:3}}]}}>
+              <Emitter id="e" rate={{0.25}} speed={{0}} life={{3}} />
+              <Rect id="dot" x={{(t,p)=>p.age}} y={{(t,p)=>p.life}} w={{24}} h={{4}} fill="#fff" />
+            </Instances>
+            {end}
+          </Composition>);"##
+        );
+        let frame = film(&src).frame(1.5);
+        assert!(
+            frame.items.windows(2).any(|pair| matches!(pair,
+                [Item::Push { matrix, opacity, .. }, Item::Box { place, .. }]
+                    if place.x / place.y == 0.5 && *opacity == 0.5 && matrix[0] == 2.
+            )),
+            "{start} {outer}: {:?}",
+            frame.items
+        );
+    }
+}
