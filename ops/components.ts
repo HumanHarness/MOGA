@@ -160,7 +160,8 @@ export function contentKey(dir: string): string {
       const f = path.join(d, n);
       if (fs.statSync(f).isDirectory()) walk(f);
       else
-        h.update(`${path.relative(dir, f)}\n`)
+        // the same key on every system: Windows parts folders with a backslash
+        h.update(`${path.relative(dir, f).replaceAll(path.sep, '/')}\n`)
           .update(fs.readFileSync(f))
           .update('\n');
     }
