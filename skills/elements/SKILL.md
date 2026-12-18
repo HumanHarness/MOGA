@@ -171,6 +171,21 @@ On `Rect`, `Ellipse`, `Polygon`, `Star`, `Path` and the result of `Morph`, `Outl
 />
 ```
 
+### Trim a path
+
+Set `trimStart` and `trimEnd` on a shape (0 to 1, default 0 and 1). A larger start draws the selected part backwards, so dashes and taper begin at that end. Equal values draw nothing.
+
+- Use `trimBy="length"` (default) for even travel. Use `trimBy="parameter"` to follow a Bézier parameter. Each segment, including a closing line, gets an equal share. Halfway on a two-segment path is the join.
+- An ellipse starts at three o’clock and runs clockwise. Shift a partial span with `trimOffset` in turns, wrapping past either end. A shape’s `offset` grows or shrinks the path before trimming.
+- On `<Trim>`, use `start`, `end`, `offset` and the same `trimBy`. Add `each` to trim every contour independently.
+
+This quarter starts at twelve o’clock. The curve runs from parameter 0.8 back to 0.2.
+
+```tsx
+<Ellipse id="quarter" x={450} y={180} w={120} h={120} trimOffset={-0.25} trimEnd={0.25} stroke="#fff" strokeWidth={6} />
+<Path id="back" d="M20 50 C20 300 40 300 340 200" trimBy="parameter" trimStart={0.8} trimEnd={0.2} stroke="#fff" strokeWidth={8} />
+```
+
 ### Taper a stroke
 
 For a pen stroke, give a 2D path or shape a `stroke`, a `strokeWidth` and a literal `taper` object. Put `taper` on the element that draws the stroke, including a `Trim` that draws part of a path.
