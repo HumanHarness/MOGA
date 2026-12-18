@@ -25,6 +25,8 @@ pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// The format a frame and its layers are drawn and blended in before the present pass writes it out in [`FORMAT`]:
 /// 16-bit float, so blending loses nothing and linear light has room.
 pub const WORK: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// What a `<Shader>` (or `<Noise>`) draws into before it is laid down as a picture.
+const SHADER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// A premultiplied sRGB-encoded colour (extended: a wide-gamut CSS colour has components outside [0, 1]) in the
 /// linear working space (docs/decisions/colour.md#blending).
@@ -1696,8 +1698,10 @@ impl Renderer {
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
-                    // what the shader writes (premultiplied, as a WebGL canvas holds it), sRGB-encoded: a picture
-                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    // what the shader writes (premultiplied, as a WebGL canvas holds it), sRGB-encoded: a picture.
+                    // Half floats, not 8 bits: a smooth field read as a displacement map (or graded hard) would
+                    // otherwise step by 1/255 of its reach, combing what it moves
+                    format: SHADER_FORMAT,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING
                         | wgpu::TextureUsages::RENDER_ATTACHMENT,
                     view_formats: &[],
@@ -1731,7 +1735,7 @@ impl Renderer {
                     },
                 );
             }
-            let key = self.shader_pipe(&job.shader, wgpu::TextureFormat::Rgba8Unorm);
+            let key = self.shader_pipe(&job.shader, SHADER_FORMAT);
             let t = self.textures.get_mut(&id).unwrap();
             t.used = frame;
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
