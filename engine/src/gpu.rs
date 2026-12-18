@@ -920,6 +920,7 @@ impl Renderer {
                     }
                     add(&mut passes, Kind::Path, paths.len() as u32);
                     grow(&mut open, bounds);
+                    let bands = bands(p, bounds, &mut table);
                     paths.push(PathData {
                         bounds,
                         ranges: [p.fill.0, p.fill.1, p.stroke.0, p.stroke.1],
@@ -932,7 +933,7 @@ impl Renderer {
                             paint(p.stroke_paint),
                         ],
                         m: [p.matrix[0], p.matrix[1], p.matrix[2], p.matrix[3]],
-                        mt: [p.matrix[4], p.matrix[5], 0.0, 0.0],
+                        mt: [p.matrix[4], p.matrix[5], bands, BAND as f32],
                     });
                 }
                 Op::Push {
@@ -3379,6 +3380,69 @@ mod tests {
             assert_eq!(super::half(v), bits, "{v}");
         }
     }
+}
+
+/// Rows of frame px in a path's band ([`bands`]).
+const BAND: u32 = 16;
+
+/// A large path's segments sorted into bands of [`BAND`] rows of frame px, so a pixel reads only the segments that
+/// can cross its row: every pixel of a path used to read all of its segments, and one 1,500-point outline with its
+/// stroke on a 1080p frame took seconds. A row's coverage takes only the segments it crosses (`area` skips the
+/// rest), so a band's copies give the same pixels. Each band's fill and stroke segments are copied after the
+/// frame's other tables, then one entry per band (fill start, count, stroke start, count); returns where those
+/// entries start, plus 1 (0: a path small enough to read whole).
+fn bands(
+    p: &crate::PathPrim,
+    bounds: [f32; 4],
+    table: &mut std::borrow::Cow<'_, [[f32; 4]]>,
+) -> f32 {
+    let (fill, stroke) = (p.fill, p.stroke);
+    let rows = bounds[3] - bounds[1];
+    let n = BAND as f32;
+    if fill.1 + stroke.1 < 64 || rows < 2.0 * n {
+        return 0.0;
+    }
+    let count = (rows / n).ceil() as usize;
+    let k = p.matrix;
+    // in frame px, as the shader places them (rows only), and half a pixel wider, so rounding drops none
+    let span = |s: &[f32; 4]| {
+        let (ya, yb) = (
+            k[1] * s[0] + k[3] * s[1] + k[5],
+            k[1] * s[2] + k[3] * s[3] + k[5],
+        );
+        (ya.min(yb) - 0.5, ya.max(yb) + 0.5)
+    };
+    let mut lists: Vec<[Vec<u32>; 2]> = vec![Default::default(); count];
+    for (which, (start, len)) in [fill, stroke].into_iter().enumerate() {
+        for i in start..start + len {
+            let (y0, y1) = span(&table[i as usize]);
+            if y1 < bounds[1] || y0 >= bounds[3] {
+                continue;
+            }
+            let a = ((y0 - bounds[1]) / n).floor().max(0.0) as usize;
+            let b = (((y1 - bounds[1]) / n).floor() as usize).min(count - 1);
+            for list in &mut lists[a..=b] {
+                list[which].push(i);
+            }
+        }
+    }
+    let table = table.to_mut();
+    let mut heads = Vec::with_capacity(count);
+    for [f, s] in &lists {
+        let at = table.len();
+        for &i in f.iter().chain(s) {
+            table.push(table[i as usize]);
+        }
+        heads.push([
+            at as f32,
+            f.len() as f32,
+            (at + f.len()) as f32,
+            s.len() as f32,
+        ]);
+    }
+    let at = table.len();
+    table.extend(heads);
+    (at + 1) as f32
 }
 
 /// How many taps a blur takes either side, and how far apart (px): out to 3σ, at most 24, never under a pixel apart.

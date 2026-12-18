@@ -50,7 +50,7 @@ struct PathPrim {
   stroke: vec4<f32>,
   extra: vec4<f32>,   // opacity, fill gradient offset + 1, 1 for a glyph, stroke gradient offset + 1
   m: vec4<f32>,       // segment space to pixels: a b c d
-  mt: vec4<f32>,      // e f
+  mt: vec4<f32>,      // e f, its bands' entries in segs + 1 (0: none), rows in a band
 };
 
 struct LayerPrim {
@@ -299,17 +299,23 @@ fn path_fs(in: Out) -> @location(0) vec4<f32> {
   let frame_px = in.pos.xy + view.origin;
   let p = paths[in.index];
   let px = floor(frame_px);
+  // a large path's segments come in bands of rows (gpu.rs bands): only those that can cross this row
+  var ranges = p.ranges;
+  if (p.mt.z > 0.0) {
+    let band = segs[u32(p.mt.z) - 1u + u32(max(px.y - p.bounds.y, 0.0) / p.mt.w)];
+    ranges = vec4<u32>(band);
+  }
   var color = vec4(0.0);
-  if (p.ranges.y > 0u) {
+  if (ranges.y > 0u) {
     let fill = paint(p.fill, p.extra.y, frame_px);
-    var c = area(px, p.ranges.x, p.ranges.y, p.m, p.mt.xy);
+    var c = area(px, ranges.x, ranges.y, p.m, p.mt.xy);
     if (view.srgb < 0.5 && p.extra.z > 0.5) {
       c = text_coverage(c, fill);
     }
     color = fill * c;
   }
-  if (p.ranges.w > 0u) {
-    let s = paint(p.stroke, p.extra.w, frame_px) * area(px, p.ranges.z, p.ranges.w, p.m, p.mt.xy);
+  if (ranges.w > 0u) {
+    let s = paint(p.stroke, p.extra.w, frame_px) * area(px, ranges.z, ranges.w, p.m, p.mt.xy);
     color = s + color * (1.0 - s.a);
   }
   return color * p.extra.x;
