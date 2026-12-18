@@ -1,8 +1,8 @@
 import { t as tr } from 'nsh/i18n';
 import { INTERPRETATIONS, interpretation } from '../../core/colour-interpretations.ts';
 import { rpc, stillInProject } from '../api';
-import { effect } from 'nsh';
-import { here, scoped, scopedComputed, scopedLinked } from '../scope';
+import { cleanup } from 'nsh';
+import { here, perScope, scoped, scopedComputed, scopedLinked } from '../scope';
 import { media, mediaFile, openTab, reference, references, refresh, tell, tellError } from '../store';
 import { Button } from '../ui/button';
 import { menuOpener, RightMenu, type MenuEntries } from '../ui/menu';
@@ -63,8 +63,8 @@ export function colourChoices(path: string): MenuEntries {
 
 /** Videos that looked like Log when they came in (colour_hint), by path: the maker their metadata names, or ''. */
 const hinted = scoped<ReadonlyMap<string, string>>(new Map());
-/** A video whose curve the person asked to choose from a hint: its preview's picker opens once it shows. */
-const picking = scoped('');
+/** The preview header's curve picker shown in each window, for a hint's notice to open. */
+const pickers = perScope(() => ({ open: null as (() => void) | null }));
 
 /** After an import: names what metadata set (an automatic interpretation), then asks colour_hint about each video that
  * has none and offers to choose a curve for those that look like Log. A hint never sets one (colour.md section 5). */
@@ -122,10 +122,11 @@ async function hintLog(videos: Imported[], told: boolean) {
       label: tr('library.log_pick'),
       run: () => {
         if (!current()) return;
-        picking.set(first.file.path);
-        // a video brought in is a reference (linked, or copied under media/), opened in the preview as one
+        // a video brought in is a reference (linked, or copied under media/), opened in the preview as one; the
+        // header then shows its picker, which lists this file's curves
         openTab({ kind: 'reference', name: first.file.path });
         openSide(PREVIEW);
+        pickers(w).open?.();
       },
     }),
   );
@@ -137,12 +138,12 @@ export const showingOriginal = scopedLinked<boolean>(() => (reference(), mediaFi
 export function ColourPicker() {
   const opener = menuOpener();
   const preset = () => mediaColour(reference() || mediaFile());
-  // opened from a Log hint's notice once its video shows here
-  effect(() => {
-    const p = picking();
-    if (!p || p !== (reference() || mediaFile())) return;
-    picking.set('');
-    queueMicrotask(() => opener.hold());
+  // a Log hint's notice opens it (hintLog)
+  const own = pickers();
+  const open = () => opener.hold();
+  own.open = open;
+  cleanup(() => {
+    if (own.open === open) own.open = null;
   });
   return (
     <RightMenu opener={opener} items={() => colourChoices(reference() || mediaFile())}>

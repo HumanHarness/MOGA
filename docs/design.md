@@ -99,6 +99,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/media-ids.ts`
   - `core/colour-interpretations.ts`
   - `core/colour-interpretations.json`
+  - `core/log-hint.ts`
   - `ops/placeholder.ts`
   - `ops/thumb.ts`
   - `ops/thumb-file.ts`
