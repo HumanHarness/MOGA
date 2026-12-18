@@ -815,6 +815,153 @@ impl Logarithm {
     }
 }
 
+/// The kinds of a GPU program's op, the first number of its header texel (`colour.wgsl` `ocio_run` reads them).
+pub(crate) mod kind {
+    pub const MATRIX: f32 = 1.0;
+    pub const POWER: f32 = 2.0;
+    pub const MONCURVE: f32 = 3.0;
+    pub const LOG: f32 = 4.0;
+    pub const CDL: f32 = 5.0;
+    pub const RANGE: f32 = 6.0;
+    pub const LUT1D: f32 = 7.0;
+    pub const LUT1D_INVERSE: f32 = 8.0;
+    pub const LUT3D: f32 = 9.0;
+}
+
+impl Op {
+    /// The op as texels of a GPU program ([`super::Processor::program`]): a header `(kind, flags, scalar, length)`,
+    /// then `length` texels of its numbers and any table, which the shader reads with the same arithmetic as
+    /// [`Op::apply`]. Numbers are f32 as here; whole numbers (kinds, flags, sizes) are exact in f32.
+    pub(crate) fn encode(&self, out: &mut Vec<[f32; 4]>) {
+        let v3 = |a: [f32; 3]| [a[0], a[1], a[2], 0.0];
+        let mut op = |kind: f32, flags: f32, scalar: f32, body: Vec<[f32; 4]>| {
+            out.push([kind, flags, scalar, body.len() as f32]);
+            out.extend(body);
+        };
+        match self {
+            Op::Matrix { m, offset } => op(
+                kind::MATRIX,
+                0.0,
+                0.0,
+                (0..3)
+                    .map(|i| [m[i][0], m[i][1], m[i][2], offset[i]])
+                    .collect(),
+            ),
+            Op::Power { exponent, negative } => {
+                let flags = match negative {
+                    Negative::Clamp => 0.0,
+                    Negative::Mirror => 1.0,
+                    Negative::PassThru => 2.0,
+                };
+                op(kind::POWER, flags, 0.0, vec![v3(*exponent)])
+            }
+            Op::Moncurve {
+                params,
+                decode,
+                mirror,
+            } => {
+                let col = |f: fn(&Moncurve) -> f32| v3(std::array::from_fn(|c| f(&params[c])));
+                op(
+                    kind::MONCURVE,
+                    (*decode as u8 + 2 * *mirror as u8) as f32,
+                    0.0,
+                    vec![
+                        col(|r| r.gamma),
+                        col(|r| r.offset),
+                        col(|r| r.break_point),
+                        col(|r| r.slope),
+                        col(|r| r.scale),
+                    ],
+                )
+            }
+            Op::Log(log) => {
+                let (flags, scalar, body): (f32, f32, Vec<[f32; 3]>) = match *log {
+                    Logarithm::Log { scale } => (0.0, scale, vec![]),
+                    Logarithm::AntiLog { log2_base } => (1.0, log2_base, vec![]),
+                    Logarithm::LinToLog { m, b, klog, kb } => (2.0, 0.0, vec![m, b, klog, kb]),
+                    Logarithm::LogToLin {
+                        kinv,
+                        minuskb,
+                        minusb,
+                        minv,
+                    } => (3.0, 0.0, vec![kinv, minuskb, minusb, minv]),
+                    Logarithm::CameraLinToLog {
+                        m,
+                        b,
+                        klog,
+                        kb,
+                        linb,
+                        slope,
+                        offset,
+                    } => (4.0, 0.0, vec![m, b, klog, kb, linb, slope, offset]),
+                    Logarithm::CameraLogToLin {
+                        kinv,
+                        minuskb,
+                        minusb,
+                        minv,
+                        logb,
+                        slope_inv,
+                        minus_offset,
+                    } => (
+                        5.0,
+                        0.0,
+                        vec![kinv, minuskb, minusb, minv, logb, slope_inv, minus_offset],
+                    ),
+                };
+                op(kind::LOG, flags, scalar, body.into_iter().map(v3).collect())
+            }
+            Op::Cdl {
+                slope,
+                offset,
+                power,
+                saturation,
+                reverse,
+                clamp,
+            } => op(
+                kind::CDL,
+                (*reverse as u8 + 2 * *clamp as u8) as f32,
+                *saturation,
+                vec![v3(*slope), v3(*offset), v3(*power)],
+            ),
+            Op::Range(r) => {
+                let (flags, n) = match *r {
+                    Range::ScaleMinMax {
+                        scale,
+                        offset,
+                        lower,
+                        upper,
+                    } => (0.0, [scale, offset, lower, upper]),
+                    Range::MinMax { lower, upper } => (1.0, [0.0, 0.0, lower, upper]),
+                    Range::Min { lower } => (2.0, [0.0, 0.0, lower, 0.0]),
+                    Range::Max { upper } => (3.0, [0.0, 0.0, 0.0, upper]),
+                    Range::Scale { scale, offset } => (4.0, [scale, offset, 0.0, 0.0]),
+                };
+                op(kind::RANGE, flags, 0.0, vec![n])
+            }
+            Op::Lut1d(l) => op(kind::LUT1D, 0.0, 0.0, rows(&l.luts)),
+            Op::Lut1dInverse(l) => op(kind::LUT1D_INVERSE, 0.0, 0.0, rows(&l.luts)),
+            Op::Lut3d { lut, tetrahedral } => op(
+                kind::LUT3D,
+                *tetrahedral as u8 as f32,
+                lut.dim as f32,
+                lut.values
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .map(|v| [v[0], v[1], v[2], 0.0])
+                    .collect(),
+            ),
+        }
+    }
+}
+
+/// A 1D table's channels as one texel an entry.
+fn rows(luts: &[Vec<f32>; 3]) -> Vec<[f32; 4]> {
+    (0..luts[0].len())
+        .map(|i| [luts[0][i], luts[1][i], luts[2][i], 0.0])
+        .collect()
+}
+
 /// Errors from building an op carry no place; the caller says which space and transform.
 pub(crate) fn unsupported(kind: &str, why: &str) -> Error {
     Error::new(ErrorCode::Unsupported, format!("{kind} {why}"))

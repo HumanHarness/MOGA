@@ -1,12 +1,13 @@
 // ffmpeg and ffprobe in the background (ops/ffmpeg.ts runFfmpeg): a run that stops making progress is ended instead of
 // holding its queue for ever, a stopped one is killed, its error says what ffmpeg said (never its progress lines), and a
-// long encode that is moving is never taken for a stalled one.
+// long encode that is moving is never taken for a stalled one. Read as a stream (streamFfmpeg), its output waits for
+// its reader instead of piling up in memory, and a reader that stops early ends it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { FfmpegError, ffmpeg, runFfmpeg } from '../ops/ffmpeg.ts';
+import { FfmpegError, ffmpeg, runFfmpeg, streamFfmpeg } from '../ops/ffmpeg.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ffmpeg-run-'));
 /** A silent ffprobe double, even on machines with no shell or /proc. */
@@ -88,4 +89,51 @@ test('a long encode that is moving is not ended; a failing one says what ffmpeg 
 test('hardware startup is bounded until the first positive frame, independently of the stall window', async () => {
   await assert.rejects(runFfmpeg(silent, ['-e', "console.error('frame=0'); setInterval(() => {}, 1000)"], { firstFrameMs: 500 }), /encoder did not start/);
   await runFfmpeg(silent, ['-e', "console.error('frame=1'); setTimeout(() => {}, 1600)"], { firstFrameMs: 1500, stallMs: 5000 });
+});
+
+/** A program that writes `mb` MiB to stdout as fast as the pipe takes it, then ends. */
+const writes = (mb: number) => [
+  '-e',
+  `const b = Buffer.alloc(1 << 20, 7); let n = ${mb}; const go = () => { while (n > 0) { n--; if (!process.stdout.write(b)) return process.stdout.once('drain', go); } }; go();`,
+];
+
+test('a stream gives all of the output, holds back the writer while its reader is busy, and that is not a stall', async () => {
+  const before = process.memoryUsage().arrayBuffers;
+  let got = 0;
+  let most = 0;
+  let first = true;
+  for await (const d of streamFfmpeg(silent, writes(64), { stallMs: 300 })) {
+    got += d.length;
+    if (first) {
+      first = false;
+      // busy longer than the stall window: the writer is waiting on us, not stuck
+      await new Promise((r) => setTimeout(r, 800));
+      most = process.memoryUsage().arrayBuffers - before;
+    }
+  }
+  assert.equal(got, 64 << 20);
+  assert.ok(most < 16 << 20, `at most a few MiB waits for the reader, not the 64 MiB written (${most >> 20} MiB)`);
+});
+
+test('a reader that stops early ends the writer', async () => {
+  const pidFile = path.join(dir, 'stream-pid');
+  const forever = `require('node:fs').writeFileSync(process.argv[1], String(process.pid)); const b = Buffer.alloc(65536); const go = () => { while (process.stdout.write(b)); process.stdout.once('drain', go); }; go();`;
+  for await (const d of streamFfmpeg(silent, ['-e', forever, pidFile])) {
+    assert.ok(d.length > 0);
+    break;
+  }
+  const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+  assert.ok(pid > 0 && !alive(pid));
+});
+
+test('a stream that fails says so after what it gave', async () => {
+  const got: Buffer[] = [];
+  await assert.rejects(
+    (async () => {
+      for await (const d of streamFfmpeg(silent, ['-e', "process.stdout.write('partial', () => { console.error('broken input'); process.exit(3) })"]))
+        got.push(d);
+    })(),
+    (e: Error) => e instanceof FfmpegError && /broken input/.test(e.message),
+  );
+  assert.equal(Buffer.concat(got).toString(), 'partial');
 });

@@ -4,6 +4,8 @@
 // edited as source. Keyframes are worked out here at the playhead (straight between them) until the engine answers a
 // value at a time itself (engine.valueAt). Pure.
 
+import type { TsxEl } from './tsx-tree.ts';
+
 /** A keyframe as the file writes it: its time, its value, and the curve into it (a name such as `'out'` or a token,
  * or a cubic bezier's four numbers). */
 export type Stop = { at: number; value: number | string | boolean; ease?: string | number[] };
@@ -136,3 +138,21 @@ export function keyAt(stops: Stop[], t: number, value: Stop['value']): Stop[] {
 
 /** Whether a keyframe stands at t. */
 export const keyedAt = (stops: Stop[], t: number) => stops.some((s) => Math.abs(s.at - t) < SAME);
+
+/** The project media files a TSX tree's text values name (`media/…`, a leading slash dropped), whether or not they exist. */
+export function mediaNamed(els: TsxEl[]): string[] {
+  const out = new Set<string>();
+  const walk = (es: TsxEl[]) => {
+    for (const e of es) {
+      for (const src of Object.values(e.attrs)) {
+        const v = valueOf(src);
+        if (v.kind !== 'text' || v.text.includes('://') || v.text.includes('..')) continue;
+        const m = v.text.replace(/^\//, '');
+        if (m.startsWith('media/')) out.add(m);
+      }
+      walk(e.children);
+    }
+  };
+  walk(els);
+  return [...out];
+}
