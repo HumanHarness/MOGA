@@ -227,7 +227,7 @@ export const reviewed = {
       'link_value set_parent set_speed freeze_frame trim_elements move_elements delete_elements set_layers',
       'set_track add_track move_track delete_track group_elements ungroup_elements set_group paste_elements',
       'add_elements transform_elements delete_composition apply_preset apply_tool_console',
-      'apply_tool_gesture place_nodes nest_composition use_template',
+      'apply_tool_gesture place_nodes nest_composition use_template bake_expression expression_bake_target',
     ].join(' '),
   },
   keyframes: {

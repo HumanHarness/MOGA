@@ -249,16 +249,146 @@ toolpad.bake:
   de: Backen
   fr: Précalculer
   pt: Converter
-toolpad.bakeConfirm:
-  en: Replace these expressions with %{n} keys and keep the control track?
-  zh: 用 %{n} 个关键帧替换以下表达式？控制参数轨道将保留。
-  zh-Hant: 用 %{n} 個關鍵影格取代以下運算式？控制參數軌道將保留。
-  ja: 以下の式を %{n} 個のキーフレームに置き換えますか？操作トラックは残ります。
-  ko: 다음 표현식을 키프레임 %{n}개로 바꿀까요? 제어 트랙은 유지됩니다.
-  es: ¿Sustituir estas expresiones por %{n} fotogramas clave y conservar la pista de control?
-  de: Diese Ausdrücke durch %{n} Keyframes ersetzen und die Steuerspur behalten?
-  fr: Remplacer ces expressions par %{n} images clés et garder la piste de contrôle ?
-  pt: Substituir as expressões por %{n} quadros-chave e manter a faixa de controle?
+toolpad.bakeOpen:
+  en: 'Bake to keys…'
+  zh: '烘焙为关键帧…'
+  zh-Hant: '烘焙為關鍵影格…'
+  ja: 'キーにベイク…'
+  ko: '키로 베이크…'
+  es: 'Hornear en claves…'
+  de: 'In Keys backen…'
+  fr: 'Précalculer en clés…'
+  pt: 'Converter em chaves…'
+toolpad.bakeLinked:
+  en: 'Bake linked properties…'
+  zh: '烘焙关联属性…'
+  zh-Hant: '烘焙關聯屬性…'
+  ja: 'リンクしたプロパティをベイク…'
+  ko: '연결된 속성 베이크…'
+  es: 'Hornear propiedades vinculadas…'
+  de: 'Verknüpfte Eigenschaften backen…'
+  fr: 'Précalculer les propriétés liées…'
+  pt: 'Converter propriedades vinculadas…'
+toolpad.bakeExact:
+  en: 'Exact'
+  zh: '精确去重'
+  zh-Hant: '精確去重'
+  ja: '正確'
+  ko: '정확히'
+  es: 'Exacto'
+  de: 'Exakt'
+  fr: 'Exact'
+  pt: 'Exato'
+toolpad.bakeFrames:
+  en: 'Every frame'
+  zh: '逐帧保留'
+  zh-Hant: '逐格保留'
+  ja: '全フレーム'
+  ko: '모든 프레임'
+  es: 'Cada fotograma'
+  de: 'Jeder Frame'
+  fr: 'Chaque image'
+  pt: 'Cada quadro'
+toolpad.bakeFit:
+  en: 'Simplify'
+  zh: '自动简化'
+  zh-Hant: '自動簡化'
+  ja: '簡略化'
+  ko: '단순화'
+  es: 'Simplificar'
+  de: 'Vereinfachen'
+  fr: 'Simplifier'
+  pt: 'Simplificar'
+toolpad.bakeTolerance:
+  en: '%{attr} tolerance'
+  zh: '%{attr} 容差'
+  zh-Hant: '%{attr} 容差'
+  ja: '%{attr} の許容誤差'
+  ko: '%{attr} 허용 오차'
+  es: 'Tolerancia de %{attr}'
+  de: 'Toleranz für %{attr}'
+  fr: 'Tolérance de %{attr}'
+  pt: 'Tolerância de %{attr}'
+toolpad.bakePreview:
+  en: 'Preview'
+  zh: '预览'
+  zh-Hant: '預覽'
+  ja: 'プレビュー'
+  ko: '미리보기'
+  es: 'Vista previa'
+  de: 'Vorschau'
+  fr: 'Aperçu'
+  pt: 'Prévia'
+toolpad.bakeWindow:
+  en: 'Whole layer %{from}–%{to} s · frames %{first}–%{last} · %{fps} fps'
+  zh: '整个图层 %{from}–%{to} 秒 · 合成帧 %{first}–%{last} · %{fps} fps'
+  zh-Hant: '整個圖層 %{from}–%{to} 秒 · 合成影格 %{first}–%{last} · %{fps} fps'
+  ja: 'レイヤー全体 %{from}–%{to} 秒 · フレーム %{first}–%{last} · %{fps} fps'
+  ko: '레이어 전체 %{from}–%{to}초 · 프레임 %{first}–%{last} · %{fps} fps'
+  es: 'Capa entera %{from}–%{to} s · fotogramas %{first}–%{last} · %{fps} fps'
+  de: 'Ganze Ebene %{from}–%{to} s · Frames %{first}–%{last} · %{fps} fps'
+  fr: 'Calque entier %{from}–%{to} s · images %{first}–%{last} · %{fps} fps'
+  pt: 'Camada inteira %{from}–%{to} s · quadros %{first}–%{last} · %{fps} fps'
+toolpad.bakeTarget:
+  en: '%{frames} frames → %{keys} keys · max error %{error} at frame %{frame}'
+  zh: '%{frames} 帧 → %{keys} 键 · 最大误差 %{error}（第 %{frame} 帧）'
+  zh-Hant: '%{frames} 格 → %{keys} 鍵 · 最大誤差 %{error}（第 %{frame} 格）'
+  ja: '%{frames} フレーム → %{keys} キー · 最大誤差 %{error}（フレーム %{frame}）'
+  ko: '%{frames}프레임 → 키 %{keys}개 · 최대 오차 %{error}(%{frame}프레임)'
+  es: '%{frames} fotogramas → %{keys} claves · error máx. %{error} en el fotograma %{frame}'
+  de: '%{frames} Frames → %{keys} Keys · max. Fehler %{error} bei Frame %{frame}'
+  fr: '%{frames} images → %{keys} clés · erreur max. %{error} à l’image %{frame}'
+  pt: '%{frames} quadros → %{keys} chaves · erro máx. %{error} no quadro %{frame}'
+toolpad.bakeLong:
+  en: 'Too long to simplify: kept exact holds'
+  zh: '超过拟合上限，已回退为精确去重'
+  zh-Hant: '超過擬合上限，已回退為精確去重'
+  ja: '長すぎて簡略化できないため、正確なホールドにしました'
+  ko: '너무 길어 단순화하지 못해 정확한 홀드로 두었습니다'
+  es: 'Demasiado largo para simplificar: se mantienen retenciones exactas'
+  de: 'Zu lang zum Vereinfachen: exakte Halte bleiben'
+  fr: 'Trop long pour simplifier : maintiens exacts conservés'
+  pt: 'Longo demais para simplificar: mantidos os valores exatos'
+toolpad.bakeMissed:
+  en: 'Simplifying missed the tolerance: kept exact holds'
+  zh: '简化后超出容差，已回退为精确去重'
+  zh-Hant: '簡化後超出容差，已回退為精確去重'
+  ja: '簡略化が許容誤差を超えたため、正確なホールドにしました'
+  ko: '단순화가 허용 오차를 넘어 정확한 홀드로 두었습니다'
+  es: 'La simplificación superó la tolerancia: se mantienen retenciones exactas'
+  de: 'Vereinfachung überschritt die Toleranz: exakte Halte bleiben'
+  fr: 'La simplification dépassait la tolérance : maintiens exacts conservés'
+  pt: 'A simplificação passou da tolerância: mantidos os valores exatos'
+toolpad.bakeReplaceOne:
+  en: 'Replaces this expression only. Checked on whole frames; subframes may differ. One undo restores it.'
+  zh: '只替换这个表达式。仅保证整帧一致，子帧可能不同。可一次撤销。'
+  zh-Hant: '只取代這個運算式。僅保證整格一致，子影格可能不同。可一次復原。'
+  ja: 'この式だけを置き換えます。整数フレームで確認済みで、サブフレームは異なる場合があります。1回の取り消しで戻せます。'
+  ko: '이 표현식만 바꿉니다. 정수 프레임에서 확인했으며 서브프레임은 다를 수 있습니다. 한 번에 실행 취소됩니다.'
+  es: 'Sustituye solo esta expresión. Verificado en fotogramas enteros; los subfotogramas pueden variar. Se deshace de una vez.'
+  de: 'Ersetzt nur diesen Ausdruck. Auf ganzen Frames geprüft; Zwischenframes können abweichen. Ein Rückgängig stellt ihn wieder her.'
+  fr: 'Remplace seulement cette expression. Vérifié sur les images entières ; les sous-images peuvent différer. Une annulation la rétablit.'
+  pt: 'Substitui só esta expressão. Conferido em quadros inteiros; subquadros podem variar. Um desfazer a restaura.'
+toolpad.bakeReplaceAll:
+  en: 'Replaces these expressions and keeps the control track. Checked on whole frames; subframes may differ. One undo restores them.'
+  zh: '将替换以上表达式，控制轨道保留。仅保证整帧一致，子帧可能不同。可一次撤销。'
+  zh-Hant: '將取代以上運算式，控制軌道保留。僅保證整格一致，子影格可能不同。可一次復原。'
+  ja: '上の式を置き換え、操作トラックは残します。整数フレームで確認済みで、サブフレームは異なる場合があります。1回の取り消しで戻せます。'
+  ko: '위 표현식을 바꾸고 제어 트랙은 유지합니다. 정수 프레임에서 확인했으며 서브프레임은 다를 수 있습니다. 한 번에 실행 취소됩니다.'
+  es: 'Sustituye estas expresiones y conserva la pista de control. Verificado en fotogramas enteros; los subfotogramas pueden variar. Se deshace de una vez.'
+  de: 'Ersetzt diese Ausdrücke und behält die Steuerspur. Auf ganzen Frames geprüft; Zwischenframes können abweichen. Ein Rückgängig stellt sie wieder her.'
+  fr: 'Remplace ces expressions et garde la piste de contrôle. Vérifié sur les images entières ; les sous-images peuvent différer. Une annulation les rétablit.'
+  pt: 'Substitui estas expressões e mantém a faixa de controle. Conferido em quadros inteiros; subquadros podem variar. Um desfazer as restaura.'
+toolpad.bakeApply:
+  en: 'Apply %{n} keys'
+  zh: '应用 %{n} 个键'
+  zh-Hant: '套用 %{n} 個鍵'
+  ja: '%{n} 個のキーを適用'
+  ko: '키 %{n}개 적용'
+  es: 'Aplicar %{n} claves'
+  de: '%{n} Keys anwenden'
+  fr: 'Appliquer %{n} clés'
+  pt: 'Aplicar %{n} chaves'
 toolpad.inputOnly:
   en: Recording changes only this control.
   zh: 录制只写入此控制参数。

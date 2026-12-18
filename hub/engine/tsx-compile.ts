@@ -25,6 +25,10 @@ export const controlTracks: typeof import('../../ops/tsx-compile.ts').controlTra
   throw new Error('control_bake_target and bake_control require the TSX compiler in MOGA (the app, CLI or web version)');
 };
 
+export const expressionTracks: typeof import('../../ops/tsx-compile.ts').expressionTracks = async () => {
+  throw new Error('expression_bake_target and bake_expression require the TSX compiler in MOGA (the app, CLI or web version)');
+};
+
 export async function tsxCameras(_dir: string, _rel: string, _frame = 0): Promise<import('../../core/parent-space.ts').CameraPlan> {
   throw away();
 }

@@ -17,10 +17,7 @@ import { cleanup, type ScrollRef, type ViewRef, computed, List, Scroll, signal, 
 import { t as tr } from 'nsh/i18n';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { activeTab, playhead } from '../store';
-import { here, perScope, scoped, scopedComputed } from '../scope';
-import { op } from '../api';
-import { playing } from '../store';
-import { held } from './held-param';
+import { perScope, scoped, scopedComputed } from '../scope';
 import { Button, IconButton, RowSwitch } from '../ui/button';
 import { PropertyRow } from './param-rows';
 import { Branch, NODE_HEIGHT } from './preview-branch';
@@ -28,6 +25,7 @@ import { Row } from './tsx-tree-row';
 import { cameraMark, nodeIcon, nodeLabel } from './node-look';
 import { iconsOnly } from './tab-layout';
 import { editTsx, tsxState, tsxOpen, tsxFormat } from './tsx-open';
+import { BakePanel } from './bake-panel';
 import { DrivenField } from './graph-focus';
 import { TextValues, type RowProps } from './text-values';
 import { readMap } from '../../core/tsx-mapping.ts';
@@ -301,84 +299,24 @@ function SingleControl(props: { layer: string; inset?: boolean }) {
   );
 }
 
-type BakePreview = { before: string; targets: { element: string; attr: string; keys: number }[] };
-function BakeControl(props: { item: { element: string; path: string; index: number; title?: string } }) {
-  const w = here(),
-    hand = held(w);
-  const busy = signal(false),
-    error = signal('');
-  const plan = signal<{ revision: number; index: number; preview: BakePreview } | null>(null);
-  const available = () =>
-    !busy() &&
-    !hand.holding() &&
-    !playing() &&
-    !viewOnlyNow() &&
-    !tsxState().flight &&
-    !tsxState().queue.length &&
-    tsxState().phase === 'ready' &&
-    props.item.path === tsxState().path;
-  const current = computed(() => {
-    const pending = plan();
-    return pending && pending.revision === tsxState().revision && pending.index === props.item.index ? pending.preview : null;
-  });
-  function prepare() {
-    if (!available()) return;
-    const { element, path, index } = props.item;
-    const { text, revision } = tsxState();
-    if (text === null) return;
-    busy.set(true);
-    error.set('');
-    void op<BakePreview>('control_bake_target', { path, element, control: index }, w).then(
-      (preview) =>
-        w.run(() => {
-          busy.set(false);
-          plan.set({ index, revision, preview });
-        }),
-      (e) =>
-        w.run(() => {
-          busy.set(false);
-          error.set(e instanceof Error ? e.message : String(e));
-        }),
-    );
-  }
-  function commit() {
-    const p = current();
-    if (!available() || !p) return;
-    plan.set(null);
-    void editTsx({ bake: { element: props.item.element, control: props.item.index, before: p.before } }, w);
-  }
+function BakeControl(props: { item: { element: string; path: string; index: number } }) {
+  const open = signal(false);
   return (
     <View class="gap-(--space-1)">
-      <If
-        when={current()}
-        else={
-          <Button
-            testID="control-bake"
-            size="sm"
-            variant="outlined"
-            disabled={!available()}
-            label={tr('toolpad.bake') + ' · ' + (props.item.title ?? props.item.element)}
-            onPress={prepare}
-          />
-        }
-      >
-        {(p) => (
-          <View class="gap-(--space-1)">
-            <Text class={SMALL + ' text-muted-foreground'}>{tr('toolpad.bakeConfirm', { n: p().targets.reduce((n, t) => n + t.keys, 0) })}</Text>
-            <Text class={SMALL + ' text-foreground'}>
-              {p()
-                .targets.map((t) => t.element + '.' + t.attr)
-                .join(' · ')}
-            </Text>
-            <View class="flex-row gap-(--space-1)">
-              <Button testID="control-bake-cancel" size="sm" variant="tonal" label={tr('toolpad.cancel')} onPress={() => plan.set(null)} />
-              <Button testID="control-bake-confirm" size="sm" disabled={!available()} label={tr('toolpad.bake')} onPress={commit} />
-            </View>
-          </View>
-        )}
-      </If>
-      <If when={error()}>
-        <Text class={SMALL + ' text-destructive'}>{error()}</Text>
+      <Button
+        testID="control-bake"
+        size="sm"
+        variant={open() ? 'tonal' : 'outlined'}
+        disabled={viewOnlyNow()}
+        label={tr('toolpad.bakeLinked')}
+        onPress={() => open.set(!open())}
+      />
+      <If when={open()}>
+        <BakePanel
+          testID="control-bake-panel"
+          target={{ kind: 'control', path: props.item.path, element: props.item.element, index: props.item.index }}
+          onDone={() => open.set(false)}
+        />
       </If>
     </View>
   );
@@ -735,6 +673,13 @@ export function ValueRow(props: RowProps & { graph?: boolean }) {
     if (state.refs.get(key) === ref) state.refs.delete(key);
   });
   const driven = readMap(props.src);
+  // A numeric expression the engine works out to a number here can become ordinary keys (bake-panel.tsx).
+  const baking = signal(false);
+  // Until the engine answers (or where it cannot), the preview says whether it is a number.
+  const bakeable = () => {
+    const now = engineValue(props.node, props.name);
+    return !viewOnlyNow() && props.src.includes('=>') && (now === null || now === undefined || typeof now === 'number');
+  };
   /** Source written as typed (an expression, keyframes of text): no draft, nothing on the stage. */
   const source = (src: string) =>
     void editTsx(
@@ -791,7 +736,26 @@ export function ValueRow(props: RowProps & { graph?: boolean }) {
           >
             <DrivenField target={{ element: element(), attr: props.name }} id={id()} />
           </If>
+          <If when={bakeable() || baking()}>
+            <IconButton
+              size="sm"
+              testID={id() + '-bake'}
+              icon="chart-spline"
+              label={tr('toolpad.bakeOpen')}
+              selected={baking()}
+              onPress={() => baking.set(!baking())}
+            />
+          </If>
         </PropertyRow>
+        <If when={baking()}>
+          <View class="pt-(--space-1) pr-(--space-2)">
+            <BakePanel
+              testID={id() + '-bake-panel'}
+              target={{ kind: 'property', path: path(), element: element(), attr: props.name }}
+              onDone={() => baking.set(false)}
+            />
+          </View>
+        </If>
       </View>
     </Branch>
   );

@@ -345,6 +345,10 @@ _Avoid_: slider (one kind of control), effect, expression control
 **Bake a control** (烘焙控制参数):
 Replace the expressions driven by a control with ordinary keyframes on the properties they drive. The control keeps its recording.
 
+**Bake an expression** (烘焙为关键帧):
+Replace one property's numeric expression with ordinary keyframes over its layer's whole active window, checked on every whole frame. Other properties that read the same input stay live. **Exact** (精确去重) keeps a key where the value changes, **every frame** (逐帧保留) one per frame, **simplify** (自动简化) fits fewer keys within a tolerance in the property's own unit.
+_Avoid_: freeze, convert, partial bake (a range is a separate design, #2010)
+
 **Parent**:
 The layer whose position, rotation and scale another layer follows, never its opacity or time. This link leaves both layers in their existing layer groups.
 _Avoid_: link, attach
