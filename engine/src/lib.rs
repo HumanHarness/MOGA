@@ -648,7 +648,10 @@ impl Painter {
         let locale = frame.lang.as_deref();
         // inside a push at no opacity: nothing up to its pop can show, so none of it is drawn (it would cost a layer)
         let mut unseen = 0usize;
-        for item in &frame.items {
+        // a push whose only effect is its opacity, around one shape drawn in a single pass: the opacity goes into
+        // that shape's own (it multiplies the shape's colour once, as the layer would have), and no layer is opened
+        let mut faded: Option<f64> = None;
+        for (i, item) in frame.items.iter().enumerate() {
             if unseen > 0 {
                 match item {
                     Item::Push { .. } => unseen += 1,
@@ -657,6 +660,7 @@ impl Painter {
                 }
                 continue;
             }
+            let fade = faded.take().unwrap_or(1.0);
             let parent = stack.last().unwrap().0;
             match item {
                 Item::Push {
@@ -737,9 +741,7 @@ impl Painter {
                     };
                     let blur = if blur >= 0.25 { blur.min(200.0) } else { 0.0 };
                     let streak = streak.and_then(|motion| motion.in_frame(parent));
-                    // a layer only where it changes something: each one costs a pass and a texture
-                    let opens = *opacity < 1.0
-                        || blend_space.is_some()
+                    let effects = blend_space.is_some()
                         || clip.is_some()
                         || *blend != scene::LayerBlend::Normal
                         || mask.is_some()
@@ -748,6 +750,17 @@ impl Painter {
                         || grade.is_some()
                         || warp.is_some()
                         || filter.is_some();
+                    // each layer is a pass that loads and stores its parent's whole target to lay itself down:
+                    // ten thousand particles, each a shape at its own opacity, were twenty thousand passes
+                    let lone = matches!(
+                        frame.items.get(i + 1),
+                        Some(Item::Box { .. } | Item::Path { .. } | Item::Geometry { .. })
+                    ) && matches!(frame.items.get(i + 2), Some(Item::Pop));
+                    if *opacity < 1.0 && !effects && lone {
+                        faded = Some(opacity.clamp(0.0, 1.0));
+                    }
+                    // a layer only where it changes something: each one costs a pass and a texture
+                    let opens = (*opacity < 1.0 && faded.is_none()) || effects;
                     if opens {
                         out.ops.push(Op::Push {
                             opacity: opacity.clamp(0.0, 1.0) as f32,
@@ -819,7 +832,7 @@ impl Painter {
                         },
                         fill: fill.unwrap_or([0.0; 4]),
                         stroke: stroke.unwrap_or([0.0; 4]),
-                        opacity: place.opacity.min(1.0) as f32,
+                        opacity: (place.opacity * fade).min(1.0) as f32,
                     }));
                 }
                 Item::Shape {
@@ -980,7 +993,7 @@ impl Painter {
                         stroke: if stroke.is_some() { s } else { (0, 0) },
                         fill_color: fill.unwrap_or([0.0; 4]),
                         stroke_color: stroke.unwrap_or([0.0; 4]),
-                        opacity: place.opacity.min(1.0) as f32,
+                        opacity: (place.opacity * fade).min(1.0) as f32,
                         text: false,
                         matrix: k.map(|v| v as f32),
                         paint,
@@ -1015,7 +1028,7 @@ impl Painter {
                         fill,
                         stroke,
                         *stroke_width,
-                        place.opacity.min(1.0) as f32,
+                        (place.opacity * fade).min(1.0) as f32,
                     );
                 }
                 Item::Shader {
@@ -3105,7 +3118,8 @@ mod unseen_tests {
             let pops = ops.iter().filter(|o| matches!(o, Op::Pop)).count();
             (pushes, pops, ops.len() - pushes - pops)
         };
-        assert_eq!(count(&ops(0.5)), (2, 2, 3));
+        // the inner group holds one box at an opacity: the box is drawn at it, with no layer of its own
+        assert_eq!(count(&ops(0.5)), (1, 1, 3));
         // only the box beside the group is left
         assert_eq!(count(&ops(0.0)), (0, 0, 1));
     }
