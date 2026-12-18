@@ -55,8 +55,20 @@ const run = (cmd: string, args: string[], cwd = ROOT) => execFileSync(cmd, args,
 
 /** What the engine's CLI keeps as installed packages; everything else is bundled into dist/moga.js. */
 // three and mediabunny the stage server also serves as files, to the preview's engine worker (ops/stage-server.ts)
+// pngjs: also in the bundle; the PNG worker thread loads it from where it is installed (ops/png-work.ts)
 // onnxruntime-web: its Node build loads its WASM runtime from beside itself (ops/speech/runtime.ts)
-const KEEP = ['playwright', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@fontsource/', 'three', 'mediabunny', '@jsquash/', 'hash-wasm', 'onnxruntime-web'];
+const KEEP = [
+  'playwright',
+  '@anthropic-ai/claude-agent-sdk',
+  'esbuild',
+  '@fontsource/',
+  'three',
+  'mediabunny',
+  '@jsquash/',
+  'hash-wasm',
+  'pngjs',
+  'onnxruntime-web',
+];
 
 /** The CLI bundled with its packages but KEEP, for Node to load as one file; the converter (engine/convert.ts) the same
  * way beside it, as dist/convert.js. */

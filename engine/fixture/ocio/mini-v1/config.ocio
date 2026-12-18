@@ -1,0 +1,174 @@
+ocio_profile_version: 2.1
+
+name: moga-mini-v1
+description: |
+  MOGA's portable test colour configuration, version 1 (engine/fixture/ocio/README.md). Every file it names is in
+  this folder; its LUTs are written by ../make-luts.py. Change it only as mini-v2, so the references stay pinned.
+
+environment:
+  LUT_DIR: luts
+
+search_path:
+  - $LUT_DIR
+
+strictparsing: true
+luma: [0.2126, 0.7152, 0.0722]
+
+roles:
+  default: Linear Rec.709
+  scene_linear: Linear Rec.709
+  reference: Linear Rec.709
+  data: Raw
+  compositing_log: Film Log
+  color_timing: Film Log
+  color_picking: sRGB Encoded
+
+file_rules:
+  - !<Rule> {name: Default, colorspace: default}
+
+displays:
+  sRGB:
+    - !<View> {name: Film, view_transform: Film Look, display_colorspace: sRGB Display}
+    - !<View> {name: Film (trilinear), view_transform: Film Look Trilinear, display_colorspace: sRGB Display}
+    - !<View> {name: Raw, colorspace: Raw}
+
+active_displays: [sRGB]
+active_views: [Film, Film (trilinear), Raw]
+
+default_view_transform: Film Look
+
+view_transforms:
+  - !<ViewTransform>
+    name: Film Look
+    description: Scene light through Film Log and a 3D table, read tetrahedrally, to display light
+    from_scene_reference: !<GroupTransform>
+      children:
+        - !<ColorSpaceTransform> {src: Linear Rec.709, dst: Film Log}
+        - !<FileTransform> {src: film-look.cube, interpolation: tetrahedral}
+
+  - !<ViewTransform>
+    name: Film Look Trilinear
+    description: The same table read trilinearly
+    from_scene_reference: !<GroupTransform>
+      children:
+        - !<ColorSpaceTransform> {src: Linear Rec.709, dst: Film Log}
+        - !<FileTransform> {src: film-look.cube, interpolation: linear}
+
+looks:
+  - !<Look>
+    name: Warm
+    process_space: Film Log
+    transform: !<CDLTransform> {slope: [1.05, 1, 0.95], offset: [0.01, 0, -0.01], power: [1, 1, 1], sat: 1}
+
+colorspaces:
+  - !<ColorSpace>
+    name: Linear Rec.709
+    aliases: [lin_rec709]
+    family: Scene-linear
+    encoding: scene-linear
+    description: Scene light on Rec.709 primaries and D65 white, the reference
+
+  - !<ColorSpace>
+    name: ACEScg
+    aliases: [ap1]
+    family: Scene-linear
+    encoding: scene-linear
+    description: Scene light on ACES AP1 primaries
+    to_scene_reference: !<MatrixTransform>
+      matrix: [1.70505099, -0.62179212, -0.08325887, 0, -0.13025642, 1.14080474, -0.01054832, 0, -0.02400336, -0.12896889, 1.15297225, 0, 0, 0, 0, 1]
+
+  - !<ColorSpace>
+    name: Camera Log
+    family: Log
+    encoding: log
+    description: A camera Log curve (ARRI LogC3's at EI 800) on Rec.709 primaries
+    from_scene_reference: !<LogCameraTransform>
+      base: 10
+      log_side_slope: 0.247189638318671
+      log_side_offset: 0.385536998692443
+      lin_side_slope: 5.55555555555556
+      lin_side_offset: 0.0522722750251688
+      lin_side_break: 0.0105909904954696
+
+  - !<ColorSpace>
+    name: Film Log
+    family: Log
+    encoding: log
+    description: Cineon's printing density curve, as a formula
+    from_scene_reference: !<LogAffineTransform>
+      base: 10
+      log_side_slope: 0.293255131964809
+      log_side_offset: 0.669599217986315
+      lin_side_slope: 0.989202509
+      lin_side_offset: 0.010797491
+
+  - !<ColorSpace>
+    name: Film Log (table)
+    family: Log
+    encoding: log
+    description: Cineon's curve as a 1D table over codes -0.125 to 1.125
+    to_scene_reference: !<FileTransform> {src: film-curve.spi1d}
+
+  - !<ColorSpace>
+    name: sRGB Encoded
+    aliases: [srgb_texture]
+    family: Texture
+    encoding: sdr-video
+    to_scene_reference: !<ExponentWithLinearTransform> {gamma: 2.4, offset: 0.055}
+
+  - !<ColorSpace>
+    name: Gamma 2.2
+    family: Texture
+    encoding: sdr-video
+    to_scene_reference: !<ExponentTransform> {value: 2.2, style: mirror}
+
+  - !<ColorSpace>
+    name: Graded Film
+    family: Log
+    encoding: log
+    description: Film Log with an ASC CDL grade
+    from_scene_reference: !<GroupTransform>
+      children:
+        - !<ColorSpaceTransform> {src: Linear Rec.709, dst: Film Log}
+        - !<CDLTransform> {slope: [1.1, 1, 0.92], offset: [0.01, 0, -0.01], power: [1.05, 1, 0.95], sat: 1.15}
+
+  - !<ColorSpace>
+    name: Graded Film (ASC)
+    family: Log
+    encoding: log
+    description: The same grade in the ASC style, clamped to 0 to 1
+    from_scene_reference: !<GroupTransform>
+      children:
+        - !<ColorSpaceTransform> {src: Linear Rec.709, dst: Film Log}
+        - !<CDLTransform> {slope: [1.1, 1, 0.92], offset: [0.01, 0, -0.01], power: [1.05, 1, 0.95], sat: 1.15, style: asc}
+
+  - !<ColorSpace>
+    name: Squeezed
+    family: Utility
+    encoding: scene-linear
+    description: Scene light from 0 to 4 squeezed into 0 to 1, clamped
+    from_scene_reference: !<RangeTransform> {min_in_value: 0, max_in_value: 4, min_out_value: 0, max_out_value: 1}
+
+  - !<ColorSpace>
+    name: ACEScct (built-in)
+    family: Log
+    encoding: log
+    description: Uses a built-in transform, which MOGA does not have yet
+    to_scene_reference: !<GroupTransform>
+      children:
+        - !<BuiltinTransform> {style: ACEScct_to_ACES2065-1}
+        - !<MatrixTransform> {matrix: [2.52168619, -1.13413099, -0.38755520, 0, -0.27621675, 1.37271909, -0.09650234, 0, -0.01537800, -0.15297534, 1.16835334, 0, 0, 0, 0, 1]}
+
+  - !<ColorSpace>
+    name: Raw
+    family: Utility
+    encoding: data
+    isdata: true
+
+display_colorspaces:
+  - !<ColorSpace>
+    name: sRGB Display
+    family: Display
+    encoding: sdr-video
+    description: Display light encoded with sRGB's curve
+    from_display_reference: !<ExponentWithLinearTransform> {gamma: 2.4, offset: 0.055, direction: inverse}

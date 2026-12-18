@@ -122,10 +122,11 @@ function build(features: string): Record<string, string> {
 }
 
 // dist/: read, print and check only (no `compile`, so no geometry or shader code), what the web version loads;
-// dist/full/: with `compile` (compile, at), what Node's read operations use (ops/tsx-compile.ts)
+// dist/full/: with `compile` (compile, at), what Node's read operations use (ops/tsx-compile.ts), and `ocio` (colour
+// configurations: ops/colour-config.ts)
 const made: Record<string, string> = {};
 for (const [name, text] of Object.entries(build('wasm'))) made[name] = text;
-for (const [name, text] of Object.entries(build('wasm,compile'))) made[`full/${name}`] = text;
+for (const [name, text] of Object.entries(build('wasm,compile,ocio'))) made[`full/${name}`] = text;
 
 fs.rmSync(DIST, { recursive: true, force: true });
 fs.mkdirSync(path.join(DIST, 'full'), { recursive: true });

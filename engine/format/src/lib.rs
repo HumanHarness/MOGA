@@ -19,6 +19,8 @@ pub mod format;
 pub mod html_page;
 #[cfg(feature = "compile")]
 pub mod morph;
+#[cfg(feature = "ocio")]
+pub mod ocio;
 #[cfg(feature = "compile")]
 pub mod outside;
 #[cfg(feature = "compile")]
@@ -220,6 +222,45 @@ mod web {
         super::check_json(text)
     }
 
+    // A colour configuration (src/ocio/): its bundle as the paths, each file's length and their bytes one after
+    // another. A failure is a JSON error (`{ code, message, path?, space? }`) as the message of the JsError.
+    #[cfg(feature = "ocio")]
+    #[wasm_bindgen]
+    pub fn ocio_wants(config: &str) -> Result<String, JsError> {
+        super::ocio::json::wants(config).map_err(|e| JsError::new(&e))
+    }
+
+    #[cfg(feature = "ocio")]
+    #[wasm_bindgen]
+    pub fn ocio_inspect(
+        config: &str,
+        paths: Vec<String>,
+        lengths: Vec<u32>,
+        data: &[u8],
+    ) -> Result<String, JsError> {
+        let b = super::ocio::json::bundle(config, &paths, &lengths, data)
+            .map_err(|e| JsError::new(&e))?;
+        super::ocio::json::inspect(&b).map_err(|e| JsError::new(&e))
+    }
+
+    #[cfg(feature = "ocio")]
+    #[wasm_bindgen]
+    #[allow(clippy::too_many_arguments)]
+    pub fn ocio_convert(
+        config: &str,
+        paths: Vec<String>,
+        lengths: Vec<u32>,
+        data: &[u8],
+        from: &str,
+        to: &str,
+        pixels: &[f32],
+        alpha: &str,
+    ) -> Result<String, JsError> {
+        let b = super::ocio::json::bundle(config, &paths, &lengths, data)
+            .map_err(|e| JsError::new(&e))?;
+        super::ocio::json::convert(&b, from, to, pixels, alpha).map_err(|e| JsError::new(&e))
+    }
+
     #[cfg(feature = "compile")]
     #[wasm_bindgen]
     pub fn node_attributes(tag: &str) -> String {
@@ -258,6 +299,17 @@ mod web {
         let files: std::collections::HashMap<String, String> = serde_json::from_str(files)?;
         let out = super::format::compile_files(entry, &|p| files.get(p).cloned());
         out.control_tracks(source)
+            .map(|v| v.to_string())
+            .map_err(|e| JsError::new(&e))
+    }
+
+    #[cfg(feature = "compile")]
+    #[wasm_bindgen]
+    pub fn expression_tracks(entry: &str, files: &str, targets: &str) -> Result<String, JsError> {
+        let files: std::collections::HashMap<String, String> = serde_json::from_str(files)?;
+        let targets: Vec<(String, String)> = serde_json::from_str(targets)?;
+        let out = super::format::compile_files(entry, &|p| files.get(p).cloned());
+        out.expression_tracks(&targets)
             .map(|v| v.to_string())
             .map_err(|e| JsError::new(&e))
     }

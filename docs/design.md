@@ -99,8 +99,10 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/media-ids.ts`
   - `core/colour-interpretations.ts`
   - `core/colour-interpretations.json`
+  - `core/log-hint.ts`
   - `ops/placeholder.ts`
   - `ops/thumb.ts`
+  - `ops/png-work.ts`
   - `ops/thumb-file.ts`
   - `ops/webp.ts`
   - `ops/jpeg.ts`
@@ -308,6 +310,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/engine-history.ts`
   - `ops/engine-preview.ts`
   - `ops/tsx-compile.ts`
+  - `ops/colour-config.ts`
   - `ops/frame-keys.ts`
   - `ops/render-jobs.ts`
   - `ops/proxy-jobs.ts`
@@ -322,6 +325,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/cache-store.ts`
   - `ops/covers.ts`
   - `ops/engine-session.ts`
+  - `ops/parts.ts`
   - `ops/engine-page.ts`
   - `ops/memory-lease.ts`
   - `ops/chromium.ts`
