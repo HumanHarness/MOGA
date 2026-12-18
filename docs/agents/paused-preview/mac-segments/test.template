@@ -1,0 +1,17 @@
+import {open,test} from 'nsh/test';
+test('mac4k',async()=>{
+ const mark=(s:string)=>console.log('MARK '+performance.now()+' '+Date.now()+' '+s)
+ mark('launch')
+ const a=await open('./mem-entry.tsx',{width:1600,height:1000,locale:'zh-CN',network:'live',storage:{'moga.server':'http://127.0.0.1:39867','moga.ask-analytics':'off','moga.settings':'{"ui":"zh-CN"}','moga.setup':'done','moga.seen-version':'99.0.0','moga.onboarded':'1'}})
+ await a.setViewport(1600,1000)
+ const shot=async(s:string)=>{SHOT}
+ await a.waitFor('id:launch-project-PROJECT',{timeout:15000})
+ mark('home')
+ WAIT
+ mark('open');await a.press('id:launch-project-PROJECT')
+ await a.waitFor('id:stage-ready',{timeout:15000})
+ mark('ready-test');await a.wait(1500);await shot('ready')
+ console.log('BOX '+JSON.stringify(a.layout('id:stage')))
+ await a.keyboard.press('f6');await a.wait(11000);await a.wait(11800);mark('played');await shot('stop')
+ await a.keyboard.press('f7');await a.wait(4500);mark('end');await shot('reopen')
+},75000)
