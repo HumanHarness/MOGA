@@ -596,6 +596,7 @@ pub struct Node {
 mod camera_path;
 mod cameras;
 mod controls;
+mod particle_limit;
 mod text_marks;
 
 impl Compiler<'_, '_> {
@@ -4780,6 +4781,7 @@ fn compile_file(
         tracks: None,
         tracks_read: 0,
         abouts: vec![],
+        emitters: HashMap::new(),
         parents: HashMap::new(),
         measures: vec![],
         instance_inputs: HashMap::new(),
@@ -4882,6 +4884,9 @@ fn compile_file(
         c.out.comp = None;
         c.out.component = None;
     }
+    if c.file.is_none() {
+        c.check_particle_limits();
+    }
     c.out
 }
 
@@ -4950,6 +4955,7 @@ struct Compiler<'s, 'r> {
     clip: Vec<(f64, f64)>,
     /// where each element's `parent` is written, by element id, for what `settle` finds wrong with it
     parents: HashMap<String, Span>,
+    emitters: HashMap<String, Span>,
     /// every `depthOf` and `positionOf` written, checked once the composition's ids are all known (`check_measures`)
     measures: Vec<Measured>,
     instance_inputs: HashMap<String, Props>,
@@ -6424,6 +6430,7 @@ impl Compiler<'_, '_> {
                 self.unit_source(el, &id, &mut children);
             }
             if kind == Kind::Emitter {
+                self.emitters.insert(id.clone(), el.opening_element.span);
                 self.emitter_source(el, &id, &mut children);
             }
             if matches!(kind, Kind::Row | Kind::Column) {
@@ -14070,7 +14077,7 @@ pub struct Particle {
     pub life: f64,
 }
 
-/// At most this many particles live at once: the oldest are let go first.
+/// Keep the newest candidates before testing each lifetime at birth.
 const PARTICLES: usize = 10_000;
 
 /// The particles an `<Emitter>`, or a `<Solver>` over one, has living at `t`, oldest first. Each is born at
@@ -14089,11 +14096,11 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
         Kind::Emitter => (points, 0.0, 0.0),
         _ => return vec![],
     };
-    let start = At { t: 0.0, ..t };
-    let rate = emitter.num("rate", start, 10.0);
-    if rate <= 0.0 || t.t < 0.0 {
+    let Some(window) = particle_limit::Window::new(emitter, t) else {
         return vec![];
-    }
+    };
+    let rate = window.rate;
+    let start = At { t: 0.0, ..t };
     let seed = emitter.num("seed", start, 0.0).round() as i64 as u64;
     let rand = |n: usize, k: u64| mix64(seed.wrapping_mul(0x1000_0001) ^ ((n as u64) << 3 | k));
     // with a path, each is born on its area or its edge as the path is at that birth
@@ -14102,15 +14109,8 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
         (shape, on_edge, HashMap::<u64, Flat>::new())
     });
     let mut from = from;
-    let newest = (t.t * rate).floor() as usize;
-    // a particle lives `life` seconds from its birth, read then; none older than the longest life is looked at
-    let longest = emitter
-        .num("life", t, 2.0)
-        .max(emitter.num("life", start, 2.0));
-    let oldest = ((t.t - longest) * rate).floor().max(0.0) as usize;
-    let first = oldest.max((newest + 1).saturating_sub(PARTICLES));
     let mut out = vec![];
-    for n in first..=newest {
+    for n in window.candidates() {
         let born = n as f64 / rate;
         let at = At { t: born, ..t };
         let life = emitter.num("life", at, 2.0);
