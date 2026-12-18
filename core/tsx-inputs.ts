@@ -1,3 +1,4 @@
+import { INTERPRETATION_IDS } from './colour-interpretations.ts';
 import type { TsxEl, TsxTree } from './tsx-tree.ts';
 import { valueOf, type Value } from './tsx-values.ts';
 
@@ -71,7 +72,14 @@ export function resting(v: Value) {
             ? v.stops[0]?.value
             : undefined;
 }
+/** Values the source node draws before a layer has any explicit override. */
+export function layerLogAttrs(el: TsxEl): Record<string, string> {
+  return el.tag === 'Video' || el.tag === 'Image'
+    ? { logEnabled: el.attrs.logEnabled ?? '{true}', logPreset: el.attrs.logPreset ?? '"inherit"', logStrength: el.attrs.logStrength ?? '{100}' }
+    : {};
+}
 export const choices: Record<string, string[]> = {
+  logPreset: ['inherit', ...INTERPRETATION_IDS],
   align: ['left', 'center', 'right'],
   fit: ['cover', 'contain', 'fill', 'none', 'scale-down'],
   blend: ['normal', 'multiply', 'screen', 'add'],
@@ -101,13 +109,18 @@ export function trackKind(tree: TsxTree, el: TsxEl, attr: string, src: string) {
   const kind = rigControls(el)[attr]?.type;
   if (kind) return kind === 'number' || kind === 'boolean' || kind === 'color' ? kind : undefined;
   if (d) return d.type === 'list' || d.type === 'layout' ? undefined : d.type === 'string' ? 'text' : d.type;
-  if (el.tag === 'Composition' || ['id', 'motionBlur', 'motionBlurOff', 'start', 'end', 'duration', 'fps'].includes(attr) || fixed[el.tag]?.includes(attr))
+  if (
+    el.tag === 'Composition' ||
+    ['id', 'threeD', 'fixed', 'motionBlur', 'motionBlurOff', 'start', 'end', 'duration', 'fps'].includes(attr) ||
+    fixed[el.tag]?.includes(attr)
+  )
     return;
+  if ((el.tag === 'Video' || el.tag === 'Image') && attr === 'logEnabled') return 'boolean';
   if (el.tag === 'Text' && attr === 'text') return 'text';
   if (el.tag === 'Path' && attr === 'd') return 'text';
   if (
     (el.tag === 'Text' && attr === 'align') ||
-    (['Video', 'Image'].includes(el.tag) && attr === 'fit') ||
+    (['Video', 'Image'].includes(el.tag) && (attr === 'fit' || attr === 'logPreset')) ||
     (['Group', 'Layer'].includes(el.tag) && attr === 'blend') ||
     (['Video', 'Audio'].includes(el.tag) && attr === 'pitch')
   )

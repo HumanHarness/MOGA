@@ -1,10 +1,7 @@
-// The graph view (节点图, docs/decisions/graph-view.md; nodes.md TB10, TB11): a panel of its own that draws how a
-// composition written in TSX is built, and writes it. With a layer picked, its graph: each node a box at its place
-// (graph.json, else laid out by what it takes), each typed port in its type's colour, a wire per reference (dashed where
-// it is named inside an expression), Draw's list one row per node in stacking order, top last. With nothing picked, the
-// composition's graph: a box per layer, top first, and the references that cross layers (prop, parent, matte, an
-// adjustment's to, a sound's level). A press picks everywhere (tsx-pick.ts): a box its node, a wire that wire, the
-// background the layer alone, a layer's box in the composition's graph that layer.
+// The graph view (节点图, docs/decisions/graph-view.md, nodes.md TB10–11) shows layers and their references.
+// Pick a layer to edit its nodes, or its fixed Log node for a video or picture. Node positions come from
+// graph.json or the input layout. Dashed wires mark references in expressions. Draw lists the top node last.
+// Picks are shared across panels through tsx-pick.ts.
 //
 // Writing (TB11; graph-gesture.ts is what a hand does, formal/graph-held checks it): a box's header held moves the box,
 // drawn under the hand at once and written once as it is let go (place_nodes, through held-graph.ts); an output's dot
@@ -45,6 +42,7 @@ import {
   NOTE_H,
   NOTE_W,
   boxHeight,
+  compositionBlend,
   extent,
   HEAD_H,
   layerGraph,
@@ -63,6 +61,7 @@ import { CompTools } from './graph-comp-extras';
 import { PresetsButton, PresetsRow, presetsOpen } from './graph-presets';
 import { reveal, revealMapping } from './tsx-nodes';
 import { editTsx, placeTsx, tsxOpen, tsxState } from './tsx-open';
+import { LogNode } from './log-node';
 import { findLayer, pickedLayer, pickedNode, type TsxPick } from './tsx-pick';
 import { pickTsx, tsxPick } from './tsx-picked';
 import { graphHand, howOf, spaceUpGraph, marquee, marqueeFor, nextSel, pickMany, selected, wireMenu } from './graph-select';
@@ -149,7 +148,9 @@ function GraphOverview() {
                       <Trace wire={compWire()} layer={layer()?.id} locate={locateEndpoint} />
                     </If>
                     <If when={layer()} else={<CompView ctl={ctl} />}>
-                      <LayerView layer={layer()!} ctl={ctl} />
+                      <If when={layer()?.tag === 'Image' || layer()?.tag === 'Video'} else={<LayerView layer={layer()!} ctl={ctl} />}>
+                        <LogNode layer={layer()!} />
+                      </If>
                     </If>
                   </>
                 }
@@ -180,6 +181,7 @@ function GraphOverview() {
  * what can be done to what is picked, and the zoom. A write the file refused says why here. */
 function Crumbs(props: { tracing: boolean; trace: () => void; layer: TsxEl | null; ctl: ViewCtl }) {
   const name = () => tsxOpen()?.tree.root[0]?.id ?? '';
+  const blend = () => compositionBlend(tsxOpen()?.tree.root[0]);
   const pick = () => tsxPick();
   const node = () => (props.layer ? props.layer.children.find((c) => c.id === pickedNode(pick())) : undefined);
   const said = () => graphSaid() ?? tsxState().refused;
@@ -197,6 +199,9 @@ function Crumbs(props: { tracing: boolean; trace: () => void; layer: TsxEl | nul
         >
           <Icon name="layers" size={14} tone="muted-foreground" />
           <Text class={`${LABEL} text-foreground`}>{name()}</Text>
+          <If when={blend()}>
+            <Text class={SMALL + ' text-muted-foreground'} testID="graph-comp-blend">{`blend="${blend()}"`}</Text>
+          </If>
         </Press>
         <If when={props.layer}>
           <Icon name="chevron-right" size={14} tone="muted-foreground" />

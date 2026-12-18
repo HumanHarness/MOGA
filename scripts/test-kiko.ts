@@ -23,17 +23,20 @@ const along = process.argv.includes('--path');
 const multi = along || process.argv.includes('--multi');
 const orbit = multi || process.argv.includes('--orbit');
 const agent = process.argv.includes('--agent');
-const check = agent
-  ? 'checkCameraAgent'
-  : orbit
-    ? 'checkOrbit'
-    : rig
-      ? 'checkControls'
-      : trace
-        ? 'checkTrace'
-        : process.argv.includes('--mapping')
-          ? 'checkMapping'
-          : 'checkKiko';
+const depth = process.argv.includes('--depth');
+const check = depth
+  ? 'checkDepth'
+  : agent
+    ? 'checkCameraAgent'
+    : orbit
+      ? 'checkOrbit'
+      : rig
+        ? 'checkControls'
+        : trace
+          ? 'checkTrace'
+          : process.argv.includes('--mapping')
+            ? 'checkMapping'
+            : 'checkKiko';
 const mapping = process.argv.includes('--mapping');
 const theme = process.argv.includes('--dark') ? 'dark' : 'light';
 process.env.MOGA_HOME = path.join(run, 'home');
@@ -98,6 +101,7 @@ if (along) {
     ),
   );
 }
+if (depth) fs.writeFileSync(entryFile, fs.readFileSync(path.join(dir, 'compositions/depth.tsx'), 'utf8').replace('id="depth"', 'id="acceptance"'));
 if (agent) fs.copyFileSync(path.join(repo, 'engine/fixture/projects/kiko', file), entryFile);
 const ctx = createContext(dir);
 // A Studio turn begins after projectForOpen has upgraded the fixture. A migration is an undo boundary.
@@ -196,6 +200,14 @@ try {
       }
       const result = await compileTsx(dir, file);
       assert(result.composition, JSON.stringify(result.diagnostics));
+      if (depth) {
+        const card = await tsxElementParams(ctx, file, { element: 'card', t: 1.5 });
+        assert.equal(card.depth?.projection, 'default-50mm');
+        assert.ok(card.params.find((p) => p.name === 'originZ')?.stops?.length);
+        assert.equal(card.params.find((p) => p.name === 'rotateY')?.stops?.length, 3);
+        assert.equal((await tsxElementParams(ctx, file, { element: 'caption' })).depth?.mode, '2d');
+        continue;
+      }
       if (agent) {
         const camera = (await registry.run('camera_rig', { composition: 'acceptance', camera: 'orbit', at: 2 }, ctx)) as { pose: { eye: number[] } };
         assert.ok(Math.abs(camera.pose.eye[0]! - 990) < 0.01);
@@ -322,23 +334,25 @@ try {
     }
     const capture = path.join(
       out,
-      agent
-        ? 'agent-kiko'
-        : along
-          ? 'path-kiko'
-          : multi
-            ? 'multi-kiko'
-            : orbit
-              ? 'orbit-kiko'
-              : rig
-                ? 'controls-kiko'
-                : trace
-                  ? fanout
-                    ? 'fanout-kiko'
-                    : 'chain-kiko'
-                  : mapping
-                    ? 'mapped-kiko'
-                    : 'kiko',
+      depth
+        ? 'depth-kiko'
+        : agent
+          ? 'agent-kiko'
+          : along
+            ? 'path-kiko'
+            : multi
+              ? 'multi-kiko'
+              : orbit
+                ? 'orbit-kiko'
+                : rig
+                  ? 'controls-kiko'
+                  : trace
+                    ? fanout
+                      ? 'fanout-kiko'
+                      : 'chain-kiko'
+                    : mapping
+                      ? 'mapped-kiko'
+                      : 'kiko',
     );
     fs.cpSync(path.join(repo, 'engine/fixture/projects/kiko'), capture, { recursive: true });
     fs.cpSync(path.join(dir, 'components'), path.join(capture, 'components'), { recursive: true });

@@ -58,7 +58,8 @@ export function ScaleRow(props: { last: boolean; node: TsxEl; sources: Record<st
     scaleZ: now('scaleZ'),
   });
   const locked = () => !unlocked().has(props.node.id);
-  const axes = (): Axis[] => (props.sources.scaleZ !== undefined || inDepth(tsxState().tree, props.node) ? ['x', 'y', 'z'] : ['x', 'y']);
+  const axes = (): Axis[] =>
+    (props.node.tag === 'Null' && props.sources.scaleZ !== undefined) || inDepth(tsxState().tree, props.node) ? ['x', 'y', 'z'] : ['x', 'y'];
   // the value an edit writes, and how it is held: as it was when the edit began, so a drag does not chase its own writes
   const edit = (axis: Axis, percent: number, end: boolean, from: Scales) => {
     const e = scaleEdit(from, axis, percent, locked());

@@ -15,6 +15,7 @@ import { playhead, refresh, tell } from '../store';
 import { here, scoped } from '../scope';
 import { op } from '../api';
 import { open } from '../panels';
+import { holdTsx, setTsx, tsxDraft, type TsxValueAt } from './held-tsx';
 import { viewOnlyNow } from './read-only';
 
 export const rigFocus = scoped<{ file: string; id: string } | null>(null);
@@ -53,33 +54,46 @@ export function RigField(p: { el: TsxEl; name: string; control: RigControl; id: 
       return p.control.default;
     }
   };
-  function set(n: RigControl['default'], toggle = false) {
-    if (viewOnlyNow()) return;
+  function source(n: RigControl['default'], toggle = false) {
     let next = typeof n === 'string' ? JSON.stringify(n) : '{' + JSON.stringify(n) + '}';
     if ((toggle || keys().length) && !Array.isArray(n)) {
       const stops = toggle && stop() ? keys().filter((s) => s !== stop() && Math.abs(s.at - at()) >= 1e-6) : keyAt(keys(), at(), n);
       if (stops.length) next = sourceOf({ kind: 'keys', stops, numeric: typeof n === 'number' });
     }
-    void editTsx({ set: { guard: 'control', element: p.el.id, attr: p.name, value: next, expected: p.el.attrs[p.name] ?? null } });
+    return next;
+  }
+  const control = (): TsxValueAt => ({
+    layer: '',
+    node: p.el.id,
+    attr: p.name,
+    read: value,
+    source: (n) => source(n as RigControl['default']),
+    guard: { expected: p.el.attrs[p.name] ?? null },
+  });
+  const shown = () => tsxDraft(control()) ?? value();
+  const move = (v: unknown) => {
+    if (!viewOnlyNow()) holdTsx(control(), v);
+  };
+  function set(n: RigControl['default'], toggle = false) {
+    if (viewOnlyNow()) return;
+    if (!toggle) return void setTsx(control(), n);
+    void editTsx({ set: { guard: 'control', element: p.el.id, attr: p.name, value: source(n, true), expected: p.el.attrs[p.name] ?? null } });
   }
   const kind = p.control.type;
   const number = (i: number) => {
-    const drag = signal<number | null>(null);
+    const change = (v: number) => (i < 0 ? v : (value() as number[]).map((n, k) => (k === i ? v : n)));
     return (
       <View class="flex-1">
         <NumberField
           label={i < 0 ? p.name : 'xyz'[i]!}
-          value={drag() ?? Number(i < 0 ? value() : value()[i])}
+          value={Number(i < 0 ? shown() : (shown() as number[])[i])}
           min={p.control.min ?? -100000}
           max={p.control.max ?? 100000}
           step={0.1}
           decimals={numberPrecision(p.name, 0.1).decimals}
           testID={p.id + (i < 0 ? '' : i)}
-          onChange={(v) => drag.set(v)}
-          onEnd={(v) => {
-            drag.set(null);
-            set(i < 0 ? v : (value() as number[]).map((n, k) => (k === i ? v : n)));
-          }}
+          onChange={(v) => move(change(v))}
+          onEnd={(v) => set(change(v))}
         />
       </View>
     );
@@ -93,12 +107,13 @@ export function RigField(p: { el: TsxEl; name: string; control: RigControl; id: 
       case 'color':
         return (
           <ColorValue
-            value={String(value())}
-            color={String(value())}
-            title={String(value())}
+            value={String(shown())}
+            color={String(shown())}
+            title={String(shown())}
             label={p.name}
             testID={p.id}
             presets={[]}
+            onMove={move}
             onChange={(v) => set(v)}
           />
         );
@@ -111,7 +126,7 @@ export function RigField(p: { el: TsxEl; name: string; control: RigControl; id: 
             size="sm"
             label={p.name}
             testID={p.id}
-            value={String(value())}
+            value={String(shown())}
             items={(kind === 'choice' ? (p.control.options ?? []) : ids().filter((id) => id !== p.el.id)).map((value) => ({ title: value, value }))}
             onChange={(v) => set(v)}
           />

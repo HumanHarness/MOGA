@@ -29,7 +29,7 @@ _Avoid_: precomp (the result is a composition), grouping
 An element that shows a composition inside another. Its placement and timing belong to the parent. Its contents belong to the composition it shows.
 
 **Anchor point** (锚点):
-The point of an element that its position (`x`, `y`) places in the composition that holds it. Rotation and scale act around this point. Each axis (`anchorX`, `anchorY`) is measured in pixels from the element box's top-left corner and defaults to the midpoint of that axis. Each can have its own keyframes.
+The point of an element that its position (`x`, `y`) places in the composition that holds it. Rotation and scale act around this point. Each axis (`anchorX`, `anchorY`) is measured in local pixels from the top left of the element's box and can have its own keyframes. An omitted axis keeps the midpoint for a box or the local origin for a path or group.
 
 **Adjusting an element** (调整):
 Showing one picked element's values and keyframes in the composition it is in: its values under its row in the element list, its keyframes over the play bar. Only a composition opens in a tab of its own, so this is where a shape, a text or a component is tuned.
@@ -99,6 +99,14 @@ _Avoid_: render (for this step alone), flatten
 A child of a layer: a shape, text, generator, path operation or effect, evaluated in its layer's time; a node never has a time of its own ([decision](docs/decisions/tsx-expressions.md#layers-and-nodes)).
 _Avoid_: layer (for a node), sub-layer
 
+**Vector field** (向量场, proposed):
+A velocity at every position and time in a layer, shared by moving particles and [streamlines](docs/decisions/nodes.md#vector-field).
+_Avoid_: force field, acceleration field
+
+**Streamline** (流线, proposed):
+A curve from a chosen point that follows a vector field's direction at one instant. A particle moving through a changing field can trace a different curve.
+_Avoid_: particle trail, motion path
+
 **Shader file** (着色器文件):
 A filter written once as a TSX file and imported wherever it is used: its `params`, and one `<Shader>` whose GLSL reads the layer's picture (`uIn`). Placed in a layer after its `<Draw>` (`<Vignette id="v" in={ref("draw")} amount={0.4} />`), it is an effect node whose values are its parameters, keyframed like any other. MOGA's presets (`engine/library/shaders/`) are shader files ([decision](docs/decisions/nodes.md#node-catalogue)).
 _Avoid_: shader preset node, built-in shader (for these)
@@ -114,6 +122,9 @@ _Avoid_: adjustment layer, grade layer, filter, effect layer
 **Shape element**:
 An element that is a filled or stroked box or path.
 _Avoid_: rect, rectangle layer
+
+**Taper**:
+A gradual narrowing of a shape element's stroke over a distance from either end of its path. Each end can keep part of the stroke's width or narrow to a point.
 
 **Component**:
 A reusable definition with parameters. Each placement in a composition has its own values, timing and keyframes. In 1.0 the definition is TSX. In 0.x a project component paired a DOM class with a separate schema.
@@ -429,11 +440,14 @@ _Avoid_: badge, keyframe count
 ### Motion and look
 
 **Working colour space**:
-The one space every frame is drawn and blended in by the engine: linear light on sRGB's primaries, unbounded (a wider-gamut colour has a negative part, a highlight brighter than white is over 1), with 1.0 as the white of an ordinary screen. Pictures and clips come into it from their own colour tags; a frame leaves it for its output colour space (sRGB, Display P3, HDR as PQ or HLG) only at the end ([decision](docs/decisions/colour.md)).
+The space the engine uses for effects and the finished frame, and for blending by default, is linear light on sRGB's primaries, unbounded (a wider-gamut colour has a negative part, a highlight brighter than white is over 1), with 1.0 as the white of an ordinary screen. Pictures and clips come into it from their own colour tags; a frame leaves it for its output colour space (sRGB, Display P3, HDR as PQ or HLG) only at the end ([decision](docs/decisions/colour.md)).
 _Avoid_: colour profile, gamut (for the space itself), HDR mode
 
+**Blending colour space**:
+The space in which a composition combines layers. `blend="linear"` uses the working colour space. `blend="srgb"` uses the extended sRGB curve. A composition inherits this choice when nested and defaults to linear light on its own. A layer's blend mode (normal, multiply, screen or add) selects the operation in that space ([decision](docs/decisions/colour.md#blending)).
+
 **Colour interpretation** (色彩解读):
-What a media file was recorded in when its own colour tags do not say: one camera Log curve with one camera gamut (S-Log3 / S-Gamut3.Cine, LogC4 / ARRI Wide Gamut 4), saved by a stable id with the file, never per element. A clip is drawn as its interpretation, else its tags, else sRGB ([decision](docs/decisions/colour.md#camera-log)).
+What a media file was recorded in when its own colour tags do not say: one camera Log curve with one camera gamut (S-Log3 / S-Gamut3.Cine, LogC4 / ARRI Wide Gamut 4), saved by a stable id with the file. A video or picture layer inherits this preset by default. It can choose another preset, disable Log or vary its strength. Original colours follow the file’s tags, with sRGB as the fallback ([decision](docs/decisions/colour.md#camera-log)).
 _Avoid_: LUT (a look on top, not what the file is), input transform, IDT, colour profile, interpret footage
 
 **Motion preset**:

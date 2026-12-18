@@ -70,6 +70,8 @@ fn a_gust_under_drag_matches_the_integral_and_survives_random_seeks() {
         let speed = 1200. * carry(0.6, active);
         let expected = (1200. * active - speed) / 0.6 + speed * carry(0.6, 0.5);
         assert!((p.x - rest.x - expected).abs() < 1e-9);
+        assert!((p.vx - rest.vx - speed * (-0.6_f64 * 0.5).exp()).abs() < 1e-9);
+        assert_eq!(p.vy, rest.vy);
         assert_eq!(p.y, rest.y);
     }
     let other = scene("wind={3}");
@@ -130,4 +132,14 @@ fn input_edits_and_long_flights_survive_replay() {
     let late = sample(&comp, 12.);
     sample(&a, 2.);
     assert_eq!(sample(&comp, 12.), late);
+}
+
+#[test]
+fn drag_damps_birth_velocity_and_gravity_accumulates_over_age() {
+    let comp = scene("gravity={420} drag={0.6}");
+    let born = sample(&comp, 0.)[0];
+    let later = sample(&comp, 1.25)[0];
+    let decay = (-0.6_f64 * later.age).exp();
+    assert!((later.vx - born.vx * decay).abs() < 1e-9);
+    assert!((later.vy - born.vy * decay - 420. * (1. - decay) / 0.6).abs() < 1e-9);
 }

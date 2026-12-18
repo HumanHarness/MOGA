@@ -8,5 +8,5 @@ import type { Doc } from '../../core/types.ts';
 export async function editJsonComposition(name: string, edit: (doc: Doc) => void, w: Win): Promise<void> {
   const doc = structuredClone(await rpc('get_composition', { name }, w));
   edit(doc);
-  await rpc('put_composition', { name, composition: doc }, w);
+  await rpc('put_composition', { name, composition: { ...doc, elements: doc.elements ?? [] } }, w);
 }

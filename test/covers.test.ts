@@ -134,7 +134,11 @@ test('a failed draw drops its partial covers and a retry publishes a complete on
 /** The engine's fixture project: one TSX composition that imports a project component. */
 function tsxProject() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-test-'));
-  fs.cpSync(path.join(import.meta.dirname, '..', 'engine', 'fixture', 'projects', 'kiko'), dir, { recursive: true });
+  const project = path.join(import.meta.dirname, '..', 'engine', 'fixture', 'projects', 'kiko');
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  for (const file of ['moga.json', 'components', 'compositions/acceptance.tsx']) {
+    fs.cpSync(path.join(project, file), path.join(dir, file), { recursive: true });
+  }
   return dir;
 }
 

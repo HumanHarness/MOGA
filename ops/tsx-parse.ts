@@ -35,9 +35,9 @@ export function parseTsx(text: string): TsxTree {
 
 /** Which lines write each element of `text`'s tree, in the order a walk of it depth first meets them, read by the same
  * parse as parseTsx (docs/decisions/nodes.md TB12, the code panel). Throws as parseTsx does. */
-export function tsxLines(text: string): TsxLines[] {
+export function tsxLines(text: string, focused?: Uint32Array): TsxLines[] {
   ready();
-  const r = JSON.parse(lines(text)) as { lines?: TsxLines[]; error?: Why };
+  const r = JSON.parse(lines(text, focused)) as { lines?: TsxLines[]; error?: Why };
   if (r.error) throw new TsxError(r.error.code, r.error.message, r.error.at);
   return r.lines!;
 }

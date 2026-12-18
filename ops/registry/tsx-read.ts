@@ -1,3 +1,4 @@
+import { projectFindings } from '../tsx-rules.ts';
 import { rigControls } from '../../core/tsx-inputs.ts';
 import { isAnimatorAttr, UNIT_VALUES } from '../../core/text-animator.ts';
 import { reads } from '../../core/tsx-dependencies.ts';
@@ -23,6 +24,7 @@ import { numberOf } from '../../core/tsx-time.ts';
 import { isTrackTree, switchOf } from '../../core/tsx-tracks.ts';
 import { probeMedia } from '../media-read.ts';
 import { videoPath } from '../media-ids.ts';
+import { canSwitchDepth, inDepth, depthInfo } from '../../core/layer-depth.ts';
 import { tsxCameras, compileTsx, tsxBoxesAt, tsxProps, type TsxProp, type TsxBox, type TsxDiagnostic, type TsxElement } from '../tsx-compile.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { geometry } from './place.ts';
@@ -186,9 +188,9 @@ export async function tsxTimeline(ctx: Context, rel: string, i: TsxReadInput): P
 }
 
 /** `lint` for a TSX composition: the compiler's findings, each with where it is, what it is about and how to fix it. */
-export async function tsxLint(ctx: Context, rel: string): Promise<Lint> {
+export async function tsxLint(ctx: Context, rel: string, input: { render?: boolean } = {}): Promise<Lint> {
   const s = await compileTsx(ctx.project.dir, rel);
-  const issues = s.diagnostics.map((d) => ({
+  const issues: Lint['issues'] = s.diagnostics.map((d) => ({
     rule: d.code,
     severity: d.severity === 'error' ? ('error' as const) : ('warn' as const),
     message: d.message,
@@ -197,7 +199,14 @@ export async function tsxLint(ctx: Context, rel: string): Promise<Lint> {
     ...(d.param ? { param: d.param } : {}),
     at: where(d),
   }));
-  return { errors: issues.filter((x) => x.severity === 'error').length, warnings: issues.filter((x) => x.severity === 'warn').length, issues };
+  if (s.composition) issues.push(...(await projectFindings(ctx.project.dir, rel, !!input.render)));
+  const reviews = issues.filter((i) => i.severity === 'review').length;
+  return {
+    ...(reviews ? { reviews } : {}),
+    errors: issues.filter((x) => x.severity === 'error').length,
+    warnings: issues.filter((x) => x.severity === 'warn').length,
+    issues,
+  };
 }
 
 /** A nested composition's name, from its file (`compositions/intro.tsx` → `intro`); null for any other element. */
@@ -324,9 +333,16 @@ export async function tsxElementParams(
       };
     });
   const now = i.t === undefined ? undefined : await read(start + i.t);
+  const top = tree.root[0]?.children;
+  const layered = canSwitchDepth(el) && top?.includes(el);
+  const plan =
+    layered && inDepth(tree, el) && top.some((e) => e.tag === 'Camera')
+      ? await tsxCameras(ctx.project.dir, rel, Math.round((start + (i.t ?? 0)) * c.fps))
+      : undefined;
   return {
     element: el.id,
     type: known?.kind ?? el.tag,
+    ...(layered ? { depth: depthInfo(tree, el, plan) } : {}),
     tag: el.tag,
     start,
     end: known?.end ?? c.duration,
@@ -417,8 +433,6 @@ const UNDRAWN = new Set(['Note', 'Section', 'Marker']);
 const SWITCHES = ['off', 'solo', 'muted', 'locked'] as const;
 /** Tags that play sound. */
 const HEARD = new Set(['Audio', 'Video']);
-/** Layers a camera does not see as planes: cameras, nulls and sounds have no 3D switch. */
-const UNFILMED = new Set(['Camera', 'Null', 'Audio']);
 
 /** `timeline_rows` for a TSX composition: one row per element, top first (the last drawn on top), each by its path of
  * ids from the composition (`film/card/plate`: ids are only unique among siblings), its tag, its children's ids in the
@@ -508,8 +522,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       const holds = holdsOf(el, start, span, () => (file ? fileLength(path.resolve(ctx.project.dir, file)) : undefined));
       const clip = { element: id, ...(file ? { src: file } : {}), type, ...span, ...(holds.length ? { holds } : {}) };
       const kids = el.children.filter((k) => !UNDRAWN.has(k.tag));
-      const filmed = written.some((x) => x.tag === 'Camera') && !UNFILMED.has(el.tag);
-      const fixed = el.attrs.fixed === undefined ? null : valueOf(el.attrs.fixed);
+      const filmed = canSwitchDepth(el);
       const follows = layerRef(el.attrs.parent);
       const camera = up.length === 1 && el.tag === 'Camera' ? plan?.cameras.find((c) => c.id === el.id) : undefined;
       const angle = el.attrs[el.tag === 'Camera' ? 'shutter' : 'motionBlur'];
@@ -532,7 +545,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
           keyed: keyed(el),
           ...(camera ? { filming: camera.effective } : {}),
           ...(blur ? { blur } : {}),
-          ...(filmed ? { depth: fixed?.kind === 'switch' && fixed.on ? ('flat' as const) : ('in' as const) } : {}),
+          ...(filmed ? { depth: inDepth(tree, el, written) ? ('in' as const) : ('flat' as const) } : {}),
           ...(follows ? { parent: follows } : {}),
         },
         clips: [clip],

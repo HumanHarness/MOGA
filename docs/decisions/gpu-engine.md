@@ -42,9 +42,8 @@ and a present pass:
   a loop over the path's segments per pixel, so very long paths will need their segments binned into tiles.
 - **Layers**: an opacity or a clip pushes an offscreen texture, drawn back over its parent with the clip's coverage.
 - **The working texture is RGBA16F.** Every pass draws into 16-bit float textures; a present pass writes the frame out
-  as 8-bit sRGB (or Display P3 or HDR). Blending happens in linear light, encoded once at the end: light adds up and
-  colours meet without dark fringes. Blurs, glows and coloured edges differ slightly from the Chromium stage, which
-  MOGA is leaving ([colour.md#blending](colour.md#blending)).
+  as 8-bit sRGB (or Display P3 or HDR). Blending defaults to linear light so light adds up and
+  colours meet without dark fringes. A composition can [blend in sRGB](colour.md#blending) to match browser opacity.
 
 Glyph outlines come from skrifa and are cached per font, glyph, size and variation. Colour glyphs (emoji) are not
 drawn yet; they will be textures.
@@ -568,7 +567,8 @@ nodes laid over it.
    its parameters, cached by their values, and draws it with the same coverage shader as any path
    (`engine/fixture/source/stdlib.tsx`). Paths are values: `<Union>`, `<Intersect>`, `<Subtract>` and `<Xor>`
    combine their children's paths (each placed by its own x, y, rotate, scale), `offset` grows or shrinks any path
-   with round corners, and `trimStart`/`trimEnd` cut it by length; the element that holds the result draws it with
+   with round corners, and `trimStart`/`trimEnd` cut it in either direction by length or by segment parameter
+   ([path trimming](../motion-spec.md#trimming-paths-in-a-moga-tsx-composition)). The element that holds the result draws it with
    its `fill` and `stroke`, and the children's own colours are not used (`engine/fixture/source/paths.tsx`). Boolean
    operations and offsets run on flattened polygons through `i_overlay` (pure Rust, so the same in Wasm), cached by
    a hash of every value the result is made from; a frame of that fixture with an animated cut samples in 0.09 ms.
@@ -890,7 +890,7 @@ Each shot notes its PSNR on screen: After against Before over all the shot's fra
 
 What the numbers hold:
 
-- **Fades and gradients blend in linear light** in the engine, so text mid-fade and glows fading to transparent
+- **Fades and gradients default to linear light** in the engine, so text mid-fade and glows fading to transparent
   differ from the stage by design. These differences carry most of the lower numbers on the light grounds
   (moga-promo 1680–1919, kiko 30–149), and the glows on the dark ground of kiko 465–584, where a small difference
   counts for more.

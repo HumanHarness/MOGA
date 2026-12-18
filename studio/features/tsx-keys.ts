@@ -4,10 +4,11 @@
 // the row does to one (set_param's input: a keyframe set, moved, eased, taken away, added where the value already is)
 // is worked out here on its keyframe list, into the source write_tsx_nodes writes, or refused with why: nothing is
 // silently left out. Pure.
+import { visibleTransform } from '../../core/layer-depth.ts';
 import { TRANSFORM } from './tsx-layers.ts';
 import { windowOf } from '../../core/tsx-time.ts';
 import { attributeOffset } from '../../core/tool-bindings.ts';
-import { instanceAttrs, trackKind, isDiscrete, keyable, resting } from '../../core/tsx-inputs.ts';
+import { layerLogAttrs, instanceAttrs, trackKind, isDiscrete, keyable, resting } from '../../core/tsx-inputs.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { inlineControls, sliderOf } from '../../core/tool-panel.ts';
 import { keysOf, SLIDER_RANGES } from '../../core/params.ts';
@@ -30,7 +31,7 @@ function rootNumber(tree: TsxTree, attr: string, or: number): number {
 // Include the layer when siblings reuse a node id.
 export const nameOf = (at: NodeAt) => ('layer' in at ? at.layer + '/' + at.node : at.element) + '/' + at.attr;
 export function attributes(n: TsxEl, tree?: TsxTree) {
-  const attrs = instanceAttrs(n, tree);
+  const attrs = { ...n.attrs, ...layerLogAttrs(n), ...instanceAttrs(n, tree) };
   if (n.tag === 'Layer') for (const key of TRANSFORM) attrs[key] ??= key === 'scale' || key === 'opacity' ? '{1}' : '{0}';
   // a clip's speed is always there to change, 1 where it does not write one, and at another speed whether its sound
   // keeps its pitch (docs/decisions/media.md#speed)
@@ -52,6 +53,7 @@ export function propertyControl(tree: TsxTree | null | undefined, element: strin
     declared = tree ? sliderOf(tree, element, name) : null;
     if (declared) slider = declared;
     else if (name === 'opacity' || name === 'rotate' || name === 'scale') slider = SLIDER_RANGES[name];
+    else if (name === 'logStrength' && (tag === 'Image' || tag === 'Video')) slider = { min: 0, max: 100, step: 1 };
     else if (name === 'volume' && (tag === 'Audio' || tag === 'Video')) slider = SLIDER_RANGES.volume;
     if (!slider) field = 'number';
   } else if (value.kind === 'switch') field = 'boolean';
@@ -75,7 +77,7 @@ export function tsxParams(path: string, tree: TsxTree, includeResting = false, n
       if (!track.stops.length && !includeResting) continue;
       const { attr, element } = track;
       const found = findElement(tree, element);
-      if ('why' in found) continue;
+      if ('why' in found || !visibleTransform(tree, found.el, attr)) continue;
       const attrs = bound.get(found.el) ?? new Set<string>();
       bound.set(found.el, attrs);
       const offset = at.start - track.start;
@@ -112,6 +114,7 @@ export function tsxParams(path: string, tree: TsxTree, includeResting = false, n
   }
   for (const [n, layer] of rows)
     for (const [attr, src] of Object.entries(includeResting ? attributes(n, tree) : n.attrs)) {
+      if (!visibleTransform(tree, n, attr)) continue;
       const v = valueOf(src);
       const type = trackKind(tree, n, attr, src);
       if (!type || (!includeResting && v.kind !== 'keys')) continue;
@@ -129,7 +132,7 @@ export function tsxParams(path: string, tree: TsxTree, includeResting = false, n
         stops: stops.map((s, i) => ({
           t: s.at + offset,
           v: s.value,
-          ...(isDiscrete(type) ? { ease: 'hold' } : s.ease !== undefined || i > 0 ? { ease: s.ease ?? 'linear' } : {}),
+          ...(isDiscrete(type) && !(n.tag === 'Path' && attr === 'd') ? { ease: 'hold' } : s.ease !== undefined || i > 0 ? { ease: s.ease ?? 'linear' } : {}),
         })),
         node,
       });

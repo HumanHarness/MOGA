@@ -227,7 +227,7 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
   const s = shown!;
   if (s.branch !== undefined && (!s.branch || !s.tsx || !s.version || s.version === 'now')) throw new Error('branch version required');
   const q = new URLSearchParams({
-    ...(s.tsx ? { tsx: s.tsx } : { composition: s.composition, ...(s.theme ? { theme: s.theme } : {}) }),
+    ...(s.tsx ? { tsx: s.tsx, ...(s.theme ? { theme: s.theme } : {}) } : { composition: s.composition, ...(s.theme ? { theme: s.theme } : {}) }),
     ...(s.version !== undefined ? { version: s.version } : {}),
     ...(s.branch !== undefined ? { branch: s.branch } : {}),
     ...(s.tune ? { tune: JSON.stringify(s.tune) } : {}),

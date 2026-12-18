@@ -78,11 +78,13 @@ const CHANGE = {
   ),
 };
 
+const DETAILS = ['overview', 'graph', 'properties', 'keyframes', 'full'];
+
 export const FILE_TOOLS: Tool[] = [
   {
     name: 'read',
     description:
-      'Numbered source. Dense TSX and filtered reads default to timeline overview with keyframes folded. Use detail="full" for exact text. Combine filters.',
+      'Read source. Complex TSX and filters show the timeline. Select elements for graph, properties or keyframes. For an edit try {"path":"compositions/main.tsx","elements":["badge/dot"],"attrs":["x"],"localAt":2.5}. Use returned oldText directly. Omit localAt for static attributes. full gives numbered source.',
     inputSchema: obj(
       {
         path: str(PATH),
@@ -90,7 +92,11 @@ export const FILE_TOOLS: Tool[] = [
         track: str('Track id'),
         from: num('Start seconds inclusive'),
         to: num('End seconds exclusive'),
-        detail: { type: 'string', enum: ['overview', 'full'] },
+        detail: { type: 'string', enum: DETAILS },
+        attrs: ids(
+          'Only these attributes, e.g. x, start or param:look. With from/to and no elements find all having these attributes. Overrides detail and paging.',
+        ),
+        localAt: num('Show nearby keys in seconds from each layer start, including on its nodes'),
         offset: num('First source line (1-based)'),
         column: num('First column at offset (1-based)'),
         limit: num('Number of source lines'),
@@ -255,12 +261,14 @@ function run(name: string, a: Record<string, any>, cwd: string, chat?: string): 
       const source = buf.toString('utf8');
       const filtered = ['elements', 'track', 'from', 'to'].some((k) => a[k] !== undefined);
       const paged = ['offset', 'limit', 'column'].some((k) => a[k] !== undefined);
-      if (a.detail !== undefined && !['full', 'overview'].includes(a.detail)) throw new Error('detail is overview or full');
+      if (a.detail !== undefined && !DETAILS.includes(a.detail)) throw new Error('detail must be one of ' + DETAILS.join(', '));
+      const focused = a.attrs !== undefined || a.localAt !== undefined;
+      const summary = focused || (a.detail !== undefined && a.detail !== 'full');
       const composition = tsxCompositionOf(cwd, file);
-      if ((filtered || a.detail === 'overview') && !composition) throw new Error('Timeline filters require compositions/<name>.tsx');
-      if (a.detail === 'overview' && paged) throw new Error('Use detail="full" for source lines or omit offset, column and limit for overview.');
-      if (a.detail === 'overview' || (filtered && !paged && !a.detail)) return overview(source, a, FILE_MAX);
-      const tree = composition && !a.detail && !paged && denseTree(source);
+      if ((filtered || summary) && !composition) throw new Error('Timeline filters require compositions/<name>.tsx');
+      // The most specific request wins. Only source reads use line and column pagination.
+      if (summary || (filtered && !paged && !a.detail)) return overview(source, a, FILE_MAX);
+      const tree = composition && !a.detail && !paged && denseTree(source, undefined, true);
       if (tree) {
         try {
           return overview(source, a, FILE_MAX, tree);
@@ -397,8 +405,18 @@ export function recordWrite<T>(project: Project, by: { chat: string; message: st
 
 /** What a conversation turn's file tools record and answer with (TurnInput.record and compiled): each write a change of
  * the turn's, answering what the compiler refuses in it; nothing without checks (a test opening conversations alone). */
-export function turnWrites(project: Project, checks: WriteChecks | undefined, by: { chat: string; message: string }): Pick<TurnInput, 'record' | 'compiled'> {
-  return checks ? { record: (w, write) => recordWrite(project, by, checks.refs, w, write), compiled: (p) => checks.compiled(project.dir, p) } : {};
+export function turnWrites(
+  project: Project,
+  checks: WriteChecks | undefined,
+  by: { chat: string; message: string },
+): Pick<TurnInput, 'record' | 'compiled' | 'affected'> {
+  return checks
+    ? {
+        affected: checks.affected ? (file) => checks.affected!(project.dir, file) : undefined,
+        record: (w, write) => recordWrite(project, by, checks.refs, w, write),
+        compiled: (p, before) => checks.compiled(project.dir, p, before),
+      }
+    : {};
 }
 
 /** The file tools rooted at the project, as a tool source for apiTurn; `shell` adds bash where there is one. */
@@ -420,7 +438,13 @@ export function fileTools(i: TurnInput, opts: { shell?: boolean } = {}): Tools {
         // a write in the project waits for its lock, as MOGA's own changes do, so it never lands over one made meanwhile,
         // and is a change of its own in the history where the turn keeps one (TurnInput.record)
         const target = resolve(i.projectDir, args.path);
-        const write = () => run(name, args, i.projectDir, i.conversation);
+        const rel = path.relative(i.projectDir, target).split(path.sep).join('/');
+        const check = WRITES.has(name) && within(i.projectDir, target) && i.compiled && (rel.endsWith('.tsx') || rel === 'lint/rules.json');
+        let before: string | undefined;
+        const write = () => {
+          if (check && fs.existsSync(path.join(i.projectDir, 'lint/rules.json')) && fs.existsSync(target)) before = fs.readFileSync(target, 'utf8');
+          return run(name, args, i.projectDir, i.conversation);
+        };
         const text =
           !WRITES.has(name) || !within(i.projectDir, target)
             ? write()
@@ -428,8 +452,22 @@ export function fileTools(i: TurnInput, opts: { shell?: boolean } = {}): Tools {
               ? await i.record({ path: path.relative(i.projectDir, target), ...said(args) }, write)
               : await exclusiveDir(i.projectDir, write);
         // a composition written answers what the compiler refuses in it (tsx-guard.ts)
-        const broke = WRITES.has(name) && i.compiled ? await i.compiled(String(args.path)) : '';
-        return { ok: true, text: broke ? `${text}\n${broke}` : text };
+        if (!check || !i.compiled) return { ok: true, text };
+        try {
+          const note = await i.compiled(rel, before);
+          if (!note && !tsxCompositionOf(i.projectDir, rel)) return { ok: true, text };
+          return {
+            ok: true,
+            text: JSON.stringify({
+              written: true,
+              path: args.path,
+              check: note ? (note.includes('\nResolved:') && !/\n(error|warn|review) /.test(note) ? 'resolved' : 'issues') : 'compiled',
+              ...(note ? { diagnostics: note } : {}),
+            }),
+          };
+        } catch (e) {
+          return { ok: true, text: JSON.stringify({ written: true, path: args.path, check: 'failed', error: String(e) }) };
+        }
       } catch (e) {
         return { ok: false, text: explain(e as NodeJS.ErrnoException, args, i.projectDir) };
       }

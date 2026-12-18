@@ -91,7 +91,10 @@ export const REFERENCE_FRAME = rpcOperation('reference_frame', {
 });
 
 /** look: what is asked for as one image (lookSheet), and the frames in it. */
-export async function look(ctx: Context, i: In): Promise<{ file: string; frames: { t: number; frame: number; changed?: number }[]; against?: string }> {
+export async function look(
+  ctx: Context,
+  i: In,
+): Promise<{ file: string; frames: { t: number; frame: number; changed?: number; unsupportedGlyphs?: string[] }[]; against?: string }> {
   if (i.component && (i.composition || i.asset || i.reference || i.media || i.example || i.element || i.lang)) throw new Error('give component alone');
   if (i.against !== undefined) return lookAgainst(ctx, i);
   // a list of times: those frames, in one sheet laid out to fit them
@@ -189,7 +192,10 @@ export async function look(ctx: Context, i: In): Promise<{ file: string; frames:
         : `f${files[0].frame}-${files.at(-1)!.frame}-${cols}x${rows}`;
   const out = path.join(ctx.outDir, 'tmp', 'look', `${name}-${span}${i.theme ? '-' + i.theme : ''}.jpg`);
   const file = await lookSheet(files, out, { cols, rows, maxEdge: i.max_edge ?? 1280 });
-  return { file: rel(ctx, file), frames: files.map((f) => ({ t: +f.t.toFixed(3), frame: f.frame })) };
+  return {
+    file: rel(ctx, file),
+    frames: files.map((f) => ({ t: +f.t.toFixed(3), frame: f.frame, ...(f.unsupportedGlyphs ? { unsupportedGlyphs: f.unsupportedGlyphs } : {}) })),
+  };
 }
 
 /** look as an operation: what an agent sees, with what was written about it before (or a reminder to write it now). */

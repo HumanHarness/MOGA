@@ -1,3 +1,4 @@
+import { previewFormat } from './preview-format';
 // The stage at the top of a phone's window (features/phone.tsx), always there as in an editor: a 16:9 area that shows
 // what the open tab plays, whatever section or the conversation is under it. It has no play bar: a swipe sideways moves
 // through time (the area's width is the whole film), and a tap plays or pauses. While 批注 is open a tap picks the
@@ -8,7 +9,7 @@ import { cleanup, computed, signal, Text, View, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { bind, here } from '../scope';
-import { docItem, duration, mediaFile, playhead, playing, selection, stamp, timeline } from '../store';
+import { docItem, duration, mediaFile, playhead, playing, selection, stamp } from '../store';
 import { Icon } from '../ui/icon';
 import { Empty } from '../ui/surface';
 import { toggleLayer } from './feedback';
@@ -38,8 +39,8 @@ export function PhoneStage(props: { picking: boolean; small?: boolean }) {
   const height = computed(() => Math.round(width() * AREA * (props.small ? 0.5 : 1)));
   // the frame fits the area at the composition's own aspect, centred
   const frame = computed(() => {
-    const fw = timeline()?.width ?? 16;
-    const fh = timeline()?.height ?? 9;
+    const fw = previewFormat()?.width ?? 16;
+    const fh = previewFormat()?.height ?? 9;
     const k = Math.max(0, Math.min(width() / fw, height() / fh));
     const fwidth = Math.floor(fw * k),
       fheight = Math.floor(fh * k);
@@ -68,7 +69,7 @@ export function PhoneStage(props: { picking: boolean; small?: boolean }) {
     if (!props.picking) return playing.set(!playing());
     playing.set(false);
     const f = frame();
-    const k = f.width / (timeline()?.width ?? 1920);
+    const k = f.width / (previewFormat()?.width ?? 1920);
     if (!k || x < f.left || y < f.top || x > f.left + f.width || y > f.top + f.height) return;
     const r = await pickAt((x - f.left) / k, (y - f.top) / k);
     if (!r || !mounted || !props.picking) return;

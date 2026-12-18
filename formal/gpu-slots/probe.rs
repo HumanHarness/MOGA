@@ -1,5 +1,22 @@
 // Compiled next to the checkout's Slot, Target and layout in a temporary module by check.mjs.
 pub fn observe() {
+    // An effect resolving an sRGB source needs both textures live until the draw finishes.
+    let mut encoded = Target::pending(1);
+    encoded.blend_space = BlendSpace::Srgb;
+    encoded.area = [0., 0., 256., 256.];
+    let linear = encoded.linear();
+    let mut live = [Target::frame(256, 256), encoded, linear, linear.scratch()];
+    plan(&mut live);
+    assert_eq!(live[1].srgb(), 1.);
+    assert_eq!(live[2].srgb(), 0.);
+    assert_eq!(
+        live.map(|t| t.slot)
+            .into_iter()
+            .collect::<HashSet<_>>()
+            .len(),
+        4
+    );
+
     for (height, batched) in [(63., false), (127., false), (127., true)] {
         let mut targets = vec![Target::frame(256, 256)];
         for depth in 1..=3 {

@@ -163,6 +163,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/number-precision.ts`
   - `core/tsx-dependencies.ts`
   - `core/tsx-time.ts`
+  - `core/tsx-clip-edit.ts`
   - `core/tsx-tracks.ts`
   - `core/tsx-cut.ts`
   - `core/quiet.ts`
@@ -265,11 +266,13 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/pick-box.ts`
   - `runtime/box-frame.ts`
   - `core/preview-boxes.ts`
+  - `core/preview-document.ts`
   - `core/transform-gesture.ts`
   - `core/pen.ts`
   - `core/pen-edit.ts`
   - `core/camera-moves.ts`
   - `core/parent-space.ts`
+  - `core/layer-depth.ts`
   - `core/scale-lock.ts`
   - `runtime/reference.ts`
   - `runtime/quiet-menu.ts`
@@ -367,6 +370,9 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 - **FR6** Let any actor perform every action through one contract.
   DP6 Operation registry, and the command line, agent tool server and web interface generated from it.
   - `ops/registry.ts`
+  - `ops/search-page.ts`
+  - `ops/search-graph.ts`
+  - `ops/tsx-rules.ts`
   - `ops/open-chats.ts`
   - `ops/market-source.ts`
   - `core/operation-rpc.ts`

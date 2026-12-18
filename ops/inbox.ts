@@ -400,3 +400,7 @@ export const notesOnFor = (ctx: Caller, on: string) => withUnread(unreadOn(ctx, 
 /** Each note with how many of its messages the caller has not read, when any. */
 export const withUnread = <N extends { id: string }>(unread: Map<string, number>, notes: N[]) =>
   notes.map((n) => (unread.has(n.id) ? { ...n, unread: unread.get(n.id)! } : n));
+
+export function unreadFeedback(ctx: Caller, composition: string) {
+  return [...unreadOn(ctx, composition).keys()].slice(0, 8).map((id) => 'feedback:' + id);
+}

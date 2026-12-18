@@ -493,6 +493,16 @@ export const ACTIONS: Action[] = [
     run: () => void (pasteKeys() || pasteElements()),
   },
   {
+    id: 'shape-tool',
+    get label() {
+      return tr('preview.shape');
+    },
+    keys: 'q',
+    run: () => {
+      if (free()) selectTool('shape');
+    },
+  },
+  {
     id: 'pen',
     get label() {
       return tr('preview.pen');

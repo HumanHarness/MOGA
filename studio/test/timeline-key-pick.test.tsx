@@ -53,6 +53,8 @@ test('two keyframes picked float a toolbar, move together and go together', asyn
   await app.waitFor('id:timeline-key-intro-x-1', { timeout: 5000 });
   expect(Math.abs(app.layout('id:timeline-key-intro-scale-0')!.x - s0.x - 60)).toBeLessThan(12);
   expect(Math.abs(app.layout('id:timeline-key-intro-scale-1')!.x - s0.x - 120)).toBeLessThan(12);
+  const toolbar = app.layout('id:pick-toolbar')!;
+  expect(toolbar.y >= 0 && toolbar.y + toolbar.height <= 1000).toBe(true);
   await app.press('id:timeline-key-delete');
   await app.wait(2000);
   expect(app.layout('id:timeline-key-intro-scale-1')).toBeNull();

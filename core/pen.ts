@@ -34,7 +34,16 @@ export function segments(points: Anchor[], closed: boolean) {
   });
 }
 
-export function pathAttrs(points: Anchor[], closed: boolean) {
+export const defaultPen = {
+  fill: '{md.sys.color.primary-container}',
+  stroke: '{md.sys.color.primary}',
+  strokeWidth: 4,
+  fillOn: true,
+  strokeOn: true,
+};
+export type PenStyle = typeof defaultPen;
+
+export function pathAttrs(points: Anchor[], closed: boolean, style: PenStyle = defaultPen) {
   const curves = segments(points, closed);
   // Find the bounds of the curve, including extrema between anchors.
   const centre = (axis: 0 | 1) => {
@@ -57,6 +66,14 @@ export function pathAttrs(points: Anchor[], closed: boolean) {
     x: '{' + x + '}',
     y: '{' + y + '}',
     d: JSON.stringify(d),
-    ...(closed ? { fill: '"{md.sys.color.primary-container}"' } : { stroke: '"{md.sys.color.primary}"', strokeWidth: '{4}' }),
+    ...paintAttrs(closed, style),
+  };
+}
+
+export function paintAttrs(closed: boolean, style: PenStyle) {
+  const filled = closed && style.fillOn;
+  return {
+    ...(filled ? { fill: JSON.stringify(style.fill) } : {}),
+    ...(!filled || style.strokeOn ? { stroke: JSON.stringify(style.stroke), strokeWidth: '{' + style.strokeWidth + '}' } : {}),
   };
 }

@@ -19,7 +19,7 @@ async function settle() {
 /** Waits until cond holds, at most ms: a folder watcher (FSEvents on a Mac) can take far longer than a few ticks to
  * report a write while the whole suite runs at once. */
 async function until(cond: () => boolean, ms = 5000) {
-  for (const end = Date.now() + ms; !cond() && Date.now() < end;) await tick();
+  for (const end = performance.now() + ms; !cond() && performance.now() < end;) await tick();
 }
 /** How a copy hears of writes in its folder (ops/live-sync.ts writes.watch): an operation's signal, at once. */
 function watching(sync: LiveSync): () => void {

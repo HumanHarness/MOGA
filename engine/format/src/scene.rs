@@ -12,10 +12,42 @@ pub struct Frame {
     /// The composition's ground as a CSS colour; none draws a transparent frame.
     #[serde(default)]
     pub ground: Option<String>,
+    #[serde(default)]
+    pub blend_space: BlendSpace,
     /// The project's language (BCP 47): which face a character falls back to, and its forms.
     #[serde(default)]
     pub lang: Option<String>,
     pub items: Vec<Item>,
+}
+
+/// Where a point in the current drawing was at shutter open, in its container's pixels.
+/// Keep the two-number display list form for a uniform displacement.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(untagged)]
+pub enum Streak {
+    Move([f64; 2]),
+    Previous([f64; 6]),
+}
+
+impl Streak {
+    /// Displacement at a frame pixel p is p - parent · previous · parent⁻¹ · p.
+    pub fn in_frame(self, parent: kurbo::Affine) -> Option<[f32; 6]> {
+        let field = match self {
+            Self::Move([x, y]) => {
+                let [a, b, c, d, _, _] = parent.as_coeffs();
+                [0., 0., 0., 0., a * x + c * y, b * x + d * y]
+            }
+            Self::Previous(m) => {
+                let [a, b, c, d, x, y] =
+                    (parent * kurbo::Affine::new(m) * parent.inverse()).as_coeffs();
+                [1. - a, -b, -c, 1. - d, -x, -y]
+            }
+        }
+        .map(|n| n as f32);
+        let [a, b, c, d, x, y] = field;
+        (field.iter().all(|v| v.is_finite()) && ([a, b, c, d] != [0.; 4] || x.hypot(y) >= 1.))
+            .then_some(field)
+    }
 }
 
 /// Where an element stands, as the stage's CSS places a `.layer`: its box's anchor (its centre unless `anchorX`/`anchorY`
@@ -52,6 +84,42 @@ fn thirty() -> f64 {
     30.0
 }
 
+#[derive(Debug)]
+pub struct TextMark {
+    pub range: std::ops::Range<usize>,
+    pub color: crate::Rgba,
+}
+
+/// The alignment point along a text path, and the baseline across it in local pixels.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct PathOffset {
+    pub fraction: f64,
+    pub pixels: f64,
+    pub shift: f64,
+}
+
+impl PathOffset {
+    pub fn distance(self, length: f64) -> f64 {
+        self.fraction * length + self.pixels
+    }
+}
+
+/// Per-placement camera decoding. An absent preset follows the project's media table.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Log {
+    pub preset: Option<String>,
+    pub strength: f64,
+}
+
+impl Default for Log {
+    fn default() -> Self {
+        Self {
+            preset: None,
+            strength: 1.0,
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Item {
@@ -66,6 +134,8 @@ pub enum Item {
         /// each corner's own radius (top left, top right, bottom right, bottom left), in place of `radius`
         #[serde(default, skip_serializing_if = "Option::is_none")]
         corners: Option<[f64; 4]>,
+        #[serde(skip)]
+        shadows: Option<std::sync::Arc<[crate::paint::BoxShadow]>>,
         #[serde(default)]
         fill: Option<String>,
         #[serde(default)]
@@ -79,9 +149,11 @@ pub enum Item {
     Geometry {
         place: Place,
         path: std::sync::Arc<kurbo::BezPath>,
+        even_odd: bool,
+        taper: Option<std::sync::Arc<crate::taper::Taper>>,
         fill: Option<String>,
         stroke: Option<String>,
-        stroke_width: f64,
+        style: kurbo::Stroke,
     },
     /// An SVG path in its w × h box (a shape's kind or its `d`), its stroke centred on the outline as SVG draws it.
     #[serde(rename_all = "camelCase")]
@@ -135,6 +207,9 @@ pub enum Item {
         align: Option<String>,
         #[serde(default)]
         w: Option<f64>,
+        /// Fraction of the natural width reserved and shown from the left.
+        #[serde(default = "one")]
+        reveal: f64,
         #[serde(default)]
         wrap: bool,
         #[serde(default)]
@@ -170,6 +245,8 @@ pub enum Item {
         /// high at the foot of its line for that share of each line it is on (a highlighter running under it)
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mark: Option<[usize; 2]>,
+        #[serde(skip)]
+        marks: Vec<TextMark>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mark_color: Option<String>,
         #[serde(default)]
@@ -206,9 +283,8 @@ pub enum Item {
         /// on it at its distance along the line, turned to the path, its baseline on it
         #[serde(skip)]
         path: Option<std::sync::Arc<kurbo::BezPath>>,
-        /// where along the path its `align` point is, as a share of the path's length; a closed path loops
-        #[serde(default)]
-        path_offset: f64,
+        #[serde(skip)]
+        path_offset: PathOffset,
     },
     /// A w × h box drawn by its own fragment shader (`crate::shader`): `frag` at `resolution` of its pixels, seconds
     /// `time` into its element, each uniform it declares from `uniforms` (by name; a colour as straight sRGB 0–1)
@@ -229,6 +305,8 @@ pub enum Item {
     /// drawn inside the edge over it. `src` is a path, relative to the project's folder.
     #[serde(rename_all = "camelCase")]
     Image {
+        #[serde(default)]
+        log: Log,
         place: Place,
         w: f64,
         h: f64,
@@ -249,6 +327,8 @@ pub enum Item {
     /// `rate` as the stage does (`runtime/preview-clips.ts`): `floor((in + max(0, t − start) × rate) × fps)`.
     #[serde(rename_all = "camelCase")]
     Video {
+        #[serde(default)]
+        log: Log,
         #[serde(default)]
         id: String,
         /// The track it is on (a track composition's): in a real-time preview, a clip whose frame is not decoded yet
@@ -309,6 +389,9 @@ pub enum Item {
         /// how the layer is laid over what is under it
         #[serde(default)]
         blend: LayerBlend,
+        /// A nested composition may choose how its contents blend. Its own placement uses the parent's space.
+        #[serde(default)]
+        blend_space: Option<BlendSpace>,
         /// when set, the items up to the matching `MaskEnd` are the mask, and only what follows it is shown, through
         /// that mask
         #[serde(default)]
@@ -316,7 +399,7 @@ pub enum Item {
         /// motion blur: the layer averaged along this move (in its container's units), centred on where it is now,
         /// as a shutter open while it moved
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        streak: Option<[f64; 2]>,
+        streak: Option<Streak>,
         /// Gaussian blur, standard deviation in its own units (CSS `filter: blur()`)
         #[serde(default)]
         blur: f64,
@@ -378,12 +461,23 @@ pub struct Grade {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
+pub enum BlendSpace {
+    #[default]
+    Linear,
+    Srgb,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum LayerBlend {
     #[default]
     Normal,
     Multiply,
     Screen,
     Add,
+    Overlay,
+    #[serde(rename = "softLight")]
+    SoftLight,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -423,4 +517,24 @@ pub struct UnitLook {
     /// turned about the horizontal line through its origin, in degrees (CSS rotateX, seen through perspective(6em))
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotate_x: Option<f64>,
+}
+
+/// Limit dash expansion per shape, including contours dashed separately for a taper.
+/// Tiny positive lengths may be too small to advance along the path.
+pub const MAX_DASH_ELEMENTS: usize = 100_000;
+
+pub fn dashed(
+    path: &kurbo::BezPath,
+    style: &kurbo::Stroke,
+    budget: &mut usize,
+) -> Result<kurbo::BezPath, String> {
+    let mut dashes = kurbo::dash(path.iter(), style.dash_offset, &style.dash_pattern);
+    let dashed: kurbo::BezPath = dashes.by_ref().take(*budget).collect();
+    if dashes.next().is_some() {
+        return Err(format!(
+            "dashed stroke exceeds {MAX_DASH_ELEMENTS} path elements"
+        ));
+    }
+    *budget -= dashed.elements().len();
+    Ok(dashed)
 }

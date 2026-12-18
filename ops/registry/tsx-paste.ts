@@ -4,6 +4,7 @@
 // sound shown from further in or earlier, its place on the timeline kept). Into a track composition each copy goes on a
 // track, and lands as core/tsx-tracks.ts says: refused over another, or up to a free track (free), over what lies there
 // (overwrite) or pushing it on (insert). Part of the operation registry (DP6).
+import { planSlip } from '../../core/tsx-clip-edit.ts';
 import { protectDriven } from '../../core/tsx-mapping.ts';
 import { findElement, swapAt } from '../../core/tsx-attr.ts';
 import { windowOf } from '../../core/tsx-time.ts';
@@ -151,21 +152,7 @@ export function tsxPasteKeyframes(ctx: Context, rel: string, i: { keys: CopiedKe
 }
 
 export function tsxSlipElements(ctx: Context, rel: string, i: { elements: string[]; by: number }) {
-  let tree = readTsx(ctx.project.dir, rel).tree;
-  const by = i.by / fpsOf(tree);
-  const out: { element: string; in: number }[] = [];
-  for (const name of i.elements) {
-    const f = findElement(tree, name);
-    if ('why' in f) throw refused(f);
-    if (f.el.tag !== 'Video' && f.el.tag !== 'Audio') throw new Error(`"${name}" plays no source: only a <Video> or an <Audio> slips`);
-    const v = f.el.attrs.offset === undefined ? null : valueOf(f.el.attrs.offset);
-    const now = v === null ? 0 : v.kind === 'number' ? v.n : null;
-    if (now === null) throw new Error(`"${name}"'s offset is not a number: change it in the file`);
-    const next = round(now + by);
-    if (next < 0) throw new Error(`"${name}" would show from before its source starts`);
-    tree = ok(editTree(tree, { edit: 'attr', element: f.path.join('/'), attr: 'offset', value: attrSource(next) }));
-    out.push({ element: f.el.id, in: next });
-  }
-  writeTsxTree(ctx.project.dir, rel, tree);
-  return { elements: out };
+  const plan = planSlip(readTsx(ctx.project.dir, rel).tree, i);
+  writeTsxTree(ctx.project.dir, rel, plan.tree);
+  return { elements: plan.elements };
 }

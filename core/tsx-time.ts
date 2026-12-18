@@ -17,7 +17,7 @@ export type TimeEdit =
   | { edit: 'move'; elements: string[]; by: number }
   | { edit: 'trim'; elements: string[]; edge: 'head' | 'tail'; by: number }
   | { edit: 'split'; element: string; at: number; id?: string }
-  | { edit: 'keys'; element: string; attr: string; at: number[]; move?: number; remove?: boolean; ease?: string | number[] };
+  | { edit: 'keys'; element: string; attr: string; at: number[]; move?: number; copy?: boolean; remove?: boolean; ease?: string | number[] };
 
 /** An element's window on the composition's clock, and where its parent's clock starts. */
 export type Window = { start: number; end: number; parentStart: number };
@@ -286,6 +286,7 @@ function keys(tree: TsxTree, e: Extract<TimeEdit, { edit: 'keys' }>): AttrWritte
   } else if (e.move !== undefined) {
     const by = e.move;
     stops = v.stops.map((s) => (picked(s) ? { ...s, at: v.numeric ? round(s.at + by) : s.at + by } : s));
+    if (e.copy) stops.push(...v.stops.filter(picked));
     if (stops.some((s) => s.at < -SAME)) return refuse('a keyframe would go before the element starts');
     const times = stops.map((s) => s.at).sort((a, b) => a - b);
     if (times.some((t, k) => k > 0 && t - times[k - 1]! < SAME)) return refuse('two keyframes would be at the same time');

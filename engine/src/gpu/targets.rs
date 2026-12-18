@@ -1,5 +1,5 @@
 //! A push gets a logical target. Siblings at the same depth reuse storage, never a parent's live pixels.
-use super::{Kind, LayerData, Pass, Renderer, WORK, inflate, is_empty};
+use super::{BlendSpace, Kind, LayerData, Pass, Renderer, WORK, inflate, is_empty};
 use std::collections::{HashMap, HashSet};
 
 // WebGPU's portable dynamic uniform alignment. Each binding exposes just one view.
@@ -15,6 +15,7 @@ pub(super) struct Slot {
 #[derive(Clone, Copy, Default)]
 pub(super) struct Target {
     pub slot: Slot,
+    pub blend_space: BlendSpace,
     /// Original small buckets, for the layout budget only. Repeated sizes count once.
     pub batch: Option<[[u32; 2]; 4]>,
     pub area: [f32; 4],
@@ -39,6 +40,21 @@ impl Target {
                 ..Slot::default()
             },
             ..Self::default()
+        }
+    }
+
+    fn srgb(&self) -> f32 {
+        if self.blend_space == BlendSpace::Srgb {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
+    pub fn linear(self) -> Self {
+        Self {
+            area: self.area,
+            ..Self::pending(self.slot.depth + 1)
         }
     }
 
@@ -203,12 +219,22 @@ impl Renderer {
                 let (source, mask) = match *kind {
                     Kind::Layer(i, _) | Kind::Blur(i) => (i, 0),
                     Kind::Masked(i, m, _) => (i, m),
+                    Kind::Blend(i, m, backdrop) => {
+                        for j in range.clone() {
+                            layers[j as usize].backdrop[..2]
+                                .copy_from_slice(&targets[backdrop].origin);
+                        }
+                        (i, m.unwrap_or(0))
+                    }
                     _ => continue,
                 };
                 let [x, y] = targets[source].origin;
                 let [mx, my] = targets[mask].origin;
                 for i in range.clone() {
-                    layers[i as usize].origins = [x, y, mx, my];
+                    let layer = &mut layers[i as usize];
+                    layer.origins = [x, y, mx, my];
+                    layer.lut[2] = targets[source].srgb();
+                    layer.lut[3] = targets[mask].srgb();
                 }
             }
         }
@@ -218,6 +244,7 @@ impl Renderer {
             v[..2].copy_from_slice(&t.slot.size.map(|n| n as f32));
             v[2..4].copy_from_slice(&t.origin);
             v[4..20].copy_from_slice(&self.output.uniform());
+            v[20] = t.srgb();
         }
         views
     }

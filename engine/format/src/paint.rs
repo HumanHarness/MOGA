@@ -1,9 +1,56 @@
-//! A gradient fill, written as CSS writes one (`linear-gradient(…)`, `radial-gradient(…)`), laid over an element's box
-//! and interpolated in linear light (the engine blends only in linear light). The GPU reads it as a record after the
+//! A gradient, written as CSS writes one (`linear-gradient(…)`, `radial-gradient(…)`), laid over an element's box
+//! and interpolated in linear light in either blending colour space. The GPU reads it as a record after the
 //! path segments: which kind, an affine from frame pixels to the gradient's own space (a linear gradient runs along x
 //! from 0 to 1; a radial one is 1 at its ending shape), then its stops.
 
 use kurbo::Affine;
+
+/// Time interpolation only. The composition and the gradient across the box keep their own spaces.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) enum KeySpace {
+    #[default]
+    Srgb,
+    Oklab,
+    Lch,
+}
+
+impl KeySpace {
+    /// In and out as premultiplied sRGB, the representation of a solid key.
+    pub(crate) fn mix(self, a: crate::Rgba, b: crate::Rgba, t: f32) -> crate::Rgba {
+        use color::{HueDirection, Lch, Oklab, PremulColor, Srgb};
+        if t == 0. {
+            return a;
+        }
+        if t == 1. {
+            return b;
+        }
+        let a = PremulColor::<Srgb>::new(a);
+        let b = PremulColor::<Srgb>::new(b);
+        match self {
+            Self::Srgb => {
+                std::array::from_fn(|i| a.components[i] + (b.components[i] - a.components[i]) * t)
+            }
+            Self::Oklab => {
+                a.convert::<Oklab>()
+                    .lerp_rect(b.convert(), t)
+                    .convert::<Srgb>()
+                    .components
+            }
+            Self::Lch => {
+                let (mut x, mut y) = (a.convert::<Lch>(), b.convert::<Lch>());
+                // A neutral or transparent endpoint carries no hue. Borrow its neighbour's.
+                if x.components[1].abs() <= 0.001 * x.components[3] {
+                    x.components[2] = y.components[2];
+                } else if y.components[1].abs() <= 0.001 * y.components[3] {
+                    y.components[2] = x.components[2];
+                }
+                x.lerp(y, t, HueDirection::Shorter)
+                    .convert::<Srgb>()
+                    .components
+            }
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Shape {
@@ -62,6 +109,72 @@ pub struct Laid {
     pub stops: Vec<(f32, [f32; 4])>,
 }
 
+/// In local box coordinates, with a premultiplied sRGB colour.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BoxShadow {
+    pub offset: [f32; 2],
+    pub blur: f32,
+    pub spread: f32,
+    pub inset: bool,
+    pub color: crate::Rgba,
+}
+
+impl BoxShadow {
+    pub fn parse(css: &str) -> Result<Vec<Self>, &'static str> {
+        if css.trim().eq_ignore_ascii_case("none") {
+            return Ok(vec![]);
+        }
+        let mut shadows = vec![];
+        for part in split_commas(css) {
+            let mut depth = 0;
+            let words = part.split(|c: char| {
+                match c {
+                    '(' => depth += 1,
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+                depth == 0 && c.is_ascii_whitespace()
+            });
+            let mut inset = false;
+            let mut color = None;
+            let mut lengths = [0.0; 4];
+            let mut n = 0;
+            for word in words.filter(|w| !w.is_empty()) {
+                if word.eq_ignore_ascii_case("inset") && !inset {
+                    inset = true;
+                } else if let Ok(v) = word.strip_suffix("px").unwrap_or(word).parse::<f32>() {
+                    if !v.is_finite() || v.abs() > 1e5 || n == 4 {
+                        return Err("expected up to four lengths within ±100000 px");
+                    }
+                    lengths[n] = v;
+                    n += 1;
+                } else if color.is_none() {
+                    color = Some(straight(word).ok_or("expected a CSS colour or a length in px")?);
+                } else {
+                    return Err("expected one colour per shadow");
+                }
+            }
+            let [x, y, blur, spread] = lengths;
+            if n < 2 || blur < 0.0 {
+                return Err("expected x y, optional non-negative blur and optional spread");
+            }
+            let [r, g, b, a] = color.unwrap_or([0.0, 0.0, 0.0, 1.0]);
+            if a > 0.0 {
+                shadows.push(Self {
+                    offset: [x, y],
+                    blur,
+                    spread,
+                    inset,
+                    color: [r * a, g * a, b * a, a],
+                });
+            }
+        }
+        // Keep CSS order (front first) within each side of the box.
+        shadows.sort_by_key(|s| s.inset);
+        Ok(shadows)
+    }
+}
+
 /// The top-level commas of `s`, outside parentheses.
 fn split_commas(s: &str) -> Vec<&str> {
     let (mut out, mut depth, mut from) = (vec![], 0i32, 0);
@@ -111,10 +224,20 @@ fn straight(css: &str) -> Option<[f32; 4]> {
 fn length(s: &str) -> Option<Pos> {
     let s = s.trim();
     if let Some(p) = s.strip_suffix('%') {
-        return p.trim().parse::<f64>().ok().map(|v| Pos::Share(v / 100.0));
+        return p
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite())
+            .map(|v| Pos::Share(v / 100.0));
     }
     if let Some(p) = s.strip_suffix("px") {
-        return p.trim().parse::<f64>().ok().map(Pos::Px);
+        return p
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite())
+            .map(Pos::Px);
     }
     match s {
         "left" | "top" => Some(Pos::Share(0.0)),
@@ -189,18 +312,24 @@ impl Gradient {
             shape = if radial {
                 radial_head(head)?
             } else {
-                let (angle, corner) =
-                    angle(head).ok_or_else(|| format!("`{head}` is not a direction"))?;
-                Shape::Linear { angle, corner }
+                let (angle, corner) = angle(head)
+                    .filter(|(a, _)| a.is_finite())
+                    .ok_or_else(|| format!("`{head}` is not a direction"))?;
+                Shape::Linear {
+                    angle: angle.rem_euclid(360.0),
+                    corner,
+                }
             };
         }
         let mut stops: Vec<(Option<f64>, [f32; 4])> = vec![];
         for p in parts {
             let (c, at) = split_stop(p);
-            let colour = straight(c).ok_or_else(|| format!("`{c}` is not a colour"))?;
+            let colour = straight(c)
+                .filter(|c| c.iter().all(|v| v.is_finite()))
+                .ok_or_else(|| format!("`{c}` is not a colour"))?;
             let at = match at {
                 Some(a) => match length(a) {
-                    Some(Pos::Share(s)) => Some(s),
+                    Some(Pos::Share(s)) if (s as f32).is_finite() => Some(s),
                     _ => return Err(format!("`{a}`: a stop's place is a percentage")),
                 },
                 None => None,
@@ -240,6 +369,54 @@ impl Gradient {
             })
             .collect();
         Ok(Gradient { shape, stops })
+    }
+
+    /// Keys animate stops. Keep the same coordinate system for the whole interval.
+    pub(crate) fn compatible(&self, other: &Self) -> Result<(), &'static str> {
+        if self.shape != other.shape {
+            return Err("gradient keys need the same kind, direction, size and centre");
+        }
+        if self.stops.len() != other.stops.len() {
+            return Err("gradient keys need the same number of stops");
+        }
+        Ok(())
+    }
+
+    /// Return CSS like the other sampled colours. Keep the direction or radial head as written.
+    /// Interpolate like solid colour keys, then give the GPU straight stops.
+    pub(crate) fn mix(&self, css: &str, other: &Self, u: f64, space: KeySpace) -> String {
+        use std::fmt::Write;
+        let (name, body) = css.trim().split_once('(').unwrap();
+        let mut result = format!("{name}(");
+        let parts = split_commas(body.strip_suffix(')').unwrap());
+        if parts.len() > self.stops.len() {
+            result.push_str(parts[0]);
+            result.push_str(", ");
+        }
+        for (i, ((pos, a), (end, b))) in self.stops.iter().zip(&other.stops).enumerate() {
+            if i > 0 {
+                result.push_str(", ");
+            }
+            let at = (pos + (end - pos) * u) * 100.0;
+            let premul = |c: [f32; 4]| {
+                color::AlphaColor::<color::Srgb>::new(c)
+                    .premultiply()
+                    .components
+            };
+            let mixed = space.mix(premul(*a), premul(*b), u as f32);
+            let alpha = mixed[3];
+            let channel = |j: usize| if alpha > 0. { mixed[j] / alpha } else { 0. };
+            write!(
+                result,
+                "color(srgb {} {} {} / {alpha}) {at}%",
+                channel(0),
+                channel(1),
+                channel(2)
+            )
+            .unwrap();
+        }
+        result.push(')');
+        result
     }
 
     /// Laid over a box w × h whose own space reaches frame pixels through `to_px`.

@@ -84,9 +84,8 @@ As in After Effects and as render-graph.md proposed:
   in it (the last in the source is the topmost layer, as for drawing) whose range holds t. With one camera at 0–10 s
   below another at 0–5 s, the upper one is used for 0–5 s and the lower one for 5–10 s. A cut between cameras is a
   hard cut on a frame boundary.
-- **No live camera:** the container is flat, as today (a flat camera's pan and zoom included). After Effects uses a
-  default 50 mm camera when there are 3D layers and none; MOGA keeps "no camera, no perspective" so that every
-  existing document draws the same.
+- **No live camera.** A layer switched to 3D uses the default 50 mm lens. Layers saved before the switch
+  keep their original projection, including gaps. See [Explicit layer depth](#explicit-layer-depth).
 - **Motion blur across a cut.** The shutter's start is read from the camera active at t, evaluated a shutter earlier
   (`cam_prev` of the same camera), never from the camera that was active a shutter earlier, so a cut does not smear
   the first frame of the new shot.
@@ -143,13 +142,16 @@ is the final direction. In the TSX file, use `orient="path"` to follow position,
   written and the source keeps it; the Studio shows lens in mm, the angle of view
   (`2 · atan(width / 2 / lens)`) and px side by side. Keyframes on `lens` interpolate px, so a zoom moves evenly.
 - **`zoom`** stays a 2D magnification of the result (not After Effects' Zoom): a punch-in that does not change the
-  perspective.
+  perspective. Between positive keys `a` and `b` the magnification is `a * (b / a) ** u` at eased progress `u`.
+  Linear timing therefore doubles the image twice in equal time from 1× to 4×. This applies to existing TSX
+  zoom tracks too. Keep exact key values and use ordinary numeric interpolation on segments touching zero.
+  The engine samples the full ratio before the Studio rounds it for display.
 
 ### 4. Depth of field
 
 - **`focusDistance` is a number** (px from the eye along the view axis), as After Effects' Focus Distance, and
   **`aperture`** (px) as its Aperture; the Studio also shows the f-stop (`lens / aperture`) and takes either. Both
-  are keyframed like any number. With no `focusDistance` the camera is focused on the plane drawn at life size
+  are keyframed like any number. With neither `focusDistance` nor `focusOn` the camera is focused on the plane drawn at life size
   (`focusDistance = lens`, After Effects' Lock to Zoom). After Effects' `Blur Level` is left out: it only scales
   `aperture`.
 - **No `focus` attribute.** The earlier short form (a world z, or `"@id"`) is gone (revised 2026-12-12: a camera's
@@ -170,7 +172,10 @@ means writing `linear(time, 3, 3.6, a, b)` by hand. MOGA keeps the expression an
   dependency graph as `prop`): `depthOf("hero")` is that element's distance from the active camera's eye along its
   view axis (what focus needs), `positionOf("hero")` its anchor in the world (what a target needs). Both read the
   element at the time asked, so they follow it as it moves.
-- **An expression follows one element:** `focusDistance={depthOf("hero")}`. Shown, not dragged, as any expression.
+- **One subject.** `focusOn={ref("hero")}` follows the subject in this camera's container, using this camera's
+  own view axis even when another camera is filming. It leaves the aim alone. A missing subject is `unknown-ref`,
+  a reference loop is `measure-cycle`, and giving `focusDistance` as well is `camera-focus-conflict`.
+  The camera rig and value probes report the resulting `focusDistance` in pixels.
 - **A live key switches smoothly.** A key's value may be such a measure instead of a number:
 
   ```tsx
@@ -201,10 +206,8 @@ means writing `linear(time, 3, 3.6, a, b)` by hand. MOGA keeps the expression an
   through the camera with real perspective (a plane turned away from the lens is drawn as the camera sees it, not
   facing it). Flat, it is drawn on the frame as on a screen in front of the lens, untouched by the camera: today's
   `fixed`.
-- **The default does not change.** In a container with a camera every element is in depth unless `fixed`, as today.
-  After Effects' default is the other way (2D until switched); MOGA keeps its own so documents and agents that write
-  depth spaces need no new attribute. The timeline shows the switch as After Effects does (a cube column), writing
-  `fixed`.
+- **The default does not change.** Without an explicit switch, elements in a container with a camera
+  follow it unless `fixed`. Pressing the cube in the timeline or the open layer writes `threeD`.
 - **Ordering, as After Effects composites.** Consecutive layers in depth are one depth run, sorted by distance from
   the eye along the view axis (lines in depth piece by piece, `front` over the run). A flat layer or an adjustment
   layer between them ends the run and is composited where it stands in the order. Today a fixed layer is drawn over
@@ -468,3 +471,25 @@ As of 2026-12-16 (issues 1637 and 1639):
 - After Effects, [Cameras, lights, and points of interest](https://helpx.adobe.com/after-effects/desktop/work-with-layers/camera-layer/cameras-lights-points-interest.html):
   zoom, focal length, film size, angle of view, aperture and f-stop, blur level, focus distance.
 - Camera tool names across versions (Orbit, Pan Under Cursor, Dolly): [Adobe Community](https://community.adobe.com/t5/after-effects/unified-camera-tool-not-appearing/td-p/11555734).
+
+## Explicit layer depth
+
+A placed picture has three authored states (#1748, #1644). With no `threeD` attribute, keep the saved
+`fixed` and camera rules, including groups with a local perspective. Opening or scrubbing never migrates
+a document. The cube writes only `threeD`. An explicit switch takes precedence over legacy `fixed`,
+so one undo can restore the exact prior state.
+
+- `threeD={false}` draws on the frame. Keep Z, `originZ`, X/Y rotations and depth scale in the file,
+  with their keys, expressions and references. The planar rotation remains `rotate`.
+- `threeD={true}` exposes the same `rotate` as Z, plus X and Y. If no Camera films this frame, use
+  a virtual 50 mm lens on a 36 mm gate, centred in the container, with Z zero at life size. A live
+  Camera wins, including a deliberately flat camera. The virtual lens belongs to this layer alone.
+  It creates no Camera, history entry or cut. Legacy siblings keep their projection.
+- `originZ` offsets the rotation pivot in pixels towards the viewer. The plane translation is
+  `pivot − rotation(pivot)`, carried by the parent chain. The display list drives picking and bounds too.
+- Read `element_params` at element-relative `t` for a top-level layer's mode, projection and inactive axes.
+  Use `camera_rig` for the actual Camera layers. A gap and a default projection can coexist.
+
+Run `pnpm verify:layer-depth`, `node scripts/tests.ts fast test/tsx-depth-monkey.test.ts` and
+`node scripts/test-kiko.ts --depth` on macOS. The last reopens the project after a timeline switch, undo,
+redo and a switch in the layer tab during the gap.

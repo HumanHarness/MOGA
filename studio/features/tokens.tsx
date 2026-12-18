@@ -271,6 +271,7 @@ function ValueEditor(props: {
             color={colorOf(light())}
             title={light()}
             presets={[]}
+            onMove={(v) => props.onMove({ value: v })}
             onChange={(v) => props.onChange({ value: v })}
             label={tr('tokens.light')}
             testID={`${props.testID}-light`}
@@ -283,6 +284,7 @@ function ValueEditor(props: {
             color={colorOf(dark())}
             title={dark()}
             presets={[]}
+            onMove={(v) => props.onMove({ dark: v })}
             onChange={(v) => props.onChange({ dark: v })}
             label={tr('tokens.dark')}
             testID={`${props.testID}-dark`}

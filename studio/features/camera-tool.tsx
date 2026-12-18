@@ -14,6 +14,7 @@ import { t as tr } from 'nsh/i18n';
 import { dollyBy, type Move } from '../../core/camera-moves.ts';
 import { op } from '../api';
 
+import { ShapeMenu, shapeIcon, shapeLabel } from './shape-menu';
 import { canDraw, finishPen } from './pen-tool';
 import { cameraTool, pickTool, setPickTool, type CameraToolName } from './preview-pick';
 import { here } from '../scope';
@@ -29,9 +30,9 @@ import { errorWords } from './error-words';
 export { cameraTool, type CameraToolName } from './preview-pick';
 const TOOLS: CameraToolName[] = ['select', 'orbit', 'pan', 'dolly'];
 
-export function selectTool(tool: CameraToolName | 'pen') {
-  if (tool === 'pen' && !canDraw()) return;
-  if (tool !== 'pen') finishPen();
+export function selectTool(tool: CameraToolName | 'pen' | 'shape') {
+  if ((tool === 'pen' || tool === 'shape') && !canDraw()) return;
+  if (tool !== 'pen' || cameraTool() === 'shape') finishPen();
   if (pickTool() === 'hand') setPickTool('box');
   cameraTool.set(tool);
 }
@@ -48,18 +49,23 @@ export const hasCamera = () => !!rows()?.rows.some((r) => r.tsx?.tag === 'Camera
 export function nextCameraTool() {
   if (!untracked(hasCamera)) return;
   const tool = untracked(cameraTool);
-  selectTool(TOOLS[(TOOLS.indexOf(tool === 'pen' ? 'select' : tool) + 1) % TOOLS.length]!);
+  selectTool(TOOLS[(TOOLS.indexOf(tool === 'pen' || tool === 'shape' ? 'select' : tool) + 1) % TOOLS.length]!);
 }
 
 /** The tools, in the preview header while the composition shown has a camera. */
 export function CameraTools(props: { on: boolean }) {
   return (
     <If when={hasCamera() || (props.on && canDraw())}>
-      <Segmented<CameraToolName | 'pen'>
+      <Segmented<CameraToolName | 'pen' | 'shape'>
         value={cameraTool()}
         items={[
           { value: 'select', label: tr('preview.camera_select') + ' (V)', icon: 'mouse-pointer-2' },
-          ...(props.on && canDraw() ? [{ value: 'pen', label: tr('preview.pen') + ' (G)', icon: 'pen-tool' } as const] : []),
+          ...(props.on && canDraw()
+            ? [
+                { value: 'shape', label: shapeLabel() + ' (Q)', icon: shapeIcon(), after: <ShapeMenu onSelect={() => selectTool('shape')} /> } as const,
+                { value: 'pen', label: tr('preview.pen') + ' (G)', icon: 'pen-tool' } as const,
+              ]
+            : []),
           ...(hasCamera()
             ? ([
                 { value: 'orbit', label: tr('preview.camera_orbit'), icon: 'rotate-3d' },
@@ -102,7 +108,7 @@ function draw(d: CameraDrag) {
 /** A camera tool's drag begun at `from` (screen points), with `tool`; null when no camera tool is on. */
 function begin(tool: CameraDrag['tool'], by: Hand, from: [number, number], k: number, width: number): CameraDrag | null {
   const name = untracked(timelineComposition);
-  if (untracked(cameraTool) === 'pen' || untracked(cameraTool) === 'select' || !name || !untracked(hasCamera)) return null;
+  if (untracked(cameraTool) === 'pen' || untracked(cameraTool) === 'shape' || untracked(cameraTool) === 'select' || !name || !untracked(hasCamera)) return null;
   // a drag still on (the middle button held while the left one presses) ends first, written as drawn: the held value has
   // one camera entry, and a new drag holding it while the old one does would write the old drag's camera and time with
   // the new drag's move (formal/camera-gesture, HeldIsDrag)
@@ -131,7 +137,7 @@ function begin(tool: CameraDrag['tool'], by: Hand, from: [number, number], k: nu
 export function cameraPress(e: Point, k: number, width: number): boolean {
   wheelDone();
   const tool = untracked(cameraTool);
-  return tool !== 'pen' && !!begin(tool, 'left', [e.locationX, e.locationY], k, width);
+  return tool !== 'pen' && tool !== 'shape' && !!begin(tool, 'left', [e.locationX, e.locationY], k, width);
 }
 
 /** The mouse moved over the frame: with a camera tool on, a middle-button drag begun with Alt held pans, whichever

@@ -1,3 +1,4 @@
+import { unreadFeedback } from '../ops/inbox.ts';
 // Conversations (DP8): a person talks to an agent about the video, pointing at moments, regions, elements, notes and examples.
 //   chats/<id>.json   one conversation: its engine, the engine's session to resume, and its messages
 //   skills/<name>/SKILL.md (MOGA's and the project's)   what a "/name" in a message asks the agent to do
@@ -25,7 +26,7 @@ import { filePath } from '../ops/media-ids.ts';
 import { mediaLines } from './media-lines.ts';
 import { describedLine, descriptionOf, shownIn } from '../ops/descriptions.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
-import { CITING, documentRef, GUIDE, siteRef } from './ref-material.ts';
+import { documentRef, GUIDE, siteRef } from './ref-material.ts';
 import { at, pathOf, readOwn, usesOf } from '../ops/tokens.ts';
 import { boundOf, describeRules } from '../ops/taste.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
@@ -41,7 +42,8 @@ export const HEARTBEAT = { ms: 15_000 };
 import { turnWrites } from './files.ts';
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
 import type { Answers, Question, Thinking, Transcript, WriteChecks } from './turn.ts';
-import { CAMERA_GUIDE, modeSystem, type ChatMode, modeOf } from './modes.ts';
+import { designSystem } from './design-system.ts';
+import { modeSystem, type ChatMode, modeOf } from './modes.ts';
 import { orchestratorSystem } from './orchestrate.ts';
 import { Assignments } from './assignments.ts';
 import { Held, type Later } from './held.ts';
@@ -336,6 +338,10 @@ export class Chats {
     if (!brief) parts.push(...asks.look, ...this.guide(c, m));
     // the composition the person is on, as it is now, so a turn starts editing instead of reading it; on none, the project
     const on = m.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
+    if (!brief && on && !c.orchestrator && !c.mode) {
+      const refs = unreadFeedback({ project: this.project, surface: 'mcp', by: { chat: c.id } }, on);
+      if (refs.length) parts.push('Unread feedback on this composition (open relevant refs with search): ' + refs.join(', '));
+    }
     const pointed = isPointed(m);
     const shown = !brief && now === undefined && on ? { composition: on, lines: tsxShownLines(this.project, on, pointed) } : undefined;
     for (const q of m.quotes ?? []) parts.push(this.quotePart(c.messages, q, brief, shown));
@@ -481,7 +487,7 @@ export class Chats {
         const names = Object.keys(schema.properties);
         return `<${tag} kind="component" id="${r.id}" ref="component:${r.id}" title="${esc(schema.title ?? r.id)}">
   ${schema.description ?? ''}
-  Reuse as ${element}.${names.length ? ` Set attrs from: ${names.slice(0, 24).join(', ')}${names.length > 24 ? ', …' : ''}.` : ''} Pass the ref to lookup for the full prop schema.
+  Reuse as ${element}.${names.length ? ` Set attrs from: ${names.slice(0, 24).join(', ')}${names.length > 24 ? ', …' : ''}.` : ''} Pass the ref to search for the full prop schema.
 </${tag}>`;
       }
       if (r.kind === 'asset') {
@@ -576,7 +582,7 @@ export class Chats {
   private guidesNote(): string {
     const guides = this.skills().filter((s) => s.kind === 'guide');
     if (!guides.length) return '';
-    return `Guides. Before you build a new film or a new part of one, or write a kind of element, node or effect this project does not use yet, read the one or two guides that fit it, in one call (run lookup { ref: ["skill:<name>", …] }), and follow them. Skip them for a change to what is there.\n${guides.map((g) => `- ${g.name}: ${g.description}`).join('\n')}`;
+    return `Guides. Before you build a new film or a new part of one, or write a kind of element, node or effect this project does not use yet, read the one or two guides that fit it, in one call (search { ref: ["skill:<name>", …] }), and follow them. Skip them for a change to what is there.\n${guides.map((g) => `- ${g.name}: ${g.description}`).join('\n')}`;
   }
 
   /** What the agent is told about the product's codebases, when the project links any. */
@@ -594,19 +600,7 @@ export class Chats {
     // a conversation saved before the rename names its mode lite or cut
     const mode = modeOf(c?.mode);
     if (mode) return modeSystem(mode, this.project.name, { dir: this.project.dir, media: () => mediaLines(this.project) });
-    const parts = [
-      `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". A composition is a TSX file, compositions/<name>.tsx: read it with read and change it with edit (or write, for a new one or a whole rewrite), never a shell command; each write answers what the compiler refuses in it, so fix that in your next step. MOGA's tools find, look and check (they keep its history, its checks and the app in step): search finds or lists anything the project holds by kind (compositions, assets, templates, media, references, feedback, rules, tokens, presets, components…), lookup opens one. Only the person deletes a composition. If asked to delete one, leave it intact and tell them to delete it in the Studio. The same file tools change any other text file in the project (TASTE.md, a skill, lint/<id>.ts) and read the product's codebase. Not every MOGA operation is loaded: load_tools lists the others.`,
-      `Work quickly, in few steps. Most requests are one or two edits:
-1. Find it. <composition-now> indexes the composition as it is now: the compositions nested in it with their times (each is an element of this composition: pass composition = this one, element = its id), one line per element as a tree, front to back (id, asset, patch path, when it shows, text, own props, motion, keyed props, open feedback), then <assets-used> and <tokens-used> values; TSX comes as source or a timeline summary. A summary folds long keyframes. Read only the relevant lines or elements for exact edits. For camera cuts, camera_rig { composition, at, cuts: true } (load_tools) gives the active camera, gaps and effective [start,end) frames. Add camera to inspect a different Camera. To face along its keyed position, write orient="path" with no target; with neither it turns by its own rotation. Check world.forward at cuts. ${CAMERA_GUIDE} Trust it, and read a part in full only for what it leaves out (read the file: keyframes, long props; timeline { composition, t }: what is on screen at a time, each element with its box, center, corners and place in the frame, at a list of times, or over a stretch with t and to, such as a transition). <moment>, <note> and <mention> tags say where the person pointed, with each pointed layer in full; a composition they mention is the one their words are about ("this composition"), not the one in <composition-now>. <motion-presets> and <color-roles> list what you can pick from: call search (kind preset or token) only for a preset's steps or another kind of token. Do not call search, taste or features unless the request needs them. To find a picture, clip, sound or component by what it shows, search with words first: one someone looked at before says what it shows (and what happens when, for a clip), and <media-used> says it for those in the composition; look only at what is not described yet, then describe it in the same step as your next call (spans for a clip), so no one looks at it again. Call reads that do not depend on each other together, in one step.
-2. Change it. Edit the composition's file: several changes in one edit call (each oldText quoted exactly from the file, with enough around it to be unique); keep the ids of what you do not remove, and give anything new an id. Before writing an element, node or effect this project does not use yet, read the guide that has it (elements). Something new reuses an asset judged good (search kind asset). A new film or a complex, continuous scene may also be one code element (<Html src="media/film.html" /> with a page whose window.seek(t) draws the whole timeline), written in one call instead of many elements, with no need to split it into components; elements stay selectable one by one in the Studio and a code element is one, so keep words people will change as text elements over it, and declare the values someone may tune as its params (suggested). A part of a code scene worth reusing elsewhere becomes its own component or asset, not copied code. When your turn ends, lint renders what you changed (overflow, overlap, safe area) and sends back any errors: fix them; no separate lint call.
-3. Check. Lint is the check. Do not check again with timeline or look unless the person asked about placement or the change moved something lint cannot see. Then reply in the person's language in a line or two: what you changed where (and at which moment), and the idea behind the change. When the edit finishes the request, pass that reply with the call (reply): if the edit succeeds and lint finds nothing the turn ends there, otherwise you see why and go on.`,
-      `Feedback. When the index shows feedback on what you change (feedback:N), read the trail first (every note's thread, each earlier fix and whether it was accepted); with none, skip it. A <note> brings a picture of the frame as the person saw it when writing (picture: look { example: <its id> } shows it; look when the words leave what they mean unclear). A <note> or <moment> brings the trail of what it points at (<trail>, or trail="none" when there is nothing to read): do not call trail for those elements. Each <element> in it carries its time in the film (time); over a stretch (t to to) also the part of the stretch it is on screen in, on the film's clock (in-range), and that part on the element's own clock (own), where its keyframes' at are counted; for a moment, own is that moment on its own clock. An element with no in-range is not on screen in the stretch. Build on it: do not undo an accepted fix or bring back what the person moved away from (an edit that does gets a reminder in its result); when they ask for an older value or version, read history and edit the file to match. When a change answers a note or mark, pass feedback: [its id] on every edit, write or operation that makes it. Never resolve feedback yourself. When the person says something is good or bad, record it with mark_example (scope and region exactly as pointed) before changing anything. Leave basis and message out of most edits. Only when a ref a tool answer gave you (a rule:, feedback: or commit: from search, lookup or the trail, or taste) shaped the change, pass basis: [those refs]; a made-up ref fails the edit. Search for them only when the request is about taste or earlier feedback.`,
-      `Vague taste ("颜色有点土", "太挤了") can be measured: search kind feature with their words, ask which feature they mean (offer the two or three likeliest), make two or three variants that change only it, mark the one they pick good and the others bad (mark_example); after a few picks offer distill's top proposal as a rule in their words, and accept_rule only when they agree. A standard one bound cannot say is code: write lint/<id>.ts, then check_lint_rule { id }.`,
-      `Asking. When a request to make something is a sentence or two and leaves open what would change the whole film (length, aspect, look, language, a voice or music) and the project, its taste and its references do not tell you, ask before you build: one question call (AskUserQuestion in Claude Code, ask_person otherwise) with up to four questions, each two to four options with the one you recommend first. Decide everything else yourself (palette, easing, layout, timing) and say what you chose. Do not ask when the request already says it, or about an edit to something that exists; when they skip, decide and go on.\n${CITING}`,
-      this.guidesNote(),
-      this.codeNote(),
-    ];
-    return parts.filter(Boolean).join('\n');
+    return designSystem(this.project.name, this.guidesNote(), this.codeNote());
   }
   /** How to treat a kind of thing the person points at, said with the first message that points at one. */
   private guide(c: Chat, m: Message): string[] {

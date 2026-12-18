@@ -24,7 +24,7 @@ export function paramHeld(p: Params, x: Param): Adapter {
     },
     draw: (v) => {
       draft.set({ ...draft(), [name]: v });
-      tune(p.element, x.prop, v);
+      tune(x.node?.node ?? p.element, x.node?.attr ?? x.prop, v);
     },
     write: (v) => setParam(p, x, v, {}, target),
     settle: (written) => untune(written),

@@ -22,8 +22,9 @@
 //! (arithmetic, `PI`, a few pure functions and `token("shape.corner.large")`, a token that is a number; shown in the
 //! timeline but not draggable), or keyframes under an expression, `{ keys: [...], expr: (value, t) => value +
 //! wiggle(2, 30) }`, whose keys stay draggable and which may loop them (`loopOut("cycle")`, `loopIn`) or read them at
-//! another time (`valueAt(t - 0.2)`; `crate::eval::expr`). Anything else (a variable, a
-//! call, a spread) is an error that says so; state across frames belongs in a Solver node. Every element carries an `id`, which is how edits find it.
+//! another time (`valueAt(t - 0.2)`; `crate::eval::expr`). For a whole cycle, write `{ keys: [...], loop: "cycle" }`.
+//! Anything else (a variable, a call, a spread) is an error. State across frames belongs in a Solver node.
+//! Every element carries an `id`, which is how edits find it.
 //!
 //! A key pins its value at its time; the segment into it eases as the key says (`crate::eval::keys`):
 //! `ease: "hold" | "linear" | "smooth" | "bezier" | "in" | "out" | "inOut"`, a curve (`"outBack(1.4)"`,
@@ -52,23 +53,48 @@ use oxc_span::{GetSpan, SourceType, Span};
 use serde::Serialize;
 
 use crate::eval::tokens::{self, Scheme, Theme};
-use crate::scene::{Frame, Item, LayerBlend, MaskMode, Place};
+use crate::paint::KeySpace;
+use crate::parse::{composition_rate, frame_seconds, number, string_number, time};
+use crate::scene::{BlendSpace, Frame, Item, LayerBlend, MaskMode, Place};
+use crate::taper::Taper;
 use crate::time::{Rate, TICKS, ticks};
 
 // ---------------------------------------------------------------------------------------------------------------------
 // what compiles
 
-/// The start of the frame that holds `t`, at `rate`: counted in whole ticks, so 29.97 never drifts and a time a
-/// frame starts at is that frame's (a hair below it, from arithmetic in seconds, still is).
-fn on_frame(rate: Rate, t: f64) -> f64 {
-    let f = rate.frame_at(ticks(t));
-    // a time within a millionth of a second of the next frame's start is that frame (seconds summed in f64)
-    let f = if rate.tick_of(f + 1) - ticks(t) <= TICKS / 1_000_000 {
-        f + 1
+/// Change clocks in whole ticks when possible. At rates such as 29 fps, frame
+/// boundaries fall between ticks. Add frame indices for two exact frame times.
+/// A sample even one tick earlier must stay earlier. Leave subframes in seconds.
+pub(crate) fn shifted(t: f64, by: f64, fps: f64) -> f64 {
+    if by == 0.0 || t == 0.0 || !by.is_finite() || !t.is_finite() {
+        return t + by;
+    }
+    let seconds = |n: i64| n as f64 / TICKS as f64;
+    let (a, b) = (ticks(t), ticks(by));
+    if seconds(a) == t
+        && seconds(b) == by
+        && let Some(sum) = a.checked_add(b)
+    {
+        return seconds(sum);
+    }
+    let rate = Rate::from_f64(fps);
+    let (i, j) = (rate.nearest_frame(a), rate.nearest_frame(b));
+    if rate.seconds(i) == t && rate.seconds(j) == by {
+        rate.seconds(i + j)
     } else {
-        f
-    };
-    rate.seconds(f)
+        t + by
+    }
+}
+
+/// The index of the frame that holds `t`. A nonstandard rate can put an
+/// exact frame boundary between ticks, just after its nearest tick.
+fn frame_index(rate: Rate, t: f64) -> i64 {
+    let f = rate.frame_at(ticks(t));
+    if rate.seconds(f + 1) <= t { f + 1 } else { f }
+}
+
+fn on_frame(rate: Rate, t: f64) -> f64 {
+    rate.seconds(frame_index(rate, t))
 }
 
 /// A composition, compiled: the engine's own representation, evaluated at any time by [`Comp::frame`].
@@ -86,6 +112,7 @@ pub struct Comp {
     /// light or dark (`theme`): what a host flips to show the other one, with no compiling again
     pub theme: Theme,
     pub background: Option<String>,
+    pub blend_space: Option<BlendSpace>,
     pub nodes: Vec<Node>,
     /// Component inputs retained for inspection, separate from the enclosing group's attributes.
     pub instance_inputs: HashMap<String, Props>,
@@ -205,8 +232,12 @@ const FLAT: f64 = 0.05;
 
 /// a path as polygons, for boolean operations and offsets
 fn contours(path: &BezPath, m: kurbo::Affine) -> Vec<Vec<[f64; 2]>> {
+    flat_contours(&(m * path.clone()), FLAT)
+}
+
+fn flat_contours(path: &BezPath, tolerance: f64) -> Vec<Vec<[f64; 2]>> {
     let mut out: Vec<Vec<[f64; 2]>> = vec![];
-    kurbo::flatten(m * path.clone(), FLAT, |el| match el {
+    kurbo::flatten(path.iter(), tolerance, |el| match el {
         kurbo::PathEl::MoveTo(p) => out.push(vec![[p.x, p.y]]),
         kurbo::PathEl::LineTo(p) => {
             if let Some(c) = out.last_mut() {
@@ -232,6 +263,15 @@ fn from_shapes(shapes: Vec<Vec<Vec<[f64; 2]>>>) -> BezPath {
         p.close_path();
     }
     p
+}
+
+/// Resolve parity before antialiasing, so even coincident edges cancel completely.
+/// The renderer strokes the original path and can still share it with a nonzero fill.
+pub fn even_odd_fill(path: &BezPath, tolerance: f64) -> BezPath {
+    use i_overlay::core::fill_rule::FillRule;
+    use i_overlay::float::simplify::SimplifyShape;
+    let contours = flat_contours(path, tolerance);
+    from_shapes(contours.simplify_shape(FillRule::EvenOdd))
 }
 
 /// the union, intersection, difference (from the first) or exclusive or of paths, each already placed
@@ -267,49 +307,9 @@ pub fn offset(path: &BezPath, by: f64) -> BezPath {
     from_shapes(contours(path, kurbo::Affine::IDENTITY).outline(&style))
 }
 
-/// The part of a path from `start` to `end`, as fractions of its length (After Effects' trim paths).
-pub fn trim(path: &BezPath, start: f64, end: f64) -> BezPath {
-    use kurbo::{ParamCurve, ParamCurveArclen};
-    const ACC: f64 = 1e-3;
-    let segs: Vec<_> = path.segments().collect();
-    let lens: Vec<f64> = segs.iter().map(|s| s.arclen(ACC)).collect();
-    let total: f64 = lens.iter().sum();
-    let (a, b) = (start.clamp(0.0, 1.0) * total, end.clamp(0.0, 1.0) * total);
-    let mut out = BezPath::new();
-    if b <= a {
-        return out;
-    }
-    let mut at = 0.0;
-    let mut last = None;
-    for (seg, len) in segs.iter().zip(&lens) {
-        let (s0, s1) = (at, at + len);
-        at = s1;
-        if s1 <= a || s0 >= b || *len <= 0.0 {
-            continue;
-        }
-        let t0 = if a > s0 {
-            seg.inv_arclen(a - s0, ACC)
-        } else {
-            0.0
-        };
-        let t1 = if b < s1 {
-            seg.inv_arclen(b - s0, ACC)
-        } else {
-            1.0
-        };
-        let piece = seg.subsegment(t0..t1);
-        if last.is_none_or(|p: kurbo::Point| p.distance(piece.start()) > 1e-9) {
-            out.move_to(piece.start());
-        }
-        match piece {
-            kurbo::PathSeg::Line(l) => out.line_to(l.p1),
-            kurbo::PathSeg::Quad(q) => out.quad_to(q.p1, q.p2),
-            kurbo::PathSeg::Cubic(c) => out.curve_to(c.p1, c.p2, c.p3),
-        }
-        last = Some(piece.end());
-    }
-    out
-}
+mod trim;
+pub use trim::trim;
+use trim::trim_by;
 
 /// A path flattened to lines, each with its length so far along it: where on it a particle is born and where a text
 /// running along it puts each glyph.
@@ -428,40 +428,6 @@ impl Flat {
     }
 }
 
-/// `trim` with After Effects' offset, which turns the trimmed span round the path and wraps
-/// past its end; with `each`, every subpath (each contour of a glyph) is trimmed by the same
-/// fractions at once instead of the whole path along its length.
-fn trim_by(path: &BezPath, start: f64, end: f64, offset: f64, each: bool) -> BezPath {
-    if !each {
-        return trim_wrapped(path, start, end, offset);
-    }
-    let mut out = BezPath::new();
-    let mut sub = BezPath::new();
-    for el in path.elements() {
-        if matches!(el, kurbo::PathEl::MoveTo(_)) && !sub.elements().is_empty() {
-            out.extend(trim_wrapped(&sub, start, end, offset));
-            sub = BezPath::new();
-        }
-        sub.push(*el);
-    }
-    out.extend(trim_wrapped(&sub, start, end, offset));
-    out
-}
-
-fn trim_wrapped(path: &BezPath, start: f64, end: f64, offset: f64) -> BezPath {
-    if end - start >= 1.0 {
-        return path.clone();
-    }
-    let from = (start + offset).rem_euclid(1.0);
-    let to = from + (end - start).max(0.0);
-    if to <= 1.0 {
-        return trim(path, from, to);
-    }
-    let mut out = trim(path, from, 1.0);
-    out.extend(trim(path, 0.0, to - 1.0));
-    out
-}
-
 /// The standard library's path makers, each centred on (0, 0).
 fn build(kind: Kind, [a, b, c, d]: [f64; 4]) -> BezPath {
     use kurbo::Shape as _;
@@ -485,8 +451,15 @@ fn build(kind: Kind, [a, b, c, d]: [f64; 4]) -> BezPath {
             c.min(a / 2.0).min(b / 2.0).max(0.0),
         )
         .to_path(0.05),
-        // w, h
-        Kind::Ellipse => kurbo::Ellipse::new((0.0, 0.0), (a / 2.0, b / 2.0), 0.0).to_path(0.05),
+        // Keep the rightmost start even when h > w (Ellipse diagonalises to the major axis).
+        Kind::Ellipse => kurbo::Arc::new(
+            (0.0, 0.0),
+            (a / 2.0, b / 2.0),
+            0.0,
+            std::f64::consts::TAU,
+            0.0,
+        )
+        .to_path(0.05),
         // sides, radius
         Kind::Polygon => ring(a.round().clamp(3.0, 256.0) as usize, &|_| b),
         // points, radius, inner (a fraction of radius)
@@ -568,13 +541,22 @@ pub struct Node {
     pub children: Vec<Node>,
     /// the layer it follows (`parent`), with the one that follows in turn: resolved once the composition is read
     pub parent: Option<Arc<Node>>,
+    pub motion_path: Option<Arc<Node>>,
     /// its outline, kept when nothing under it moves (see `still`)
     pub memo: Memo,
 }
 
+mod box_shadow;
 mod camera_path;
 mod cameras;
 mod controls;
+mod layout;
+mod motion;
+mod motion_path;
+mod particle_forces;
+mod particle_limit;
+mod repeat;
+mod text_marks;
 
 impl Compiler<'_, '_> {
     /// A `<Draw>` or `<Output>`: its id and the nodes its `in` names, `ref("id")` each.
@@ -820,17 +802,27 @@ impl Compiler<'_, '_> {
                         }
                     }
                 }
-                ("at", Some(JSXAttributeValue::ExpressionContainer(c))) if marker => {
-                    match c.expression.as_expression().map(unparen) {
-                        Some(Expression::NumericLiteral(n)) if n.value >= 0.0 => at = Some(n.value),
-                        _ => self.error(
+                ("at", Some(value)) if marker => {
+                    at = match value {
+                        JSXAttributeValue::StringLiteral(s) => {
+                            s.value.as_str().and_then(|s| frame_seconds(s, self.rate))
+                        }
+                        JSXAttributeValue::ExpressionContainer(c) => c
+                            .expression
+                            .as_expression()
+                            .and_then(|x| time(x, self.rate)),
+                        _ => None,
+                    }
+                    .filter(|t| *t >= 0.);
+                    if at.is_none() {
+                        self.error(
                             "not-literal",
-                            "<Marker>'s `at` is a moment in seconds, a number from 0: at={1.5}",
+                            r#"<Marker>'s `at` takes non-negative seconds or frames, e.g. at={1.5} or at="45f""#,
                             a.span,
                             Some(parent),
                             Some("at"),
                             None,
-                        ),
+                        );
                     }
                 }
                 (n, _) if n == words => self.error(
@@ -868,7 +860,7 @@ impl Compiler<'_, '_> {
         if marker && at.is_none() {
             self.error(
                 "missing-at",
-                "<Marker> has no `at`: the moment it marks, in seconds",
+                "<Marker> has no `at`: the moment it marks, in seconds or frames",
                 el.opening_element.span,
                 Some(parent),
                 None,
@@ -1312,7 +1304,21 @@ impl Compiler<'_, '_> {
                     .flat_map(|e| e.map.iter().map(|(r, _)| r.clone())),
             )
             .collect();
+        let guides: HashSet<_> = nodes
+            .iter()
+            .filter_map(|n| match n.props.get("motionPath") {
+                Some(Param::Fixed(Value::Str(id))) => Some(id),
+                _ => None,
+            })
+            .collect();
         for n in &nodes {
+            if guides.contains(&n.id) && !draw.refs.iter().any(|(r, _)| *r == n.id) {
+                // A guide is available to its siblings even when Draw leaves its stroke out.
+                let mut guide = n.clone();
+                guide.props.insert("when", Param::Fixed(Value::Num(0.)));
+                drawn.push(guide);
+                continue;
+            }
             if effects.iter().any(|e| e.id == n.id) {
                 continue;
             }
@@ -1442,6 +1448,7 @@ fn made(id: String, kind: Kind, props: Props, children: Vec<Node>) -> Node {
         props,
         children,
         parent: None,
+        motion_path: None,
         memo: Memo::default(),
     }
 }
@@ -1543,6 +1550,8 @@ fn through(effect: &Node, map: Option<&Node>, mut content: Vec<Node>) -> Vec<Nod
 
 /// The prop a `<Shader in={ref(..)}>` is marked with once it is drawn as its layer's filter.
 const FILTER: &str = "moga:filter";
+/// Set only on the group that holds an imported composition. Absence means inherit.
+const SRGB: &str = "moga:srgb";
 
 impl Node {
     /// Particles: what an `<Emitter>` or a `<Solver>` makes, drawn only by an `<Instances>`.
@@ -1926,6 +1935,8 @@ pub struct Memo(
     /// a sketch of which names its props has (see `seen`): most names a frame asks for are not there, and this says
     /// so without hashing them
     std::sync::OnceLock<u64>,
+    /// Arc lengths of an unchanging guide in its own coordinates.
+    std::sync::OnceLock<Box<Flat>>,
 );
 
 /// A name's bit in `Memo`'s sketch of an element's prop names.
@@ -1960,8 +1971,22 @@ pub enum Value {
     Bool(bool),
     /// SVG path data, parsed once when the source is compiled, and the key it is cached under
     Path(Arc<BezPath>, u64),
+    Transition {
+        duration: f64,
+        ease: Arc<Ease>,
+    },
     /// points in space, x y z (z 0 when left out)
     Points(Arc<Vec<[f64; 3]>>),
+    BoxShadow(Arc<[crate::paint::BoxShadow]>),
+    Dash(Arc<[f64]>),
+    Taper(Arc<Taper>),
+    Attractor {
+        x: f64,
+        y: f64,
+        strength: f64,
+    },
+    Marks(Arc<Vec<(String, String)>>),
+    Pixels(f64),
 }
 
 #[derive(Debug, Clone)]
@@ -1974,8 +1999,7 @@ pub enum Param {
     Expr(Program),
     /// inside a component: a string or colour parameter, by its index, filled in by each instance
     Arg(usize),
-    /// colour keyframes: (time, premultiplied sRGB), blended in a straight line between them
-    Colors(Vec<(f64, KeyColor, Ease, String)>),
+    Colors(Vec<ColorKey>),
     Steps(Vec<(f64, Value)>),
     /// path data with numbers worked out in it: `` d={`M${ax},${ay} Q${cx},${cy} ${bx},${by}`} ``
     PathOf(Arc<PathOf>),
@@ -2063,16 +2087,37 @@ pub fn collapse_spaces(text: &str) -> String {
     out
 }
 
-/// A colour keyframe's value: premultiplied sRGB, or a colour token, read in the scheme and theme it is shown in.
+/// The easing and colour space apply to the segment ending at this key.
+#[derive(Debug, Clone)]
+pub struct ColorKey {
+    pub at: f64,
+    pub raw: String,
+    value: KeyColor,
+    ease: Ease,
+    space: KeySpace,
+}
+
+/// A colour or gradient key. Resolve tokens in the scheme and theme being drawn.
 #[derive(Debug, Clone, PartialEq)]
 pub enum KeyColor {
     Rgba([f32; 4]),
     Token(Arc<str>),
+    Gradient(Arc<crate::paint::Gradient>),
 }
 
 impl KeyColor {
-    fn rgba(&self) -> [f32; 4] {
-        match self {
+    fn gradient(&self, css: &str) -> Option<std::borrow::Cow<'_, crate::paint::Gradient>> {
+        let Self::Gradient(g) = self else { return None };
+        Some(if css.contains('{') {
+            std::borrow::Cow::Owned(crate::paint::Gradient::parse(&shown(css)).ok()?)
+        } else {
+            std::borrow::Cow::Borrowed(g)
+        })
+    }
+
+    fn rgba(&self) -> Option<[f32; 4]> {
+        Some(match self {
+            Self::Gradient(_) => return None,
             Self::Rgba(c) => *c,
             Self::Token(name) => {
                 let (scheme, theme) = LOOK.get();
@@ -2080,7 +2125,7 @@ impl KeyColor {
                 let c = |shift: u32| ((v >> shift) & 0xff) as f32 / 255.0;
                 [c(16), c(8), c(0), 1.0]
             }
-        }
+        })
     }
 }
 
@@ -2214,6 +2259,8 @@ pub enum Expr {
     LayoutArg(usize, usize),
     /// a keyframed value an instance gave a parameter
     Keys(Arc<Vec<Key>>),
+    /// The expression's own keys, shifted with its element. Referenced inputs keep their clock.
+    LocalKeys(Arc<Vec<Key>>),
     Neg(Box<Expr>),
     Bin(Op, Box<Expr>, Box<Expr>),
     Call(Func, Vec<Expr>),
@@ -2480,13 +2527,16 @@ fn unit_runs(text: &str, split: &str, span: impl Fn([usize; 2]) -> [f64; 4]) -> 
 
 /// What `p` reads of the unit a `<Units>` is drawing, by name: its box's centre from the text's place and its size,
 /// the word and line it is in (from 0), and 1 when it is a punctuation mark or a Chinese, Japanese or Korean character.
-const UNIT_FIELDS: [&str; 8] = ["x", "y", "w", "h", "word", "line", "punct", "cjk"];
+/// A particle shares x and y with a text unit and supplies the last four fields.
+const UNIT_FIELDS: [&str; 12] = [
+    "x", "y", "w", "h", "word", "line", "punct", "cjk", "age", "life", "vx", "vy",
+];
 
 /// The unit a `<Units>` is drawing: its own text, what `p` reads of it (`UNIT_FIELDS`), and the text it is a unit of,
 /// whose look a `<Text>` in it with no `text` of its own takes.
 pub(crate) struct UnitNow {
     text: String,
-    info: [f64; 8],
+    info: [f64; UNIT_FIELDS.len()],
     /// the text it is a unit of; none for a particle, whose `p.x`, `p.y` are where it was born
     source: Option<std::rc::Rc<Item>>,
 }
@@ -2538,7 +2588,7 @@ fn laid_of(id: &str, field: usize) -> f64 {
             dx: 0.0,
             dy: 0.0,
             cam: None,
-            cam_prev: None,
+            exposure: None,
             ..at
         };
         if let Some((n, at)) = holder(siblings, id, at) {
@@ -2578,7 +2628,7 @@ fn span_of(key: &str, field: usize) -> f64 {
             dx: 0.0,
             dy: 0.0,
             cam: None,
-            cam_prev: None,
+            exposure: None,
             ..at
         };
         let Some((n, at)) = holder(siblings, id, at) else {
@@ -2668,28 +2718,40 @@ fn live_index(id: &Arc<str>, field: usize) -> u32 {
     i as u32
 }
 
-/// Keyframes at `t`, their live keys read on this frame.
+#[derive(Clone, Copy)]
+struct Start {
+    seconds: f64,
+    rate: Rate,
+}
+
+impl Start {
+    fn later(self, t: f64) -> f64 {
+        shifted(t, self.seconds, self.rate.fps())
+    }
+}
+
 /// An element's values written in its own time, read on its container's clock from here on: what the engine draws
 /// asks for a value at its container's time, and only what it holds is drawn at its own (`Node::group_time`).
-fn own_time(props: &mut Props) {
-    let Some(&Param::Fixed(Value::Num(s))) = props.get("start") else {
+fn own_time(props: &mut Props, rate: Rate) {
+    let Some(&Param::Fixed(Value::Num(seconds))) = props.get("start") else {
         return;
     };
-    if s == 0.0 {
+    if seconds == 0.0 {
         return;
     }
+    let s = Start { seconds, rate };
     for (k, v) in props.iter_mut() {
-        if !matches!(*k, "start" | "duration") {
+        if !matches!(*k, "start" | "duration") && !life_curve(k) {
             *v = retimed(v, s);
         }
     }
 }
 
-/// Keys each `s` seconds later.
-fn later(keys: &[Key], s: f64) -> Vec<Key> {
+/// Keys on the container clock, shifted by the element's start.
+fn later(keys: &[Key], s: Start) -> Vec<Key> {
     keys.iter()
         .map(|k| Key {
-            at: k.at + s,
+            at: s.later(k.at),
             ..k.clone()
         })
         .collect()
@@ -2697,12 +2759,12 @@ fn later(keys: &[Key], s: f64) -> Vec<Key> {
 
 /// A value written in an element's own time, read on its container's clock: the element starts `s` seconds in, so its
 /// keys are `s` later and its expressions read `t − s` (tsx-format.md, an element's own time).
-fn retimed(p: &Param, s: f64) -> Param {
+fn retimed(p: &Param, s: Start) -> Param {
     let program = |q: &Program| {
         q.written()
             .map_or_else(|| q.clone(), |e| Program::new(&e.retimed(s)))
     };
-    fn colour(c: &ColorExpr, s: f64, program: &dyn Fn(&Program) -> Program) -> ColorExpr {
+    fn colour(c: &ColorExpr, s: Start, program: &dyn Fn(&Program) -> Program) -> ColorExpr {
         match c {
             ColorExpr::Of(p) => ColorExpr::Of(retimed(p, s)),
             ColorExpr::Hsl(p) => ColorExpr::Hsl(p.each_ref().map(program)),
@@ -2727,7 +2789,7 @@ fn retimed(p: &Param, s: f64) -> Param {
                 .keys
                 .iter()
                 .map(|k| PathKey {
-                    at: k.at + s,
+                    at: s.later(k.at),
                     ..k.clone()
                 })
                 .collect(),
@@ -2736,15 +2798,20 @@ fn retimed(p: &Param, s: f64) -> Param {
         Param::Expr(q) => Param::Expr(program(q)),
         Param::Colors(v) => Param::Colors(
             v.iter()
-                .map(|(at, c, e, w)| (at + s, c.clone(), e.clone(), w.clone()))
+                .map(|key| ColorKey {
+                    at: s.later(key.at),
+                    ..key.clone()
+                })
                 .collect(),
         ),
-        Param::Steps(v) => Param::Steps(v.iter().map(|(at, x)| (at + s, x.clone())).collect()),
+        Param::Steps(v) => {
+            Param::Steps(v.iter().map(|(at, x)| (s.later(*at), x.clone())).collect())
+        }
         Param::PathOf(f) => f.map(program),
         Param::Outlines(keys) => Param::Outlines(Arc::new(
             keys.iter()
                 .map(|k| OutlineKey {
-                    at: k.at + s,
+                    at: s.later(k.at),
                     ..k.clone()
                 })
                 .collect(),
@@ -2788,7 +2855,7 @@ fn measure_of(id: &str, field: usize) -> f64 {
             dx: 0.0,
             dy: 0.0,
             cam: None,
-            cam_prev: None,
+            exposure: None,
             ..at
         };
         Some((within(siblings, id, at)?, siblings, at))
@@ -2847,6 +2914,8 @@ fn lay(id: &str, x: Option<[f64; 2]>, size: [f64; 2]) {
 pub enum Op {
     Add,
     Sub,
+    /// A change of clock inserted by the compiler. Written subtraction keeps its numeric meaning.
+    Elapsed(Rate),
     Mul,
     Div,
     Rem,
@@ -3099,7 +3168,7 @@ impl Program {
                 | Expr::Text(..)
                 | Expr::Sum(..)
                 | Expr::TextAt(..) => code.push(Inst::Num(0.0)),
-                Expr::Keys(k) => {
+                Expr::Keys(k) | Expr::LocalKeys(k) => {
                     code.push(Inst::Keys(tb.keys.len()));
                     tb.keys.push(k.clone());
                 }
@@ -3283,6 +3352,7 @@ fn bin(op: Op, a: f64, b: f64) -> f64 {
     match op {
         Op::Add => a + b,
         Op::Sub => a - b,
+        Op::Elapsed(rate) => shifted(a, -b, rate.fps()),
         Op::Mul => a * b,
         Op::Div => a / b,
         Op::Rem => a % b,
@@ -3544,10 +3614,15 @@ impl Expr {
     /// The same value read by an element whose own time starts `s` seconds into its container's: `t` (its own time)
     /// is the container's less `s`, and keys looped at `t` are `s` later. A key read at another time (`valueAt`)
     /// keeps its own time, as its argument does.
-    fn retimed(&self, s: f64) -> Expr {
+    fn retimed(&self, s: Start) -> Expr {
         let go = |a: &Expr| Box::new(a.retimed(s));
         match self {
-            Expr::T => Expr::Bin(Op::Sub, Box::new(Expr::T), Box::new(Expr::Num(s))),
+            Expr::T => Expr::Bin(
+                Op::Elapsed(s.rate),
+                Box::new(Expr::T),
+                Box::new(Expr::Num(s.seconds)),
+            ),
+            Expr::LocalKeys(k) => Expr::LocalKeys(Arc::new(later(k, s))),
             Expr::Loop(k, how, out, n) => Expr::Loop(Arc::new(later(k, s)), *how, *out, *n),
             Expr::Neg(a) => Expr::Neg(go(a)),
             Expr::Bin(op, a, b) => Expr::Bin(*op, go(a), go(b)),
@@ -3604,7 +3679,7 @@ impl Expr {
             | Expr::Text(..)
             | Expr::Sum(..)
             | Expr::TextAt(..) => 0.0,
-            Expr::Keys(k) => sample_keys(k, t),
+            Expr::Keys(k) | Expr::LocalKeys(k) => sample_keys(k, t),
             Expr::Size(id, f) => laid_of(id, *f),
             Expr::Measure(id, f) => measure_of(id, *f),
             Expr::Span(id, SpanText::Found(runs), f) => span_of(
@@ -3661,18 +3736,30 @@ pub struct Motion {
 #[serde(rename_all = "lowercase")]
 pub enum Type {
     Number,
+    Marks,
     /// a component's list of strings: `items: { type: "list", default: ["a", "b"] }`, which `items.map(…)` draws
     /// once for each
     List,
     /// a position moving along a motion path: keys of points, see `crate::eval::path`
     Motion,
+    MotionPath,
     String,
     Color,
     #[serde(rename = "boolean")]
     Bool,
     Layout,
+    Transition,
+    Reference,
     PathData,
     Points,
+    FillRule,
+    LineCap,
+    LineJoin,
+    BoxShadow,
+    TrimBy,
+    Dash,
+    Taper,
+    Attractor,
     Split,
     /// which of a split text's units goes first: one of `ORDERS`
     Order,
@@ -3681,11 +3768,14 @@ pub enum Type {
     Curve,
     /// where an `<Emitter>` with a path gives birth: `area` or `edge`
     On,
+    Velocity,
     Orient,
     Align,
     Blend,
+    BlendSpace,
     Mask,
     Fit,
+    LogPreset,
     /// how a sound at another speed sounds: `keep` its pitch (time stretched) or `shift` it with its speed
     Pitch,
     /// light or dark
@@ -3698,6 +3788,9 @@ pub enum Type {
 
 #[derive(Clone, Copy)]
 struct Spec {
+    /// The renderer can lay a gradient over this colour's box.
+    gradient: bool,
+    geometric: bool,
     name: &'static str,
     ty: Type,
     /// can be keyframed
@@ -3710,6 +3803,8 @@ const COMPONENT_CONST: Spec = p("const", Type::Number, true, None);
 
 const fn p(name: &'static str, ty: Type, keys: bool, range: Option<(f64, f64)>) -> Spec {
     Spec {
+        gradient: false,
+        geometric: false,
         name,
         ty,
         keys,
@@ -3717,11 +3812,22 @@ const fn p(name: &'static str, ty: Type, keys: bool, range: Option<(f64, f64)>) 
     }
 }
 
+const fn paint(name: &'static str) -> Spec {
+    Spec {
+        gradient: true,
+        ..p(name, Type::Color, false, None)
+    }
+}
+
 const PLACE: &[Spec] = &[
     p("x", Type::Number, true, None),
     p("y", Type::Number, true, None),
+    p("anchorX", Type::Number, true, Some((f64::MIN, f64::MAX))),
+    p("anchorY", Type::Number, true, Some((f64::MIN, f64::MAX))),
     // x and y together, moving along a path with its own tangents (keys only; a still position is x and y)
     p("position", Type::Motion, true, None),
+    p("motionPath", Type::MotionPath, false, None),
+    p("motionProgress", Type::Number, true, Some((0., 1.))),
     p("rotate", Type::Number, true, None),
     // turned in depth about its centre (degrees, as CSS rotateX / rotateY; After Effects' X and Y Rotation), seen at an
     // angle by its container's camera; a group's turn, the camera's tilt and pan (docs/decisions/camera.md, point 5)
@@ -3740,6 +3846,9 @@ const PLACE: &[Spec] = &[
     p("z", Type::Number, true, None),
     // not seen through the camera: drawn where it is, as on a screen in front of the lens
     p("fixed", Type::Bool, false, None),
+    // Explicit layer switch. Absent preserves legacy fixed, ordering and camera gaps.
+    p("threeD", Type::Bool, false, None),
+    p("originZ", Type::Number, true, None),
     // above 0: drawn over everything else under its container's camera wherever its depth puts it (a carrier that must
     // never go behind a card it flies past), still placed, sized and blurred by its depth, and under what is fixed
     p("front", Type::Number, true, Some((0.0, 1.0))),
@@ -3818,11 +3927,21 @@ const LABELS: [&str; 8] = [
 ];
 /// how a drawn element's picture mixes with what is under it (a group's `blend`, on one element)
 const BLEND: Spec = p("blend", Type::Blend, true, None);
-const BOOLEAN: &[Spec] = &[DRAW[0], DRAW[1], DRAW[2], DRAW[3], DRAW[4], DRAW[5]];
-const DRAW: [Spec; 6] = [
-    p("fill", Type::Color, false, None),
-    p("stroke", Type::Color, false, None),
+const DRAW: &[Spec] = &[
+    paint("fill"),
+    paint("stroke"),
     p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
+    p("fillRule", Type::FillRule, false, None),
+    p("lineCap", Type::LineCap, false, None),
+    p("lineJoin", Type::LineJoin, false, None),
+    p("miterLimit", Type::Number, false, Some((1.0, f64::MAX))),
+    p("dash", Type::Dash, false, None),
+    p("dashOffset", Type::Number, true, Some((f64::MIN, f64::MAX))),
+    p("trimBy", Type::TrimBy, false, None),
+    p("taper", Type::Taper, false, None),
+];
+const PATH_OPS: &[Spec] = &[
+    p("trimOffset", Type::Number, true, None),
     p("trimStart", Type::Number, true, Some((0.0, 1.0))),
     p("trimEnd", Type::Number, true, Some((0.0, 1.0))),
     p("offset", Type::Number, true, Some((-1e4, 1e4))),
@@ -3838,47 +3957,24 @@ const RECT: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
+    p("boxShadow", Type::BoxShadow, false, None),
     CORNERS[0],
     CORNERS[1],
     CORNERS[2],
     CORNERS[3],
-    DRAW[0],
-    DRAW[1],
-    DRAW[2],
-    DRAW[3],
-    DRAW[4],
-    DRAW[5],
 ];
 const ELLIPSE: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
-    DRAW[0],
-    DRAW[1],
-    DRAW[2],
-    DRAW[3],
-    DRAW[4],
-    DRAW[5],
 ];
 const POLYGON: &[Spec] = &[
     p("sides", Type::Number, true, Some((3.0, 256.0))),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
-    DRAW[0],
-    DRAW[1],
-    DRAW[2],
-    DRAW[3],
-    DRAW[4],
-    DRAW[5],
 ];
 const STAR: &[Spec] = &[
     p("points", Type::Number, true, Some((2.0, 256.0))),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
     p("inner", Type::Number, true, Some((0.0, 1.0))),
-    DRAW[0],
-    DRAW[1],
-    DRAW[2],
-    DRAW[3],
-    DRAW[4],
-    DRAW[5],
 ];
 /// any outline, as SVG path data, in its own units around (0, 0); or a line through `points`, which may lie in depth:
 /// seen through a container's perspective camera each point is projected, and the stroke is as thick as its distance
@@ -3886,23 +3982,9 @@ const STAR: &[Spec] = &[
 const PATH: &[Spec] = &[
     p("d", Type::PathData, true, None),
     p("points", Type::Points, false, None),
-    DRAW[0],
-    DRAW[1],
-    DRAW[2],
-    DRAW[3],
-    DRAW[4],
-    DRAW[5],
 ];
 /// one outline turning into the next: its children are paths, `progress` runs from 0 (the first) to n − 1 (the last)
-const MORPH: &[Spec] = &[
-    p("progress", Type::Number, true, Some((-1e4, 1e4))),
-    DRAW[0],
-    DRAW[1],
-    DRAW[2],
-    DRAW[3],
-    DRAW[4],
-    DRAW[5],
-];
+const MORPH: &[Spec] = &[p("progress", Type::Number, true, Some((-1e4, 1e4)))];
 /// a page or component drawn by an outside renderer: what it is (`src`), its box, and where its baked frames are
 /// (`frames`, a path with `{n}` for the frame number, five digits)
 /// a page, drawn at its own time, `offset` seconds in
@@ -3913,6 +3995,22 @@ const HTML: &[Spec] = &[
     p("frames", Type::String, false, None),
     p("offset", Type::Number, false, None),
 ];
+pub const LOG_PRESETS: &[&str] = &[
+    "inherit",
+    "slog3-sgamut3",
+    "slog3-sgamut3cine",
+    "vlog-vgamut",
+    "clog2-cgamut",
+    "clog3-cgamut",
+    "logc3-awg3",
+    "logc4-awg4",
+    "applelog",
+    "applelog2-awg",
+    "dlog-dgamut",
+    "flog-fgamut",
+    "flog2-fgamut",
+    "flog2c-fgamutc",
+];
 const FITS: &[&str] = &["cover", "contain", "fill", "none", "scale-down"];
 /// how a sound at another speed sounds (engine/src/mix.rs `Pitch`)
 const PITCHES: &[&str] = &["keep", "shift"];
@@ -3921,9 +4019,12 @@ const IMAGE: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("fit", Type::Fit, true, None),
+    p("logPreset", Type::LogPreset, true, None),
+    p("logEnabled", Type::Bool, true, None),
+    p("logStrength", Type::Number, true, Some((0.0, 100.0))),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
-    p("fill", Type::Color, false, None),
-    p("stroke", Type::Color, false, None),
+    paint("fill"),
+    paint("stroke"),
     p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
 ];
 /// its box, its fragment shader, and how finely it draws (a share of the box's pixels: a soft field needs few); each
@@ -3942,9 +4043,12 @@ const VIDEO: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("fit", Type::Fit, true, None),
+    p("logPreset", Type::LogPreset, true, None),
+    p("logEnabled", Type::Bool, true, None),
+    p("logStrength", Type::Number, true, Some((0.0, 100.0))),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
-    p("fill", Type::Color, false, None),
-    p("stroke", Type::Color, false, None),
+    paint("fill"),
+    paint("stroke"),
     p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
     p("start", Type::Number, false, None),
     p("offset", Type::Number, false, Some((0.0, 1e6))),
@@ -3962,6 +4066,10 @@ const VIDEO: &[Spec] = &[
     p("track", Type::String, false, None),
 ];
 const REPEAT: &[Spec] = &[
+    p("stagger", Type::Number, false, Some((0.0, 60.0))),
+    p("rotateEach", Type::Number, true, None),
+    p("scaleEach", Type::Number, true, Some((0.0, 100.0))),
+    p("opacityEach", Type::Number, true, Some((0.0, 1.0))),
     p("count", Type::Number, true, Some((0.0, 100000.0))),
     p("columns", Type::Number, true, Some((1.0, 100000.0))),
     p("gap", Type::Number, true, None),
@@ -3975,18 +4083,16 @@ const TRIM: &[Spec] = &[
     p("end", Type::Number, true, Some((0.0, 1.0))),
     p("offset", Type::Number, true, None),
     p("each", Type::Bool, false, None),
-    DRAW[0],
-    DRAW[1],
-    DRAW[2],
 ];
 const TEXT: &[Spec] = &[
     p("text", Type::String, true, None),
     p("font", Type::String, false, None),
     p("size", Type::Number, true, Some((1.0, 2000.0))),
     p("weight", Type::Number, false, Some((1.0, 1000.0))),
-    p("color", Type::Color, false, None),
+    paint("color"),
     p("align", Type::Align, true, None),
     p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("reveal", Type::Number, true, Some((0.0, 1.0))),
     p("wrap", Type::Bool, false, None),
     p("letterSpacing", Type::Number, true, Some((-1.0, 1.0))),
     // a counter: `value` written where the text says `{}`, rounded to `digits` places
@@ -4023,6 +4129,7 @@ const TEXT: &[Spec] = &[
     // a run of its words marked (the first place they are found): in markColor as markProgress goes 0 → 1, a line
     // in markColor running under them
     p("mark", Type::String, false, None),
+    p("marks", Type::Marks, false, None),
     p("markColor", Type::Color, false, None),
     p("markProgress", Type::Number, true, Some((0.0, 1.0))),
     // how thick its line is, times its own: 0 colours the run with no line
@@ -4038,7 +4145,7 @@ const TEXT: &[Spec] = &[
     // in capitals (CSS text-transform: uppercase)
     p("upper", Type::Bool, false, None),
     // its glyphs outlined (CSS -webkit-text-stroke); color="transparent" leaves them hollow
-    p("stroke", Type::Color, false, None),
+    paint("stroke"),
     p("strokeWidth", Type::Number, true, Some((0.0, 1e3))),
     // a unit shown as another character: `unitGlyph` k ≥ 0 shows glyphs[k] in its place (a decode's scramble), -1 its
     // own character, -2 nothing
@@ -4049,6 +4156,7 @@ const TEXT: &[Spec] = &[
     // where each unit scales and turns about, down its line's box: 0 its top, 1 its foot
     p("unitOriginY", Type::Number, false, Some((-2.0, 3.0))),
     p("pathOffset", Type::Number, true, None),
+    p("baselineShift", Type::Number, true, None),
 ];
 const COMP: &[Spec] = &[
     p("width", Type::Number, false, Some((1.0, 16384.0))),
@@ -4056,6 +4164,7 @@ const COMP: &[Spec] = &[
     p("fps", Type::Number, false, Some((1.0, 120.0))),
     p("duration", Type::Number, false, Some((0.0, 86400.0))),
     p("background", Type::Color, false, None),
+    p("blend", Type::BlendSpace, false, None),
     p("theme", Type::Theme, false, None),
     p("seed", Type::Seed, false, None),
     p("variant", Type::Variant, false, None),
@@ -4075,7 +4184,14 @@ const TRACK: &[Spec] = &[
 const EASES: &[&str] = &["hold", "linear", "smooth", "bezier", "in", "out", "inOut"];
 const ALIGNS: &[&str] = &["left", "center", "right"];
 const ORDERS: &[&str] = &["start", "end", "center", "edges", "random"];
-const BLENDS: &[&str] = &["normal", "multiply", "screen", "add"];
+const BLENDS: &[&str] = &[
+    "normal",
+    "multiply",
+    "screen",
+    "add",
+    "overlay",
+    "softLight",
+];
 const MASKS: &[&str] = &["alpha", "luma", "inverse"];
 const SPLITS: &[&str] = &["chars", "words", "auto", "lines"];
 /// a group is a container: its own time (from `start`, for `duration`, at `speed`, from `offset` into its children's
@@ -4095,10 +4211,10 @@ const GROUP: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("clip", Type::Bool, false, None),
+    p("radius", Type::Number, true, Some((0.0, 1e5))),
     // turned in depth (PLACE's `rotateX`, `rotateY`) about its origin, the pivot `originZ` in front of (+) or behind
     // (−) the plane, seen from `perspective` away (0: no perspective); the group is drawn flat, then laid down turned
     p("perspective", Type::Number, true, Some((0.0, 1e6))),
-    p("originZ", Type::Number, true, None),
 ];
 /// children laid side by side (`<Row>`) or one under another (`<Column>`), as Figma's auto layout and CSS flex lay them:
 /// `gap` between them (a child as long as zero takes its gap with it), `padding` around them (or `paddingX`, `paddingY`,
@@ -4108,6 +4224,7 @@ const GROUP: &[Spec] = &[
 /// `stroke` and `radius` behind them, and `clip` keeps them inside its box; it turns and scales about `originX`, `originY` (shares of its box, ½ by
 /// default). Each child keeps its own x and y as a nudge from where it is laid.
 const ROW: &[Spec] = &[
+    p("transition", Type::Transition, false, None),
     p("gap", Type::Number, true, Some((-1e5, 1e5))),
     p("padding", Type::Number, true, Some((0.0, 1e5))),
     p("paddingX", Type::Number, true, Some((0.0, 1e5))),
@@ -4121,6 +4238,7 @@ const ROW: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
+    p("boxShadow", Type::BoxShadow, false, None),
     CORNERS[0],
     CORNERS[1],
     CORNERS[2],
@@ -4145,11 +4263,15 @@ const CAMERA: &[Spec] = &[
     p("start", Type::Number, false, None),
     p("duration", Type::Number, false, Some((0.0, 86400.0))),
     p("lens", Type::Number, true, Some((0.0, 1e6))),
-    p("zoom", Type::Number, true, Some((0.0, 1e3))),
+    Spec {
+        geometric: true,
+        ..p("zoom", Type::Number, true, Some((0.0, 1e3)))
+    },
     p("roll", Type::Number, true, None),
     p("aperture", Type::Number, true, Some((0.0, 1e3))),
     // the distance in focus, px from the eye along the view axis (After Effects' Focus Distance; default `lens`)
     p("focusDistance", Type::Number, true, Some((0.0, 1e7))),
+    p("focusOn", Type::Reference, false, None),
     // motion blur for everything it sees: how long the shutter is open, in degrees of a frame (180: half a frame)
     p("shutter", Type::Number, false, Some((0.0, 720.0))),
 ];
@@ -4194,18 +4316,31 @@ const EMITTER: &[Spec] = &[
     p("spread", Type::Number, true, Some((0.0, 360.0))),
     p("speed", Type::Number, true, None),
     p("life", Type::Number, true, Some((0.0, 3600.0))),
+    p("speedVariance", Type::Number, true, Some((0.0, 1.0))),
+    p("lifeVariance", Type::Number, true, Some((0.0, 1.0))),
+    p("sizeVariance", Type::Number, true, Some((0.0, 1.0))),
     p("on", Type::On, false, None),
 ];
 /// particles moved
 const SOLVER: &[Spec] = &[
     p("gravity", Type::Number, true, None),
     p("wind", Type::Number, true, None),
+    p("turbulence", Type::Number, true, Some((0., f64::MAX))),
+    p("attractor", Type::Attractor, false, None),
     p("drag", Type::Number, true, Some((0.0, 100.0))),
 ];
+/// Life keys keep their 0..1 domain when the element or a container moves in time.
+fn life_curve(name: &str) -> bool {
+    matches!(name, "opacityOverLife" | "scaleOverLife")
+}
+
 /// a node drawn at each particle
 const INSTANCES: &[Spec] = &[
     p("scale", Type::Number, true, None),
     p("shrink", Type::Bool, false, None),
+    p("align", Type::Velocity, false, None),
+    p("opacityOverLife", Type::Number, true, Some((0.0, 1.0))),
+    p("scaleOverLife", Type::Number, true, None),
 ];
 /// an effect: its picture moved by a map node's red (across, up to `x` px) and green (down, up to `y`)
 const DISPLACE: &[Spec] = &[
@@ -4233,6 +4368,40 @@ const AUDIO: &[Spec] = &[
     p("pitch", Type::Pitch, false, None),
 ];
 
+fn makes_path(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Rect
+            | Kind::Ellipse
+            | Kind::Polygon
+            | Kind::Star
+            | Kind::Path
+            | Kind::Morph
+            | Kind::Union
+            | Kind::Intersect
+            | Kind::Subtract
+            | Kind::Xor
+            | Kind::Outline
+            | Kind::Trim
+    )
+}
+
+/// Query the exact attributes checked by this compiler. Wiring is described separately by the graph editor.
+pub fn node_attributes(tag: &str) -> String {
+    let Some(kind) = tag_kind(tag) else {
+        return "null".into();
+    };
+    let mut params = serde_json::Map::new();
+    for spec in specs(Some(kind)) {
+        let mut property = serde_json::json!({"type":spec.ty,"keyable":spec.keys});
+        if let Some(range) = spec.range {
+            property["range"] = serde_json::json!(range);
+        }
+        params.insert(spec.name.to_owned(), property);
+    }
+    serde_json::Value::Object(params).to_string()
+}
+
 fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
     let own: &[Spec] = match kind {
         None => COMP,
@@ -4247,13 +4416,12 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Audio) => AUDIO,
         Some(Kind::Repeat) => REPEAT,
         Some(Kind::Units) => UNITS,
-        Some(Kind::Outline) => BOOLEAN,
         Some(Kind::Trim) => TRIM,
         Some(Kind::Image) => IMAGE,
         Some(Kind::Shader) => SHADER,
         Some(Kind::Video) => VIDEO,
         Some(Kind::Html) => HTML,
-        Some(Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor) => BOOLEAN,
+        Some(Kind::Outline | Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor) => &[],
         Some(Kind::Text) => TEXT,
         Some(Kind::Group) => GROUP,
         Some(Kind::Row | Kind::Column) => ROW,
@@ -4265,6 +4433,12 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Solver) => SOLVER,
         Some(Kind::Instances) => INSTANCES,
         Some(Kind::Shadow) => SHADOW,
+    };
+    // Trim has its own start, end and offset. All path makers share the same paint.
+    let (draw, ops): (&[Spec], &[Spec]) = match kind {
+        Some(Kind::Trim) => (DRAW, &[]),
+        Some(k) if makes_path(k) => (DRAW, PATH_OPS),
+        _ => (&[], &[]),
     };
     let place: &[Spec] = if kind.is_some() { PLACE } else { &[] };
     // what draws a picture of its own blends it with what is under it, as a group does (a group has its own `blend`)
@@ -4299,6 +4473,8 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
     place
         .iter()
         .chain(own.iter())
+        .chain(draw)
+        .chain(ops)
         .chain(blend.iter())
         .chain(
             time.iter()
@@ -4319,77 +4495,50 @@ fn timed_kind(kind: Kind) -> bool {
     kind != Kind::Trim
 }
 
-fn tag_kind(tag: &str) -> Option<Kind> {
-    match tag {
-        "Rect" => Some(Kind::Rect),
-        "Ellipse" => Some(Kind::Ellipse),
-        "Polygon" => Some(Kind::Polygon),
-        "Star" => Some(Kind::Star),
-        "Path" => Some(Kind::Path),
-        "Morph" => Some(Kind::Morph),
-        "Camera" => Some(Kind::Camera),
-        "Null" => Some(Kind::Null),
-        "Audio" => Some(Kind::Audio),
-        "Repeat" => Some(Kind::Repeat),
-        "Units" => Some(Kind::Units),
-        "Outline" => Some(Kind::Outline),
-        "Trim" => Some(Kind::Trim),
-        "Image" => Some(Kind::Image),
-        "Shader" => Some(Kind::Shader),
-        "Video" => Some(Kind::Video),
-        "Html" => Some(Kind::Html),
-        "Union" => Some(Kind::Union),
-        "Intersect" => Some(Kind::Intersect),
-        "Subtract" => Some(Kind::Subtract),
-        "Xor" => Some(Kind::Xor),
-        "Text" => Some(Kind::Text),
-        "Group" => Some(Kind::Group),
-        // After Effects' shape layer: shapes and text that move together, drawn as a group is (tsx-expressions.md,
-        // layers and nodes); `layer-holds` keeps pictures and other layers out of it
-        "Layer" => Some(Kind::Group),
-        "Row" => Some(Kind::Row),
-        "Column" => Some(Kind::Column),
-        "Grade" => Some(Kind::Grade),
-        "Blur" => Some(Kind::Blur),
-        "Glow" => Some(Kind::Glow),
-        "Displace" => Some(Kind::Displace),
-        "Emitter" => Some(Kind::Emitter),
-        "Solver" => Some(Kind::Solver),
-        "Instances" => Some(Kind::Instances),
-        "Shadow" => Some(Kind::Shadow),
-        _ => None,
-    }
-}
-const TAGS: &[&str] = &[
-    "Composition",
-    "Rect",
-    "Ellipse",
-    "Polygon",
-    "Star",
-    "Path",
-    "Morph",
-    "Camera",
-    "Null",
-    "Audio",
-    "Repeat",
-    "Image",
-    "Video",
-    "Html",
-    "Shader",
-    "Union",
-    "Intersect",
-    "Subtract",
-    "Xor",
-    "Text",
-    "Group",
-    "Layer",
-    "Track",
-    "Row",
-    "Column",
-    "Note",
-    "Section",
-    "Marker",
+// Element recognition and spelling suggestions share the same names.
+const TAGS: &[(&str, Kind)] = &[
+    ("Rect", Kind::Rect),
+    ("Ellipse", Kind::Ellipse),
+    ("Polygon", Kind::Polygon),
+    ("Star", Kind::Star),
+    ("Path", Kind::Path),
+    ("Morph", Kind::Morph),
+    ("Camera", Kind::Camera),
+    ("Null", Kind::Null),
+    ("Audio", Kind::Audio),
+    ("Repeat", Kind::Repeat),
+    ("Units", Kind::Units),
+    ("Outline", Kind::Outline),
+    ("Trim", Kind::Trim),
+    ("Image", Kind::Image),
+    ("Shader", Kind::Shader),
+    ("Video", Kind::Video),
+    ("Html", Kind::Html),
+    ("Union", Kind::Union),
+    ("Intersect", Kind::Intersect),
+    ("Subtract", Kind::Subtract),
+    ("Xor", Kind::Xor),
+    ("Text", Kind::Text),
+    ("Group", Kind::Group),
+    // A Layer draws as a group. layer-holds restricts its children.
+    ("Layer", Kind::Group),
+    ("Row", Kind::Row),
+    ("Column", Kind::Column),
+    ("Grade", Kind::Grade),
+    ("Blur", Kind::Blur),
+    ("Glow", Kind::Glow),
+    ("Displace", Kind::Displace),
+    ("Emitter", Kind::Emitter),
+    ("Solver", Kind::Solver),
+    ("Instances", Kind::Instances),
+    ("Shadow", Kind::Shadow),
 ];
+
+fn tag_kind(tag: &str) -> Option<Kind> {
+    TAGS.iter()
+        .find(|(name, _)| *name == tag)
+        .map(|(_, kind)| *kind)
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // diagnostics
@@ -4580,13 +4729,13 @@ pub fn compile_files(entry: &str, read: &dyn Fn(&str) -> Option<String>) -> Outp
         });
         return out;
     };
-    compile_file(&source, entry, None, &project)
+    compile_file(&source, entry, None, &project, Rate::new(30, 1))
 }
 
 struct Project<'r> {
     read: &'r dyn Fn(&str) -> Option<String>,
-    /// components compiled so far, by path (None when they failed)
-    done: HashMap<String, Option<Arc<Component>>>,
+    /// A component inherits the frame rate of each composition that uses it.
+    done: HashMap<(String, Rate), Option<Arc<Component>>>,
     /// the files being compiled, outermost first: an import of one of them is a cycle
     chain: Vec<String>,
     /// the pages of `Html` elements whose own issues were said: each once, however many elements use it
@@ -4646,11 +4795,13 @@ fn compile_file(
     path: &str,
     file: Option<String>,
     project: &std::cell::RefCell<Project<'_>>,
+    rate: Rate,
 ) -> Output {
     let alloc = Allocator::default();
     let parsed = oxc_parser::Parser::new(&alloc, source, SourceType::tsx()).parse();
     let mut c = Compiler {
         src: source,
+        rate,
         lines: line_starts(source),
         out: Output::default(),
         fixes: vec![],
@@ -4682,7 +4833,8 @@ fn compile_file(
         tracks: None,
         tracks_read: 0,
         abouts: vec![],
-        parents: HashMap::new(),
+        emitters: HashMap::new(),
+        reference_spans: HashMap::new(),
         measures: vec![],
         instance_inputs: HashMap::new(),
         nested: Default::default(),
@@ -4700,7 +4852,6 @@ fn compile_file(
     }
     if c.out.errors() == 0 {
         project.borrow_mut().chain.push(path.to_owned());
-        c.imports(&parsed.program);
         let mut root = None;
         let mut params = None;
         for st in &parsed.program.body {
@@ -4719,6 +4870,11 @@ fn compile_file(
                 _ => {}
             }
         }
+        // A composition sets the clock before its imports and its own duration, in either attribute order.
+        if let Some(Expression::JSXElement(e)) = root.and_then(|d| d.as_expression()).map(unparen) {
+            c.rate = composition_rate(e);
+        }
+        c.imports(&parsed.program);
         match root {
             Some(ExportDefaultDeclarationKind::FunctionDeclaration(f)) => {
                 let body = f.body.as_ref().and_then(|b| {
@@ -4780,6 +4936,9 @@ fn compile_file(
         c.out.comp = None;
         c.out.component = None;
     }
+    if c.file.is_none() {
+        c.check_particle_limits();
+    }
     c.out
 }
 
@@ -4812,6 +4971,7 @@ fn resolve(from: &str, spec: &str) -> String {
 
 struct Compiler<'s, 'r> {
     src: &'s str,
+    rate: Rate,
     lines: Vec<u32>,
     out: Output,
     fixes: Vec<Splice>,
@@ -4845,8 +5005,9 @@ struct Compiler<'s, 'r> {
     /// the clips elements are in, innermost last: (start, duration) in seconds, which an expression reads as `start`
     /// and `duration`
     clip: Vec<(f64, f64)>,
-    /// where each element's `parent` is written, by element id, for what `settle` finds wrong with it
-    parents: HashMap<String, Span>,
+    emitters: HashMap<String, Span>,
+    /// Where a parent or focus reference is written, for diagnostics after settling.
+    reference_spans: HashMap<String, Span>,
     /// every `depthOf` and `positionOf` written, checked once the composition's ids are all known (`check_measures`)
     measures: Vec<Measured>,
     instance_inputs: HashMap<String, Props>,
@@ -5209,7 +5370,8 @@ impl Compiler<'_, '_> {
                 );
                 continue;
             }
-            let done = self.project.borrow().done.get(&path).cloned();
+            let key = (path.clone(), self.rate);
+            let done = self.project.borrow().done.get(&key).cloned();
             let component = match done {
                 Some(c) => c,
                 None => {
@@ -5225,7 +5387,8 @@ impl Compiler<'_, '_> {
                         );
                         continue;
                     };
-                    let out = compile_file(&text, &path, Some(path.clone()), self.project);
+                    let out =
+                        compile_file(&text, &path, Some(path.clone()), self.project, self.rate);
                     // a composition placed in another is a component of no parameters: a group the composition's size,
                     // its ground and its elements kept inside it
                     let c = match out.comp {
@@ -5236,10 +5399,7 @@ impl Compiler<'_, '_> {
                         None => out.component.map(Arc::new),
                     };
                     self.out.diagnostics.extend(out.diagnostics);
-                    self.project
-                        .borrow_mut()
-                        .done
-                        .insert(path.clone(), c.clone());
+                    self.project.borrow_mut().done.insert(key, c.clone());
                     c
                 }
             };
@@ -5431,11 +5591,14 @@ impl Compiler<'_, '_> {
                 continue;
             };
             let name = name.display().to_string();
-            // a layer switch is not taken: its instance then has the parameter, not the switch
+            // Existing components can already declare these names (e.g. Pulse.radius).
+            // As with layer switches, a declared parameter wins on that instance.
             if matches!(name.as_str(), "t" | "i" | "PI")
-                || specs(Some(Kind::Group))
-                    .iter()
-                    .any(|s| s.name == name && !SWITCHES.contains(&s.name))
+                || specs(Some(Kind::Group)).iter().any(|s| {
+                    s.name == name
+                        && !SWITCHES.contains(&s.name)
+                        && !matches!(s.name, "radius" | "anchorX" | "anchorY")
+                })
             {
                 self.error(
                     "bad-params",
@@ -5577,6 +5740,8 @@ impl Compiler<'_, '_> {
         c.params
             .iter()
             .map(|d| Spec {
+                gradient: false,
+                geometric: false,
                 name: d.name,
                 ty: d.ty,
                 keys: matches!(d.ty, Type::Number | Type::Bool | Type::String | Type::Color),
@@ -5669,10 +5834,17 @@ impl Compiler<'_, '_> {
             id: id.unwrap_or_default(),
             width: num("width", 1920.0),
             height: num("height", 1080.0),
-            fps: Rate::from_f64(num("fps", 30.0)).fps(),
-            rate: Rate::from_f64(num("fps", 30.0)),
+            fps: self.rate.fps(),
+            rate: self.rate,
             duration: num("duration", 5.0),
             background,
+            blend_space: word("blend").map(|b| {
+                if b == "srgb" {
+                    BlendSpace::Srgb
+                } else {
+                    BlendSpace::Linear
+                }
+            }),
             scheme,
             theme,
             nodes,
@@ -5682,8 +5854,40 @@ impl Compiler<'_, '_> {
         })
     }
 
-    /// What can be known only once the whole composition is read, in every container: a lens written in mm in px of
-    /// its width, and each layer's `parent` found among its container's layers (a chain followed, a cycle refused).
+    /// A focus target must be reachable by `within` from this camera. Check the qualified
+    /// ids after component expansion, then include the reference in cycle detection.
+    fn check_focus(&mut self, c: &Node, id: &str, siblings: &[Node]) {
+        fn reachable(nodes: &[Node], id: &str) -> bool {
+            nodes
+                .iter()
+                .any(|n| n.id == id || (n.kind == Kind::Group && reachable(&n.children, id)))
+        }
+        let span = self
+            .reference_spans
+            .get(&format!("{}/focusOn", c.id))
+            .copied()
+            .unwrap_or_default();
+        if !reachable(siblings, id) {
+            self.error(
+                "unknown-ref",
+                &format!("no element named \"{id}\" in this camera's container"),
+                span,
+                Some(&c.id),
+                Some("focusOn"),
+                None,
+            );
+            return;
+        }
+        self.measures.push(Measured {
+            el: c.id.clone(),
+            param: "focusOn",
+            id: Arc::from(id),
+            depth: false,
+            layout: false,
+            span,
+        });
+    }
+
     /// Each `depthOf` and `positionOf` names an element of the composition, and none reads, through others, where its
     /// own element is (an element placed by where it is placed, or a camera aimed by depths it gives itself).
     fn check_measures(&mut self, nodes: &[Node]) {
@@ -5709,9 +5913,17 @@ impl Compiler<'_, '_> {
             .filter(|n| n.kind == Kind::Camera)
             .map(|n| n.id.as_str())
             .collect();
-        // where a camera is and looks; its other parameters (focus, zoom, blur) move nothing a measure reads
-        const POSE: [&str; 8] = [
-            "x", "y", "z", "lens", "target", "rotateX", "rotateY", "parent",
+        // Measures of camera pose depend only on these parameters. Explicit focusOn references also form edges.
+        const POSE: [&str; 9] = [
+            "motionProgress",
+            "x",
+            "y",
+            "z",
+            "lens",
+            "target",
+            "rotateX",
+            "rotateY",
+            "parent",
         ];
         let is_camera = |id: &str| cameras.contains(&id);
         // what each element's place depends on: the elements its measures read, and the layer it follows
@@ -5740,7 +5952,9 @@ impl Compiler<'_, '_> {
                 );
                 continue;
             }
-            if m.el.is_empty() || (is_camera(&m.el) && !POSE.contains(&m.param)) {
+            if m.el.is_empty()
+                || (is_camera(&m.el) && m.param != "focusOn" && !POSE.contains(&m.param))
+            {
                 continue;
             }
             let e = edges.entry(m.el.clone()).or_default();
@@ -5750,7 +5964,7 @@ impl Compiler<'_, '_> {
             }
         }
         for n in &all {
-            if let Some(up) = &n.parent {
+            if let Some(up) = n.placement_source() {
                 edges
                     .entry(n.id.clone())
                     .or_default()
@@ -5815,6 +6029,8 @@ impl Compiler<'_, '_> {
         }
     }
 
+    /// What can be known only once the whole composition is read, in every container: a lens written in mm in px of
+    /// its width, and each layer's `parent` found among its container's layers (a chain followed, a cycle refused).
     fn settle(&mut self, nodes: &mut [Node], width: f64) {
         for n in nodes.iter_mut() {
             if let Some(Param::Fixed(Value::Str(mm))) = n.props.get("lens")
@@ -5825,81 +6041,12 @@ impl Compiler<'_, '_> {
             }
             self.settle(&mut n.children, width);
         }
-        let named = |n: &Node| match n.props.get("parent") {
-            Some(Param::Fixed(Value::Str(p))) => Some(p.clone()),
-            _ => None,
-        };
-        // each layer's parent, nearest first, resolved after its own parent so the chain is whole
-        let mut done: Vec<Option<Option<Arc<Node>>>> = vec![None; nodes.len()];
-        for start in 0..nodes.len() {
-            let mut chain = vec![start];
-            loop {
-                let at = *chain.last().unwrap();
-                if done[at].is_some() {
-                    break;
-                }
-                let Some(want) = named(&nodes[at]) else {
-                    done[at] = Some(None);
-                    break;
-                };
-                let Some(p) = nodes.iter().position(|n| n.id == want) else {
-                    let ids: Vec<&str> = nodes
-                        .iter()
-                        .map(|n| n.id.as_str())
-                        .filter(|i| !i.is_empty())
-                        .collect();
-                    let span = self
-                        .parents
-                        .get(&format!("{}/parent", nodes[at].id))
-                        .copied()
-                        .unwrap_or_default();
-                    let sug = closest(&want, &ids).map(|s| format!("did you mean \"{s}\"?"));
-                    let el = nodes[at].id.clone();
-                    self.error("unknown-parent", &format!("`parent` \"{want}\" is no layer of this container; a parent is a sibling"), span, Some(&el), Some("parent"), sug);
-                    done[at] = Some(None);
-                    break;
-                };
-                if let Some(k) = chain.iter().position(|&c| c == p) {
-                    let ids: Vec<&str> = chain[k..]
-                        .iter()
-                        .chain([&p])
-                        .map(|&c| nodes[c].id.as_str())
-                        .collect();
-                    let span = self
-                        .parents
-                        .get(&format!("{}/parent", nodes[at].id))
-                        .copied()
-                        .unwrap_or_default();
-                    let el = nodes[at].id.clone();
-                    self.error(
-                        "parent-cycle",
-                        &format!("these layers follow each other round: {}", ids.join(" → ")),
-                        span,
-                        Some(&el),
-                        Some("parent"),
-                        Some("take `parent` off one of them".into()),
-                    );
-                    for &c in &chain[k..] {
-                        done[c] = Some(None);
-                    }
-                    break;
-                }
-                chain.push(p);
-            }
-            // the chain's top is resolved; each below it follows the one above
-            for w in chain.windows(2).rev() {
-                let (child, p) = (w[0], w[1]);
-                if done[child].is_none() {
-                    let mut up = nodes[p].clone();
-                    up.children.clear();
-                    up.parent = done[p].clone().flatten();
-                    done[child] = Some(Some(Arc::new(up)));
-                }
+        for c in nodes.iter().filter(|n| n.kind == Kind::Camera) {
+            if let Some(Param::Fixed(Value::Str(id))) = c.props.get("focusOn") {
+                self.check_focus(c, id, nodes);
             }
         }
-        for (n, d) in nodes.iter_mut().zip(done) {
-            n.parent = d.flatten();
-        }
+        self.bind_siblings(nodes);
     }
 
     fn children(&mut self, e: &JSXElement, parent: &str) -> Vec<Node> {
@@ -5987,6 +6134,7 @@ impl Compiler<'_, '_> {
             ]),
             children: vec![template?],
             parent: None,
+            motion_path: None,
             memo: Memo::default(),
         })
     }
@@ -6058,7 +6206,7 @@ impl Compiler<'_, '_> {
             .iter()
             .map(|(_, n)| {
                 let start = fixed(n, "start").unwrap_or(0.0);
-                let stop = fixed(n, "duration").map_or(end, |d| start + d);
+                let stop = fixed(n, "duration").map_or(end, |d| shifted(start, d, self.rate.fps()));
                 (frame(start), frame(stop))
             })
             .collect();
@@ -6132,6 +6280,7 @@ impl Compiler<'_, '_> {
             props,
             children: clips.into_iter().map(|(_, n)| n).collect(),
             parent: None,
+            motion_path: None,
             memo: Memo::default(),
         })
     }
@@ -6202,7 +6351,11 @@ impl Compiler<'_, '_> {
             return None;
         }
         let Some(kind) = tag_kind(&tag) else {
-            let mut names: Vec<&str> = TAGS.to_vec();
+            let mut names: Vec<_> = TAGS.iter().map(|(name, _)| *name).collect();
+            names.extend(["Composition", "Track", "Note", "Section", "Marker"]);
+            if self.layer.is_some() {
+                names.extend(["Draw", "Output"]);
+            }
             names.extend(self.components.keys().map(String::as_str));
             let suggestion = closest(&tag, &names).map(|t| format!("did you mean <{t}>?"));
             self.error(
@@ -6225,7 +6378,7 @@ impl Compiler<'_, '_> {
             props.entry(key).or_insert(value);
         }
         if timed_kind(kind) {
-            own_time(&mut props);
+            own_time(&mut props, self.rate);
         }
         let id = id.unwrap_or_default();
         self.remember_inputs(&id, &props, None);
@@ -6271,7 +6424,10 @@ impl Compiler<'_, '_> {
             let clip = match (kind, fixed("start"), fixed("duration")) {
                 (Kind::Group, start, duration) if start.is_some() || duration.is_some() => {
                     let start = start.unwrap_or(0.0);
-                    (start, duration.unwrap_or((outer.1 - start).max(0.0)))
+                    (
+                        start,
+                        duration.unwrap_or(shifted(outer.1, -start, self.rate.fps()).max(0.0)),
+                    )
                 }
                 _ => outer,
             };
@@ -6328,6 +6484,7 @@ impl Compiler<'_, '_> {
                 self.unit_source(el, &id, &mut children);
             }
             if kind == Kind::Emitter {
+                self.emitters.insert(id.clone(), el.opening_element.span);
                 self.emitter_source(el, &id, &mut children);
             }
             if matches!(kind, Kind::Row | Kind::Column) {
@@ -6478,7 +6635,9 @@ impl Compiler<'_, '_> {
             };
             props.insert(
                 "duration",
-                Param::Fixed(Value::Num((clip.1 - start).max(0.0))),
+                Param::Fixed(Value::Num(
+                    shifted(clip.1, -start, self.rate.fps()).max(0.0),
+                )),
             );
         }
         // what it holds counts from its own start too: a group reads it in its own time, anything else on its
@@ -6490,7 +6649,10 @@ impl Compiler<'_, '_> {
             && s != 0.0
         {
             for c in &mut children {
-                c.later(s);
+                c.later(Start {
+                    seconds: s,
+                    rate: self.rate,
+                });
             }
         }
         Some(Node {
@@ -6499,6 +6661,7 @@ impl Compiler<'_, '_> {
             props,
             children,
             parent: None,
+            motion_path: None,
             memo: Memo::default(),
         })
     }
@@ -6761,7 +6924,7 @@ impl Compiler<'_, '_> {
             .into_iter()
             .filter(|(k, _)| !c.params.iter().any(|d| d.name == *k))
             .collect();
-        own_time(&mut own);
+        own_time(&mut own, self.rate);
         // its own time: from its `start` for its `duration`, or to the end of the clip it is in
         let fixed = |k: &str| match own.get(k) {
             Some(Param::Fixed(Value::Num(v))) => Some(*v),
@@ -6770,10 +6933,10 @@ impl Compiler<'_, '_> {
         let start = fixed("start").unwrap_or(0.0);
         nums.push(match (fixed("duration"), self.clip.last()) {
             (Some(d), _) => Expr::Num(d),
-            (None, Some(c)) => Expr::Num((c.1 - start).max(0.0)),
+            (None, Some(c)) => Expr::Num(shifted(c.1, -start, self.rate.fps()).max(0.0)),
             // inside another component, outside a group of its own: to the end of that one's instance
             (None, None) => Expr::Bin(
-                Op::Sub,
+                Op::Elapsed(self.rate),
                 Box::new(Expr::Arg(ARG_DURATION)),
                 Box::new(Expr::Num(start)),
             ),
@@ -6788,6 +6951,7 @@ impl Compiler<'_, '_> {
             kind: Kind::Group,
             props: own,
             parent: None,
+            motion_path: None,
             memo: Memo::default(),
         })
     }
@@ -6925,6 +7089,8 @@ impl Compiler<'_, '_> {
                     _ => false,
                 };
                 Spec {
+                    gradient: false,
+                    geometric: false,
                     name: intern(&name),
                     ty: if colour { Type::Color } else { Type::Number },
                     keys: true,
@@ -7000,6 +7166,8 @@ impl Compiler<'_, '_> {
                         _ => Type::Number,
                     };
                 Spec {
+                    gradient: false,
+                    geometric: false,
                     name: intern(&name),
                     ty,
                     keys: ty != Type::String,
@@ -7015,7 +7183,7 @@ impl Compiler<'_, '_> {
             else {
                 let names: Vec<&str> = specs.iter().map(|s| s.name).collect();
                 let suggestion = (name == "focus" && names.contains(&"focusDistance"))
-                    .then(|| "a camera focuses `focusDistance` px ahead of its eye (After Effects' Focus Distance); to follow an element, key it to `depthOf(\"id\")`".to_owned())
+                    .then(|| "a camera focuses `focusDistance` px ahead of its eye (After Effects' Focus Distance); to follow an element, use `focusOn={ref(\"id\")}`".to_owned())
                     .or_else(|| closest(&name, &names).map(|n| format!("did you mean `{n}`?")))
                     .or_else(|| Some(format!("<{tag}> takes {}", names.join(", "))));
                 self.error(
@@ -7093,6 +7261,8 @@ impl Compiler<'_, '_> {
             {
                 for (n, e) in arr.elements.iter().enumerate() {
                     let part = Spec {
+                        gradient: false,
+                        geometric: false,
                         name: intern(&format!("{name}{VECTOR_SEP}{n}")),
                         ty: Type::Number,
                         keys: true,
@@ -7154,10 +7324,40 @@ impl Compiler<'_, '_> {
             }
         }
         if kind == Some(Kind::Camera)
+            && props.contains_key("focusOn")
+            && props.contains_key("focusDistance")
+        {
+            self.error(
+                "camera-focus-conflict",
+                "choose either focusOn or focusDistance on a Camera",
+                e.opening_element.span,
+                id.as_deref(),
+                Some("focusOn"),
+                None,
+            );
+        }
+        if kind == Some(Kind::Camera)
             && props.contains_key("orient")
             && props.contains_key("target")
         {
             self.error("camera-orient-target", "a Camera cannot follow its path and aim at a target together; remove target for orient=\"path\", or remove orient to aim at the target", e.opening_element.span, id.as_deref(), Some("orient"), None);
+        }
+        if matches!(kind, Some(Kind::Row | Kind::Column))
+            && let Some(anchor) = ["anchorX", "anchorY"]
+                .into_iter()
+                .find(|k| props.contains_key(*k))
+            && let Some(origin) = ["originX", "originY"]
+                .into_iter()
+                .find(|k| props.contains_key(*k))
+        {
+            self.error(
+                "anchor-and-origin",
+                &format!("choose pixel anchors or proportional origins for this layout, found both `{anchor}` and `{origin}`"),
+                attr_span(e, anchor).unwrap_or(e.opening_element.span),
+                id.as_deref(),
+                Some(anchor),
+                Some("remove anchorX and anchorY, or remove originX and originY".into()),
+            );
         }
         // a position and its own x or y would say two things about one place
         if let Some(Param::Path(m)) = props.get("position") {
@@ -7185,20 +7385,42 @@ impl Compiler<'_, '_> {
             }
         }
         // where a reference to a sibling is written, for what `settle` finds wrong with it
-        for name in ["parent"] {
+        self.check_motion(&props, e.opening_element.span, id.as_deref());
+        for name in ["parent", "focusOn", "motionPath"] {
             if let Some(Param::Fixed(Value::Str(_))) = props.get(name) {
                 let span = e.opening_element.attributes.iter().find_map(|a| match a {
                     JSXAttributeItem::Attribute(a) if attr_name(a) == name => Some(a.span),
                     _ => None,
                 });
                 let el = id.clone().unwrap_or_default();
-                self.parents.insert(
+                self.reference_spans.insert(
                     format!("{el}/{name}"),
                     span.unwrap_or(e.opening_element.span),
                 );
             }
         }
         (id, props)
+    }
+
+    fn gradient(
+        &mut self,
+        v: &str,
+        span: Span,
+        spec: &Spec,
+        el: &str,
+    ) -> Option<crate::paint::Gradient> {
+        // Validate tokens now, resolve them in the theme being drawn at sampling time.
+        let mut ok = true;
+        let plain = with_tokens(v, |name| {
+            ok &= self.color_token(name, span, spec, el).is_some();
+            "#000".into()
+        });
+        if !ok {
+            return None;
+        }
+        crate::paint::Gradient::parse(&plain).map_err(|e| {
+            self.error("bad-gradient", &format!("`{v}`: {e}"), span, Some(el), Some(spec.name), Some("as CSS writes one: linear-gradient(135deg, #b0bff4, #4e5f99 80%) or radial-gradient(circle at 30% 20%, white, transparent 70%)".into()));
+        }).ok()
     }
 
     /// A string attribute: a string, a colour, a shape or an alignment, or a number written as a string (lint fixes
@@ -7223,10 +7445,25 @@ impl Compiler<'_, '_> {
                     }
                 }
             }
+            Type::Number if spec.name == "pathOffset" && v.trim().ends_with("px") => {
+                match v.trim().strip_suffix("px")?.trim().parse::<f64>() {
+                    Ok(px) if px.is_finite() => Some(Param::Fixed(Value::Pixels(px))),
+                    _ => {
+                        self.type_error(span, spec, el, v);
+                        None
+                    }
+                }
+            }
             Type::Number => {
-                let n = v.trim().trim_end_matches("px").trim().parse::<f64>();
-                match n {
-                    Ok(n) => {
+                // A Trim's start is a keyed fraction, as distinct from a layer's fixed start.
+                if !spec.keys
+                    && matches!(spec.name, "start" | "duration")
+                    && let Some(n) = frame_seconds(v, self.rate)
+                {
+                    return Some(self.fixed_number(n, span, spec, el, path));
+                }
+                match string_number(v) {
+                    Some(n) => {
                         let text = format!("{{{}}}", fmt_num(n));
                         let mut d = self.diag(
                             Severity::Warning,
@@ -7243,42 +7480,41 @@ impl Compiler<'_, '_> {
                         });
                         self.fixes.push(d.fix.clone().unwrap());
                         self.out.diagnostics.push(d);
-                        self.check_range(n, span, spec, el);
-                        self.out.editable.push(Editable {
-                            path: path.into(),
-                            start: span.start,
-                            end: span.end,
-                            computed: false,
-                        });
-                        Some(Param::Fixed(Value::Num(n)))
+                        Some(self.fixed_number(n, span, spec, el, path))
                     }
-                    Err(_) => {
+                    None => {
                         self.type_error(span, spec, el, &format!("\"{v}\""));
                         None
                     }
                 }
             }
-            Type::Bool | Type::Layout => {
+            Type::Bool
+            | Type::Layout
+            | Type::Reference
+            | Type::MotionPath
+            | Type::Dash
+            | Type::Marks
+            | Type::Transition => {
                 self.type_error(span, spec, el, &format!("\"{v}\""));
                 None
             }
-            Type::Color if spec.name == "fill" && crate::paint::Gradient::is_gradient(v) => {
-                // a stop may be a colour token: checked, and read as a colour where it stands
-                let mut ok = true;
-                let plain = with_tokens(v, |name| {
-                    ok &= self.color_token(name, span, spec, el).is_some();
-                    "#000".into()
-                });
-                if !ok {
-                    return None;
+            Type::BoxShadow => match crate::paint::BoxShadow::parse(v) {
+                Ok(list) => Some(Param::Fixed(Value::BoxShadow(list.into()))),
+                Err(reason) => {
+                    self.error(
+                        "bad-box-shadow",
+                        reason,
+                        span,
+                        Some(el),
+                        Some(spec.name),
+                        Some("boxShadow=\"0 8px 16px #0003, inset 0 1px 2px #fff\"".into()),
+                    );
+                    None
                 }
-                match crate::paint::Gradient::parse(&plain) {
-                    Ok(_) => Some(Param::Fixed(Value::Str(v.to_owned()))),
-                    Err(e) => {
-                        self.error("bad-gradient", &format!("`{v}`: {e}"), span, Some(el), Some(spec.name), Some("as CSS writes one: linear-gradient(135deg, #b0bff4, #4e5f99 80%) or radial-gradient(circle at 30% 20%, white, transparent 70%)".into()));
-                        None
-                    }
-                }
+            },
+            Type::Color if spec.gradient && crate::paint::Gradient::is_gradient(v) => {
+                self.gradient(v, span, spec, el)?;
+                Some(Param::Fixed(Value::Str(v.to_owned())))
             }
             Type::Color if light_dark(v).is_some() => {
                 let (a, b) = light_dark(v).unwrap();
@@ -7345,19 +7581,42 @@ impl Compiler<'_, '_> {
                     None
                 }
             },
-            Type::Blend
+            Type::FillRule
+            | Type::LineCap
+            | Type::TrimBy
+            | Type::LineJoin
+            | Type::Blend
+            | Type::BlendSpace
             | Type::Mask
             | Type::Fit
+            | Type::LogPreset
             | Type::Pitch
             | Type::Split
             | Type::Order
             | Type::Orient
             | Type::On
+            | Type::Velocity
             | Type::Theme
             | Type::Seed
             | Type::Variant => {
                 let (names, what): (&[&str], _) = match spec.ty {
-                    Type::Blend => (BLENDS, "blend is normal, multiply, screen or add"),
+                    Type::FillRule => (&["nonzero", "evenodd"], "fillRule is nonzero or evenodd"),
+                    Type::LineCap => (
+                        &["butt", "round", "square"],
+                        "lineCap is butt, round or square",
+                    ),
+                    Type::TrimBy => (&["length", "parameter"], "trimBy is length or parameter"),
+                    Type::LineJoin => (
+                        &["miter", "round", "bevel"],
+                        "lineJoin is miter, round or bevel",
+                    ),
+                    Type::BlendSpace => {
+                        (&["linear", "srgb"], "composition blend is linear or srgb")
+                    }
+                    Type::Blend => (
+                        BLENDS,
+                        "blend is normal, multiply, screen, add, overlay or softLight",
+                    ),
                     Type::Theme => (&["light", "dark"], "theme is light or dark"),
                     Type::Seed => (
                         &tokens::SEEDS,
@@ -7371,7 +7630,12 @@ impl Compiler<'_, '_> {
                     Type::Split => (SPLITS, "split is chars, words, auto or lines"),
                     Type::Order => (ORDERS, "staggerFrom is start, end, center, edges or random"),
                     Type::Orient => (&["path"], "orient is path"),
+                    Type::LogPreset => (
+                        LOG_PRESETS,
+                        "logPreset is inherit or a camera colour interpretation id",
+                    ),
                     Type::Pitch => (PITCHES, "pitch is keep or shift"),
+                    Type::Velocity => (&["velocity"], "align is velocity"),
                     Type::On => (&["area", "edge"], "on is area or edge"),
                     _ => (FITS, "fit is cover, contain, fill, none or scale-down"),
                 };
@@ -7449,6 +7713,22 @@ impl Compiler<'_, '_> {
         if let Some((lo, hi)) = spec.range
             && !(lo..=hi).contains(&n)
         {
+            if hi == f64::MAX {
+                let expected = if lo == f64::MIN {
+                    "a finite number".to_owned()
+                } else {
+                    format!("a finite number of at least {}", fmt_num(lo))
+                };
+                self.error(
+                    "out-of-range",
+                    &format!("`{}` must be {expected}", spec.name),
+                    span,
+                    Some(el),
+                    Some(spec.name),
+                    None,
+                );
+                return;
+            }
             let mut d = self.diag(
                 Severity::Error,
                 "out-of-range",
@@ -7468,14 +7748,56 @@ impl Compiler<'_, '_> {
         }
     }
 
+    fn fixed_number(&mut self, n: f64, span: Span, spec: &Spec, el: &str, path: &str) -> Param {
+        self.check_range(n, span, spec, el);
+        self.record_literal(span, path.into());
+        Param::Fixed(Value::Num(n))
+    }
+
     fn expr(&mut self, x: &Expression, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        if spec.ty == Type::Attractor {
+            let value = particle_forces::attractor(x);
+            if value.is_none() {
+                self.error(
+                    "bad-attractor",
+                    "Give attractor exactly x, y and strength as finite numbers",
+                    x.span(),
+                    Some(el),
+                    Some(spec.name),
+                    Some("attractor={{ x: 240, y: -60, strength: 100 }}".into()),
+                );
+            }
+            return value.map(Param::Fixed);
+        }
+        if spec.ty == Type::Taper {
+            return match read_taper(x) {
+                Ok(taper) => Some(Param::Fixed(Value::Taper(Arc::new(taper)))),
+                Err((span, message)) => {
+                    self.error(
+                        "bad-taper",
+                        &message,
+                        span,
+                        Some(el),
+                        Some(spec.name),
+                        Some("taper={{ startLength: 25, startWidth: 0 }}".into()),
+                    );
+                    None
+                }
+            };
+        }
+        if spec.ty == Type::Transition {
+            return self.transition(x, spec, el, path);
+        }
         if let Expression::CallExpression(call) = x
             && let Some((id, attr)) = controls::read(call)
             && self.on_control_clock()
             && let Some((ty, param)) = self.typed.get(id).and_then(|r| r.get(attr))
             && (*ty == spec.ty
                 || (*ty == Type::String
-                    && matches!(spec.ty, Type::Fit | Type::Align | Type::Blend)))
+                    && matches!(
+                        spec.ty,
+                        Type::Fit | Type::LogPreset | Type::Align | Type::Blend
+                    )))
             && (spec.keys || matches!(param, Param::Fixed(_)))
         {
             if let Param::Fixed(Value::Str(v)) = param
@@ -7490,14 +7812,7 @@ impl Compiler<'_, '_> {
                 self.type_error(x.span(), spec, el, &format!("the number {}", fmt_num(n)));
                 return None;
             }
-            self.check_range(n, x.span(), spec, el);
-            self.out.editable.push(Editable {
-                path: path.into(),
-                start: x.span().start,
-                end: x.span().end,
-                computed: false,
-            });
-            return Some(Param::Fixed(Value::Num(n)));
+            return Some(self.fixed_number(n, x.span(), spec, el, path));
         }
         match x {
             Expression::StringLiteral(s) => {
@@ -7665,7 +7980,7 @@ impl Compiler<'_, '_> {
                 self.string(&text, tl.span, spec, el, path)
             }
             Expression::CallExpression(c)
-                if spec.ty == Type::Layout
+                if matches!(spec.ty, Type::Layout | Type::Reference | Type::MotionPath)
                     || (spec.ty == Type::String && spec.name == "parent") =>
             {
                 let Some((target, span)) = Self::one_ref(x) else {
@@ -7678,7 +7993,9 @@ impl Compiler<'_, '_> {
                 }
                 // The composition graph writes parent={ref("rig")}. Resolve it with
                 // the same sibling and cycle checks as the literal parent="rig".
-                if spec.name == "parent" && spec.ty == Type::String {
+                if matches!(spec.ty, Type::Reference | Type::MotionPath)
+                    || (spec.name == "parent" && spec.ty == Type::String)
+                {
                     return Some(Param::Fixed(Value::Str(target)));
                 }
                 self.measures.push(Measured {
@@ -7698,7 +8015,12 @@ impl Compiler<'_, '_> {
                 if spec.keys
                     && matches!(
                         spec.ty,
-                        Type::Bool | Type::String | Type::Align | Type::Fit | Type::Blend
+                        Type::Bool
+                            | Type::String
+                            | Type::Align
+                            | Type::Fit
+                            | Type::LogPreset
+                            | Type::Blend
                     ) =>
             {
                 self.step_keys(arr, spec, el, path)
@@ -7710,6 +8032,9 @@ impl Compiler<'_, '_> {
             }
             Expression::ArrayExpression(arr) if spec.ty == Type::PathData => {
                 self.outline_keys(arr, spec, el, path)
+            }
+            Expression::ArrayExpression(arr) if spec.ty == Type::Marks => {
+                self.text_marks(arr, el, path)
             }
             Expression::ArrayExpression(arr) if spec.ty == Type::List => self
                 .list(arr, el)
@@ -7735,6 +8060,41 @@ impl Compiler<'_, '_> {
             }
             Expression::ArrayExpression(arr) if spec.ty == Type::Motion => {
                 self.keys(arr, spec, el, path)
+            }
+            Expression::ArrayExpression(arr) if spec.ty == Type::Dash => {
+                let lengths: Option<Vec<_>> = arr
+                    .elements
+                    .iter()
+                    .map(|e| {
+                        e.as_expression()
+                            .and_then(number)
+                            .filter(|n| n.is_finite() && *n >= 0.0)
+                    })
+                    .collect();
+                let Some(mut lengths) = lengths else {
+                    self.type_error(arr.span, spec, el, "an invalid dash pattern");
+                    return None;
+                };
+                // CSS repeats an odd list twice. A zero cycle is a solid stroke, never a dash iterator.
+                if lengths.len() % 2 == 1 {
+                    lengths.extend_from_within(..);
+                }
+                let period = lengths.iter().sum::<f64>();
+                if !period.is_finite() {
+                    self.error(
+                        "bad-value",
+                        "the dash period must be finite",
+                        arr.span,
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    return None;
+                }
+                if period == 0.0 {
+                    lengths.clear();
+                }
+                Some(Param::Fixed(Value::Dash(lengths.into())))
             }
             Expression::ArrayExpression(arr) if spec.ty == Type::Points => {
                 let mut out = vec![];
@@ -8395,11 +8755,14 @@ impl Compiler<'_, '_> {
         Some(Expr::Loop(own, how, name == "loopOut", segments))
     }
 
-    /// `{ keys: [...], expr: (value, t) => value + wiggle(2, 30) }`: keyframes a person drags, and an expression that
-    /// changes what they give (`value`) at every time
+    /// Numeric keys with either an expression or a shorthand for looping the whole span.
     fn keyed(&mut self, o: &ObjectExpression, spec: &Spec, el: &str, path: &str) -> Option<Param> {
-        let shape = "a value with keyframes under an expression is { keys: [{ at: 0, value: 0 }, …], expr: (value, t) => … }";
-        let (mut keys, mut expr) = (None, None);
+        enum Playback<'a, 'b> {
+            Expr(&'a ArrowFunctionExpression<'b>),
+            Loop(Loop),
+        }
+        let shape = r#"give `keys` and exactly one of `expr: (value, t) => …`, `loop: "cycle"` or `loop: "pingpong"`"#;
+        let (mut keys, mut playback) = (None, None);
         for prop in &o.properties {
             let ObjectPropertyKind::ObjectProperty(prop) = prop else {
                 self.error(
@@ -8413,11 +8776,30 @@ impl Compiler<'_, '_> {
                 return None;
             };
             match (key_name(&prop.key).as_str(), unparen(&prop.value)) {
-                ("keys", Expression::ArrayExpression(a)) => keys = Some(a),
-                ("expr", Expression::ArrowFunctionExpression(f)) => expr = Some(f),
+                ("keys", Expression::ArrayExpression(a)) if keys.is_none() => keys = Some(a),
+                ("expr", Expression::ArrowFunctionExpression(f)) if playback.is_none() => {
+                    playback = Some(Playback::Expr(f));
+                }
+                ("loop", Expression::StringLiteral(mode)) if playback.is_none() => {
+                    let name = mode.value.as_str().unwrap_or("");
+                    let Some(how @ (Loop::Cycle | Loop::PingPong)) = Loop::named(name) else {
+                        self.error(
+                            "bad-expression",
+                            shape,
+                            mode.span,
+                            Some(el),
+                            Some(spec.name),
+                            closest(name, &["cycle", "pingpong"])
+                                .map(|n| format!("did you mean `{n}`?")),
+                        );
+                        return None;
+                    };
+                    playback = Some(Playback::Loop(how));
+                }
                 (other, v) => {
-                    let sug =
-                        closest(other, &["keys", "expr"]).map(|n| format!("did you mean `{n}`?"));
+                    let sug = closest(other, &["keys", "expr", "loop"])
+                        .filter(|n| n != other)
+                        .map(|n| format!("did you mean `{n}`?"));
                     self.error(
                         "bad-expression",
                         shape,
@@ -8430,7 +8812,7 @@ impl Compiler<'_, '_> {
                 }
             }
         }
-        let (Some(keys), Some(expr)) = (keys, expr) else {
+        let (Some(keys), Some(playback)) = (keys, playback) else {
             self.error(
                 "bad-expression",
                 shape,
@@ -8444,10 +8826,16 @@ impl Compiler<'_, '_> {
         let Param::Keys(keys) = self.keys(keys, spec, el, path)? else {
             return None;
         };
-        self.own = Some(Arc::new(keys));
-        let out = self.arrow(expr, spec, el, path);
-        self.own = None;
-        out
+        let keys = Arc::new(keys);
+        match playback {
+            Playback::Loop(how) => Some(Param::Expr(Program::new(&Expr::Loop(keys, how, true, 0)))),
+            Playback::Expr(expr) => {
+                self.own = Some(keys);
+                let out = self.arrow(expr, spec, el, path);
+                self.own = None;
+                out
+            }
+        }
     }
 
     fn lower(&mut self, x: &Expression, spec: &Spec, el: &str) -> Option<Expr> {
@@ -8466,7 +8854,7 @@ impl Compiler<'_, '_> {
                     .map(|(_, e)| e.clone())
             }
             Expression::Identifier(i) if i.name == "value" && self.own.is_some() => {
-                Some(Expr::Keys(self.own.clone()?))
+                Some(Expr::LocalKeys(self.own.clone()?))
             }
             Expression::Identifier(i)
                 if (i.name == "duration" || i.name == "start")
@@ -8543,7 +8931,7 @@ impl Compiler<'_, '_> {
                     other => bad(
                         self,
                         &format!(
-                            "`p` has no `{other}`: it has `i` (the index), `n` (how many) and `u` (0 to 1 along them), and in a <Units> `x`, `y`, `w`, `h`, `word`, `line`, `punct` and `cjk`"
+                            "`p` has no `{other}`: it has `i` (the index), `n` (how many) and `u` (0 to 1 along them), and in a <Units> `x`, `y`, `w`, `h`, `word`, `line`, `punct` and `cjk`, or in an <Instances> copy `x`, `y`, `age`, `life`, `vx` and `vy`"
                         ),
                         m.property.span,
                         Some("p.i".into()),
@@ -8689,7 +9077,7 @@ impl Compiler<'_, '_> {
                 let k = self.keys(arr, spec, el, "");
                 self.out.editable.truncate(before);
                 match k? {
-                    Param::Keys(k) => Some(Expr::Keys(Arc::new(k))),
+                    Param::Keys(k) => Some(Expr::LocalKeys(Arc::new(k))),
                     _ => None,
                 }
             }
@@ -9133,6 +9521,48 @@ impl Compiler<'_, '_> {
         None
     }
 
+    fn key_field<'a, 'ast>(
+        &mut self,
+        field: &'a ObjectPropertyKind<'ast>,
+        el: &str,
+        spec: &Spec,
+    ) -> Option<&'a ObjectProperty<'ast>> {
+        if let ObjectPropertyKind::ObjectProperty(p) = field
+            && !p.key.is_computed()
+        {
+            return Some(p);
+        }
+        self.error(
+            "not-literal",
+            "write keyframe fields directly, without spreads or computed names",
+            field.span(),
+            Some(el),
+            Some(spec.name),
+            None,
+        );
+        None
+    }
+
+    fn unknown_key_field(&mut self, field: &ObjectProperty, el: &str, spec: &Spec) {
+        let key = key_name(&field.key);
+        let names: &[&str] = match spec.ty {
+            Type::Motion => &[
+                "at", "value", "ease", "spring", "in", "out", "handles", "path",
+            ],
+            Type::Number => &["at", "value", "ease", "spring", "in", "out", "handles"],
+            Type::Color => &["at", "value", "ease", "colorSpace"],
+            _ => &["at", "value", "ease"],
+        };
+        self.error(
+            "unknown-prop",
+            &format!("a keyframe has no `{key}`"),
+            field.key.span(),
+            Some(el),
+            Some(spec.name),
+            closest(&key, names).map(|n| format!("did you mean `{n}`?")),
+        );
+    }
+
     /// `[{ at: 0, value: 0 }, { at: 0.6, value: 1, ease: "out" }, { at: 2, value: 3, spring: { bounce: 0.3, duration: 0.8 } }]`
     /// `[{ at: 0, value: "#fff" }, { at: 1, value: "{md.sys.color.primary}" }]`
     fn step_keys(
@@ -9148,13 +9578,10 @@ impl Compiler<'_, '_> {
             let mut ok = true;
             if let Some(Expression::ObjectExpression(obj)) = item.as_expression().map(unparen) {
                 for field in &obj.properties {
-                    let ObjectPropertyKind::ObjectProperty(p) = field else {
-                        ok = false;
-                        continue;
-                    };
+                    let p = self.key_field(field, el, spec)?;
                     let v = unparen(&p.value);
                     match (key_name(&p.key).as_str(), v) {
-                        ("at", _) if at.is_none() => at = number(v),
+                        ("at", _) if at.is_none() => at = time(v, self.rate),
                         ("value", Expression::BooleanLiteral(b))
                             if spec.ty == Type::Bool && value.is_none() =>
                         {
@@ -9171,7 +9598,11 @@ impl Compiler<'_, '_> {
                         }
                         ("ease", Expression::StringLiteral(s))
                             if s.value.as_str() == Some("hold") => {}
-                        _ => ok = false,
+                        ("at" | "value" | "ease", _) => ok = false,
+                        _ => {
+                            self.unknown_key_field(p, el, spec);
+                            return None;
+                        }
                     }
                 }
             }
@@ -9222,12 +9653,10 @@ impl Compiler<'_, '_> {
                 return None;
             };
             for prop in &o.properties {
-                let ObjectPropertyKind::ObjectProperty(prop) = prop else {
-                    continue;
-                };
+                let prop = self.key_field(prop, el, spec)?;
                 let v = unparen(&prop.value);
                 match (key_name(&prop.key).as_str(), v) {
-                    ("at", _) => at = number(v),
+                    ("at", _) => at = time(v, self.rate),
                     ("value", Expression::StringLiteral(s)) => {
                         let d = s.value.as_str().unwrap_or("");
                         match BezPath::from_svg(d) {
@@ -9262,7 +9691,7 @@ impl Compiler<'_, '_> {
                             return None;
                         }
                     }
-                    _ => {
+                    ("value", _) => {
                         self.error(
                             "bad-keyframe",
                             "an outline key takes at, value (path data) and ease",
@@ -9271,6 +9700,10 @@ impl Compiler<'_, '_> {
                             Some(spec.name),
                             None,
                         );
+                        return None;
+                    }
+                    _ => {
+                        self.unknown_key_field(prop, el, spec);
                         return None;
                     }
                 }
@@ -9345,19 +9778,24 @@ impl Compiler<'_, '_> {
         for item in &arr.elements {
             let mut raw = String::new();
             let mut curve = Ease::Linear;
+            let mut space = None;
             let (mut at, mut value) = (None, None);
             if let Some(Expression::ObjectExpression(o)) = item.as_expression().map(unparen) {
                 for prop in &o.properties {
-                    let ObjectPropertyKind::ObjectProperty(prop) = prop else {
-                        continue;
-                    };
+                    let prop = self.key_field(prop, el, spec)?;
                     let v = unparen(&prop.value);
                     match key_name(&prop.key).as_str() {
-                        "at" => at = number(v),
+                        "at" => at = time(v, self.rate),
                         "value" => {
                             if let Expression::StringLiteral(s) = v {
                                 let css = s.value.as_str().unwrap_or("");
                                 raw = css.to_string();
+                                if spec.gradient && crate::paint::Gradient::is_gradient(css) {
+                                    value = Some(KeyColor::Gradient(Arc::new(
+                                        self.gradient(css, s.span, spec, el)?,
+                                    )));
+                                    continue;
+                                }
                                 if tokens::reference(css).is_some() {
                                     value = self
                                         .color_token(css, s.span, spec, el)
@@ -9380,6 +9818,27 @@ impl Compiler<'_, '_> {
                                 }
                             }
                         }
+                        "colorSpace" => {
+                            let name = match v {
+                                Expression::StringLiteral(s) => s.value.as_str(),
+                                _ => None,
+                            };
+                            space = match (space, name) {
+                                (None, Some("oklab")) => Some(KeySpace::Oklab),
+                                (None, Some("lch")) => Some(KeySpace::Lch),
+                                _ => {
+                                    self.error(
+                                        "bad-keyframe",
+                                        "a colour key takes one colorSpace, \"oklab\" or \"lch\"",
+                                        v.span(),
+                                        Some(el),
+                                        Some(spec.name),
+                                        None,
+                                    );
+                                    return None;
+                                }
+                            };
+                        }
                         "ease" => {
                             curve = self.ease(v, el, spec, path)?;
                             if curve == Ease::Bezier {
@@ -9395,21 +9854,20 @@ impl Compiler<'_, '_> {
                             }
                         }
                         _ => {
-                            self.error(
-                                "bad-keyframe",
-                                "a colour key takes at, value and ease",
-                                v.span(),
-                                Some(el),
-                                Some(spec.name),
-                                None,
-                            );
+                            self.unknown_key_field(prop, el, spec);
                             return None;
                         }
                     }
                 }
             }
             match (at, value) {
-                (Some(a), Some(v)) => out.push((a, v, curve, raw)),
+                (Some(a), Some(v)) => out.push(ColorKey {
+                    at: a,
+                    value: v,
+                    ease: curve,
+                    raw,
+                    space: space.unwrap_or_default(),
+                }),
                 _ => {
                     self.error(
                         "bad-keyframe",
@@ -9423,8 +9881,8 @@ impl Compiler<'_, '_> {
                 }
             }
         }
-        out.sort_by(|a, b| a.0.total_cmp(&b.0));
-        if out.is_empty() || out.windows(2).any(|k| k[0].0 == k[1].0) {
+        out.sort_by(|a, b| a.at.total_cmp(&b.at));
+        if out.is_empty() || out.windows(2).any(|k| k[0].at == k[1].at) {
             self.error(
                 "bad-keyframe",
                 "give at least one colour key and distinct times",
@@ -9435,6 +9893,26 @@ impl Compiler<'_, '_> {
             );
             return None;
         }
+        for pair in out.windows(2) {
+            let compatible = match (&pair[0].value, &pair[1].value) {
+                (KeyColor::Gradient(a), KeyColor::Gradient(b)) => a.compatible(b),
+                (KeyColor::Gradient(_), _) | (_, KeyColor::Gradient(_)) => {
+                    Err("a gradient key cannot be mixed with a solid colour key")
+                }
+                _ => Ok(()),
+            };
+            if let Err(reason) = compatible {
+                self.error(
+                    "bad-gradient",
+                    reason,
+                    arr.span,
+                    Some(el),
+                    Some(spec.name),
+                    None,
+                );
+                return None;
+            }
+        }
         Some(Param::Colors(out))
     }
 
@@ -9443,6 +9921,7 @@ impl Compiler<'_, '_> {
         // a position's keys: each one's point and spatial tangents, beside its timing in `keys`
         let motion = spec.ty == Type::Motion;
         let mut points: Vec<PathPoint> = vec![];
+        let mut timing_handles = vec![];
         // how many components each point and tangent is written with: all alike
         let mut dims: Vec<(usize, Span)> = vec![];
         let mut ok = true;
@@ -9464,18 +9943,7 @@ impl Compiler<'_, '_> {
             let (mut point, mut path_in, mut path_out) = (None, None, None);
             let mut live = None;
             for prop in &o.properties {
-                let ObjectPropertyKind::ObjectProperty(prop) = prop else {
-                    self.error(
-                        "not-literal",
-                        "a spread is not allowed in a keyframe",
-                        prop.span(),
-                        Some(el),
-                        Some(spec.name),
-                        None,
-                    );
-                    ok = false;
-                    continue;
-                };
+                let prop = self.key_field(prop, el, spec)?;
                 let key = key_name(&prop.key);
                 let v = unparen(&prop.value);
                 let kp = format!("{path}/keys/{i}/{key}");
@@ -9512,9 +9980,7 @@ impl Compiler<'_, '_> {
                             continue;
                         };
                         for pp in &po.properties {
-                            let ObjectPropertyKind::ObjectProperty(pp) = pp else {
-                                continue;
-                            };
+                            let pp = self.key_field(pp, el, spec)?;
                             let side = key_name(&pp.key);
                             let pv = unparen(&pp.value);
                             match (side.as_str(), self.point(pv, &format!("{kp}/{side}"))) {
@@ -9546,15 +10012,25 @@ impl Compiler<'_, '_> {
                             }
                         }
                     }
-                    "at" | "value" => match number(v) {
+                    "at" | "value" => match if key == "at" && !life_curve(spec.name) {
+                        time(v, self.rate)
+                    } else {
+                        number(v)
+                    } {
                         Some(n) => {
-                            self.out.editable.push(Editable {
-                                path: kp,
-                                start: v.span().start,
-                                end: v.span().end,
-                                computed: false,
-                            });
+                            self.record_literal(v.span(), kp);
                             if key == "at" {
+                                if life_curve(spec.name) && !(0.0..=1.0).contains(&n) {
+                                    self.error(
+                                        "bad-keyframe",
+                                        "a life key's `at` is age / life, from 0 to 1",
+                                        v.span(),
+                                        Some(el),
+                                        Some(spec.name),
+                                        None,
+                                    );
+                                    ok = false;
+                                }
                                 at = Some(n);
                             } else {
                                 self.check_range(n, v.span(), spec, el);
@@ -9591,7 +10067,13 @@ impl Compiler<'_, '_> {
                         None => {
                             self.error(
                                 "not-literal",
-                                &format!("a keyframe's `{key}` is a number literal"),
+                                if key == "at" && life_curve(spec.name) {
+                                    "a life key's `at` is age / life, from 0 to 1"
+                                } else if key == "at" {
+                                    r#"a keyframe's `at` takes seconds or whole frames like "30f""#
+                                } else {
+                                    "a keyframe's `value` is a number literal"
+                                },
                                 v.span(),
                                 Some(el),
                                 Some(spec.name),
@@ -9610,6 +10092,9 @@ impl Compiler<'_, '_> {
                     },
                     "in" | "out" => match self.handle(v, el, spec, &kp, key == "out") {
                         Some(h) => {
+                            if motion {
+                                timing_handles.push((i, key == "out", prop.key.span()));
+                            }
                             if key == "out" {
                                 out = Some(h)
                             } else {
@@ -9642,20 +10127,8 @@ impl Compiler<'_, '_> {
                             ok = false;
                         }
                     },
-                    other => {
-                        let suggestion = closest(
-                            other,
-                            &["at", "value", "ease", "spring", "in", "out", "handles"],
-                        )
-                        .map(|n| format!("did you mean `{n}`?"));
-                        self.error(
-                            "unknown-prop",
-                            &format!("a keyframe has no `{other}`"),
-                            prop.key.span(),
-                            Some(el),
-                            Some(spec.name),
-                            suggestion,
-                        );
+                    _ => {
+                        self.unknown_key_field(prop, el, spec);
                         ok = false;
                     }
                 }
@@ -9663,6 +10136,7 @@ impl Compiler<'_, '_> {
             match (at, value) {
                 (Some(at), Some(value)) => {
                     let mut key = Key::new(at, value, ease);
+                    key.geometric = spec.geometric;
                     // a key whose handles are written keeps them as written, unless it says they are linked
                     key.mode = mode.unwrap_or(if input.is_some() || out.is_some() {
                         HandleMode::Broken
@@ -9713,6 +10187,28 @@ impl Compiler<'_, '_> {
             return None;
         }
         if motion {
+            // A segment takes its timing from the arrival key, including the departure key's out handle.
+            if ok {
+                for (i, outgoing, span) in timing_handles {
+                    let end = i + usize::from(outgoing);
+                    if end > 0 && keys.get(end).is_some_and(|k| k.ease == Ease::Bezier) {
+                        continue;
+                    }
+                    let side = if outgoing { "out" } else { "in" };
+                    let suggestion = format!(
+                        r#"For path.{side} write path: {{ {side}: [dx, dy] }}. For timing use ease: "bezier" on the segment's last key."#
+                    );
+                    self.error(
+                        "bad-keyframe",
+                        &format!("this segment does not use the `{side}` timing handle"),
+                        span,
+                        Some(el),
+                        Some(spec.name),
+                        Some(suggestion),
+                    );
+                    ok = false;
+                }
+            }
             let n = dims.first().map(|d| d.0).unwrap_or(2);
             if let Some((m, span)) = dims.iter().find(|d| d.0 != n) {
                 self.error(
@@ -9776,16 +10272,20 @@ impl Compiler<'_, '_> {
         Some((p, items.len()))
     }
 
-    /// A number literal written where the timeline may drag it: recorded with its path so write-back finds it.
     fn editable_number(&mut self, x: &Expression, path: String) -> Option<f64> {
         let n = number(x)?;
+        self.record_literal(x.span(), path);
+        Some(n)
+    }
+
+    /// A literal the timeline may drag, recorded with its path so write-back finds it.
+    fn record_literal(&mut self, span: Span, path: String) {
         self.out.editable.push(Editable {
             path,
-            start: x.span().start,
-            end: x.span().end,
+            start: span.start,
+            end: span.end,
             computed: false,
         });
-        Some(n)
     }
 
     /// How a segment eases into its key: a name (`"out"`, `"smooth"`, `"outBack(1.4)"`), an M3 motion token
@@ -9983,12 +10483,15 @@ impl Compiler<'_, '_> {
         };
         let (mut bounce, mut duration, mut stiffness, mut damping) = (None, None, None, None);
         for prop in &o.properties {
-            let ObjectPropertyKind::ObjectProperty(prop) = prop else {
-                continue;
-            };
+            let prop = self.key_field(prop, el, spec)?;
             let key = key_name(&prop.key);
             let x = unparen(&prop.value);
-            let Some(n) = self.editable_number(x, format!("{path}/{key}")) else {
+            let value = if key == "duration" {
+                time(x, self.rate)
+            } else {
+                number(x)
+            };
+            let Some(n) = value else {
                 self.error(
                     "not-literal",
                     &format!("a spring's `{key}` is a number literal"),
@@ -9999,13 +10502,14 @@ impl Compiler<'_, '_> {
                 );
                 return None;
             };
+            self.record_literal(x.span(), format!("{path}/{key}"));
             let (ok, range) = match key.as_str() {
                 "bounce" => ((0.0..1.0).contains(&n), "0 to below 1"),
                 "duration" => (n > 0.0 && n <= 60.0, "above 0 to 60 s"),
                 "stiffness" => (n > 0.0 && n <= 100_000.0, "above 0 to 100000"),
                 "damping" => (
                     n > 0.0 && n <= 10.0,
-                    "above 0 to 10 (the damping ratio; 1 settles without swinging past)",
+                    "above 0 to 10 (damping ratio c/(2√(km)), so k=400, m=1, c=40 gives 1)",
                 ),
                 other => {
                     let suggestion =
@@ -10075,23 +10579,66 @@ fn attr_name(a: &JSXAttribute) -> String {
     }
 }
 
-fn key_name(k: &PropertyKey) -> String {
-    match k {
-        PropertyKey::StaticIdentifier(i) => i.name.to_string(),
-        PropertyKey::StringLiteral(s) => s.value.as_str().unwrap_or("").to_owned(),
-        _ => String::new(),
+fn read_taper(x: &Expression) -> Result<Taper, (Span, String)> {
+    let Expression::ObjectExpression(obj) = unparen(x) else {
+        return Err((x.span(), "Give taper a literal object".into()));
+    };
+    let mut taper = Taper::default();
+    let mut seen = HashSet::new();
+    for field in &obj.properties {
+        let ObjectPropertyKind::ObjectProperty(p) = field else {
+            return Err((
+                field.span(),
+                "Write the taper fields without a spread".into(),
+            ));
+        };
+        let key = key_name(&p.key);
+        if key.is_empty() || !seen.insert(key.clone()) {
+            return Err((
+                p.span,
+                format!("Write taper.{key} once with a literal name"),
+            ));
+        }
+        let value = unparen(&p.value);
+        if key == "lengthUnits" {
+            taper.pixels = match value {
+                Expression::StringLiteral(s) if s.value == "pixels" => true,
+                Expression::StringLiteral(s) if s.value == "percent" => false,
+                _ => {
+                    return Err((
+                        value.span(),
+                        "taper.lengthUnits takes percent or pixels".into(),
+                    ));
+                }
+            };
+            continue;
+        }
+        let (slot, lo, hi) = match key.as_str() {
+            "startLength" => (&mut taper.start.length, 0., f64::MAX),
+            "endLength" => (&mut taper.end.length, 0., f64::MAX),
+            "startWidth" => (&mut taper.start.width, 0., 100.),
+            "endWidth" => (&mut taper.end.width, 0., 100.),
+            "startEase" => (&mut taper.start.ease, -100., 100.),
+            "endEase" => (&mut taper.end.ease, -100., 100.),
+            _ => return Err((p.span, format!("Unknown taper field `{key}`"))),
+        };
+        let Some(n) = number(value).filter(|n| (lo..=hi).contains(n)) else {
+            let range = if hi == f64::MAX {
+                "of 0 or more".into()
+            } else {
+                format!("from {lo} to {hi}")
+            };
+            return Err((value.span(), format!("taper.{key} takes a number {range}")));
+        };
+        *slot = n;
     }
+    Ok(taper)
 }
 
-fn number(x: &Expression) -> Option<f64> {
-    match x {
-        Expression::NumericLiteral(n) => Some(n.value),
-        Expression::UnaryExpression(u) if u.operator == UnaryOperator::UnaryNegation => {
-            number(unparen(&u.argument)).map(|n| -n)
-        }
-        Expression::ParenthesizedExpression(p) => number(&p.expression),
-        _ => None,
-    }
+fn key_name(k: &PropertyKey) -> String {
+    k.literal_name()
+        .map(|name| name.display().to_string())
+        .unwrap_or_default()
 }
 
 fn type_name(t: Type) -> &'static str {
@@ -10099,22 +10646,37 @@ fn type_name(t: Type) -> &'static str {
         Type::Number => "number",
         Type::String => "string",
         Type::List => "list of strings",
+        Type::Marks => "an array of {text, color} pairs",
         Type::Color => "colour",
         Type::Bool => "true or false",
         Type::Layout => "a layout target as ref(…)",
+        Type::Transition => "a layout transition, { duration, ease } or { spring }",
+        Type::Reference => "an element as ref(…)",
+        Type::MotionPath => r#"a sibling Path as ref("route")"#,
         Type::PathData => "SVG path data",
+        Type::FillRule => "nonzero or evenodd",
+        Type::LineCap => "butt, round or square",
+        Type::TrimBy => "length or parameter",
+        Type::LineJoin => "miter, round or bevel",
+        Type::Dash => "list of finite, non-negative lengths",
+        Type::BoxShadow => "box shadow string",
+        Type::Taper => "stroke taper object",
+        Type::Attractor => "a point { x, y, strength }",
         Type::Points => "a list of points, [x, y] or [x, y, z]",
         Type::Motion => "a point, [x, y] or [x, y, z], or its keys: [{ at, value: [x, y, z] }]",
         Type::Align => "alignment",
         Type::Blend => "blend mode",
+        Type::BlendSpace => "blending colour space",
         Type::Mask => "mask mode",
         Type::Fit => "fit",
+        Type::LogPreset => "camera Log preset",
         Type::Pitch => "keep or shift",
         Type::Split => "split",
         Type::Order => "unit order",
         Type::Curve => "curve",
         Type::Orient => "path",
         Type::On => "area or edge",
+        Type::Velocity => "velocity",
         Type::Theme => "theme",
         Type::Seed => "seed colour",
         Type::Variant => "scheme variant",
@@ -10193,12 +10755,18 @@ pub fn write_back(source: &str, path: &str, value: f64) -> Result<String, String
         .iter()
         .find(|e| e.path == path)
         .ok_or_else(|| format!("`{path}` is not a value written in the source"))?;
+    // A bare JSX string needs braces when replaced by numeric seconds. An expression already has them.
+    let literal = &source[e.start as usize..e.end as usize];
+    let mut text = fmt_num(value);
+    if literal.starts_with(['\'', '"']) && source[..e.start as usize].trim_end().ends_with('=') {
+        text = format!("{{{text}}}");
+    }
     Ok(apply(
         source,
         &[Splice {
             start: e.start,
             end: e.end,
-            text: fmt_num(value),
+            text,
         }],
     ))
 }
@@ -10241,6 +10809,11 @@ impl Comp {
     /// The frame at `t`, a text's size (for a `<Row>` and `size()`) and its glyphs (for an `<Outline>`) by `lay`: the
     /// painter that will draw it, so the layout is the one drawn.
     pub fn frame_lay(&self, t: f64, lay: &mut dyn Lay) -> Frame {
+        self.with_lay(lay, |measure| self.sampled(t, Some(measure)))
+    }
+
+    /// Sample a frame or query its bounds with the same glyphs and measurements as the painter.
+    pub fn with_lay<R>(&self, lay: &mut dyn Lay, sample: impl FnOnce(&Measure) -> R) -> R {
         let cell = std::cell::RefCell::new(lay);
         let outline = |item: &Item| cell.borrow_mut().outline(item);
         let outline: &(dyn Fn(&Item) -> BezPath + '_) = &outline;
@@ -10255,10 +10828,7 @@ impl Comp {
             }
         }
         let _restore = Restore(OUTLINER.with(|o| o.replace(Some(erased))));
-        self.sampled(
-            t,
-            Some(&|item: &Item, run: Option<[usize; 2]>| cell.borrow_mut().laid(item, run)),
-        )
+        sample(&|item: &Item, run: Option<[usize; 2]>| cell.borrow_mut().laid(item, run))
     }
 
     /// Where the elements named are drawn at `t` (core/preview-boxes.ts `boxes`); one not drawn is left out.
@@ -10357,6 +10927,7 @@ impl Comp {
             width: self.width,
             height: self.height,
             ground: self.background.as_deref().map(shown),
+            blend_space: self.blend_space.unwrap_or_default(),
             lang: None,
             items,
         }
@@ -10377,15 +10948,16 @@ pub trait Lay {
 
 /// A text's glyphs as one outline, by the painter drawing this frame; without one (a check, a test) each character as
 /// its box, as `Cx::text_size` estimates it.
-fn text_outline(item: &Item) -> BezPath {
+pub(crate) fn text_outline(item: &Item) -> BezPath {
     if let Some(f) = OUTLINER.with(|o| o.get()) {
-        // SAFETY: set only by `Comp::frame_lay` for as long as the closure it points at is borrowed by that call
+        // SAFETY: set only by `Comp::with_lay` for as long as the closure it points at is borrowed by that call
         let f = unsafe { &*f };
         return f(item);
     }
     let Item::Text {
         text,
         size,
+        align,
         path,
         path_offset,
         ..
@@ -10398,14 +10970,18 @@ fn text_outline(item: &Item) -> BezPath {
     // on a path: each character's middle along it from the offset, the first line's foot on it
     let along = path.as_deref().map(|p| {
         let flat = Flat::new(p);
-        (path_offset * flat.length(), flat)
+        (path_offset.distance(flat.length()), flat)
     });
     let foot = lines.len() as f64 * h / 2.0 - h * 0.9;
     let mut out = BezPath::new();
     for (row, line) in lines.iter().enumerate() {
         let em = |c: char| if (c as u32) >= 0x2e80 { 1.0 } else { 0.55 } * size;
         let width: f64 = line.chars().map(em).sum();
-        let mut x = -width / 2.0;
+        let mut x = match (along.is_some(), align.as_deref()) {
+            (true, Some("left" | "start")) => 0.0,
+            (true, Some("right" | "end")) => -width,
+            _ => -width / 2.0,
+        };
         let y = row as f64 * h - lines.len() as f64 * h / 2.0;
         for c in line.chars() {
             let rect = kurbo::Rect::new(x, y + h * 0.2, x + em(c) * 0.9, y + h * 0.9);
@@ -10418,7 +10994,7 @@ fn text_outline(item: &Item) -> BezPath {
                     Some((p, turn)) => {
                         kurbo::Affine::translate(p.to_vec2())
                             * kurbo::Affine::rotate(turn)
-                            * kurbo::Affine::translate((-rect.center().x, foot))
+                            * kurbo::Affine::translate((-rect.center().x, foot + path_offset.shift))
                     }
                     None => continue,
                 },
@@ -10444,7 +11020,14 @@ impl Cx<'_> {
             let [w, h, ..] = m(item, None);
             return [w, h];
         }
-        let Item::Text { text, size, w, .. } = item else {
+        let Item::Text {
+            text,
+            size,
+            w,
+            reveal,
+            ..
+        } = item
+        else {
             return [0.0, 0.0];
         };
         let lines = text.split('\n');
@@ -10457,7 +11040,10 @@ impl Cx<'_> {
             })
             .fold(0.0, f64::max)
             * size;
-        [w.unwrap_or(width), lines.count() as f64 * size * 1.15]
+        [
+            w.unwrap_or(width) * reveal,
+            lines.count() as f64 * size * 1.15,
+        ]
     }
 
     /// A run of a text's box ([`Measure`]): by the painter, otherwise estimated as `text_size` does, on one line.
@@ -10497,12 +11083,12 @@ pub struct At {
     pub dy: f64,
     /// the composition's frame rate, which picks a video's still
     pub fps: f64,
-    /// the composition's size, where a camera's centre of view lands
+    /// the nearest sized group's frame, or the composition's, for a camera here
     pub size: [f64; 2],
     /// the camera an element is seen through, when its container has one with perspective
     pub cam: Option<Cam>,
-    /// and where that camera was when its shutter opened, for motion blur (None: no shutter)
-    pub cam_prev: Option<Cam>,
+    /// Shutter open in the current container, before this element's placement.
+    pub exposure: Option<motion::Exposure>,
     /// how far the groups it is in stretch depth (`scaleZ` of each, multiplied; None: 1): its z is read times this
     pub depth: Option<f64>,
 }
@@ -10517,6 +11103,8 @@ impl At {
 /// A container's camera, as core/depth.ts has it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cam {
+    /// Keep the frame where this camera films, even when it sees through a smaller group.
+    pub frame: [f64; 2],
     pub x: f64,
     pub y: f64,
     pub z: f64,
@@ -10538,6 +11126,7 @@ const AHEAD: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]
 impl Default for Cam {
     fn default() -> Self {
         Cam {
+            frame: [0.0; 2],
             x: 0.0,
             y: 0.0,
             z: 0.0,
@@ -10614,19 +11203,14 @@ impl Cam {
     }
 
     /// The plane at depth z, as a projective map (row by row) from its (x, y) to the frame.
-    fn plane(&self, z: f64, size: [f64; 2]) -> [f64; 9] {
-        self.plane_through([0.0, 0.0, z], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], size)
+    fn plane(&self, z: f64) -> [f64; 9] {
+        self.plane_through([0.0, 0.0, z], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0])
     }
 
     /// The plane through `origin` whose x and y run along `u` and `v` (unit vectors in its container), as a projective
     /// map (row by row) from its (x, y) to the frame: a point (x, y) of it is `origin + x·u + y·v`.
-    fn plane_through(
-        &self,
-        origin: [f64; 3],
-        u: [f64; 3],
-        v: [f64; 3],
-        [w, h]: [f64; 2],
-    ) -> [f64; 9] {
+    fn plane_through(&self, origin: [f64; 3], u: [f64; 3], v: [f64; 3]) -> [f64; 9] {
+        let [w, h] = self.frame;
         let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
         // the view axes read along the plane's own: how far right, down and ahead one step along u and along v goes
         let [r, d, f] = self.axes.map(|a| [dot(a, u), dot(a, v)]);
@@ -10658,13 +11242,17 @@ impl Cam {
         ]
     }
 
+    fn focus_distance(&self) -> f64 {
+        self.lens + self.z - self.focus
+    }
+
     /// depth-of-field blur (px) of something at depth z (core/depth.ts lensBlur)
     fn lens_blur(&self, z: f64) -> f64 {
         if self.aperture <= 0.0 {
             return 0.0;
         }
         let d = self.lens + self.z - z;
-        let df = self.lens + self.z - self.focus;
+        let df = self.focus_distance();
         if d <= 0.0 || df <= 0.0 {
             120.0
         } else {
@@ -10674,7 +11262,8 @@ impl Cam {
 
     /// where a point at depth z lands: its centre on screen, its scale, and how much of it shows (none once it has
     /// passed the camera)
-    fn project(&self, x: f64, y: f64, z: f64, [w, h]: [f64; 2]) -> (f64, f64, f64, f64) {
+    fn project(&self, x: f64, y: f64, z: f64) -> (f64, f64, f64, f64) {
+        let [w, h] = self.frame;
         let [vx, vy, d] = self.view(x, y, z);
         let s = self.lens / d * self.zoom;
         let (sn, cs) = (-self.roll).to_radians().sin_cos();
@@ -10705,10 +11294,10 @@ impl Comp {
     /// written, keyed or worked out, or a string or a true or false as written. None when there is no such element,
     /// or the value is of another kind (a colour over time, path data, points, a component's argument).
     pub fn value_at(&self, id: &str, attr: &str, t: f64) -> Option<serde_json::Value> {
-        fn find<'a>(nodes: &'a [Node], id: &str, at: At) -> Option<(&'a Node, At)> {
+        fn find<'a>(nodes: &'a [Node], id: &str, at: At) -> Option<(&'a Node, &'a [Node], At)> {
             nodes.iter().find_map(|n| {
                 if n.id == id {
-                    return Some((n, at));
+                    return Some((n, nodes, at));
                 }
                 let inner = if n.kind == Kind::Group {
                     n.group_time(at)
@@ -10724,7 +11313,8 @@ impl Comp {
             size: [self.width, self.height],
             ..At::default()
         };
-        let (n, at) = find(&self.nodes, id, at)?;
+        let (n, siblings, at) = find(&self.nodes, id, at)?;
+        let _scope = Scope::enter(siblings, at);
         let number = |v: f64| serde_json::Number::from_f64(v).map(serde_json::Value::Number);
         // what an instance gives a parameter is read in its own time, as what it holds reads it
         let given = self.instance_inputs.get(id).and_then(|s| s.get(attr));
@@ -10739,6 +11329,9 @@ impl Comp {
             }
             Some(Param::Fixed(Value::Bool(b))) => Some(serde_json::Value::Bool(*b)),
             Some(Param::Fixed(Value::Num(v))) => number(*v),
+            Some(Param::Fixed(Value::Attractor { x, y, strength })) => {
+                Some(serde_json::json!({ "x": x, "y": y, "strength": strength }))
+            }
             Some(Param::Keys(keys)) => number(sample_keys(keys, at.t)),
             Some(Param::Steps(keys)) => match step_at(keys, at.t)? {
                 Value::Str(s) => Some(s.clone().into()),
@@ -10749,8 +11342,15 @@ impl Comp {
                 n.color_of(Some(p), at).map(Into::into)
             }
             Some(Param::Expr(p)) => number(p.run_unit(at.t, at.i, at.unit)),
+            None if attr == "focusDistance"
+                && n.kind == Kind::Camera
+                && n.prop("focusOn").is_some() =>
+            {
+                number(camera(n, siblings, at).focus_distance())
+            }
             None if matches!(attr, "x" | "y" | "z")
-                && matches!(n.prop("position"), Some(Param::Path(_))) =>
+                && (matches!(n.prop("position"), Some(Param::Path(_)))
+                    || (attr != "z" && n.motion_path.is_some())) =>
             {
                 number(n.num_when(attr, at.t, at.i, at.unit, 0.0))
             }
@@ -10781,6 +11381,11 @@ impl Comp {
         let mut params: Vec<(&'static str, Param)> = values
             .iter()
             .map(|&(k, v)| {
+                if (n.motion_path.is_some() && matches!(k, "x" | "y" | "position"))
+                    || (k == "motionProgress" && n.motion_path.is_none())
+                {
+                    return None;
+                }
                 // a param that can be keyed, or a colour, is read again every frame; the others (timing, layout, a
                 // seed) are worked out once when the composition is read
                 let spec = specs
@@ -10874,7 +11479,7 @@ fn edit_key(keys: &Param, edit: &serde_json::Value) -> Option<Param> {
     };
     // (keyframe at, moved to, value) for each change
     let mut changes = vec![];
-    for e in edits {
+    for e in &edits {
         let at = e.get("at")?.as_f64()?;
         let to = match e.get("to") {
             Some(t) => Some(t.as_f64().filter(|t| t.is_finite())?),
@@ -10900,7 +11505,14 @@ fn edit_key(keys: &Param, edit: &serde_json::Value) -> Option<Param> {
         Param::Keys(keys) => {
             let mut keys = keys.clone();
             let times: Vec<f64> = keys.iter().map(|k| k.at).collect();
-            for (i, (_, to, value)) in which(&times, &changes)?.into_iter().zip(&changes) {
+            for ((i, (_, to, value)), edit) in which(&times, &changes)?
+                .into_iter()
+                .zip(&changes)
+                .zip(&edits)
+            {
+                if edit.get("copy").and_then(|v| v.as_bool()) == Some(true) {
+                    keys.push(keys[i].clone());
+                }
                 let k = &mut keys[i];
                 if let Some(v) = value {
                     k.value = v.as_f64().filter(|v| v.is_finite())?;
@@ -10911,12 +11523,22 @@ fn edit_key(keys: &Param, edit: &serde_json::Value) -> Option<Param> {
                 }
             }
             keys.sort_by(|a, b| a.at.total_cmp(&b.at));
+            if keys.windows(2).any(|w| (w[1].at - w[0].at).abs() < 1e-6) {
+                return None;
+            }
             Some(Param::Keys(keys))
         }
         Param::Path(m) => {
             let mut m = (**m).clone();
             let times: Vec<f64> = m.keys.iter().map(|k| k.at).collect();
-            for (i, (_, to, value)) in which(&times, &changes)?.into_iter().zip(&changes) {
+            for ((i, (_, to, value)), edit) in which(&times, &changes)?
+                .into_iter()
+                .zip(&changes)
+                .zip(&edits)
+            {
+                if edit.get("copy").and_then(|v| v.as_bool()) == Some(true) {
+                    m.keys.push(m.keys[i].clone());
+                }
                 let k = &mut m.keys[i];
                 if let Some(v) = value {
                     let p = v.as_array().filter(|p| p.len() == m.dims)?;
@@ -10929,6 +11551,9 @@ fn edit_key(keys: &Param, edit: &serde_json::Value) -> Option<Param> {
                 }
             }
             m.keys.sort_by(|a, b| a.at.total_cmp(&b.at));
+            if m.keys.windows(2).any(|w| (w[1].at - w[0].at).abs() < 1e-6) {
+                return None;
+            }
             Some(Param::Path(Arc::new(m)))
         }
         _ => None,
@@ -10975,16 +11600,16 @@ fn set_in(nodes: &mut [Node], id: &str, set: &mut dyn FnMut(&mut Node)) -> bool 
         };
         let mut copy = n.clone();
         copy.children.clear();
-        copy.parent = up.parent.as_ref().map(|p| again(p, nodes));
+        copy.bind_placement(up.placement_source().map(|p| again(p, nodes)));
         Arc::new(copy)
     }
-    if nodes.iter().any(|n| n.parent.is_some()) {
+    if nodes.iter().any(|n| n.placement_source().is_some()) {
         let fresh: Vec<Option<Arc<Node>>> = nodes
             .iter()
-            .map(|n| n.parent.as_ref().map(|p| again(p, nodes)))
+            .map(|n| n.placement_source().map(|p| again(p, nodes)))
             .collect();
         for (n, p) in nodes.iter_mut().zip(fresh) {
-            n.parent = p;
+            n.bind_placement(p);
         }
     }
     true
@@ -11014,6 +11639,7 @@ impl Comp {
         if let Some(bg) = self.background.filter(|b| b != "transparent") {
             children.push(Node {
                 parent: None,
+                motion_path: None,
                 memo: Memo::default(),
                 id: "ground".into(),
                 kind: Kind::Rect,
@@ -11028,22 +11654,27 @@ impl Comp {
             });
         }
         children.extend(self.nodes);
+        let mut props = Props::from_iter([
+            ("w", num(self.width)),
+            ("h", num(self.height)),
+            ("clip", Param::Fixed(Value::Bool(true))),
+            ("duration", num(self.duration)),
+            ("fps", num(self.fps)),
+        ]);
+        if let Some(space) = self.blend_space {
+            props.insert(SRGB, Param::Fixed(Value::Bool(space == BlendSpace::Srgb)));
+        }
         Component {
             params: vec![],
             filter: false,
             composition: None,
             body: vec![Node {
                 parent: None,
+                motion_path: None,
                 memo: Memo::default(),
                 id: self.id,
                 kind: Kind::Group,
-                props: Props::from_iter([
-                    ("w", num(self.width)),
-                    ("h", num(self.height)),
-                    ("clip", Param::Fixed(Value::Bool(true))),
-                    ("duration", num(self.duration)),
-                    ("fps", num(self.fps)),
-                ]),
+                props,
                 children,
             }],
         }
@@ -11055,6 +11686,7 @@ impl Node {
     fn filled(&self, prefix: &str, nums: &[Expr], texts: &[TextArg]) -> Node {
         Node {
             parent: None,
+            motion_path: None,
             memo: Memo::default(),
             id: format!("{prefix}/{}", self.id),
             kind: self.kind,
@@ -11077,8 +11709,12 @@ impl Node {
         texts: &[TextArg],
     ) -> Param {
         match v {
-            // settle looks up a parent among the already qualified sibling ids of this instance.
-            Param::Fixed(Value::Str(id)) if k == "parent" && !id.is_empty() => {
+            // Settle resolves references among the qualified ids of this instance.
+            Param::Fixed(Value::Str(id))
+                if (matches!(k, "parent" | "motionPath")
+                    || (self.kind == Kind::Camera && k == "focusOn"))
+                    && !id.is_empty() =>
+            {
                 Param::Fixed(Value::Str(format!("{prefix}/{id}")))
             }
             Param::Expr(p)
@@ -11198,6 +11834,7 @@ impl Node {
     fn copied(&self, own: &HashSet<String>, n: usize) -> Node {
         Node {
             parent: None,
+            motion_path: None,
             memo: Memo::default(),
             id: format!("{}-{n}", self.id),
             kind: self.kind,
@@ -11206,6 +11843,13 @@ impl Node {
                 .iter()
                 .map(|(k, v)| {
                     let v = match v {
+                        Param::Fixed(Value::Str(id))
+                            if (*k == "motionPath"
+                                || (self.kind == Kind::Camera && *k == "focusOn"))
+                                && own.contains(id) =>
+                        {
+                            Param::Fixed(Value::Str(format!("{id}-{n}")))
+                        }
                         Param::Expr(p) => Param::Expr(p.copied(&|id| own.contains(id), n)),
                         Param::PathOf(f) => f.map(|p| p.copied(&|id| own.contains(id), n)),
                         v => v.clone(),
@@ -11356,56 +12000,6 @@ impl Node {
             .collect()
     }
 
-    /// How far it moved while the shutter was open, when it is motion blurred: by its own `motionBlur`, or by the
-    /// shutter of the camera that sees it. A container that is not placed passes the camera's shutter on to what it holds.
-    fn streak(&self, t: At) -> Option<[f64; 2]> {
-        if matches!(
-            self.kind,
-            Kind::Camera
-                | Kind::Null
-                | Kind::Audio
-                | Kind::Grade
-                | Kind::Blur
-                | Kind::Glow
-                | Kind::Shadow
-                | Kind::Displace
-        ) {
-            return None;
-        }
-        if self.bool("motionBlurOff") {
-            return None;
-        }
-        let own = self.num("motionBlur", t, 0.0);
-        let (angle, prev_cam) = if own > 0.0 {
-            (own, t.cam_prev.or(t.cam))
-        } else {
-            match (t.cam, t.cam_prev) {
-                (Some(cam), Some(prev))
-                    if !self.bool("fixed")
-                        && (self.kind != Kind::Group || self.placed())
-                        && self.points().is_none() =>
-                {
-                    (cam.shutter, Some(prev))
-                }
-                _ => return None,
-            }
-        };
-        let now = self.place(t);
-        let then = self.place(At {
-            t: t.t - angle / 360.0 / t.fps,
-            cam: t.cam.and(prev_cam),
-            ..t
-        });
-        let (dx, dy) = (now.x - then.x, now.y - then.y);
-        let len = dx.hypot(dy);
-        if len < 1.0 {
-            return None;
-        }
-        // as the stage: a streak longer than 300 px is cut to it
-        let k = (300.0 / len).min(1.0);
-        Some([dx * k, dy * k])
-    }
-
     /// How soft it is drawn, px in its container: its own `blur` as it is scaled, and the depth of field of the camera
     /// that sees it (core/depth.ts lensBlur; a flat camera blurs `aperture` px for each unit of z away from focus).
     fn blur(&self, t: At, flat: Option<Cam>) -> f64 {
@@ -11428,7 +12022,7 @@ impl Node {
         } else {
             0.0
         };
-        let seen = !self.bool("fixed") && (self.kind != Kind::Group || self.placed());
+        let seen = !self.fixed() && (self.kind != Kind::Group || self.placed());
         // a line in depth is blurred piece by piece, each at its own distance
         let seen = seen && !(self.points().is_some() && t.cam.is_some());
         let z = match t.cam {
@@ -11471,9 +12065,21 @@ impl Node {
                 self.num("z", t, 0.0),
             ],
         );
+        let offset = |name, axis: usize| {
+            self.prop(name).map_or(0., |_| {
+                pts.iter().map(|q| q[axis]).reduce(f64::min).unwrap_or(0.) + self.num(name, t, 0.)
+            })
+        };
+        let (ax, ay) = (offset("anchorX", 0), offset("anchorY", 1));
         let world: Vec<[f64; 3]> = pts
             .iter()
-            .map(|q| [o[0] + q[0] * k, o[1] + q[1] * k, t.deep(o[2] + q[2] * kz)])
+            .map(|q| {
+                [
+                    o[0] + (q[0] - ax) * k,
+                    o[1] + (q[1] - ay) * k,
+                    t.deep(o[2] + q[2] * kz),
+                ]
+            })
             .collect();
         if world.len() < 2 {
             return vec![];
@@ -11488,13 +12094,20 @@ impl Node {
             at.push(at.last().unwrap() + d);
         }
         let total = *at.last().unwrap();
-        let (a, b) = (
-            self.num("trimStart", t, 0.0).clamp(0.0, 1.0) * total,
-            self.num("trimEnd", t, 1.0).clamp(0.0, 1.0) * total,
-        );
-        if b <= a || total <= 0.0 {
+        if total <= 0.0 {
             return vec![];
         }
+        // Depth ordering still partitions the line by physical distance. Map a
+        // segment parameter onto that same distance before clipping the pieces.
+        let parameter = self.trim_by_parameter();
+        let distance = |u: f64| {
+            if !parameter {
+                return u * total;
+            }
+            let pos = u * (at.len() - 1) as f64;
+            let i = (pos as usize).min(at.len() - 2);
+            at[i] + (pos - i as f64) * (at[i + 1] - at[i])
+        };
         let point = |s: f64| {
             let i = at.partition_point(|&x| x < s).clamp(1, world.len() - 1);
             let span = at[i] - at[i - 1];
@@ -11514,35 +12127,47 @@ impl Node {
         let n = (total / 60.0).ceil().clamp(1.0, 96.0) as usize;
         let only = PIECE.with(|c| c.get());
         let mut out = vec![];
-        for p in 0..n {
-            if only.is_some_and(|q| q != p) {
-                continue;
-            }
-            let (s0, s1) = (
-                a.max(p as f64 / n as f64 * total),
-                b.min((p + 1) as f64 / n as f64 * total),
-            );
-            if s1 - s0 < 1e-6 {
-                continue;
-            }
-            let mut piece = vec![point(s0)];
-            piece.extend(
-                world
+        for (start, end) in trim::intervals(
+            self.num("trimStart", t, 0.0),
+            self.num("trimEnd", t, 1.0),
+            self.num("trimOffset", t, 0.0),
+        ) {
+            let (a, b) = (distance(start.min(end)), distance(start.max(end)));
+            for index in 0..n {
+                let p = if start > end { n - 1 - index } else { index };
+
+                if only.is_some_and(|q| q != p) {
+                    continue;
+                }
+                let (s0, s1) = (
+                    a.max(p as f64 / n as f64 * total),
+                    b.min((p + 1) as f64 / n as f64 * total),
+                );
+                if s1 - s0 < 1e-6 {
+                    continue;
+                }
+                let mut piece = vec![point(s0)];
+                piece.extend(
+                    world
+                        .iter()
+                        .zip(&at)
+                        .filter(|(_, x)| **x > s0 && **x < s1)
+                        .map(|(q, _)| *q),
+                );
+                piece.push(point(s1));
+                if start > end {
+                    piece.reverse();
+                }
+                let seen: Vec<(f64, f64, f64)> = piece
                     .iter()
-                    .zip(&at)
-                    .filter(|(_, x)| **x > s0 && **x < s1)
-                    .map(|(q, _)| *q),
-            );
-            piece.push(point(s1));
-            let seen: Vec<(f64, f64, f64)> = piece
-                .iter()
-                .map(|q| {
-                    let (x, y, s, v) = cam.project(q[0], q[1], q[2], t.size);
-                    (x, y, if v > 0.0 { half * s } else { 0.0 })
-                })
-                .collect();
-            let mean_z = piece.iter().map(|q| q[2]).sum::<f64>() / piece.len() as f64;
-            out.push((stroke_outline(&seen), cam.lens_blur(mean_z)));
+                    .map(|q| {
+                        let (x, y, s, v) = cam.project(q[0], q[1], q[2]);
+                        (x, y, if v > 0.0 { half * s } else { 0.0 })
+                    })
+                    .collect();
+                let mean_z = piece.iter().map(|q| q[2]).sum::<f64>() / piece.len() as f64;
+                out.push((stroke_outline(&seen), cam.lens_blur(mean_z)));
+            }
         }
         out
     }
@@ -11550,20 +12175,22 @@ impl Node {
     /// Read on a clock `s` seconds earlier than the one it was written on (it is in something that starts `s` into
     /// its container's time): its values, its own start, and what it holds; a group's own time takes what it holds
     /// along with it.
-    fn later(&mut self, s: f64) {
+    fn later(&mut self, s: Start) {
         let timed = timed_kind(self.kind);
         for (k, v) in self.props.iter_mut() {
             match (*k, &*v) {
                 ("start", Param::Fixed(Value::Num(at))) if timed => {
-                    *v = Param::Fixed(Value::Num(at + s));
+                    *v = Param::Fixed(Value::Num(s.later(*at)));
                 }
                 ("start" | "duration", _) if timed => {}
+                _ if life_curve(k) => {}
                 _ => *v = retimed(v, s),
             }
         }
         if self.kind == Kind::Group {
             if !self.props.contains_key("start") {
-                self.props.insert("start", Param::Fixed(Value::Num(s)));
+                self.props
+                    .insert("start", Param::Fixed(Value::Num(s.seconds)));
             }
         } else {
             for c in &mut self.children {
@@ -11578,18 +12205,18 @@ impl Node {
         // nothing of it outside its own time, from `start` for `duration` (a trim's `start` is a share of its path)
         if self.kind != Kind::Trim
             && let Some(start) = self.window_start()
-            && (t.t < start || t.t >= start + self.num("duration", t, f64::INFINITY))
+            && (t.t < start || t.t >= shifted(start, self.num("duration", t, f64::INFINITY), t.fps))
         {
             return false;
         }
         !self.props.contains_key("when") || truthy(self.num("when", t, 1.0))
     }
 
-    /// Where its own time starts on its container's clock, when it has a time of its own written.
+    /// Groups and cameras start at zero even without an explicit window.
     #[inline(always)]
     fn window_start(&self) -> Option<f64> {
         match (self.prop("start"), self.prop("duration")) {
-            (None, None) => None,
+            (None, None) if !matches!(self.kind, Kind::Group | Kind::Camera) => None,
             (Some(Param::Fixed(Value::Num(s))), _) => Some(*s),
             _ => Some(0.0),
         }
@@ -11604,13 +12231,13 @@ impl Node {
             return self.num("time", t, 0.0);
         }
         let ran = match self.prop("speed") {
-            None => t.t - start,
+            None => shifted(t.t, -start, t.fps),
             Some(Param::Keys(keys)) if keys.iter().all(|k| k.live.is_none()) => {
                 crate::eval::keys::integral(keys, start, t.t)
             }
-            Some(_) => (t.t - start) * self.num("speed", t, 1.0),
+            Some(_) => shifted(t.t, -start, t.fps) * self.num("speed", t, 1.0),
         };
-        self.num("offset", t, 0.0) + ran
+        shifted(ran, self.num("offset", t, 0.0), t.fps)
     }
 
     /// Whether what it holds plays at its own pace: no time remap, and a speed of 1 throughout.
@@ -11667,10 +12294,7 @@ impl Node {
 
     /// The line in depth this element draws, if it is one or holds only one in a group that is not placed itself.
     fn line(&self, t: At) -> Option<(&Node, At)> {
-        if self.kind == Kind::Path
-            && self.points().is_some_and(|p| p.len() > 1)
-            && !self.bool("fixed")
-        {
+        if self.kind == Kind::Path && self.points().is_some_and(|p| p.len() > 1) && !self.fixed() {
             return Some((self, t));
         }
         if self.kind == Kind::Group && !self.placed() && self.children.len() == 1 {
@@ -11728,18 +12352,23 @@ impl Node {
 
     /// whether it has a place of its own, rather than its container's
     fn placed(&self) -> bool {
-        if self.parent.is_some() {
+        if self.placement_source().is_some() || self.prop("threeD").is_some() {
             return true;
         }
         // scaleZ alone leaves a group seen through: it stretches the depth of what it holds (`stretched`)
-        ["x", "y", "z", "rotate", "scale", "scaleX", "scaleY"]
-            .iter()
-            .any(|k| self.props.contains_key(k))
+        [
+            "x", "y", "z", "anchorX", "anchorY", "rotate", "scale", "scaleX", "scaleY",
+        ]
+        .iter()
+        .any(|k| self.props.contains_key(k))
     }
 
     /// its depth for ordering: its own z, or for a group that is not placed, that of the first of its elements that has
     /// one
     fn depth(&self, t: At) -> Option<f64> {
+        if self.screen_layer() {
+            return None;
+        }
         if let Some(pts) = self.points().filter(|p| !p.is_empty()) {
             // a line in depth stands where its points do, on average
             let k = self.num("scale", t, 1.0) * self.num("scaleZ", t, 1.0);
@@ -11765,22 +12394,10 @@ impl Node {
 
     /// an outline: a path maker, a path combiner, or a group (a placed component too) of nothing but outlines
     fn is_path(&self) -> bool {
-        match self.kind {
-            Kind::Rect
-            | Kind::Ellipse
-            | Kind::Polygon
-            | Kind::Star
-            | Kind::Path
-            | Kind::Morph
-            | Kind::Union
-            | Kind::Intersect
-            | Kind::Subtract
-            | Kind::Xor
-            | Kind::Outline
-            | Kind::Trim => true,
-            Kind::Group => !self.children.is_empty() && self.children.iter().all(Node::is_path),
-            _ => false,
-        }
+        makes_path(self.kind)
+            || (self.kind == Kind::Group
+                && !self.children.is_empty()
+                && self.children.iter().all(Node::is_path))
     }
 
     /// each child as a path, in this element's space, and a key for all of them
@@ -11799,8 +12416,7 @@ impl Node {
         key.push(self.kind as u64);
         let mut parts = Vec::with_capacity(self.children.len());
         for ch in &self.children {
-            let (path, k) = ch.geometry(t, paths);
-            let m = crate::placed(&ch.place(t), 0.0, 0.0);
+            let (path, k, m) = ch.placed_geometry(t, paths);
             key.push(k);
             key.extend(m.as_coeffs().map(f64::to_bits));
             parts.push((path, m));
@@ -11843,6 +12459,14 @@ impl Node {
                     "z" => 2,
                     _ => return d,
                 };
+                if axis < 2 && self.motion_path.is_some() {
+                    return self.xy(At {
+                        t,
+                        i,
+                        unit,
+                        ..At::default()
+                    })[axis];
+                }
                 match self.prop("position") {
                     Some(Param::Path(m)) if axis < m.dims => sample_path(&m.keys, t)[axis],
                     _ => d,
@@ -11864,19 +12488,18 @@ impl Node {
                 self.color_of(Some(if pick { a } else { b }), t)
             }
             Some(Param::Colors(keys)) => {
-                let i = keys.iter().rposition(|k| k.0 <= t.t);
-                let c = match i {
-                    None => keys.first()?.1.rgba(),
-                    Some(i) => match keys.get(i + 1) {
-                        None => keys[i].1.rgba(),
-                        Some(b) => {
-                            let a = &keys[i];
-                            let (ca, cb) = (a.1.rgba(), b.1.rgba());
-                            let u = ease(&b.2, (t.t - a.0) / (b.0 - a.0).max(1e-9))?.clamp(0., 1.)
-                                as f32;
-                            std::array::from_fn(|n| ca[n] + (cb[n] - ca[n]) * u)
-                        }
-                    },
+                let i = keys.partition_point(|k| k.at <= t.t).saturating_sub(1);
+                let a = keys.get(i)?;
+                let c = if let Some(b) = keys.get(i + 1).filter(|_| t.t > a.at) {
+                    let u = ease(&b.ease, (t.t - a.at) / (b.at - a.at).max(1e-9))?.clamp(0., 1.);
+                    if let Some(g) = a.value.gradient(&a.raw) {
+                        return Some(g.mix(&a.raw, b.value.gradient(&b.raw)?.as_ref(), u, b.space));
+                    }
+                    b.space.mix(a.value.rgba()?, b.value.rgba()?, u as f32)
+                } else if matches!(a.value, KeyColor::Gradient(_)) {
+                    return Some(shown(&a.raw));
+                } else {
+                    a.value.rgba()?
                 };
                 if c[3] <= 0.0 {
                     return Some("transparent".into());
@@ -12053,6 +12676,34 @@ impl Node {
         out
     }
 
+    fn screen_layer(&self) -> bool {
+        matches!(self.prop("threeD"), Some(Param::Fixed(Value::Bool(false))))
+    }
+
+    fn fixed(&self) -> bool {
+        if self.prop("threeD").is_some() {
+            self.screen_layer()
+        } else {
+            self.bool("fixed")
+        }
+    }
+
+    // A virtual camera belongs only to a layer explicitly switched on. Do not
+    // project its legacy siblings, even when it enters or leaves the shot.
+    fn view(&self, mut at: At, flat: Option<Cam>) -> At {
+        if self.bool("threeD") && at.cam.is_none() && flat.is_none() {
+            let [w, h] = at.size;
+            at.cam = Some(Cam {
+                frame: at.size,
+                x: w / 2.,
+                y: h / 2.,
+                lens: w * 50. / 36.,
+                ..Cam::default()
+            });
+        }
+        at
+    }
+
     fn bool(&self, k: &str) -> bool {
         matches!(self.prop(k), Some(Param::Fixed(Value::Bool(true))))
     }
@@ -12103,10 +12754,13 @@ impl Node {
         scale: f64,
     ) -> (f64, f64, f64, f64, f64) {
         let (r, s) = (self.num("rotate", t, 0.0), self.num("scale", t, 1.0));
+        let x = x - self.num("anchorX", t, 0.);
+        let y = y - self.num("anchorY", t, 0.);
         let [x, y, z] = self.turn_vector(t, [x * s, y * s, z * s * self.num("scaleZ", t, 1.0)]);
+        let [tx, ty] = self.xy(t);
         let out = (
-            self.num("x", t, 0.0) + x,
-            self.num("y", t, 0.0) + y,
+            tx + x,
+            ty + y,
             t.deep(self.num("z", t, 0.0)) + z,
             rotate + r,
             scale * s,
@@ -12119,11 +12773,8 @@ impl Node {
 
     /// Its centre in its container: x, y and z, carried by the layers it follows.
     fn world(&self, t: At) -> [f64; 3] {
-        let (x, y, z) = (
-            self.num("x", t, 0.0) + t.dx,
-            self.num("y", t, 0.0) + t.dy,
-            t.deep(self.num("z", t, 0.0)),
-        );
+        let [x, y] = self.xy(t);
+        let (x, y, z) = (x + t.dx, y + t.dy, t.deep(self.num("z", t, 0.0)));
         match &self.parent {
             Some(up) => {
                 let (x, y, z, _, _) = up.carry(t, x, y, z, 0.0, 1.0);
@@ -12143,25 +12794,30 @@ impl Node {
     }
 
     fn place(&self, t: At) -> Place {
+        let [x, y] = self.xy(t);
         let mut p = Place {
-            x: self.num("x", t, 0.0) + t.dx,
-            y: self.num("y", t, 0.0) + t.dy,
+            x: x + t.dx,
+            y: y + t.dy,
             rotate: self.num("rotate", t, 0.0),
             scale: self.num("scale", t, 1.0),
             scale_x: self.num("scaleX", t, 1.0),
             scale_y: self.num("scaleY", t, 1.0),
-            anchor_x: None,
-            anchor_y: None,
+            anchor_x: self.prop("anchorX").map(|_| self.num("anchorX", t, 0.0)),
+            anchor_y: self.prop("anchorY").map(|_| self.num("anchorY", t, 0.0)),
             opacity: self.num("opacity", t, 1.0).clamp(0.0, 1.0),
         };
-        let mut z = t.deep(self.num("z", t, 0.0));
+        let mut z = if self.screen_layer() {
+            0.
+        } else {
+            t.deep(self.num("z", t, 0.0))
+        };
         if let Some(up) = &self.parent {
             (p.x, p.y, z, p.rotate, p.scale) = up.carry(t, p.x, p.y, z, p.rotate, p.scale);
         }
         if let Some(cam) = t.cam
-            && !self.bool("fixed")
+            && !self.fixed()
         {
-            let (x, y, s, seen) = cam.project(p.x, p.y, z, t.size);
+            let (x, y, s, seen) = cam.project(p.x, p.y, z);
             p = Place {
                 x,
                 y,
@@ -12170,6 +12826,32 @@ impl Node {
                 opacity: p.opacity * seen,
                 ..p
             };
+        }
+        p
+    }
+
+    fn placed_geometry(&self, t: At, paths: &PathCache) -> (Arc<BezPath>, u64, kurbo::Affine) {
+        let (path, key) = self.geometry(t, paths);
+        let place = self.path_place(self.place(t), &path, t);
+        (path, key, crate::placed(&place, 0., 0.))
+    }
+
+    /// Geometry is drawn in path coordinates. Convert an explicit box-relative anchor to that
+    /// space, keeping the original path origin on each omitted axis. A group already starts at zero.
+    fn path_place(&self, mut p: Place, path: &BezPath, t: At) -> Place {
+        if self.kind != Kind::Group && (p.anchor_x.is_some() || p.anchor_y.is_some()) {
+            let (x, y) = match self.kind {
+                // Keep the size of the authored box even with a partial outline.
+                Kind::Rect | Kind::Ellipse => {
+                    (-self.num("w", t, 100.) / 2., -self.num("h", t, 100.) / 2.)
+                }
+                _ => {
+                    let b = kurbo::Shape::bounding_box(path);
+                    (b.x0, b.y0)
+                }
+            };
+            p.anchor_x = p.anchor_x.map(|a| x + a);
+            p.anchor_y = p.anchor_y.map(|a| y + a);
         }
         p
     }
@@ -12206,8 +12888,12 @@ impl Node {
                 && self
                     .children
                     .iter()
-                    .all(|c| c.still() && c.props.values().all(fixed))
+                    .all(|c| c.motion_path.is_none() && c.still() && c.props.values().all(fixed))
         })
+    }
+
+    fn trim_by_parameter(&self) -> bool {
+        matches!(self.prop("trimBy"), Some(Param::Fixed(Value::Str(s))) if s == "parameter")
     }
 
     fn outline(&self, t: At, paths: &PathCache) -> (Arc<BezPath>, u64) {
@@ -12340,7 +13026,9 @@ impl Node {
                     OUTLINER.with(|o| o.get().is_some()) as u64,
                     path_key(align.as_deref().unwrap_or("")),
                     on.as_ref().map_or(0, |(_, k)| *k),
-                    path_offset.to_bits(),
+                    path_offset.fraction.to_bits(),
+                    path_offset.pixels.to_bits(),
+                    path_offset.shift.to_bits(),
                 ];
                 key.extend(m.as_coeffs().map(f64::to_bits));
                 let key = key_of(&key);
@@ -12354,23 +13042,26 @@ impl Node {
                     self.num("offset", t, 0.0),
                 );
                 let each = self.bool("each");
+                let parameter = self.trim_by_parameter();
                 let key = key_of(&[
                     key_of(&key),
                     start.to_bits(),
                     end.to_bits(),
                     offset.to_bits(),
                     each as u64,
+                    parameter as u64,
                 ]);
-                (
+                // Trim.offset shifts the span. Only shapes use offset to grow the path.
+                return (
                     paths.get(key, || {
                         let mut whole = BezPath::new();
                         for (p, m) in &parts {
                             whole.extend(*m * (**p).clone());
                         }
-                        trim_by(&whole, start, end, offset, each)
+                        trim_by(&whole, start, end, offset, each, parameter)
                     }),
                     key,
-                )
+                );
             }
             Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor => {
                 let (parts, key) = self.placed_children(t, paths);
@@ -12426,7 +13117,16 @@ impl Node {
         if by == 0.0 && ts <= 0.0 && te >= 1.0 {
             return base;
         }
-        let key = key_of(&[base.1, by.to_bits(), ts.to_bits(), te.to_bits()]);
+        let shift = self.num("trimOffset", t, 0.0);
+        let parameter = self.trim_by_parameter();
+        let key = key_of(&[
+            base.1,
+            by.to_bits(),
+            ts.to_bits(),
+            te.to_bits(),
+            shift.to_bits(),
+            parameter as u64,
+        ]);
         let (path, _) = base;
         (
             paths.get(key, || {
@@ -12436,7 +13136,7 @@ impl Node {
                     (*path).clone()
                 };
                 if ts > 0.0 || te < 1.0 {
-                    trim(&grown, ts, te)
+                    trim_by(&grown, ts, te, shift, false, parameter)
                 } else {
                     grown
                 }
@@ -12506,6 +13206,22 @@ impl Node {
     }
 
     /// An adjustment's grade at `t`.
+    fn log_reading(&self, t: At) -> crate::scene::Log {
+        let enabled = match self.prop("logEnabled") {
+            Some(Param::Steps(keys)) => !matches!(step_at(keys, t.t), Some(Value::Bool(false))),
+            Some(Param::Fixed(Value::Bool(b))) => *b,
+            _ => true,
+        };
+        crate::scene::Log {
+            preset: self.str_at("logPreset", t.t).filter(|id| id != "inherit"),
+            strength: if enabled {
+                self.num("logStrength", t, 100.).clamp(0., 100.) / 100.
+            } else {
+                0.
+            },
+        }
+    }
+
     fn grade(&self, t: At) -> crate::scene::Grade {
         crate::scene::Grade {
             exposure: self.num("exposure", t, 0.0),
@@ -12556,6 +13272,7 @@ impl Node {
                     size,
                     weight,
                     color,
+                    reveal,
                     letter_spacing,
                     stretch,
                     stroke,
@@ -12587,6 +13304,7 @@ impl Node {
                 color: if own("color") { color } else { c0.clone() },
                 align: None,
                 w: None,
+                reveal,
                 wrap: false,
                 letter_spacing: if own("letterSpacing") {
                     letter_spacing
@@ -12603,6 +13321,7 @@ impl Node {
                 balance: false,
                 hug: false,
                 mark: None,
+                marks: vec![],
                 mark_color: None,
                 mark_progress: 1.0,
                 stretch: if own("stretch") { stretch } else { *st0 },
@@ -12619,21 +13338,35 @@ impl Node {
                 mark_fill: false,
                 mark_text: None,
                 path: None,
-                path_offset: 0.0,
+                path_offset: Default::default(),
             }
         })
     }
 
     fn own_text_item(&self, place: Place, t: At) -> Item {
+        let text = self.text(t);
+        let mark = self.str("mark").filter(|m| !m.is_empty()).and_then(|m| {
+            let m = collapse_spaces(&m);
+            text.find(&m).map(|i| [i, i + m.len()])
+        });
+        let reveal = self
+            .prop("reveal")
+            .map(|_| self.num("reveal", t, 1.0).clamp(0.0, 1.0));
         Item::Text {
             place,
-            text: self.text(t),
+            marks: self.text_marks(&text),
+            text,
             family: family(&self.str_in("font", t).unwrap_or_else(|| "sans".into())),
             size: self.num("size", t, 48.0),
             weight: self.num("weight", t, 700.0),
             color: self.color("color", t).unwrap_or_else(|| "#000".into()),
             align: self.str_at("align", t.t),
-            w: self.prop("w").map(|_| self.num("w", t, 0.0)),
+            // Shape the full line at its natural width throughout a reveal, even when w is also set.
+            w: self
+                .prop("w")
+                .filter(|_| reveal.is_none())
+                .map(|_| self.num("w", t, 0.0)),
+            reveal: reveal.unwrap_or(1.0),
             wrap: self.bool("wrap"),
             letter_spacing: self
                 .props
@@ -12650,10 +13383,7 @@ impl Node {
             unit_mask: self.bool("unitMask"),
             balance: self.bool("balance"),
             hug: self.bool("hug"),
-            mark: self.str("mark").filter(|m| !m.is_empty()).and_then(|m| {
-                let (text, m) = (self.text(t), collapse_spaces(&m));
-                text.find(&m).map(|i| [i, i + m.len()])
-            }),
+            mark,
             mark_color: self.color("markColor", t),
             mark_progress: self.num("markProgress", t, 1.0).clamp(0.0, 1.0),
             stretch: self.prop("stretch").map(|_| self.num("stretch", t, 100.0)),
@@ -12670,7 +13400,14 @@ impl Node {
             mark_fill: self.str("markStyle").as_deref() == Some("fill"),
             mark_text: self.color("markText", t),
             path: None,
-            path_offset: self.num("pathOffset", t, 0.0),
+            path_offset: crate::scene::PathOffset {
+                fraction: self.num("pathOffset", t, 0.0),
+                pixels: match self.prop("pathOffset") {
+                    Some(Param::Fixed(Value::Pixels(px))) => *px,
+                    _ => 0.0,
+                },
+                shift: self.num("baselineShift", t, 0.0),
+            },
         }
     }
 
@@ -12706,8 +13443,7 @@ impl Node {
             cam: None,
             ..t
         };
-        let (path, key) = shape.geometry(t, paths);
-        let m = crate::placed(&shape.place(t), 0.0, 0.0);
+        let (path, key, m) = shape.placed_geometry(t, paths);
         let mut k = vec![key];
         k.extend(m.as_coeffs().map(f64::to_bits));
         let key = key_of(&k);
@@ -12718,6 +13454,22 @@ impl Node {
     /// before transforms), and where its centre is from where it is placed (a group's box starts at its place, a path
     /// sits where its points are).
     fn extent(&self, t: At, cx: &Cx) -> ([f64; 2], [f64; 2]) {
+        let (size, mut centre) = self.unanchored_extent(t, cx);
+        for (i, name) in ["anchorX", "anchorY"].iter().enumerate() {
+            if self.prop(name).is_some() {
+                let anchor = self.num(name, t, 0.);
+                centre[i] = match self.kind {
+                    Kind::Group | Kind::Repeat | Kind::Instances | Kind::Units => {
+                        centre[i] - anchor
+                    }
+                    _ => size[i] / 2. - anchor,
+                };
+            }
+        }
+        (size, centre)
+    }
+
+    fn unanchored_extent(&self, t: At, cx: &Cx) -> ([f64; 2], [f64; 2]) {
         let wh = |d: f64| [self.num("w", t, d), self.num("h", t, d)];
         match self.kind {
             Kind::Rect | Kind::Ellipse | Kind::Image | Kind::Video | Kind::Shader | Kind::Html => {
@@ -12805,120 +13557,19 @@ impl Node {
         )
     }
 
-    /// A row's or column's children where they are laid (the offset each is placed by, from the row's centre), and
-    /// the row's own size.
-    fn laid<'a>(&'a self, t: At, cx: &Cx) -> (Vec<(&'a Node, [f64; 2])>, [f64; 2]) {
-        let t = At {
-            dx: 0.0,
-            dy: 0.0,
-            ..t
-        };
-        let main = if self.kind == Kind::Column { 1 } else { 0 };
-        let cross = 1 - main;
-        // each side's padding: its own (paddingLeft …) over its axis's (paddingX, paddingY) over `padding`
-        let pad = self.num("padding", t, 0.0);
-        let side = |own: &str, axis: &str| {
-            let k = if self.props.contains_key(own) {
-                own
-            } else {
-                axis
-            };
-            self.prop(k).map_or(pad, |_| self.num(k, t, 0.0))
-        };
-        // before (left, top) and after (right, bottom) on each axis
-        let lead = [
-            side("paddingLeft", "paddingX"),
-            side("paddingTop", "paddingY"),
-        ];
-        let trail = [
-            side("paddingRight", "paddingX"),
-            side("paddingBottom", "paddingY"),
-        ];
-        let pads = [lead[0] + trail[0], lead[1] + trail[1]];
-        let gap = self.num("gap", t, 0.0);
-        let kids: Vec<(&Node, [f64; 2], [f64; 2])> = self
-            .children
-            .iter()
-            .filter(|c| {
-                !matches!(
-                    c.kind,
-                    Kind::Camera
-                        | Kind::Null
-                        | Kind::Audio
-                        | Kind::Grade
-                        | Kind::Blur
-                        | Kind::Glow
-                        | Kind::Shadow
-                        | Kind::Displace
-                ) && !c.adjusts()
-                    && c.drawn(t)
-            })
-            .map(|c| {
-                let (size, centre) = c.extent(t, cx);
-                (c, size, centre)
-            })
-            .collect();
-        // each gap before a child shrinks with it as it shrinks below the gap, so one growing from nothing parts its
-        // neighbours smoothly (Caddis's collapsing gutters)
-        let mut gaps: Vec<f64> = kids
-            .iter()
-            .enumerate()
-            .map(|(i, (_, size, _))| {
-                if i == 0 || gap == 0.0 {
-                    0.0
-                } else {
-                    gap * (size[main] / gap.abs()).clamp(0.0, 1.0)
-                }
-            })
-            .collect();
-        let content = kids.iter().map(|k| k.1[main]).sum::<f64>() + gaps.iter().sum::<f64>();
-        let fixed = |axis: usize| {
-            let k = if axis == 0 { "w" } else { "h" };
-            self.props.contains_key(k).then(|| self.num(k, t, 0.0))
-        };
-        let thick = kids.iter().map(|k| k.1[cross]).fold(0.0, f64::max);
-        let mut size = [0.0; 2];
-        size[main] = fixed(main).unwrap_or(content + pads[main]);
-        size[cross] = fixed(cross).unwrap_or(thick + pads[cross]);
-        // left and top are the start, right and bottom the end (a component passes its side on: `align={side}`)
-        let at = |k: &str, d: &str| match self.str(k).as_deref().unwrap_or(d) {
-            "start" | "left" | "top" => 0.0,
-            "end" | "right" | "bottom" => 1.0,
-            _ => 0.5,
-        };
-        let (mut justify, align) = (at("justify", "start"), at("align", "center"));
-        // between: the room left over parts the children evenly, the first at the start and the last at the end
-        let free = size[main] - pads[main] - content;
-        if self.str("justify").as_deref() == Some("between") && kids.len() > 1 && free > 0.0 {
-            let share = free / (kids.len() - 1) as f64;
-            gaps.iter_mut().skip(1).for_each(|g| *g += share);
-            justify = 0.0;
-        }
-        let mut pos = -size[main] / 2.0 + lead[main] + free * justify;
-        let slots = kids
-            .iter()
-            .zip(&gaps)
-            .map(|((c, sz, centre), g)| {
-                pos += g;
-                let mut o = [0.0; 2];
-                o[main] = pos + sz[main] / 2.0 - centre[main];
-                o[cross] = -size[cross] / 2.0
-                    + lead[cross]
-                    + (size[cross] - pads[cross] - sz[cross]) * align
-                    + sz[cross] / 2.0
-                    - centre[cross];
-                pos += sz[main];
-                // size("id"): where it is laid (its box's centre, from the row's centre) and how big
-                lay(&c.id, Some([o[0] + centre[0], o[1] + centre[1]]), *sz);
-                (*c, o)
-            })
-            .collect();
-        lay(&self.id, None, size);
-        (slots, size)
-    }
-
     fn paint(&self, t: At, cx: &Cx, items: &mut Vec<Item>) {
         self.paint_plane(t, cx, items, false);
+    }
+
+    fn layer_blend(&self, t: At) -> LayerBlend {
+        match self.str_at("blend", t.t).as_deref() {
+            Some("multiply") => LayerBlend::Multiply,
+            Some("screen") => LayerBlend::Screen,
+            Some("add") => LayerBlend::Add,
+            Some("overlay") => LayerBlend::Overlay,
+            Some("softLight") => LayerBlend::SoftLight,
+            _ => LayerBlend::Normal,
+        }
     }
 
     fn paint_plane(&self, t: At, cx: &Cx, items: &mut Vec<Item>, projected: bool) {
@@ -12926,12 +13577,7 @@ impl Node {
         // an element blended on its own is drawn in a layer of its own with that blend, as a group of one is
         let blend = match self.kind {
             Kind::Group => LayerBlend::Normal,
-            _ => match self.str_at("blend", t.t).as_deref() {
-                Some("multiply") => LayerBlend::Multiply,
-                Some("screen") => LayerBlend::Screen,
-                Some("add") => LayerBlend::Add,
-                _ => LayerBlend::Normal,
-            },
+            _ => self.layer_blend(t),
         };
         let own = blend != LayerBlend::Normal;
         if own {
@@ -12942,6 +13588,7 @@ impl Node {
                 corners: None,
                 grade: None,
                 blend,
+                blend_space: None,
                 mask: None,
                 streak: None,
                 blur: 0.0,
@@ -12951,7 +13598,7 @@ impl Node {
             });
         }
         let inner = items.len();
-        self.draw(t, cx, items, projected);
+        let anchor = self.draw(t, cx, items, projected);
         if own {
             if items.len() == inner {
                 items.truncate(start);
@@ -12966,6 +13613,7 @@ impl Node {
                         id: self.id.clone(),
                         start,
                         end: items.len(),
+                        anchor,
                         container: !self.children.is_empty()
                             && !matches!(
                                 self.kind,
@@ -12985,7 +13633,52 @@ impl Node {
         }
     }
 
-    fn draw(&self, t: At, cx: &Cx, items: &mut Vec<Item>, projected: bool) {
+    fn stroke_style(&self, t: At) -> kurbo::Stroke {
+        let word = |name| match self.prop(name) {
+            Some(Param::Fixed(Value::Str(s))) => Some(s.as_str()),
+            _ => None,
+        };
+        let cap = match word("lineCap") {
+            Some("butt") => kurbo::Cap::Butt,
+            Some("square") => kurbo::Cap::Square,
+            _ => kurbo::Cap::Round,
+        };
+        let join = match word("lineJoin") {
+            Some("miter") => kurbo::Join::Miter,
+            Some("bevel") => kurbo::Join::Bevel,
+            _ => kurbo::Join::Round,
+        };
+        let style = kurbo::Stroke::new(self.num("strokeWidth", t, 2.0))
+            .with_caps(cap)
+            .with_join(join)
+            .with_miter_limit(self.num("miterLimit", t, 4.0).max(1.0));
+        if let Some(Param::Fixed(Value::Dash(lengths))) = self.prop("dash")
+            && !lengths.is_empty()
+        {
+            let offset = self.num("dashOffset", t, 0.0);
+            let phase = if offset.is_finite() {
+                offset.rem_euclid(lengths.iter().sum())
+            } else {
+                0.0
+            };
+            let mut style = style.with_dashes(phase, lengths.iter());
+            // Kurbo skips a zero-length segment. Give a dot a tangent at its dash precision,
+            // borrowing from the following gap so the pattern keeps its period.
+            if cap != kurbo::Cap::Butt {
+                for pair in style.dash_pattern.chunks_exact_mut(2) {
+                    if pair[0] == 0.0 {
+                        pair[0] = pair[1].min(1e-6);
+                        pair[1] -= pair[0];
+                    }
+                }
+            }
+            return style;
+        }
+        style
+    }
+
+    /// Return the local anchor for a container's selection box while its layout is known.
+    fn draw(&self, t: At, cx: &Cx, items: &mut Vec<Item>, projected: bool) -> [f64; 2] {
         let place = self.place(t);
         match self.kind {
             // a plain rounded rectangle is drawn by its distance field, not as a path
@@ -13001,14 +13694,15 @@ impl Node {
                     h: self.num("h", t, 100.0),
                     radius: self.num("radius", t, 0.0),
                     corners: self.corners(t),
+                    shadows: self.shadows(),
                     fill: self.color("fill", t),
                     stroke: None,
                     stroke_width: 0.0,
                 })
             }
-            Kind::Path if self.points().is_some() && t.cam.is_some() && !self.bool("fixed") => {
+            Kind::Path if self.points().is_some() && t.cam.is_some() && !self.fixed() => {
                 let Some(stroke) = self.color("stroke", t) else {
-                    return;
+                    return [0.; 2];
                 };
                 let opacity = self.num("opacity", t, 1.0).clamp(0.0, 1.0);
                 let own = self.num("blur", t, 0.0);
@@ -13022,6 +13716,7 @@ impl Node {
                             corners: None,
                             grade: None,
                             blend: Default::default(),
+                            blend_space: None,
                             mask: None,
                             streak: None,
                             blur,
@@ -13044,8 +13739,10 @@ impl Node {
                         },
                         path: Arc::new(path),
                         fill: Some(stroke.clone()),
+                        even_odd: false,
+                        taper: None,
                         stroke: None,
-                        stroke_width: 0.0,
+                        style: kurbo::Stroke::new(0.0),
                     });
                     if blur > 0.0 {
                         items.push(Item::Pop);
@@ -13064,15 +13761,10 @@ impl Node {
             | Kind::Xor
             | Kind::Outline
             | Kind::Trim => {
-                items.push(Item::Geometry {
-                    place,
-                    path: self.geometry(t, cx.paths).0,
-                    fill: self.color("fill", t),
-                    stroke: self.color("stroke", t),
-                    stroke_width: self.num("strokeWidth", t, 2.0),
-                });
+                self.draw_path(place, t, cx, items);
             }
             Kind::Image => items.push(Item::Image {
+                log: self.log_reading(t),
                 place,
                 w: self.num("w", t, 100.0),
                 h: self.num("h", t, 100.0),
@@ -13093,6 +13785,7 @@ impl Node {
                     start,
                 );
                 items.push(Item::Video {
+                    log: self.log_reading(t),
                     id: self.id.clone(),
                     track: self.str("track").unwrap_or_default(),
                     place,
@@ -13116,7 +13809,7 @@ impl Node {
                     || src.starts_with("https://")
                     || src.to_ascii_lowercase().ends_with(".html");
                 // a page plays in its own time, from its start
-                let local = t.t - self.num("start", t, 0.0) + self.num("offset", t, 0.0);
+                let local = self.own_time(t, self.num("start", t, 0.0));
                 if self.str("frames").is_none() && page {
                     items.push(Item::Outside {
                         place,
@@ -13131,6 +13824,7 @@ impl Node {
                 } else if let Some(frames) = self.str("frames") {
                     let n = (local * t.fps + 1e-6).floor().max(0.0) as i64;
                     items.push(Item::Image {
+                        log: Default::default(),
                         place,
                         w: self.num("w", t, 100.0),
                         h: self.num("h", t, 100.0),
@@ -13172,30 +13866,30 @@ impl Node {
             }),
             Kind::Row | Kind::Column => {
                 let (slots, [w, h]) = self.laid(t, cx);
-                let (s, c) = place.rotate.to_radians().sin_cos();
-                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
-                // its box from (0, 0), which `clip` keeps its children inside (CSS overflow: hidden), turned and scaled
-                // about its origin (a share of its box: CSS transform-origin), its centre where it is placed
-                let (ox, oy) = (
-                    self.num("originX", t, 0.5) * w,
-                    self.num("originY", t, 0.5) * h,
-                );
+                let anchored = place.anchor_x.is_some() || place.anchor_y.is_some();
+                // A proportional origin changes only the pivot. Move its destination by the
+                // same offset from the centre to keep the layout in place at rest.
+                let mut layout = place;
+                if !anchored {
+                    let ox = self.num("originX", t, 0.5) * w;
+                    let oy = self.num("originY", t, 0.5) * h;
+                    layout.x = place.x + ox - w / 2.;
+                    layout.y = place.y + oy - h / 2.;
+                    layout.anchor_x = Some(ox);
+                    layout.anchor_y = Some(oy);
+                }
+                let shadows = self.shadows();
+                let clip = self.bool("clip");
+                let child_clip = clip && shadows.is_some();
+                let radii = || self.corners(t).unwrap_or([self.num("radius", t, 0.0); 4]);
                 items.push(Item::Push {
-                    matrix: [
-                        c * kx,
-                        s * kx,
-                        -s * ky,
-                        c * ky,
-                        place.x + ox - w / 2.0 - (c * kx * ox - s * ky * oy),
-                        place.y + oy - h / 2.0 - (s * kx * ox + c * ky * oy),
-                    ],
+                    matrix: crate::placed(&layout, w, h).as_coeffs(),
                     opacity: place.opacity,
-                    clip: self.bool("clip").then_some([w, h]),
-                    corners: self
-                        .bool("clip")
-                        .then(|| self.corners(t).unwrap_or([self.num("radius", t, 0.0); 4])),
+                    clip: (clip && !child_clip).then_some([w, h]),
+                    corners: (clip && !child_clip).then(radii),
                     grade: None,
                     blend: Default::default(),
+                    blend_space: None,
                     mask: None,
                     streak: None,
                     blur: 0.0,
@@ -13204,7 +13898,7 @@ impl Node {
                     displace: None,
                 });
                 let (fill, stroke) = (self.color("fill", t), self.color("stroke", t));
-                if fill.is_some() || stroke.is_some() {
+                if fill.is_some() || stroke.is_some() || shadows.is_some() {
                     items.push(Item::Box {
                         place: crate::scene::Place {
                             x: w / 2.0,
@@ -13221,47 +13915,39 @@ impl Node {
                         h,
                         radius: self.num("radius", t, 0.0),
                         corners: self.corners(t),
+                        shadows,
                         fill,
                         stroke,
                         stroke_width: self.num("strokeWidth", t, 0.0),
                     });
+                }
+                if child_clip {
+                    items.push(box_shadow::layer(1.0, Some(([w, h], radii()))));
                 }
                 for (ch, [dx, dy]) in slots {
                     let at = At {
                         dx: dx + w / 2.0,
                         dy: dy + h / 2.0,
                         cam: None,
-                        cam_prev: None,
+                        exposure: None,
                         ..t
                     };
                     contents(std::slice::from_ref(ch), at, false, cx, items);
                 }
+                if child_clip {
+                    items.push(Item::Pop);
+                }
                 items.push(Item::Pop);
+                if anchored {
+                    return [
+                        place.anchor_x.unwrap_or(w / 2.),
+                        place.anchor_y.unwrap_or(h / 2.),
+                    ];
+                }
             }
             Kind::Group => {
-                // a group's own time: nothing outside [start, start + duration), its children at
-                // (t − start) · speed + offset
-                let start = self.num("start", t, 0.0);
-                if t.t < start || t.t >= start + self.num("duration", t, f64::INFINITY) {
-                    return;
-                }
-                let inner_t = self.own_time(t, start);
-                let fps = self.num("fps", t, 0.0);
-                let (inner_t, inner_fps) = if fps > 0.0 {
-                    let rate = Rate::from_f64(fps);
-                    (on_frame(rate, inner_t), rate.fps())
-                } else {
-                    (inner_t, t.fps)
-                };
-                // a group places its children: T(x, y) · R · S, its opacity over all of them as one
-                let (s, c) = place.rotate.to_radians().sin_cos();
-                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
-                let blend = match self.str_at("blend", t.t).as_deref() {
-                    Some("multiply") => LayerBlend::Multiply,
-                    Some("screen") => LayerBlend::Screen,
-                    Some("add") => LayerBlend::Add,
-                    _ => LayerBlend::Normal,
-                };
+                let local = self.group_time(t);
+                let blend = self.layer_blend(t);
                 let mask = match self.str("mask").as_deref() {
                     Some("alpha") => Some(MaskMode::Alpha),
                     Some("luma") => Some(MaskMode::Luma),
@@ -13269,18 +13955,17 @@ impl Node {
                     Some("displace") => Some(MaskMode::Displace),
                     _ => None,
                 };
-                let clip = self
-                    .bool("clip")
-                    .then(|| [self.num("w", t, 0.0), self.num("h", t, 0.0)]);
+                let size = [self.num("w", t, 0.0), self.num("h", t, 0.0)];
+                let clip = self.bool("clip").then_some(size);
                 // a group that is not placed itself (no x, y, z, rotate or scale) is only a container of time, mask
                 // or blend: what it holds is still seen by the camera outside it
                 let through = t.cam.filter(|_| !self.placed());
                 let matrix = if through.is_some() {
                     [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
                 } else {
-                    [c * kx, s * kx, -s * ky, c * ky, place.x, place.y]
+                    crate::placed(&place, 0., 0.).as_coeffs()
                 };
-                let warp = if projected {
+                let warp = if projected || self.screen_layer() {
                     None
                 } else {
                     turned(
@@ -13289,6 +13974,7 @@ impl Node {
                         self.num("perspective", t, 0.0),
                         self.num("originZ", t, 0.0),
                     )
+                    .map(|h| around_anchor(h, place))
                 };
                 items.push(Item::Push {
                     matrix,
@@ -13298,9 +13984,15 @@ impl Node {
                         place.opacity
                     },
                     clip,
-                    corners: None,
+                    corners: clip
+                        .and_then(|_| self.prop("radius").map(|_| [self.num("radius", t, 0.); 4])),
                     grade: None,
                     blend,
+                    blend_space: match self.prop(SRGB) {
+                        Some(Param::Fixed(Value::Bool(true))) => Some(BlendSpace::Srgb),
+                        Some(Param::Fixed(Value::Bool(false))) => Some(BlendSpace::Linear),
+                        _ => None,
+                    },
                     mask,
                     streak: None,
                     blur: 0.0,
@@ -13310,14 +14002,18 @@ impl Node {
                         .then(|| [self.num("displaceX", t, 0.0), self.num("displaceY", t, 0.0)]),
                 });
                 let inner = At {
-                    t: inner_t,
-                    fps: inner_fps,
+                    t: local.t,
+                    fps: local.fps,
                     dx: 0.0,
                     dy: 0.0,
+                    size: if size.iter().all(|d| d.is_finite() && *d > 0.0) {
+                        size
+                    } else {
+                        t.size
+                    },
                     cam: through,
-                    cam_prev: through.and(t.cam_prev),
                     // seen through, its scaleZ stretches the depth of what it holds; placed, they are drawn flat
-                    depth: through.and(self.stretched(t).depth),
+                    depth: through.and(local.depth),
                     ..t
                 };
                 contents(&self.children, inner, mask.is_some(), cx, items);
@@ -13326,17 +14022,16 @@ impl Node {
             Kind::Instances => {
                 // its node at each particle living at t, around its place; each copy reads its particle's index as `i`
                 let (Some(points), Some(of)) = (self.children.first(), self.children.get(1)) else {
-                    return;
+                    return [0.; 2];
                 };
-                let (s, c) = place.rotate.to_radians().sin_cos();
-                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
                 items.push(Item::Push {
-                    matrix: [c * kx, s * kx, -s * ky, c * ky, place.x, place.y],
+                    matrix: crate::placed(&place, 0., 0.).as_coeffs(),
                     opacity: place.opacity,
                     clip: None,
                     corners: None,
                     grade: None,
                     blend: Default::default(),
+                    blend_space: None,
                     mask: None,
                     streak: None,
                     blur: 0.0,
@@ -13346,35 +14041,59 @@ impl Node {
                 });
                 let scale = self.num("scale", t, 1.0);
                 let shrink = self.bool("shrink");
+                let align = self.str("align").as_deref() == Some("velocity");
                 for p in particles(points, t, cx.paths) {
-                    let k = scale * if shrink { 1.0 - p.age / p.life } else { 1.0 };
-                    items.push(Item::Push {
-                        matrix: [k, 0.0, 0.0, k, p.x, p.y],
-                        opacity: 1.0,
-                        clip: None,
-                        corners: None,
-                        grade: None,
-                        blend: Default::default(),
-                        mask: None,
-                        streak: None,
-                        blur: 0.0,
-                        warp: None,
-                        filter: None,
-                        displace: None,
-                    });
                     // its copy reads where the particle was born as `p.x`, `p.y`
                     let was = UNIT.with(|c| {
                         c.replace(Some(UnitNow {
                             text: String::new(),
-                            info: [p.born[0], p.born[1], 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                            info: [
+                                p.born[0], p.born[1], 0., 0., 0., 0., 0., 0., p.age, p.life, p.vx,
+                                p.vy,
+                            ],
                             source: None,
                         }))
+                    });
+                    let age = p.age / p.life;
+                    let at = At {
+                        t: age,
+                        i: p.index as f64,
+                        ..t
+                    };
+                    let k = scale
+                        * p.size
+                        * self.num("scaleOverLife", at, 1.)
+                        * if shrink { 1. - age } else { 1. };
+                    let moving = p.vx != 0. || p.vy != 0.;
+                    let matrix = if align && moving {
+                        let speed = p.vx.hypot(p.vy);
+                        let (x, y) = (p.vx / speed * k, p.vy / speed * k);
+                        [x, y, -y, x, p.x, p.y]
+                    } else {
+                        [k, 0., 0., k, p.x, p.y]
+                    };
+                    let streak = t.exposure.and_then(|e| e.particle(p.vx, p.vy));
+                    items.push(Item::Push {
+                        matrix,
+                        opacity: self.num("opacityOverLife", at, 1.).clamp(0., 1.),
+                        clip: None,
+                        corners: None,
+                        grade: None,
+                        blend: Default::default(),
+                        blend_space: None,
+                        mask: None,
+                        streak,
+                        blur: 0.0,
+                        warp: None,
+                        filter: None,
+                        displace: None,
                     });
                     of.paint(
                         At {
                             i: p.index as f64,
                             dx: 0.0,
                             dy: 0.0,
+                            exposure: None,
                             cam: None,
                             ..t
                         },
@@ -13393,17 +14112,16 @@ impl Node {
                     .split_first()
                     .filter(|(s, _)| s.kind == Kind::Text)
                 else {
-                    return;
+                    return [0.; 2];
                 };
-                let (s0, c0) = place.rotate.to_radians().sin_cos();
-                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
                 items.push(Item::Push {
-                    matrix: [c0 * kx, s0 * kx, -s0 * ky, c0 * ky, place.x, place.y],
+                    matrix: crate::placed(&place, 0., 0.).as_coeffs(),
                     opacity: place.opacity,
                     clip: None,
                     corners: None,
                     grade: None,
                     blend: Default::default(),
+                    blend_space: None,
                     mask: None,
                     streak: None,
                     blur: 0.0,
@@ -13448,7 +14166,7 @@ impl Node {
                         _ => bw / 2.0,
                     };
                     let first = runs.first().map_or(0.0, |u| u.at[1] + u.at[3] / 2.0);
-                    (path_offset * flat.length() - anchor, first, flat)
+                    (path_offset.distance(flat.length()) - anchor, first, flat)
                 });
                 for (k, u) in runs.into_iter().enumerate() {
                     let [x, y, w, h] = u.at;
@@ -13459,7 +14177,10 @@ impl Node {
                             };
                             kurbo::Affine::translate(p.to_vec2())
                                 * kurbo::Affine::rotate(turn)
-                                * kurbo::Affine::translate((0.0, y + h / 2.0 - first - 0.35 * size))
+                                * kurbo::Affine::translate((
+                                    0.0,
+                                    y + h / 2.0 - first - 0.35 * size + path_offset.shift,
+                                ))
                         }
                         None => kurbo::Affine::translate((ox + x + w / 2.0, oy + y + h / 2.0)),
                     };
@@ -13473,6 +14194,10 @@ impl Node {
                         u.line as f64,
                         u.punct as u8 as f64,
                         u.cjk as u8 as f64,
+                        0.,
+                        0.,
+                        0.,
+                        0.,
                     ];
                     let was = UNIT.with(|c| {
                         c.replace(Some(UnitNow {
@@ -13496,6 +14221,7 @@ impl Node {
                         corners: None,
                         grade: None,
                         blend: Default::default(),
+                        blend_space: None,
                         mask: None,
                         streak: None,
                         blur: 0.0,
@@ -13511,49 +14237,9 @@ impl Node {
                 }
                 items.push(Item::Pop);
             }
-            Kind::Repeat => {
-                // copies of its children on a grid around its place; each copy reads its index as `i`
-                let (s, c) = place.rotate.to_radians().sin_cos();
-                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
-                items.push(Item::Push {
-                    matrix: [c * kx, s * kx, -s * ky, c * ky, place.x, place.y],
-                    opacity: place.opacity,
-                    clip: None,
-                    corners: None,
-                    grade: None,
-                    blend: Default::default(),
-                    mask: None,
-                    streak: None,
-                    blur: 0.0,
-                    warp: None,
-                    filter: None,
-                    displace: None,
-                });
-                let count = self.num("count", t, 1.0).round().clamp(0.0, 100_000.0) as usize;
-                let cols =
-                    (self.num("columns", t, count as f64).round() as usize).clamp(1, count.max(1));
-                let rows = count.div_ceil(cols);
-                let (gx, gy) = (self.num("gap", t, 100.0), self.num("gapY", t, f64::NAN));
-                let gy = if gy.is_nan() { gx } else { gy };
-                for n in 0..count {
-                    let (col, row) = ((n % cols) as f64, (n / cols) as f64);
-                    let at = At {
-                        t: t.t,
-                        i: n as f64,
-                        // what `p.n` reads in a copy's `(t, p) => …` (a split text inside sets its own)
-                        unit: [n as f64, count as f64],
-                        dx: (col - (cols as f64 - 1.0) / 2.0) * gx,
-                        dy: (row - (rows as f64 - 1.0) / 2.0) * gy,
-                        cam: None,
-                        ..t
-                    };
-                    for ch in &self.children {
-                        ch.paint(at, cx, items);
-                    }
-                }
-                items.push(Item::Pop);
-            }
+            Kind::Repeat => self.repeat(place, t, cx, items),
         }
+        [place.anchor_x.unwrap_or(0.), place.anchor_y.unwrap_or(0.)]
     }
 }
 
@@ -13566,11 +14252,16 @@ pub struct Particle {
     pub y: f64,
     /// where it was born, which a copy of an `<Instances>` reads as `p.x`, `p.y`
     pub born: [f64; 2],
+    /// Final velocity in local px/s, including the Solver's forces.
+    pub vx: f64,
+    pub vy: f64,
+    /// Scale multiplier picked once at birth.
+    pub size: f64,
     pub age: f64,
     pub life: f64,
 }
 
-/// At most this many particles live at once: the oldest are let go first.
+/// Keep the newest candidates before testing each lifetime at birth.
 const PARTICLES: usize = 10_000;
 
 /// The particles an `<Emitter>`, or a `<Solver>` over one, has living at `t`, oldest first. Each is born at
@@ -13589,31 +14280,25 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
         Kind::Emitter => (points, 0.0, 0.0),
         _ => return vec![],
     };
-    let start = At { t: 0.0, ..t };
-    let rate = emitter.num("rate", start, 10.0);
-    if rate <= 0.0 || t.t < 0.0 {
+    let Some(window) = particle_limit::Window::new(emitter, t) else {
         return vec![];
-    }
-    let seed = emitter.num("seed", start, 0.0).round() as i64 as u64;
-    let rand = |n: usize, k: u64| mix64(seed.wrapping_mul(0x1000_0001) ^ ((n as u64) << 3 | k));
+    };
+    let rate = window.rate;
+    let seed = window.seed;
+    let rand = |n, k| particle_forces::draw(seed, n, k);
+    let forces = particle_forces::Forces::new(points, t, gravity, drag);
+    let mut launches = Vec::new();
     // with a path, each is born on its area or its edge as the path is at that birth
     let from = emitter.children.first().map(|shape| {
         let on_edge = emitter.str("on").as_deref() == Some("edge");
         (shape, on_edge, HashMap::<u64, Flat>::new())
     });
     let mut from = from;
-    let newest = (t.t * rate).floor() as usize;
-    // a particle lives `life` seconds from its birth, read then; none older than the longest life is looked at
-    let longest = emitter
-        .num("life", t, 2.0)
-        .max(emitter.num("life", start, 2.0));
-    let oldest = ((t.t - longest) * rate).floor().max(0.0) as usize;
-    let first = oldest.max((newest + 1).saturating_sub(PARTICLES));
     let mut out = vec![];
-    for n in first..=newest {
+    for n in window.candidates() {
         let born = n as f64 / rate;
         let at = At { t: born, ..t };
-        let life = emitter.num("life", at, 2.0);
+        let life = particle_forces::life(emitter, at, seed, n);
         let age = t.t - born;
         if age < 0.0 || age >= life {
             continue;
@@ -13628,8 +14313,7 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
                         cam: None,
                         ..at
                     };
-                    let (path, key) = shape.geometry(shape_at, paths);
-                    let m = crate::placed(&shape.place(shape_at), 0.0, 0.0);
+                    let (path, key, m) = shape.placed_geometry(shape_at, paths);
                     let mut k = vec![key];
                     k.extend(m.as_coeffs().map(f64::to_bits));
                     let births = births
@@ -13650,27 +14334,53 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
         };
         let angle =
             emitter.num("angle", at, -90.0) + (rand(n, 0) - 0.5) * emitter.num("spread", at, 30.0);
-        let speed = emitter.num("speed", at, 200.0) * (0.5 + 0.5 * rand(n, 1));
+        let speed = emitter.num("speed", at, 200.0)
+            * if emitter.prop("speedVariance").is_some() {
+                particle_forces::factor(emitter, "speedVariance", at, seed, n, 1)
+            } else {
+                0.5 + 0.5 * rand(n, 1)
+            };
         let (sn, cs) = angle.to_radians().sin_cos();
         let (vx, vy) = (cs * speed, sn * speed);
+        if forces.is_some() {
+            launches.push(kurbo::Vec2::new(vx, vy));
+        }
         // how far a unit of starting speed carries it after `age`, slowed by drag
-        let (carry, fall) = if drag < 1e-9 {
-            (age, age * age / 2.0)
+        let (decay, carry, fall) = if drag < 1e-9 {
+            (1., age, age * age / 2.0)
         } else {
-            let e = (1.0 - (-drag * age).exp()) / drag;
-            (e, (age - e) / drag)
+            let decay = (-drag * age).exp();
+            let e = (1.0 - decay) / drag;
+            (decay, e, (age - e) / drag)
         };
         out.push(Particle {
             index: n,
             x: bx + vx * carry,
             y: by + vy * carry + gravity * fall,
             born: [bx, by],
+            vx: vx * decay,
+            vy: vy * decay + gravity * carry,
+            size: particle_forces::factor(emitter, "sizeVariance", at, seed, n, 4),
             age,
             life,
         });
     }
+    let mut history = wind::History::default();
     if points.kind == Kind::Solver && points.prop("wind").is_some() {
-        wind::apply(points, t, rate, drag, &mut out);
+        let record = forces.as_ref().is_some_and(|f| f.target.is_some());
+        wind::apply(
+            points,
+            t,
+            rate,
+            drag,
+            &mut out,
+            record.then_some(&mut history),
+        );
+    }
+    if let Some(forces) = forces {
+        for (p, launch) in out.iter_mut().zip(launches) {
+            forces.apply(p, launch, seed, rate, &history);
+        }
     }
     out
 }
@@ -13683,7 +14393,7 @@ mod wind {
     use crate::time::{TICKS, ticks};
     use std::cell::Cell;
 
-    const HZ: i64 = 120;
+    pub(super) const HZ: i64 = 120;
     const STEP: i64 = TICKS / HZ;
     // Keep eight seconds per drawing thread. Longer flights stream through the same integrator.
     const KEEP: usize = 8 * HZ as usize;
@@ -13696,10 +14406,10 @@ mod wind {
     }
 
     /// Exact travel under constant drag and acceleration over one step.
-    struct Motion {
-        decay: f64,
-        carry: f64,
-        fall: f64,
+    pub(super) struct Motion {
+        pub decay: f64,
+        pub carry: f64,
+        pub fall: f64,
     }
 
     fn carry(drag: f64, dt: f64) -> f64 {
@@ -13712,7 +14422,10 @@ mod wind {
 
     impl Motion {
         fn new(drag: f64) -> Self {
-            let dt = 1.0 / HZ as f64;
+            Self::over(drag, 1.0 / HZ as f64)
+        }
+
+        pub(super) fn over(drag: f64, dt: f64) -> Self {
             let carry = carry(drag, dt);
             let fall = if drag < 1e-9 {
                 dt * dt / 2.0
@@ -13780,7 +14493,34 @@ mod wind {
         birth / STEP + i64::from(birth % STEP != 0)
     }
 
-    pub(super) fn apply(solver: &Node, at: At, rate: f64, drag: f64, particles: &mut [Particle]) {
+    /// Only a position-dependent force needs intermediate gust displacements.
+    #[derive(Default)]
+    pub(super) struct History {
+        origin: i64,
+        states: Vec<State>,
+    }
+
+    impl History {
+        pub(super) fn displacement(&self, birth: f64, time: f64, drag: f64) -> f64 {
+            let start = ticks(birth).saturating_add(STEP - 1) / STEP;
+            let end = ticks(time) / STEP;
+            if self.states.is_empty() || end <= start {
+                return 0.;
+            }
+            let initial = self.states[(start - self.origin) as usize];
+            let now = self.states[(end - self.origin) as usize];
+            now.x - initial.x - initial.v * carry(drag, (end - start) as f64 / HZ as f64)
+        }
+    }
+
+    pub(super) fn apply(
+        solver: &Node,
+        at: At,
+        rate: f64,
+        drag: f64,
+        particles: &mut [Particle],
+        mut history: Option<&mut History>,
+    ) {
         let Some(first) = particles.first() else {
             return;
         };
@@ -13797,6 +14537,10 @@ mod wind {
         track.start(origin, drag);
         let mut step = origin;
         let mut state = State::default();
+        if let Some(h) = &mut history {
+            h.origin = origin;
+            h.states.push(state);
+        }
         let mut births = Vec::with_capacity(particles.len());
         let mut advance = |until: i64| {
             while step < until {
@@ -13809,6 +14553,9 @@ mod wind {
                     0.0,
                 );
                 state = track.next(&motion, step, state, if a.is_finite() { a } else { 0.0 });
+                if let Some(h) = &mut history {
+                    h.states.push(state);
+                }
                 step += 1;
             }
             state
@@ -13825,6 +14572,8 @@ mod wind {
                 // velocity would have covered under drag, without any further wind. Remove both.
                 let age = (end - start) as f64 / HZ as f64;
                 p.x += now.x - birth.x - birth.v * carry(drag, age);
+                let decay = if drag < 1e-9 { 1. } else { (-drag * age).exp() };
+                p.vx += now.v - birth.v * decay;
             }
         }
     }
@@ -13854,42 +14603,35 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
     // flat, the whole group is moved, turned and zoomed about the frame's centre
     let flat = filming(children, inner).and_then(|c| {
         let cam = camera(c, children, inner);
+        // Sample the same camera even at a cut.
+        inner.exposure = (cam.shutter > 0. && inner.fps > 0.).then(|| {
+            let seconds = cam.shutter / 360. / inner.fps;
+            let before = camera(
+                c,
+                children,
+                At {
+                    t: inner.t - seconds,
+                    ..inner
+                },
+            );
+            cam.exposure(before, seconds)
+        });
         if cam.lens > 0.0 {
             inner.cam = Some(cam);
-            // the shutter opened a moment ago on this same camera, never on the one filming then (a cut does not smear)
-            inner.cam_prev = (cam.shutter > 0.0).then(|| {
-                camera(
-                    c,
-                    children,
-                    At {
-                        t: inner.t - cam.shutter / 360.0 / inner.fps,
-                        ..inner
-                    },
-                )
-            });
             None
         } else {
             Some(cam)
         }
     });
     if let Some(cam) = flat {
-        let (s, c) = (-cam.roll).to_radians().sin_cos();
-        let (cs, sn) = (c * cam.zoom, s * cam.zoom);
-        let [w, h] = inner.size;
         items.push(Item::Push {
-            matrix: [
-                cs,
-                sn,
-                -sn,
-                cs,
-                w / 2.0 - (cs * cam.x - sn * cam.y),
-                h / 2.0 - (sn * cam.x + cs * cam.y),
-            ],
+            matrix: cam.flat().as_coeffs(),
             opacity: 1.0,
             clip: None,
             corners: None,
             grade: None,
             blend: Default::default(),
+            blend_space: None,
             mask: None,
             streak: None,
             blur: 0.0,
@@ -13901,7 +14643,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
     // depth orders what has it (nearer over farther), the rest keep their order; under a perspective camera an
     // element in front comes after every depth and a fixed one after that, and a line in depth is ordered piece by
     // piece (unless this is the inside of one piece already being drawn)
-    let deep = inner.cam.is_some() && PIECE.with(|c| c.get()).is_none();
+    let whole = PIECE.with(|c| c.get()).is_none();
     let mut order: Vec<(usize, &Node, Option<usize>)> = vec![];
     let mut keys: Vec<(u8, i64, usize, usize)> = vec![];
     let mut any = false;
@@ -13909,9 +14651,11 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
         if !c.drawn(inner) {
             continue;
         }
+        let inner = c.view(inner, flat);
+        let deep = inner.cam.is_some() && whole;
         let class = if !deep {
             0
-        } else if c.bool("fixed") {
+        } else if c.fixed() {
             2
         } else if c.in_front(inner) {
             1
@@ -13958,6 +14702,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             corners: None,
             grade: (!filter).then(|| g.grade(inner)),
             blend: Default::default(),
+            blend_space: None,
             mask: None,
             streak: None,
             blur: if filter {
@@ -13975,6 +14720,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
         });
     }
     for (n, ch, piece) in order {
+        let inner = ch.view(inner, flat);
         if ch.kind == Kind::Grade && !ch.children.is_empty() {
             // what is behind its shapes (all drawn so far where this container is laid), copied in, graded and
             // blurred, and shown through the shapes' alpha
@@ -13985,6 +14731,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 corners: None,
                 grade: Some(ch.grade(inner)),
                 blend: Default::default(),
+                blend_space: None,
                 mask: Some(MaskMode::Alpha),
                 streak: None,
                 blur: ch.num("blur", inner, 0.0).max(0.0),
@@ -14005,7 +14752,11 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             continue;
         }
         let mask = n == 0 && masked;
-        let streak = (!mask).then(|| ch.streak(inner)).flatten();
+        let mut inner = inner;
+        if mask {
+            inner.exposure = None;
+        }
+        let streak = (!mask).then(|| ch.motion(&mut inner)).flatten();
         let blur = ch.blur(inner, flat);
         let layer = streak.is_some() || blur > 0.0;
         if layer {
@@ -14016,6 +14767,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 corners: None,
                 grade: None,
                 blend: Default::default(),
+                blend_space: None,
                 mask: None,
                 streak,
                 blur,
@@ -14025,10 +14777,10 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             });
         }
         // a fixed element is drawn where it is on the frame: the flat camera's move undone for it
-        let undo = flat.filter(|_| ch.bool("fixed")).map(|cam| {
+        let undo = flat.filter(|_| ch.fixed()).map(|cam| {
             let (s, c) = cam.roll.to_radians().sin_cos();
             let (cs, sn) = (c / cam.zoom.max(1e-9), s / cam.zoom.max(1e-9));
-            let [w, h] = inner.size;
+            let [w, h] = cam.frame;
             let (ex, ey) = (
                 cam.x - (cs * w - sn * h) / 2.0,
                 cam.y - (sn * w + cs * h) / 2.0,
@@ -14043,6 +14795,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 corners: None,
                 grade: None,
                 blend: Default::default(),
+                blend_space: None,
                 mask: None,
                 streak: None,
                 blur: 0.0,
@@ -14060,7 +14813,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
         let own_plane = ch.kind != Kind::Group
             || (ch.placed()
                 && !ch.props.contains_key("perspective")
-                && !ch.props.contains_key("originZ"));
+                && (ch.bool("threeD") || !ch.props.contains_key("originZ")));
         let (rx, ry) = if own_plane && inner.cam.is_some() {
             (ch.num("rotateX", inner, 0.), ch.num("rotateY", inner, 0.))
         } else {
@@ -14072,7 +14825,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             (c.turned() || angled)
                 && !FACING.with(|f| f.get())
                 && piece.is_none()
-                && !ch.bool("fixed")
+                && !ch.fixed()
                 && ch.points().is_none()
                 && !matches!(ch.kind, Kind::Camera | Kind::Null | Kind::Audio)
                 && (ch.kind != Kind::Group || ch.placed())
@@ -14080,7 +14833,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
         match plane {
             Some(cam) => {
                 let [x, y, z] = ch.world(inner);
-                let (sx, sy, s, seen) = cam.project(x, y, z, inner.size);
+                let (sx, sy, s, seen) = cam.project(x, y, z);
                 if seen > 0.0 && s > 0.0 {
                     // the flat layer: the element at the scale its centre is seen, its centre where it is seen
                     let m = kurbo::Affine::translate((sx, sy))
@@ -14091,10 +14844,29 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                         // before applying the actual (noncommuting) chain to the two axes.
                         let axis = |v| ch.parent_vector(inner, tilt_plane(spin(v, -roll), rx, ry));
                         let (u, v) = (axis([1., 0., 0.]), axis([0., 1., 0.]));
-                        let origin = [0, 1, 2].map(|i| [x, y, z][i] - x * u[i] - y * v[i]);
-                        cam.plane_through(origin, u, v, inner.size)
+                        // Translate to the pivot, turn and translate back. The pivot
+                        // offset is in the layer's parent space, before the parent chain.
+                        let oz = ch.num("originZ", inner, 0.);
+                        let normal = tilt_plane([0., 0., oz], rx, ry);
+                        let mut shift = [-normal[0], -normal[1], oz - normal[2]];
+                        let mut parent = ch.parent.as_deref();
+                        while let Some(up) = parent {
+                            let s = up.num("scale", inner, 1.);
+                            shift = up.turn_vector(
+                                inner,
+                                [
+                                    shift[0] * s,
+                                    shift[1] * s,
+                                    shift[2] * s * up.num("scaleZ", inner, 1.),
+                                ],
+                            );
+                            parent = up.parent.as_deref();
+                        }
+                        let origin =
+                            [0, 1, 2].map(|i| [x, y, z][i] + shift[i] - x * u[i] - y * v[i]);
+                        cam.plane_through(origin, u, v)
                     } else {
-                        cam.plane(z, inner.size)
+                        cam.plane(z)
                     };
                     let mi = m.inverse().as_coeffs();
                     let mi = [mi[0], mi[2], mi[4], mi[1], mi[3], mi[5], 0.0, 0.0, 1.0];
@@ -14111,6 +14883,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                         corners: None,
                         grade: None,
                         blend: Default::default(),
+                        blend_space: None,
                         mask: None,
                         streak: None,
                         blur: 0.0,
@@ -14118,11 +14891,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                         filter: None,
                         displace: None,
                     });
-                    let flat = At {
-                        cam: None,
-                        cam_prev: None,
-                        ..inner
-                    };
+                    let flat = At { cam: None, ..inner };
                     ch.paint_plane(flat, cx, items, own_plane);
                     items.push(Item::Pop);
                 }
@@ -14145,6 +14914,20 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
     if flat.is_some() {
         items.push(Item::Pop);
     }
+}
+
+/// A group's matrix already places its anchor. Apply its local perspective about that same
+/// point by conjugating the warp with the translation to the anchor.
+fn around_anchor(mut h: [f64; 9], place: Place) -> [f64; 9] {
+    let (x, y) = (place.anchor_x.unwrap_or(0.), place.anchor_y.unwrap_or(0.));
+    for row in h.chunks_exact_mut(3) {
+        row[2] -= x * row[0] + y * row[1];
+    }
+    for col in 0..3 {
+        h[col] += x * h[6 + col];
+        h[3 + col] += y * h[6 + col];
+    }
+    h
 }
 
 /// A plane turned in depth about its origin and seen in perspective, as a projective map of the plane (row by row):
@@ -14234,13 +15017,10 @@ fn stroke_outline(seen: &[(f64, f64, f64)]) -> BezPath {
 
 /// the camera filming a container at `t` (its own time): the last one whose `start` .. `start + duration` holds `t`
 fn filming(children: &[Node], t: At) -> Option<&Node> {
-    children.iter().rev().find(|c| {
-        let start = c.num("start", t, 0.0);
-        c.kind == Kind::Camera
-            && c.drawn(t)
-            && t.t + 1e-9 >= start
-            && t.t + 1e-9 < start + c.num("duration", t, f64::INFINITY)
-    })
+    children
+        .iter()
+        .rev()
+        .find(|c| c.kind == Kind::Camera && c.drawn(t))
 }
 
 /// The centre of the element `"@id"` names among `siblings`, in their container, carried by what it follows.
@@ -14286,7 +15066,8 @@ fn camera(c: &Node, siblings: &[Node], t: At) -> Cam {
         roll += c.parent_turn(t).0;
     }
     let lens = c.num("lens", t, 0.0);
-    Cam {
+    let mut cam = Cam {
+        frame: t.size,
         x: eye[0],
         y: eye[1],
         // the depth that is life size, `lens` ahead of the eye
@@ -14303,7 +15084,23 @@ fn camera(c: &Node, siblings: &[Node], t: At) -> Cam {
         // in focus: `focusDistance` ahead of the eye along its view axis (default `lens`: life size), as a depth
         focus: eye[2] - c.num("focusDistance", t, lens),
         axes,
+    };
+    if let Some(Param::Fixed(Value::Str(id))) = c.prop("focusOn")
+        && let Some([x, y, z]) = within(
+            siblings,
+            id,
+            At {
+                dx: 0.,
+                dy: 0.,
+                cam: None,
+                exposure: None,
+                ..t
+            },
+        )
+    {
+        cam.focus = cam.depth_z(x, y, z);
     }
+    cam
 }
 
 /// A `<Shader>` attribute naming one of its uniforms: `u` and a capital, digit or underscore after it (`uSpeed`,
@@ -14410,6 +15207,291 @@ mod tests {
 
     fn codes(out: &Output) -> Vec<&'static str> {
         out.diagnostics.iter().map(|d| d.code).collect()
+    }
+
+    #[test]
+    fn frame_times_follow_the_composition_rate() {
+        let src = r##"export default (
+  <Composition id="r" width={640} height={360} duration="90f" fps={30}>
+    <Marker id="cut" at="75f" />
+    <Group id="g" start="30f" duration={"45f"}>
+      <Rect id="box" w={40} h={40} y={90} x={[{at:0,value:20},{at:"30f",value:100}]} fill="#fff" />
+    </Group>
+  </Composition>
+);"##;
+        for (fps, second) in [("30", 1.0), ("60", 0.5), ("29.97", 1.001)] {
+            let out = compile(&src.replace("fps={30}", &format!("fps={{{fps}}}")));
+            assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+            assert!(out.fixed.is_none());
+            let c = out.comp.unwrap();
+            assert_eq!(c.frames(), 90);
+            assert_eq!(c.value_at("g", "start", 0.), Some(second.into()));
+            assert_eq!(c.value_at("g", "duration", 0.), Some(c.time_of(45).into()));
+            let x = |frame| {
+                c.frame(c.time_of(frame))
+                    .items
+                    .iter()
+                    .find_map(|item| match item {
+                        Item::Box { place, .. } => Some(place.x),
+                        _ => None,
+                    })
+            };
+            assert_eq!(x(29), None);
+            assert_eq!(x(30), Some(20.));
+            assert!((x(45).unwrap() - 60.).abs() < 1e-10);
+            assert_eq!(x(60), Some(100.));
+            assert_eq!(x(75), None);
+        }
+        for path in ["g/start", "g/duration", "box/x/keys/1/at"] {
+            let edited = write_back(src, path, 0.75).unwrap();
+            assert_eq!(compile(&edited).errors(), 0, "{edited}");
+        }
+    }
+
+    fn frame_cases(check: impl Fn(&Comp, i64, i64)) {
+        for fps in (1..=120)
+            .map(f64::from)
+            .chain([23.976, 29.97, 59.94, 119.88, 12.5, 29.5, 47.952])
+        {
+            for (a, b) in [
+                (1, 2),
+                (1, 5),
+                (2, 5),
+                (3, 6),
+                (5, 7),
+                (6, 3),
+                (7, 8),
+                (10, 20),
+                (15, 30),
+                (30, 45),
+                (6, 12),
+                (4, 1),
+            ] {
+                let out = compile(&format!(
+                    r##"export default (
+  <Composition id="c" duration="120f" fps={{{fps}}}>
+    <Rect id="r" start="{a}f" duration="{b}f" w={{50}} h={{50}} fill="#fff" />
+    <Text id="t" start="{a}f" text={{[{{at:0,value:"first"}},{{at:"{b}f",value:"second"}}]}}
+      x={{[{{at:0,value:10}},{{at:"{b}f",value:20,ease:"hold"}}]}}
+      y={{{{keys:[{{at:0,value:10}},{{at:"{b}f",value:20,ease:"hold"}}],expr:(value,t)=>value}}}}
+      size={{{{keys:[{{at:0,value:20}},{{at:"4f",value:100,ease:"linear"}}],expr:(value,t)=>value}}}}
+      rotate={{{{keys:[{{at:0,value:10}},{{at:"{b}f",value:20,ease:"hold"}}],expr:(value,t)=>valueAt(t)}}}} />
+    <Group id="g" start="{a}f">
+      <Text id="child" start="{b}f" duration="6f"
+        text={{[{{at:0,value:"inner first"}},{{at:"2f",value:"inner second"}}]}} />
+    </Group>
+  </Composition>
+);"##
+                ));
+                assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+                let c = out.comp.unwrap();
+                assert_eq!(c.frames(), 120);
+                check(&c, a, b);
+            }
+        }
+    }
+
+    #[test]
+    fn frame_windows_exclude_the_end() {
+        frame_cases(|c, a, b| {
+            let visible = |n| !drawn(&c.frame(c.time_of(n))).is_empty();
+            assert_eq!(
+                [a - 1, a, a + b - 1, a + b].map(visible),
+                [false, true, true, false],
+                "{} fps, {a}f + {b}f",
+                c.rate
+            );
+        });
+    }
+
+    #[test]
+    fn frame_keys_switch_at_the_local_frame() {
+        frame_cases(|c, a, b| {
+            let before = c.time_of(a + b) - 1. / TICKS as f64;
+            assert_eq!(c.value_at("t", "rotate", before), Some(10.0.into()));
+            let quarter = c.time_of(a) + c.time_of(1) / 4.;
+            let size = c.value_at("t", "size", quarter).unwrap().as_f64().unwrap();
+            assert!((size - 25.).abs() < 1e-10, "{} fps, {a}f + 0.25f", c.rate);
+            for (n, word, pos) in [
+                (a + b - 1, "first", 10.),
+                (a + b, "second", 20.),
+                (119, "second", 20.),
+            ] {
+                let frame = c.frame(c.time_of(n));
+                let text = frame.items.iter().find_map(|item| match item {
+                    Item::Text { text, place, .. } => {
+                        Some((text.as_str(), place.x, place.y, place.rotate))
+                    }
+                    _ => None,
+                });
+                assert_eq!(
+                    text,
+                    Some((word, pos, pos, pos)),
+                    "{} fps, {a}f + {b}f at {n}",
+                    c.rate
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn nested_frame_windows_and_keys_use_the_group_clock() {
+        frame_cases(|c, a, b| {
+            for (offset, expected) in [
+                (-1, None),
+                (0, Some("inner first")),
+                (1, Some("inner first")),
+                (2, Some("inner second")),
+                (5, Some("inner second")),
+                (6, None),
+            ] {
+                let frame = c.frame(c.time_of(a + b + offset));
+                let text = frame.items.iter().find_map(|item| match item {
+                    Item::Text { text, .. } if text.starts_with("inner") => Some(text.as_str()),
+                    _ => None,
+                });
+                assert_eq!(text, expected, "{} fps, {a}f + {b}f + {offset}f", c.rate);
+            }
+        });
+    }
+
+    #[test]
+    fn frame_keys_preserve_subframes_and_referenced_inputs() {
+        let src = r##"export default (
+  <Composition id="c" duration="120f" fps={30}>
+    <Rect id="source" w={[{at:0,value:10},{at:"3f",value:20,ease:"hold"}]} h={10} fill="#000" />
+    <Rect id="r" start="3f" w={t => prop("source","w") + 1} h={10} fill="#fff"
+      position={[{at:0,value:[0,0]},{at:"6f",value:[20,40],ease:"hold"}]}
+      opacity={[{at:0,value:0},{at:"6f",value:1,ease:"linear"}]}
+      rotate={{keys:[{at:0,value:5},{at:"6f",value:15,ease:"hold"}],expr:(value,t)=>valueAt(t)}} />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let c = out.comp.unwrap();
+        let at = |name, t| c.value_at("r", name, t).unwrap().as_f64().unwrap();
+        assert_eq!(at("w", c.time_of(3)), 21.);
+        assert_eq!(at("x", c.time_of(9) - 1. / TICKS as f64), 0.);
+        assert_eq!(at("x", c.time_of(9)), 20.);
+        assert_eq!(at("rotate", c.time_of(9)), 15.);
+        // Half a frame past the start is one twelfth of this six-frame move.
+        let halfway = (c.time_of(3) + c.time_of(4)) / 2.;
+        assert!((at("opacity", halfway) - 1. / 12.).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_group_with_its_own_rate_holds_until_the_next_frame() {
+        let src = r##"export default (
+  <Composition id="c" duration="120f" fps={30}>
+    <Group id="g" start="3f" duration="6f" fps={30}>
+      <Text id="t" text={[{at:0,value:"first"},{at:"1f",value:"second"}]} />
+    </Group>
+  </Composition>
+);"##;
+        let c = compile(src).comp.unwrap();
+        let before = c.time_of(4) - 1. / TICKS as f64;
+        assert_eq!(c.value_at("t", "text", before), Some("first".into()));
+        assert_eq!(c.value_at("t", "text", c.time_of(4)), Some("second".into()));
+        assert!(!c.frame(c.time_of(8)).items.is_empty());
+        assert!(c.frame(c.time_of(9)).items.is_empty());
+    }
+
+    #[test]
+    fn frame_times_on_specialised_keys_match_seconds() {
+        let src = r##"export default (
+  <Composition id="r" fps={24}>
+    <Text id="t" text={[{at:0,value:"one"},{at:"24f",value:"two"}]} />
+    <Path id="p" d={[{at:0,value:"M0 0 L20 0"},{at:"24f",value:"M0 0 L40 0"}]}
+      fill={[{at:0,value:"#000"},{at:"24f",value:"#fff"}]}
+      position={[{at:0,value:[0,0]},{at:"24f",value:[100,20]}]}
+      opacity={{keys:[{at:0,value:0},{at:"24f",value:1,spring:{bounce:0.3,duration:"24f"}}],expr:(value,t)=>value}} />
+  </Composition>
+);"##;
+        let draw = |source: &str| {
+            let out = compile(source);
+            assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+            let c = out.comp.unwrap();
+            [0., 0.5, 1.].map(|t| format!("{:?}", c.frame(t).items))
+        };
+        assert_eq!(draw(src), draw(&src.replace("\"24f\"", "1")));
+    }
+
+    #[test]
+    fn a_shared_component_counts_frames_in_each_composition() {
+        let out = compile_files("main.tsx", &|p| {
+            let src = match p {
+                "main.tsx" => {
+                    r#"import Bar from "./bar.tsx";
+import Shot from "./shot.tsx";
+export default <Composition id="main" fps={48}><Bar id="a" /><Shot id="s" /></Composition>;"#
+                }
+                "shot.tsx" => {
+                    r#"import Bar from "./bar.tsx";
+export default <Composition id="shot" fps={24}><Bar id="b" /></Composition>;"#
+                }
+                "bar.tsx" => {
+                    r##"export default () => <Rect id="r" w={[{at:0,value:10},{at:"24f",value:110}]} h={20} fill="#fff" />;"##
+                }
+                _ => return None,
+            };
+            Some(src.to_owned())
+        });
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let frame = out.comp.unwrap().frame(0.5);
+        let widths: Vec<_> = frame
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Box { w, .. } => Some(*w),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(widths, [110., 60.]);
+    }
+
+    #[test]
+    fn frame_times_reject_bad_units_and_non_time_values() {
+        for attr in [
+            r#"start="4b""#,
+            r#"duration="-1f""#,
+            r#"start="1.5f""#,
+            r#"start="f""#,
+            r#"duration="99999999f""#,
+            r#"w="30f""#,
+            r#"x={[{at:"NaNf",value:1}]}"#,
+            r#"x={[{at:1,value:"30f"}]}"#,
+            r#"x={[{at:1,value:1},{at:"29f",value:2}]}"#,
+        ] {
+            let src = format!(
+                r#"export default <Composition id="c"><Rect id="r" {attr} /></Composition>;"#
+            );
+            assert!(compile(&src).errors() > 0, "{attr}");
+        }
+        let trim = r#"export default <Composition id="c"><Trim id="t" start="1f"><Path id="p" d="M0 0 L1 1" /></Trim></Composition>;"#;
+        assert_eq!(codes(&compile(trim)), ["wrong-type"]);
+    }
+
+    #[test]
+    fn particle_life_keys_take_fractions_even_when_frames_are_valid_times() {
+        for prop in ["opacityOverLife", "scaleOverLife"] {
+            let src = format!(
+                r##"export default <Composition id="c" fps={{30}}>
+                  <Instances id="copies" {prop}={{[{{at:0,value:1}},{{at:0.5,value:0}}]}}>
+                    <Emitter id="e" />
+                    <Rect id="dot" w={{10}} h={{10}} fill="#fff" />
+                  </Instances>
+                </Composition>;"##
+            );
+            assert_eq!(compile(&src).errors(), 0);
+            let out = compile(&src.replace("at:0.5", r#"at:"15f""#));
+            assert!(
+                out.diagnostics
+                    .iter()
+                    .any(|d| d.param.as_deref() == Some(prop) && d.message.contains("age / life")),
+                "{prop}: {:?}",
+                out.diagnostics
+            );
+        }
     }
 
     #[test]
@@ -16526,8 +17608,8 @@ export default (
                 t: 0.5,
                 ..At::default()
             };
-            let (path, _) = shape.geometry(at, &paths);
-            let births = Flat::new(&(crate::placed(&shape.place(at), 0.0, 0.0) * (*path).clone()));
+            let (path, _, m) = shape.placed_geometry(at, &paths);
+            let births = Flat::new(&(m * (*path).clone()));
             let living = particles(e, at, &paths);
             assert!(living.len() > 500, "{}", living.len());
             for p in &living {
@@ -16630,7 +17712,7 @@ export default (
         let len = |p: &BezPath| p.segments().map(|s| s.arclen(1e-6)).sum::<f64>();
         let ring = kurbo::Circle::new((0.0, 0.0), 10.0).to_path(1e-3);
         // 0.8..1.2 is 0.8..1 and 0..0.2: two pieces, 40% of the length
-        let wrapped = trim_by(&ring, 0.0, 0.4, 0.8, false);
+        let wrapped = trim_by(&ring, 0.0, 0.4, 0.8, false, false);
         assert!((len(&wrapped) / len(&ring) - 0.4).abs() < 1e-3);
         assert_eq!(
             wrapped
@@ -16643,8 +17725,8 @@ export default (
         // a small ring and a big one: along the length the half ends inside the big one; each takes half of both
         let mut two = kurbo::Circle::new((0.0, 0.0), 1.0).to_path(1e-3);
         two.extend(kurbo::Circle::new((50.0, 0.0), 10.0).to_path(1e-3));
-        let along = trim_by(&two, 0.0, 0.5, 0.0, false);
-        let each = trim_by(&two, 0.0, 0.5, 0.0, true);
+        let along = trim_by(&two, 0.0, 0.5, 0.0, false, false);
+        let each = trim_by(&two, 0.0, 0.5, 0.0, true, false);
         assert!((len(&along) / len(&two) - 0.5).abs() < 1e-3);
         assert!((len(&each) / len(&two) - 0.5).abs() < 1e-3);
         let starts = |p: &BezPath| {
@@ -17177,7 +18259,7 @@ export default (
         drop(scope);
         assert!(cam.turned());
         // what it aims at is at the frame's centre, and in focus
-        let (x, y, _, seen) = cam.project(1400.0, 360.0, -300.0, [1280.0, 720.0]);
+        let (x, y, _, seen) = cam.project(1400.0, 360.0, -300.0);
         assert!(
             (x - 640.0).abs() < 1e-6 && (y - 360.0).abs() < 1e-6 && seen == 1.0,
             "{x} {y}"
@@ -17596,6 +18678,123 @@ export default (
             other => panic!("path data, not {other:?}"),
         };
         assert_eq!((width(0), width(1)), (10.0, 40.0));
+    }
+
+    #[test]
+    fn the_incoming_key_selects_the_space_for_solids_and_each_gradient_stop() {
+        let src = r#"export default (
+          <Composition id="film" width={200} height={100} fps={30} duration={5}>
+            <Rect id="r" fill={[
+              {at:"60f",value:"blue",colorSpace:"oklab"},
+              {at:0,value:"red"},
+              {at:3,value:"red"},
+              {at:4,value:"blue",ease:"hold",colorSpace:"lch"}]}
+              stroke={[
+              {at:0,value:"linear-gradient(red 0%, transparent)"},
+              {at:2,value:"linear-gradient(blue 20%, red)",colorSpace:"oklab"}]} />
+            <Text id="t" text="MOGA" color={[
+              {at:0,value:"transparent"}, {at:2,value:"blue",colorSpace:"lch"}]} />
+          </Composition>);"#;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let c = out.comp.unwrap();
+        let fill = |t: f64| c.nodes[0].color("fill", At::from(t)).unwrap();
+        assert_eq!(fill(1.), "rgba(140, 83, 162, 1)");
+        assert_eq!(fill(2.), "rgba(0, 0, 255, 1)");
+        assert_eq!(fill(2.5), "rgba(128, 0, 128, 1)");
+        assert_eq!(fill(3.5), "rgba(255, 0, 0, 1)");
+        let css = c.nodes[0].color("stroke", At::from(1.)).unwrap();
+        let g = crate::paint::Gradient::parse(&css).unwrap();
+        assert_eq!(g.stops[0].0, 0.1);
+        assert_eq!(
+            g.stops[0].1.map(|v| (v * 255.).round() as u8),
+            [140, 83, 162, 255]
+        );
+        assert_eq!(
+            g.stops[1].1.map(|v| (v * 255.).round() as u8),
+            [255, 0, 0, 128]
+        );
+        assert_eq!(
+            c.nodes[1].color("color", At::from(1.)).unwrap(),
+            "rgba(0, 0, 255, 0.5)"
+        );
+        for bad in [r#""oklch""#, "2", r#""lch",colorSpace:"oklab""#] {
+            let out = compile(&src.replace(r#""oklab""#, bad));
+            assert!(
+                out.diagnostics
+                    .iter()
+                    .any(|d| d.code == "bad-keyframe" && d.message.contains("colorSpace")),
+                "{:?}",
+                out.diagnostics
+            );
+        }
+    }
+
+    #[test]
+    fn gradient_keys_move_stops_and_mix_premultiplied_colours() {
+        use crate::paint::Gradient;
+        let out = compile(
+            r##"export default (
+            <Composition id="film" width={200} height={100} fps={30} duration={2}>
+              <Rect id="r" fill={[
+                {at:0,value:"linear-gradient(90deg, red 0%, blue 80%)"},
+                {at:1,value:"linear-gradient(to right, blue 20%, red 100%)"}]}
+                stroke={[
+                {at:0,value:"radial-gradient(circle at 30% 20%, {md.sys.color.primary}, transparent)"},
+                {at:1,value:"radial-gradient(circle at 30% 20%, {md.sys.color.primary}, red)"}]} />
+              <Text id="t" text="MOGA" color={[
+                {at:0,value:"linear-gradient(red, white)"},
+                {at:1,value:"linear-gradient(blue, black)"}]} />
+            </Composition>);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let get = |i: usize, name, t: f64| {
+            let css = comp.nodes[i].color(name, At::from(t)).unwrap();
+            assert!(!css.contains('{'), "{css}");
+            Gradient::parse(&css).unwrap()
+        };
+        let mid = get(0, "fill", 0.5);
+        assert_eq!(
+            mid.stops,
+            [(0.1, [0.5, 0., 0.5, 1.]), (0.9, [0.5, 0., 0.5, 1.])]
+        );
+        assert_eq!(get(0, "fill", -1.).stops[0].0, 0.);
+        assert_eq!(get(0, "fill", 1.5).stops[0].0, 0.2);
+        let stroke = get(0, "stroke", 0.5);
+        assert_eq!(stroke.shape, get(0, "stroke", 0.).shape);
+        assert_eq!(stroke.stops[0], get(0, "stroke", 0.).stops[0]);
+        assert_ne!(stroke.stops[0].1, [0., 0., 0., 1.]);
+        assert_eq!(stroke.stops[1].1, [1., 0., 0., 0.5]);
+        assert_eq!(get(1, "color", 0.25).stops[0].1, [0.75, 0., 0.25, 1.]);
+    }
+
+    #[test]
+    fn incompatible_gradient_keys_explain_what_must_match() {
+        for (other, why) in [
+            ("red", "solid colour"),
+            ("radial-gradient(red, blue)", "kind"),
+            ("linear-gradient(to top, red, blue)", "direction"),
+            ("linear-gradient(red, blue, white)", "number of stops"),
+            ("linear-gradient(red)", "two colours"),
+            ("linear-gradient(red NaN%, blue)", "percentage"),
+        ] {
+            let out = compile(&format!(
+                r#"
+                export default (<Composition id="film" width={{100}} height={{100}} fps={{30}} duration={{2}}>
+                  <Path id="p" d="M0 0L20 0" stroke={{[
+                    {{at:0,value:"linear-gradient(red, blue)"}}, {{at:1,value:"{other}"}}
+                  ]}} />
+                </Composition>);"#
+            ));
+            assert!(
+                out.diagnostics
+                    .iter()
+                    .any(|d| d.code == "bad-gradient" && d.message.contains(why)),
+                "{:#?}",
+                out.diagnostics
+            );
+        }
     }
 
     #[test]
@@ -19112,6 +20311,32 @@ export default (
             ),
             at(r#"<Rect id="r" w={20} h={10} />"#)
         );
+    }
+
+    #[test]
+    fn layer_log_steps_the_switch_and_preset_but_eases_strength() {
+        let src = r#"export default (
+          <Composition id="c" width={100} height={100} fps={24} duration={4}>
+            <Video id="v" src="c.mp4" logEnabled={[{at:0,value:true},{at:2,value:false}]}
+              logPreset={[{at:0,value:"inherit"},{at:1,value:"applelog"}]}
+              logStrength={[{at:0,value:0},{at:2,value:100,ease:"linear"}]} />
+          </Composition>);"#;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        for (at, preset, amount) in [
+            (0.5, None, 0.25),
+            (1., Some("applelog"), 0.5),
+            (2., Some("applelog"), 0.),
+        ] {
+            let frame = comp.frame(at);
+            let Item::Video { log, .. } = &frame.items[0] else {
+                panic!()
+            };
+            assert_eq!(log.preset.as_deref(), preset);
+            assert!((log.strength - amount).abs() < 1e-6);
+        }
+        assert!(compile(&src.replace("applelog", "made-up")).errors() > 0);
     }
 
     #[test]

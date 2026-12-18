@@ -9,10 +9,10 @@ import { rpc } from '../api';
 import { here } from '../scope';
 import { playhead, refresh, tell, timelineComposition } from '../store';
 import type { MenuEntries } from '../ui/menu';
-import { rows } from './timeline-rows';
+import { rows, type RowEdit } from './timeline-rows';
 import { errorWords } from './error-words';
 
-function write(op: string, input: Record<string, unknown>, w = here()) {
+function write(...[op, input, w = here()]: RowEdit<'freeze_frame' | 'set_layers' | 'separate_audio'>) {
   const name = untracked(timelineComposition);
   const v = untracked(rows)?.version;
   if (!name) return;

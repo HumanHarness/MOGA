@@ -1,15 +1,18 @@
 // What the Studio's preview through the engine loads (docs/decisions/gpu-engine.md, "The Studio's preview through the
 // engine"): a composition converted to the engine's source, as an engine export converts it (ops/engine-render.ts), with
 // every file it imports, by path, as the Wasm engine's `loadFiles` reads them.
+import { planTrackMove, planTrackTrim, planSlip } from '../core/tsx-clip-edit.ts';
+import { fpsOf, isTrackTree } from '../core/tsx-tracks.ts';
+import { timeEdit, SAME } from '../core/tsx-time.ts';
+import { valueOf, sourceOf, keyAt } from '../core/tsx-values.ts';
 import { mapSource, type Mapping } from '../core/mapping-input.ts';
 import { tsxReader } from '../core/tsx-reader.ts';
-import { valueOf } from '../core/tsx-values.ts';
 import { findElement } from '../core/tsx-attr.ts';
 import { projectSheet } from './project-fonts.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isTsxPath, printTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
-import type { Compiled } from '../core/types.ts';
+import type { Compiled, Tokens } from '../core/types.ts';
 import { engineSource, type Tune } from './engine-render.ts';
 import { probeMedia } from './media-read.ts';
 import { referenceFile } from './references.ts';
@@ -116,26 +119,66 @@ export function tsxPreview(
   parse: (text: string) => TsxTree,
   tune?: Tune | null,
   read?: (rel: string) => string,
+  own: Tokens = {},
+  theme = 'light',
 ): EngineFiles & { pickable?: Record<string, string> } {
   const file = path.resolve(dir, rel);
   if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || (!read && !fs.existsSync(file)))
     throw coded('composition/missing', { name: path.basename(rel, '.tsx') }, `no TSX composition ${rel}`);
   const got = sourceFiles(file, read ? { root: dir, read } : undefined);
-  const tree = parse(got.files[got.entry]!);
-  const written = writtenTune(tune);
-  if (written) {
-    for (const [id, props] of Object.entries(written)) {
+  let tree = parse(got.files[got.entry]!);
+  const action = tune?.$timeline;
+  if (action) tree = previewTimeline(tree, action);
+  if (tune) {
+    for (const [id, props] of Object.entries(tune)) {
+      if (id === '$timeline' || id === '$token') continue;
       const found = id.includes('/') ? findElement(tree, id) : null;
       const el = found ? ('why' in found ? null : found.el) : findEl(tree.root, id);
       if (!el) continue;
       for (const [prop, value] of Object.entries(props)) {
-        if (value && typeof value === 'object' && '$mapping' in value && 'expected' in value) {
+        if (value && typeof value === 'object' && 'key' in value) {
+          const v = valueOf(el.attrs[prop] ?? '');
+          if (v.kind !== 'keys') {
+            if ('still' in value) el.attrs[prop] = attrSource(value.still);
+            continue;
+          }
+          const edits = Array.isArray(value.key) ? value.key : [value.key];
+          let stops = v.stops.flatMap((s) => {
+            const change = edits.find((e) => Math.abs(e.at - s.at) < SAME);
+            if (!change) return [s];
+            const next = { ...s, at: change.to ?? s.at, value: change.value ?? s.value };
+            return change.copy ? [s, next] : [next];
+          });
+          for (const e of edits) if (e.insert) stops = keyAt(stops, e.at, e.value);
+          stops.sort((a, b) => a.at - b.at);
+          if (!stops.some((s, i) => s.at < 0 || (i > 0 && s.at - stops[i - 1]!.at < SAME))) el.attrs[prop] = sourceOf({ ...v, stops });
+        } else if (value && typeof value === 'object' && '$mapping' in value && 'expected' in value) {
           if ((el.attrs[prop] ?? null) === value.expected) el.attrs[prop] = mapSource(value.$mapping as Mapping);
         } else if (value !== undefined) el.attrs[prop] = attrSource(value);
       }
     }
-    got.files[got.entry] = printTree(tree);
   }
+  // Resolve exact token references only. Keep the original source, imports and expressions intact.
+  let changed = false;
+  const token = tune?.$token;
+  const visit = (nodes: TsxEl[]) => {
+    for (const node of nodes) {
+      for (const [prop, source] of Object.entries(node.attrs)) {
+        const match = /^["'](\{[\w.-]+\})["']$/.exec(source);
+        if (!match) continue;
+        const ref = match[1]!;
+        const item = token?.ref === ref ? token : own[ref.slice(1, -1)];
+        const v = theme === 'dark' ? (item?.dark ?? item?.value) : item?.value;
+        if (typeof v === 'string' || typeof v === 'number') {
+          node.attrs[prop] = attrSource(v);
+          changed = true;
+        }
+      }
+      visit(node.children);
+    }
+  };
+  if (token || Object.keys(own).length) visit(tree.root);
+  if (tune || changed) got.files[got.entry] = printTree(tree);
   const root = tree.root[0];
   const pickable: Record<string, string> = {};
   const walk = (els: TsxEl[]) => {
@@ -146,6 +189,26 @@ export function tsxPreview(
   };
   if (root) walk([root]);
   return { ...got, pickable };
+}
+
+/** Apply the same frame edits as the timeline operations to the disposable preview tree. */
+export function previewTimeline(tree: TsxTree, action: Record<string, unknown>): TsxTree {
+  const { elements, by, edge, track, insert, ripple, edit } = action;
+  if (!Array.isArray(elements) || !elements.every((e) => typeof e === 'string') || typeof by !== 'number' || !Number.isSafeInteger(by)) return tree;
+  if (edit === 'slip') return planSlip(tree, { elements, by }).tree;
+  const seconds = by / fpsOf(tree);
+  const tracks = isTrackTree(tree);
+  if (edit === 'move' && tracks)
+    return planTrackMove(tree, { elements, by, track: typeof track === 'string' ? track : undefined, insert: insert === true }).tree;
+  if (edit === 'trim' && tracks && (edge === 'head' || edge === 'tail'))
+    return planTrackTrim(tree, { elements, by: by + 'f', edge, ripple: ripple === true }).tree;
+  const result =
+    edit === 'move'
+      ? timeEdit(tree, { edit, elements, by: seconds })
+      : edit === 'trim' && (edge === 'head' || edge === 'tail')
+        ? timeEdit(tree, { edit, elements, edge, by: seconds })
+        : null;
+  return result?.ok ? result.tree : tree;
 }
 
 const findEl = (els: TsxEl[], id: string): TsxEl | undefined => {

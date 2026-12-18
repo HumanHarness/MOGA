@@ -3,6 +3,7 @@ test/about.test.ts
 test/account-packages-rpc.test.ts
 test/account-rpc.test.ts
 test/activity.test.ts
+test/agent-search-page.test.ts
 test/agent-surface.test.ts
 test/agent-tools.test.ts
 test/analytics.test.ts
@@ -12,6 +13,7 @@ test/backgrounds.test.ts
 test/bake-compression.test.ts
 test/bake-key.test.ts
 test/bench-gpu.test.ts
+test/bench-tobs.test.ts
 test/beta-rpc.test.ts
 test/beta.test.ts
 test/billing-rpc.test.ts
@@ -186,6 +188,7 @@ test/keyframe-sync.test.ts
 test/kinetic-type.test.ts
 test/labels.test.ts
 test/launch.test.ts
+test/layer-log.test.ts
 test/layer-package.test.ts
 test/ledger.test.ts
 test/library-sort.test.ts
@@ -379,6 +382,7 @@ test/tsx-camera.test.ts
 test/tsx-code.test.ts
 test/tsx-compositions.test.ts
 test/tsx-cut.test.ts
+test/tsx-depth-monkey.test.ts
 test/tsx-edit-elements.test.ts
 test/tsx-edits.test.ts
 test/tsx-elements.test.ts
@@ -397,6 +401,7 @@ test/tsx-notes.test.ts
 test/tsx-open.test.ts
 test/tsx-ops-monkey.test.ts
 test/tsx-paste.test.ts
+test/tsx-project-rules.test.ts
 test/tsx-read.test.ts
 test/tsx-refactor-sync.test.ts
 test/tsx-review.test.ts

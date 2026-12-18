@@ -31,10 +31,21 @@ impl Node {
         let mut node = Some(self);
         while let Some(n) = node {
             for k in [
-                "position", "x", "y", "z", "lens", "rotate", "rotateX", "rotateY", "scale",
+                "motionProgress",
+                "position",
+                "x",
+                "y",
+                "z",
+                "lens",
+                "rotate",
+                "rotateX",
+                "rotateY",
+                "scale",
                 "scaleZ",
             ] {
-                if std::ptr::eq(self, n) && !matches!(k, "position" | "x" | "y" | "z" | "lens") {
+                if std::ptr::eq(self, n)
+                    && !matches!(k, "motionProgress" | "position" | "x" | "y" | "z" | "lens")
+                {
                     continue;
                 }
                 match n.prop(k) {
@@ -43,7 +54,7 @@ impl Node {
                     _ => {}
                 }
             }
-            node = n.parent.as_deref();
+            node = n.placement_source().map(|source| source.as_ref());
         }
         cuts.sort_unstable_by(f64::total_cmp);
         cuts.dedup();

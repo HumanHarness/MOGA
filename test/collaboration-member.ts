@@ -133,7 +133,13 @@ export const until = async (members: Member[], f: () => boolean) => {
   }
 };
 export const ready = async (room: Room, members: Member[], rev: number) => {
-  await until(members, () => room.saved.rev >= rev && members.every((m) => m.sync.state === 'live' && m.sync.status().rev === room.saved.rev));
+  // A batch can involve several rounds of disk writes on every copy. Bound each expected
+  // advance and the final catch-up separately. An extra revision still fails the exact count.
+  while (room.saved.rev < rev) {
+    const current = room.saved.rev;
+    await until(members, () => room.saved.rev > current);
+  }
+  await until(members, () => members.every((m) => m.sync.state === 'live' && m.sync.status().rev === room.saved.rev));
   await Promise.all(members.map((m) => m.sync.idle()));
   assert.equal(room.saved.rev, rev, 'every logical write was accepted once');
 };

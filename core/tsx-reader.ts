@@ -3,7 +3,7 @@
 // browser bundles that load the reader take no Node module with it.
 import type { TsxLines, TsxTree } from './tsx-tree.ts';
 
-export type TsxReader = { tree: (text: string) => TsxTree; lines: (text: string) => TsxLines[] };
+export type TsxReader = { tree: (text: string) => TsxTree; lines: (text: string, focused?: Uint32Array) => TsxLines[] };
 let reader: TsxReader | null = null;
 export function useTsxReader(r: TsxReader | null) {
   reader = r;

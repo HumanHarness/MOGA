@@ -376,6 +376,16 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
     A change invalidates the following steps. Longer flights continue from the last checkpoint. The
     source remains sufficient for an offline render. To freeze a result across changes of solver or platform,
     render the layer to footage with alpha. Check with `cargo test --manifest-path engine/Cargo.toml --lib --test wind`.
+  - **Vary a spray and bend its flight (FR2, DP2, #1939).** Give each birth an independent speed, life and
+    size within the author's ranges. Keep the existing angle, speed and path draws at seed slots 0–2 and use
+    slots 3 and 4 for life and size. Derive each axis of turbulence from its own noise seed. Seeking straight
+    to a frame must give the same living copies, placements and velocities as playing through it. Both attraction
+    and turbulence accelerate the particle in layer space. Sample the force at the start and midpoint of each
+    step from birth, including the particle's displacement from earlier forces and whole wind steps. Use the
+    analytical drag response over the step with the midpoint acceleration. The step is 1/120 s, shortened at
+    the playhead. For a life above 10 s use the smallest whole multiple of that step that fits the lifetime in
+    1,200 steps, chosen at birth so the grid stays put. The limit applies only to these new forces. See
+    [the particle controls](../motion-spec.md#particle-forces-and-variation-in-moga-tsx).
   - The stage-3 nodes inside a layer, which reach the engine's picture passes. `Blur` and `Grade` first (TB6c): each
     takes exactly one picture in `in`, `<Draw>` or the effect before it, written above what takes it, and `<Output>`
     shows `<Draw>` or the last effect of that chain; the engine draws the chain as adjustments of the layer, in order
@@ -583,3 +593,151 @@ why before the drop.
 - Whether a node may feed two consumers (allowed above; Houdini allows it, After Effects' shape groups do not).
 - Whether `order_nodes` should refuse instead of moving an input up when the order would break.
 - Groups of nodes (a collapsed box standing for several, as a component does).
+
+## 12. Proposed — particles and streamlines share one vector field
+
+<a id="vector-field"></a>
+
+_Design for [#1940](https://github.com/HumanHarness/MOGA/issues/1940), FR2 / DP2. Unsupported syntax. No new nodes ship with this decision._
+
+A person changing a swirl should be able to move its particles and redraw its curves by editing one formula.
+Today the person supplies a Path, for example `M420 180 A100 100 0 0 1 320 280`, and must recalculate it when the
+flow or starting point changes. A particle can already fly from an Emitter through a Solver to Instances (§10).
+The proposed layer would share one source of velocities between those particles and a Path.
+
+```tsx
+// Design sketch only. The current compiler rejects this layer.
+<Layer id="vortex" x={0} y={0}>
+  <VectorField id="swirl" vx={(x, y, t) => 180 - y} vy={(x, y, t) => x - 320} />
+  <Emitter id="source" x={420} y={180} speed={0} rate={10} life={2} />
+  <Solver id="flow" in={ref('source')} field={ref('swirl')} />
+  <Ellipse id="dot" w={6} h={6} fill="#f80" />
+  <Instances id="drops" in={ref('flow')} of={ref('dot')} />
+  <Streamlines
+    id="curves"
+    field={ref('swirl')}
+    seeds={[
+      [420, 180],
+      [460, 180],
+    ]}
+  />
+  <Trim id="reveal" in={ref('curves')} end={(t) => clamp(t, 0, 1)} each stroke="#fff" strokeWidth={2} />
+  <Draw id="draw" in={[ref('reveal'), ref('drops')]} />
+  <Output id="out" in={ref('draw')} />
+</Layer>
+```
+
+### One sample
+
+`F(x, y, t) = (vx, vy)` gives velocity in px/s. Both coordinates are pixels from the layer's local origin, right
+and down positive, before layer placement, scaling, rotation and camera projection. The field extends outside the
+frame. With a layer starting at 3 s, the sample at composition time 4 s uses local time 1 s. Apply the layer's
+time mapping first. A node has no clock of its own. Two particles at the same place and instant get the same pair
+regardless of their ages, birth indices or the order of evaluation.
+
+- VectorField produces data only. One or more consumers may read it. Solver keeps its particle input and takes
+  at most one field. Streamlines requires exactly one field. Each `field` is a literal `ref` to an earlier
+  VectorField in the same Layer. Check the dependency graph including these edges at compile time. Reject missing,
+  forward, cyclic, out-of-scope and wrong-type references, including a field wired to Draw, Output or a Path input.
+- Require both scalar components. Extend the restricted numeric evaluator with just the three local bindings
+  `(x, y, t)` in these two arrows. Allow finite literals, arithmetic, comparisons, conditional expressions and
+  pure numeric calls (`sin`, `cos`, `abs`, `min`, `max`, `clamp`). Reject other bindings, particle data,
+  randomness, reference reads, property access, loops, assignments and arbitrary JavaScript at compile time.
+  Bound each component to 64 expression nodes, counting operands too.
+- A zero pair contributes zero velocity. Check both components before any fallback to zero. A non-finite component,
+  intermediate position or final velocity fails that consumer for the frame. Return no partial result and report
+  the field, consumer, particle index or seed index, local time and step. Never put invalid points into a Path.
+
+### A particle advances through time
+
+Without a field keep today's Solver unchanged, including seeded births, lifetime checks, analytical gravity
+and drag and the separate whole-step wind calculation in §10. For a field, let `B(s)` be that same
+particle's baseline position at local second `s`, using the requested frame's gravity and drag throughout and
+wind on its existing layer-aligned grid. Let `U(s)` be its own velocity, including wind's velocity since birth.
+Use the same baseline at every sample, even for a birth between wind steps. Share the wind trajectory across
+particles and read it at whole steps through `s` so sampling a midpoint never replays the full gust history.
+
+Integrate only the extra displacement `D` from the field. Start at birth with `D = (0, 0)`. Use explicit midpoint
+steps of 1/120 s from birth, shortening the last step to land exactly at the requested local time `T`. Derive
+each start from the birth tick and integer step index. This keeps the wind cadence and gives a curved flight
+two direction samples per step at a predictable cost. For step start `s` and duration `h`, use
+
+```text
+a = F(B(s) + D, s)
+m = s + h/2
+D = D + h * F(B(m) + D + h*a/2, m)
+
+at T:
+  position = B(T) + D
+  velocity = U(T) + F(position, T)
+```
+
+Here `F(point, time)` passes the two coordinates separately. Sample at the current position even at birth.
+Only the field's displacement carries forward. Feeding field velocity back into `U` would accelerate a particle in a uniform
+flow. Drag damps the particle's own velocity. A zero field preserves the full baseline, including a gust.
+
+- **P3 ([#1939](https://github.com/HumanHarness/MOGA/issues/1939))** owns birth variation and forces. Preserve its seed choices. Turbulence and attraction in px/s²
+  change the particle's own velocity. For position-dependent forces evaluate them at the displaced position at
+  the same step and midpoint, advancing their contributions to position and velocity alongside `D`. They never
+  change the field seen by other particles or by Streamlines.
+- **P1 ([#1937](https://github.com/HumanHarness/MOGA/issues/1937))** reads the final velocity in local px/s for `p.vx`, `p.vy`, alignment and trail. Keep `p.x`,
+  `p.y` at birth and leave age and life alone. At zero final speed keep the authored angle and add no particle trail.
+- **MB1 ([#1942](https://github.com/HumanHarness/MOGA/issues/1942))** projects the same motion through the moving layer and camera once. A shutter of 180° at 30 fps
+  spans 1/60 s, so 120 px/s gives a 2 px streak under identity placement. Never add a second streak for the field
+  or duplicate a P1 trail for the same shutter. Respect `motionBlurOff`. A moving camera can still move a stationary point.
+
+### A streamline holds time still
+
+Streamlines returns one Path with separate open subpaths, in literal seed order. Start each at its finite local
+`[x, y]`. Take `steps` forward midpoint steps (default 120) of `h = 1/120` s, using the **same** frame time `T`
+in both samples. For point `q`, take `a = F(q, T)`, then `b = F(q + h*a/2, T)` and append `q + h*b`.
+Keep the magnitude, so twice the speed covers twice the distance in a uniform field. Stop this seed on a zero
+sample or a point unchanged by the step. Omit subpaths with no segment. All seeds at rest give an empty Path.
+Self-intersection, returning to a seed and leaving the frame do not end the trace. Never join seeds. The usual
+stroke and Trim rules apply, including `each` for a simultaneous reveal. No emitter, forces or particle history enter.
+
+### Bounds and replay
+
+Proposed limits are safety budgets, pending profiling. Accept 1–256 seeds and a literal integer step count of
+1–1,200. Reject malformed seeds and out-of-range counts at compile time. This caps one Path at 307,200 segments.
+Retain the existing newest 10,000 particle candidates. Limit a field-driven particle to 1,200 steps (10 s of
+elapsed life). A longer declared life is allowed until a living particle would exceed that age. Then fail the
+whole consumer with the requested and allowed step counts. Leave flights without a field unrestricted by this rule.
+
+Before integration, reserve at most 1,000,000 vector samples per composition frame across all consumers, including
+repeated placements and shutter samples. Charge two per requested step per seed, and two per particle step plus
+one final sample per living particle. Count a partial step as one. Use checked arithmetic. Reserve worst case even
+on a cache hit or early stop. On overflow or excess, fail the frame before tracing, naming the consumer in document
+order, required count and limit. For example two 256-seed, 1,200-step requests need 1,228,800 samples and fail.
+
+Rebuild from birth or seed on a direct seek. Never reuse the previous displayed frame as an initial condition.
+Any cache must reproduce cold evaluation after edits to the field, seeds, timing or solver inputs. Fixed steps
+make the sample times independent of playback direction, skipped frames and preview frame rate.
+
+### Acceptance after implementation
+
+Use the first particle born at 0 s at `(420, 180)`, life 2 s, zero launch speed, no forces, one matching seed,
+120 trace steps and `T = 1` s. Compare each coordinate to 0.001 px and each velocity component to 0.001 px/s.
+These are predicted results.
+
+| Field in px/s                            | Particle position and final velocity                    | Streamline at T                                         |
+| ---------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------- |
+| Uniform `(120, 0)`                       | `(540, 180)`, `(120, 0)`                                | Straight right to `(540, 180)`                          |
+| Swirl `(180-y, x-320)`                   | `(374.029, 264.148)`, `(-84.148, 54.029)`               | Clockwise from the right, same endpoint, radius ≈100 px |
+| Zero `(0, 0)`                            | `(420, 180)`, `(0, 0)`                                  | Empty, no dot                                           |
+| `(120, 0)` before 0.5 s, then `(0, 120)` | Turns at `(480, 180)`, ends at `(480, 240)`, `(0, 120)` | Straight down from the seed to `(420, 300)`             |
+
+For a moving baseline with the uniform field, launch at an actual `(30, 0)` px/s with gravity 60 px/s² and
+no drag or wind. Expect `(570, 210)` and `(150, 60)`. The streamline still ends at `(540, 180)`.
+
+**Existing checks.** The format test `particles_are_worked_out_exactly_and_drawn_by_instances` compiles
+[the fountain](../../engine/fixture/source/particles.tsx), checks 121 living particles at 2 s and 144 at 4 s
+and checks placement on replay. [Wind tests](../../engine/tests/wind.rs) cover gusts, drag, edits and long flights.
+
+**Future checks.** Compare positions, velocities and subpaths on direct, sequential and reverse seeks, including
+a partial step and a layer starting at 3 s. Test each limit at and one past it, invalid references, non-finite
+math and zero velocity at a midpoint. With opaque white 2 px strokes on black and particles hidden, the turning
+case must light pixel `(420, 220)` and leave `(460, 180)` dark. Half Trim stops at `(420, 240)`. With only a
+6 px particle born at zero visible, light `(480, 240)` and leave `(420, 220)` dark. Compare a separate shared-field
+example against those samples. Render the unchanged fountain before and after, including a zero-field variant,
+and require identical frames at 0, 1, 2 and 3 s. Repeat with a gust to guard the wind path.

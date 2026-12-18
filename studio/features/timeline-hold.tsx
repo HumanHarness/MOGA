@@ -11,7 +11,7 @@ import type { Look } from '../ui/labels';
 const WORDS_PX = 36;
 
 /** Thin diagonal strokes in the clip's colour. */
-function hatch(cx: CanvasRenderingContext2D, w: number, h: number, ink: string) {
+function hatch(cx: CanvasRenderingContext2D, w: number, h: number, ink: Parameters<typeof token>[0]) {
   cx.clearRect(0, 0, w, h);
   cx.strokeStyle = token(ink) as string;
   cx.globalAlpha = 0.45;

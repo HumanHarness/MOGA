@@ -1,5 +1,6 @@
 // The Camera layer's two property groups in the preview tab. The shared row keeps the same key and reference actions.
 import { numberPrecision } from '../../core/number-precision.ts';
+import { holdTsx, setTsx } from './held-tsx';
 import { type JSX, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { TsxEl } from '../../core/tsx-tree.ts';
@@ -101,7 +102,13 @@ function LensUnits(props: { node: TsxEl; name: string; src: string }) {
   const width = () => tsxFormat()?.width ?? 1920;
   const px = () => lensPx(props.node.attrs.lens, width());
   const aperture = () => lensPx(props.src, width());
-  const set = (n: number) => void editTsx({ set: { element: props.node.id, attr: props.name, value: '{' + Number(n.toFixed(6)) + '}' } });
+  const target = () => ({
+    layer: '',
+    node: props.node.id,
+    attr: props.name,
+    read: () => aperture(),
+    source: (n: unknown) => '{' + Number(Number(n).toFixed(6)) + '}',
+  });
   const unit = (label: string, value: number, convert: (n: number) => number) => {
     const draft = signal<number | null>(null);
     return (
@@ -114,10 +121,13 @@ function LensUnits(props: { node: TsxEl; name: string; src: string }) {
           max={label === '°' ? 179.99 : 100000}
           step={0.01}
           decimals={numberPrecision(label === '°' ? 'angle' : 'lens').decimals}
-          onChange={(n) => draft.set(n)}
+          onChange={(n) => {
+            draft.set(n);
+            if (n > 0) holdTsx(target(), convert(n));
+          }}
           onEnd={(n) => {
             draft.set(null);
-            if (n > 0) set(convert(n));
+            if (n > 0) void setTsx(target(), convert(n));
           }}
           label={label}
           testID={`camera-${props.node.id}-${label}`}

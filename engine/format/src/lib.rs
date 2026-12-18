@@ -32,9 +32,10 @@ pub mod sounds;
 #[cfg(feature = "compile")]
 pub mod summary;
 #[cfg(feature = "compile")]
+pub mod taper;
 pub mod time;
 
-/// A colour as the GPU blends it: sRGB-encoded channels, premultiplied by alpha (what a browser composites).
+/// A source colour with sRGB-encoded channels premultiplied by alpha.
 #[cfg(feature = "compile")]
 pub type Rgba = [f32; 4];
 
@@ -94,7 +95,11 @@ pub fn print_json(tree: &str) -> Result<String, String> {
 /// each element of the tree, by its path of ids from the root, in the order a walk depth first meets them, and each
 /// attribute's lines by name. The half-open UTF-8 byte span distinguishes siblings on one line. Returns `{"error": …}` as `tree`.
 pub fn lines_json(text: &str) -> String {
-    let (tree, marks) = match marks(text) {
+    detailed_lines(text, &[])
+}
+
+fn detailed_lines(text: &str, focused: &[u32]) -> String {
+    let (tree, marks) = match parse::read(text, focused) {
         Ok(r) => r,
         Err(e) => return serde_json::json!({ "error": e }).to_string(),
     };
@@ -110,6 +115,7 @@ pub fn lines_json(text: &str) -> String {
         e: &El,
         path: &mut Vec<String>,
         next: &mut impl Iterator<Item = &'a Mark>,
+        focused: &[u32],
         out: &mut Vec<serde_json::Value>,
         line: &dyn Fn(u32) -> usize,
         last: &dyn Fn(u32) -> usize,
@@ -121,18 +127,23 @@ pub fn lines_json(text: &str) -> String {
                 .iter()
                 .map(|(k, a, b)| (k.clone(), serde_json::json!([line(*a), last(*b)])))
                 .collect();
-            out.push(serde_json::json!({
+            let mut row = serde_json::json!({
                 "path": path, "tag": e.tag, "from": line(m.start), "to": last(m.end),
                 "bytes": [m.start, m.end], "attrs": attrs,
-            }));
+            });
+            if focused.binary_search(&(out.len() as u32)).is_ok() {
+                row["attrBytes"] = serde_json::json!(m.attrs);
+                row["keys"] = serde_json::json!(m.keys);
+            }
+            out.push(row);
         }
         for c in &e.children {
-            walk(c, path, next, out, line, last);
+            walk(c, path, next, focused, out, line, last);
         }
         path.pop();
     }
     for r in &tree.root {
-        walk(r, &mut vec![], &mut next, &mut out, &line, &last);
+        walk(r, &mut vec![], &mut next, focused, &mut out, &line, &last);
     }
     serde_json::json!({ "lines": out }).to_string()
 }
@@ -200,13 +211,19 @@ mod web {
     }
 
     #[wasm_bindgen]
-    pub fn lines(text: &str) -> String {
-        super::lines_json(text)
+    pub fn lines(text: &str, focused: Option<Vec<u32>>) -> String {
+        super::detailed_lines(text, focused.as_deref().unwrap_or_default())
     }
 
     #[wasm_bindgen]
     pub fn check(text: &str) -> String {
         super::check_json(text)
+    }
+
+    #[cfg(feature = "compile")]
+    #[wasm_bindgen]
+    pub fn node_attributes(tag: &str) -> String {
+        super::format::node_attributes(tag)
     }
 
     #[cfg(feature = "compile")]
@@ -271,7 +288,7 @@ mod read_order {
 
 #[cfg(test)]
 mod tests {
-    use super::lines_json;
+    use super::{detailed_lines, lines_json};
     use serde_json::{Value, json};
 
     #[test]
@@ -295,6 +312,30 @@ mod tests {
         assert_eq!(at(&["c", "l", "dot"])["attrs"]["r"], json!([6, 6]));
         assert_eq!(at(&["c", "{map}xs"])["from"], 9);
         assert_eq!(at(&["c", "{map}xs", "r"])["from"], 10);
+    }
+
+    #[test]
+    fn only_selected_rows_return_original_attribute_and_key_bytes() {
+        let text = r#"export default <Composition id="film"><Text id="a" text="画" /><Text id="b" x={[{at:-1,value:2},{at:0,value:4,spring:{bounce:0.1}}]} /></Composition>"#;
+        let result: Value = serde_json::from_str(&detailed_lines(text, &[2])).unwrap();
+        assert!(result["lines"][1].get("attrBytes").is_none());
+        let row = &result["lines"][2];
+        let source =
+            |s: &Value| &text[s[1].as_u64().unwrap() as usize..s[2].as_u64().unwrap() as usize];
+        assert_eq!(source(&row["attrBytes"][0]), r#"id="b""#);
+        let keys = &row["keys"][0][1];
+        assert_eq!(keys[0][0], -1.);
+        assert_eq!(source(&keys[1]), "{at:0,value:4,spring:{bounce:0.1}}");
+    }
+
+    #[test]
+    fn selected_frame_keys_keep_their_source_and_report_local_seconds() {
+        let text = r#"export default <Composition id="c" fps={24}><Rect id="r" x={[{at:0,value:1},{at:"12f",value:2}]} /></Composition>"#;
+        let result: Value = serde_json::from_str(&detailed_lines(text, &[1])).unwrap();
+        let key = &result["lines"][1]["keys"][0][1][1];
+        assert_eq!(key[0], 0.5);
+        let span = key[1].as_u64().unwrap() as usize..key[2].as_u64().unwrap() as usize;
+        assert_eq!(&text[span], r#"{at:"12f",value:2}"#);
     }
 
     #[test]

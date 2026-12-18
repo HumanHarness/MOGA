@@ -881,6 +881,16 @@ library.log_menu:
   de: 'Log-Interpretation'
   fr: 'Interprétation Log'
   pt: 'Interpretação Log'
+library.log_hold:
+  en: 'Hold for original'
+  zh: '按住看原片'
+  zh-Hant: '按住看原片'
+  ja: '長押しで元の色を表示'
+  ko: '길게 눌러 원본 보기'
+  es: 'Mantén pulsado para ver el original'
+  de: 'Für Original gedrückt halten'
+  fr: 'Maintenir pour voir l’original'
+  pt: 'Segure para ver o original'
 library.log_original:
   en: 'Use original colours'
   zh: '使用原始色彩'

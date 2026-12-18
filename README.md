@@ -289,10 +289,17 @@ When the Studio recognises camera metadata on first import, a notice names the v
 If several videos get presets, you see one summary. Check each file’s preset in the library.
 
 1. Open the video or picture in the library. For a video, pause on a frame you want to compare.
-2. Choose **Use original colours** in the import notice or in the palette menu above the preview.
-   This clears the preset everywhere the project uses that file, including renders and exports. The source file stays unchanged.
-3. Choose **Restore preset** in the next notice to compare the same frame. If the notice has gone, open
-   **Log interpretation** above the preview or right-click the file in the library and select the preset again.
+2. When a preset is active, press and hold **Hold for original** above the preview to see the file’s original colours.
+3. Release to see the preset again. Only this preview changes. Compositions, renders and exports keep the preset.
+
+To change just one shot, select its video or picture layer in the composition. Open its properties or its
+**Log interpretation** node. **Log preset** starts at **Inherit from media**. Choose another preset or switch
+off **Enable Log** for that layer. To reveal the correction gradually, key **Log strength (%)** from 0 to 100.
+The preset and switch change on the keyframe. These edits appear in the export.
+
+To clear the preset for layers that inherit it, choose **Use original colours** in the import notice
+or the palette menu. Choose **Restore preset** in the next notice to undo this. Later, you can select the preset
+again under **Log interpretation** above the preview or by right-clicking the file in the library.
 
 For pictures and videos without a detected preset, match **both** the curve and the gamut to the camera settings.
 For example, Sony S-Log3 can use S-Gamut3 or S-Gamut3.Cine. If the footage already has a Log conversion baked in,

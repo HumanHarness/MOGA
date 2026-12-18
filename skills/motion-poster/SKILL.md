@@ -5,7 +5,7 @@ description: Turn a picture (an illustration, a character, a scene) into an M3 E
 
 A motion poster is a picture rebuilt from M3E shapes, each its own `m3e-shape` element the person can edit in the Studio. `scripts/m3e-poster.ts` does the work; you write its `poster.json` and judge the result. Use only pictures the person has the rights to, and keep the picture and the project out of the MOGA repository.
 
-A finished one to start from: `hub_import @moga/motion-poster` opens MOGA's sample (a mountain lake, `intro: "none"` with the reveal) as a new project, with its `poster.json` and the picture in `ref/`, so `node scripts/m3e-poster.ts <folder>` runs it again.
+A finished one to start from: opening `@moga/motion-poster` from the Marketplace loads MOGA's sample (a mountain lake, `intro: "none"` with the reveal) as a new project, with its `poster.json` and the picture in `ref/`, so `node scripts/m3e-poster.ts <folder>` runs it again.
 
 ## 1. Set up
 

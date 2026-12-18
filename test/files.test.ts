@@ -232,11 +232,12 @@ test('a TSX composition that reads but does not compile is written, and the answ
     'export default (\n  <Composition id="a" width={100} height={100} fps={30} duration={1}>\n    <Text id="t" text="Hi" card="x" />\n  </Composition>\n);\n';
   const r = await tools.call('write', { path: 'compositions/a.tsx', content: text });
   assert.equal(r.ok, true, r.text);
-  assert.match(r.text, /compositions\/a\.tsx was written but does not compile; fix:\n- line 3, column \d+: <Text> has no `card`/);
+  assert.equal(JSON.parse(r.text).written, true);
+  assert.match(JSON.parse(r.text).diagnostics, /compositions\/a\.tsx was written but does not compile; fix:\n- line 3, column \d+: <Text> has no `card`/);
   assert.equal(fs.readFileSync(path.join(dir, 'compositions/a.tsx'), 'utf8'), text);
-  // once it compiles, the answer is the write's alone
+
   const fixed = await tools.call('edit', { path: 'compositions/a.tsx', edits: [{ oldText: ' card="x"', newText: '' }] });
-  assert.doesNotMatch(fixed.text, /does not compile/);
+  assert.equal(JSON.parse(fixed.text).check, 'compiled');
 });
 
 test('a write is one change of the turn in the history, with the feedback it answers; a made-up id fails it before it lands', async () => {
@@ -291,7 +292,8 @@ test('read narrows a timeline by track, clip id and half-open frame range, then 
   const tools = fileTools(input(dir));
   const read = (args: Record<string, unknown> = {}) => tools.call('read', { path: file, ...args });
   const all = await read();
-  assert.match(all.text, /x=\[110 keys\]/);
+  assert.doesNotMatch(all.text, /x=|110 keys/);
+  assert.match((await read({ elements: ['now'], detail: 'properties' })).text, /"attr":"x".*"keys":110/);
   assert.doesNotMatch(all.text, /value:/);
   const range = { from: 6, to: 10 };
   const time = await read(range);
@@ -301,6 +303,13 @@ test('read narrows a timeline by track, clip id and half-open frame range, then 
     [...time.text.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]),
     ['feed', 'main', 'now', 'other', 'otherNow'],
   );
+  assert.equal((await read({ ...range, detail: 'overview', offset: 1 })).text, time.text);
+  const byTime = await read({ ...range, attrs: ['start', 'src'], offset: 125, limit: 1 });
+  assert.ok(byTime.ok, byTime.text);
+  assert.match(byTime.text, /"element":"main\/now","time":"6–10s".*"attr":"start".*"oldText":"start=\{6\}"/);
+  assert.match(byTime.text, /old.webp/);
+  assert.doesNotMatch(byTime.text, /otherNow|past|later|value:|missing/);
+  assert.equal((await read({ ...range, track: 'other', attrs: ['src'] })).text, '[No matching elements]');
   assert.doesNotMatch((await read({ ...range, track: 'main' })).text, /otherNow/);
   assert.equal((await read({ ...range, track: 'other', elements: ['now'] })).text, '[No matching elements]');
   for (const args of [{ elements: ['now'] }, { elements: ['main/now'] }, { track: 'main', ...range }]) {
@@ -308,7 +317,7 @@ test('read narrows a timeline by track, clip id and half-open frame range, then 
     assert.equal(result.text, '     3\t' + clip);
   }
   assert.equal((await read({ offset: 3, limit: 1 })).text.split('\n')[0], '     3\t' + src.split('\n')[2]);
-  for (const args of [{ elements: [] }, { elements: ['missing'] }, { track: 'now' }, { from: -1 }, { from: 6, to: 6.001 }, { detail: 'overview', offset: 1 }]) {
+  for (const args of [{ elements: [] }, { elements: ['missing'] }, { track: 'now' }, { from: -1 }, { from: 6, to: 6.001 }]) {
     assert.equal((await read(args)).ok, false, JSON.stringify(args));
   }
   const edited = await tools.call('edit', { path: file, edits: [{ oldText: clip, newText: clip.replace('old.webp', 'new.webp') }] });
@@ -371,4 +380,146 @@ test('filtered full pages resume on the same source line without repeating a sib
   assert.equal(first.text, '     1\t' + a + '\n[read on with offset 1, column ' + column + ']');
   const last = await tools.call('read', { ...q, offset: 1, column });
   assert.equal(last.text, '     1\t' + b);
+});
+
+test('read opens one graph, then one property at a time without changing the timeline clock', async () => {
+  const dir = project();
+  const file = 'compositions/deep.tsx';
+  const keys = Array.from({ length: 91 }, (_, i) => `{at:${i / 10},value:${i}}`).join(',');
+  const layer = (id: string, start: number) =>
+    `<Layer id="${id}" start={${start}} duration={9} x={[${keys}]}><Rect id="dot" w={88} x={[${keys}]} /><Draw id="paint" in={[ref("dot")]} /><Output id="out" in={ref("paint")} /></Layer>`;
+  const src = `export default <Composition id="deep" duration={24} fps={30}><Text id="intro" text="你好 🌟" />${layer('badge', 5)}${layer('other', 14)}</Composition>`;
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, file), src);
+  const tools = fileTools(input(dir));
+  const read = (args: Record<string, unknown> = {}) => tools.call('read', { path: file, ...args });
+  const time = await read();
+  assert.match(time.text, /5–14s badge/);
+  assert.doesNotMatch(time.text, /\bdot\b|value:|\bx=|paint/);
+  const graph = await read({ elements: ['badge'], detail: 'graph' });
+  assert.match(graph.text, /5–14s badge\/dot/);
+  assert.match(graph.text, /badge\/paint .*ref\("dot"\)/);
+  assert.doesNotMatch(graph.text, /other|value:|w=\{88/);
+  const q = { elements: ['badge/dot'], from: 5, to: 7 };
+  const props = await read({ ...q, detail: 'properties' });
+  assert.match(props.text, /"attr":"x".*"keys":91/);
+  assert.doesNotMatch(props.text, /value:/);
+  const keysOnly = await read({ ...q, detail: 'keyframes' });
+  assert.match(keysOnly.text, /value:0/);
+  assert.doesNotMatch(keysOnly.text, /value:90|"attr":"w"/);
+  const exact = await read({ ...q, attrs: ['x'], localAt: 0.5 });
+  for (const detail of ['full', 'overview', 'graph', 'properties', 'keyframes']) {
+    const result = await read({ ...q, attrs: ['x'], localAt: 0.5, detail, limit: 3, offset: 900, column: 1 });
+    assert.equal(result.text, exact.text);
+  }
+  assert.equal((await read({ elements: ['badge'], detail: 'graph', offset: 1 })).text, graph.text);
+  const byTime = await read({ from: 6, to: 7, attrs: ['w', 'x'], localAt: 0.5 });
+  assert.match(byTime.text, /"element":"badge\/dot","time":"5–14s"/);
+  assert.doesNotMatch(byTime.text, /other|paint|intro/);
+  assert.match(exact.text, /value:5\}/);
+  assert.match(exact.text, /"repeated":true/);
+  assert.doesNotMatch(exact.text, /"oldText"|value:89\}|other/);
+  assert.equal((await read({ ...q, attrs: ['x'], localAt: 0.5, from: 14, to: 16 })).text, '[No matching elements]');
+  for (const args of [{ attrs: ['x'] }, { elements: ['dot'], attrs: ['x'] }, { ...q, attrs: [] }, { ...q, localAt: '1' }]) {
+    assert.equal((await read(args)).ok, false, JSON.stringify(args));
+  }
+});
+
+test('read returns unique, editable UTF-8 source for a repeated attribute and a nested key', async () => {
+  const dir = project(),
+    file = 'compositions/b.tsx';
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  const stop = '{ "at": 1.5, /* } ☕ */ value: 0.7, spring: {bounce: 0.3, duration: 0.2} }';
+  const src = `export default <Composition id="b" duration={20}>
+  <Text id="other" text="🌟" start={2} w={42}/><Html id="target" start={2} w={98}
+    param:look={[{at:-0.2,value:0},\r\n${stop}, {at:2,value:1}]} />
+ </Composition>`;
+  const p = path.join(dir, file);
+  fs.writeFileSync(p, src);
+  const tools = fileTools(input(dir));
+  const read = async (localAt: number) => {
+    const r = await tools.call('read', { path: file, elements: ['target'], attrs: ['start', 'param:look'], localAt });
+    assert.ok(r.ok, r.text);
+    return r.text
+      .split('\n')
+      .slice(1)
+      .map((s) => JSON.parse(s));
+  };
+  const [time, key] = await read(1.5);
+  assert.equal(key.oldText, stop);
+  assert.match(time.oldText, /start=\{2\}/);
+  assert.ok(time.oldText.length > 'start={2}'.length);
+  assert.equal(src.split(time.oldText).length, 2);
+  const [, between] = await read(1.6);
+  assert.equal(between.noKeyAt, 1.6);
+  assert.equal(between.oldText, undefined);
+  assert.ok(between.nearby.includes(stop));
+  assert.equal((await read(-0.2))[1].oldText, '{at:-0.2,value:0}');
+  const edits = [
+    { oldText: key.oldText, newText: stop.replace('0.7', '0.55') },
+    { oldText: time.oldText, newText: time.oldText.replace('start={2}', 'start={3}') },
+  ];
+  const changed = await tools.call('edit', { path: file, edits });
+  assert.ok(changed.ok, changed.text);
+  assert.equal(fs.readFileSync(p, 'utf8'), src.replace('0.7', '0.55').replace('start={2} w={98}', 'start={3} w={98}'));
+  assert.equal((await tools.call('edit', { path: file, edits })).ok, false);
+});
+
+test('read groups overlapping quotes and disambiguates a short shared curve for one batch edit', async () => {
+  const dir = project();
+  const file = 'compositions/zoom.tsx';
+  const layer = (id: string, fill: string, y: number) =>
+    `<Layer id="${id}" y={${y}} scale={[{at:0,value:1},{at:1,value:16,ease:"inCubic"}]}>
+      <Rect id="dot" fill="${fill}" x={-140} y={-140} />
+      <Draw id="draw" in={[ref("dot")]} /><Output id="out" in={ref("draw")} />
+    </Layer>`;
+  const mark = layer('mark', '#123456', 10);
+  const src = `export default <Composition id="zoom" duration={3}>${layer('tile', '#ff0000', 20)}${mark}</Composition>`;
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, file), src);
+  const tools = fileTools(input(dir));
+  const read = async (args: object) => {
+    const result = await tools.call('read', { path: file, ...args });
+    assert.ok(result.ok, result.text);
+    const lines = result.text.split('\n').slice(1);
+    assert.equal(lines.length, 1, result.text);
+    return JSON.parse(lines[0]!);
+  };
+  const xy = await read({ elements: ['mark/dot'], attrs: ['y', 'x'] });
+  assert.deepEqual(xy.properties.map((p: { attr: string }) => p.attr).sort(), ['x', 'y']);
+  assert.equal(xy.oldText, 'fill="#123456" x={-140} y={-140}');
+  const scale = await read({ elements: ['mark'], attrs: ['scale'], localAt: 1 });
+  assert.match(scale.oldText, /y=\{10\} scale=/);
+  const adjust = (text: string) => text.replace('x={-140} y={-140}', 'x={-132} y={-144}').replace('value:16', 'value:14');
+  const edits = [xy, scale].map(({ oldText }) => ({ oldText, newText: adjust(oldText) }));
+  const result = await tools.call('edit', { path: file, edits });
+  assert.ok(result.ok, result.text);
+  assert.equal(fs.readFileSync(path.join(dir, file), 'utf8'), src.replace(mark, adjust(mark)));
+});
+
+test('a crowded opening timeline keeps later groups discoverable and opens a time slice on demand', async () => {
+  const dir = project();
+  const file = 'compositions/long.tsx';
+  const clips = Array.from({ length: 620 }, (_, n) => `<Text id="caption-${n}" start={${n}} duration={1} text="word" />`);
+  const src = `export default <Composition id="long" fps={30} duration={630}><Group id="titles">${clips.join('\n')}</Group><Group id="end"><Text id="last" start={620} duration={10} text="done" /></Group></Composition>`;
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, file), src);
+  const tools = fileTools(input(dir));
+  const read = async (args: object = {}) => {
+    const r = await tools.call('read', { path: file, ...args });
+    assert.ok(r.ok, r.text);
+    return r.text;
+  };
+  const initial = await read();
+  assert.match(initial, /620 children/);
+  assert.match(initial, /620–630s end/);
+  assert.match(initial, /"from":\d+,"to":\d+/);
+  assert.doesNotMatch(initial, /caption-|end\/last/);
+  const slice = await read({ from: 618, to: 620 });
+  assert.match(slice, /titles\/caption-618/);
+  assert.match(slice, /titles\/caption-619/);
+  assert.doesNotMatch(slice, /caption-617|end\/last|Children folded/);
+  assert.match(await read({ elements: ['end'] }), /end\/last/);
+  assert.match(await read({ from: 620, to: 621, attrs: ['text'] }), /"element":"end\/last".*oldText/);
+  assert.match(await read({ elements: ['last'], detail: 'full' }), /text="done"/);
 });

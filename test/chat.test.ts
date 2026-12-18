@@ -32,22 +32,19 @@ before(async () => {
                 id: 'call1',
                 type: 'function',
                 function: {
-                  name: 'mark_example',
+                  name: 'note',
                   arguments: JSON.stringify({
-                    verdict: 'bad',
-                    scope: 'frame',
                     composition: 'teaser',
                     t: 6.2,
                     region: { x: 760, y: 620, w: 400, h: 160 },
-                    layers: ['cta'],
-                    note: '按下时形状来回变形',
-                    still: false,
+                    elements: ['cta'],
+                    text: '按下时形状来回变形',
                   }),
                 },
               },
             ],
           }
-        : { role: 'assistant', content: '已记录为反例。' };
+        : { role: 'assistant', content: '已记录为反馈。' };
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message }] }));
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
@@ -95,7 +92,7 @@ test('a running chat sees built-in skill edits, project overrides and removals',
   assert.deepEqual(chats.skills(), []);
 });
 
-test('every project has the guides: the agent is told them on every turn and reads one whole with lookup', async () => {
+test('every project has the guides: the agent is told them on every turn and reads one whole by ref', async () => {
   const chats = ctxRef.chats;
   const guides = chats
     .skills()
@@ -105,10 +102,10 @@ test('every project has the guides: the agent is told them on every turn and rea
   // a skill that is not a guide is still only /name
   assert.equal(chats.skills().find((s: any) => s.name === 'mark').kind, undefined);
   const system = chats.system(chats.create('deepseek'));
-  assert.match(system, /run lookup \{ ref: \["skill:<name>"/);
+  assert.match(system, /search \{ ref: \["skill:<name>"/);
   assert.match(system, /^- three-d: Any 3D in a film/m);
   assert.doesNotMatch(system, /^- mark:/m);
-  const r = await run('lookup', { ref: 'skill:three-d' });
+  const r = await run('search', { ref: 'skill:three-d' });
   const body = (Array.isArray(r) ? r[0] : r).detail.body as string;
   assert.ok(body.length > 4000 && !body.includes('more characters)'), 'a guide is read whole');
   assert.match(body, /import \* as THREE from 'three'/);
@@ -132,7 +129,7 @@ test('filming-software is a guide; its companions are skills it reads', () => {
   }
 });
 
-test('a message with a circled moment, a mention and /mark reaches the model as data, and the agent records the example through MOGA', async () => {
+test('a message with a circled moment, a mention and /mark reaches the model as data, and the agent records the feedback through MOGA', async () => {
   const chat = await run('new_chat', { engine: 'deepseek', composition: 'teaser' });
   const r = await run('chat_send', {
     chat: chat.id,
@@ -156,16 +153,16 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
     ],
   });
   assert.equal(r.reply.status, 'done', r.reply.error);
-  assert.equal(r.reply.text, '已记录为反例。');
+  assert.equal(r.reply.text, '已记录为反馈。');
   assert.deepEqual(
     r.reply.tools.map((t: any) => [t.name, t.ok]),
-    [['mark_example', true]],
+    [['note', true]],
   );
   const first = seen[0];
   assert.equal(first.headers['x-opencode-session'], `moga-chat-${chat.id}`);
   assert.equal(first.body.model, 'deepseek-v4.1-flash');
   assert.ok(
-    first.body.tools.some((t: any) => t.function.name === 'mark_example'),
+    first.body.tools.some((t: any) => t.function.name === 'load_tools' && /\bnote\b/.test(t.function.description)),
     'MOGA operations are the tools',
   );
   const prompt = first.body.messages[1].content;
@@ -198,10 +195,10 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
   assert.match(prompt, /<mention kind="asset" name="ctaButton" type="component" description="[^"]*">/);
   assert.match(prompt, /<mention kind="component" id="m3e-button" ref="component:m3e-button" title="Button">/);
   assert.match(prompt, /"type":"component","props":\{"tag":"m3e-button"\}/);
-  const bad = await run('list_examples', { verdict: 'bad' });
+  const bad = await run('list_notes', { composition: 'teaser' });
   assert.deepEqual(
-    bad.map((e: any) => [e.scope, e.t, e.layers]),
-    [['frame', 6.2, ['cta']]],
+    bad.map((e: any) => [e.text, e.t, e.layers]),
+    [['按下时形状来回变形', 6.2, ['cta']]],
   );
   const saved = await run('get_chat', { id: chat.id });
   assert.equal(saved.title, '这里按钮按下时形状来回变形');
@@ -222,9 +219,9 @@ test('a second message goes on from the conversation as the model read it: same 
   assert.deepEqual(body.messages.slice(0, last.messages.length), last.messages);
   assert.deepEqual(body.tools, last.tools);
   // then its own answer, and the new message
-  assert.equal(body.messages[last.messages.length].content, '已记录为反例。');
+  assert.equal(body.messages[last.messages.length].content, '已记录为反馈。');
   const prompt = body.messages.at(-1).content;
-  assert.match(prompt, /<quote from="agent">已记录为反例。<\/quote>/);
+  assert.match(prompt, /<quote from="agent">已记录为反馈。<\/quote>/);
   // the composition did not change but for what the agent did itself: no index again
   assert.doesNotMatch(prompt, /<composition-now |<composition-changed /);
   assert.equal(body.messages.filter((m: any) => m.role === 'system').length, 1);
@@ -249,7 +246,7 @@ test('a conversation grown past the limit is compacted: earlier turns as a summa
   await run('chat_send', { chat: chat.id, text: '好了' });
   const msgs = seen[0].body.messages;
   assert.equal(msgs[0].role, 'system');
-  assert.match(msgs[1].content, /^<earlier-in-this-chat compacted="true">\n- asked: 这里按钮按下时形状来回变形\n  you called: mark_example \{/);
+  assert.match(msgs[1].content, /^<earlier-in-this-chat compacted="true">\n- asked: 这里按钮按下时形状来回变形\n  you called: note \{/);
   // the last turn is kept as it was, after the summary
   assert.match(msgs[1].content, /<\/earlier-in-this-chat>\n\n[\s\S]*再看看/);
   assert.match(msgs.at(-1).content, /<composition-now name="teaser"/);
@@ -303,8 +300,8 @@ test('over HTTP, chat_send with stream answers as an AI SDK UI message stream: t
     assert.deepEqual(
       last.parts.map((p: any) => [p.type, p.toolName ?? p.text, p.state]),
       [
-        ['dynamic-tool', 'mark_example', 'output-available'],
-        ['text', '已记录为反例。', 'done'],
+        ['dynamic-tool', 'note', 'output-available'],
+        ['text', '已记录为反馈。', 'done'],
       ],
     );
     // the reply is saved as it always was

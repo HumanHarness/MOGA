@@ -215,6 +215,7 @@ pub enum Request {
     Clip {
         #[serde(default)]
         preview: String,
+        reading: Option<String>,
         src: String,
         times: Vec<f64>,
         end: f64,
@@ -222,6 +223,7 @@ pub enum Request {
     Frame {
         #[serde(default)]
         preview: String,
+        reading: Option<String>,
         src: String,
         index: usize,
         width: u32,
@@ -239,6 +241,10 @@ pub enum Request {
         colour: crate::colour::Source,
     },
     Colour,
+    PreviewOriginal {
+        src: String,
+        held: bool,
+    },
     /// What a file was recorded in when its tags do not say: a colour interpretation's id (`colour::camera`, such as
     /// `slog3-sgamut3cine`), or none to go by its tags again. `src` as the film names the file.
     Interpret {
@@ -506,32 +512,39 @@ impl Session {
                 let t = at.seconds()?;
                 let comp = self.comp.as_ref().ok_or("no source loaded")?;
                 let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-                let painter = std::cell::RefCell::new(&mut self.painter);
-                let measure =
-                    |item: &crate::scene::Item, span| painter.borrow_mut().laid(item, span, None);
-                json!(comp.boxes(t, &ids, Some(&measure)))
+                json!(comp.with_lay(&mut self.painter, |measure| comp.boxes(
+                    t,
+                    &ids,
+                    Some(measure)
+                )))
             }
             Request::Hit { at, x, y } => {
                 let t = at.seconds()?;
                 let comp = self.comp.as_ref().ok_or("no source loaded")?;
-                let painter = std::cell::RefCell::new(&mut self.painter);
-                let measure =
-                    |item: &crate::scene::Item, span| painter.borrow_mut().laid(item, span, None);
                 let solo: Vec<&str> = self.solo.iter().map(String::as_str).collect();
                 let hidden: Vec<&str> = self.hidden.iter().map(String::as_str).collect();
-                json!(comp.hit(t, x, y, &solo, &hidden, Some(&measure)))
+                json!(comp.with_lay(&mut self.painter, |measure| comp.hit(
+                    t,
+                    x,
+                    y,
+                    &solo,
+                    &hidden,
+                    Some(measure)
+                )))
             }
             Request::Clip {
                 src,
                 times,
                 end,
+                reading,
                 preview,
             } => {
                 self.media()
-                    .feed_for(&src, preview, crate::media::Timing { times, end });
+                    .feed_for(&src, preview, reading, crate::media::Timing { times, end });
                 json!({})
             }
             Request::Frame {
+                reading,
                 preview,
                 src,
                 index,
@@ -546,7 +559,7 @@ impl Session {
                 };
                 let picture = pixels(bytes, width, height, layout, turn)?;
                 self.media()
-                    .put_frame_for(&src, preview, index, picture)
+                    .put_frame_for(&src, preview, reading, index, picture)
                     .map_err(|e| e.0)?;
                 json!({})
             }
@@ -554,6 +567,10 @@ impl Session {
                 let bytes = bytes.ok_or("a picture's colour comes from its file's bytes")?;
                 serde_json::to_value(crate::media::picture_colour(bytes))
                     .map_err(|e| e.to_string())?
+            }
+            Request::PreviewOriginal { src, held } => {
+                self.media().preview_original(&src, held);
+                json!({})
             }
             Request::Interpret { src, colour } => {
                 let colour = colour
@@ -783,12 +800,19 @@ impl Session {
         (!wants.is_empty()).then(|| json!(wants))
     }
 
-    /// What a drawn frame answers: its tally, the frames it wanted, and the pages it wanted from the host.
-    pub fn drawn(&mut self, t: Tally) -> Value {
-        let mut v = json!({ "items": t.items, "glyphs": t.glyphs });
+    fn glyph_diagnostics(&self, v: &mut Value) {
         if !self.painter.no_glyph().is_empty() {
             v["noGlyph"] = self.painter.no_glyph().into();
         }
+        if !self.painter.unsupported_glyphs().is_empty() {
+            v["unsupportedGlyphs"] = json!(self.painter.unsupported_glyphs());
+        }
+    }
+
+    /// What a drawn frame answers: its tally, the frames it wanted, and the pages it wanted from the host.
+    pub fn drawn(&mut self, t: Tally) -> Value {
+        let mut v = json!({ "items": t.items, "glyphs": t.glyphs });
+        self.glyph_diagnostics(&mut v);
         if let Some(w) = self.wants() {
             v["wants"] = w;
         }
@@ -802,9 +826,7 @@ impl Session {
     /// What a frame read back answers: its size, and the frames it wanted.
     pub fn read_back(&mut self, w: u32, h: u32) -> Value {
         let mut v = json!({ "width": w, "height": h });
-        if !self.painter.no_glyph().is_empty() {
-            v["noGlyph"] = self.painter.no_glyph().into();
-        }
+        self.glyph_diagnostics(&mut v);
         if let Some(wants) = self.wants() {
             v["wants"] = wants;
         }
@@ -826,9 +848,9 @@ impl Session {
         }
         let solo: Vec<&str> = self.solo.iter().map(String::as_str).collect();
         let hidden: Vec<&str> = self.hidden.iter().map(String::as_str).collect();
-        let painter = std::cell::RefCell::new(&mut self.painter);
-        let measure = |item: &crate::scene::Item, span| painter.borrow_mut().laid(item, span, None);
-        Ok(comp.frame_shown(t, &solo, &hidden, Some(&measure)))
+        Ok(comp.with_lay(&mut self.painter, |measure| {
+            comp.frame_shown(t, &solo, &hidden, Some(measure))
+        }))
     }
 }
 
@@ -1127,7 +1149,7 @@ mod tests {
         ));
         let at = |f: i64| json!({ "frame": f, "rate": { "num": 30, "den": 1 } });
         // the host's side of a draw: paint, then what the answer says
-        let mut draw = |s: &mut Session, f: i64| {
+        let draw = |s: &mut Session, f: i64| {
             let Ok(Step::Show(frame)) = ask(s, json!({ "op": "draw", "at": at(f) })) else {
                 panic!("a frame")
             };

@@ -198,33 +198,27 @@ export const contracts = {
 type Access = Partial<Record<Surface, string>>;
 export const reviewed = {
   document: {
-    both: [
-      'link_codebase put_token import_tokens put_tool_panel remove_tool_panel save_preset accept_rule',
-      'rename mark_example guard_example promote_example describe add_site',
-    ].join(' '),
-    external: 'ci layer_dependencies pack_layer',
     person: [
-      'rename_project project_settings set_cover e2ee_project unlink_codebase delete_token add_code',
-      'convert_project put_asset delete_asset delete_lint_rule folder make_folder move_to_folder',
-      'rename_folder remove_folder tag remove remove_example delete_site delete_document transcribe transcript',
+      'link_codebase put_token import_tokens put_tool_panel remove_tool_panel accept_rule rename mark_example',
+      'guard_example promote_example add_site ci layer_dependencies pack_layer rename_project project_settings',
+      'set_cover e2ee_project unlink_codebase delete_token add_code convert_project put_asset delete_asset',
+      'delete_lint_rule folder make_folder move_to_folder rename_folder remove_folder tag remove remove_example',
+      'delete_site delete_document transcribe transcript',
     ].join(' '),
+    both: 'save_preset describe',
   },
   save: {
     person: 'cloud_pull snapshot cloud_save cloud_sync cloud_open',
   },
   media: {
-    both: ['hub_import import_item update_original set_media_info link_reference fetch_media relink_reference', 'relink_media refetch_media import_file'].join(
-      ' ',
-    ),
-    external: 'add_font',
-    person: 'clip_height clean interpret_media import_package move_media delete_reference',
+    person: [
+      'hub_import import_item update_original set_media_info link_reference relink_reference refetch_media',
+      'add_font clip_height clean interpret_media import_package move_media delete_reference',
+    ].join(' '),
+    both: 'fetch_media relink_media import_file',
   },
   // an agent edits the composition's file (issue #1856): the element-by-element edits are the person's, in the Studio
-  refactor: {
-    both: 'convert_text',
-    external: 'convert_path',
-    person: 'edit_tsx move_element',
-  },
+  refactor: { both: 'convert_text', person: 'convert_path edit_tsx move_element' },
   structure: {
     both: 'nest_elements move_camera look_at split_element slip_elements separate_audio bake_control cut',
     person: [
@@ -245,21 +239,20 @@ export const reviewed = {
   reversal: {
     person: 'undo redo',
   },
-  branches: {
-    both: 'fork_branch set_branch_attr read_branch',
-    person: 'adopt_branch',
-  },
+  branches: { person: 'fork_branch set_branch_attr read_branch adopt_branch' },
   translation: {
     person: 'put_strings',
   },
   feedback: {
-    both: 'inbox note',
-    external: 'wait_feedback',
+    external: 'inbox wait_feedback',
+    both: 'note',
     person: ['hand_feedback set_note_status tag_note seen_rebuilt judge_feedback review_note mark_read add_note', 'resolve_note reply_note'].join(' '),
   },
   chat: {
-    external: 'create_assignment send_to_assignment resolve_assignment',
-    person: 'new_chat chat_send withdraw_message answer_agent rename_chat delete_chat stop_chat',
+    person: [
+      'create_assignment send_to_assignment resolve_assignment new_chat chat_send withdraw_message answer_agent',
+      'rename_chat delete_chat stop_chat',
+    ].join(' '),
   },
   lifecycle: {
     person: 'cloud_move cloud_delete',
@@ -279,47 +272,41 @@ export const reviewed = {
       'hub_org_revoke hub_org_role hub_org_remove hub_org_leave',
     ].join(' '),
   },
-  participants: {
-    both: 'presence',
-    person: 'presence_set',
-  },
+  participants: { person: 'presence presence_set' },
 } satisfies Record<keyof typeof contracts, Access>;
 
 // Pre-existing operations outside the shared-write workflows. A new feature belongs in reviewed above.
 // The access checks also cover this finite list. It cannot exempt a project writer.
 export const prior = {
-  both: [
-    'pin render export_html export_item downloads link show_in_studio market_preview curve_presets',
-    'list_branches history lookup list_feedback_tags features cases distill check_lint_rule trail',
-    'media_credits source_uses media_state missing_media read_document taste element_params timeline',
-    'search find_silence control_bake_target tool_panel camera_rig lint motion export_frame look profile',
-    'compare',
-  ].join(' '),
-  external: [
-    'new_project cut_still proxy_demand jobs cancel export_project pack_project open_project chat_context',
-    'wait_assignments list_assignments read_assignment pending_changes upload_part info list_fonts',
-    'timeline_rows list_skills logs list_projects working_projects prompt_preview',
-  ].join(' '),
   person: [
-    'open_pack hub_publish hub_yank hub_checkout hub_cancel_plan hub_test_checkout hub_test_change',
-    'hub_test_cancel share_feedback beta_redeem beta_apply beta_invites beta_sign_out save_curve_preset',
-    'delete_curve_preset track duplicate_project export_logs export_feedback set_orchestration e2ee_setup',
-    'e2ee_unlock set_provider add_model remove_model remove_provider set_memory record_activity',
-    'set_analytics set_feedback_text set_price index_folder reveal move_project forget_project',
-    'delete_project project_cover live_sync_status e2ee_status hub_orgs hub_org cloud_share_info',
-    'hub_sign_in hub_sign_in_check hub_sign_out hub_me hub_profile hub_billing_portal hub_test_portal',
-    'hub_mine hub_favorites hub_favorite hub_unfavorite hub_update hub_cover hub_unlist hub_relist',
-    'hub_delete list_models list_agent_models beta beta_tags beta_related_tags list_chats get_chat',
-    'orchestration undo_state feedback_state read_picture list_strings list_engines list_providers memory',
-    'usage activity analytics list_prices indexed_folders cloud_render cloud_render_delete',
-    'hub_request_public hub_creator hub_review hub_trust hub_plan doctor pack_folder pack_component',
-    'pack_project_package pack_media create_proxy proxy_settings cloud_sync_status cloud_projects',
-    'cloud_renders cloud_render_link hub_users hub_search hub_hot_tags hub_items hub_info hub_outdated',
-    'diff changes show list_notes list_features recall_feedback list_examples get_example check_examples',
-    'list_references list_media find_media missing_references list_codebases list_sites reference_frame',
-    'list_assets get_asset list_compositions get_composition list_tokens folder_bundle package_tags',
-    'list_packages list_styles list_motion used_in read_item read_tsx list_presets performance_keys',
-    'tool_console_target tool_gesture_target browse list_templates get_template elements_at still sheet',
-    'preview',
+    'pin export_html export_item downloads show_in_studio market_preview curve_presets list_branches lookup',
+    'list_feedback_tags features cases distill check_lint_rule media_credits source_uses missing_media taste',
+    'tool_panel motion profile compare cut_still proxy_demand export_project pack_project open_project',
+    'chat_context wait_assignments list_assignments read_assignment pending_changes upload_part list_fonts',
+    'timeline_rows list_skills logs working_projects prompt_preview open_pack hub_publish hub_yank',
+    'hub_checkout hub_cancel_plan hub_test_checkout hub_test_change hub_test_cancel share_feedback',
+    'beta_redeem beta_apply beta_invites beta_sign_out save_curve_preset delete_curve_preset track',
+    'duplicate_project export_logs export_feedback set_orchestration e2ee_setup e2ee_unlock set_provider',
+    'add_model remove_model remove_provider set_memory record_activity set_analytics set_feedback_text',
+    'set_price index_folder reveal move_project forget_project delete_project project_cover live_sync_status',
+    'e2ee_status hub_orgs hub_org cloud_share_info hub_sign_in hub_sign_in_check hub_sign_out hub_me',
+    'hub_profile hub_billing_portal hub_test_portal hub_mine hub_favorites hub_favorite hub_unfavorite',
+    'hub_update hub_cover hub_unlist hub_relist hub_delete list_models list_agent_models beta beta_tags',
+    'beta_related_tags list_chats get_chat orchestration undo_state feedback_state read_picture list_strings',
+    'list_engines list_providers memory usage activity analytics list_prices indexed_folders cloud_render',
+    'cloud_render_delete hub_request_public hub_creator hub_review hub_trust hub_plan doctor pack_folder',
+    'pack_component pack_project_package pack_media create_proxy proxy_settings cloud_sync_status',
+    'cloud_projects cloud_renders cloud_render_link hub_users hub_search hub_hot_tags hub_items hub_info',
+    'hub_outdated diff changes show list_notes list_features recall_feedback list_examples get_example',
+    'check_examples list_references list_media find_media missing_references list_codebases list_sites',
+    'reference_frame list_assets get_asset list_compositions get_composition list_tokens folder_bundle',
+    'package_tags list_packages list_styles list_motion used_in read_item read_tsx list_presets',
+    'performance_keys tool_console_target tool_gesture_target browse list_templates get_template elements_at',
+    'still sheet preview',
   ].join(' '),
+  both: [
+    'render link history trail media_state read_document element_params timeline search find_silence',
+    'control_bake_target camera_rig lint export_frame look',
+  ].join(' '),
+  external: 'new_project jobs cancel info list_projects',
 } satisfies Access;

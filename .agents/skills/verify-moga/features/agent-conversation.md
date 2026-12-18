@@ -12,6 +12,10 @@
 - `answer-agent`: allow or refuse what the agent asked to do.
 - `usage`: what the model calls used and cost, overall and per project (its cost, models and their share of its tokens).
 
+## Reading a layer before editing it (#1925)
+
+Run `node --import ./test/home.ts --test test/files.test.ts test/chat-tsx.test.ts`. In a timeline with hundreds of clips under the first group, check the opening summary still lists the last group. Read a time range to see only the matching clips and their ancestors. With a layer that contains keyed nodes, the opening timeline shows the layer’s interval. Use `read` with `elements` and `detail: "graph"` to find a node, then `detail: "properties"` on its path. Request `attrs` and a `localAt` in layer seconds. Check an exact key can be edited with its unique `oldText`, a repeated value is widened or marked repeated, and an in-between time shows its neighbours. Find nodes by `from`, `to` and `attrs` alone, including a repeated node id on a different layer outside the interval. Check an extra offset does not affect a property read. Edit two overlapping quotes in one returned `oldText` and check that the rest of the file stays unchanged. The built-in file tools are shared by the web and desktop agents. External clients use their own file tools.
+
 ## Camera work in a conversation (#1747)
 
 On the desktop, use `node scripts/test-kiko.ts --agent` (also `--dark`) with the pinned NSH. This deterministic journey drives chat_send through Compose with scripted model replies and the real MCP subprocess, follows the Camera lens and parent rotation chips, undoes the single composition edit, redoes it and reopens the project. Check the shots in `out/studio-nsh`. This does not exercise a live model.

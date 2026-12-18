@@ -4,6 +4,10 @@
 import { untracked } from 'nsh';
 import { playhead } from '../store';
 import type { Adapter } from './held-value';
+import type { Bez, samplerOf } from './curve-maths';
+
+import { heldField } from './held-timing';
+import { easeStops, momentOf, type Target, type Param } from './params';
 import { held } from './held-param';
 import { draft, frameOf, moveStop, params, removeStop, setStop, undraft, type Params } from './params';
 import { tune, untune } from './preview-stage';
@@ -98,4 +102,25 @@ export function removeOpen(o: OpenValue | null, name: string, t: number) {
     undraft(o.name);
   }
   void untune(removeStop(name, t));
+}
+
+type CurveDraft = { ts: number[]; ease: Bez };
+/** Sample the curve just drawn, at the same moment as the stage. */
+export function holdCurve(
+  c: { p: Params; x: Param; key: string },
+  target: Target | null,
+  sm: () => ReturnType<typeof samplerOf>,
+  show: (d: CurveDraft | null) => void,
+  thaw: () => void,
+) {
+  return heldField<CurveDraft | null>(
+    'curve:' + c.key,
+    () => null,
+    (v) => {
+      show(v);
+      if (!v) thaw();
+    },
+    () => ({ [c.x.node?.node ?? c.p.element]: { [c.x.node?.attr ?? c.x.prop]: sm().at(momentOf(c.p)) } }),
+    (v) => (v ? easeStops(c.x.name, v.ts, v.ease, target) : Promise.resolve(false)),
+  );
 }
