@@ -1453,6 +1453,37 @@ fn made(id: String, kind: Kind, props: Props, children: Vec<Node>) -> Node {
     }
 }
 
+/// A file's top-level `const`s that write a value (keys, a number, a colour, a list), by name: where each value is
+/// written. Functions and anything exported are not values an attribute names.
+fn shared_values(program: &oxc_ast::ast::Program) -> HashMap<String, (u32, u32)> {
+    let mut out = HashMap::new();
+    for st in &program.body {
+        let Statement::VariableDeclaration(v) = st else {
+            continue;
+        };
+        if v.kind != VariableDeclarationKind::Const {
+            continue;
+        }
+        for d in &v.declarations {
+            let (BindingPattern::BindingIdentifier(b), Some(init)) = (&d.id, &d.init) else {
+                continue;
+            };
+            if matches!(
+                unparen(init),
+                Expression::ArrayExpression(_)
+                    | Expression::ObjectExpression(_)
+                    | Expression::NumericLiteral(_)
+                    | Expression::StringLiteral(_)
+                    | Expression::UnaryExpression(_)
+            ) {
+                let span = init.span();
+                out.insert(b.name.to_string(), (span.start, span.end));
+            }
+        }
+    }
+    out
+}
+
 /// What a layer draws once `effect` has taken the picture `content` draws: a blur, a grade or a shader filter an
 /// adjustment after it; a shadow a blurred copy of its shape under it, moved; a glow a blurred copy under it, added;
 /// each a group of its own.
@@ -4767,6 +4798,7 @@ fn compile_file(
         project,
         components: HashMap::new(),
         scope: vec![],
+        shared: shared_values(&parsed.program),
         in_component: false,
         shader_root: false,
         filter_instance: false,
@@ -4939,6 +4971,10 @@ struct Compiler<'s, 'r> {
     components: HashMap<String, Arc<Component>>,
     /// inside a component: the parameters it declares, which its elements' values may name
     scope: Vec<ParamDecl>,
+    /// a file's own `const`s of written values (`const fade = [{ at: 0, value: 0 }, …]`): where each value is written,
+    /// so an attribute naming one (`opacity={fade}`) reads it there, and a key edited on any element that names it is
+    /// written back into the one definition every such element shares
+    shared: HashMap<String, (u32, u32)>,
     /// compiling a component, whose `duration` and `start` (outside a group of its own that times them) are its
     /// instance's: two arguments after its parameters, filled in by each instance
     in_component: bool,
@@ -7695,6 +7731,12 @@ impl Compiler<'_, '_> {
     }
 
     fn expr(&mut self, x: &Expression, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        if let Expression::Identifier(name) = x
+            && !self.scope.iter().any(|d| d.name == name.name.as_str())
+            && let Some(&(start, end)) = self.shared.get(name.name.as_str())
+        {
+            return self.shared_value(start, end, spec, el, path);
+        }
         if spec.ty == Type::Attractor {
             let value = particle_forces::attractor(x);
             if value.is_none() {
@@ -8169,6 +8211,25 @@ impl Compiler<'_, '_> {
                 None
             }
         }
+    }
+
+    /// A value a file's `const` writes, read where it is written: parsed again from the source over the same offsets, so
+    /// its spans (errors, and the keys and literals an editor writes back) are the definition's own.
+    fn shared_value(
+        &mut self,
+        start: u32,
+        end: u32,
+        spec: &Spec,
+        el: &str,
+        path: &str,
+    ) -> Option<Param> {
+        let mut text = " ".repeat(start as usize);
+        text.push_str(&self.src[start as usize..end as usize]);
+        let alloc = Allocator::default();
+        let x = oxc_parser::Parser::new(&alloc, &text, SourceType::tsx())
+            .parse_expression()
+            .ok()?;
+        self.expr(unparen(&x), spec, el, path)
     }
 
     /// A picked word's body: the index of the word it picks, its words added to `words` as they are found.
@@ -15124,6 +15185,59 @@ mod tests {
         );
         assert_eq!(comp.value_at("r", "rotate", 0.0), None);
         assert_eq!(comp.value_at("nobody", "x", 0.0), None);
+    }
+
+    /// A file's `const` of keys, named by several elements, is one definition: each element reads it, and a key
+    /// edited on any of them is written back into the const, so all of them change together. A const of a colour or
+    /// number reads the same way; a function or an exported value is still no value an attribute may name.
+    #[test]
+    fn elements_share_a_files_const_keys() {
+        let src = r##"const fade = [{ at: 0, value: 0 }, { at: 0.5, value: 1, ease: "linear" }];
+const brand = "#ff0000";
+const grow = (t) => t;
+export default (
+  <Composition id="c" width={640} height={360} fps={30} duration={1}>
+    <Rect id="a" w={10} h={10} fill={brand} opacity={fade} />
+    <Rect id="b" w={10} h={10} fill="#fff" opacity={fade} />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let comp = out.comp.as_ref().unwrap();
+        for id in ["a", "b"] {
+            assert_eq!(
+                comp.value_at(id, "opacity", 0.25),
+                Some(serde_json::json!(0.5))
+            );
+        }
+        assert_eq!(
+            comp.value_at("a", "fill", 0.0),
+            Some(serde_json::json!("#ff0000"))
+        );
+        // both elements' key spans are the const's
+        let span = |path: &str| {
+            let e = out.editable.iter().find(|e| e.path == path).unwrap();
+            (e.start, e.end)
+        };
+        assert_eq!(
+            span("a/opacity/keys/1/value"),
+            span("b/opacity/keys/1/value")
+        );
+        let edited = write_back(src, "a/opacity/keys/1/value", 0.5).unwrap();
+        assert!(edited.starts_with("const fade = [{ at: 0, value: 0 }, { at: 0.5, value: 0.5,"));
+        let comp = compile(&edited).comp.unwrap();
+        assert_eq!(
+            comp.value_at("b", "opacity", 0.5),
+            Some(serde_json::json!(0.5))
+        );
+
+        let function = compile(&src.replace(
+            "opacity={fade} />\n    <Rect id=\"b\"",
+            "opacity={grow} />\n    <Rect id=\"b\"",
+        ));
+        assert!(function.diagnostics.iter().any(|d| d.code == "not-literal"));
+        let exported = compile(&src.replace("const fade", "export const fade"));
+        assert!(exported.diagnostics.iter().any(|d| d.code == "not-literal"));
     }
 
     /// A composition holding one `<Layer>` whose body is `body`.
