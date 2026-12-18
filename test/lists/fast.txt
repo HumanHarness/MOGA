@@ -49,6 +49,7 @@ test/codebase.test.ts
 test/collaboration-agent.test.ts
 test/collaboration-batch.test.ts
 test/collaboration-branches.test.ts
+test/collaboration-interleaved-keys.test.ts
 test/collaboration-keyframes.test.ts
 test/collaboration-media.test.ts
 test/collaboration-monkey.test.ts
