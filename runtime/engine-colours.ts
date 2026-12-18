@@ -24,3 +24,15 @@ export function colourChanges(engine: object, colours: Record<string, string>): 
   }
   return out;
 }
+
+/** What each engine was last told of the working space, as JSON. */
+const workingTold = new WeakMap<object, string>();
+
+/** The `working` request that brings `engine` to the project's working space, or null when it has it already. A new
+ * engine starts in BT.709's, so a project without one sends nothing. */
+export function workingChange(engine: object, fromBt709: number[][] | null): { op: 'working'; fromBt709: number[][] | null } | null {
+  const key = JSON.stringify(fromBt709);
+  if ((workingTold.get(engine) ?? 'null') === key) return null;
+  workingTold.set(engine, key);
+  return { op: 'working', fromBt709 };
+}

@@ -116,7 +116,12 @@ fn working_to_planes_quantises_once_and_averages_encoded_colours() {
         if layout.bits() == 10 && !supports_ten_bit(&device) {
             continue;
         }
-        let convert = Convert::new(&device, Output::Srgb, layout);
+        let convert = Convert::new(
+            &device,
+            Output::Srgb,
+            &crate::colour::Working::BT709,
+            layout,
+        );
         let read = |usage| {
             let bytes = planes(&device, &queue, &convert, &frame, usage, None);
             if layout.bits() == 8 {
@@ -204,7 +209,7 @@ fn pq_planes_and_light_match_the_separate_meter_across_frames() {
         {
             continue;
         }
-        let convert = Convert::new(&device, Output::Pq, layout);
+        let convert = Convert::new(&device, Output::Pq, &crate::colour::Working::BT709, layout);
         let fused = Meter::new(&device);
         let separate = Meter::new(&device);
         for (i, frame) in frames.iter().enumerate() {

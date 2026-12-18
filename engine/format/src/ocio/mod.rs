@@ -14,11 +14,13 @@
 mod config;
 mod luts;
 mod ops;
+mod working;
 
 pub use config::Reference;
 use config::{Parsed, Space, Transform};
 use ops::{Negative, Op};
 use std::collections::{BTreeMap, BTreeSet};
+pub use working::Working;
 
 /// What went wrong, with a stable code the TypeScript side words for people (`core/error-code.ts`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -50,6 +52,12 @@ pub enum ErrorCode {
     /// Colour spaces that name each other in a loop.
     #[serde(rename = "ocio/cycle")]
     Cycle,
+    /// The config has no `aces_interchange` role naming a scene space, so nothing ties it to the engine's colours.
+    #[serde(rename = "ocio/no-anchor")]
+    NoAnchor,
+    /// A space that cannot be a project's working space: data, display-referred or not linear light.
+    #[serde(rename = "ocio/not-working")]
+    NotWorking,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -995,6 +1003,46 @@ pub mod json {
     pub fn inspect(bundle: &Bundle) -> Result<String, String> {
         let c = Config::load(bundle).map_err(err)?;
         serde_json::to_string(&c.inspect()).map_err(|e| e.to_string())
+    }
+
+    #[derive(serde::Serialize)]
+    struct Choice {
+        name: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        working: Option<Working>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<Error>,
+    }
+
+    /// The config's fingerprint, and the working space named (or every space as a choice, each with its matrix or
+    /// why it cannot be one).
+    pub fn working(bundle: &Bundle, name: Option<&str>) -> Result<String, String> {
+        let c = Config::load(bundle).map_err(err)?;
+        let choices: Vec<Choice> = match name {
+            Some(n) => vec![Choice {
+                name: n.to_string(),
+                working: Some(c.working(n).map_err(err)?),
+                error: None,
+            }],
+            None => c
+                .working_choices()
+                .into_iter()
+                .map(|(name, w)| match w {
+                    Ok(w) => Choice {
+                        name,
+                        working: Some(w),
+                        error: None,
+                    },
+                    Err(e) => Choice {
+                        name,
+                        working: None,
+                        error: Some(e),
+                    },
+                })
+                .collect(),
+        };
+        serde_json::to_string(&serde_json::json!({ "config": c.fingerprint(), "choices": choices }))
+            .map_err(|e| e.to_string())
     }
 
     #[derive(serde::Serialize)]
