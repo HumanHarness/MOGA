@@ -347,6 +347,37 @@ recording in 12.6 s, model loading and start-up included (about 0.05 of real tim
 three minutes); the GPU (WebGPU) backend is left until a measurement on real machines shows it pays for its larger
 download and less even support.
 
+<a id="loudness"></a>
+
+## 8. Loudness is measured once and written on the composition
+
+A composition's mix is brought to a loudness target the way editors do it in DaVinci Resolve (Normalize Audio Levels)
+and Premiere (Auto Match): measure once, write a gain, hear it at once, touch it again only after the sound changes.
+`normalize_loudness` (the Studio's 标准化 button in the export dialog) mixes the composition, measures it to ITU-R
+BS.1770-5 / EBU R128 (integrated, LRA per EBU Tech 3342, true peak at 4× oversampling, max momentary and short-term;
+the `ebur128` crate, MIT, pure Rust) and writes three attributes on `<Composition>`: `loudnessGain` (dB),
+`truePeak` (the ceiling, dBTP) and `loudness`, the integrated loudness reached. Writing what was reached rather than the
+target keeps a gain capped at +20 dB from reading as drift later. `measure_loudness` measures the mix through what is
+written and reports drift when it is more than 1 LU from `loudness`, which is the hint to press again after the sound
+changed. `off` removes the three attributes.
+
+Presets: streaming −14 LUFS / −1 dBTP (Spotify, YouTube), Apple −16 / −1, podcast −16 / −1, broadcast −23 / −1 (EBU
+R128), ATSC A/85 −24 / −2. Below 128 kbps the ceiling drops a further 1 dB, since lossy encoding adds inter-sample
+peaks.
+
+The gain and ceiling form the composition's master (`sounds::Master`, on the sound track beside its sounds), applied
+after the mix and before the listening volume everywhere the track is heard. The ceiling is held by one look-ahead
+limiter (`engine/src/loudness.rs`, 3 ms look-ahead, 100 ms release): each frame's gain need comes from 4× oversampled
+peaks, a sliding minimum over the look-ahead and a box average in front of it never let the gain exceed the need, so
+no true peak passes the ceiling. It runs frame by frame, so the native preview (cpal, studio/ext/moga-native) and the
+engine's mix for export and the web version's export run the same code and the same samples, delayed by its look-ahead.
+Normalizing loops up to four times, adding back what the limiter took, so a loud target still lands within 0.5 LU.
+
+Two places approximate it. The browser tab's live preview (runtime/sound.ts) plays through a GainNode and a
+DynamicsCompressor at the ceiling (ratio 20, 3 ms attack, 100 ms release), which holds sample peaks rather than true
+peaks; the export from the same tab uses the engine's limiter. The ffmpeg fallback mix (no engine) applies the gain
+with `volume` and the ceiling with `alimiter`, and measures with ffmpeg's `ebur128` filter.
+
 ## Ownership
 
 - This work owns `engine/src/media`, `engine/src/encode`, `engine/src/apple_surface.rs`, `engine/src/pictures.wgsl`

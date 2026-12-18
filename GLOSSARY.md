@@ -59,6 +59,14 @@ _Avoid_: footage layer, clip
 The sound a video element's file carries, played with it in the Studio and in renders (原声): from where its footage plays, for as long as it shows, at its `volume` (keyframed as a volume curve), silent with `muted`. Never added again as an audio element.
 _Avoid_: original audio, linked audio, embedded track; 视频音频
 
+**Loudness**:
+How loud a mix sounds over its length, in LUFS (ITU-R BS.1770, EBU R128): what platforms normalize to, unlike peak level. A composition is brought to a target with normalize_loudness, which writes a gain and a true-peak ceiling on it ([decision](docs/decisions/media.md#loudness)).
+_Avoid_: volume (that is one sound's level); 音量 for this sense, use 响度
+
+**Master**:
+What is done to a composition's whole mix after its sounds are mixed: the loudness gain, then the true-peak limiter. Heard the same in the preview and the export.
+_Avoid_: master bus, mastering chain
+
 **Audio element**:
 An element that plays music, a voice-over or a sound effect.
 _Avoid_: sound, track
