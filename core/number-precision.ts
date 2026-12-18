@@ -50,6 +50,7 @@ const PX = new Set([
   'focusDistance',
   'markLine',
   'gravity',
+  'turbulence',
   'wind',
   'drag',
 ]);
@@ -92,6 +93,9 @@ const RATIO = new Set([
   'volume',
   'fadeIn',
   'fadeOut',
+  'speedVariance',
+  'lifeVariance',
+  'sizeVariance',
   'speed',
   'offset',
   'pathOffset',

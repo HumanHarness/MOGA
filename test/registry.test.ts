@@ -292,6 +292,7 @@ test('/mcp is a stateless MCP server: read-only tools that answer from the publi
   const css = (await rpc('tools/call', { name: 'get_tokens', arguments: { format: 'tailwind' } })).body.result.content[0].text;
   assert.match(css, /@theme inline/);
   const spec = (await rpc('tools/call', { name: 'read_spec' })).body.result.content[0].text;
+  assert.match(spec, /Particle forces and variation in MOGA TSX.*speedVariance=.*lifeVariance=.*sizeVariance=.*turbulence=.*attractor=/s);
   assert.match(spec, /^# Motion components: the spec/);
   assert.match(spec, /<Composition blend="linear">.*blend="srgb"/s);
   assert.match(spec, /Particle copies in a MOGA TSX composition.*align="velocity".*opacityOverLife.*scaleOverLife.*p\.vx.*p\.vy.*motionBlurOff/s);

@@ -376,6 +376,16 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
     A change invalidates the following steps. Longer flights continue from the last checkpoint. The
     source remains sufficient for an offline render. To freeze a result across changes of solver or platform,
     render the layer to footage with alpha. Check with `cargo test --manifest-path engine/Cargo.toml --lib --test wind`.
+  - **Vary a spray and bend its flight (FR2, DP2, #1939).** Give each birth an independent speed, life and
+    size within the author's ranges. Keep the existing angle, speed and path draws at seed slots 0–2 and use
+    slots 3 and 4 for life and size. Derive each axis of turbulence from its own noise seed. Seeking straight
+    to a frame must give the same living copies, placements and velocities as playing through it. Both attraction
+    and turbulence accelerate the particle in layer space. Sample the force at the start and midpoint of each
+    step from birth, including the particle's displacement from earlier forces and whole wind steps. Use the
+    analytical drag response over the step with the midpoint acceleration. The step is 1/120 s, shortened at
+    the playhead. For a life above 10 s use the smallest whole multiple of that step that fits the lifetime in
+    1,200 steps, chosen at birth so the grid stays put. The limit applies only to these new forces. See
+    [the particle controls](../motion-spec.md#particle-forces-and-variation-in-moga-tsx).
   - The stage-3 nodes inside a layer, which reach the engine's picture passes. `Blur` and `Grade` first (TB6c): each
     takes exactly one picture in `in`, `<Draw>` or the effect before it, written above what takes it, and `<Output>`
     shows `<Draw>` or the last effect of that chain; the engine draws the chain as adjustments of the layer, in order
