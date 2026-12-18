@@ -538,7 +538,8 @@ export const DEEPSEEK = {
  * person (ask.ts). */
 export const desktopTools = (i: TurnInput): Tools => {
   const all = joinTools(joinTools(mcpTools(i), fileTools(i, { shell: false })), askTools(i));
-  return i.tools ? joinTools(i.tools, all) : all;
+  // the turn's own tools (an assignment's report, an orchestrator's) go first; a name none lists (load_tools) is MOGA's
+  return i.tools ? joinTools(i.tools, all, all) : all;
 };
 /** MOGA's operations as functions, from the MCP server a person's own agent would use. */
 export function mcpTools(i: TurnInput): Tools {

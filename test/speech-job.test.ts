@@ -18,6 +18,7 @@ import { JobRunner } from '../ops/render-jobs.ts';
 import { claimOutputs } from '../ops/render-outputs.ts';
 import { speechProgram, transcribe } from '../ops/speech-job.ts';
 import { priorityFlags } from '../ops/speech/priority.ts';
+import { runFile } from '../ops/speech/runs.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-speech-'));
@@ -48,6 +49,22 @@ test('a transcription reports its steps and answers what its process heard', asy
   assert.equal(t.by, 'talk.wav');
   assert.deepEqual(steps, [['transcribe', 1, 2]]);
   // the answer comes first, the place back once the process has ended
+  await until(() => poolState().held === 0);
+});
+
+test("a transcription names where its run is kept, by the file's fingerprint and the language asked (#2084)", async () => {
+  const keep = (
+    await transcribe({
+      file: 'talk.wav',
+      hash: 'abc/123',
+      lang: 'ja',
+      signal: signal(),
+      program: program('names', `process.send({ result: { duration: 1, lang: 'en', by: ask.keep, segments: [], words: [] } }, () => process.exit());`),
+    })
+  ).by;
+  assert.equal(keep, runFile('abc/123', 'ja'));
+  assert.notEqual(runFile('abc/123', 'ja'), runFile('abc/123', undefined));
+  assert.ok(!path.basename(keep).includes('/'));
   await until(() => poolState().held === 0);
 });
 

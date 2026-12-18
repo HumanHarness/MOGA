@@ -1,7 +1,10 @@
-// node scripts/verify-branch-review.ts. A scripted loopback model drives the real chat turn and its MCP child.
-// A second client uses the public stdio server. No model service, GPU, open Studio or existing project is needed.
+// node scripts/verify-branch-review.ts. The person forks and edits project branches on the command line (the real CLI);
+// a scripted loopback model drives the real chat turn and its MCP child, which finds them with search { kind: "branch" }
+// and pins them with link { compare }. A second client uses the public stdio server the same way. Only the person adopts
+// one, in Studio. No model service, GPU, open Studio or existing project is needed.
 import '../test/home.ts';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -22,35 +25,54 @@ const source =
   'export default (<Composition id="main" width={640} height={360} fps={30} duration={3}><Rect id="box" x={300} y={180} w={40} h={40} fill="#fa8072" /></Composition>);';
 const canonical = printTree(parseTsx(source));
 const url = (s: http.Server) => 'http://127.0.0.1:' + (s.address() as AddressInfo).port;
-const edit = (branch: string, expected: string, x: number) => ({ branch, expected, path: entry, element: 'box', attr: 'x', value: '{' + x + '}' });
-const names = ['fork_branch', 'set_branch_attr', 'read_branch', 'show_in_studio'];
+const titles = ['A', 'B', 'C', 'D'];
 type Call = { name: string; input: object };
 type Pin = { composition: string; branch: string; version: string; title: string };
 type Review = { compare: Pin[]; t: number };
-type Result = { head?: string; files?: Record<string, string>; compare?: Pin[]; t?: number };
+type Listed = { branch: string; base: string; head: string; paths: string[] };
+type Result = { compare?: Pin[]; items?: Listed[]; desktop?: string };
+/** search's rows: a page of them in a chat (items), all of them for an outside client that asked no cursor. */
+const rows = (r: Result): Listed[] => (Array.isArray(r) ? (r as Listed[]) : r.items!);
 
-// Both clients must get the pins from actual tool results. The presentation order differs from creation order.
-function* sequence(base: string, prefix: string, offset: number): Generator<Call, Review, Result> {
-  const compare: Pin[] = [];
-  for (const [i, title] of ['A', 'B', 'C', 'D'].entries()) {
+/** The person's own command line on this project: branches are made, edited and read there (and in Studio). */
+function cli(name: string, ...args: string[]) {
+  const out = execFileSync(process.execPath, [path.resolve(import.meta.dirname, '../cli/moga.ts'), name, ...args, '--project', root], {
+    env: { ...process.env, MOGA_ANALYTICS: '0' },
+    encoding: 'utf8',
+  });
+  return JSON.parse(out) as { head: string };
+}
+const fork = (branch: string, base: string) => cli('fork_branch', branch, base);
+const edit = (branch: string, expected: string, x: number) => cli('set_branch_attr', branch, expected, entry, 'box', 'x', '--value', '{' + x + '}');
+
+/** Four branches from the same base, each with the box moved, made by the person on the command line. */
+function prepare(base: string, prefix: string, offset: number) {
+  const heads: Record<string, string> = {};
+  for (const [i, title] of titles.entries()) {
     const branch = prefix + ' ' + title;
-    const fork = yield { name: 'fork_branch', input: { branch, base } };
-    assert.equal(fork.head, base);
-    const x = offset + 100 * i;
-    const change = yield { name: 'set_branch_attr', input: edit(branch, base, x) };
-    const read = yield { name: 'read_branch', input: { branch, path: entry } };
-    assert.ok(read.head && read.head !== base);
-    assert.equal(read.head, change.head);
-    assert.ok(read.files?.[entry]?.includes('x={' + x + '}'));
-    compare.unshift({ composition: 'main', branch, version: read.head, title });
+    assert.equal(fork(branch, base).head, base);
+    heads[branch] = edit(branch, base, offset + 100 * i).head;
+    assert.notEqual(heads[branch], base);
   }
-  assert.equal(new Set(compare.map((p) => p.version)).size, 4);
-  const input = { compare, t: 1.5 };
-  const shown = yield { name: 'show_in_studio', input };
-  assert.deepEqual({ compare: shown.compare, t: shown.t }, input);
-  const request = JSON.parse(contents('out/show.json'));
-  assert.deepEqual({ compare: request.compare, t: request.t }, input);
-  return input;
+  assert.equal(new Set(Object.values(heads)).size, 4);
+  return heads;
+}
+
+// The agent finds the branches with search and pins them with link, in an order other than their names'. Both clients
+// must get the versions from actual tool results: the chat leaves them to link, the outside client gives them.
+function* sequence(prefix: string, heads: Record<string, string>, explicit: boolean): Generator<Call, Review, Result> {
+  const found = yield { name: 'search', input: { kind: 'branch', composition: 'main' } };
+  const mine = rows(found).filter((b) => b.branch.startsWith(prefix + ' '));
+  assert.deepEqual(Object.fromEntries(mine.map((b) => [b.branch, b.head])), heads);
+  assert.ok(mine.every((b) => b.paths.length === 1 && b.paths[0] === entry));
+  assert.ok(!JSON.stringify(found).includes(root));
+  const order = [...mine].reverse();
+  const asked = order.map((b) => ({ composition: 'main', branch: b.branch, ...(explicit ? { version: b.head } : {}), title: b.branch.slice(-1) }));
+  const linked = yield { name: 'link', input: { compare: asked, t: 1.5 } };
+  const compare = order.map((b) => ({ composition: 'main', version: b.head, branch: b.branch, title: b.branch.slice(-1) }));
+  assert.deepEqual(linked.compare, compare);
+  assert.ok(linked.desktop?.startsWith('moga://'));
+  return { compare, t: 1.5 };
 }
 
 let turn: ReturnType<typeof sequence>;
@@ -89,7 +111,7 @@ async function replayChat(api: string, dir: string, id: string, review: Review, 
   assert.ok(calls?.length && calls.every((c) => c.ok));
   assert.deepEqual(
     calls.map((c) => c.name),
-    [...review.compare.flatMap(() => ['fork_branch', 'set_branch_attr', 'read_branch']), 'show_in_studio'],
+    ['search', 'link'],
   );
   const replay = comparisonsOf(calls);
   assert.deepEqual(replay, [review]);
@@ -116,7 +138,7 @@ async function replayChat(api: string, dir: string, id: string, review: Review, 
   assert.equal((await engine(review.compare[0]!.branch, external.compare[0]!.version)).status, 404);
 }
 
-async function verifyReplicas(api: string, id: string, review: Review, external: Review, head: string, run: (name: string, input: object) => Promise<Result>) {
+async function verifyReplicas(api: string, id: string, review: Review, external: Review, head: string) {
   const { d1, r2, serve } = await import('../hub/local.ts');
   const { seedPerson, seedSession } = await import('../hub/people.ts');
   const { registry } = await import('../ops/registry.ts');
@@ -202,7 +224,7 @@ async function verifyReplicas(api: string, id: string, review: Review, external:
     await received(peer, 0);
     await check(second, head);
     const before = peer.status().rev;
-    const latest = await run('set_branch_attr', edit(pin.branch, head, 540));
+    const latest = edit(pin.branch, head, 540);
     assert.ok(latest.head && latest.head !== head);
     await received(peer, before);
     const through = peer.status().rev;
@@ -212,7 +234,7 @@ async function verifyReplicas(api: string, id: string, review: Review, external:
     assert.equal(contents(entry), fs.readFileSync(path.join(second, entry), 'utf8'));
     await replayChat(api, root, id, review, external);
     console.log(
-      'PASS  Two LiveSync copies in a RoomCore. Both pinned comparisons replay on join, after a stdio MCP edit and after Studio adoption synced back.',
+      'PASS  Two LiveSync copies in a RoomCore. Both pinned comparisons replay on join, after a command-line branch edit and after Studio adoption synced back.',
     );
   } finally {
     stopHome();
@@ -224,7 +246,7 @@ async function verifyReplicas(api: string, id: string, review: Review, external:
 
 async function verify() {
   fs.mkdirSync(file('compositions'), { recursive: true });
-  fs.writeFileSync(file('moga.json'), '{"name":"Review proof"}');
+  fs.writeFileSync(file('moga.json'), '{"name":"Review proof","format":"2.0"}');
   fs.writeFileSync(file(entry), source);
   process.env.MOGA_AGENT_URL = url(model) + '/v1';
   process.env.OPENCODE_GO_API_KEY = 'loopback-only';
@@ -244,16 +266,20 @@ async function verify() {
     const api = url(server);
     const { id: base } = (await registry.run('snapshot', { name: 'Opening' }, ctx)) as { id: string };
     const history = contents('history/commits.jsonl');
-    turn = sequence(base, 'Chat', 80);
+    const chatHeads = prepare(base, 'Chat', 80);
+    const externalHeads = prepare(base, 'External', 120);
+    assert.equal(contents(entry), source);
+    console.log('PASS  The person forks and edits eight branches from one base on the command line. Working file unchanged.');
+    turn = sequence('Chat', chatHeads, false);
     const made = await (await requestOperation(api, 'new_chat', { engine: 'deepseek', composition: 'main' })).json();
     if (!made.ok) throw new Error(made.error);
     const id = made.result.id;
-    const answer = await (await requestOperation(api, 'chat_send', { chat: id, text: 'Compare four project branches at 1.5 s.' })).json();
+    const answer = await (await requestOperation(api, 'chat_send', { chat: id, text: 'Compare the four Chat branches at 1.5 s.' })).json();
     if (fault) throw fault;
     if (!answer.ok) throw new Error(answer.error);
     assert.ok('reply' in answer.result && answer.result.reply.status === 'done');
     assert.ok(chatReview);
-    console.log('PASS  Built-in chat with scripted loopback model, four branches and one pinned request');
+    console.log('PASS  Built-in chat with a scripted loopback model finds the four branches with search and pins their heads with link');
 
     await client.connect(
       new StdioClientTransport({
@@ -263,35 +289,31 @@ async function verify() {
       }),
     );
     const tools = (await client.listTools()).tools;
-    assert.ok(tools.some((t) => t.name === 'run'));
-    const loaded = await client.callTool({ name: 'load_tools', arguments: { names } });
-    assert.ok(!loaded.isError);
-    for (const name of names) assert.ok(JSON.stringify(loaded.content).includes(name + ':'));
+    assert.ok(tools.some((t) => t.name === 'search') && tools.some((t) => t.name === 'link'));
     const run = async (name: string, input: object) => {
       const result = await client.callTool({ name: 'run', arguments: { name, input } });
       const text = (result.content as { text: string }[])[0]!.text;
       if (result.isError) throw Error(name + ' failed. ' + text);
       return JSON.parse(text) as Result;
     };
-    const plan = sequence(base, 'External', 120);
+    const plan = sequence('External', externalHeads, true);
     let next = plan.next();
     while (!next.done) next = plan.next(await run(next.value.name, next.value.input));
-    console.log('PASS  External stdio MCP with default tool discovery, four new branches in requested order');
+    console.log('PASS  External stdio MCP with default tool discovery finds and pins four other branches in requested order');
 
     const pin = chatReview.compare[0]!;
-    await assert.rejects(run('adopt_branch', { branch: pin.branch, expected: pin.version, composition: pin.composition }), /for the person/);
-    const newer = await run('set_branch_attr', edit(pin.branch, pin.version, 500));
+    for (const name of ['fork_branch', 'set_branch_attr', 'read_branch', 'adopt_branch'])
+      await assert.rejects(run(name, { branch: pin.branch, expected: pin.version, composition: pin.composition }), /the person's/);
+    const newer = edit(pin.branch, pin.version, 500);
     assert.ok(newer.head && newer.head !== pin.version);
-    const current = await run('read_branch', { branch: pin.branch, path: entry });
-    assert.ok(current.head === newer.head && current.files?.[entry]?.includes('x={500}'));
-    const prior = contents('out/show.json');
-    await assert.rejects(run('show_in_studio', { compare: [pin, { ...pin, version: next.value.compare[0]!.version }] }), /does not retain version/);
-    assert.equal(contents('out/show.json'), prior);
+    const listed = await run('search', { kind: 'branch' });
+    assert.equal(rows(listed).find((b) => b.branch === pin.branch)?.head, newer.head);
+    await assert.rejects(run('link', { compare: [pin, { ...pin, version: next.value.compare[0]!.version }] }), /does not retain version/);
     await replayChat(api, root, id, chatReview, next.value);
     assert.equal(contents(entry), source);
     assert.equal(contents('history/commits.jsonl'), history);
-    console.log('PASS  Saved reply still resolves all four original sources. Bad pin and agent adoption refused. Project and history unchanged.');
-    await verifyReplicas(api, id, chatReview, next.value, newer.head, run);
+    console.log('PASS  Saved reply still resolves all four original sources. Bad pin and agent branch edits refused. Project and history unchanged.');
+    await verifyReplicas(api, id, chatReview, next.value, newer.head);
   } finally {
     await client.close();
     server.close();

@@ -25,4 +25,15 @@ const HANDOFF = {
   EarlyDone: 'Visible violated', // The room forgets the ask before it has the chat.
 };
 
-check(here, 'Agent', EXPECT, [{ module: 'Handoff', expect: HANDOFF }]);
+// A built-in chat turn pins the versions it wrote with its own file tools (mcp/server.ts, issue #2043).
+const TURN_PIN = {
+  TurnPin: 'pass',
+  // Before #2043 link pinned without settling the turn's files first: a composition the turn wrote was "now", and link
+  // refused the comparison, so a pin asked after the turn wrote never came (PinAnswered, a liveness property).
+  NoSettle: 'temporal violated',
+};
+
+check(here, 'Agent', EXPECT, [
+  { module: 'Handoff', expect: HANDOFF },
+  { module: 'TurnPin', expect: TURN_PIN },
+]);

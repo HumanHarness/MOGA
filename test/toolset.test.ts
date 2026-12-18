@@ -492,3 +492,43 @@ test('local toolsets discover only available camera calculations and keep their 
     assert.deepEqual(names(s), before);
   }
 });
+
+test('the API loop keeps a comparison link’s pinned versions with the call, and nothing of other answers', async (t) => {
+  const pinned = [
+    { composition: 'a', version: 'c1' },
+    { composition: 'b', version: 'c1' },
+  ];
+  const requests: [string, unknown][] = [
+    ['run', { name: 'link', input: { compare: [{ composition: 'a' }, { composition: 'b' }] } }],
+    ['look', { composition: 'a' }],
+  ];
+  let k = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    const req = requests[k];
+    const message = req
+      ? { role: 'assistant', content: null, tool_calls: [{ id: 'c' + k, type: 'function', function: { name: req[0], arguments: JSON.stringify(req[1]) } }] }
+      : { role: 'assistant', content: 'done' };
+    k++;
+    return Response.json({ choices: [{ message }] });
+  });
+  const r = await apiTurn(
+    { url: 'https://x', key: 'k', model: 'm', provider: 'opencode-go' },
+    {
+      list: async () => all.filter((x) => AGENT_OPS.has(x.name)),
+      call: async (name) => ({
+        ok: true,
+        text: JSON.stringify(name === 'link' ? { desktop: 'moga://x', compare: pinned, commit: 'c1' } : { file: 'out/a.png' }),
+      }),
+      close() {},
+    },
+    { system: 's', prompt: 'p', conversation: 'keeps-pins', projectDir: '', repo: '' },
+    () => {},
+  );
+  assert.deepEqual(
+    r.tools.map((c) => [c.name, c.result]),
+    [
+      ['link', { compare: pinned }],
+      ['look', undefined],
+    ],
+  );
+});
