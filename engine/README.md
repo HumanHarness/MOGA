@@ -140,11 +140,30 @@ node engine/media-check.ts                    # this platform's own backend
 node engine/media-check.ts --backend ffmpeg   # the fallback
 ```
 
-With no GPU, wgpu needs a software Vulkan driver (`apt install mesa-vulkan-drivers`, lavapipe); headless Chromium
-draws WebGPU with SwiftShader. Both are CPU rasterisers: their pixels count, their speed does not.
+### Headless rendering on Linux
 
-`moga-gpu` looks up a family that no shipped face has among the device's own fonts; `--no-device-fonts` turns that
-off (and skips the font scan at start).
+With no hardware Vulkan adapter, use Mesa’s CPU driver, lavapipe. On Debian or Ubuntu run these commands
+from the repository root. The driver file name can include the architecture.
+
+```sh
+sudo apt install mesa-vulkan-drivers
+driver=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)
+test -n "$driver" && VK_DRIVER_FILES="$driver" WGPU_BACKEND=vulkan engine/target/release/moga-gpu \
+  --source engine/fixture/source/layers.tsx --from 0 --to 29 --out engine/out/layers
+```
+
+Check for 30 PNGs, `00000.png` through `00029.png`. The frame numbers are zero-based and inclusive.
+Choose one input. Use `--source film.tsx` with `--from` and `--to` for a range, or `--frames list.jsonl`
+to draw the display list supplied in that file. Headless Chromium uses SwiftShader. Use software drivers
+for checking pixels and hardware for measuring speed.
+
+### Fonts for standalone rendering
+
+`moga-gpu --source film.tsx --check` and rendering warn with `no-fonts` when text has no usable font source.
+The engine reads the stage’s and packs’ fonts when available and the project’s `fonts/fonts.css` beside
+the source or under `--media <project>`. Declare a TTF, OTF or WOFF2 file there with `@font-face` and use its
+family in `<Text font="My Family" … />`. An explicit `--faces faces.json` replaces automatic discovery.
+Installed fonts are opt-in with `--device-fonts`. The default `--no-device-fonts` keeps renders portable.
 
 Colour ([the decision](../docs/decisions/colour.md)): `--colour p3|pq|hlg` draws frames in Display P3 or HDR (16-bit
 PNGs tagged with cICP; with `--encode`, HEVC Main 10 or `--codec prores`, tagged, HDR10 metadata on PQ); `moga-play

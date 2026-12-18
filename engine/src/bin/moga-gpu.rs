@@ -231,8 +231,8 @@ fn run() -> Result<(), String> {
     let (mut page_cache, mut page_budget) = (None::<String>, PAGE_BUDGET);
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--frames" => frames = args.next(),
-            "--source" => source = args.next(),
+            "--frames" => frames = Some(args.next().ok_or("--frames <file.jsonl>")?),
+            "--source" => source = Some(args.next().ok_or("--source <file.tsx>")?),
             "--from" => from = args.next().and_then(|v| v.parse().ok()).unwrap_or(0),
             "--to" => to = args.next().and_then(|v| v.parse().ok()),
             "--step" => step = args.next().and_then(|v| v.parse().ok()).unwrap_or(1).max(1),
@@ -283,6 +283,11 @@ fn run() -> Result<(), String> {
             _ => return Err(format!("unknown argument {a}")),
         }
     }
+    if source.is_some() && frames.is_some() {
+        return Err("--source and --frames are mutually exclusive. Use --source <file.tsx> with \
+            --from N --to M for an inclusive range of zero-based frame numbers, or --frames <file.jsonl> \
+            for a display list.".into());
+    }
     if no_layer_batching && !observe {
         return Err("--no-layer-batching requires --observe --json".into());
     }
@@ -292,6 +297,19 @@ fn run() -> Result<(), String> {
     if observe && (!json || summary || check || items || export.path.is_some()) {
         return Err("--observe requires --json with --source or --frames and cannot be used with --summary, --check, --items or --encode".into());
     }
+    // a source's pictures, clips and pages are found beside it unless --media says otherwise
+    let project = media_root
+        .clone()
+        .or_else(|| {
+            source.as_ref().and_then(|s| {
+                // a bare file name's folder is the working folder ("", which cannot be canonicalized, would not do)
+                std::path::Path::new(s)
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .map(|p| p.to_string_lossy().into_owned())
+            })
+        })
+        .unwrap_or_else(|| ".".into());
     // a source file is compiled here, in process, and sampled here: nothing in between
     let mut compile_ms = None;
     let mut chars = None::<String>;
@@ -299,7 +317,7 @@ fn run() -> Result<(), String> {
     let mut pending = None;
     let mut list: Vec<Line> = if let Some(src) = &source {
         let t = Instant::now();
-        let compiled = format::compile_files(&format::entry_path(src), &|p| {
+        let mut compiled = format::compile_files(&format::entry_path(src), &|p| {
             std::fs::read_to_string(p).ok()
         });
         compile_ms = Some(t.elapsed().as_secs_f64() * 1e3);
@@ -311,6 +329,39 @@ fn run() -> Result<(), String> {
                 serde_json::to_string_pretty(&s).map_err(|e| e.to_string())?
             );
             std::process::exit(if compiled.errors() > 0 { 2 } else { 0 });
+        }
+        if check
+            && let Some(comp) = &compiled.comp
+            && let Some(id) = first_text(&comp.nodes)
+        {
+            let mut painter = Painter::new(device_fonts && !no_device_fonts);
+            let loaded = load_fonts(
+                &mut painter,
+                faces.as_deref(),
+                Some(src),
+                &project,
+                Some(&comp.chars()),
+            );
+            if !painter.has_fonts() || loaded.is_err() {
+                compiled.diagnostics.push(format::Diagnostic {
+                    file: None,
+                    severity: format::Severity::Warning,
+                    code: "no-fonts",
+                    message: match loaded {
+                        Ok(()) => NO_FONTS.into(),
+                        Err(e) => format!("Could not load fonts: {e}"),
+                    },
+                    line: 1,
+                    column: 1,
+                    end_line: 1,
+                    end_column: 1,
+                    element: Some(id.to_owned()),
+                    param: Some("font".into()),
+                    expected: None,
+                    suggestion: Some(FONT_HELP.into()),
+                    fix: None,
+                });
+            }
         }
         if check || compiled.errors() > 0 {
             // what an agent reads: every finding with its line, column, element and parameter
@@ -355,19 +406,6 @@ fn run() -> Result<(), String> {
         Some(name) => moga_gpu::media::backend(name).map_err(|e| e.to_string())?,
         None => moga_gpu::media::native(),
     };
-    // a source's pictures, clips and pages are found beside it unless --media says otherwise
-    let project = media_root
-        .clone()
-        .or_else(|| {
-            source.as_ref().and_then(|s| {
-                // a bare file name's folder is the working folder ("", which cannot be canonicalized, would not do)
-                std::path::Path::new(s)
-                    .parent()
-                    .filter(|p| !p.as_os_str().is_empty())
-                    .map(|p| p.to_string_lossy().into_owned())
-            })
-        })
-        .unwrap_or_else(|| ".".into());
     let mut media = moga_gpu::media::Media::new(
         backend,
         media_root
@@ -386,35 +424,24 @@ fn run() -> Result<(), String> {
         media.interpret(&src, Some(colour));
     }
     painter.media = Some(media);
-    // a source finds the stage's faces itself (no faces list): runtime/ above the source or the working folder
-    if faces.is_none()
-        && let Some(chars) = &chars
-    {
-        if let Some(runtime) = stage_runtime(source.as_deref().map(std::path::Path::new)) {
-            let mut all = moga_gpu::fonts::stage_faces(&runtime)?;
-            all.extend(moga_gpu::fonts::library_faces(&runtime));
-            moga_gpu::fonts::add_used(&mut painter, &all, chars)?;
-        }
-        // the project's own fonts (its fonts/), the only ones besides the stage's a text draws with
-        let faces = moga_gpu::fonts::project_faces(std::path::Path::new(&project));
-        moga_gpu::fonts::add_used(&mut painter, &faces, chars)?;
+    let needs_fonts = match &pending {
+        Some((comp, _)) => first_text(&comp.nodes).is_some(),
+        None => list
+            .iter()
+            .flat_map(|line| &line.frame.items)
+            .any(|item| matches!(item, Item::Text { .. })),
+    };
+    let loaded = load_fonts(
+        &mut painter,
+        faces.as_deref(),
+        source.as_deref(),
+        &project,
+        chars.as_deref(),
+    );
+    if needs_fonts && !painter.has_fonts() {
+        eprintln!("warning [no-fonts] {NO_FONTS} {FONT_HELP}");
     }
-    if let Some(list) = &faces {
-        let text = std::fs::read_to_string(list).map_err(|e| format!("{list}: {e}"))?;
-        let faces: Vec<Face> = serde_json::from_str(&text).map_err(|e| format!("{list}: {e}"))?;
-        for f in &faces {
-            let bytes = std::fs::read(&f.file).map_err(|e| format!("{}: {e}", f.file))?;
-            painter.add_font(
-                &bytes,
-                FaceInfo {
-                    family: Some(&f.family),
-                    ranges: &f.ranges,
-                    weight: f.weight,
-                    italic: f.italic,
-                },
-            )?;
-        }
-    }
+    loaded?;
 
     if let Some((comp, last)) = pending {
         let t = Instant::now();
@@ -1099,6 +1126,60 @@ fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
             Err(e) => put(&mut out, &serde_json::json!({ "error": e }), &[])?,
         }
     }
+    Ok(())
+}
+
+const NO_FONTS: &str = "No usable fonts. Text may be blank.";
+const FONT_HELP: &str = "Use --device-fonts for installed fonts, provide --faces <file.json>, \
+    or declare a project font in fonts/fonts.css under --media <project> and set Text font to its family.";
+
+fn first_text(nodes: &[format::Node]) -> Option<&str> {
+    nodes.iter().find_map(|node| {
+        if node.kind == format::Kind::Text {
+            Some(node.id.as_str())
+        } else {
+            first_text(&node.children)
+        }
+    })
+}
+
+fn load_fonts(
+    painter: &mut Painter,
+    faces: Option<&str>,
+    source: Option<&str>,
+    project: &str,
+    chars: Option<&str>,
+) -> Result<(), String> {
+    // a source finds the stage's faces itself (no faces list): runtime/ above the source or the working folder
+    if faces.is_none()
+        && let Some(chars) = chars
+    {
+        if let Some(runtime) = stage_runtime(source.map(std::path::Path::new)) {
+            let mut all = moga_gpu::fonts::stage_faces(&runtime)?;
+            all.extend(moga_gpu::fonts::library_faces(&runtime));
+            moga_gpu::fonts::add_used(painter, &all, chars)?;
+        }
+        // the project's own fonts (its fonts/), the only ones besides the stage's a text draws with
+        let faces = moga_gpu::fonts::project_faces(std::path::Path::new(project));
+        moga_gpu::fonts::add_used(painter, &faces, chars)?;
+    }
+    if let Some(list) = faces {
+        let text = std::fs::read_to_string(list).map_err(|e| format!("{list}: {e}"))?;
+        let faces: Vec<Face> = serde_json::from_str(&text).map_err(|e| format!("{list}: {e}"))?;
+        for f in &faces {
+            let bytes = std::fs::read(&f.file).map_err(|e| format!("{}: {e}", f.file))?;
+            painter.add_font(
+                &bytes,
+                FaceInfo {
+                    family: Some(&f.family),
+                    ranges: &f.ranges,
+                    weight: f.weight,
+                    italic: f.italic,
+                },
+            )?;
+        }
+    }
+
     Ok(())
 }
 
