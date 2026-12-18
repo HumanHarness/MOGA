@@ -215,6 +215,8 @@ pub enum Request {
     PixelsList {
         frame: Frame,
     },
+    /// Where the elements named are drawn at `at` (`boxes.rs` PreviewBox); one in depth also says how it is seen and
+    /// moved (`depth`, for the preview's axis handles).
     Boxes {
         at: At,
         ids: Vec<String>,
