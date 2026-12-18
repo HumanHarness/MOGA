@@ -55,12 +55,14 @@ test/collaboration-monkey.test.ts
 test/collaboration-move.test.ts
 test/collaboration-races.test.ts
 test/collaboration-schedule.test.ts
+test/colour-config.test.ts
 test/component-lint.test.ts
 test/component-upgrades.test.ts
 test/components.test.ts
 test/composition-rpc.test.ts
 test/context-usage.test.ts
 test/convert-core.test.ts
+test/convert-grade.test.ts
 test/convert-ids.test.ts
 test/convert-monkey.test.ts
 test/convert-packaged.test.ts
@@ -201,6 +203,7 @@ test/live-agent-monkey.test.ts
 test/live-delete-tabs.test.ts
 test/live-edit-again.test.ts
 test/live-first-join.test.ts
+test/live-project-colour.test.ts
 test/live-project-dependencies.test.ts
 test/live-project-files.test.ts
 test/live-project-fonts.test.ts
@@ -286,6 +289,7 @@ test/product-ui.test.ts
 test/profile-types.test.ts
 test/progress-follow.test.ts
 test/progress-lists-lint.test.ts
+test/project-colour.test.ts
 test/project-delete.test.ts
 test/project-fonts.test.ts
 test/project-link.test.ts

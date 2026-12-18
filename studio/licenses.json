@@ -188,10 +188,22 @@
       "url": "https://github.com/longbridge/nsh"
     },
     {
+      "name": "ocio (Rust port of OpenColorIO)",
+      "version": "0.3.1",
+      "license": "BSD-3-Clause",
+      "url": "https://github.com/doubleailes/ocio-rs"
+    },
+    {
       "name": "onnxruntime-web",
       "version": "1.31.1",
       "license": "MIT",
       "url": "https://github.com/Microsoft/onnxruntime"
+    },
+    {
+      "name": "OpenColorIO",
+      "version": "2.6.0",
+      "license": "BSD-3-Clause",
+      "url": "https://github.com/AcademySoftwareFoundation/OpenColorIO"
     },
     {
       "name": "oxc-parser",
