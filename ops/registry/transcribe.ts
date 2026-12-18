@@ -10,7 +10,7 @@ import { fingerprint, idOf, MEDIA_REF, mediaTable, pathOf } from '../media-ids.t
 import type { Operation } from '../operation.ts';
 import { SPEECH_BYTES, SPEECH_MODEL, speechBytesMissing } from '../speech/files.ts';
 import { SPEECH_LANGUAGES, type SpeechLanguage } from '../speech/sense-voice.ts';
-import { transcribeFile } from '../speech/transcribe.ts';
+import { transcribe } from '../speech-job.ts';
 import { asJob } from './render.ts';
 
 const SOUND = /\.(mp4|mov|m4v|webm|mkv|avi|mp3|wav|m4a|aac|ogg|oga|opus|flac|aif|aiff)$/i;
@@ -81,12 +81,18 @@ export const TRANSCRIPT_OPERATIONS: Operation[] = [
         'transcribe',
         i,
         async (signal, progress) => {
-          const t = await transcribeFile(m.file, {
+          const t = await transcribe({
+            file: m.file,
             ...(i.lang ? { lang: i.lang as SpeechLanguage } : {}),
             signal,
+            queued: (why) => progress(share, 100, 'queued', why),
             progress: (step, done, total) => {
               const f = total > 0 ? done / total : 0;
-              progress(Math.round(step === 'fetch' ? share * f : step === 'transcribe' ? share + (100 - share) * f : share), 100);
+              progress(
+                Math.round(step === 'fetch' ? share * f : step === 'transcribe' ? share + (100 - share) * f : share),
+                100,
+                step === 'fetch' ? undefined : 'transcribing',
+              );
             },
           });
           const out: Transcript = { version: TRANSCRIPT_VERSION, media: m.id, hash: m.hash, made: new Date().toISOString(), ...t };

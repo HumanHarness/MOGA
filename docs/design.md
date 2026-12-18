@@ -314,6 +314,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/frame-keys.ts`
   - `ops/render-jobs.ts`
   - `ops/proxy-jobs.ts`
+  - `ops/speech-job.ts`
   - `ops/proxy-service.ts`
   - `ops/render-outputs.ts`
   - `ops/encode.ts`
