@@ -90,12 +90,32 @@ In a `Layer`, draw one node per living particle from an `Emitter` or `Solver`.
 ```
 
 The copied node reads birth coordinates `p.x`, `p.y`, elapsed seconds `p.age`, lifetime in seconds `p.life`, and
-current local velocity `p.vx`, `p.vy` in px/s including drag, gravity and wind. A zero lifetime draws no copy.
+current local velocity `p.vx`, `p.vy` in px/s including drag, gravity, wind, turbulence and attraction. A zero lifetime draws no copy.
 Both curves multiply the authored values and use normalized age (`at` from 0 to 1). With `shrink`, scale also
 multiplies by `1 - p.age / p.life`. Alignment turns local +x along velocity before applying the copy's own rotation.
 A positive `motionBlur` overrides the inherited layer or camera shutter for particle travel. At 30 fps, 180 degrees
 exposes 1/60 s, so 120 px/s gives a 2 px trail. Use `motionBlurOff` to suppress it. A stationary particle keeps its
 authored angle and has no trail of its own.
+
+## Particle forces and variation in MOGA TSX
+
+Inside a Layer, replace the source and solver of a particle spray with these nodes. Point the Instances input at `flow`.
+
+```tsx
+<Emitter id="source" rate={60} seed={7} angle={-30} spread={20} speed={100} speedVariance={0.2} life={2} lifeVariance={0.5} sizeVariance={0.3} />
+<Solver id="flow" in={ref('source')} gravity={60} turbulence={80} attractor={{ x: 240, y: -60, strength: 100 }} />
+```
+
+At birth, `spread` sets the full angle range in degrees. Each variance is a fraction from 0 to 1.
+This example launches at −40° to −20° and 80–120 px/s, lives 1–3 s and multiplies the copy's scale by 0.7–1.3.
+The draws are independent and repeat for the same seed and birth index. Zero fixes that quantity at its base.
+Omitting `speedVariance` keeps the original seeded 50–100% speed draw. Life and size default to no variation.
+The size multiplier combines with `scaleOverLife` and `shrink`. The candidate limit uses lifetimes sampled at birth.
+
+`turbulence` sets the amplitude of smooth seeded noise on each axis in px/s². The literal `attractor`
+pulls toward a point in layer pixels with constant `strength` in px/s² (negative pushes away, zero at the point).
+Both accelerate the particle under drag, alongside gravity and wind. A direct seek replays from birth at 120 Hz
+with a partial final step. For lives over 10 s the solver takes larger steps to stay within 1,200 per particle.
 
 ## 1. A component is a folder
 

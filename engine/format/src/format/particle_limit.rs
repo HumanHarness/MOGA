@@ -1,8 +1,11 @@
 //! Check the same window as the sampler, without building particles, paths or copies.
-use super::{At, Comp, Compiler, Kind, Node, PARTICLES, Param, Severity, Span, Value};
+use super::{
+    At, Comp, Compiler, Kind, Node, PARTICLES, Param, Severity, Span, Value, particle_forces,
+};
 
 pub(super) struct Window {
     pub rate: f64,
+    pub seed: u64,
     oldest: usize,
     newest: usize,
 }
@@ -14,11 +17,10 @@ impl Window {
         if rate <= 0.0 || t.t < 0.0 {
             return None;
         }
-        let longest = emitter
-            .num("life", t, 2.0)
-            .max(emitter.num("life", start, 2.0));
+        let longest = particle_forces::longest(emitter, t);
         Some(Self {
             rate,
+            seed: emitter.num("seed", start, 0.0).round() as i64 as u64,
             oldest: ((t.t - longest) * rate).floor().max(0.0) as usize,
             newest: (t.t * rate).floor() as usize,
         })
@@ -37,7 +39,7 @@ impl Window {
                 return false;
             };
             let born = n as f64 / self.rate;
-            let life = emitter.num("life", At { t: born, ..t }, 2.0);
+            let life = particle_forces::life(emitter, At { t: born, ..t }, self.seed, n);
             t.t * self.rate - (n as f64) < life * self.rate
         };
         // With a decreasing life, the oldest birth can outlive the one beside the cut.
@@ -47,7 +49,12 @@ impl Window {
         }
         // Lifetimes sampled at birth can leave survivors between two dead ends.
         // Across all frames and consumers, probe at most one extra window per emitter.
-        if !matches!(emitter.prop("life"), None | Some(Param::Fixed(_))) {
+        if !matches!(emitter.prop("life"), None | Some(Param::Fixed(_)))
+            || !matches!(
+                emitter.prop("lifeVariance"),
+                None | Some(Param::Fixed(Value::Num(0.)))
+            )
+        {
             let mut interior = PARTICLES + 1..span;
             let probes = interior.len().min(*remaining);
             *remaining -= probes;
@@ -96,7 +103,8 @@ impl Comp {
                 _ => None,
             };
             if let (Some(rate), Some(life)) = (fixed("rate", 10.), fixed("life", 2.))
-                && rate * life <= (PARTICLES - 1) as f64
+                && rate * life * (1. + fixed("lifeVariance", 0.).unwrap_or(1.))
+                    <= (PARTICLES - 1) as f64
             {
                 return;
             }

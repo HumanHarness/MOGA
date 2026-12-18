@@ -596,6 +596,7 @@ pub struct Node {
 mod camera_path;
 mod cameras;
 mod controls;
+mod particle_forces;
 mod particle_limit;
 mod text_marks;
 
@@ -1997,6 +1998,11 @@ pub enum Value {
     Points(Arc<Vec<[f64; 3]>>),
     Dash(Arc<[f64]>),
     Taper(Arc<Taper>),
+    Attractor {
+        x: f64,
+        y: f64,
+        strength: f64,
+    },
     Marks(Arc<Vec<(String, String)>>),
     Pixels(f64),
 }
@@ -3753,6 +3759,7 @@ pub enum Type {
     LineJoin,
     Dash,
     Taper,
+    Attractor,
     Split,
     /// which of a split text's units goes first: one of `ORDERS`
     Order,
@@ -4258,12 +4265,17 @@ const EMITTER: &[Spec] = &[
     p("spread", Type::Number, true, Some((0.0, 360.0))),
     p("speed", Type::Number, true, None),
     p("life", Type::Number, true, Some((0.0, 3600.0))),
+    p("speedVariance", Type::Number, true, Some((0.0, 1.0))),
+    p("lifeVariance", Type::Number, true, Some((0.0, 1.0))),
+    p("sizeVariance", Type::Number, true, Some((0.0, 1.0))),
     p("on", Type::On, false, None),
 ];
 /// particles moved
 const SOLVER: &[Spec] = &[
     p("gravity", Type::Number, true, None),
     p("wind", Type::Number, true, None),
+    p("turbulence", Type::Number, true, Some((0., f64::MAX))),
+    p("attractor", Type::Attractor, false, None),
     p("drag", Type::Number, true, Some((0.0, 100.0))),
 ];
 /// Life keys keep their 0..1 domain when the element or a container moves in time.
@@ -7633,6 +7645,20 @@ impl Compiler<'_, '_> {
     }
 
     fn expr(&mut self, x: &Expression, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        if spec.ty == Type::Attractor {
+            let value = particle_forces::attractor(x);
+            if value.is_none() {
+                self.error(
+                    "bad-attractor",
+                    "Give attractor exactly x, y and strength as finite numbers",
+                    x.span(),
+                    Some(el),
+                    Some(spec.name),
+                    Some("attractor={{ x: 240, y: -60, strength: 100 }}".into()),
+                );
+            }
+            return value.map(Param::Fixed);
+        }
         if spec.ty == Type::Taper {
             return match read_taper(x) {
                 Ok(taper) => Some(Param::Fixed(Value::Taper(Arc::new(taper)))),
@@ -10416,6 +10442,7 @@ fn type_name(t: Type) -> &'static str {
         Type::LineJoin => "miter, round or bevel",
         Type::Dash => "list of finite, non-negative lengths",
         Type::Taper => "stroke taper object",
+        Type::Attractor => "a point { x, y, strength }",
         Type::Points => "a list of points, [x, y] or [x, y, z]",
         Type::Motion => "a point, [x, y] or [x, y, z], or its keys: [{ at, value: [x, y, z] }]",
         Type::Align => "alignment",
@@ -11077,6 +11104,9 @@ impl Comp {
             Some(Param::Fixed(Value::Str(s))) => Some(serde_json::Value::String(s.clone())),
             Some(Param::Fixed(Value::Bool(b))) => Some(serde_json::Value::Bool(*b)),
             Some(Param::Fixed(Value::Num(v))) => number(*v),
+            Some(Param::Fixed(Value::Attractor { x, y, strength })) => {
+                Some(serde_json::json!({ "x": x, "y": y, "strength": strength }))
+            }
             Some(Param::Keys(keys)) => number(sample_keys(keys, at.t)),
             Some(Param::Steps(keys)) => match step_at(keys, at.t)? {
                 Value::Str(s) => Some(s.clone().into()),
@@ -13837,6 +13867,7 @@ impl Node {
                         ..t
                     };
                     let k = scale
+                        * p.size
                         * self.num("scaleOverLife", at, 1.)
                         * if shrink { 1. - age } else { 1. };
                     let moving = p.vx != 0. || p.vy != 0.;
@@ -14073,6 +14104,8 @@ pub struct Particle {
     /// Final velocity in local px/s, including the Solver's forces.
     pub vx: f64,
     pub vy: f64,
+    /// Scale multiplier picked once at birth.
+    pub size: f64,
     pub age: f64,
     pub life: f64,
 }
@@ -14100,9 +14133,10 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
         return vec![];
     };
     let rate = window.rate;
-    let start = At { t: 0.0, ..t };
-    let seed = emitter.num("seed", start, 0.0).round() as i64 as u64;
-    let rand = |n: usize, k: u64| mix64(seed.wrapping_mul(0x1000_0001) ^ ((n as u64) << 3 | k));
+    let seed = window.seed;
+    let rand = |n, k| particle_forces::draw(seed, n, k);
+    let forces = particle_forces::Forces::new(points, t, gravity, drag);
+    let mut launches = Vec::new();
     // with a path, each is born on its area or its edge as the path is at that birth
     let from = emitter.children.first().map(|shape| {
         let on_edge = emitter.str("on").as_deref() == Some("edge");
@@ -14113,7 +14147,7 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
     for n in window.candidates() {
         let born = n as f64 / rate;
         let at = At { t: born, ..t };
-        let life = emitter.num("life", at, 2.0);
+        let life = particle_forces::life(emitter, at, seed, n);
         let age = t.t - born;
         if age < 0.0 || age >= life {
             continue;
@@ -14150,9 +14184,17 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
         };
         let angle =
             emitter.num("angle", at, -90.0) + (rand(n, 0) - 0.5) * emitter.num("spread", at, 30.0);
-        let speed = emitter.num("speed", at, 200.0) * (0.5 + 0.5 * rand(n, 1));
+        let speed = emitter.num("speed", at, 200.0)
+            * if emitter.prop("speedVariance").is_some() {
+                particle_forces::factor(emitter, "speedVariance", at, seed, n, 1)
+            } else {
+                0.5 + 0.5 * rand(n, 1)
+            };
         let (sn, cs) = angle.to_radians().sin_cos();
         let (vx, vy) = (cs * speed, sn * speed);
+        if forces.is_some() {
+            launches.push(kurbo::Vec2::new(vx, vy));
+        }
         // how far a unit of starting speed carries it after `age`, slowed by drag
         let (decay, carry, fall) = if drag < 1e-9 {
             (1., age, age * age / 2.0)
@@ -14168,12 +14210,27 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
             born: [bx, by],
             vx: vx * decay,
             vy: vy * decay + gravity * carry,
+            size: particle_forces::factor(emitter, "sizeVariance", at, seed, n, 4),
             age,
             life,
         });
     }
+    let mut history = wind::History::default();
     if points.kind == Kind::Solver && points.prop("wind").is_some() {
-        wind::apply(points, t, rate, drag, &mut out);
+        let record = forces.as_ref().is_some_and(|f| f.target.is_some());
+        wind::apply(
+            points,
+            t,
+            rate,
+            drag,
+            &mut out,
+            record.then_some(&mut history),
+        );
+    }
+    if let Some(forces) = forces {
+        for (p, launch) in out.iter_mut().zip(launches) {
+            forces.apply(p, launch, seed, rate, &history);
+        }
     }
     out
 }
@@ -14186,7 +14243,7 @@ mod wind {
     use crate::time::{TICKS, ticks};
     use std::cell::Cell;
 
-    const HZ: i64 = 120;
+    pub(super) const HZ: i64 = 120;
     const STEP: i64 = TICKS / HZ;
     // Keep eight seconds per drawing thread. Longer flights stream through the same integrator.
     const KEEP: usize = 8 * HZ as usize;
@@ -14199,10 +14256,10 @@ mod wind {
     }
 
     /// Exact travel under constant drag and acceleration over one step.
-    struct Motion {
-        decay: f64,
-        carry: f64,
-        fall: f64,
+    pub(super) struct Motion {
+        pub decay: f64,
+        pub carry: f64,
+        pub fall: f64,
     }
 
     fn carry(drag: f64, dt: f64) -> f64 {
@@ -14215,7 +14272,10 @@ mod wind {
 
     impl Motion {
         fn new(drag: f64) -> Self {
-            let dt = 1.0 / HZ as f64;
+            Self::over(drag, 1.0 / HZ as f64)
+        }
+
+        pub(super) fn over(drag: f64, dt: f64) -> Self {
             let carry = carry(drag, dt);
             let fall = if drag < 1e-9 {
                 dt * dt / 2.0
@@ -14283,7 +14343,34 @@ mod wind {
         birth / STEP + i64::from(birth % STEP != 0)
     }
 
-    pub(super) fn apply(solver: &Node, at: At, rate: f64, drag: f64, particles: &mut [Particle]) {
+    /// Only a position-dependent force needs intermediate gust displacements.
+    #[derive(Default)]
+    pub(super) struct History {
+        origin: i64,
+        states: Vec<State>,
+    }
+
+    impl History {
+        pub(super) fn displacement(&self, birth: f64, time: f64, drag: f64) -> f64 {
+            let start = ticks(birth).saturating_add(STEP - 1) / STEP;
+            let end = ticks(time) / STEP;
+            if self.states.is_empty() || end <= start {
+                return 0.;
+            }
+            let initial = self.states[(start - self.origin) as usize];
+            let now = self.states[(end - self.origin) as usize];
+            now.x - initial.x - initial.v * carry(drag, (end - start) as f64 / HZ as f64)
+        }
+    }
+
+    pub(super) fn apply(
+        solver: &Node,
+        at: At,
+        rate: f64,
+        drag: f64,
+        particles: &mut [Particle],
+        mut history: Option<&mut History>,
+    ) {
         let Some(first) = particles.first() else {
             return;
         };
@@ -14300,6 +14387,10 @@ mod wind {
         track.start(origin, drag);
         let mut step = origin;
         let mut state = State::default();
+        if let Some(h) = &mut history {
+            h.origin = origin;
+            h.states.push(state);
+        }
         let mut births = Vec::with_capacity(particles.len());
         let mut advance = |until: i64| {
             while step < until {
@@ -14312,6 +14403,9 @@ mod wind {
                     0.0,
                 );
                 state = track.next(&motion, step, state, if a.is_finite() { a } else { 0.0 });
+                if let Some(h) = &mut history {
+                    h.states.push(state);
+                }
                 step += 1;
             }
             state
