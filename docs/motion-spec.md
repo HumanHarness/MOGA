@@ -30,6 +30,31 @@ the stroke and children. Card opacity applies once to the result. A layout's own
 ancestor's clip cuts off the whole card, including its shadow. Omit `boxShadow` or set it to `"none"` to turn it off.
 Keep using `<Shadow>` in a `<Layer>` for the silhouette of everything drawn in the layer.
 
+## Following a Path in a MOGA TSX composition
+
+```tsx
+<Path id="route" d="M20 180 Q120 0 600 180" stroke="#888" />
+<Rect id="box" w={32} h={32} fill="#fff" motionPath={ref("route")}
+  motionProgress={[{at:0,value:0},{at:2,value:1,ease:"linear"}]} />
+```
+
+`motionPath` names one sibling `Path` by literal reference. It supplies both coordinates, so omit `position`,
+`x`, `y` and `parent` on the moving element. The Path can have a parent. References must be acyclic.
+`motionProgress` is a number from 0 (default, start) to 1 (end), a numeric expression or ordinary number keys
+timed from the moving element's start. Linear progress covers equal distances in equal time on a static curve.
+Expressions and spring overshoot clamp at the ends. Separate contours contribute their lengths without connecting gaps.
+
+The engine measures the Path's current outline, including trims, in container pixels after the Path's 2D scale,
+rotation and translation, before camera projection. It reads the Path on its own clock even when hidden.
+The moving element keeps its own rotation, scale and depth. In a `Layer` the Path can be left out of `Draw`.
+
+A TSX key with `spring: { stiffness: 400, damping: 1 }` uses a **damping ratio** (above 0 through 10).
+Given physical stiffness k, mass m and damping coefficient c, write `stiffness = k/m` and `damping = c/(2√(km))`.
+For m=1, k=400, c=40, this gives stiffness 400 and ratio 1 (critical damping). Each spring starts at rest at the
+preceding key and runs in seconds. Mass is folded into those two numbers. A nonzero initial velocity would change
+the starting slope and needs a separate input with defined units. TSX accepts neither `mass` nor `initialVelocity`.
+These attributes belong to the composition engine and add no requirements for web component hosts.
+
 ## Shape strokes in a MOGA TSX composition
 
 These attributes belong to shapes drawn by the MOGA engine. They add no requirements for web component hosts.
