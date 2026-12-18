@@ -1,3 +1,4 @@
+import { openHistoryMenu } from './place';
 // A disposable TSX project with branches A through D, each changing the one open composition.
 // Confirming writes, so this journey stops at Cancel. Run with the desktop server and engine Wasm build.
 import { expect, open, test } from 'nsh/test';
@@ -12,8 +13,7 @@ test('compare four local branches in pick order and cancel applying the second o
     storage: { 'moga.ask-analytics': 'off', 'moga.settings': JSON.stringify({ ui: 'zh-CN' }), 'moga.launcher': 'off' },
   });
   const shot = (name: string) => app.screenshot(`../out/studio-nsh/branches-${name}.png`);
-  await app.waitFor('id:history-open', { timeout: 30000 });
-  await app.press('id:history-open');
+  await openHistoryMenu(app);
   await app.waitFor('id:branch-pick', { timeout: 10000 });
   await app.press('id:branch-pick');
   await app.waitFor('id:branch-pick-3');

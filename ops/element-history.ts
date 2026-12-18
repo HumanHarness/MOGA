@@ -20,16 +20,33 @@ import { compiles } from './history-check.ts';
 
 const fileOf = (composition: string) => `compositions/${composition}.json`;
 
+type Page = { before?: string; query?: string };
+
+function* matching(p: Project, page: Page) {
+  const query = page.query?.trim().toLowerCase();
+  let waiting = !!page.before;
+  for (const c of history.commits(p).reverse()) {
+    if (waiting) {
+      waiting = c.id !== page.before;
+      continue;
+    }
+    if (!query || [c.id, c.message, c.snapshot, c.op, c.at].some((value) => value?.toLowerCase().includes(query))) yield c;
+  }
+}
+
 /** `history`'s list: every commit newest first, or those that changed a file, a composition or one element of it. */
-export function listed(p: Project, i: { path?: string; composition?: string; element?: string; snapshots?: boolean; limit?: number }): ListedCommit[] {
-  if (i.composition && i.element) return elementCommits(p, i.composition, i.element, i.limit ?? 50);
+export function listed(p: Project, i: Page & { path?: string; composition?: string; element?: string; snapshots?: boolean; limit?: number }): ListedCommit[] {
+  if (i.composition && i.element) return elementCommits(p, i.composition, i.element, i.limit ?? 50, i);
   const files = i.path ? [i.path] : i.composition ? [fileOf(i.composition), `compositions/${i.composition}.tsx`] : undefined;
-  return history
-    .commits(p)
-    .reverse()
-    .filter((c) => (!files || c.changes.some((x) => files.includes(x.path))) && (!i.snapshots || c.snapshot))
-    .slice(0, i.limit ?? 50)
-    .map(({ tree: _t, ...c }) => c);
+  const out: ListedCommit[] = [];
+  for (const c of matching(p, i)) {
+    if (files && !c.changes.some((x) => files.includes(x.path))) continue;
+    if (i.snapshots && !c.snapshot) continue;
+    const { tree: _tree, ...rest } = c;
+    out.push(rest);
+    if (out.length >= (i.limit ?? 50)) break;
+  }
+  return out;
 }
 /** `restore`: one element of a composition, or the files (all, or `paths`). */
 export const restoreIn = (p: Project, i: { commit: string; before?: boolean; paths?: string[]; composition?: string; element?: string }) =>
@@ -74,11 +91,11 @@ function changed(p: Project, c: Commit, composition: string, id: string): boolea
 
 /** The versions that changed one element of a composition, newest first: its fields, it coming or going, and for a
  * component layer its component's files (its code is the element too). `limit` versions at most. */
-export function elementCommits(p: Project, composition: string, id: string, limit = 50): ListedCommit[] {
+export function elementCommits(p: Project, composition: string, id: string, limit = 50, page: Page = {}): ListedCommit[] {
   const tag = tagOf(elementNow(p, composition, id));
   const code = tag ? `components/${tag}/` : null;
   const out: ListedCommit[] = [];
-  for (const c of history.commits(p).reverse()) {
+  for (const c of matching(p, page)) {
     if (out.length >= limit) break;
     const start = c.op === 'start' && !!elementAt(p, c.id, composition, id);
     const tsx = `compositions/${composition}.tsx`;

@@ -14,9 +14,9 @@ import { t as tr } from 'nsh/i18n';
 import { dollyBy, type Move } from '../../core/camera-moves.ts';
 import { op } from '../api';
 
-import { ShapeMenu, shapeIcon, shapeLabel } from './shape-menu';
+import { ShapeMenu } from './shape-menu';
 import { canDraw, finishPen } from './pen-tool';
-import { cameraTool, pickTool, setPickTool, type CameraToolName } from './preview-pick';
+import { cameraTool, leaveHand, pickTool, setPickTool, type CameraToolName } from './preview-pick';
 import { here } from '../scope';
 import { playhead, refresh, tell, timelineComposition } from '../store';
 import type { Point } from '../ui/spot';
@@ -30,10 +30,15 @@ import { errorWords } from './error-words';
 export { cameraTool, type CameraToolName } from './preview-pick';
 const TOOLS: CameraToolName[] = ['select', 'orbit', 'pan', 'dolly'];
 
-export function selectTool(tool: CameraToolName | 'pen' | 'shape') {
+export function selectTool(tool: CameraToolName | 'pen' | 'hand' | 'shape') {
   if ((tool === 'pen' || tool === 'shape') && !canDraw()) return;
   if (tool !== 'pen' || cameraTool() === 'shape') finishPen();
-  if (pickTool() === 'hand') setPickTool('box');
+  if (tool === 'hand') {
+    cameraTool.set('select');
+    setPickTool('hand');
+    return;
+  }
+  leaveHand();
   cameraTool.set(tool);
 }
 
@@ -53,20 +58,17 @@ export function nextCameraTool() {
 }
 
 /** The tools, in the preview header while the composition shown has a camera. */
-export function CameraTools(props: { on: boolean }) {
+export function CameraTools(props: { on: boolean; camera?: boolean; compact?: boolean }) {
   return (
-    <If when={hasCamera() || (props.on && canDraw())}>
-      <Segmented<CameraToolName | 'pen' | 'shape'>
-        value={cameraTool()}
+    <If when={props.camera ? hasCamera() : props.on}>
+      <Segmented<CameraToolName | 'pen' | 'hand' | 'shape'>
+        compact={props.compact}
+        value={pickTool() === 'hand' ? 'hand' : cameraTool()}
         items={[
           { value: 'select', label: tr('preview.camera_select') + ' (V)', icon: 'mouse-pointer-2' },
-          ...(props.on && canDraw()
-            ? [
-                { value: 'shape', label: shapeLabel() + ' (Q)', icon: shapeIcon(), after: <ShapeMenu onSelect={() => selectTool('shape')} /> } as const,
-                { value: 'pen', label: tr('preview.pen') + ' (G)', icon: 'pen-tool' } as const,
-              ]
-            : []),
-          ...(hasCamera()
+          ...(!props.camera ? [{ value: 'hand', label: tr('preview.tool_hand'), icon: 'hand' } as const] : []),
+          ...(!props.camera && props.on && canDraw() ? [{ value: 'pen', label: tr('preview.pen') + ' (G)', icon: 'pen-tool' } as const] : []),
+          ...(props.camera && hasCamera()
             ? ([
                 { value: 'orbit', label: tr('preview.camera_orbit'), icon: 'rotate-3d' },
                 { value: 'pan', label: tr('preview.camera_pan'), icon: 'hand' },
@@ -75,8 +77,12 @@ export function CameraTools(props: { on: boolean }) {
             : []),
         ]}
         onChange={selectTool}
-        testID="camera-tool"
-      />
+        testID={props.camera ? 'camera-motion' : 'camera-tool'}
+      >
+        <If when={!props.camera && props.on && canDraw()}>
+          <ShapeMenu compact={props.compact} selected={cameraTool() === 'shape' && pickTool() !== 'hand'} onSelect={() => selectTool('shape')} />
+        </If>
+      </Segmented>
     </If>
   );
 }

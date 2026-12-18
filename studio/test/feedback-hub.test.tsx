@@ -22,10 +22,14 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:rail-chat');
     await app.waitFor('id:chat-pane', { timeout: 10000 });
     expect(app.shows('id:hub-feedback')).toBe(true);
+    expect(app.accessibility('id:hub-chat')?.selected).toBe(true);
+    const switchX = app.layout('id:hub-bar')!.x;
     // 批注: the list, and the batch at its foot
     await app.press('id:hub-feedback');
     await app.waitFor('id:feedback-panel', { timeout: 5000 });
     expect(app.shows('id:chat-pane')).toBe(false);
+    expect(app.accessibility('id:hub-feedback')?.selected).toBe(true);
+    expect(app.layout('id:hub-bar')!.x).toBe(switchX);
     await app.waitFor('id:feedback-batch', { timeout: 3000 });
     await app.press('id:feedback-batch');
     await app.waitFor('id:feedback-batch-list', { timeout: 3000 });
@@ -76,6 +80,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // and back to the conversation
     await app.press('id:hub-chat');
     await app.waitFor('id:chat-pane', { timeout: 3000 });
+    expect(app.accessibility('id:hub-chat')?.selected).toBe(true);
     // an agent outside MOGA: no conversation side, 批注 only
     await app.press('id:hub-mode');
     await app.press('id:hub-mode-mcp');

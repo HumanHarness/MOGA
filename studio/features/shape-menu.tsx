@@ -14,26 +14,28 @@ const shapes = [
 export type Shape = (typeof shapes)[number]['tag'];
 const choice = scoped<(typeof shapes)[number]>(shapes[0]);
 export const shapeTag = () => choice().tag;
-export const shapeIcon = () => choice().icon;
-export const shapeLabel = () => tr(choice().label);
 
-export function ShapeMenu(props: { onSelect: () => void }) {
+export function ShapeMenu(props: { selected: boolean; compact?: boolean; onSelect: () => void }) {
   const open = signal(false);
   return (
     <Popover
-      open={open()}
-      onOpenChange={(e) => open.set(e.open)}
+      open={props.selected && open()}
+      onOpenChange={(e) => {
+        if (e.open && !props.selected) props.onSelect();
+        else open.set(e.open);
+      }}
       placement="bottom"
       offset={6}
       popupClass="gap-(--space-1) rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg"
       trigger={
         <View
-          testID="shape-menu"
-          accessibilityLabel={tr('preview.shape')}
-          tooltip={<Hint off={open()}>{tr('preview.shape')}</Hint>}
-          class="w-5 items-center justify-center rounded-(--radius-full) hover:bg-accent"
+          testID="camera-tool-shape"
+          accessibilityState={{ selected: props.selected }}
+          accessibilityLabel={tr('preview.shape') + ' · ' + tr(choice().label)}
+          tooltip={<Hint off={open()}>{tr(choice().label) + ' (Q) · ' + tr('preview.shape_options')}</Hint>}
+          class={`items-center justify-center rounded-(--radius-full) ${props.compact ? 'px-(--space-2)' : 'px-(--space-3)'} ${props.selected ? 'bg-secondary-container' : 'hover:bg-surface-container-highest'}`}
         >
-          <Icon name="chevron-down" size={14} tone="muted-foreground" />
+          <Icon name={choice().icon} size={16} tone={props.selected ? 'on-secondary-container' : 'muted-foreground'} />
         </View>
       }
     >
@@ -43,7 +45,6 @@ export function ShapeMenu(props: { onSelect: () => void }) {
           accessibilityLabel={tr(item.label)}
           onPress={() => {
             choice.set(item);
-            props.onSelect();
             open.set(false);
           }}
           class={`h-9 flex-row items-center gap-(--space-3) rounded-(--radius) px-(--space-3) ${item.tag === shapeTag() ? 'bg-secondary-container' : 'hover:bg-accent'}`}

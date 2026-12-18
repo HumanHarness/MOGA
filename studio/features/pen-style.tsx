@@ -178,11 +178,13 @@ function PaintPanel() {
   );
 }
 
-export function PenStyleButton() {
+export const showPenStyle = () => canDraw() && (cameraTool() === 'pen' || cameraTool() === 'shape' || (cameraTool() === 'select' && !!selected()));
+
+export function PenStyleButton(props: { compact?: boolean }) {
   const open = signal(false);
   const title = () => tr('attr.fill') + ' / ' + tr('attr.stroke');
   return (
-    <If when={canDraw() && (cameraTool() === 'pen' || cameraTool() === 'shape' || (cameraTool() === 'select' && !!selected()))}>
+    <If when={showPenStyle()}>
       <Popover
         open={open()}
         onOpenChange={(e) => open.set(e.open)}
@@ -192,20 +194,22 @@ export function PenStyleButton() {
         popupClass="w-80 rounded-(--radius) bg-surface-container-highest p-(--space-4) shadow-lg"
         trigger={
           <View
-            class="h-9 flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-secondary-container px-(--space-3)"
+            class="h-8 flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-secondary-container px-(--space-3)"
             testID="pen-style"
             accessibilityLabel={title()}
             tooltip={<Hint off={open()}>{title()}</Hint>}
           >
-            <View class="size-4 rounded-(--radius-xs)" style={{ backgroundColor: enabled('fill') ? resolved('fill') : 'transparent' }} />
+            <If when={!props.compact}>
+              <View class="size-4 rounded-(--radius-xs)" style={{ backgroundColor: enabled('fill') ? resolved('fill') : 'transparent' }} />
+            </If>
             <View
               class="size-4 items-center justify-center rounded-(--radius-full)"
-              style={{ backgroundColor: enabled('stroke') ? resolved('stroke') : 'transparent' }}
+              style={{ backgroundColor: enabled('stroke') ? resolved('stroke') : props.compact ? resolved('fill') : 'transparent' }}
             >
               <View class="size-2 rounded-(--radius-full) bg-secondary-container" />
             </View>
-            <If when={enabled('stroke') && value('strokeWidth') !== null}>
-              <Text class="text-(length:--type-label-small) text-on-secondary-container tabular-nums">
+            <If when={!props.compact && enabled('stroke') && value('strokeWidth') !== null}>
+              <Text testID="pen-width-label" class="w-16 text-center text-(length:--type-label-small) text-on-secondary-container tabular-nums">
                 {String(+Number(value('strokeWidth') ?? 0).toFixed(2))} px
               </Text>
             </If>
