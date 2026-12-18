@@ -1514,6 +1514,7 @@ impl Painter {
         }
         let mut layout = b.build(text);
         layout.break_all_lines(if s.wrap { s.w.map(|w| w as f32) } else { None });
+        unfaced(&layout, text, &mut self.no_glyph);
         let alignment = match s.align {
             Some("left") | Some("start") => Alignment::Left,
             Some("right") | Some("end") => Alignment::Right,
@@ -2032,21 +2033,6 @@ impl Painter {
                 let font = r.font();
                 let coords: Vec<i16> = r.normalized_coords().iter().map(|c| c.to_bits()).collect();
                 let run_brush = run.style().brush;
-                // a character no face in its family list has is shaped with the first face's .notdef (glyph 0)
-                if run.glyphs().any(|g| g.id == 0) {
-                    for c in r.visual_clusters() {
-                        if c.glyphs().any(|g| g.id == 0) {
-                            for ch in text[c.text_range()].chars() {
-                                if !ch.is_whitespace()
-                                    && !ch.is_control()
-                                    && !self.no_glyph.contains(ch)
-                                {
-                                    self.no_glyph.push(ch);
-                                }
-                            }
-                        }
-                    }
-                }
                 // each glyph's place in the text, for a split text's units
                 let starts: Vec<(usize, f32)> = if unit_of.is_empty()
                     && char_at.is_empty()
@@ -2810,6 +2796,31 @@ fn turned(path: &BezPath, cx: f64, cy: f64, a: f64, p: f64) -> BezPath {
         });
     }
     out
+}
+
+/// Adds to `out` each character of `text` that no face draws, once: shaped with a face's .notdef (glyph 0) when its
+/// family list has a face but none with that character, or in no glyph run at all when no face of its list (nor a
+/// fallback) is registered, which leaves it blank.
+fn unfaced(layout: &parley::Layout<Rgba>, text: &str, out: &mut String) {
+    let mut drawn = vec![false; text.len()];
+    for line in layout.lines() {
+        for item in line.items() {
+            let PositionedLayoutItem::GlyphRun(run) = item else {
+                continue;
+            };
+            for c in run.run().visual_clusters() {
+                // a ligature's later characters are clusters with no glyphs of their own: drawn by the first
+                if c.glyphs().all(|g| g.id != 0) {
+                    drawn[c.text_range()].fill(true);
+                }
+            }
+        }
+    }
+    for (i, ch) in text.char_indices() {
+        if !drawn[i] && !ch.is_whitespace() && !ch.is_control() && !out.contains(ch) {
+            out.push(ch);
+        }
+    }
 }
 
 /// A character's glyph in a face, and its advance at `size` px: none when the face has no glyph for it.
