@@ -20,7 +20,8 @@ const source = `export default (
 `;
 type Room = ReturnType<typeof memoryRoom>;
 
-export function member(t: TestContext, room: Room, name: string, initial = false) {
+/** device: the copy says which device it is, as the app's copies do, so it is told when its values are overwritten. */
+export function member(t: TestContext, room: Room, name: string, initial = false, o: { device?: boolean } = {}) {
   const dir = project(initial ? { 'moga.json': { name: 'Test', format: '2.0', lang: 'zh' }, [file]: source } : { 'moga.json': { name: 'Empty' } });
   const ctx = createContext(dir);
   const p = ctx.project;
@@ -63,6 +64,7 @@ export function member(t: TestContext, room: Room, name: string, initial = false
       token: () => token,
       connect,
       gather: 0,
+      ...(o.device ? { device: { id: name, name } } : {}),
       copy,
       agreed,
       keep: async (c) => {
