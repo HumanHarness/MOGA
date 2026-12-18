@@ -5,12 +5,12 @@
 // MOGA has no conversation here, so 批注 is all the panel shows.
 //
 // The panel keeps the conversation's id (`chat`): layouts, the rail's order and what a person took off the rail are
-// kept by it. Its header's controls look and act as the preview's do (preview.tsx Toolbar): small icon buttons,
-// standard while off and tonal while on or open, a menu opening under its button.
+// kept by it. The view switch stays beside the agent menu when the chat-only follow action disappears.
 import { signal, Text, View } from 'nsh';
 import { Button as Press, Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { onScope } from '../scope';
+import { Segmented } from '../ui/tabs';
 import { registerPanel } from '../panels';
 import { Hint, IconButton } from '../ui/button';
 import { Icon, type IconName } from '../ui/icon';
@@ -22,16 +22,16 @@ import { hubView, type HubView } from './hub-view';
 
 /** The two sides as icons, their names in tooltips; one side alone has no switch. */
 function Sides() {
-  const side = (v: HubView, icon: 'message-square-text' | 'message-square', label: string) => (
-    <IconButton icon={icon} size="sm" variant={hubShown() === v ? 'tonal' : 'standard'} label={label} onPress={() => hubView.set(v)} testID={`hub-${v}`} />
-  );
   return (
-    <If when={agentMode() === 'builtin'}>
-      <View class="flex-row items-center gap-(--space-1)">
-        {side('feedback', 'message-square-text', tr('hub.feedback'))}
-        {side('chat', 'message-square', tr('hub.chat'))}
-      </View>
-    </If>
+    <Segmented<HubView>
+      value={hubShown()}
+      items={[
+        { value: 'feedback', icon: 'message-square-text', label: tr('hub.feedback') },
+        { value: 'chat', icon: 'message-square', label: tr('hub.chat') },
+      ]}
+      onChange={(view) => hubView.set(view)}
+      testID="hub"
+    />
   );
 }
 
@@ -115,8 +115,8 @@ onScope(() => {
     order: 10,
     render: () => <Hub />,
     header: [
-      { priority: 3, when: () => agentMode() === 'builtin', render: () => <Sides /> },
       { priority: 1, when: () => hubShown() === 'chat', words: true, render: () => <FollowToggle /> },
+      { priority: 3, when: () => agentMode() === 'builtin', render: () => <Sides /> },
       { priority: 2, words: true, render: () => <ModeMenu /> },
     ],
     // what waits for the person: open feedback, and fixes waiting for their look
