@@ -72,6 +72,13 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+impl Error {
+    /// Whether the decode was given up ([`CANCELLED`]) rather than failed: the decoder is as good as before.
+    pub(crate) fn cancelled(&self) -> bool {
+        self.0.contains(CANCELLED)
+    }
+}
+
 pub(crate) fn err(s: impl Into<String>) -> Error {
     Error(s.into())
 }
@@ -428,6 +435,12 @@ pub trait Decoder {
     fn backend(&self) -> Option<&'static str> {
         None
     }
+    /// Whether a frame the playhead jumped away from is given up mid-decode. So for a decoder on the CPU, where it holds
+    /// up the frame jumped to for hundreds of milliseconds. Hardware finishes it soon, and a jump back into the same
+    /// group of pictures goes on from there: giving it up made such a jump slower (BEAR-PC, two 4K H.264 clips).
+    fn gives_up_on_jumps(&self) -> bool {
+        false
+    }
     /// Frame `index` (in presentation order) of the clip. Asked in increasing order it decodes forward; asked for
     /// one behind, or far ahead, it seeks.
     fn frame(&mut self, index: usize) -> Result<Picture, Error>;
@@ -444,7 +457,7 @@ pub trait Decoder {
     }
 }
 
-/// What a decoder answers when its reader went while it decoded ([`Decoder::cancel_with`]).
+/// What a decoder answers when its reader went, or its playhead jumped away, while it decoded ([`Decoder::cancel_with`]).
 pub const CANCELLED: &str = "no longer wanted";
 
 /// A backend's copy of the flag [`Decoder::cancel_with`] hands it, checked between the frames it decodes forward.
@@ -2620,6 +2633,73 @@ mod tests {
         m.next_frame();
         assert_eq!(m.still("c.mp4", 53, 30.0).unwrap_err().0, PENDING);
         wait_for_paused_picture(&mut m, 53);
+    }
+
+    #[test]
+    fn a_jump_gives_up_the_frame_it_left() {
+        use std::time::{Duration, Instant};
+        // 60 frames a group, 10 ms each, as a long-GOP clip on a busy decoder
+        struct Group(Arc<std::sync::Mutex<Vec<usize>>>);
+        struct Clip(Timing, Stop, Arc<std::sync::Mutex<Vec<usize>>>);
+        impl Backend for Group {
+            fn name(&self) -> &'static str {
+                "group"
+            }
+            fn open_clip(
+                &self,
+                _: &Path,
+                _: Option<crate::colour::Source>,
+            ) -> Result<Box<dyn Decoder>, Error> {
+                let clip = Clip(at(30.0, 200), Stop::default(), self.0.clone());
+                Ok(Box::new(clip))
+            }
+            fn turns(&self) -> Arc<ahead::Turns> {
+                ahead::Turns::new(1)
+            }
+        }
+        impl Decoder for Clip {
+            fn timing(&self) -> &Timing {
+                &self.0
+            }
+            fn gives_up_on_jumps(&self) -> bool {
+                true
+            }
+            fn cancel_with(&mut self, stop: Arc<std::sync::atomic::AtomicBool>) {
+                self.1.set(stop);
+            }
+            fn frame(&mut self, i: usize) -> Result<Picture, Error> {
+                for _ in 0..=i % 60 {
+                    self.1.check()?;
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                self.2.lock().unwrap().push(i);
+                Ok(Picture::new(1, 1, Layout::Rgba8, vec![i as u8; 4], 0))
+            }
+        }
+        let decoded = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut m = Media::new(Box::new(Group(decoded.clone())), "/").pace(Pace::Live);
+        let reach = |m: &mut Media, k: u8| {
+            let until = Instant::now() + Duration::from_secs(5);
+            loop {
+                m.next_frame();
+                if m.still("c.mp4", k.into(), 30.0).unwrap().pixels[0] == k {
+                    return;
+                }
+                assert!(Instant::now() < until, "never reached {k}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        reach(&mut m, 0);
+        // 179 is 600 ms from its key frame; let it start, then leave
+        m.next_frame();
+        m.still("c.mp4", 179, 30.0).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        m.next_frame();
+        m.still("c.mp4", 62, 30.0).unwrap();
+        reach(&mut m, 62);
+        assert!(!decoded.lock().unwrap().contains(&179), "{decoded:?}");
+        // given up, not failed: it decodes when asked for again
+        reach(&mut m, 179);
     }
 
     #[test]

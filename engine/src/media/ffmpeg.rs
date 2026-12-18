@@ -380,6 +380,10 @@ impl Decoder for Clip {
         Some("ffmpeg")
     }
 
+    fn gives_up_on_jumps(&self) -> bool {
+        true
+    }
+
     fn cancel_with(&mut self, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
         self.stop.set(stop);
     }

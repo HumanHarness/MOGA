@@ -129,8 +129,8 @@ export const CLOUD_OPERATIONS: Operation[] = [
     writes: true,
     fr: 'FR1',
     description:
-      "Put back the values overwritten when a copy came back online (docs/decisions/sync.md#offline): live_sync_status says over { n, by, mine } when edits made away overwrote newer values another device set meanwhile (mine: false), or another device's did that to this one's (mine: true). This writes those values back as an edit here, which syncs like any other. Answers the files written.",
-    run: (ctx) => live.restoreOverwritten(ctx.project.dir),
+      "Put back the values overwritten when a copy came back online or two copies changed one value at once (docs/decisions/sync.md#offline): live_sync_status says over { n, by, mine } when edits made away overwrote newer values another device set meanwhile (mine: false), or another device's did that to this one's (mine: true), and lists every value the room keeps to put back under kept (id, file, path, by, replacedBy), for 30 days, after a restart and on any device. With no id this puts back exactly what over counts, one way only (over.ids, and any it said that the room did not keep); id or ids puts back those. A keyframe curve brings back only its own stretches, keeping the other side's elsewhere. This writes them back as an edit here, which syncs like any other. Answers the files written.",
+    run: (ctx, i) => live.restoreOverwritten(ctx.project.dir, i.ids ?? i.id),
   }),
   rpcOperation('live_sync_seen', {
     writes: true,

@@ -120,6 +120,16 @@ impl Default for Log {
     }
 }
 
+/// A placement's colour space transform (colour.md, "A colour space transform on a layer"): the picture, read as
+/// `source` (`working`, a camera Log space as code values, or `ocio:<name>`), converted to `target`, and returned to
+/// the working space; `strength` (0 to 1) mixes the untouched and the converted picture in linear working light.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Cst {
+    pub source: String,
+    pub target: String,
+    pub strength: f64,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Item {
@@ -307,6 +317,8 @@ pub enum Item {
     Image {
         #[serde(default)]
         log: Log,
+        #[serde(default)]
+        cst: Option<Cst>,
         place: Place,
         w: f64,
         h: f64,
@@ -329,6 +341,8 @@ pub enum Item {
     Video {
         #[serde(default)]
         log: Log,
+        #[serde(default)]
+        cst: Option<Cst>,
         #[serde(default)]
         id: String,
         /// The track it is on (a track composition's): in a real-time preview, a clip whose frame is not decoded yet

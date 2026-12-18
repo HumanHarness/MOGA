@@ -54,6 +54,8 @@ type VideoItem = {
     encode?: Encode;
     alpha?: boolean;
     crop?: Crop;
+    /** a display and view to draw through: only the desktop's engine does (web/src/engine-draw.ts refuses it) */
+    view?: unknown;
   };
 };
 export class RenderError extends Error {}

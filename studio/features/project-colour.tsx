@@ -5,7 +5,7 @@
 // before writing, so what cannot be used is said here and nothing changes.
 import { Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import type { ProjectColour } from '../../core/project-colour.ts';
+import type { ColourViews, ProjectColour } from '../../core/project-colour.ts';
 import { rpc, stillInProject, WEB } from '../api';
 import { Button } from '../ui/button';
 import { TextField } from '../ui/field';
@@ -14,8 +14,11 @@ import { here, scoped } from '../scope';
 import { pickConfigInBrowser, pickFolder } from './folder';
 import { Labeled } from './account';
 import { heardProjectColour } from './media-colour';
+import { showColourViews } from './monitor-view';
 
 const colour = scoped<ProjectColour | null>(null);
+/** The config's displays and views, for the delivery view (colour_views). */
+const views = scoped<ColourViews | null>(null);
 const busy = scoped(false);
 const error = scoped('');
 /** The path field, shown where no picker can ask (Linux, a MOGA on another computer). */
@@ -39,6 +42,8 @@ async function act(call: () => Answer, w = here()) {
         colour.set(c);
         heardProjectColour(c);
       });
+    // the views change with the config and working space; the preview's monitor view follows at once
+    if (current()) void readViews(w);
   } catch (e) {
     if (current()) error.of(w).set((e as Error).message);
   } finally {
@@ -46,11 +51,31 @@ async function act(call: () => Answer, w = here()) {
   }
 }
 
+async function readViews(w = here(), call: () => Promise<ColourViews> = () => rpc('colour_views', {}, w)) {
+  const current = stillInProject(w);
+  try {
+    const v = await call();
+    if (current()) w.run(() => views.set(v));
+    if (current()) showColourViews(v, w);
+  } catch (e) {
+    if (current()) error.of(w).set((e as Error).message);
+  }
+}
+
+/** The delivery view chosen (or none, MOGA's own output), through set_delivery_view. */
+function chooseDelivery(value: string) {
+  const w = here();
+  error.set('');
+  const [display, view] = value ? (JSON.parse(value) as [string, string]) : [];
+  void readViews(w, () => rpc('set_delivery_view', display ? { display, view } : { none: true }, w));
+}
+
 /** Reads the project's colour management afresh (the dialog opening). */
 export function readProjectColour() {
   colour.set(null);
   typing.set(false);
   typed.set('');
+  views.set(null);
   void act(() => rpc('project_colour', {}));
 }
 
@@ -87,6 +112,23 @@ export function ProjectColourSection() {
     return v?.mode === 'config' ? v : null;
   };
   const items = () => (config()?.choices ?? []).map((ch) => ({ value: ch.name, title: ch.name, disabled: !ch.ok }));
+  const v = () => {
+    const x = views();
+    return x?.mode === 'config' ? x : null;
+  };
+  // a film is delivered through a view for a screen: one that ends in linear light, a log curve or data is not offered
+  const deliveries = () => [
+    { value: '', title: tr('projects.colour_delivery_none') },
+    ...(v()?.views ?? [])
+      .filter((x) => x.output !== 'not-display')
+      .map((x) => ({
+        value: JSON.stringify([x.display, x.view]),
+        title: `${x.display} · ${x.view}`,
+        disabled: !x.usable,
+        badge: x.output === 'hdr' ? 'HDR' : undefined,
+      })),
+  ];
+  const delivery = () => v()?.delivery;
   return (
     <Labeled label={tr('projects.colour')}>
       <View class="gap-(--space-2)" testID="project-colour">
@@ -115,6 +157,25 @@ export function ProjectColourSection() {
                   testID="project-colour-working"
                 />
                 <Text class={`${small} text-muted-foreground`}>{tr('projects.colour_working_note')}</Text>
+              </View>
+            ) : null}
+            {v() ? (
+              <View class="gap-(--space-1)">
+                <Text class={`${small} text-muted-foreground`}>{tr('projects.colour_delivery')}</Text>
+                <Picker
+                  label={tr('projects.colour_delivery')}
+                  items={deliveries()}
+                  value={delivery() ? JSON.stringify([delivery()!.display, delivery()!.view]) : ''}
+                  onChange={chooseDelivery}
+                  outlined
+                  grow
+                  testID="project-colour-delivery"
+                />
+                <Text class={`${small} ${delivery()?.problem ? 'text-destructive' : 'text-muted-foreground'}`} testID="project-colour-delivery-note">
+                  {delivery()?.problem
+                    ? tr('projects.colour_delivery_problem', { view: `${delivery()!.display} · ${delivery()!.view}`, why: delivery()!.problem! })
+                    : tr('projects.colour_delivery_note')}
+                </Text>
               </View>
             ) : null}
             {problemText(config()!) ? (

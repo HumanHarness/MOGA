@@ -108,7 +108,13 @@ test('a config change that would leave a file or a layer without its space is re
   );
   await assert.rejects(run(ctx, 'set_project_colour', { config: other }), /compositions\/shot\.tsx/);
   fs.rmSync(path.join(dir, 'compositions', 'shot.tsx'));
+  // a layer's colour space transform may end in a space no file is read in (data, here): that is its own check's
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'cst.tsx'),
+    'export default (<Composition id="cst" width={64} height={64} fps={24} duration={1}><Image id="p" src="media/ramp.png" cstTarget="ocio:Raw"/></Composition>);\n',
+  );
   assert.equal((await run(ctx, 'set_project_colour', { config: other })).mode, 'config');
+  fs.rmSync(path.join(dir, 'compositions', 'cst.tsx'));
   assert.equal((await run(ctx, 'reset_project_colour')).mode, 'built-in');
   fs.rmSync(other, { recursive: true, force: true });
 });

@@ -62,12 +62,19 @@ function logTitle(node: string, value: string) {
   return preset ? preset.maker + ' · ' + preset.name : value;
 }
 
-/** A layer's logPreset choices: inherit and the built-in interpretations, the project's colour configuration's spaces,
- * and what it names now if neither lists it (a space the config no longer has). */
-function logChoices(now: string): string[] {
-  const all = [...choices.logPreset!, ...inputSpaces().map((n) => CONFIG_SPACE + n)];
-  return all.includes(now) ? all : [...all, now];
+/** A colour space transform's end: the working space, a camera's Log codes, or a space of the project's configuration. */
+function spaceTitle(value: string) {
+  if (value === 'working') return tr('attr.cst_working');
+  if (value.startsWith('ocio:')) return value.slice(5);
+  const preset = interpretation(value);
+  return preset ? preset.maker + ' · ' + preset.name : value;
 }
+const SPACE_ATTRS = ['logPreset', 'cstSource', 'cstTarget'];
+// a space of the project's configuration (`ocio:<name>`) is listed beside the built-in ones while a layer names it
+const withCurrent = (list: string[], now: string) => (now && !list.includes(now) ? [...list, now] : list);
+/** A layer's logPreset choices: inherit and the built-in interpretations, then the project's colour configuration's
+ * spaces, and what it names now if none of them is it (a space the config no longer has). */
+const logChoices = (now: string) => withCurrent([...choices.logPreset!, ...inputSpaces().map((n) => CONFIG_SPACE + n)], now);
 
 export function Field(props: {
   engineValue: (node: string, name: string) => unknown;
@@ -163,17 +170,21 @@ export function Field(props: {
         testID={`${props.id}-switch`}
       />
     );
-  if ((props.param?.type === 'choice' || (name === 'logPreset' && v.kind === 'text')) && choices[name])
+  if ((props.param?.type === 'choice' || (SPACE_ATTRS.includes(name) && v.kind === 'text')) && choices[name])
     return (
       <Picker
         label={name}
         size="sm"
         testID={props.id + '-choice'}
-        items={
-          name === 'logPreset' && v.kind === 'text'
-            ? logChoices(v.text).map((value) => ({ title: logTitle(props.at.node, value), value }))
-            : choices[name]!.map((value) => ({ title: value, value }))
-        }
+        wide={name === 'cstSource' || name === 'cstTarget'}
+        items={(name === 'logPreset' ? logChoices : (now: string) => withCurrent(choices[name]!, now))(
+          !props.param && v.kind === 'text' ? v.text : String(read()),
+        ).map((value) => ({
+          title: name === 'logPreset' ? logTitle(props.at.node, value) : SPACE_ATTRS.includes(name) ? spaceTitle(value) : value,
+          // the button names the curve and gamut alone, the menu its maker too
+          short: name === 'cstSource' || name === 'cstTarget' ? (interpretation(value)?.name ?? undefined) : undefined,
+          value,
+        }))}
         value={!props.param && v.kind === 'text' ? v.text : String(read())}
         onChange={(t) => (keyed ? write(t) : props.source(sourceOf({ kind: 'text', text: t })))}
       />

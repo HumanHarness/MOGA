@@ -290,6 +290,10 @@ _Avoid_: cover (MOGA's cover is the card picture it draws itself), still (a stil
 A media file whose bytes are on one device only and named by the project everywhere, with the reason on its entry: still uploading, the device offline, the space full, or kept off the cloud on purpose. Every copy shows it so; it is never a missing file.
 _Avoid_: half-synced, partial sync, missing (for this)
 
+**Kept value** (保留的值):
+A value the room replaced whole with a change made without it (two devices set it at once, or one came back from offline over the other's), kept in the room's storage for 30 days, at most 50 (1 MiB in all), so it can be put back from any device, after a restart or on a new copy (`live_sync_status` lists them under `kept`; `live_sync_restore`). A keyframe curve put back brings only its own stretches, over the other side's only where the two clash. Putting one back replaces a value in turn, which the room keeps the same way.
+_Avoid_: conflict copy, backup, version (a version is a commit)
+
 **Reservation**:
 Room in a space taken for one upload before its first chunk is sent: the whole file's size, counted in the quota until the room links the file or the reservation lapses (a day without a chunk). An upload that does not fit is refused before it starts.
 _Avoid_: hold, lock, quota check (for this)
@@ -450,9 +454,21 @@ The space in which a composition combines layers. `blend="linear"` uses the work
 An OpenColorIO config (`.ocio`) with the LUTs it names, kept and read as one bundle: its colour spaces, roles, displays and views. MOGA reads it only inside its own folder and evaluates a defined subset of its transforms; its fingerprint follows every byte it uses. MOGA's built-in colour stays the default. A project that chooses one keeps its own copy under `media/colour/`, so it travels with the project ([decision](docs/decisions/colour.md#ocio)).
 _Avoid_: OCIO profile, colour profile, LUT pack
 
+**Monitor view** (监看视图):
+The display and view of the project's colour configuration that this computer's preview shows, with a bypass that shows MOGA's own output for a while. It belongs to the device: it is never written into the project and never changes a render, still or cover ([decision](docs/decisions/colour.md#views)).
+_Avoid_: viewer LUT, preview LUT, display LUT
+
+**Delivery view** (交付视图):
+The display and view of the project's colour configuration that renders, stills, `look` and covers are drawn through, once, after compositing; kept in moga.json so every computer delivers the same. Without one, a film is MOGA's own output. It must end in code values for an SDR or HDR screen, written as the render's colour ([decision](docs/decisions/colour.md#views)).
+_Avoid_: output LUT, ODT, export LUT, output transform (for the project's choice)
+
 **Colour interpretation** (色彩解读):
 What a media file was recorded in when its own colour tags do not say: one camera Log curve with one camera gamut (S-Log3 / S-Gamut3.Cine, LogC4 / ARRI Wide Gamut 4), saved by a stable id with the file. A video or picture layer inherits this preset by default. It can choose another preset, disable Log or vary its strength. Original colours follow the file’s tags, with sRGB as the fallback ([decision](docs/decisions/colour.md#camera-log)). In a project with a colour configuration it can instead be one of the config's colour spaces, saved as `ocio:<space>`; the camera the file's metadata named when it came in is kept beside the choice ([decision](docs/decisions/colour.md#input-space)).
 _Avoid_: LUT (a look on top, not what the file is), input transform, IDT, colour profile, interpret footage
+
+**Colour space transform** (CST, 色彩空间转换):
+A fixed node of a video or picture layer, after its Log node: the layer's picture read as one space (`cstSource`) and converted to another (`cstTarget`), each the working space, a camera's Log codes or a space of the project's colour configuration, then back into the working space; its strength mixes the two pictures as light. It changes one placement, never the file's colour interpretation, which says what the file is; a camera source has the Log node decode the file's codes as that camera, so they are decoded once ([decision](docs/decisions/colour.md#layer-cst)).
+_Avoid_: input override (the Log node's job), LUT, interpretation
 
 **Motion preset**:
 A named move an element makes (rise, chars-in, press), with a role: enter, exit, emphasis, hold or progress.

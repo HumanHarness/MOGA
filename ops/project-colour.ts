@@ -17,6 +17,9 @@ import { bundle, configFile, inputLook, inspectBundle, workingSpaces, type Bundl
 import { configSpaceOf } from '../core/colour-interpretations.ts';
 import { mediaTable } from './media-ids.ts';
 import { tsxFiles } from './tsx-files.ts';
+import type { ColourConfigInfo } from './colour-config.ts';
+import { coded } from '../core/error-code.ts';
+import { brokenViewSelections, clearMonitorView } from './colour-views.ts';
 import { exclusive } from './history.ts';
 import type { Project } from './project.ts';
 import { relPath } from './rel.ts';
@@ -50,7 +53,7 @@ const faultOf = (e: unknown): ColourConfigFault => {
 export async function projectColour(p: Project, bring?: (rel: string) => Promise<unknown>): Promise<ProjectColour> {
   const s = colourSetting(p);
   if (!s) return { mode: 'built-in' };
-  const base = { mode: 'config' as const, config: s.config, working: s.working };
+  const base = { mode: 'config' as const, config: s.config, working: s.working, ...(s.delivery ? { delivery: s.delivery } : {}) };
   let b: Bundle;
   try {
     const dir = path.posix.dirname(s.config);
@@ -119,19 +122,23 @@ function holds(dir: string, files: Map<string, Buffer>): boolean {
  * bundle is copied into media/colour/<folder>/; with only `working`, the current config's space changes. Everything
  * is checked before anything is written: a config that does not read, or a working space that cannot be one, changes
  * nothing. The copy a replaced config had is removed. */
-export async function setProjectColour(p: Project, i: ColourChoice): Promise<ProjectColour> {
-  if (!i.files) return choose(p, i);
+/** What the operation checks a config against before it writes anything: every selection that names one of its spaces
+ * (ops/registry/cst-uses.ts for layers' colour space transforms). Throws with what the config would break. */
+export type ColourCheck = (info: ColourConfigInfo) => void;
+
+export async function setProjectColour(p: Project, i: ColourChoice, check?: ColourCheck): Promise<ProjectColour> {
+  if (!i.files) return choose(p, i, check);
   if (i.config !== undefined) throw new Error('set_project_colour takes a config or its files, not both');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-colour-'));
   try {
-    return await choose(p, { config: received(tmp, i.files, i.name), working: i.working });
+    return await choose(p, { config: received(tmp, i.files, i.name), working: i.working, release: i.release }, check);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
 /** What set_project_colour takes: a config by its path, or its folder's files sent whole (from a browser). */
-export type ColourChoice = { config?: string; working?: string; files?: { path: string; data: string }[]; name?: string };
+export type ColourChoice = { config?: string; working?: string; files?: { path: string; data: string }[]; name?: string; release?: boolean };
 
 /** A folder's files sent whole, written under `tmp` in a folder of its name: its config file. Only a config's own
  * formats, each inside the folder. */
@@ -151,14 +158,16 @@ function received(tmp: string, files: { path: string; data: string }[], name = '
   return path.join(dir, config);
 }
 
-async function choose(p: Project, i: { config?: string; working?: string }): Promise<ProjectColour> {
+async function choose(p: Project, i: { config?: string; working?: string; release?: boolean }, check?: ColourCheck): Promise<ProjectColour> {
   const was = colourSetting(p);
   if (i.config === undefined && i.working === undefined) throw new Error('set_project_colour needs a config, a working space, or both');
   if (i.config === undefined && !was)
     throw new Error('the project uses MOGA\'s built-in colour management: choose a config first (config: "<its .ocio or its folder>")');
   const source = i.config !== undefined ? configFile(p.dir, i.config) : path.join(p.dir, ...was!.config.split('/'));
   const b = await bundle(source);
-  await inspectBundle(b);
+  const info = await inspectBundle(b);
+  // selections that name the config's spaces (a layer's colour space transform): refused before anything is written
+  check?.(info);
   const want = i.working ?? was?.working ?? 'scene_linear';
   let working: WorkingSpace;
   try {
@@ -169,15 +178,28 @@ async function choose(p: Project, i: { config?: string; working?: string }): Pro
   }
   // every file and layer read in one of the config's spaces still finds it in the new config, before anything is
   // written (docs/decisions/colour.md#input-space)
-  const broken: ConfigSelection[] = [];
+  const orphaned: ConfigSelection[] = [];
   for (const sel of configSelections(p)) {
     const why = await inputLook(b, sel.space, working.name, 2).then(
       () => undefined,
       (e: Error) => e.message,
     );
-    if (why) broken.push({ ...sel, why });
+    if (why) orphaned.push({ ...sel, why });
   }
-  if (broken.length) throw selectionsBroken(broken, 'the new configuration cannot read them');
+  if (orphaned.length) throw selectionsBroken(orphaned, 'the new configuration cannot read them');
+  // the choices that depend on the config (docs/decisions/colour.md#views): the delivery view is the project's, so
+  // replacing the config under it is refused unless released; this device's monitor view just goes back to the default
+  const broken = await brokenViewSelections(p, b, working.name);
+  const delivery = broken.find((x) => x.selection === 'delivery');
+  if (delivery && !i.release)
+    throw Object.assign(
+      coded(
+        'colour/breaks_delivery',
+        { display: delivery.display, view: delivery.view },
+        `this would break the project's delivery view (${delivery.display} / ${delivery.view}: ${delivery.why}): choose another with set_delivery_view first, or pass release: true to go back to MOGA's own output`,
+      ),
+      { selections: broken },
+    );
   const files = new Map<string, Buffer>([[path.basename(source), Buffer.from(b.config)]]);
   let at = 0;
   b.paths.forEach((rel, n) => {
@@ -203,10 +225,12 @@ async function choose(p: Project, i: { config?: string; working?: string }): Pro
     }
     const f = path.join(p.dir, 'moga.json');
     const m = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {};
-    const colour: ProjectColourSetting = { config, working: working.name, fromBt709: working.fromEngine };
+    const keep = was?.delivery && !delivery ? { delivery: was.delivery } : {};
+    const colour: ProjectColourSetting = { config, working: working.name, fromBt709: working.fromEngine, ...keep };
     writeFileAtomic(f, JSON.stringify({ ...m, colour }, null, 2) + '\n');
     if (was && path.posix.dirname(was.config) !== path.posix.dirname(config)) removeCopy(p, was.config);
-    return projectColour(p);
+    if (broken.some((x) => x.selection === 'monitor')) clearMonitorView(p);
+    return { ...(await projectColour(p)), ...(broken.length ? { released: broken } : {}) };
   });
 }
 
@@ -223,6 +247,7 @@ export async function resetProjectColour(p: Project): Promise<ProjectColour> {
     const { colour: _, ...m } = JSON.parse(fs.readFileSync(f, 'utf8'));
     writeFileAtomic(f, JSON.stringify(m, null, 2) + '\n');
     removeCopy(p, was.config);
+    clearMonitorView(p);
     return { mode: 'built-in' as const };
   });
 }
@@ -238,17 +263,38 @@ export function configSelections(p: Project): ConfigSelection[] {
     const space = configSpaceOf(e.colour);
     if (space !== undefined) out.push({ space, media: `media:${id}`, path: e.path });
   }
-  // a layer's logPreset, keyed or not: any string literal naming a config space in a composition
+  // a layer's logPreset, keyed or not (a layer's cstSource and cstTarget are checked as transforms: registry/cst-uses.ts)
   for (const file of tsxFiles(p.dir)) {
-    const text = fs.readFileSync(path.join(p.dir, ...file.split('/')), 'utf8');
     const seen = new Set<string>();
-    for (const m of text.matchAll(/["'`]ocio:([^"'`\n]+)["'`]/g)) {
-      if (seen.has(m[1]!)) continue;
-      seen.add(m[1]!);
-      out.push({ space: m[1]!, file });
+    for (const space of logPresetSpaces(fs.readFileSync(path.join(p.dir, ...file.split('/')), 'utf8'))) {
+      if (seen.has(space)) continue;
+      seen.add(space);
+      out.push({ space, file });
     }
   }
   return out;
+}
+
+/** The config spaces a composition's logPreset attributes name: a quoted value, or each quoted value inside its
+ * `{…}` (keys), braces counted so a key's own object stays inside. */
+function* logPresetSpaces(text: string): Generator<string> {
+  const quoted = String.raw`(["'\`])ocio:((?:(?!\1)[^\n])+)\1`;
+  for (const m of text.matchAll(/\blogPreset\s*=\s*/g)) {
+    const at = m.index + m[0].length;
+    if (text[at] !== '{') {
+      const value = new RegExp(quoted, 'y');
+      value.lastIndex = at;
+      const v = value.exec(text);
+      if (v) yield v[2]!;
+      continue;
+    }
+    let end = at;
+    for (let depth = 0; end < text.length; end++) {
+      if (text[end] === '{') depth++;
+      else if (text[end] === '}' && --depth === 0) break;
+    }
+    for (const q of text.slice(at, end + 1).matchAll(new RegExp(quoted, 'g'))) yield q[2]!;
+  }
 }
 
 /** Why a change to the project's config is refused: the files and layers it would leave without their space. */
