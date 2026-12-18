@@ -36,6 +36,8 @@ const INTERLEAVED = {
   InterleavedMemory: 'NoSilentLoss violated',
   // guard off: no range merge at all
   InterleavedOff: 'Kept violated',
+  // the code lets a kept version go past 50, 1 MiB or 30 days and tells nobody: a bound, not a told loss
+  InterleavedEvict: 'NoSilentLoss violated',
 };
 
 check(here, 'Keyframes', EXPECT, [

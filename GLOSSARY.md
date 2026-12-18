@@ -291,7 +291,7 @@ A media file whose bytes are on one device only and named by the project everywh
 _Avoid_: half-synced, partial sync, missing (for this)
 
 **Kept value** (保留的值):
-A value the room replaced whole with a change made without it (two devices set it at once, or one came back from offline over the other's), kept in the room's storage for 30 days, at most 50, so it can be put back from any device, after a restart or on a new copy (`live_sync_status` lists them under `kept`; `live_sync_restore`). A keyframe curve put back brings only its own stretches, over the other side's only where the two clash. Putting one back replaces a value in turn, which the room keeps the same way.
+A value the room replaced whole with a change made without it (two devices set it at once, or one came back from offline over the other's), kept in the room's storage for 30 days, at most 50 (1 MiB in all), so it can be put back from any device, after a restart or on a new copy (`live_sync_status` lists them under `kept`; `live_sync_restore`). A keyframe curve put back brings only its own stretches, over the other side's only where the two clash. Putting one back replaces a value in turn, which the room keeps the same way.
 _Avoid_: conflict copy, backup, version (a version is a commit)
 
 **Reservation**:

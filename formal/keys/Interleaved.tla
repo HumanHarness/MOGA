@@ -19,13 +19,20 @@
 \* the replaced value whenever it refuses a merge. Durable (the code): a kept version is in the room's storage and
 \* survives a copy's restart; every join says the list.
 \*
+\* Evict: the room lets a kept version go (the code: past 50, 1 MiB or 30 days, hub/room-kept.ts fresh). Nothing tells
+\* the person then, so NoSilentLoss breaks (InterleavedEvict.cfg): the bound is the decision.
+\*
+\* Abstracted away (checked by test/collaboration-interleaved-keys.test.ts or not at all): the code's merge rule is stricter
+\* than "no common cell" (touching or widened stretches refuse), the per-value and per-change size budgets (a value over
+\* them is said but kept only in the told copies' memory), putting a kept version back and settling it, and a resend.
+\*
 \* Properties:
 \*   Kept         both writers done and their batches touch no common stretch: every stretch holds its writer's value
 \*   NoSilentLoss a done writer's stretch is in the room or in a kept version someone can still restore
 \*   Agree        a reader (3 joins from an empty folder at any time) that read the whole log has the room's value
 EXTENDS Naturals, FiniteSets, Sequences
 
-CONSTANTS Rule, Keep, Durable, MaxRestarts
+CONSTANTS Rule, Keep, Durable, MaxRestarts, Evict
 Writers == {1, 2}
 Readers == {1, 2, 3}
 Cells == 1..4
@@ -94,7 +101,13 @@ Receive(r) ==
   /\ seen' = [seen EXCEPT ![r] = @ + 1]
   /\ UNCHANGED <<edits, phase, known, room, kept, log, restarts>>
 
-Next == (\E w \in Writers : Send(w) \/ Land(w) \/ Restart(w)) \/ (\E r \in Readers : Receive(r))
+\* The room lets a kept version go (Evict on)
+LetGo ==
+  /\ Evict
+  /\ \E k \in kept : kept' = kept \ {k}
+  /\ UNCHANGED <<edits, phase, known, room, log, seen, local, restarts>>
+
+Next == (\E w \in Writers : Send(w) \/ Land(w) \/ Restart(w)) \/ (\E r \in Readers : Receive(r)) \/ LetGo
 Spec == Init /\ [][Next]_vars
 
 Done == \A w \in Writers : phase[w] = "done"
