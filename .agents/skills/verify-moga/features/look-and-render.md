@@ -65,6 +65,8 @@ Gradient paints: render the TSX example in the gradient pixel test (`engine/src/
 
 For particle copies, run `cargo test --manifest-path engine/Cargo.toml --test particle_life --test wind`. A falling rectangle turns, shrinks and fades by its own age. At 30 fps and a 180° shutter, 120 px/s produces one 2 px trail. A stationary copy keeps its angle. Seek backward across a gust and check the same velocity and position.
 
+Row and Column transitions: run `cargo test --release --manifest-path engine/Cargo.toml --test layout_transitions`. Render the cards at frames 29, 30, 36, 42, 60, 66 and 72. The white card appears at 30 and disappears at 60. The cyan card starts moving on each change and reaches the new position twelve frames later. Compare the pixels after seeking out of order. Hub MCP `read_spec` describes the TSX `transition` attribute.
+
 ## Gotchas
 
 - Frames are numbered from 0 at the composition's fps: t = 1 at 30 fps is `f00030`.

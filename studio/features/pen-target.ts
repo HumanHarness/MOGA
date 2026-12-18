@@ -1,31 +1,12 @@
-import { bezier, easeSpec, namedEase, spring } from '../../core/core.ts';
-import { blendOutline, readOutline, type Outline } from '../../core/pen-edit.ts';
+import { between, mixPaint } from './tsx-sample.ts';
+import { blendOutline, readOutline, sameStructure, writeOutline, type Outline } from '../../core/pen-edit.ts';
 import { invert, multiply, type Mat, type PreviewBox } from '../../core/preview-boxes.ts';
 import { windowOf } from '../../core/tsx-time.ts';
 import { formatOf, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
-import { valueOf, sourceOf, textSource, type Stop } from '../../core/tsx-values.ts';
+import { valueOf, sourceOf, textSource } from '../../core/tsx-values.ts';
 import type { Tokens } from '../../core/types.ts';
 import { keyEdit } from './tsx-keys.ts';
 import type { TsxPick } from './tsx-pick.ts';
-
-function progress(ease: Stop['ease'], u: number, tokens: () => Tokens) {
-  if (!ease || ease === 'linear') return u;
-  if (ease === 'smooth') return u * u * (3 - 2 * u);
-  if (ease === 'hold') return 0;
-  if (Array.isArray(ease)) return bezier(u, ease as [number, number, number, number]);
-  const curve = namedEase(ease);
-  if (curve) return curve(u);
-  const spec = easeSpec({ ease, dur: 1 }, tokens());
-  return spec?.kind === 'spring' ? spring(u * spec.settle, spec.k, spec.z) : NaN;
-}
-
-function between(stops: Stop[], t: number, tokens: () => Tokens) {
-  const i = stops.findIndex((s) => s.at >= t);
-  const b = stops[i] ?? stops.at(-1)!;
-  if (i <= 0 || b.at === t) return { a: b, b, u: 0 };
-  const a = stops[i - 1]!;
-  return { a, b, u: progress(b.ease, (t - a.at) / (b.at - a.at), tokens) };
-}
 
 function placement(el: TsxEl, t: number, tokens: () => Tokens): Mat | null {
   if (['position', 'parent', 'rotateX', 'rotateY', 'anchorX', 'anchorY', 'z'].some((k) => k in el.attrs)) return null;
@@ -80,7 +61,9 @@ export function penTarget(tree: TsxTree, pick: TsxPick, time: number, box?: Prev
   let contour: Outline | null = null;
   if (value.kind === 'text') contour = readOutline(value.text);
   else if (value.kind === 'keys' && value.stops.length) {
-    const { a, b, u } = between(value.stops, t, tokens);
+    const stops = [...value.stops].sort((a, b) => a.at - b.at);
+    const here = stops.find((s) => Math.round((s.at + offset) * fps) === Math.round(at * fps));
+    const { a, b, u } = here ? { a: here, b: here, u: 0 } : between(stops, t, tokens);
     if (!Number.isFinite(u)) return null;
     const left = readOutline(String(a.value)),
       right = readOutline(String(b.value));
@@ -94,54 +77,40 @@ export function penTarget(tree: TsxTree, pick: TsxPick, time: number, box?: Prev
     inverse = invert(matrix);
   if (!inverse) return null;
   const keyed = value.kind === 'keys';
+  // An anchor's index means the same thing on every key. A topology edit rewrites the whole attribute once.
+  const reshape = (change: (o: Outline) => Outline) => {
+    const next = change(contour);
+    if (next.points.length < 2) return null;
+    const d = writeOutline(next);
+    if (!keyed) return { d, src: JSON.stringify(d) };
+    const stops = [];
+    for (const s of value.stops) {
+      const o = readOutline(String(s.value));
+      if (!o || !sameStructure(contour, o)) return null;
+      const result = writeOutline(change(o));
+      const parsed = readOutline(result);
+      if (!parsed || !sameStructure(next, parsed)) return null;
+      stops.push({ ...s, value: result });
+    }
+    return { d, src: sourceOf({ kind: 'keys', numeric: false, stops }) };
+  };
   const source = (d: unknown) => {
     if (!keyed) return JSON.stringify(d);
-    const result = keyEdit(src, { t: at, value: d }, fps, offset);
+    let base = src;
+    // Giving either end of an implicit Z a handle needs a closing segment in every key.
+    const edited = contour.implicit && typeof d === 'string' ? readOutline(d) : null;
+    if (edited && !edited.implicit && edited.points.length === contour.points.length) {
+      const explicit = reshape((o) => ({ ...o, implicit: false, points: o.points.map((p, i) => (i === o.points.length - 1 ? { ...p, line: true } : p)) }));
+      if (!explicit) return src;
+      base = explicit.src;
+    }
+    const result = keyEdit(base, { t: at, value: d }, fps, offset);
     return 'src' in result ? result.src : src;
   };
-  return { contour, matrix, inverse, keyed, src, at, layer: node === layer ? '' : layer.id, node: node.id, source };
+  return { contour, matrix, inverse, keyed, src, at, layer: node === layer ? '' : layer.id, node: node.id, source, reshape };
 }
 
 export type PenTarget = NonNullable<ReturnType<typeof penTarget>>;
-
-function rgba(css: string) {
-  if (css === 'transparent' || css === 'none') return [0, 0, 0, 0];
-  if (/^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(css)) {
-    const hex = css.length <= 5 ? css.slice(1).replace(/./g, '$&$&') : css.slice(1);
-    return [0, 2, 4, 6].map((i) => parseInt(hex.slice(i, i + 2) || 'ff', 16));
-  }
-  const rgb = /^rgba?\((.+)\)$/i.exec(css);
-  if (!rgb) return null;
-  const parts = rgb[1]!.trim().split(/[,\s/]+/);
-  if (parts.length !== 3 && parts.length !== 4) return null;
-  const channels = parts.map((s, i) => (s.endsWith('%') ? Number(s.slice(0, -1)) * 2.55 : Number(s) * (i === 3 ? 255 : 1)));
-  channels[3] ??= 255;
-  return channels.every(Number.isFinite) ? channels : null;
-}
-
-// Match the engine's premultiplied interpolation. Keep the original token at a stop.
-function mixPaint(left: string, right: string, u: number, resolve: (s: string) => string) {
-  if (left === right || u <= 0) return left;
-  if (u >= 1) return right;
-  const a = rgba(resolve(left)),
-    b = rgba(resolve(right));
-  if (!a || !b) return null;
-  const x = a[3]! * (1 - u),
-    y = b[3]! * u,
-    alpha = x + y;
-  const channels = [0, 1, 2].map((i) => (a[i]! * x + b[i]! * y) / (alpha || 1));
-  if (alpha < 255) channels.push(alpha);
-  return (
-    '#' +
-    channels
-      .map((n) =>
-        Math.max(0, Math.min(255, Math.round(n)))
-          .toString(16)
-          .padStart(2, '0'),
-      )
-      .join('')
-  );
-}
 
 export function paintTrack(src: string | undefined, clock: ReturnType<typeof penClock>, tokens: () => Tokens, resolve: (s: string) => string) {
   const v = src ? valueOf(src) : undefined;

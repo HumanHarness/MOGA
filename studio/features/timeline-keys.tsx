@@ -27,6 +27,8 @@ import { Button as Press } from 'nsh/base';
 import { Hint, IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { MiddleText } from '../ui/middle-text';
+import { ColorValue } from '../ui/color';
+import { colorOf, tokenTitle } from './choices';
 import { NumberField } from '../ui/scrub';
 import { keyAdapter, keyDraft, keyHeld, valueAt } from './held-key';
 import { EASES, easeName, stepOf } from './param-rows';
@@ -132,7 +134,9 @@ export function KeyHeader(props: { row: TimelineRow & { depth?: number }; param:
     const c = timelineComposition();
     const element = props.row.id;
     const name = props.param.name;
-    const tsx = props.row.tsx ? tsxKeyToggle(stops(), at, t, valueAt(p(), name, untracked(playhead))) : null;
+    const now = props.row.tsx && !at ? valueAt(p(), name, untracked(playhead), true) : undefined;
+    if (props.row.tsx && !at && now === undefined) return;
+    const tsx = props.row.tsx ? tsxKeyToggle(stops(), at, t, now) : null;
     const done =
       tsx?.op === 'set_tsx_attr'
         ? op('set_tsx_attr', { path: c, element, attr: name, value: tsx.value }, w)
@@ -391,13 +395,35 @@ export function KeyChip(props: { row: TimelineRow }) {
 function KeyValue(props: { row: TimelineRow; param: KeyParam }) {
   const name = props.param.name;
   const element = props.row.id;
-  const a = keyAdapter(timelineComposition() ?? '', element, name, () => untracked(playhead));
+  const a = keyAdapter(timelineComposition() ?? '', element, name, () => untracked(playhead), !!props.row.tsx);
   const v = () => {
     const d = keyDraft()[`${element}:${name}`];
     const p = keyParams()[element];
-    return d !== undefined ? d : p ? valueAt(p, name, playhead()) : undefined;
+    return d !== undefined ? d : p ? valueAt(p, name, playhead(), !!props.row.tsx) : undefined;
   };
   const id = `timeline-key-value-${element}-${name}`;
+  function commit(value: string | number) {
+    keyHeld().hold(a, value);
+    void keyHeld().commit(a.key);
+  }
+  if (props.param.type === 'color') {
+    const color = () => String(v() ?? '');
+    return (
+      <View class="w-28 flex-row items-center">
+        <ColorValue
+          label={paramLabel(props.param, tagOf(props.row))}
+          testID={id}
+          value={color()}
+          color={colorOf(color(), timelineComposition())}
+          title={color().startsWith('{') ? tokenTitle(color()) : color()}
+          presets={[]}
+          outputFormat="hex"
+          onMove={(c) => keyHeld().hold(a, c)}
+          onChange={commit}
+        />
+      </View>
+    );
+  }
   return (
     <If
       when={props.param.type === 'number'}
@@ -410,10 +436,7 @@ function KeyValue(props: { row: TimelineRow; param: KeyParam }) {
         step={numberPrecision(props.param.prop, stepOf(props.param)).step}
         decimals={numberPrecision(props.param.prop, stepOf(props.param)).decimals}
         onChange={(n) => keyHeld().hold(a, n)}
-        onEnd={(n) => {
-          keyHeld().hold(a, n);
-          void keyHeld().commit(a.key);
-        }}
+        onEnd={commit}
         label={paramLabel(props.param, tagOf(props.row))}
         testID={id}
       />
@@ -443,19 +466,27 @@ export function KeyPopover(props: { x: (t: number) => number }) {
     const at = stops.findIndex((s) => frameOf(s.t, fps) === k.frame);
     if (!p || !param || at < 0) return null;
     // a value's first keyframe has nothing to ease from
-    return { o, k, p, param, t: p.start + k.frame / fps, ease: at > 0 ? easeName(stops[at]!.ease) : null };
+    return {
+      o,
+      k,
+      p,
+      param,
+      tsx: !!rows()?.rows.find((r) => r.id === k.element)?.tsx,
+      t: p.start + k.frame / fps,
+      ease: at > 0 ? easeName(stops[at]!.ease) : null,
+    };
   };
   const one = () => new Set(keyPop() ? [keyPop()!.id] : []);
   // made again for each change: the holder keeps the one it was first held with, by its key
   const a = () => {
     const k = key()!.k;
     const t = key()!.t;
-    return keyAdapter(timelineComposition() ?? '', k.element, k.name, () => t);
+    return keyAdapter(timelineComposition() ?? '', k.element, k.name, () => t, key()!.tsx);
   };
   const v = () => {
     const x = key()!;
     const d = keyDraft()[`${x.k.element}:${x.k.name}`];
-    return d !== undefined ? d : valueAt(x.p, x.k.name, x.t);
+    return d !== undefined ? d : valueAt(x.p, x.k.name, x.t, x.tsx);
   };
   // how wide it is, to centre it under the keyframe
   const wide = signal(0);

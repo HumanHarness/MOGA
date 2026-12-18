@@ -119,7 +119,7 @@ Every drawn element also takes `start` and `duration`, the placement above and t
 | `Video`                           | `src`, `w`, `h`, `fit`, `radius`, `offset` (seconds into the file), `speed`, `time` (seconds into the file, keyed: a remap)                                                                    |
 | `Audio`                           | `src`, `volume`, `offset`, `fadeIn`, `fadeOut`                                                                                                                                                 |
 | `Group`                           | `start`, `duration`, `speed`, `blend`, `mask`; `clip` with `w` and `h`                                                                                                                         |
-| `Row`, `Column`                   | lay out what they hold: `gap`, `padding`, `justify`, `align`, `w`, `h`, `radius`, `clip`                                                                                                       |
+| `Row`, `Column`                   | lay out what they hold: `gap`, `padding`, `justify`, `align`, `w`, `h`, `radius`, `clip`, `transition`                                                                                         |
 | `Repeat`                          | `count`, `columns`, `gap`; inside it, `i` is the copy's index (`x={i * 120}`, `rand(i)`)                                                                                                       |
 | `Camera`                          | a depth space: `lens`, `zoom`, `roll`, `aperture`, `focusDistance`, `target`; what it holds is drawn at its `z`                                                                                |
 | `Html`                            | `src` (a page), `w`, `h`, `param:<name>` for each value the page declares                                                                                                                      |
@@ -142,6 +142,10 @@ Outer shadows stop at the card edge, even with a transparent fill. `inset` shade
 the stroke and children. Card opacity applies once to the result. A layout's own `clip` clips its children and an
 ancestor's clip cuts off the whole card, including its shadow. Omit `boxShadow` or set it to `"none"` to turn it off.
 Keep using `<Shadow>` in a `<Layer>` for the silhouette of everything drawn in the layer.
+
+### Layout transitions
+
+On a `Row` or `Column`, use `transition={{ duration: 0.3, ease: 'inOut' }}` or `transition={{ spring: { bounce: 0.2, duration: 0.5 } }}` to ease the layout when a child enters, leaves or changes size in a step (a key with `ease: 'hold'`). The child keeps its start and end frames. The container and sibling positions move together, including the values read by `size("id")`. An interruption starts from the positions reached so far. Continuous size keyframes keep their own ease. At 30 fps, `transition={{ duration: "9f" }}` lasts 0.3 seconds. Omit `transition` for instant layout.
 
 ### Shape strokes
 
