@@ -12,7 +12,8 @@ import { SPEECH_FILES, speechBytesMissing, speechDir, speechFile } from '../ops/
 import { RATE, fbank } from '../ops/speech/fbank.ts';
 import { segmentsOf } from '../ops/speech/vad.ts';
 import { wordsOf } from '../ops/speech/words.ts';
-import { Stretches } from '../ops/speech/transcribe.ts';
+import { RUN_VERSION, Stretches, type TranscribeRun } from '../ops/speech/transcribe.ts';
+import { forgetRun, keeper, readRun, runFile } from '../ops/speech/runs.ts';
 import { ctcPath } from '../ops/speech/sense-voice.ts';
 import { parseTranscript, TRANSCRIPT_VERSION } from '../core/transcript.ts';
 
@@ -96,6 +97,45 @@ test('stretches of a sound read as a stream are the samples the whole sound has 
   stopped = false;
   await early.close();
   assert.ok(stopped);
+});
+
+test('a run is kept whole now and then, read back as it was, and forgotten once it ends or is old (#2084)', async (t) => {
+  const file = runFile('fingerprint', 'zh');
+  t.after(() => fs.rmSync(path.dirname(file), { recursive: true, force: true }));
+  const run = (read: number): TranscribeRun => ({
+    version: RUN_VERSION,
+    by: 'model',
+    asked: 'zh',
+    duration: 10,
+    segments: [
+      { start: 0, end: 2 },
+      { start: 3, end: 5 },
+    ],
+    read,
+    words: [{ text: '你', start: 0.1, end: 0.4 }],
+    langs: [['zh', 2]],
+  });
+  const keep = keeper(file, 40);
+  keep(run(1));
+  assert.equal(readRun(file), undefined, 'not before its first interval');
+  await new Promise((r) => setTimeout(r, 60));
+  keep(run(1));
+  keep(run(2));
+  assert.deepEqual(readRun(file), run(1), 'at most once an interval');
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), [path.basename(file)], 'no temporary file left beside it');
+  // what cannot be a run is none
+  for (const bad of ['{', JSON.stringify({ ...run(1), read: 3 }), JSON.stringify({ ...run(1), words: [{ text: 1 }] })]) {
+    fs.writeFileSync(file, bad);
+    assert.equal(readRun(file), undefined, bad.slice(0, 40));
+  }
+  // ending one sweeps the others nobody picked up for two weeks, and keeps a recent one
+  const old = runFile('old', undefined);
+  const recent = runFile('recent', undefined);
+  for (const f of [old, recent]) fs.writeFileSync(f, '{}');
+  const weeksAgo = new Date(Date.now() - 15 * 86_400_000);
+  fs.utimesSync(old, weeksAgo, weeksAgo);
+  forgetRun(file);
+  assert.deepEqual(fs.readdirSync(path.dirname(file)).sort(), [path.basename(recent)]);
 });
 
 test('Chinese and Japanese become one word per character, in time order inside their segment, with punctuation on the word before', () => {

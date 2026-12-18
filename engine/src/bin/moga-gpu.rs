@@ -302,7 +302,9 @@ fn run() -> Result<(), String> {
                 let v = args.next().unwrap_or_default();
                 let n: Vec<f64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
                 if n.len() != 9 {
-                    return Err("--working <nine numbers, comma-separated: a 3×3 matrix by rows>".into());
+                    return Err(
+                        "--working <nine numbers, comma-separated: a 3×3 matrix by rows>".into(),
+                    );
                 }
                 working = moga_gpu::colour::Working::from_bt709(std::array::from_fn(|r| {
                     std::array::from_fn(|c| n[r * 3 + c])
