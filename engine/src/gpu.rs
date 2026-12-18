@@ -2927,15 +2927,19 @@ mod tests {
             "{a} {b} {c} {d}"
         );
         // decoded once, by the transform, as the CPU decodes code 128 (no second decode of linear light)
-        let code = d / 255.;
-        let once = from_working(
-            mul_vec(
-                arri.primaries.to_working(),
-                [code; 3].map(|v| camera::decode(v, arri.transfer)),
-            ),
-            Output::Srgb,
-        )[0] * 255.;
-        assert!((b - once).abs() < 3., "{b} {once}");
+        // d is the code rounded to 8 bits, which LogC4's steep shadows spread by several levels: the decoded light of
+        // the codes half a level either side bounds it
+        let once = |code: f64| {
+            from_working(
+                mul_vec(
+                    arri.primaries.to_working(),
+                    [code / 255.; 3].map(|v| camera::decode(v, arri.transfer)),
+                ),
+                Output::Srgb,
+            )[0] * 255.
+        };
+        let (low, high) = (once(d - 0.5) - 1., once(d + 0.5) + 1.);
+        assert!(b >= low && b <= high, "{b} not within {low}..{high}");
         // a shadow, which the Log node's highlight roll-off leaves alone: the same light either way
         assert!((a - b).abs() < 3. && (a - d).abs() > 20., "{a} {b} {d}");
         drop(painter);
