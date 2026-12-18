@@ -11,7 +11,7 @@
 export type NumberKind = 'whole' | 'px' | 'deg' | 'ratio';
 
 /** Counts, indices and other values that are whole by nature. */
-const WHOLE = new Set(['columns', 'count', 'digits', 'fps', 'points', 'seed', 'sides', 'staggerSeed', 'unitWeight', 'weight', 'width', 'height']);
+const WHOLE = new Set(['columns', 'count', 'digits', 'fps', 'points', 'seed', 'sides', 'staggerSeed', 'unitWeight', 'weight', 'width', 'height', 'octaves']);
 
 /** Lengths on the canvas, in pixels (a composition's own `width`/`height` are whole: WHOLE). */
 const PX = new Set([
@@ -94,6 +94,9 @@ const RATIO = new Set([
   'tint',
   'logStrength',
   'lutMix',
+  'roughness',
+  'evolution',
+  'brightness',
   'inputBlack',
   'inputWhite',
   'gamma',

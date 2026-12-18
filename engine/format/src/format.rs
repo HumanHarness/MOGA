@@ -528,6 +528,9 @@ pub enum Kind {
     /// a w × h box drawn by its own fragment shader (`frag`, GLSL as WebGL writes it: see `crate::shader`), each
     /// uniform it declares given by the attribute of its name
     Shader,
+    /// a w × h box of procedural noise (`type` fractal, turbulent, cells or grain), drawn by the engine's own shader
+    /// (`format/noise.rs`): a map for `<Displace>`, a grain over a picture, a texture
+    Noise,
     /// a page or a component an outside renderer draws (gpu-engine.md, "Browser content"): a w × h picture at the
     /// element's own time; for now its frames baked ahead, `frames` naming each by its number (`{n}`)
     Html,
@@ -553,6 +556,7 @@ mod controls;
 mod layout;
 mod motion;
 mod motion_path;
+mod noise;
 mod particle_forces;
 mod particle_limit;
 mod repeat;
@@ -3782,6 +3786,10 @@ pub enum Type {
     Seed,
     /// how a scheme spreads from its seed, one of `eval::tokens::VARIANTS`
     Variant,
+    /// a `<Noise>`'s pattern, one of `noise::KINDS`
+    NoiseKind,
+    /// a `<Noise>`'s channels, one of `noise::COLORS`
+    NoiseColor,
 }
 
 #[derive(Clone, Copy)]
@@ -4032,6 +4040,26 @@ const SHADER: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("frag", Type::String, false, None),
+    p("resolution", Type::Number, false, Some((0.05, 1.0))),
+];
+/// procedural noise in a w × h box (`format/noise.rs`): `type` (fractal, turbulent, cells, grain), `size` (px a
+/// feature spans; a grain's size), `octaves` and `roughness` (each finer layer's strength), `seed`, `evolution` (keyed)
+/// plus `speed` a second, `contrast` and `brightness` about mid grey, `color` (mono or rgb: a pattern per channel), and
+/// `rate` (a grain's new patterns a second)
+const NOISE: &[Spec] = &[
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    p("type", Type::NoiseKind, false, None),
+    p("size", Type::Number, true, Some((0.5, 1e5))),
+    p("octaves", Type::Number, true, Some((1.0, 10.0))),
+    p("roughness", Type::Number, true, Some((0.0, 1.0))),
+    p("seed", Type::Number, false, None),
+    p("evolution", Type::Number, true, None),
+    p("speed", Type::Number, true, None),
+    p("contrast", Type::Number, true, Some((0.0, 100.0))),
+    p("brightness", Type::Number, true, Some((-1.0, 1.0))),
+    p("color", Type::NoiseColor, false, None),
+    p("rate", Type::Number, true, Some((1.0, 240.0))),
     p("resolution", Type::Number, false, Some((0.05, 1.0))),
 ];
 /// a video is an image whose picture follows time: from its `start`, `offset` seconds into the clip, at `speed` (keyed,
@@ -4440,6 +4468,7 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Trim) => TRIM,
         Some(Kind::Image) => IMAGE,
         Some(Kind::Shader) => SHADER,
+        Some(Kind::Noise) => NOISE,
         Some(Kind::Video) => VIDEO,
         Some(Kind::Html) => HTML,
         Some(Kind::Outline | Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor) => &[],
@@ -4479,6 +4508,7 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
             | Kind::Image
             | Kind::Video
             | Kind::Shader
+            | Kind::Noise
             | Kind::Html
             | Kind::Repeat
             | Kind::Row
@@ -4533,6 +4563,7 @@ const TAGS: &[(&str, Kind)] = &[
     ("Trim", Kind::Trim),
     ("Image", Kind::Image),
     ("Shader", Kind::Shader),
+    ("Noise", Kind::Noise),
     ("Video", Kind::Video),
     ("Html", Kind::Html),
     ("Union", Kind::Union),
@@ -7561,7 +7592,9 @@ impl Compiler<'_, '_> {
             | Type::Velocity
             | Type::Theme
             | Type::Seed
-            | Type::Variant => {
+            | Type::Variant
+            | Type::NoiseKind
+            | Type::NoiseColor => {
                 let (names, what): (&[&str], _) = match spec.ty {
                     Type::FillRule => (&["nonzero", "evenodd"], "fillRule is nonzero or evenodd"),
                     Type::LineCap => (
@@ -7600,6 +7633,8 @@ impl Compiler<'_, '_> {
                     Type::Pitch => (PITCHES, "pitch is keep or shift"),
                     Type::Velocity => (&["velocity"], "align is velocity"),
                     Type::On => (&["area", "edge"], "on is area or edge"),
+                    Type::NoiseKind => (noise::KINDS, "type is fractal, turbulent, cells or grain"),
+                    Type::NoiseColor => (noise::COLORS, "color is mono or rgb"),
                     _ => (FITS, "fit is cover, contain, fill, none or scale-down"),
                 };
                 if names.contains(&v) {
@@ -10643,6 +10678,8 @@ fn type_name(t: Type) -> &'static str {
         Type::Theme => "theme",
         Type::Seed => "seed colour",
         Type::Variant => "scheme variant",
+        Type::NoiseKind => "fractal, turbulent, cells or grain",
+        Type::NoiseColor => "mono or rgb",
     }
 }
 
@@ -13408,6 +13445,7 @@ impl Node {
             | Kind::Image
             | Kind::Video
             | Kind::Shader
+            | Kind::Noise
             | Kind::Html
             | Kind::Text
             | Kind::Row
@@ -13460,9 +13498,13 @@ impl Node {
     fn unanchored_extent(&self, t: At, cx: &Cx) -> ([f64; 2], [f64; 2]) {
         let wh = |d: f64| [self.num("w", t, d), self.num("h", t, d)];
         match self.kind {
-            Kind::Rect | Kind::Ellipse | Kind::Image | Kind::Video | Kind::Shader | Kind::Html => {
-                (wh(100.0), [0.0, 0.0])
-            }
+            Kind::Rect
+            | Kind::Ellipse
+            | Kind::Image
+            | Kind::Video
+            | Kind::Shader
+            | Kind::Noise
+            | Kind::Html => (wh(100.0), [0.0, 0.0]),
             Kind::Text => (cx.text_size(&self.text_item(self.place(t), t)), [0.0, 0.0]),
             Kind::Row | Kind::Column => (self.laid(t, cx).1, [0.0, 0.0]),
             // a text's units take the room the text does
@@ -13864,6 +13906,15 @@ impl Node {
                 resolution: self.num("resolution", t, 1.0).clamp(0.05, 1.0),
                 time: t.t,
                 uniforms: self.uniforms(t),
+            }),
+            Kind::Noise => items.push(Item::Shader {
+                place,
+                w: self.num("w", t, 100.0),
+                h: self.num("h", t, 100.0),
+                frag: noise::FRAG.into(),
+                resolution: self.num("resolution", t, 1.0).clamp(0.05, 1.0),
+                time: t.t,
+                uniforms: self.noise_uniforms(t),
             }),
             Kind::Row | Kind::Column => {
                 let (slots, [w, h]) = self.laid(t, cx);
