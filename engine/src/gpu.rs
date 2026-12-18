@@ -3424,6 +3424,11 @@ const BAND: u32 = 16;
 /// rest), so a band's copies give the same pixels. Each band's fill and stroke segments are copied after the
 /// frame's other tables, then one entry per band (fill start, count, stroke start, count); returns where those
 /// entries start, plus 1 (0: a path small enough to read whole).
+///
+/// Banded from 16 segments: a thin stroke-like shape turned across the frame (an ink strand of ~34 segments) covers
+/// hundreds of rows while each row crosses only two or three of its segments, so even a short path read whole costs
+/// every pixel of its bounds ten times what its band does. Below that, the band's entry and copies cost about what
+/// they save.
 fn bands(
     p: &crate::PathPrim,
     bounds: [f32; 4],
@@ -3432,7 +3437,7 @@ fn bands(
     let (fill, stroke) = (p.fill, p.stroke);
     let rows = bounds[3] - bounds[1];
     let n = BAND as f32;
-    if fill.1 + stroke.1 < 64 || rows < 2.0 * n {
+    if fill.1 + stroke.1 < 16 || rows < 2.0 * n {
         return 0.0;
     }
     let count = (rows / n).ceil() as usize;

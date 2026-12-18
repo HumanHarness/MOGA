@@ -1062,10 +1062,13 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
        starting winding, the fragment shader works out exact coverage. No MSAA or triangulation, independent of scale,
        and it draws skrifa glyph outlines too. The engine already draws paths and glyphs with exact coverage and no
        MSAA; benchmark against today's Draw before changing anything. Decided by: frame time on path- and text-heavy frames, and PSNR against today's coverage (must not drop).
-       First step done (#2068): a path of 64 segments or more over at least 32 rows has its segments sorted on the
+       First step done (#2068): a path of 16 segments or more over at least 32 rows has its segments sorted on the
        CPU into bands of 16 rows of frame px (`bands` in gpu.rs), each pixel reading only its band's. Exact: a row's
        coverage sums only segments that cross it, so the pixels are identical. A 1,500-point outline with a 6 px
-       stroke at 1080p went from 5,444 ms to 126 ms on lavapipe. Binning across x too (per-tile segments plus the
+       stroke at 1080p went from 5,444 ms to 126 ms on lavapipe.
+       The threshold was first 64 segments; the promo's ink burst (`jump.tsx` frames 270–274: 320 strands of
+       ~34 segments, turned across hundreds of rows) stayed unbanded, and lowering it to 16 took those frames from
+       4.36 s to 3.04 s with identical pixels. Binning across x too (per-tile segments plus the
        winding carried in from the left, as Vello and Pathfinder do) would also drop the segments left of a pixel
        within its band; not needed yet.
     6. **Two kinds of blend modes** (Ruffle; about 1 week and 2 days). Those the fixed pipeline can do stay in the

@@ -9,21 +9,26 @@ const H: usize = 480;
 /// cross its row: every row still covers exactly its chord of the shape, turned or not, whatever band it falls in.
 #[test]
 fn a_large_path_covers_each_row_as_its_outline_says() {
-    let (cx, cy, r) = (320.0, 240.0, 200.0);
-    let sides = 720;
+    // a round outline, and a long thin strand of a few segments turned across many rows
+    for (sides, rx, ry) in [(720, 200.0, 200.0), (20, 260.0, 30.0)] {
+        rows_cover_the_outline(sides, rx, ry);
+    }
+}
+
+fn rows_cover_the_outline(sides: usize, rx: f64, ry: f64) {
+    let (cx, cy) = (320.0, 240.0);
+    let corner = |i: usize| {
+        let a = std::f64::consts::TAU * i as f64 / sides as f64;
+        (rx * a.cos(), ry * a.sin())
+    };
     let d: String = (0..sides)
         .map(|i| {
-            let a = std::f64::consts::TAU * i as f64 / sides as f64;
-            format!(
-                "{}{:.4} {:.4} ",
-                if i == 0 { "M" } else { "L" },
-                r * a.cos(),
-                r * a.sin()
-            )
+            let (x, y) = corner(i);
+            format!("{}{x:.4} {y:.4} ", if i == 0 { "M" } else { "L" })
         })
         .collect::<String>()
         + "Z";
-    for rotate in [0.0, 33.0] {
+    for rotate in [0.0, 33.0, 60.0] {
         let src = format!(
             r##"export default (<Composition id="c" width={{{W}}} height={{{H}}} fps={{30}} duration={{1}} background="#000">
   <Path id="p" d="{d}" x={{{cx}}} y={{{cy}}} fill="#fff" rotate={{{rotate}}} />
@@ -55,15 +60,23 @@ fn a_large_path_covers_each_row_as_its_outline_says() {
         };
         for y in 0..H {
             let got: f64 = (0..W).map(|x| lin(rgba[(y * W + x) * 4])).sum();
-            // the circle's area within the row: its chord averaged over the row's height (a 720-gon is within
-            // 0.002 px of the circle)
+            // the outline's width at a height, from its corners as drawn (turned about its origin, then placed)
+            let (sin, cos) = (rotate as f64).to_radians().sin_cos();
+            let at = |i: usize| {
+                let (x, y) = corner(i % sides);
+                (cx + x * cos - y * sin, cy + x * sin + y * cos)
+            };
             let chord = |yy: f64| {
-                let dy = (yy - cy).abs();
-                if dy < r {
-                    2.0 * (r * r - dy * dy).sqrt()
-                } else {
-                    0.0
-                }
+                let mut xs: Vec<f64> = (0..sides)
+                    .filter_map(|i| {
+                        let ((x0, y0), (x1, y1)) = (at(i), at(i + 1));
+                        ((y0 <= yy) != (y1 <= yy)).then(|| x0 + (yy - y0) / (y1 - y0) * (x1 - x0))
+                    })
+                    .collect();
+                xs.sort_by(f64::total_cmp);
+                xs.chunks(2)
+                    .map(|p| p.get(1).map_or(0., |b| b - p[0]))
+                    .sum::<f64>()
             };
             let want = (0..64)
                 .map(|k| chord(y as f64 + (k as f64 + 0.5) / 64.0))
@@ -71,7 +84,7 @@ fn a_large_path_covers_each_row_as_its_outline_says() {
                 / 64.0;
             assert!(
                 (got - want).abs() < 1.0,
-                "turned {rotate}°, row {y}: covers {got:.2} px, the chord is {want:.2}"
+                "{sides} sides, turned {rotate}°, row {y}: covers {got:.2} px, the chord is {want:.2}"
             );
         }
     }
