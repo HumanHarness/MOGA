@@ -416,6 +416,29 @@ test('show_in_studio points the Studio at a moment without changing the project'
   await assert.rejects(run('show_in_studio', { guide: 'nope' }));
 });
 
+test('show_in_studio plays a tour an agent writes, pointing only at controls the Studio has', async () => {
+  // guide_targets: the panels first, then one panel's controls with the words on them
+  const all = await run('guide_targets', {});
+  assert.ok(all.panels.some((p: { id: string }) => p.id === 'library'));
+  const lib = await run('guide_targets', { panel: 'library' });
+  assert.ok(lib.controls.some((c: { id: string; label?: string }) => c.id === 'import' && c.label?.includes('添加素材')));
+  assert.ok((await run('guide_targets', { q: '新对话' })).controls.some((c: { id: string }) => c.id === 'new-chat'));
+  // each step's panel is filled in from the catalogue; a pattern's id (rail-*) is matched
+  const s = await run('show_in_studio', {
+    tour: {
+      title: '把素材放进来',
+      steps: [
+        { target: 'rail-library', title: '打开素材', body: '左边的「素材」里是工程用到的所有东西。', do: 'press' },
+        { target: 'import', title: '添加素材', body: '点这里从电脑里选文件。' },
+      ],
+    },
+  });
+  assert.equal(s.tour.steps[1].panel, 'library');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'out', 'show.json'), 'utf8')).tour.title, '把素材放进来');
+  // a control the Studio does not have is refused, with what is close
+  await assert.rejects(run('show_in_studio', { tour: { title: 'x', steps: [{ target: 'importt', title: 'x', body: 'x' }] } }), /no control "importt"/);
+});
+
 test('search finds Chinese names by pinyin, media files, and keeps a list of kinds (the Studio palette)', async () => {
   await run('put_asset', { name: 'heroCard', asset: { description: '首页卡片', type: 'text', props: { text: '你好' } } });
   fs.mkdirSync(path.join(ctx.project.dir, 'media'), { recursive: true });

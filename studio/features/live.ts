@@ -13,6 +13,8 @@ import { post, usesStageComponent } from './preview-stage';
 import { dropMissing } from './drop-gone';
 import { pickLayer, seek } from './feedback';
 import { startGuide } from './guide';
+import { tourGuide } from './agent-tour';
+import type { Tour } from '../../core/tour-rpc.ts';
 import { loadPending } from './review';
 import { reloadTokens } from './choices';
 import type { Download } from '../../core/library.ts';
@@ -24,7 +26,7 @@ import { heardBake, type BakeProgress } from './bake-status';
 import { givesUp, retryWait } from './live-retry.ts';
 import { keepMessages } from './chat-keep';
 
-type Show = { composition?: string; asset?: string; t?: number; element?: string; guide?: string; task?: string; auto?: boolean; at: string };
+type Show = { composition?: string; asset?: string; t?: number; element?: string; guide?: string; task?: string; tour?: Tour; auto?: boolean; at: string };
 
 const kept = perScope(() => ({
   wait: undefined as ReturnType<typeof setTimeout> | undefined,
@@ -132,6 +134,7 @@ async function show(s: Show) {
   if (s.at === kept().seen) return;
   kept().seen = s.at;
   const w = here();
+  if (s.tour) return startGuide(tourGuide(s.tour), { auto: s.auto });
   if (s.guide) return startGuide(s.guide, { auto: s.auto, at: s.task });
   openTab(s.composition ? { kind: 'composition', name: s.composition } : { kind: 'asset', name: s.asset! });
   if (s.t !== undefined) seek(s.t);
