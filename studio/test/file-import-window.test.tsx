@@ -215,6 +215,7 @@ test('a clip that looks like Log is only hinted at, and its notice opens the cur
       ['POST ' + editor + 'list_templates']: ok([]),
       ['POST ' + editor + 'list_references']: () => ok([clip]),
       ['POST ' + editor + 'list_media']: ok([]),
+      ['POST ' + editor + 'timeline']: ok({ composition: 'parent', duration: 6, fps: 30, compositions: [], tracks: [] }),
       ['POST ' + editor + 'interpret_media']: ({ body }: StubRequest) => {
         clip.colour = JSON.parse(body!).colour;
         return ok({ ...clip, media: 'media:clip' });
@@ -228,6 +229,13 @@ test('a clip that looks like Log is only hinted at, and its notice opens the cur
   expect(app.shows('text:clip/original picture/original')).toBe(true);
   // its action shows the clip and opens the picker, Panasonic's curve right after the original colours
   await app.keyboard.press('f8');
+  await app.waitUntil(() => app.menu() !== null);
+  expect(
+    app
+      .menu()!
+      .map((m) => m.label)
+      .slice(0, 2),
+  ).toEqual(['Use original colours', 'Panasonic · V-Log / V-Gamut']);
   await app.chooseMenuItem('Panasonic · V-Log / V-Gamut');
   await app.waitFor('text:clip/vlog-vgamut picture/original');
   expect(
