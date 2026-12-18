@@ -28,6 +28,9 @@ moga-format = { path = "format" }
 # a sound at another speed keeps its pitch (src/mix.rs `Stretch`): storytold's WSOLA (MIT OR Apache-2.0), no
 # dependencies of its own, so the web build mixes it too. Pinned with the other craft crates.
 craft-audio-dsp = { git = "https://github.com/storytold/craft-libs", rev = "7d318385bc28770d45c5da2f2e5d1a82eed6ee95" }
+# loudness measured as ITU-R BS.1770 / EBU R 128 say (src/loudness.rs): a pure Rust port of libebur128 (MIT), so the
+# web build measures the same way
+ebur128 = "0.1"
 # wgpu 31: the version nsh-gpu draws its GPU views with, so the engine can share the Studio's device
 wgpu = "31"
 bytemuck = { version = "1", features = ["derive"] }
