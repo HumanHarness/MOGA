@@ -21,3 +21,8 @@ test('tests never open a file manager window: the command is held, not started',
   assert.equal(held.length, before + 1);
   assert.deepEqual(held.at(-1), revealCommand(f));
 });
+
+test('harnesses that start MOGA without test/home.ts keep the file manager shut too', () => {
+  for (const f of ['scripts/check.ts', 'scripts/test-kiko.ts', 'scripts/ui-perf/studio.ts'])
+    assert.match(fs.readFileSync(path.join(import.meta.dirname, '..', f), 'utf8'), /MOGA_FILE_MANAGER/, f);
+});

@@ -259,7 +259,7 @@ async function verify() {
       new StdioClientTransport({
         command: process.execPath,
         args: [path.resolve(import.meta.dirname, '../cli/moga.ts'), 'mcp', '--project', root],
-        env: { MOGA_HOME: process.env.MOGA_HOME!, MOGA_ANALYTICS: '0' },
+        env: { MOGA_HOME: process.env.MOGA_HOME!, MOGA_ANALYTICS: '0', MOGA_FILE_MANAGER: 'off' },
       }),
     );
     const tools = (await client.listTools()).tools;
