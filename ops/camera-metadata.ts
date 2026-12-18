@@ -2,6 +2,7 @@
 // tag, camera model, file name or an embedded viewing LUT cannot identify the recording curve.
 import fs from 'node:fs';
 import path from 'node:path';
+import { INTERPRETATIONS } from '../core/colour-interpretations.ts';
 
 type Read = (at: number, n: number) => Buffer;
 const MAX_XML = 512 * 1024;
@@ -145,15 +146,79 @@ function embedded(read: Read, size: number): string | undefined {
   return boxes(0, size, 0);
 }
 
-export function recordedColour(file: string, original?: string): string | undefined {
-  if (/\.mxf$/i.test(file)) return fromFile(file, (read, n) => mxf(read(0, Math.min(n, 2 * 1024 * 1024))));
+/** Sony's NonRealTimeMeta of a camera MP4/MOV/M4V: in the file, or beside the original it was copied from. */
+function sonyXml(file: string, original?: string): string | undefined {
   if (!/\.(mp4|mov|m4v)$/i.test(file)) return;
   const xml = fromFile(file, embedded);
-  if (xml) return sony(xml);
+  if (xml) return xml;
   if (!original || !/\.(mp4|mov|m4v)$/i.test(original)) return;
   const stem = original.slice(0, -path.extname(original).length);
   for (const suffix of ['M01.XML', 'M01.xml', 'm01.xml']) {
     const sidecar = fromFile(stem + suffix, (read, n) => (n <= MAX_XML ? read(0, n).toString('utf8') : undefined));
-    if (sidecar !== undefined) return sony(sidecar);
+    if (sidecar !== undefined) return sidecar;
   }
+}
+
+export function recordedColour(file: string, original?: string): string | undefined {
+  if (/\.mxf$/i.test(file)) return fromFile(file, (read, n) => mxf(read(0, Math.min(n, 2 * 1024 * 1024))));
+  const xml = sonyXml(file, original);
+  return xml === undefined ? undefined : sony(xml);
+}
+
+// QuickTime's make: the user data's ©mak text (Panasonic, Canon, Fujifilm, ffmpeg's `make`) or the metadata item keyed
+// com.apple.quicktime.make (an iPhone, DJI). QuickTime File Format, "User data atoms" and "Metadata item keys atom".
+function quicktimeMake(read: Read, size: number): string | undefined {
+  let budget = 512;
+  let keys: string[] = [];
+  function boxes(at: number, end: number, depth: number): string | undefined {
+    while (at + 8 <= end && depth <= 5 && budget-- > 0) {
+      const header = read(at, Math.min(16, end - at));
+      const type = header.toString('latin1', 4, 8);
+      const length = header.readUInt32BE(0);
+      const next = length === 0 ? end : at + (length === 1 ? Number(header.readBigUInt64BE(8)) : length);
+      const body = at + (length === 1 ? 16 : 8);
+      if (next < body || next > end) return;
+      const small = next - body <= 4096;
+      if (type === '\xa9mak' && small && next - body > 4) {
+        const b = read(body, next - body);
+        const n = b.readUInt16BE(0);
+        if (4 + n <= b.length) return b.toString('utf8', 4, 4 + n);
+      }
+      if (type === 'keys' && small && next - body >= 8) {
+        const b = read(body, next - body);
+        keys = [];
+        for (let k = 8; k + 8 <= b.length;) {
+          const n = b.readUInt32BE(k);
+          if (n < 8 || k + n > b.length) break;
+          keys.push(b.toString('utf8', k + 8, k + n));
+          k += n;
+        }
+      }
+      // an item of the metadata list is named by its key's place in keys, from 1
+      if (depth >= 2 && small && keys[header.readUInt32BE(4) - 1] === 'com.apple.quicktime.make') {
+        const b = read(body, next - body);
+        if (b.length >= 16 && b.toString('latin1', 4, 8) === 'data') return b.toString('utf8', 16, Math.min(b.length, b.readUInt32BE(0)));
+      }
+      if (type === 'moov' || type === 'udta' || type === 'meta' || type === 'ilst') {
+        // a QuickTime meta holds its boxes straight away; an ISO one has a version and flags first
+        const skip = type === 'meta' && read(body + 4, 4).toString('latin1') !== 'hdlr' ? 4 : 0;
+        const found = boxes(body + skip, next, depth + 1);
+        if (found) return found;
+      }
+      at = next;
+    }
+  }
+  return boxes(0, size, 0);
+}
+
+/** The camera's maker, one of the colour interpretations' makers (core/colour-interpretations.json), when the file
+ * names it: QuickTime's make, or Sony's NonRealTimeMeta. It only orders the curves a person is offered for a clip that
+ * looks like Log (colour_hint): a maker's cameras record more than one curve, and its files any curve once graded. */
+export function cameraMaker(file: string, original?: string): string | undefined {
+  const xml = sonyXml(file, original);
+  const named =
+    (xml && /<Device\s[^>]*manufacturer=["']([^"']+)["']/.exec(xml)?.[1]) || (/\.(mp4|mov|m4v)$/i.test(file) ? fromFile(file, quicktimeMake) : undefined);
+  if (!named) return;
+  const word = named.trim().toLowerCase();
+  return [...new Set(INTERPRETATIONS.map((i) => i.maker))].find((m) => word.startsWith(m.toLowerCase()));
 }

@@ -201,3 +201,47 @@ test('the import notice switches a clip to its original colours and back, and th
     { media: 'media:photo', colour: 'vlog-vgamut' },
   ]);
 });
+
+test('a clip that looks like Log is only hinted at, and its notice opens the curves with its maker’s first', async () => {
+  const clip = { path: '/tmp/camera.mp4', id: 'clip', name: 'camera.mp4', colour: null as string | null };
+  const app = await open('./file-import-refresh-entry.tsx', {
+    platform: 'macos',
+    network: {
+      ['POST ' + editor + 'import_file']: ok({ ...clip, kind: 'video' }),
+      ['POST ' + editor + 'colour_hint']: ok({ media: 'media:clip', path: clip.path, looksLog: true, why: 'flat', maker: 'Panasonic', candidates: [] }),
+      ['POST ' + editor + 'info']: ok({ id: 'editor', compositions: [] }),
+      ['POST ' + editor + 'browse']: ok(list('loaded')),
+      ['POST ' + editor + 'list_examples']: ok([]),
+      ['POST ' + editor + 'list_templates']: ok([]),
+      ['POST ' + editor + 'list_references']: () => ok([clip]),
+      ['POST ' + editor + 'list_media']: ok([]),
+      ['POST ' + editor + 'timeline']: ok({ composition: 'parent', duration: 6, fps: 30, compositions: [], tracks: [] }),
+      ['POST ' + editor + 'interpret_media']: ({ body }: StubRequest) => {
+        clip.colour = JSON.parse(body!).colour;
+        return ok({ ...clip, media: 'media:clip' });
+      },
+    },
+  });
+  await app.keyboard.press('f6');
+  await app.waitFor('text:notice/camera.mp4 looks like Panasonic Log footage. Choose its curve to restore the colours');
+  // nothing was set by the hint itself
+  expect(app.requests().some((r) => r.url === editor + 'interpret_media')).toBe(false);
+  expect(app.shows('text:clip/original picture/original')).toBe(true);
+  // its action shows the clip and opens the picker, Panasonic's curve right after the original colours
+  await app.keyboard.press('f8');
+  await app.waitUntil(() => app.menu() !== null);
+  expect(
+    app
+      .menu()!
+      .map((m) => m.label)
+      .slice(0, 2),
+  ).toEqual(['Use original colours', 'Panasonic · V-Log / V-Gamut']);
+  await app.chooseMenuItem('Panasonic · V-Log / V-Gamut');
+  await app.waitFor('text:clip/vlog-vgamut picture/original');
+  expect(
+    app
+      .requests()
+      .filter((r) => r.url === editor + 'interpret_media')
+      .map((r) => JSON.parse(r.body!)),
+  ).toEqual([{ media: 'media:clip', colour: 'vlog-vgamut' }]);
+});

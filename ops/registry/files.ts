@@ -4,11 +4,15 @@
 // OPERATIONS at their place.
 import { sourceUses } from './source-uses.ts';
 import os from 'node:os';
+import path from 'node:path';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { findMedia, listMedia } from '../references.ts';
 import { colourAt, idOf, MEDIA_REF, pathOf, setColour } from '../media-ids.ts';
 import { mediaTypeOf } from '../media-meta.ts';
-import { interpretation, INTERPRETATION_IDS } from '../../core/colour-interpretations.ts';
+import { interpretation, INTERPRETATION_IDS, INTERPRETATIONS } from '../../core/colour-interpretations.ts';
+import { looksLog, measure } from '../../core/log-hint.ts';
+import { cameraMaker } from '../camera-metadata.ts';
+import { codesOf } from '../media-read.ts';
 import { reportTo } from '../download.ts';
 import { fetchLater, kindOf, mediaLater } from '../media-later.ts';
 import { mediaStates } from '../media-state.ts';
@@ -64,6 +68,24 @@ export const FILE_OPERATIONS: Operation[] = [
       if (colour !== null && !it) throw new Error(`no colour interpretation ${colour}: one of ${INTERPRETATION_IDS.join(', ')}`);
       setColour(ctx.project.dir, id, colour);
       return { media: `media:${id}`, path: at, colour, ...(it ? { name: `${it.maker} ${it.name}` } : {}) };
+    },
+  }),
+  rpcOperation('colour_hint', {
+    fr: 'FR1',
+    description: `Whether a video looks like camera Log footage that its file does not name, for a person to choose its interpretation (interpret_media): a few frames read as code values, with lifted blacks, flat colours and no flat graphics. Only a hint: the picture cannot tell one Log curve from another, nor Log from a flat grade, so this never sets an interpretation. Returns looksLog, why (what decided it), measured (black: the lowest 1 % of Y′ as code / 1023; chroma: 90 % of chroma's distance from neutral; flat: the largest share of samples on one code), colour (its interpretation now, if any), maker (the camera's maker when its metadata names one) and candidates (the colour interpretations, the maker's first). Read-only.`,
+    positional: ['media'],
+    run: async (ctx, i) => {
+      const ref = String(i.media);
+      const id = MEDIA_REF.exec(ref)?.[1] ?? idOf(ctx.project.dir, ref.replace(/^media:/, ''));
+      const at = id ? pathOf(ctx.project.dir, id) : undefined;
+      if (!id || !at) throw new Error(`${ref} is not a file of this project (search kind media or reference lists them)`);
+      if (mediaTypeOf(at) !== 'video') throw new Error(`${at} is not a video: only a video's frames are read for Log`);
+      const file = path.resolve(ctx.project.dir, at);
+      const measured = measure(await codesOf(file));
+      const maker = cameraMaker(file);
+      const colour = colourAt(ctx.project.dir, at);
+      const candidates = [...INTERPRETATIONS].sort((a, b) => Number(b.maker === maker) - Number(a.maker === maker)).map((x) => x.id);
+      return { media: `media:${id}`, path: at, ...looksLog(measured), measured, ...(colour ? { colour } : {}), ...(maker ? { maker } : {}), candidates };
     },
   }),
   {

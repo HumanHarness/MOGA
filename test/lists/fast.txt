@@ -216,6 +216,7 @@ test/live-undo.test.ts
 test/live-unheard.test.ts
 test/live-view.test.ts
 test/locales.test.ts
+test/log-hint.test.ts
 test/log.test.ts
 test/lut-fit.test.ts
 test/m3e-shape.test.ts

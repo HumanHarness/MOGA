@@ -291,6 +291,16 @@ op.import_tokens:
   de: 'Tokens importiert'
   fr: 'Tokens importés'
   pt: 'Tokens importados'
+op.colour_hint:
+  en: 'Checked footage for Log'
+  zh: '检查了素材是否为 Log'
+  zh-Hant: '檢查了素材是否為 Log'
+  ja: 'フッテージが Log か確認'
+  ko: '푸티지가 Log인지 확인함'
+  es: 'Comprobado si el metraje es Log'
+  de: 'Footage auf Log geprüft'
+  fr: 'Métrage vérifié pour le Log'
+  pt: 'Verificou se a filmagem é Log'
 op.interpret_media:
   en: 'Interpreted footage'
   zh: '解读了素材色彩'
