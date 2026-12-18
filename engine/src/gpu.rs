@@ -60,6 +60,7 @@ struct BoxData {
     uv: [f32; 4],
     uv_t: [f32; 4],
     dest: [f32; 4],
+    original: [f32; 4],
 }
 
 #[repr(C)]
@@ -175,7 +176,7 @@ enum Kind {
     /// as Layer, through the mask in a separate target
     Masked(usize, usize, usize),
     /// a picture, sampled from the texture of this picture id
-    Picture(u64),
+    Picture(u64, u64),
     /// one direction of a Gaussian blur, read from the texture at this target
     Blur(usize),
     /// a filter's shader over the layer it reads ([`FilterJob`]), drawn once in its bounds
@@ -447,7 +448,7 @@ impl Renderer {
         });
         let with_picture = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
-            bind_group_layouts: &[Some(&group0), Some(&group2)],
+            bind_group_layouts: &[Some(&group0), Some(&group2), Some(&group2)],
             immediate_size: 0,
         });
         let pipeline = |layout: &wgpu::PipelineLayout,
@@ -792,6 +793,7 @@ impl Renderer {
                         uv: b.corners.unwrap_or([b.radius; 4]),
                         uv_t: ranges,
                         dest: [0.0; 4],
+                        original: [0.0; 4],
                     });
                 }
                 Op::Picture(b) => {
@@ -815,7 +817,16 @@ impl Renderer {
                     } else {
                         prims.pictures[b.picture as usize].id
                     };
-                    add(&mut passes, Kind::Picture(id), boxes.len() as u32);
+                    let mut original = [0., 0., 1., 0.];
+                    let raw = if let Some(log) = &b.log {
+                        let p = &prims.pictures[log.original as usize];
+                        let [tf, gamut] = p.tags.unwrap_or(p.colour).ids();
+                        original = [tf, gamut, log.strength, 0.];
+                        p.id
+                    } else {
+                        id
+                    };
+                    add(&mut passes, Kind::Picture(id, raw), boxes.len() as u32);
                     grow(
                         &mut open,
                         clamp_bounds(
@@ -852,11 +863,15 @@ impl Renderer {
                             {
                                 crate::colour::Source::SRGB.ids()
                             } else {
-                                prims.pictures[b.picture as usize].colour.ids()
+                                b.log
+                                    .as_ref()
+                                    .map_or(prims.pictures[b.picture as usize].colour, |l| l.source)
+                                    .ids()
                             };
                             [b.uv[4], b.uv[5], tf, prim]
                         },
                         dest: b.dest,
+                        original,
                     });
                 }
                 Op::Path(p) => {
@@ -1347,13 +1362,15 @@ impl Renderer {
                         rp.set_bind_group(1, &surface(*d).read, &[]);
                         rp.set_bind_group(2, &surface(*mask).read, &[]);
                     }
-                    Kind::Picture(id) => {
+                    Kind::Picture(id, raw) => {
                         rp.set_pipeline(&self.pictures);
                         let t = &self.textures[id];
                         if let Some(o) = self.observation.as_deref_mut() {
                             o.mip_bindings += usize::from(t.mips.is_some());
                         }
                         rp.set_bind_group(1, t.mips.as_ref().map_or(&t.group, |m| &m.1), &[]);
+                        let t = &self.textures[raw];
+                        rp.set_bind_group(2, t.mips.as_ref().map_or(&t.group, |m| &m.1), &[]);
                     }
                     Kind::Blur(d) => {
                         rp.set_pipeline(&self.blur);
@@ -2340,10 +2357,17 @@ fn small_pictures(prims: &Prims) -> std::collections::BTreeSet<u64> {
         .filter_map(|op| match op {
             Op::Picture(b) if b.picture & (crate::SHADER_PICTURE | crate::OUTSIDE_PICTURE) == 0 => {
                 let pic = &prims.pictures[b.picture as usize];
-                (texels_per_pixel(b, pic.width, pic.height) > 2.0).then_some(pic.id)
+                (texels_per_pixel(b, pic.width, pic.height) > 2.0).then(|| {
+                    let raw = b
+                        .log
+                        .as_ref()
+                        .map(|log| prims.pictures[log.original as usize].id);
+                    std::iter::once(pic.id).chain(raw)
+                })
             }
             _ => None,
         })
+        .flatten()
         .collect()
 }
 
@@ -2479,6 +2503,7 @@ mod tests {
             height: size,
             ground,
             ops: vec![Op::Picture(PicturePrim {
+                log: None,
                 paint: None,
                 stroke_paint: None,
                 transform: Affine::scale(scale),
@@ -2495,8 +2520,12 @@ mod tests {
             pictures: vec![pic],
             ..Default::default()
         };
+        read_square(r, &prims, size)
+    }
+
+    fn read_square(r: &mut Renderer, prims: &Prims, size: u32) -> Vec<u8> {
         let target = r.target(size, size);
-        r.draw_target(&prims, &target.create_view(&Default::default()));
+        r.draw_target(prims, &target.create_view(&Default::default()));
         let row = size * 4;
         let padded = row.div_ceil(256) * 256;
         let buffer = r.device.create_buffer(&wgpu::BufferDescriptor {
@@ -2525,6 +2554,123 @@ mod tests {
         (0..size as usize)
             .flat_map(|y| data[y * padded as usize..][..row as usize].to_vec())
             .collect()
+    }
+
+    #[test]
+    fn layer_log_blends_in_linear_light_without_changing_other_uses() {
+        use crate::colour::{Output, Source, from_working, to_working_in};
+        let src = r#"export default (
+          <Composition id="film" width={64} height={64} fps={24} duration={4}>
+            <Image id="a" x={8} y={32} w={16} h={64} src="clip.png" />
+            <Image id="b" x={24} y={32} w={16} h={64} src="clip.png" logEnabled={false}/>
+            <Image id="c" x={40} y={32} w={16} h={64} src="clip.png" logStrength={[{at:0,value:0},{at:2,value:100,ease:"linear"}]}/>
+            <Image id="d" x={56} y={32} w={16} h={64} src="clip.png" logPreset={[{at:0,value:"logc4-awg4"},{at:2,value:"inherit"}]} />
+          </Composition>);"#;
+        let out = crate::format::compile(src);
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let sony = Source::interpret("slog3-sgamut3cine").unwrap();
+        let arri = Source::interpret("logc4-awg4").unwrap();
+        let mut painter = crate::Painter::new(false);
+        let mut media = crate::media::Media::new(crate::media::native(), ".");
+        media.interpret("clip.png", Some(sony));
+        media.insert(
+            "clip.png",
+            -1,
+            crate::media::Picture::new(
+                1,
+                1,
+                crate::media::Layout::Rgba8,
+                vec![112, 96, 104, 255],
+                0,
+            ),
+        );
+        painter.media = Some(media);
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let mut renderer = Renderer::new(device, queue);
+        let rgb = [112., 96., 104.].map(|v| v / 255.);
+        let raw = to_working_in(rgb, Source::SRGB, Output::Srgb);
+        for t in [1., 2., 0., 1.] {
+            let frame = comp.frame_lay(t, &mut painter);
+            let (prims, _) = painter.paint(&frame);
+            assert_eq!(prims.pictures.len(), 1);
+            let drawn = read_square(&mut renderer, &prims, 64);
+            for (x, colour, strength) in [
+                (8, sony, 1.),
+                (24, sony, 0.),
+                (40, sony, t / 2.),
+                (56, if t < 2. { arri } else { sony }, 1.),
+            ] {
+                let log = to_working_in(rgb, colour, Output::Srgb);
+                let want = from_working(
+                    std::array::from_fn(|i| raw[i] + (log[i] - raw[i]) * strength),
+                    Output::Srgb,
+                );
+                for i in 0..3 {
+                    let got = drawn[(32 * 64 + x) * 4 + i] as f64;
+                    assert!(
+                        (got - want[i] * 255.).abs() < 2.,
+                        "time {t}, x {x}: got {got}, expected {}",
+                        want[i] * 255.
+                    );
+                }
+            }
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn layer_log_video_keeps_two_ranges_of_one_frame() {
+        use crate::colour::{Source, srgb_decode, srgb_encode};
+        let dir = std::env::temp_dir().join(format!("moga-layer-log-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let status = std::process::Command::new("ffmpeg")
+            .args([
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=gray:size=64x64:rate=24:duration=1",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(dir.join("clip.mp4"))
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let mut painter = crate::Painter::new(false);
+        let mut media =
+            crate::media::Media::new(Box::new(crate::media::ffmpeg::Ffmpeg::default()), &dir);
+        media.interpret("clip.mp4", Some(Source::interpret("logc4-awg4").unwrap()));
+        painter.media = Some(media);
+        let out = crate::format::compile(
+            r#"export default (
+          <Composition id="film" width={64} height={64} fps={24} duration={1}>
+            <Video id="a" src="clip.mp4" x={8} y={32} w={16} h={64}/>
+            <Video id="b" src="clip.mp4" x={24} y={32} w={16} h={64} logEnabled={false}/>
+            <Video id="c" src="clip.mp4" x={40} y={32} w={16} h={64} logStrength={50}/>
+            <Video id="d" src="clip.mp4" x={56} y={32} w={16} h={64} logPreset="slog3-sgamut3cine"/>
+          </Composition>);"#,
+        );
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let frame = out.comp.unwrap().frame_lay(0., &mut painter);
+        let (prims, _) = painter.paint(&frame);
+        assert!(prims.missing.is_empty(), "{:?}", prims.missing);
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let pixels = read_square(&mut Renderer::new(device, queue), &prims, 64);
+        let [a, b, c, d] = [8, 24, 40, 56].map(|x| pixels[(32 * 64 + x) * 4] as f64);
+        assert!(
+            (b - 128.).abs() < 3. && (a - b).abs() > 5. && (a - d).abs() > 5.,
+            "{a} {b} {c} {d}"
+        );
+        let mid = 255. * srgb_encode((srgb_decode(a / 255.) + srgb_decode(b / 255.)) / 2.);
+        assert!((mid - c).abs() < 2., "{mid} vs {c}");
+        drop(painter);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// Black and white columns a texel wide: what shimmers most when shrunk.
@@ -3120,6 +3266,7 @@ mod tests {
             let ops = (0..4)
                 .map(|i| {
                     Op::Picture(PicturePrim {
+                        log: None,
                         paint: None,
                         stroke_paint: None,
                         transform: Affine::translate((16.0 * i as f64, 0.0)) * Affine::scale(0.125),

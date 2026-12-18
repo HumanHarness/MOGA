@@ -1,3 +1,5 @@
+import { t as tr } from 'nsh/i18n';
+import { interpretation } from '../../core/colour-interpretations.ts';
 import { Picker } from '../ui/select';
 import { choices } from '../../core/tsx-inputs.ts';
 import { Text, View, signal, untracked } from 'nsh';
@@ -5,6 +7,8 @@ import { colorOf, tokenTitle } from './choices';
 import type { propertyControl } from './tsx-keys';
 import { setParam, filtered, focusParam, params, shown, type Param } from './params';
 import { tsxState } from './tsx-open';
+import { findLayer } from './tsx-pick';
+import { mediaColour } from './media-colour';
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 import { keyAt, sourceOf, valueAt, valueOf, type Value } from '../../core/tsx-values.ts';
 import { holdTsx, setTsx, tsxDraft, type TsxValueAt } from './held-tsx';
@@ -44,6 +48,17 @@ const colorAt = (at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>): TsxValueAt =>
   },
   source: (c) => sourceOf({ kind: 'color', color: c as string }),
 });
+
+function logTitle(node: string, value: string) {
+  if (value === 'inherit') {
+    const src = findLayer(tsxState().tree, node)?.attrs.src;
+    const file = src && valueOf(src);
+    const preset = file && file.kind === 'text' ? mediaColour(file.text) : undefined;
+    return tr('attr.log_inherit') + (preset ? ' · ' + preset.name : '');
+  }
+  const preset = interpretation(value);
+  return preset ? preset.maker + ' · ' + preset.name : value;
+}
 
 export function Field(props: {
   engineValue: (node: string, name: string) => unknown;
@@ -139,14 +154,14 @@ export function Field(props: {
         testID={`${props.id}-switch`}
       />
     );
-  if (props.param?.type === 'choice' && choices[name])
+  if ((props.param?.type === 'choice' || (name === 'logPreset' && v.kind === 'text')) && choices[name])
     return (
       <Picker
         label={name}
         size="sm"
         testID={props.id + '-choice'}
-        items={choices[name]!.map((value) => ({ title: value, value }))}
-        value={String(read())}
+        items={choices[name]!.map((value) => ({ title: name === 'logPreset' ? logTitle(props.at.node, value) : value, value }))}
+        value={!props.param && v.kind === 'text' ? v.text : String(read())}
         onChange={(t) => (keyed ? write(t) : props.source(sourceOf({ kind: 'text', text: t })))}
       />
     );

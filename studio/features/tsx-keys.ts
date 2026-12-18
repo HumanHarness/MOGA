@@ -8,7 +8,7 @@ import { visibleTransform } from '../../core/layer-depth.ts';
 import { TRANSFORM } from './tsx-layers.ts';
 import { windowOf } from '../../core/tsx-time.ts';
 import { attributeOffset } from '../../core/tool-bindings.ts';
-import { instanceAttrs, trackKind, isDiscrete, keyable, resting } from '../../core/tsx-inputs.ts';
+import { layerLogAttrs, instanceAttrs, trackKind, isDiscrete, keyable, resting } from '../../core/tsx-inputs.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { inlineControls, sliderOf } from '../../core/tool-panel.ts';
 import { keysOf, SLIDER_RANGES } from '../../core/params.ts';
@@ -31,7 +31,7 @@ function rootNumber(tree: TsxTree, attr: string, or: number): number {
 // Include the layer when siblings reuse a node id.
 export const nameOf = (at: NodeAt) => ('layer' in at ? at.layer + '/' + at.node : at.element) + '/' + at.attr;
 export function attributes(n: TsxEl, tree?: TsxTree) {
-  const attrs = instanceAttrs(n, tree);
+  const attrs = { ...n.attrs, ...layerLogAttrs(n), ...instanceAttrs(n, tree) };
   if (n.tag === 'Layer') for (const key of TRANSFORM) attrs[key] ??= key === 'scale' || key === 'opacity' ? '{1}' : '{0}';
   // a clip's speed is always there to change, 1 where it does not write one, and at another speed whether its sound
   // keeps its pitch (docs/decisions/media.md#speed)
@@ -53,6 +53,7 @@ export function propertyControl(tree: TsxTree | null | undefined, element: strin
     declared = tree ? sliderOf(tree, element, name) : null;
     if (declared) slider = declared;
     else if (name === 'opacity' || name === 'rotate' || name === 'scale') slider = SLIDER_RANGES[name];
+    else if (name === 'logStrength' && (tag === 'Image' || tag === 'Video')) slider = { min: 0, max: 100, step: 1 };
     else if (name === 'volume' && (tag === 'Audio' || tag === 'Video')) slider = SLIDER_RANGES.volume;
     if (!slider) field = 'number';
   } else if (value.kind === 'switch') field = 'boolean';

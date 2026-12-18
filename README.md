@@ -292,7 +292,12 @@ If several videos get presets, you see one summary. Check each file’s preset i
 2. When a preset is active, press and hold **Hold for original** above the preview to see the file’s original colours.
 3. Release to see the preset again. Only this preview changes. Compositions, renders and exports keep the preset.
 
-To clear the preset everywhere the project uses the file, choose **Use original colours** in the import notice
+To change just one shot, select its video or picture layer in the composition. Open its properties or its
+**Log interpretation** node. **Log preset** starts at **Inherit from media**. Choose another preset or switch
+off **Enable Log** for that layer. To reveal the correction gradually, key **Log strength (%)** from 0 to 100.
+The preset and switch change on the keyframe. These edits appear in the export.
+
+To clear the preset for layers that inherit it, choose **Use original colours** in the import notice
 or the palette menu. Choose **Restore preset** in the next notice to undo this. Later, you can select the preset
 again under **Log interpretation** above the preview or by right-clicking the file in the library.
 
