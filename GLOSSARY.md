@@ -361,6 +361,10 @@ _Avoid_: link, attach
 A composition whose camera has a lens: every element stays flat but is drawn in perspective at its z (higher is nearer), the nearer over the farther whatever the element order, and blurred by how far it is from the focus. Z is a prop like any other, so an element moves from the back to the front with keyframes.
 _Avoid_: 3D layer, layer stack, z-order, track order
 
+**Axis handle** (轴向手柄):
+One of the three arrows the preview draws from the anchor of an element in depth picked alone, along X, Y or Z of the space it is in; dragging one moves the element along that axis only, written as a change of its own x, y and z ([decision](docs/decisions/camera.md), section 10).
+_Avoid_: gizmo, manipulator, axis tool
+
 **Card**:
 An element and the elements put on it (their `card` names it): they travel, turn, scale and fade with it as one plane, each keeping its place on it, and are drawn in its depth in element order, so a card of several parts (a background, a title, an icon) turns whole without a part slipping behind its own background.
 _Avoid_: group, rig; a card is more than a parent (a parent only moves what follows it; a card also fades it and draws it in its plane)

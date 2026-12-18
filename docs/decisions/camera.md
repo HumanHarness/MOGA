@@ -392,6 +392,28 @@ three handle modes, named curves and springs as presets, and the source writes t
   drag (`formal/frame-gesture` AboutIsOwn). Over nothing, or with no answer in time, it turns about the default.
   Agents pass the same `about` to `move_camera`; there is no new operation. After Effects' choice of around the cursor,
   the scene or the point of interest is not offered yet.
+- **Axis handles move an element in depth along X, Y or Z** (2026-12-19, #2000). After Effects' 3D layer gizmo, on the
+  transform box rather than as a tool of its own: an element in depth picked alone shows three arrows from its anchor
+  (X red, Y green, Z blue, the label colour tokens) along the axes of the space it is in, its container's, the one
+  `camera_rig` reads a camera in. The engine says how it is seen with each box it measures (`boxes.rs` `Depth`, a
+  box's `depth`): the camera filming's whole projection to the frame (or, where no camera films, the layer's own 50 mm
+  lens), its anchor in that space, and where a step of its own x, y and z takes the anchor through the layers it
+  follows (scale, depth stretch, turns, mirroring), so the arrows and the drag work in frame pixels for any camera,
+  zoom, pan, clip, nesting or parent (`core/axis-handles.ts`). A press on an arrow's outer four fifths or tip takes it
+  (the nearest, the last drawn on a tie, before the box's handles and body); the anchor itself stays the box's. The
+  pointer is read back onto the axis through the camera, so the point pressed stays under the pointer's foot on the
+  arrow, near or far. An axis within about 8.6° of the line of sight (pulling under 15% of the longest arrow) has no
+  arrow, nor one that no change of the element's own values reaches (a zero depth stretch on the way); past the
+  axis's vanishing point the drag keeps its last good place. The write is a change of the element's own x, y and z
+  (`transform_elements { shift }`, only the components that move, keyed at the playhead when keyed, an expression or
+  a link refused), the values an agent edits in the file and reads with `element_params`; one drag is one step of
+  the history. Its geometry belongs to the press: arrows drawn from a load since replaced are not taken, and a cut
+  moved during the drag does not change what it writes; the write is refused, writing nothing, when the element was
+  changed since the press (an undo, an agent, another device). Escape, another tool or a lost pointer let it go as
+  every gesture on the frame does. A camera and a null have no arrows (a null is moved by what follows it; a camera
+  by the camera tools), nor does a flat layer or an element on a motion path. Checked by
+  `formal/frame-gesture/AxisHandle.tla` (a config per protection that must fail) and walked at random against the
+  engine in `test/axis-handles.test.ts`. Not yet: arrows along the element's own (local) axes, and rotation rings.
 - **They edit the document.** Each drag is one operation (`move_camera { camera, at, orbit | pan | dolly }`), held and
   committed as the transform box (TB35) does through the held-value state machine; on a camera with keyframes it sets
   a keyframe at the playhead, as any value does.
@@ -486,8 +508,9 @@ As of 2026-12-16 (issues 1637 and 1639):
   or down changes source order. The motion blur column preserves the authored shutter or blur angle with
   `motionBlurOff`. An initial press with no angle sets 180 degrees. The preview tab groups transform and lens
   properties. Alternate units edit literal values only, keeping expressions and animated tracks intact.
-- **Not yet.** Rotation about X or Y without a camera. Orbiting about the point under the
-  cursor needs the stage to report depth at the pointer. The free view with the frustum and the 3D path
+- **Axis handles (#2000).** Moving an element in depth along world X, Y or Z on the preview (section 10); rotation
+  rings and local axes are not yet built.
+- **Not yet.** Rotation about X or Y without a camera. The free view with the frustum and the 3D path
   (task 9) and the shutter A/B comparison (task 10) also remain open.
 
 ## Sources
