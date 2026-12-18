@@ -28,7 +28,7 @@ impl Window {
         self.oldest.max(self.newest.saturating_sub(PARTICLES - 1))..=self.newest
     }
 
-    fn limit(&self, emitter: &Node, t: At) -> Option<Limit> {
+    fn limit(&self, emitter: &Node, t: At, remaining: &mut usize) -> Option<Limit> {
         // The search starts at floor((t - life) * rate), which can include an
         // expired birth. Check both sides of the cut in birth intervals so that
         // subtracting two rounded seconds cannot turn a whole lifetime into a hit.
@@ -43,18 +43,29 @@ impl Window {
         // With a decreasing life, the oldest birth can outlive the one beside the cut.
         let span = self.newest.saturating_sub(self.oldest);
         if living(PARTICLES) || (span > PARTICLES && living(span)) {
-            Some(Limit::Truncated)
-        } else if living(PARTICLES - 1) {
-            Some(Limit::Full)
-        } else {
-            None
+            return Some(Limit::Truncated);
         }
+        // Lifetimes sampled at birth can leave survivors between two dead ends.
+        // Across all frames and consumers, probe at most one extra window per emitter.
+        if !matches!(emitter.prop("life"), None | Some(Param::Fixed(_))) {
+            let mut interior = PARTICLES + 1..span;
+            let probes = interior.len().min(*remaining);
+            *remaining -= probes;
+            if interior.by_ref().take(probes).any(living) {
+                return Some(Limit::Truncated);
+            }
+            if !interior.is_empty() {
+                return Some(Limit::Possible);
+            }
+        }
+        living(PARTICLES - 1).then_some(Limit::Full)
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Limit {
     Full,
+    Possible,
     Truncated,
 }
 
@@ -89,10 +100,10 @@ impl Comp {
             {
                 return;
             }
-            if warnings
-                .get(&emitter.id)
-                .is_some_and(|&(limit, _)| limit == Limit::Truncated)
-            {
+            let (remaining, warning) = warnings
+                .entry(emitter.id.clone())
+                .or_insert((PARTICLES, None));
+            if matches!(warning, Some((Limit::Truncated, _))) {
                 return;
             }
             for frame in frames.clone() {
@@ -111,23 +122,27 @@ impl Comp {
                     true
                 });
                 if visible
-                    && let Some(limit) = Window::new(emitter, at).and_then(|w| w.limit(emitter, at))
+                    && let Some(limit) =
+                        Window::new(emitter, at).and_then(|w| w.limit(emitter, at, remaining))
                 {
-                    let found = warnings.entry(emitter.id.clone()).or_insert((limit, frame));
+                    if warning.is_none_or(|(previous, _)| limit > previous) {
+                        *warning = Some((limit, frame));
+                    }
                     if limit == Limit::Truncated {
-                        *found = (limit, frame);
                         break;
                     }
                 }
             }
         });
-        warnings.into_iter().map(|(id, (limit, frame))| {
+        warnings.into_iter().filter_map(|(id, (_, warning))| {
+            let (limit, frame) = warning?;
             let action = match limit {
                 Limit::Full => "At capacity with no truncation. Above it, candidates are discarded oldest first.",
+                Limit::Possible => "Candidates were dropped oldest first. With varying life, some may have still been alive.",
                 Limit::Truncated => "The emitter truncated the candidates, discarding the oldest first.",
             };
             let message = format!("<Emitter> `{id}` reached the 10,000 particle candidate limit at frame {frame}. {action}");
-            (id, message)
+            Some((id, message))
         }).collect()
     }
 }
