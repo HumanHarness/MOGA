@@ -26,6 +26,23 @@ export function pinnedRev(manifest = fs.readFileSync(path.join(ROOT, 'studio/ext
   return [...revs][0]!;
 }
 
+/** Where the checkout of NSH at `rev` is kept, and the CLI built in it. */
+function kept(rev: string): { dir: string; bin: string; nsh: string } {
+  const dir = process.env.MOGA_NSH_DIR ?? path.join(os.homedir(), '.cache', 'moga-nsh', rev);
+  const bin = path.join(dir, 'target', 'release');
+  return { dir, bin, nsh: path.join(bin, process.platform === 'win32' ? 'nsh.exe' : 'nsh') };
+}
+
+/** Puts the pinned CLI first on this process's PATH when it is built here, so what it starts as `nsh` is the revision
+ * this checkout pins, whichever one the computer has on PATH (another release, or another checkout's pin). Says what to
+ * run when it is not built, and leaves PATH alone. */
+export function usePinnedNsh(): void {
+  const rev = pinnedRev();
+  const { bin, nsh } = kept(rev);
+  if (fs.existsSync(nsh)) process.env.PATH = [bin, process.env.PATH].join(path.delimiter);
+  else console.warn(`nsh: the pinned ${rev.slice(0, 9)} is not built here, using the one on PATH. Build it with: node scripts/setup-nsh.ts`);
+}
+
 function onPath(tool: string): boolean {
   return (process.env.PATH ?? '').split(path.delimiter).some((d) => d && fs.existsSync(path.join(d, tool)));
 }
@@ -58,9 +75,7 @@ function prebuilt(rev: string, bin: string): boolean {
 
 function setup(): string {
   const rev = pinnedRev();
-  const dir = process.env.MOGA_NSH_DIR ?? path.join(os.homedir(), '.cache', 'moga-nsh', rev);
-  const bin = path.join(dir, 'target', 'release');
-  const nsh = path.join(bin, process.platform === 'win32' ? 'nsh.exe' : 'nsh');
+  const { dir, bin, nsh } = kept(rev);
   const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { stdio: 'inherit' });
   if (!fs.existsSync(path.join(dir, '.git'))) {
     fs.mkdirSync(dir, { recursive: true });
