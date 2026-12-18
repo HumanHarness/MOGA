@@ -6,6 +6,8 @@ mod batch;
 mod batch_tests;
 mod observe;
 mod targets;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod working_tests;
 pub use observe::Observation;
 use targets::{Slot, Surface, Target, VIEW_STRIDE};
 
@@ -350,6 +352,8 @@ pub struct Renderer {
     /// the colour space frames leave in (`crate::colour`); 8-bit sRGB unless set. [`Renderer::target`] makes
     /// textures in its format.
     pub output: Output,
+    /// the project's working space (`crate::colour::Working`); BT.709's unless set (`working` in the protocol)
+    pub working: crate::colour::Working,
     stack: HashMap<Slot, Surface>,
     /// the view uniform and the boxes, paths, segments and layers, kept between frames
     buffers: [Option<wgpu::Buffer>; 5],
@@ -618,6 +622,7 @@ impl Renderer {
             shader,
             with_layer,
             output: Output::Srgb,
+            working: crate::colour::Working::BT709,
             stack: HashMap::new(),
             buffers: Default::default(),
             group: None,
@@ -748,6 +753,18 @@ impl Renderer {
             *o = Observation::default();
         }
         self.upload(prims);
+        // the views (gpu/targets.rs) and the present pass draw in the working space the frame was painted for
+        self.working = prims.working;
+        let working = prims.working;
+        // an authored colour (sRGB, premultiplied) in a linear target: linear light, then the working space's
+        let linear = |c: Rgba| -> Rgba {
+            let l = space(c);
+            if working.is_bt709() {
+                return l;
+            }
+            let w = working.from_bt709_rgb([l[0], l[1], l[2]].map(f64::from));
+            [w[0] as f32, w[1] as f32, w[2] as f32, l[3]]
+        };
         let mut targets = vec![Target::frame(w, h)];
         // Hardware blends in the attachment's values. Keep adjacent draws encoded together, then
         // resolve to the linear working texture (slot zero) for both presentation and video.
@@ -762,7 +779,7 @@ impl Renderer {
         let mut passes = vec![Pass {
             target: root,
             clear: Some(if root == 0 {
-                space(prims.ground)
+                linear(prims.ground)
             } else {
                 prims.ground
             }),
@@ -784,7 +801,7 @@ impl Renderer {
                 if space_here == BlendSpace::Srgb {
                     c
                 } else {
-                    space(c)
+                    linear(c)
                 }
             };
             match op {
