@@ -12,15 +12,12 @@ fn picture_vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) ->
 }
 
 // A placement's colour space transform (colour.md, "A colour space transform on a layer"), on the picture as it reaches
-// it in working light. An end other than the working space is a camera's code values, exchanged as display values: the
-// source reads the picture's display values as its codes, the target's codes come back as display values. The
+// it in working light (a camera source has been decoded into it by the Log node). A camera target's codes come back
+// as display values, as a LUT takes them. The
 // untouched and the converted picture are mixed in linear working light, never as codes.
 fn layer_cst(w: vec3<f32>, ends: vec4<f32>, strength: f32) -> vec3<f32> {
-  var lin = w;
-  if (ends.x > 3.5) {
-    let codes = to_display(out_of_working(w));
-    lin = into_working(gamut_to_bt709(u32(ends.y + 0.5)) * camera_decode(codes, u32(ends.x + 0.5)));
-  }
+  // a camera source was decoded by the Log node already (lib.rs), so the source here is always working light
+  let lin = w;
   var conv = lin;
   if (ends.z > 3.5) {
     let gamut = bt709_to_gamut(u32(ends.w + 0.5)) * out_of_working(lin);

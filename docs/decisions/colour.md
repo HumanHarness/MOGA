@@ -499,20 +499,20 @@ its Log node, with four attributes the graph's node and the properties panel bot
   code values (the interpretation ids, `engine/format` `CST_SPACES`), or `"ocio:<name>"`, a space of the project's
   configuration by name, alias or role. Both hold their value until the next key.
 - `cstEnabled` defaults to true and holds its keys; `cstStrength` is 0 to 100 (default 100) and eases. Off is
-  strength 0.
+  strength 0: the layer as its Log node draws it.
 - The media table, the file's interpretation and every other placement are left as they are.
 
 **The input and the transform do different jobs.** The Log node (an input override, `logPreset`, or the file's
 interpretation) says what the file's codes are, and decodes them once into the working space. The CST converts the
 picture that comes out of it, for this placement only. At each step:
 
-| step                   | takes                                                                      | gives                                                                             |
-| ---------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| decode (the Log node)  | the file's codes                                                           | linear working light, with an SDR film's highlight roll-off (section 5)           |
-| read as `cstSource`    | `working`: that light; a camera: the picture's display values as its codes | linear light (a camera's curve and gamut decoded exactly, no roll-off)            |
-| convert to `cstTarget` | that light                                                                 | `working`: the same light; a camera: its gamut and curve, as code values          |
-| back to working        | the target's values                                                        | `working` as it is; a camera's codes taken as display values, as a LUT takes them |
-| strength               | the picture as it came in, and as converted, both in working light         | their mix, in linear working light                                                |
+| step                   | takes                                                                                         | gives                                                                             |
+| ---------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| decode (the Log node)  | the file's codes                                                                              | linear working light, with an SDR film's highlight roll-off (section 5)           |
+| read as `cstSource`    | `working`: that light; a camera: the Log node decodes the file's codes as that camera instead | linear working light                                                              |
+| convert to `cstTarget` | that light                                                                                    | `working`: the same light; a camera: its gamut and curve, as code values          |
+| back to working        | the target's values                                                                           | `working` as it is; a camera's codes taken as display values, as a LUT takes them |
+| strength               | the picture as it came in, and as converted, both in working light                            | their mix, in linear working light                                                |
 
 So a camera target makes the placement look flat, as the camera's own codes do on a monitor, and a `<Grade>` whose
 LUT expects that camera's Log, laid over it in its group, gets exactly those codes (a LUT takes display values: section
@@ -521,11 +521,12 @@ layer is composited, blurred and blended in working light like any other. The st
 untouched picture and the converted one are mixed as light (with both ends the working space the two coincide, and the
 transform does nothing).
 
-**Never decoded twice.** A camera `cstSource` says the picture is that camera's codes, so the layer reads the file's
-own codes, as the file's tags say (the Log node's original reading), whatever its interpretation or preset: the CST
-decodes them once, the Log node not at all. A layer whose `logPreset` names a camera while its `cstSource` names one
-too would decode linear light a second time, and is refused when it compiles (`cst-double-decode`; with
-`logEnabled={false}` the preset is kept and nothing is decoded twice).
+**Never decoded twice.** A camera `cstSource` says the file's codes are that camera's, so the Log node decodes them as
+that camera (from the decoder's own planes, as a preset does), whatever the file's interpretation says, and the
+transform goes on from that light: the codes are decoded once. A layer whose `logPreset` names a camera while its
+`cstSource` names one too says two different things about the same codes, and is refused when it compiles
+(`cst-double-decode`; with `logEnabled={false}` the preset is kept and the source decides). A transform at strength 0,
+or switched off, leaves the layer exactly as its Log node draws it.
 
 **A configuration's spaces.** `ocio:<name>` names a space of the project's configuration (section 7). It converts
 with the config's own processor between that space and the working space, as the camera spaces convert with
@@ -536,8 +537,8 @@ it, before anything is written (`ocio/cst-space`, listing each file, layer, attr
 Checked by `engine/format` (`layer_cst_holds_its_spaces_and_switch_but_eases_strength`,
 `a_camera_cst_source_refuses_a_layer_that_already_decodes_the_camera`), the GPU in `engine/src/gpu.rs` (every camera
 encoding within 1.5 of 255 of the CPU's; each placement of one picture on its own: identity, bypass, half strength
-mixed as light, a camera source that decodes once, LogC3 and back through a grade's LUT, frames drawn the same
-playing forward and back; a clip's original codes read for a camera source), `test/layer-cst.test.ts` (the operations,
+mixed as light, a camera source decoded once by the Log node, LogC3 and back through a grade's LUT, frames drawn the same
+playing forward and back; a clip decoded once for a camera source), `test/layer-cst.test.ts` (the operations,
 keys and the configuration check) and the Studio's `studio/test/layer-log.test.tsx`.
 
 ## 6. Colour configurations (OpenColorIO)

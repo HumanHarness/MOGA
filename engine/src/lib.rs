@@ -301,7 +301,7 @@ impl LayerCst {
         })
     }
 
-    /// The source is a camera's code values: the layer reads the file's own codes, never the Log node's decoding.
+    /// The source is a camera's code values: the Log node decodes the file as that camera, in place of its preset.
     pub fn reads_codes(&self) -> bool {
         self.source[0] >= 4.
     }
@@ -1287,17 +1287,22 @@ impl Painter {
                         );
                         continue;
                     }
-                    let cst = cst.as_ref().and_then(LayerCst::of);
-                    // A camera source decodes the file's own codes itself: the Log node reads them as the file's tags
-                    // say, so they are decoded once (colour.md, "A colour space transform on a layer").
-                    let codes = scene::Log {
-                        preset: None,
-                        strength: 0.,
+                    // A transform at strength 0 (or switched off) leaves the layer as its Log node draws it.
+                    let scene_cst = cst.as_ref().filter(|c| c.strength > 0.);
+                    let mut cst = scene_cst.and_then(LayerCst::of);
+                    // A camera source is decoded by the Log node, from the decoder's own codes, as that camera: the
+                    // file's codes are decoded once, whatever its interpretation or preset says, and the transform
+                    // goes on from working light (colour.md, "A colour space transform on a layer").
+                    let decoded = scene::Log {
+                        preset: scene_cst.map(|c| c.source.clone()),
+                        strength: 1.,
                     };
-                    let log = if cst.is_some_and(|c| c.reads_codes()) {
-                        &codes
-                    } else {
-                        log
+                    let log = match &mut cst {
+                        Some(c) if c.reads_codes() => {
+                            c.source = [0., 0.];
+                            &decoded
+                        }
+                        _ => log,
                     };
                     let mut original = None;
                     let mut held_log = None;

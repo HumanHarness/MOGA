@@ -2788,7 +2788,7 @@ mod tests {
                 (8, shown(decoded), 2.),
                 (24, shown(flat), 2.),
                 (40, shown(mix(decoded, flat, t / 2.)), 2.),
-                (56, shown(decode(rgb, sony)), 2.),
+                (56, shown(decoded), 2.),
                 (72, shown(decoded), 2.),
                 (88, rgb, 2.),
                 (104, shown(decoded), 3.),
@@ -2872,8 +2872,8 @@ mod tests {
         }
     }
 
-    /// A clip whose file is interpreted as LogC4: a transform from LogC4 takes the decoding over and reads the file's own
-    /// codes, so the clip is decoded once; LogC4 to LogC4 gives its codes back.
+    /// A clip whose file is interpreted as LogC4: a transform from LogC4 has the Log node decode it as LogC4 from the
+    /// decoder's own planes, so the clip is decoded once; LogC4 to LogC4 gives its codes back.
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn a_camera_cst_source_decodes_a_clip_once() {
@@ -2936,21 +2936,19 @@ mod tests {
             "{a} {b} {c} {d}"
         );
         // decoded once, by the transform, as the CPU decodes code 128 (no second decode of linear light)
-        // d is the average of dithered 8-bit codes, which LogC4's steep shadows spread by several levels: the decoded
-        // light of the codes half a level either side bounds it
-        let once = |code: f64| {
-            from_working(
-                mul_vec(
-                    arri.primaries.to_working(),
-                    [code / 255.; 3].map(|v| camera::decode(v, arri.transfer)),
-                ),
-                Output::Srgb,
-            )[0] * 255.
-        };
-        let (low, high) = (once(d - 0.5) - 1., once(d + 0.5) + 1.);
-        assert!(b >= low && b <= high, "{b} not within {low}..{high}");
-        // a shadow, which the Log node's highlight roll-off leaves alone: the same light either way
+        // Decoded once, by the transform: the same light the Log node gives this shadow (its highlight roll-off leaves
+        // shadows alone), not that light decoded again as if it were codes. How the decoded light compares with the
+        // CPU's curve is the picture test's (layer_cst_converts_each_placement_of_one_picture_on_its_own): here the
+        // codes reach the shader through the decoder's planes, which an 8-bit display value only approximates.
+        let twice = from_working(
+            mul_vec(
+                arri.primaries.to_working(),
+                [b / 255.; 3].map(|v| camera::decode(v, arri.transfer)),
+            ),
+            Output::Srgb,
+        )[0] * 255.;
         assert!((a - b).abs() < 3. && (a - d).abs() > 20., "{a} {b} {d}");
+        assert!((b - twice).abs() > 20., "{b} {twice}");
         drop(painter);
         std::fs::remove_dir_all(dir).unwrap();
     }
