@@ -482,6 +482,10 @@ _Avoid_: output LUT, ODT, export LUT, output transform (for the project's choice
 What a media file was recorded in when its own colour tags do not say: one camera Log curve with one camera gamut (S-Log3 / S-Gamut3.Cine, LogC4 / ARRI Wide Gamut 4), saved by a stable id with the file. A video or picture layer inherits this preset by default. It can choose another preset, disable Log or vary its strength. Original colours follow the file’s tags, with sRGB as the fallback ([decision](docs/decisions/colour.md#camera-log)).
 _Avoid_: LUT (a look on top, not what the file is), input transform, IDT, colour profile, interpret footage
 
+**Colour space transform** (CST, 色彩空间转换):
+A fixed node of a video or picture layer, after its Log node: the layer's picture read as one space (`cstSource`) and converted to another (`cstTarget`), each the working space, a camera's Log codes or a space of the project's colour configuration, then back into the working space; its strength mixes the two pictures as light. It changes one placement, never the file's colour interpretation, which says what the file is; a camera source has the Log node decode the file's codes as that camera, so they are decoded once ([decision](docs/decisions/colour.md#layer-cst)).
+_Avoid_: input override (the Log node's job), LUT, interpretation
+
 **Motion preset**:
 A named move an element makes (rise, chars-in, press), with a role: enter, exit, emphasis, hold or progress.
 _Avoid_: animation preset, effect

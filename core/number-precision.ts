@@ -93,6 +93,7 @@ const RATIO = new Set([
   'temperature',
   'tint',
   'logStrength',
+  'cstStrength',
   'lutMix',
   'inputBlack',
   'inputWhite',

@@ -195,6 +195,7 @@ test/keyframe-sync.test.ts
 test/kinetic-type.test.ts
 test/labels.test.ts
 test/launch.test.ts
+test/layer-cst.test.ts
 test/layer-log.test.ts
 test/layer-package.test.ts
 test/ledger.test.ts
