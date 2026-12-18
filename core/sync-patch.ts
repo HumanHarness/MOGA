@@ -63,6 +63,9 @@ export type ToRoom =
       keys?: boolean;
       /** it reads items' birth stamps (BORN) and keeps them in its own changes */
       born?: boolean;
+      /** this process's id, new each start: a lease its device held under another process ended with that process
+       * (sync.md#chats) */
+      proc?: string;
     })
   /** over: values this change sets over newer ones another copy set while this one was away (sync.md#offline); seed:
    * this copy's first upload into a room it found empty, taken only while the room still is (sync.md#layers) */
@@ -78,13 +81,26 @@ export type ToRoom =
       from?: Origin;
       over?: Over[];
       seed?: true;
+      /** made while this copy ran an ask under this lease: the room applies it only while the lease is current, else
+       * answers `fenced` (sync.md#chats) */
+      lease?: Lease;
     })
   | (ProjectSupport & { t: 'resync' })
   | { t: 'progress'; file: string; done: number; total: number; name?: string }
   | { t: 'ask'; ask: Ask }
   | { t: 'turn'; chat: string; messages: unknown[] }
-  | { t: 'done'; id: string }
+  /** epoch: the home ran it under that lease; none: the asker takes it back (untaken) or cancels it */
+  | { t: 'done'; id: string; epoch?: number }
   | { t: 'stop'; chat: string }
+  /** the home device takes an ask before it runs it: answered `taken` (its lease) or `lease` (refused) */
+  | { t: 'take'; id: string }
+  /** the home asks, before a tool runs, that its lease holds and the asker may still edit: `checked` or `lease` */
+  | { t: 'check'; id: string; epoch: number }
+  /** a person looked at an ask whose outcome is unknown and asks for it to run again */
+  | { t: 'confirm'; id: string }
+  /** a person gives up waiting on a silent home that took an ask: its outcome is unknown (or waiting again, nothing
+   * having happened under it) */
+  | { t: 'giveup'; id: string }
   /** who is on the project on this device now (presence, studio.md#presence): passed on, never kept; device: its name;
    * fresh: this copy just joined, so the others tell theirs back */
   | { t: 'presence'; list: RoomPresence[]; device?: string; fresh?: true };
@@ -133,6 +149,17 @@ export type Over = { file: string; path: Seg[]; device?: Device };
 /** A message sent to a chat from a copy that is not its home device (sync.md#chats): the room keeps it until the home
  * device has run it, and tells every copy it waits. input is chat_send's, without stream. */
 export type Ask = { id: string; chat: string; home: Device; input: Record<string, unknown>; at: string };
+/** An ask's lease: the room gave the home device's copy this epoch when it took the ask. */
+export type Lease = { ask: string; epoch: number };
+/** Where an ask is in the room: waiting for its home, taken under a lease, or unknown (a lease ended with something
+ * done under it and no result: never run again unless a person confirms). */
+export type AskState = 'waiting' | 'taken' | 'unknown';
+/** A change the room applied under an ask's lease: its revision, and the commits it carried. */
+export type Landed = { rev: number; commits?: { op: string; message: string }[] };
+/** Why an ask's lease is refused or ended: gone (done or cancelled), access (its asker may not edit now), home (the
+ * home copy only views), stale (another lease, or not this copy's), unknown (its outcome is unknown), cancelled (a
+ * person cancelled it while it was taken). */
+export type LeaseWhy = 'gone' | 'access' | 'home' | 'stale' | 'unknown' | 'cancelled';
 
 /** One change a room applied, as it tells every copy; dropped: how many of the sender's changes could not apply (what
  * they changed was removed meanwhile). */
@@ -166,10 +193,28 @@ export type FromRoom =
     }
   | Applied
   | { t: 'progress'; by: string; file: string; done: number; total: number; name?: string }
-  | { t: 'ask'; ask: Ask; online: boolean }
+  /** state: where the ask is (a room from before says none: it has no leases); taken: the copy holding its lease;
+   * acted: something was done under a lease (a change landed, a tool was checked); commits: the changes that landed */
+  | {
+      t: 'ask';
+      ask: Ask;
+      online: boolean;
+      state?: AskState;
+      taken?: { copy: string; epoch: number };
+      acted?: true;
+      commits?: Landed[];
+      confirmed?: number;
+    }
   | { t: 'turn'; by: string; chat: string; messages: unknown[] }
-  | { t: 'done'; id: string }
+  /** why: it was cancelled (access ended, or a person cancelled it while it was taken) */
+  | { t: 'done'; id: string; why?: LeaseWhy }
   | { t: 'stop'; chat: string }
+  | { t: 'taken'; id: string; epoch: number; by: string }
+  | { t: 'checked'; id: string; epoch: number }
+  /** a take or check refused, or a lease this copy held ended */
+  | { t: 'lease'; id: string; why: LeaseWhy }
+  /** this copy's change (seq) carried a lease that is not current: the room applied none of it */
+  | { t: 'fenced'; seq: number; id: string; why: LeaseWhy }
   /** who is on the project on another copy's device (an empty list: that copy left) */
   | { t: 'presence'; by: string; device?: string; list: RoomPresence[]; fresh?: true }
   // deleted: the room's cloud project was deleted (hub/project-life.ts); the copy keeps its folder as a project of its own.

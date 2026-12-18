@@ -32,6 +32,8 @@ export type Attachment = ProjectSupport & {
   net?: string;
   fp?: string;
   copy?: string | null;
+  /** the process its hello named (a chat ask's lease ends with the process that took it: room-asks.ts) */
+  proc?: string;
   keys?: boolean;
   /** reads birth stamps (BORN); a copy from before gets none */ born?: boolean;
   view?: Viewer;

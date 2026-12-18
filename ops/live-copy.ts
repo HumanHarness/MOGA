@@ -1,6 +1,7 @@
 // Live sync for one copy (docs/decisions/sync.md). Measure changes against the room's shadow under
 // the project lock. Until the room answers, keep unacknowledged edits on top (ops/live-link.ts).
 import { LiveAsks, type Shown } from './live-asks.ts';
+import { keepAside, noteFenced } from './live-fence.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -17,6 +18,8 @@ import {
   type Device,
   type Files,
   type FromRoom,
+  type Landed,
+  type LeaseWhy,
   type Origin,
   type RoomPresence,
   type ToRoom,
@@ -95,7 +98,10 @@ export class LiveSync {
   private full?: string;
   /** Why this copy only views (the room said so: 'read'), the plan's limit or taken over (moved); null when it edits. */
   private reading: { limit: number; moved?: true } | null = null;
-  private asks: LiveAsks;
+  /** The chat asks this copy sends, shows and, as their home, runs (live-asks.ts). */
+  readonly asks: LiveAsks;
+  /** What chat asks' runs wrote here after their lease ended, kept aside (fenceAside). */
+  private aside: NonNullable<SyncStatus['fenced']> = [];
   private turns = new TurnStream();
   error?: string;
 
@@ -117,6 +123,9 @@ export class LiveSync {
         this.poke();
         this.queue(done);
       },
+      you: () => this.you,
+      kept: () => this.kept,
+      fence: (ask, why, landed) => this.fenceAside(ask, why, landed),
     });
     this.kept = new CopyKeep(o.copy, o.keep);
     this.undo = new LiveUndo(dir, o.agreed?.undo);
@@ -172,6 +181,8 @@ export class LiveSync {
       ...(this.full ? { full: this.full } : {}),
       ...(this.error || this.branches.error ? { error: this.error ?? this.branches.error } : {}),
       ...(this.reading !== null ? { read: readOnly(this.reading.limit, this.reading.moved) } : {}),
+      ...(this.asks.legacy ? { asks: 'unleased' as const } : {}),
+      ...(this.aside.length ? { fenced: [...this.aside] } : {}),
     };
   }
   /** Resolves once everything this copy has to do with the files so far is done, files on their way included. */
@@ -219,6 +230,35 @@ export class LiveSync {
     return this.asks.show(c);
   }
 
+  /** A run lost its lease: what changed here meanwhile is kept aside, and the conversation says so (live-fence.ts). */
+  private fenceAside(ask: Ask, why: LeaseWhy, landed: Landed[]): Promise<void> {
+    return new Promise<void>((resolve) =>
+      this.queue(async () => {
+        const out = await this.lock(() => {
+          if (!this.shadow) return null;
+          for (const f of this.stamps.changed(this.byDesign)) this.dirty.add(f);
+          const shadow = this.shadow;
+          const local = this.read(this.dirty, false);
+          const kept = keepAside(
+            this.dir,
+            ask,
+            [...this.dirty].filter((f) => !same(shadow[f], local[f])),
+          );
+          this.writeLocal(new Set(kept.files), Object.fromEntries(kept.files.map((f) => [f, shadow[f]])), false, undefined, []);
+          for (const f of kept.files) this.dirty.delete(f);
+          return { ...kept, chat: noteFenced(this.dir, ask, why, landed, kept) };
+        });
+        if (out) {
+          this.noteWrite(path.join(this.dir, out.chat));
+          if (out.files.length) this.aside.push({ ask: ask.id, chat: ask.chat, files: out.files, dir: out.dir });
+          this.o.onRemote?.([out.chat, ...out.files]);
+          this.emit();
+        }
+        resolve();
+      }),
+    );
+  }
+
   /** The overwritten values to put back (the person asked), as changes to write here; said no more after. */
   overBack(): Change[] {
     const back = this.overs.restore();
@@ -255,6 +295,7 @@ export class LiveSync {
     if (!this.shadow || this.link.s !== 'idle' || !this.dirty.size || this.o.share) return;
     const shadow = this.shadow;
     if (this.reading !== null) return; // a reader's changes wait until it edits again
+    if (this.asks.fencing()) return; // a run that lost its lease: what it writes is kept aside once it ends (fenceAside)
     const ready = [...this.dirty].filter((f) => !this.o.holds?.(f));
     if (!ready.length) return;
     const out = await this.lock(() => {
@@ -268,7 +309,8 @@ export class LiveSync {
     });
     if (!out.changes.length || this.link.s !== 'idle') return;
     const refactor = !out.undo && out.tsx?.into !== undefined ? { rev: out.tsx.rev, into: out.tsx.into, from: out.from } : undefined;
-    const flight = await this.kept.next(out.changes, refactor);
+    // the run's lease, as it is while this change is measured (a lease ends only in this copy's turn of messages)
+    const flight = await this.kept.next(out.changes, refactor, this.asks.lease());
     // the socket dropped meanwhile: never sent (the kept record says so: the room never applied that number)
     if (this.link.s !== 'idle' || !this.socket) return;
     const send = () => {
@@ -279,7 +321,7 @@ export class LiveSync {
       this.watch.arm(this.o.answerMs ?? ANSWER_MS, still, () => this.lost(s, true));
       const over = this.overs.take(out.changes, this.shadow!);
       const seed = this.base && !Object.keys(this.shadow!).length ? { seed: true as const } : {};
-      this.send({ t: 'change', seq: flight.seq, ...out, ...seed, over: over.length ? over : undefined });
+      this.send({ t: 'change', seq: flight.seq, ...out, ...seed, over: over.length ? over : undefined, lease: flight.lease });
     };
     if (!out.changes.some((c) => 'value' in c && isBytes(c.value) && this.o.media)) return send();
     // a file's bytes go up to the Hub first, so no copy ever hears of a file it cannot fetch
@@ -463,11 +505,23 @@ export class LiveSync {
       await this.flush(retry);
       return;
     }
-    if (m.t === 'ask' || m.t === 'done' || m.t === 'turn') {
+    if (m.t === 'ask' || m.t === 'done' || m.t === 'turn' || m.t === 'taken' || m.t === 'checked' || m.t === 'lease') {
       if (m.t === 'turn' && m.by === this.you) return;
       this.asks.receive(m);
       if (m.t !== 'turn') this.emit();
       return;
+    }
+    if (m.t === 'fenced') {
+      // none of it applied, its lease ended: its files stay changed here, kept aside once the run ends (fenceAside)
+      const l = this.link;
+      const flight = flightOf(l);
+      if (l.s === 'sending' && flight?.seq === m.seq) {
+        for (const c of flight.changes) this.dirty.add(c.file);
+        this.link = move(this.link, { s: 'idle' });
+        await this.kept.settle(this.link);
+      }
+      this.asks.fenced(m.id, m.why);
+      return this.emit();
     }
     if (m.t === 'stop') {
       this.o.stop?.(m.chat);
@@ -563,6 +617,7 @@ export class LiveSync {
       this.rev = m.rev;
       const next = pickFiles(this.shadow!, files);
       if (answered) {
+        if (flight?.lease) this.asks.landed(flight.lease, m);
         for (const c of sent) this.snapshot.pending.delete(c.file);
         this.link = move(this.link, l.s === 'catching' ? { s: 'catching' } : { s: 'idle' });
         this.dropped += m.dropped ?? 0;

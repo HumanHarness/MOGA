@@ -508,6 +508,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `hub/room.ts`
   - `hub/room-access.ts`
   - `hub/room-asks.ts`
+  - `hub/room-store.ts`
   - `hub/oauth.ts`
   - `hub/mcp-projects.ts`
   - `hub/engine.ts`
@@ -520,6 +521,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/live-sync.ts`
   - `ops/live-copy.ts`
   - `ops/live-asks.ts`
+  - `ops/live-fence.ts`
   - `ops/live-tsx.ts`
   - `ops/tsx-parse.ts`
   - `ops/format-load.ts`

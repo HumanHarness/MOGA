@@ -5,8 +5,8 @@
 // stands for chat_send: its tool writes compositions/<chat>.json { runs } (an effect the room hears at once), then the
 // turn's chat file. `runs` above 1 in the room is the same request executed twice.
 //
-// Tests marked `todo` state the behaviour #2045 asks for and fail today; each says what happens instead. They run
-// with the fast suite without failing it, and become plain tests with the fix.
+// The home takes each ask under a lease from the room (hub/room-asks.ts), and the room fences what a lease that is not
+// current sends; formal/agent/Takeover.tla is the design.
 //
 //   node --import ./test/home.ts --test --test-concurrency=1 test/live-agent-handoff.test.ts
 //   SCHEDULE_SEED=2 node --import ./test/home.ts --test test/live-agent-handoff.test.ts
@@ -39,6 +39,7 @@ function gate() {
 /** How often the request's tool ran, as the room has it. */
 const runs = (room: Room, chat: string) => (room.saved.files[`compositions/${chat}.json`] as { runs: number } | undefined)?.runs ?? 0;
 const waits = (room: Room, id: string) => room.core.asks['asks'].has(id) as boolean;
+const askState = (room: Room, id: string) => (room.core.asks['asks'].get(id) as { state?: string } | undefined)?.state;
 
 type Stage = { stage: string; chat: string; text: string; pid: number };
 
@@ -193,64 +194,54 @@ test('(b) home killed after it took the ask, before any tool ran: the next proce
 });
 
 for (const at of ['executed', 'written'] as const)
-  test(
-    `(c) home killed after the tool ran, before done reached the room (${at}): the next process must not run it again`,
-    {
-      todo: 'today the restarted process forgets it ran the ask (LiveAsks.finished is memory) and runs it again: runs=2',
-    },
-    async (t) => {
-      const room = memoryRoom();
-      const browser = sender(t, room);
-      await until(() => browser.state === 'live', 'sender joins');
-      const home = homeDevice(t, room, [at]).start();
-      await until(() => home.state === 'live', 'home joins');
-      const ask = browser.ask('c', mac, { text: 'make a title' });
-      await until(() => runs(room, 'c') === 1 && (at === 'executed' || 'chats/c.json' in room.saved.files), 'the effect reached the room');
-      await home.kill();
-      assert.equal(waits(room, ask.id), true, 'the room still keeps the ask: no done');
-      home.start();
-      await until(() => home.state === 'live', 'home back');
-      for (let i = 0; i < 40; i++) {
-        home.go();
-        await tick();
-      }
-      // what the person and the agents should see instead: the outcome is unknown, not "will run when online"
-      assert.equal(runs(room, 'c'), 1, `the tool ran ${runs(room, 'c')} times`);
-    },
-  );
-
-test(
-  '(c) home killed after the tool ran; the sender takes the ask over; the original comes back: the work is done once',
-  {
-    todo: 'today the sender takes it back as never run (online=false after its rejoin) and runs it again: runs=2',
-  },
-  async (t) => {
+  test(`(c) home killed after the tool ran, before done reached the room (${at}): the next process must not run it again`, async (t) => {
     const room = memoryRoom();
     const browser = sender(t, room);
     await until(() => browser.state === 'live', 'sender joins');
-    const home = homeDevice(t, room, ['executed']).start();
+    const home = homeDevice(t, room, [at]).start();
     await until(() => home.state === 'live', 'home joins');
-    const ask = browser.ask('c2', mac, { text: 'make a title' });
-    await until(() => runs(room, 'c2') === 1, 'the effect reached the room');
+    const ask = browser.ask('c', mac, { text: 'make a title' });
+    await until(() => runs(room, 'c') === 1 && (at === 'executed' || 'chats/c.json' in room.saved.files), 'the effect reached the room');
     await home.kill();
-    // the sender's socket drops and it rejoins: the room replays the ask with its home offline
-    browser.stop();
-    browser.start();
-    await until(() => browser.state === 'live' && shown(browser, 'c2').at(-1)?.text.includes('离线') === true, 'sender sees home offline');
-    const carried = browser.takeBack('c2');
-    if (carried.length) runHere(browser, 'c2');
-    await until(() => !waits(room, ask.id), 'the take-back reached the room');
+    assert.equal(waits(room, ask.id), true, 'the room still keeps the ask: no done');
     home.start();
     await until(() => home.state === 'live', 'home back');
-    home.go();
-    await tick();
-    await browser.idle();
-    await until(() => runs(room, 'c2') >= 1, 'synced');
-    assert.equal(home.ran('c2'), 1, 'the original home does not run it again: the room forgot it');
-    assert.deepEqual(carried, [], 'an ask whose tool may have run is not handed back as unsent words');
-    assert.equal(runs(room, 'c2'), 1);
-  },
-);
+    for (let i = 0; i < 40; i++) {
+      home.go();
+      await tick();
+    }
+    // what the person and the agents should see instead: the outcome is unknown, not "will run when online"
+    assert.equal(runs(room, 'c'), 1, `the tool ran ${runs(room, 'c')} times`);
+  });
+
+test('(c) home killed after the tool ran; the sender takes the ask over; the original comes back: the work is done once', async (t) => {
+  const room = memoryRoom();
+  const browser = sender(t, room);
+  await until(() => browser.state === 'live', 'sender joins');
+  const home = homeDevice(t, room, ['executed']).start();
+  await until(() => home.state === 'live', 'home joins');
+  const ask = browser.ask('c2', mac, { text: 'make a title' });
+  await until(() => runs(room, 'c2') === 1, 'the effect reached the room');
+  await home.kill();
+  // the sender's socket drops and it rejoins: the room replays the ask with its home offline
+  browser.stop();
+  browser.start();
+  await until(() => browser.state === 'live' && shown(browser, 'c2').at(-1)?.text.includes('离线') === true, 'sender sees home offline');
+  // taken: never handed back as unsent words
+  const carried = browser.takeBack('c2');
+  if (carried.length) runHere(browser, 'c2');
+  home.start();
+  await until(() => home.state === 'live', 'home back');
+  // the new process's hello ends the dead one's lease: something landed under it, so its outcome is unknown
+  await until(() => askState(room, ask.id) === 'unknown', 'outcome unknown');
+  home.go();
+  await tick();
+  await browser.idle();
+  await until(() => runs(room, 'c2') >= 1, 'synced');
+  assert.equal(home.ran('c2'), 1, 'the original home does not run it again: its outcome is unknown, not waiting');
+  assert.deepEqual(carried, [], 'an ask whose tool may have run is not handed back as unsent words');
+  assert.equal(runs(room, 'c2'), 1);
+});
 
 // A home that is only cut off runs on: the sender, seeing it offline, takes the ask over; the home's stale turn ends
 // and is written when its network comes back. The seed picks where the cut falls and when the sender rejoins.
@@ -258,7 +249,6 @@ schedules(
   'a cut-off home and a sender that takes over never both execute, and the stale turn is not written back',
   async (seed, random, t) => {
     const stages = ['took', 'executed', 'written'] as const;
-    t.todo('today the cut-off home runs on, the sender takes the ask over as never run, and both execute');
     // seeds 1, 2, 3 cut at each stage in turn; the low bits of a draw pick the order (the first draws of small seeds are close)
     const at = stages[(seed - 1) % 3]!;
     const rejoinFirst = Math.floor(random() * 2 ** 20) % 2 === 1;
@@ -342,57 +332,48 @@ async function orgRoom(t: TestContext, runner: (chat: string) => Promise<void>) 
 }
 
 for (const at of ['before the tool', 'after the tool'] as const)
-  test(
-    `the asker is removed after the home took the ask, ${at}: nothing runs or is written for them afterwards`,
-    {
-      todo:
-        at === 'before the tool'
-          ? 'today the room forgets the ask and tells the home done, but the running turn is neither stopped nor re-checked: its tool runs and lands'
-          : 'today the turn finishes and its conversation lands with no word that its asker lost access; the effect that already happened is not told apart',
-    },
-    async (t) => {
-      const toolGo = gate();
-      const writeGo = gate();
-      t.after(() => (toolGo.resolve(), writeGo.resolve()));
-      const stopped: string[] = [];
-      let tool = 0;
-      const { room, home, other, org } = await orgRoom(t, async (chat) => {
-        await toolGo.promise;
-        tool++;
-        write(home, `compositions/${chat}.json`, { runs: tool });
-        await writeGo.promise;
-        write(home, `chats/${chat}.json`, {
-          id: chat,
-          messages: [{ id: 'reply', role: 'agent', text: 'done' }],
-        });
+  test(`the asker is removed after the home took the ask, ${at}: nothing runs or is written for them afterwards`, async (t) => {
+    const toolGo = gate();
+    const writeGo = gate();
+    t.after(() => (toolGo.resolve(), writeGo.resolve()));
+    const stopped: string[] = [];
+    let tool = 0;
+    const { room, home, other, org } = await orgRoom(t, async (chat) => {
+      await toolGo.promise;
+      tool++;
+      write(home, `compositions/${chat}.json`, { runs: tool });
+      await writeGo.promise;
+      write(home, `chats/${chat}.json`, {
+        id: chat,
+        messages: [{ id: 'reply', role: 'agent', text: 'done' }],
       });
-      home['o'].stop = (chat: string) => stopped.push(chat);
-      const ask = other.ask('r', mac, { text: 'delete the intro' });
-      await until(() => waits(room, ask.id), 'room keeps it');
-      if (at === 'after the tool') {
-        toolGo.resolve();
-        await until(() => runs(room, 'r') === 1, 'tool effect landed');
-      }
-      // the membership notice: the room cancels the ask and tells every copy
-      const notice = await room.core.asks.cancel(org, 'other');
-      assert.deepEqual(notice, [{ to: 'all', msg: { t: 'done', id: ask.id } }], 'queue cancel reaches the room');
+    });
+    home['o'].stop = (chat: string) => stopped.push(chat);
+    const ask = other.ask('r', mac, { text: 'delete the intro' });
+    await until(() => waits(room, ask.id), 'room keeps it');
+    if (at === 'after the tool') {
       toolGo.resolve();
-      writeGo.resolve();
-      for (let i = 0; i < 20; i++) await tick();
-      await home.idle();
-      if (at === 'before the tool') {
-        assert.deepEqual(stopped, ['r'], 'the home stops the turn it was running for the removed member');
-        assert.equal(runs(room, 'r'), 0, 'the tool never ran after removal');
-      } else {
-        assert.equal(runs(room, 'r'), 1, 'what already ran stays (it cannot be recalled)');
-        const chat = room.saved.files['chats/r.json'] as { messages: { status?: string }[] } | undefined;
-        assert.ok(
-          chat?.messages.some((m) => m.status === 'revoked'),
-          'the conversation says the turn ran for someone who lost access',
-        );
-      }
-    },
-  );
+      await until(() => runs(room, 'r') === 1, 'tool effect landed');
+    }
+    // the membership notice: the room cancels the ask and tells every copy
+    const notice = await room.core.asks.cancel(org, 'other');
+    assert.deepEqual(notice, [{ to: 'all', msg: { t: 'done', id: ask.id } }], 'queue cancel reaches the room');
+    toolGo.resolve();
+    writeGo.resolve();
+    for (let i = 0; i < 20; i++) await tick();
+    await home.idle();
+    if (at === 'before the tool') {
+      assert.deepEqual(stopped, ['r'], 'the home stops the turn it was running for the removed member');
+      assert.equal(runs(room, 'r'), 0, 'the tool never ran after removal');
+    } else {
+      assert.equal(runs(room, 'r'), 1, 'what already ran stays (it cannot be recalled)');
+      const chat = room.saved.files['chats/r.json'] as { messages: { status?: string; code?: string }[] } | undefined;
+      assert.ok(
+        chat?.messages.some((m) => m.status === 'error' && m.code === 'ask/revoked'),
+        'the conversation says the turn ran for someone who lost access',
+      );
+    }
+  });
 
 test('the home only views (plan downgrade) between take and execute: the edit waits locally, lands once edit access returns', async (t) => {
   const go = gate();
@@ -424,31 +405,25 @@ test('the home only views (plan downgrade) between take and execute: the edit wa
   assert.equal(tool, 1);
 });
 
-test(
-  'the asker only views (plan downgrade) after the ask was accepted: the home re-checks before running it',
-  {
-    todo: 'today the room checks the asker at receipt and at a home hello only (membership, not edit access); the queued ask runs',
-  },
-  async (t) => {
-    const ran: string[] = [];
-    const blocker = gate();
-    t.after(() => blocker.resolve());
-    const { room, other } = await orgRoom(t, async (chat) => {
-      ran.push(chat);
-      if (chat === 'first') await blocker.promise;
-    });
-    other.ask('first', mac, { text: 'first' });
-    await until(() => ran.length === 1, 'first runs');
-    const second = other.ask('second', mac, { text: 'second' });
-    await until(() => waits(room, second.id), 'second queued behind');
-    // the asker's copy is turned to a reader: it may not change the project now
-    deliver(other['socket']!, { t: 'read', limit: 1 });
-    await until(() => !!other.status().read, 'asker only views');
-    blocker.resolve();
-    for (let i = 0; i < 20; i++) await tick();
-    assert.deepEqual(ran, ['first'], 'an ask whose author may no longer edit does not start');
-  },
-);
+test('the asker only views (plan downgrade) after the ask was accepted: the home re-checks before running it', async (t) => {
+  const ran: string[] = [];
+  const blocker = gate();
+  t.after(() => blocker.resolve());
+  const { room, other } = await orgRoom(t, async (chat) => {
+    ran.push(chat);
+    if (chat === 'first') await blocker.promise;
+  });
+  other.ask('first', mac, { text: 'first' });
+  await until(() => ran.length === 1, 'first runs');
+  const second = other.ask('second', mac, { text: 'second' });
+  await until(() => waits(room, second.id), 'second queued behind');
+  // the asker's copy is turned to a reader: it may not change the project now
+  room.read(other['socket']!, 1);
+  await until(() => !!other.status().read, 'asker only views');
+  blocker.resolve();
+  for (let i = 0; i < 20; i++) await tick();
+  assert.deepEqual(ran, ['first'], 'an ask whose author may no longer edit does not start');
+});
 
 // ---- 3. The same request twice ----------------------------------------------------------------------------------
 
@@ -479,26 +454,122 @@ test('the same ask delivered twice to one running home runs once (request identi
   assert.equal(runs(room, 'i'), 1);
 });
 
-test(
-  'when the home vanished mid-turn the asker sees an unknown outcome and the commits so far, not "runs when online"',
-  {
-    todo: 'today the sender shows "电脑离线，上线后执行" for an ask whose tool already ran, and the home redoes it on return',
-  },
-  async (t) => {
-    const room = memoryRoom();
-    const browser = sender(t, room);
-    await until(() => browser.state === 'live', 'sender joins');
-    const home = homeDevice(t, room, ['executed']).start();
-    await until(() => home.state === 'live', 'home joins');
-    browser.ask('u', mac, { text: 'make a title' });
-    await until(() => runs(room, 'u') === 1, 'the effect reached the room');
-    await home.kill();
-    browser.stop();
-    browser.start();
-    await until(() => browser.state === 'live', 'sender rejoins');
-    await until(() => shown(browser, 'u').length > 0, 'shown');
-    const last = shown(browser, 'u').at(-1)!;
-    assert.equal(last.status, 'error', `shown as: ${last.status} "${last.text}"`);
-    assert.doesNotMatch(last.text, /上线后执行/);
-  },
-);
+test('when the home vanished mid-turn the asker sees an unknown outcome and the commits so far, not "runs when online"', async (t) => {
+  const room = memoryRoom();
+  const browser = sender(t, room);
+  await until(() => browser.state === 'live', 'sender joins');
+  const home = homeDevice(t, room, ['executed']).start();
+  await until(() => home.state === 'live', 'home joins');
+  browser.ask('u', mac, { text: 'make a title' });
+  await until(() => runs(room, 'u') === 1, 'the effect reached the room');
+  await home.kill();
+  browser.stop();
+  browser.start();
+  await until(() => browser.state === 'live', 'sender rejoins');
+  await until(() => shown(browser, 'u').length > 0, 'shown');
+  const last = shown(browser, 'u').at(-1)!;
+  assert.equal(last.status, 'error', `shown as: ${last.status} "${last.text}"`);
+  assert.doesNotMatch(last.text, /上线后执行/);
+});
+
+// ---- 4. A person gives up on a silent home, then confirms ----------------------------------------------------------
+
+test('a person gives up on a cut-off home: its late result is kept aside there, and runs again only once confirmed', async (t) => {
+  const room = memoryRoom();
+  const browser = sender(t, room);
+  await until(() => browser.state === 'live', 'sender joins');
+  const home = homeDevice(t, room, ['took', 'executed', 'written']).start();
+  await until(() => home.state === 'live', 'home joins');
+  const ask = browser.ask('g', mac, { text: 'make a title' });
+  await until(() => home.ran('g') === 1, 'took');
+  home.go();
+  await until(() => runs(room, 'g') === 1, 'the tool landed under the lease');
+  home.partition();
+  browser.stop();
+  browser.start();
+  await until(() => browser.state === 'live' && shown(browser, 'g').at(-1)?.status === 'error', 'the sender sees the outcome in doubt');
+  assert.deepEqual(browser.takeBack('g'), [], 'a taken ask is never handed back');
+  assert.equal(browser.asks.abandon(ask.id), true);
+  await until(() => askState(room, ask.id) === 'unknown', 'given up: unknown, something landed under it');
+  // the cut-off home finishes its turn and comes back under a lease that is not current
+  home.go();
+  await until(() => home.ran('g', 'written') === 1, 'the stale turn wrote its conversation');
+  home.go();
+  home.heal();
+  await until(() => {
+    const chat = room.saved.files['chats/g.json'] as { messages: { code?: string }[] } | undefined;
+    return !!chat?.messages.some((m) => m.code === 'ask/fenced');
+  }, 'the conversation says the late result was not written');
+  assert.ok(!JSON.stringify(room.saved.files['chats/g.json']).includes('reply-'), 'the stale reply did not land');
+  assert.ok(fs.existsSync(path.join(home.dir, '.moga', 'fenced', ask.id, 'chats', 'g.json')), 'kept aside on the home');
+  assert.equal(runs(room, 'g'), 1);
+  assert.equal(waits(room, ask.id), true, 'unknown until a person decides');
+  // the person read the conversation and the commit, and asks for it again
+  await until(() => browser.asks.unknown('g')?.id === ask.id, 'the sender knows the ask is in doubt');
+  assert.deepEqual(
+    browser.asks.unknown('g')!.commits.map((c) => typeof c.rev),
+    ['number'],
+  );
+  assert.equal(browser.asks.confirm(ask.id), true);
+  await until(() => home.ran('g') === 2, 'the home runs it again, confirmed');
+  for (let i = 0; i < 3; i++) {
+    home.go();
+    await tick();
+  }
+  await until(() => !waits(room, ask.id), 'done');
+  assert.equal(runs(room, 'g'), 2, 'the second execution is the one the person confirmed');
+});
+
+test('a room from before leases: the home runs its asks as before, and its status says so', async (t) => {
+  const room = memoryRoom();
+  // the room's asks as a room from before says them: no state
+  const connect = () => {
+    const s = room.connect('good');
+    const wrapped: Socket = {
+      onopen: null,
+      onmessage: null,
+      onclose: null,
+      onerror: null,
+      send: (text: string) => {
+        const m = JSON.parse(text) as { t: string };
+        if (m.t === 'take' || m.t === 'check') assert.fail(`a room from before never hears ${m.t}`);
+        s.send(text);
+      },
+      close: () => s.close(),
+    };
+    s.onopen = () => wrapped.onopen?.();
+    s.onclose = () => wrapped.onclose?.();
+    s.onmessage = (e) => {
+      const m = JSON.parse(String(e.data)) as { t: string; state?: string; taken?: unknown };
+      if (m.t === 'ask') {
+        delete m.state;
+        delete m.taken;
+      }
+      wrapped.onmessage?.({ data: JSON.stringify(m) });
+    };
+    return wrapped;
+  };
+  let ran = 0;
+  const home = new LiveSync(project({ 'moga.json': { name: 'asks' } }), 'agents', {
+    device: mac,
+    gather: 0,
+    token: () => 'good',
+    connect,
+    run: async (chat) => {
+      ran++;
+      write(home, `chats/${chat}.json`, { id: chat, messages: [{ id: 'reply', role: 'agent', text: 'done' }] });
+    },
+  });
+  t.after(async () => {
+    home.stop();
+    await home.idle();
+    fs.rmSync(home.dir, { recursive: true, force: true });
+  });
+  home.start();
+  await until(() => home.state === 'live', 'home joins');
+  const browser = sender(t, room);
+  await until(() => browser.state === 'live', 'sender joins');
+  const ask = browser.ask('o', mac, { text: 'old' });
+  await until(() => ran === 1 && !waits(room, ask.id), 'run and done without a lease');
+  assert.equal(home.status().asks, 'unleased');
+});

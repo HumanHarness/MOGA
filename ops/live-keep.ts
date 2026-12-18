@@ -5,10 +5,13 @@
 // Without a keep (a browser tab, whose storage the other tabs share) the id is new each start, as before.
 import fs from 'node:fs';
 import path from 'node:path';
-import { hasTsxParser, isBytes, type Bytes, type Change, type Origin, type Files, type ToRoom } from '../core/sync-patch.ts';
+import { hasTsxParser, isBytes, type Bytes, type Change, type Lease, type Origin, type Files, type ToRoom } from '../core/sync-patch.ts';
 import { needsProjectFiles, projectFont, unsupported } from './sync-kinds.ts';
 import { flightOf, unsureOf, type Flight, type Link } from './live-link.ts';
 import type { Agreed, CopyRecord, LiveSyncOptions } from './live-options.ts';
+
+/** How many asks run here a copy record keeps (the newest). */
+const RAN_KEPT = 200;
 
 /** A pre-1.0 copy could remember files without ever materializing them. On upgrade, keep its
  * other offline edits but request full state to recover missing files instead of sending deletions.
@@ -57,7 +60,20 @@ export class CopyKeep {
       ...(rev === undefined ? {} : { rev }),
       ...(o.device ? { device: o.device } : {}),
       ...(o.fp ? { fp: o.fp } : {}),
+      proc: this.proc,
     };
+  }
+
+  /** This run of the copy (a new id each start): a lease the room gave an earlier run ends with it (sync.md#chats). */
+  readonly proc = crypto.randomUUID();
+  /** The chat asks run here to their end, kept with the record. */
+  private ran: string[];
+  hasRun = (id: string) => this.ran.includes(id);
+  /** Keeps that this device ran an ask, so a process after a crash never runs it again. */
+  async keepRan(id: string) {
+    if (this.hasRun(id)) return;
+    this.ran = [...this.ran, id].slice(-RAN_KEPT);
+    await this.put({ id: this.id, seq: this.seq, ...(this.unsure ? { unsure: this.last } : {}) });
   }
 
   /** Said on hello: the room names the copy by it and keeps the last of its numbers it applied. */
@@ -69,10 +85,14 @@ export class CopyKeep {
   private keep?: (c: CopyRecord) => Promise<void>;
   /** The kept record names a change on its way, to be cleared once its fate is known (settle). */
   private unsure: boolean;
+  /** The last change numbered, kept again with the record while it is unsure. */
+  private last?: Flight;
 
   constructor(copy: CopyRecord | null | undefined, keep: ((c: CopyRecord) => Promise<void>) | undefined) {
     this.id = copy?.id ?? crypto.randomUUID();
     this.seq = copy?.seq ?? 0;
+    this.ran = copy?.ran ?? [];
+    this.last = copy?.unsure;
     this.keep = keep;
     if (copy?.unsure) this.restored = copy.unsure;
     this.unsure = !!copy?.unsure;
@@ -91,8 +111,9 @@ export class CopyKeep {
   }
 
   /** The next change, numbered and kept before it goes. */
-  async next(changes: Change[], refactor?: Flight['refactor']): Promise<Flight> {
-    const flight: Flight = { seq: ++this.seq, changes, ...(refactor ? { refactor } : {}) };
+  async next(changes: Change[], refactor?: Flight['refactor'], lease?: Lease): Promise<Flight> {
+    const flight: Flight = { seq: ++this.seq, changes, ...(refactor ? { refactor } : {}), ...(lease ? { lease } : {}) };
+    this.last = flight;
     if (await this.put({ id: this.id, seq: flight.seq, unsure: flight })) this.unsure = true;
     return flight;
   }
@@ -115,7 +136,7 @@ export class CopyKeep {
   private async put(c: CopyRecord): Promise<boolean> {
     if (!this.keep) return false;
     try {
-      await this.keep(c);
+      await this.keep(this.ran.length ? { ...c, ran: this.ran } : c);
       return true;
     } catch {
       this.keep = undefined;

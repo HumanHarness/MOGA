@@ -26,7 +26,11 @@ const send = (m: unknown) => process.send!(m);
 
 type Kept = { agreed: Agreed | null; copy: CopyRecord | null };
 const kept: Kept = fs.existsSync(args.state) ? JSON.parse(fs.readFileSync(args.state, 'utf8')) : { agreed: null, copy: null };
-const keep = () => fs.writeFileSync(args.state, JSON.stringify(kept));
+// written whole or not at all, as the app keeps it (writeFileAtomic): a SIGKILL never leaves half a record
+const keep = () => {
+  fs.writeFileSync(args.state + '.tmp', JSON.stringify(kept));
+  fs.renameSync(args.state + '.tmp', args.state);
+};
 
 const sockets = new Map<string, Socket>();
 let n = 0;

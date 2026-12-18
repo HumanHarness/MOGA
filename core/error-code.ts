@@ -31,6 +31,9 @@ export const ERROR_CODES = {
   'bake/inputs': ['element', 'attr'],
   'bake/none': [],
   'bake/unverified': ['element', 'attr', 'frame'],
+  'ask/unknown': [],
+  'ask/revoked': [],
+  'ask/fenced': [],
 } as const satisfies Record<string, readonly string[]>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

@@ -5,7 +5,19 @@
 // device. One copy, what it says to its room and how it merges, is ops/live-copy.ts.
 import fs from 'node:fs';
 import path from 'node:path';
-import { applyAll, formatFile, isDevicesFull, isProjectDeleted, parseFile, type Ask, type Device, type Files, type Origin } from '../core/sync-patch.ts';
+import {
+  applyAll,
+  formatFile,
+  isDevicesFull,
+  isProjectDeleted,
+  parseFile,
+  type Ask,
+  type Device,
+  type Files,
+  type Landed,
+  type LeaseWhy,
+  type Origin,
+} from '../core/sync-patch.ts';
 import { fingerprint, thisDevice } from './device.ts';
 import { mediaTable, setUpload, withCopies, type MediaUpload } from './media-ids.ts';
 import { liveMediaFrom } from './media-away.ts';
@@ -132,7 +144,7 @@ export function turnEnded(dir: string) {
 
 /** How the host runs an ask whose chat's home is this device (the app sets it: chat_send, waiting for the turn). */
 export const asks = {
-  run: async (_dir: string, _chat: string, _input: Record<string, unknown>): Promise<void> => {},
+  run: async (_dir: string, _chat: string, _input: Record<string, unknown>, _id?: string): Promise<void> => {},
   stop: (_dir: string, _chat: string): void => {},
 };
 /** The engines whose conversation lives on the computer that started it (its CLI's session): a message to one from
@@ -147,13 +159,64 @@ export function liveAsk(
   dir: string,
   chat: { id: string; engine: string; home?: Device },
   input: Record<string, unknown>,
-): { ask: Ask } | { carried: string[] } {
+): { ask: Ask } | { carried: string[] } | { confirmed: string } {
   const sync = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync;
   const engine = typeof input.engine === 'string' ? input.engine : chat.engine;
   if (!sync) return { carried: [] };
+  // an earlier message's outcome is unknown: nothing more is sent to this chat until a person (or agent) has looked at
+  // it and confirms it is to run again (sync.md#chats); never redone by itself
+  // (the home running an ask it was sent, `message`, is past that check: it was sent before)
+  const doubt = typeof input.message === 'string' ? undefined : sync.asks.unknown(chat.id);
+  if (doubt) {
+    if (input.confirm !== doubt.id) throw unknownOutcome(doubt);
+    if (!sync.asks.confirm(doubt.id)) throw unknownOutcome(doubt);
+    if (!String(input.text ?? '').trim()) return { confirmed: doubt.id };
+  }
   if (!chat.home || chat.home.id === thisDevice().id || !HOME_ENGINES.has(engine)) return { carried: sync.takeBack(chat.id) };
-  const { stream: _stream, background: _background, ...rest } = input;
+  const { stream: _stream, background: _background, confirm: _confirm, ...rest } = input;
   return { ask: sync.ask(chat.id, chat.home, rest) };
+}
+/** Why a tool of a turn running another device's ask may not run, as the agent reads it (its turn stops). */
+const GATE_WORDS: Record<LeaseWhy, string> = {
+  access: 'stopped: the person who sent this request may no longer edit this project',
+  home: 'stopped: this device may not edit the project now, or its room could not be reached to confirm the request still holds',
+  gone: 'stopped: this request was withdrawn',
+  cancelled: 'stopped: this request was cancelled',
+  stale: 'stopped: another device has taken this request over',
+  unknown: 'stopped: this request was given up on while it ran',
+};
+/** The gate of a chat's turn (agent/turn.ts TurnInput.gate) when it runs another device's ask: the room is asked
+ * before each tool (live-asks.ts gate), a fresh answer reused for the next few; none for any other turn. */
+export const turnGates = {
+  of(dir: string, chat: string): ((tool: string) => Promise<string | null>) | undefined {
+    const g = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync.asks.gate(chat);
+    return (
+      g &&
+      (async (tool) => {
+        const why = await g(tool);
+        return why ? GATE_WORDS[why] : null;
+      })
+    );
+  },
+};
+/** What chat_send answers while an earlier message to the chat has an unknown outcome. */
+function unknownOutcome(doubt: { id: string; commits: Landed[] }) {
+  return coded(
+    'ask/unknown',
+    {},
+    `an earlier message to this chat (${doubt.id}) may or may not have run: its home device stopped after ${doubt.commits.length} change(s) landed. Read the chat and the project's history (get_chat shows the commits), then send again with confirm: "${doubt.id}" to run it again, or abandon it with stop_chat`,
+  );
+}
+/** A person gives up on a chat's message whose home went silent, or whose outcome is unknown: false when there is none. */
+export function liveAbandon(dir: string, chat: string): boolean {
+  const sync = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync;
+  const doubt = sync?.asks.unknown(chat);
+  return !!doubt && sync!.asks.abandon(doubt.id);
+}
+/** What get_chat says of a chat's message with an unknown outcome. */
+export function liveUnknown(dir: string, chat: string): { waiting: string; state: 'unknown'; commits: Landed[] } | undefined {
+  const doubt = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync.asks.unknown(chat);
+  return doubt && { waiting: doubt.id, state: 'unknown', commits: doubt.commits };
 }
 /** Stops a chat's turn on its home device when that is another one (answers true); false: stop it here. */
 export function liveStop(dir: string, chat: { id: string; engine: string; home?: Device }): boolean {
@@ -337,7 +400,7 @@ function begin(dir: string, room: string): LiveSync {
     holds: (rel) => rel.startsWith('chats/') && turns.running(dir),
     device: thisDevice(),
     fp: fingerprint(),
-    run: (chat, input) => asks.run(dir, chat, input),
+    run: (chat, input, id) => asks.run(dir, chat, input, id),
     stop: (chat) => asks.stop(dir, chat),
     onChat: (chat) => heard.forEach((f) => f(path.resolve(dir), `chats/${chat}.json`)),
     origin: () => {

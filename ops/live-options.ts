@@ -42,6 +42,10 @@ export type SyncStatus = {
   error?: string;
   /** past the plan's limit: this copy only views the project and changes nothing, notes included (readOnly) */
   read?: string;
+  /** the room runs chat asks without leases (a Hub from before): a home that crashes mid-turn may run one again */
+  asks?: 'unleased';
+  /** what a chat ask's run wrote here after its lease ended: kept aside in dir (under .moga/, not synced), not sent */
+  fenced?: { ask: string; chat: string; files: string[]; dir: string }[];
   /** values overwritten (sync.md#offline): n of them, whose device names; mine: this device's values another copy
    * overwrote (else this copy's edits overwrote another's newer ones). Either may be put back (overBack). */
   over?: { n: number; by: string[]; mine: boolean };
@@ -61,8 +65,9 @@ export type MediaMover = {
 export type Agreed = ProjectSupport & { undo?: UndoState; recover?: string[]; rev: number; files: Files; fetching?: Record<string, Bytes>; base?: Files };
 /** Who this copy is to its room, kept where it outlives the process (sync.md#reconnect): its id, the last number it gave
  * a change, and the change on its way (`unsure`) when it was sent. A copy that starts again with it says hello as the
- * same copy, so the room's answer says whether that change landed, as after a dropped socket. */
-export type CopyRecord = { id: string; seq: number; unsure?: Flight };
+ * same copy, so the room's answer says whether that change landed, as after a dropped socket. ran: the chat asks this
+ * device ran to their end as their home (the last RAN_KEPT, live-keep.ts), never run again after a restart. */
+export type CopyRecord = { id: string; seq: number; unsure?: Flight; ran?: string[] };
 
 export type LiveSyncOptions = {
   token: () => string | undefined;
@@ -103,8 +108,9 @@ export type LiveSyncOptions = {
   /** What this device's hardware or browser looks like, hashed (ops/device.ts fingerprint): said on joining, so the room
    * tells two machines sharing one sign-in apart (hub/room.ts seat). */
   fp?: string;
-  /** Runs an ask here, this device being its chat's home: resolves once the turn ended. */
-  run?: (chat: string, input: Record<string, unknown>) => Promise<void>;
+  /** Runs an ask here, this device being its chat's home: resolves once the turn ended. id: the ask's, which the
+   * conversation keeps as the person's message's id (a conversation that has it already does not run it again). */
+  run?: (chat: string, input: Record<string, unknown>, id?: string) => Promise<void>;
   /** Stops the turn running here in a chat, another copy having asked. */
   stop?: (chat: string) => void;
   /** A chat's shown state changed here without its file changing: an ask came or ended, or the home device's turn grew. */

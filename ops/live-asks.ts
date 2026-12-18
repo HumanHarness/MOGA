@@ -1,18 +1,42 @@
 // One LiveSync's cross-device chat queue. Room order, the home device and
 // the lifetime of this copy determine which asks this process can run.
+//
+// The home takes an ask from the room before it runs it (sync.md#chats, formal/agent/Takeover.tla): the room's lease,
+// under an epoch, travels with every change the run makes, its tool checks and its done, and the room takes none of
+// them once the lease is not current. A lease this copy loses while its turn runs (cancelled, its asker lost access,
+// taken over) stops the turn; what the turn still wrote is kept aside here, not sent, and the conversation says so.
+// A room from before leases (its asks say no state) runs them as before, and the status says so.
 import crypto from 'node:crypto';
-import type { Ask, Device, FromRoom, ToRoom } from '../core/sync-patch.ts';
+import type { Applied, Ask, AskState, Device, FromRoom, Landed, Lease, LeaseWhy, ToRoom } from '../core/sync-patch.ts';
 import type { LiveSyncOptions } from './live-options.ts';
 
 /** A chat message as live sync shows it before the home device's turn is in the conversation. */
 export type Shown = { id: string; role: 'user' | 'agent'; text: string; at: string; status?: 'running' | 'error'; later?: 'queued'; [k: string]: unknown };
+
+/** What a person sees of an ask whose outcome nobody can confirm, and what they may do. */
+export const UNKNOWN = '无法确认是否已执行';
 
 type AskLink = {
   send: (message: ToRoom) => void;
   live: () => boolean;
   pending: (file: string) => boolean;
   finished: (done: () => void) => void;
+  /** This copy's name in the room. */
+  you: () => string;
+  /** The copy record: which asks this device ran (kept across a restart), and keeping that it ran one. */
+  kept: () => { hasRun(id: string): boolean; keepRan(id: string): Promise<void> };
+  /** Keeps aside what the run wrote after its lease ended, and writes what happened into the conversation. */
+  fence: (ask: Ask, why: LeaseWhy, landed: Landed[]) => Promise<void>;
 };
+
+type Known = { ask: Ask; online: boolean; state?: AskState; taken?: { copy: string; epoch: number }; acted?: true; commits?: Landed[] };
+type Running = { ask: Ask; complete: boolean; epoch?: number; lost?: LeaseWhy; landed: Landed[]; checked?: number; checks: number };
+
+/** A tool check the room answered stays good this long (ms) and for this many tools, within the same lease. */
+const CHECK_FRESH_MS = 20_000;
+const CHECK_REUSE = 8;
+/** How long a tool waits for the room's answer before the turn stops (ms). */
+const CHECK_WAIT_MS = 30_000;
 
 export class LiveAsks {
   private o: LiveSyncOptions;
@@ -22,25 +46,31 @@ export class LiveAsks {
     this.link = link;
   }
   /** Asks waiting for their home device, every copy's (and whether it is online); this copy's not yet sent. */
-  private asks = new Map<string, { ask: Ask; online: boolean }>();
+  private asks = new Map<string, Known>();
   private outbox = new Map<string, Ask>();
   /** A transport failure can strand an ask on either side of acceptance. */
   private awaiting = new Map<string, Ask>();
   private sentHere = new Set<string>();
   private pendingDone = new Set<string>();
   /** Asks this copy runs, as their chat's home, one after another. */
-  private running?: { ask: Ask; complete: boolean };
+  private running?: Running;
+  /** The ask this copy asked the room to take, until the room answers. */
+  private taking?: string;
   /** A replay can need another done, never another run on this copy. */
   private finished = new Set<string>();
   /** Each chat's turn as it grows on the copy running it, heard from the room. */
   private streams = new Map<string, unknown>();
+  /** Tool checks waiting on the room's answer. */
+  private checks = new Map<string, (why: LeaseWhy | null) => void>();
+  /** The room said its asks without a state: a room from before leases. */
+  legacy = false;
 
   /** Sends a message to a chat whose home is another device (sync.md#chats): the room keeps it until that device ran
    * it. Answers it. */
   ask(chat: string, home: Device, input: Record<string, unknown>): Ask {
     const ask: Ask = { id: `ask-${crypto.randomUUID()}`, chat, home, input, at: new Date().toISOString() };
     this.sentHere.add(ask.id);
-    this.asks.set(ask.id, { ask, online: this.link.live() });
+    this.asks.set(ask.id, { ask, online: this.link.live(), state: 'waiting' });
     if (this.link.live()) this.dispatch(ask);
     else this.outbox.set(ask.id, ask);
     return ask;
@@ -51,10 +81,11 @@ export class LiveAsks {
     this.link.send({ t: 'ask', ask });
   }
 
-  /** Takes back this copy's asks to a chat still waiting for its home device: answers their words, oldest first. */
+  /** Takes back this copy's asks to a chat still waiting for its home device: answers their words, oldest first. One
+   * its home took is never handed back (its tool may have run): it finishes there, or its outcome is unknown. */
   takeBack(chat: string): string[] {
     const mine = [...this.asks.values()]
-      .filter((x) => x.ask.chat === chat && !x.online && this.sentHere.has(x.ask.id))
+      .filter((x) => x.ask.chat === chat && !x.online && this.sentHere.has(x.ask.id) && (x.state ?? 'waiting') === 'waiting')
       .sort((a, b) => (a.ask.at < b.ask.at ? -1 : 1));
     for (const { ask } of mine) {
       this.asks.delete(ask.id);
@@ -68,15 +99,43 @@ export class LiveAsks {
     return mine.map((x) => String(x.ask.input.text ?? ''));
   }
 
+  /** An ask of this chat whose outcome is unknown (its home's lease ended after something was done under it), with
+   * the commits that landed under it; none when there is no such ask. */
+  unknown(chat: string): { id: string; commits: Landed[] } | undefined {
+    const x = [...this.asks.values()].find((k) => k.ask.chat === chat && this.uncertain(k));
+    return x && { id: x.ask.id, commits: x.commits ?? [] };
+  }
+  /** Unknown in the room, or taken by a home that is gone after something was done under it. */
+  private uncertain = (k: Known) => k.state === 'unknown' || (k.state === 'taken' && !k.online && !!k.acted);
+
+  /** A person asks for an unknown ask to run again: the room puts it back to waiting. False: there is none such. */
+  confirm(id: string): boolean {
+    const k = this.asks.get(id);
+    if (!k || k.state !== 'unknown' || !this.link.live()) return false;
+    this.link.send({ t: 'confirm', id });
+    return true;
+  }
+  /** A person gives up on an ask: one whose home went silent after taking it becomes unknown (or waits again); one
+   * whose outcome is unknown is let go. */
+  abandon(id: string): boolean {
+    const k = this.asks.get(id);
+    if (!k || !this.link.live()) return false;
+    if (k.state === 'taken' && !k.online) this.link.send({ t: 'giveup', id });
+    else this.link.send({ t: 'done', id });
+    return true;
+  }
+
   /** A chat as this copy shows it: with the asks to it still waiting for their home device, and the turn running on
    * another copy as it grows (until the turn, sent whole, is in the conversation). */
   show<C extends { id: string; messages: Shown[] }>(c: C): C {
-    const waiting = [...this.asks.values()].filter((x) => x.ask.chat === c.id).sort((a, b) => (a.ask.at < b.ask.at ? -1 : 1));
+    const all = [...this.asks.values()].filter((x) => x.ask.chat === c.id).sort((a, b) => (a.ask.at < b.ask.at ? -1 : 1));
+    const doubtful = all.filter(this.uncertain);
+    const waiting = all.filter((x) => !this.uncertain(x));
     // the turn running on another copy, what of it is not in the conversation yet: the person's message, the reply
     const live = ((this.streams.get(c.id) as Shown[] | undefined) ?? []).filter((m) => !c.messages.some((x) => x.id === m.id));
     const replying = live.some((m) => m.role === 'agent');
     const unknown = [...this.awaiting.values()].filter((a) => a.chat === c.id && !this.asks.has(a.id));
-    if (!waiting.length && !live.length && !unknown.length) return c;
+    if (!waiting.length && !live.length && !unknown.length && !doubtful.length) return c;
     const messages = [...c.messages];
     for (const ask of unknown) {
       messages.push({ id: ask.id, role: 'user', text: String(ask.input.text ?? ''), at: ask.at });
@@ -87,6 +146,20 @@ export class LiveAsks {
         at: ask.at,
         status: 'error',
         error: '连接中断，无法确认这条消息是否已执行。请先检查对话和工程，再决定是否重发。',
+      });
+    }
+    // a lease that ended after something was done under it: what landed, and what the person may do (never redone by
+    // itself)
+    for (const { ask, online, state, commits } of doubtful) {
+      if (!c.messages.some((m) => m.id === ask.id)) messages.push({ id: ask.id, role: 'user', text: String(ask.input.text ?? ''), at: ask.at });
+      messages.push({
+        id: `${ask.id}-reply`,
+        role: 'agent',
+        text: state === 'taken' && !online ? `${ask.home.name}：电脑离线，${UNKNOWN}` : `${ask.home.name}：${UNKNOWN}`,
+        at: ask.at,
+        status: 'error',
+        error: UNKNOWN,
+        unknown: { ask: ask.id, commits: commits ?? [], actions: state === 'unknown' ? ['confirm', 'abandon'] : ['abandon'] },
       });
     }
     // the ask that turn runs is its message now: shown once
@@ -103,10 +176,11 @@ export class LiveAsks {
     if (replying) messages.splice(c.messages.length, 0, ...live.map((m) => (m.role === 'agent' ? { ...m, status: 'running' as const } : m)));
     else if (waiting.length) {
       const first = waiting[0]!;
+      const taken = first.state === 'taken';
       messages.push({
         id: `${first.ask.id}-reply`,
         role: 'agent',
-        text: first.online ? '' : `${first.ask.home.name}：电脑离线，上线后执行`,
+        text: first.online ? '' : taken ? `${first.ask.home.name}：电脑离线，已开始执行，等它重新连上` : `${first.ask.home.name}：电脑离线，上线后执行`,
         at: first.ask.at,
         status: 'running',
       });
@@ -114,16 +188,61 @@ export class LiveAsks {
     return { ...c, messages };
   }
 
-  receive(m: Extract<FromRoom, { t: 'ask' | 'done' | 'turn' }>) {
+  receive(m: Extract<FromRoom, { t: 'ask' | 'done' | 'turn' | 'taken' | 'checked' | 'lease' }>) {
     if (m.t === 'ask') {
       this.awaiting.delete(m.ask.id);
-      if (this.finished.has(m.ask.id)) {
-        if (this.link.live()) this.link.send({ t: 'done', id: m.ask.id });
-        else this.pendingDone.add(m.ask.id);
+      this.legacy = m.state === undefined;
+      if (this.finished.has(m.ask.id) || this.link.kept().hasRun(m.ask.id)) {
+        // run here already (or taken back): a replay needs only its done. One a person confirmed runs again.
+        if (!m.confirmed) {
+          if (m.state === 'taken' && m.taken?.copy !== this.link.you()) return;
+          if (this.link.live()) this.link.send({ t: 'done', id: m.ask.id, ...(m.taken ? { epoch: m.taken.epoch } : {}) });
+          else this.pendingDone.add(m.ask.id);
+          return;
+        }
+        this.finished.delete(m.ask.id);
+      }
+      this.asks.set(m.ask.id, {
+        ask: m.ask,
+        online: m.online,
+        ...(m.state ? { state: m.state } : {}),
+        ...(m.taken ? { taken: m.taken } : {}),
+        ...(m.acted ? { acted: m.acted } : {}),
+        ...(m.commits ? { commits: m.commits } : {}),
+      });
+      const r = this.running;
+      // the lease this copy runs under is not the room's now
+      if (r?.ask.id === m.ask.id && r.epoch !== undefined && (m.state !== 'taken' || m.taken?.copy !== this.link.you() || m.taken.epoch !== r.epoch))
+        this.lose(m.state === 'unknown' ? 'unknown' : 'stale');
+      this.o.onChat?.(m.ask.chat);
+      return;
+    }
+    if (m.t === 'taken') {
+      if (this.taking !== m.id) return;
+      this.taking = undefined;
+      const k = this.asks.get(m.id);
+      if (!k || this.finished.has(m.id) || this.running) return;
+      this.asks.set(m.id, { ...k, state: 'taken', taken: { copy: m.by, epoch: m.epoch } });
+      this.start(k.ask, m.epoch);
+      return;
+    }
+    if (m.t === 'checked') {
+      this.checks.get(m.id)?.(null);
+      return;
+    }
+    if (m.t === 'lease') {
+      if (this.taking === m.id) {
+        // refused: the room's ask says where it is now (or done, its asker gone)
+        this.taking = undefined;
+        if (m.why === 'gone' || m.why === 'access') this.asks.delete(m.id);
+        else {
+          const k = this.asks.get(m.id);
+          if (k) this.asks.set(m.id, { ...k, state: m.why === 'unknown' ? 'unknown' : 'taken' });
+        }
         return;
       }
-      this.asks.set(m.ask.id, { ask: m.ask, online: m.online });
-      this.o.onChat?.(m.ask.chat);
+      this.checks.get(m.id)?.(m.why);
+      if (this.running?.ask.id === m.id) this.lose(m.why);
       return;
     }
     if (m.t === 'done') {
@@ -131,6 +250,8 @@ export class LiveAsks {
       this.pendingDone.delete(m.id);
       const ask = this.asks.get(m.id)?.ask;
       if (this.sentHere.delete(m.id) || (ask && ask.home.id === this.o.device?.id)) this.finished.add(m.id);
+      // cancelled while this copy runs it: its turn stops, and what it still writes stays here
+      if (this.running?.ask.id === m.id && !this.running.complete) this.lose(m.why ?? 'gone');
       const chat = ask?.chat;
       this.asks.delete(m.id);
       if (chat && ![...this.asks.values()].some((x) => x.ask.chat === chat)) this.streams.delete(chat);
@@ -147,12 +268,78 @@ export class LiveAsks {
     }
   }
 
+  /** The room did not apply a change made under this lease: the run lost it. */
+  fenced(id: string, why: LeaseWhy) {
+    if (this.running?.ask.id === id) this.lose(why);
+  }
+
+  /** A change made under this lease landed in the room: its revision and the commits it carried. */
+  landed(lease: Lease, m: Applied) {
+    const commits = (m.from?.commits ?? []).map((c) => ({ op: c.op, message: c.message }));
+    if (this.running?.ask.id === lease.ask && this.running.epoch === lease.epoch)
+      this.running.landed.push({ rev: m.rev, ...(commits.length ? { commits } : {}) });
+  }
+
+  private lose(why: LeaseWhy) {
+    const r = this.running;
+    if (!r || r.epoch === undefined) return;
+    // a more precise reason replaces 'gone' (a done heard before the room's fence said why)
+    if (r.lost && r.lost !== 'gone') return;
+    const first = !r.lost;
+    r.lost = why;
+    for (const [id, f] of this.checks) if (id === r.ask.id) f(why);
+    if (first) this.o.stop?.(r.ask.chat);
+  }
+
+  /** The lease the changes sent now are made under: the run in progress here, while its lease holds. */
+  lease(): Lease | undefined {
+    const r = this.running;
+    return r && r.epoch !== undefined && !r.lost ? { ask: r.ask.id, epoch: r.epoch } : undefined;
+  }
+  /** The run in progress lost its lease: what changes here is kept aside once it ends, not sent. */
+  fencing(): boolean {
+    return !!this.running?.lost;
+  }
+
+  /** Before a tool of the turn running in this chat: null when it may run (the room says the lease holds and its asker
+   * may still edit, or said so a moment ago), else why not. Undefined when no ask of this chat runs here. */
+  gate(chat: string): ((tool: string) => Promise<LeaseWhy | null>) | undefined {
+    const r = this.running;
+    if (!r || r.ask.chat !== chat || r.epoch === undefined) return undefined;
+    return async () => {
+      if (r.lost) return r.lost;
+      if (r.checked && Date.now() - r.checked < CHECK_FRESH_MS && r.checks < CHECK_REUSE) {
+        r.checks++;
+        return null;
+      }
+      const why = await new Promise<LeaseWhy | null>((resolve) => {
+        const timer = setTimeout(() => done('home'), CHECK_WAIT_MS);
+        const done = (w: LeaseWhy | null) => {
+          clearTimeout(timer);
+          this.checks.delete(r.ask.id);
+          resolve(w);
+        };
+        this.checks.get(r.ask.id)?.('home');
+        this.checks.set(r.ask.id, done);
+        if (this.link.live()) this.link.send({ t: 'check', id: r.ask.id, epoch: r.epoch! });
+        else done('home');
+      });
+      if (why) this.lose(why);
+      else {
+        r.checked = Date.now();
+        r.checks = 1;
+      }
+      return why;
+    };
+  }
+
   joined() {
     // Hello replays the room's outstanding asks next. Discard stale queue entries.
     // Once sent, a request may already have had side effects even if its echo was lost.
     const chats = new Set([...this.asks.values()].map((x) => x.ask.chat));
     for (const id of this.asks.keys()) if (!this.outbox.has(id)) this.asks.delete(id);
     this.streams.clear();
+    this.taking = undefined;
     this.flush();
     for (const chat of chats) this.o.onChat?.(chat);
   }
@@ -161,7 +348,7 @@ export class LiveAsks {
     if (!this.link.live()) return;
     for (const id of this.pendingDone) this.link.send({ t: 'done', id });
     for (const ask of this.outbox.values()) {
-      this.asks.set(ask.id, { ask, online: true });
+      this.asks.set(ask.id, { ask, online: true, state: 'waiting' });
       this.dispatch(ask);
       this.outbox.delete(ask.id);
     }
@@ -172,27 +359,51 @@ export class LiveAsks {
   advance() {
     if (!this.link.live() || !this.o.device || !this.o.run) return;
     if (this.running) {
-      const { ask, complete } = this.running;
-      const file = `chats/${ask.chat}.json`;
-      if (!complete || this.link.pending(file)) return;
+      const r = this.running;
+      const file = `chats/${r.ask.chat}.json`;
+      if (!r.complete || (!r.lost && this.link.pending(file))) return;
       this.running = undefined;
-      if (!this.finished.has(ask.id)) {
-        this.finished.add(ask.id);
-        this.link.send({ t: 'done', id: ask.id });
+      // a lease taken over or given up on leaves the ask to the room: it may wait again (nothing was done under it)
+      if (!r.lost || r.lost === 'gone' || r.lost === 'access' || r.lost === 'cancelled') {
+        this.finished.add(r.ask.id);
+        void this.link.kept().keepRan(r.ask.id);
       }
+      if (r.lost) {
+        const { ask, lost, landed } = r;
+        void this.link.fence(ask, lost, landed);
+      } else this.link.send({ t: 'done', id: r.ask.id, ...(r.epoch !== undefined ? { epoch: r.epoch } : {}) });
     }
-    for (const { ask } of this.asks.values()) {
-      if (ask.home.id !== this.o.device.id || this.finished.has(ask.id)) continue;
-      const run = { ask, complete: false };
-      this.running = run;
-      void this.runAsk(run);
+    if (this.taking) return;
+    const me = this.o.device.id;
+    for (const k of this.asks.values()) {
+      const { ask } = k;
+      if (ask.home.id !== me || this.finished.has(ask.id) || this.link.kept().hasRun(ask.id)) continue;
+      // the lease this process holds (its taken answer was lost on a dropped socket): it goes on under it
+      if (k.state === 'taken' && k.taken?.copy === this.link.you()) {
+        this.start(ask, k.taken.epoch);
+        return;
+      }
+      if (k.state === 'taken' || k.state === 'unknown') continue;
+      // a room from before leases: run it as before
+      if (k.state === undefined) {
+        this.start(ask, undefined);
+        return;
+      }
+      this.taking = ask.id;
+      this.link.send({ t: 'take', id: ask.id });
       return;
     }
   }
 
-  private async runAsk(run: { ask: Ask; complete: boolean }) {
+  private start(ask: Ask, epoch: number | undefined) {
+    const run: Running = { ask, complete: false, landed: [], checks: 0, ...(epoch !== undefined ? { epoch } : {}) };
+    this.running = run;
+    void this.runAsk(run);
+  }
+
+  private async runAsk(run: Running) {
     try {
-      await this.o.run!(run.ask.chat, run.ask.input);
+      await this.o.run!(run.ask.chat, run.ask.input, run.ask.id);
     } catch {}
     this.link.finished(() => {
       run.complete = true;

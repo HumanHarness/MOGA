@@ -200,7 +200,9 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
       if (!askers.has(d)) askers.set(d, { ...createContext(d, { opened: true }), surface: 'cli' as const });
       return askers.get(d)!;
     };
-    asks.run = async (dir, chat, input) => void (await registry.run('chat_send', { ...input, chat, queue: true }, askerOf(dir)));
+    // the ask's id is the person's message's: a conversation that has it already runs no turn for it again
+    asks.run = async (dir, chat, input, id) =>
+      void (await registry.run('chat_send', { ...input, chat, queue: true, ...(id ? { message: id } : {}) }, askerOf(dir)));
     asks.stop = (dir, chat) => void askerOf(dir).chats.stop(chat);
     // this computer's one copy of each project keeps who it is to its room across a restart (sync.md#reconnect)
     liveHost.keep = async (file, text) => writeFileAtomic(file, text);
