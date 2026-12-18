@@ -15108,6 +15108,40 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                             m
                         });
                     let [ox, oy] = ch.xy(inner);
+                    // how it is turned, for the rotation rings: drawn as its plane is (the layers it follows turn it,
+                    // their scales do not), about the point originZ puts in front of its anchor, carried as the
+                    // turn's offset is above
+                    let turn = (own_plane && (angled || !FACING.with(|f| f.get()))).then(|| {
+                        let [wx, wy, wz] = ch.world(inner);
+                        let mut arm = [0., 0., ch.num("originZ", inner, 0.)];
+                        let mut k = 1.;
+                        let mut parent = ch.parent.as_deref();
+                        while let Some(up) = parent {
+                            let s = up.num("scale", inner, 1.);
+                            k *= s;
+                            arm = up.turn_vector(
+                                inner,
+                                [
+                                    arm[0] * s,
+                                    arm[1] * s,
+                                    arm[2] * s * up.num("scaleZ", inner, 1.),
+                                ],
+                            );
+                            parent = up.parent.as_deref();
+                        }
+                        let k = k * ch.num("scale", inner, 1.);
+                        let sign = |v: f64| if v < 0. { -1. } else { 1. };
+                        crate::boxes::Turn {
+                            angles: [rx, ry, ch.num("rotate", inner, 0.)],
+                            parent: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]
+                                .map(|e| ch.parent_vector(inner, e)),
+                            about: [wx + arm[0], wy + arm[1], wz + arm[2]],
+                            mirror: [
+                                sign(k * ch.num("scaleX", inner, 1.)),
+                                sign(k * ch.num("scaleY", inner, 1.)),
+                            ],
+                        }
+                    });
                     s.stands.push(crate::boxes::Stand {
                         id: ch.id.clone(),
                         at: first,
@@ -15117,6 +15151,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                         own: [ox, oy, ch.num("z", inner, 0.)],
                         plane: [u, v],
                         lens: if unlensed { "own" } else { "camera" },
+                        turn,
                     });
                 }
             });
