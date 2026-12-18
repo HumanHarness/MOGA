@@ -40,9 +40,10 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use moga_gpu::format::{self, Comp};
+use moga_gpu::frame_cache::{FrameCache, painted_whole};
 use moga_gpu::gpu::Renderer;
 use moga_gpu::playback::{Playback, frame_start};
-use moga_gpu::protocol::{At, RateIn, Request, Session, Step};
+use moga_gpu::protocol::{At, RateIn, Request, Session, Step, frame_hash};
 use moga_gpu::scene::Item;
 use moga_gpu::time::Rate;
 
@@ -180,6 +181,9 @@ enum Fetched {
     },
     /// a tune that did not compile, and the tune it answers: what is drawn stays
     Untuned(String, u64),
+    /// the project's files as a kept frame's key takes them (`/api/baked-stamp`), fetched with each load: a clip or a
+    /// picture changed under the same name changes it
+    Stamp(String),
     /// the same source as the one compiled before it (by its hash): nothing compiled again
     Unchanged(u64),
     Failed(String),
@@ -250,6 +254,9 @@ impl Loader {
                     }
                     let mut answered = vec![];
                     if let Some((url, tuned)) = load {
+                        if let Some((origin, _)) = url.split_once("/api/engine-source") {
+                            answered.push(Fetched::Stamp(stamp(origin)));
+                        }
                         answered.push(match fetch(&url) {
                             Ok(body) => {
                                 let hash = hash_of(&body);
@@ -303,6 +310,17 @@ fn fetch(url: &str) -> Result<String, String> {
         .body_mut()
         .read_to_string()
         .map_err(|e| format!("engine source: {e}"))
+}
+
+/// The server's stamp for the project's files (`/api/baked-stamp`); none when it does not answer, so frames are kept
+/// under the source alone.
+fn stamp(origin: &str) -> String {
+    ureq::get(format!("{origin}/api/baked-stamp"))
+        .call()
+        .ok()
+        .and_then(|mut r| r.body_mut().read_json::<JsonValue>().ok())
+        .and_then(|j| j["stamp"].as_str().map(str::to_owned))
+        .unwrap_or_default()
 }
 
 /// The source drawn with values tuned: set in place in the untuned source where each is written as itself, else the
@@ -610,6 +628,10 @@ pub struct Stage {
     compiled_tuned: bool,
     /// a tune set in place since the last frame: the next frame drawn answers it with `tuned`, as the loader's are
     tuned_here: bool,
+    /// whole frames drawn, kept by what they show and drawn again from there (made with the first frame drawn)
+    cache: Option<FrameCache>,
+    /// the project's files as the keys of the frames kept take them (`Fetched::Stamp`)
+    stamp: String,
 }
 
 /// Values tuned set in place in the composition drawn: the tune, and what setting it replaced.
@@ -689,6 +711,14 @@ impl Stage {
                 }
             };
             match fetched {
+                Fetched::Stamp(stamp) => {
+                    if stamp != self.stamp {
+                        if let Some(cache) = &mut self.cache {
+                            cache.clear();
+                        }
+                        self.stamp = stamp;
+                    }
+                }
                 Fetched::Compiled(hash, mut compiled) => {
                     let pickable = std::mem::take(&mut compiled.pickable);
                     let sounds = std::mem::take(&mut compiled.sounds);
@@ -1146,8 +1176,22 @@ impl GpuRenderer for Stage {
         drawn.items.push(Item::Pop);
         drawn.width = w;
         drawn.height = h;
-        let (prims, _) = session.painter.paint(&drawn);
-        if !self.playback.playing()
+        // a frame drawn whole before is drawn from the cache: nothing painted, sampled or read for it
+        let cache = self
+            .cache
+            .get_or_insert_with(|| FrameCache::new(moga_gpu::memory::Ledger::shared()));
+        cache.give_way();
+        let key = frame_hash(&drawn, &self.stamp, &session.painter.working);
+        let prims = if cache.show(gpu, key, frame.target()) {
+            None
+        } else {
+            let (prims, _) = session.painter.paint(&drawn);
+            let whole = painted_whole(&session.painter, &prims);
+            cache.draw(gpu, key, &prims, whole, frame.target());
+            Some(prims)
+        };
+        if prims.is_some()
+            && !self.playback.playing()
             && let (Some(media), Some(waker)) = (&session.painter.media, &self.waker)
         {
             let waker = waker.clone();
@@ -1159,12 +1203,12 @@ impl GpuRenderer for Stage {
         {
             self.playback.read_ahead(&mut session.painter, comp, t);
         }
-        // the engine submits its own work, before NSH submits the frame's encoder and shows the frame
-        gpu.draw(&prims, frame.target());
-        self.last = self
-            .playback
-            .playing()
-            .then_some((film, (width, height), self.placed, prims));
+        self.last = match prims {
+            Some(prims) if self.playback.playing() => {
+                Some((film, (width, height), self.placed, prims))
+            }
+            _ => None,
+        };
         if let Some(request) = self.request.take() {
             events.push(("shown", json!({ "request": request, "t": t })));
         }

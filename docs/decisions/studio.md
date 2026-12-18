@@ -127,17 +127,24 @@ Costs: a comment meant for two elements on the frame is made by picking them fir
 
 Enforced by: `studio/test/comment-previewed.test.tsx` (web target, light and dark: the root with a pick kept, a nested composition's tab, an element's tab; each note's moment and object), `comment-frame.test.tsx`, `frame-keys.test.tsx`; `test/chat.test.ts` (`time-in-element`, `in-range` and `own`, and no element at the root), `test/note-where.test.ts`; `studio/test/item-notes.test.tsx` (a video at the playhead and over a stretch in a circled region, a picture whole and in a circled part, a sound at a moment and over a stretch) and `test/note-on.test.ts` (a note on any item: listed, in the inbox, answered, refused when the item is not there).
 
-## 8. Baked frames: removed with the DOM stage
+## 8. Baked frames: removed with the DOM stage, back in the engine
 
 <a id="baked-frames"></a>
-_Proposed 2026-12-06; removed 2026-12-17._ The Studio's DOM stage baked seconds of the film ahead on the device
-(`bake` and `bake_status`, the Studio's bake, then play button, the play bar's buffered stretches and the timeline's
-cache bar), so a heavy stretch played at the film's rate after the first time. On every desktop the preview is now
-drawn natively by MOGA's engine with wgpu, on its own thread at the film's rate (`studio/features/native-stage.tsx`,
-1.0 has no web view and no fallback), so nothing on the desktop bakes, and the Studio no longer asks for it. The web
-version's engine preview keeps its own bake of the frames it cannot draw in time (`runtime/engine-bake.ts`,
-`ops/engine-baked.ts`, [web §7](web.md#baked-frames)). The design and its measurements are in this file's history before the
-removal; `bench/live-or-bake/` keeps the numbers MOG2 was chosen on.
+_Proposed 2026-12-06; removed 2026-12-17; back in the engine 2026-12-19._ The Studio's DOM stage baked seconds of the
+film ahead on the device (`bake` and `bake_status`, the Studio's bake, then play button, the play bar's buffered
+stretches and the timeline's cache bar), so a heavy stretch played at the film's rate after the first time. On every
+desktop the preview is now drawn natively by MOGA's engine with wgpu, on its own thread at the film's rate
+(`studio/features/native-stage.tsx`, 1.0 has no web view and no fallback), and the DOM stage's bake went with it. The
+design and its measurements are in this file's history before the removal; `bench/live-or-bake/` keeps the numbers
+MOG2 was chosen on.
+
+Decided 2026-12-19: the desktop keeps whole frames again, inside the engine, in memory and on disk, as After Effects'
+RAM preview and disk cache do, so a layer composition too heavy to draw at the film's rate plays at it the second time.
+The memory tier is in: the native stage draws every frame through the engine's frame cache, keyed as the web's baked
+frames are, charged to the preview's memory ledger and given back first when clips need the room
+([media §3](media.md#frame-cache), #2094). The disk tier (MOG2 files in `out/baked/engine/`, as the web keeps them) is
+#2095. The web version's engine preview keeps its own bake of the frames it cannot draw in time
+(`runtime/engine-bake.ts`, `ops/engine-baked.ts`, [web §7](web.md#baked-frames)).
 
 ## 9. No effects to sync state
 
@@ -334,7 +341,7 @@ The canvas picture matches the SVG one but for antialiased edges: 0.009 % of the
 half) and, in JS, the geometry and the key.
 
 **How After Effects does it.** A layer is rasterized into a buffer and the comp is composited from buffers, never one
-live node per layer; a layer whose inputs did not change keeps its buffer; RAM preview keeps whole frames (the web preview's
+live node per layer; a layer whose inputs did not change keeps its buffer; RAM preview keeps whole frames (the engine's frame cache and the web preview's
 baked frames, [8](#baked-frames)).
 
 **The decision.**

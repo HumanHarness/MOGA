@@ -657,7 +657,7 @@ impl Reader {
                 return true;
             }
             let pinned = self.pinned.contains(&i);
-            full = full || (!first && ledger.used() + each > ledger.budget());
+            full = full || (!first && !ledger.room_for(Class::Ahead, each));
             if full && !pinned {
                 return false;
             }

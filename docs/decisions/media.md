@@ -217,6 +217,22 @@ saves the page faults of 33 MB of fresh memory a frame (about 14 % of a decode o
 them so, and `--report` writes a line a frame: the frame due, the frame shown, sampling and encoding time, and the
 decode average. The decode itself is tuned by the live-or-bake work on `moga-baked`, its bench. A frame the playhead waits on (a seek, a clip's first frame, a frame blocked on in an export) is marked urgent in the reader's queue, and the worker that takes it calls `Decoder::urgent`, which for a MOG2 baked frame spreads its 8 chunks over the machine's threads (4K in about 6 ms on the Mac mini against 34 ms on one); frames read ahead in order stay one a worker, so steady playback does not oversubscribe.
 
+<a id="frame-cache"></a>
+**Whole frames kept in memory (#2094).** A stretch played once plays again at the film's rate: the Studio's native
+stage and `moga-play --frame-cache` draw each frame through `FrameCache` (`engine/src/frame_cache.rs`). A frame is named
+by `protocol::frame_hash`, the key the web's baked frames use (XXH3-128 of everything the frame draws, the engine's
+version and the server's stamp for the project's files, `/api/baked-stamp`, fetched with each load; a different stamp
+lets every frame go). A hold keeps its key, so it is kept once; an edit misses only the frames it changed. A frame
+found is copied into the view, texel for texel, and nothing is painted, sampled or read for it; one not found is
+painted into a texture of the view's size and format, copied into the view, and kept only when it was drawn whole
+(`painted_whole`: nothing missing, every clip at its own frame; every page at its time). Kept frames live on the GPU
+(no read back, so a hit costs one full-view copy) and are charged to the memory ledger as `later`: they fill what the
+clips' read-ahead leaves and give it back, least recently shown first, as soon as the ledger is over its budget
+(`give_way`, each frame); a reader counts what they hold as room (`Ledger::room_for`). They are counted in the same
+ledger as decoded frames although a discrete GPU holds them in its own memory, until the GPU has a ledger of its own
+(#2104). Exports never make one. Kept frames are at the view's size: a resize or another placement misses until the
+stretch has played again. The disk tier under `out/baked/engine/` follows (#2095).
+
 ## 4. Export: the engine draws, the platform's hardware encoder writes
 
 <a id="export"></a>

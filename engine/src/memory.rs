@@ -109,6 +109,15 @@ impl Ledger {
             && (class as usize + 1..CLASSES).all(|c| self.by_class[c].load(Ordering::Relaxed) == 0)
     }
 
+    /// Whether `bytes` more of `class` fit, counting what the classes below it hold as room: they give it back as
+    /// they next look ([`Ledger::over`]).
+    pub fn room_for(&self, class: Class, bytes: u64) -> bool {
+        let below: u64 = (class as usize + 1..CLASSES)
+            .map(|c| self.by_class[c].load(Ordering::Relaxed))
+            .sum();
+        self.used().saturating_sub(below) + bytes <= self.budget()
+    }
+
     /// Counts `bytes` of `class` held until the charge is dropped.
     pub fn charge(self: &Arc<Self>, class: Class, bytes: u64) -> Charge {
         self.by_class[class as usize].fetch_add(bytes, Ordering::Relaxed);
@@ -175,6 +184,11 @@ mod tests {
             (ledger.held(Class::Ahead), ledger.held(Class::Later)),
             (70, 50)
         );
+        assert!(
+            ledger.room_for(Class::Ahead, 30),
+            "what the cache holds is room"
+        );
+        assert!(!ledger.room_for(Class::Later, 1));
         drop(later);
         assert!(!ledger.over());
         assert!(!ledger.sheds(Class::Ahead, 30));

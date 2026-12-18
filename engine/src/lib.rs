@@ -20,6 +20,7 @@ pub use moga_format::eval;
 pub mod clock;
 pub mod files;
 pub mod fonts;
+pub mod frame_cache;
 pub use moga_format::format;
 pub mod gpu;
 pub use moga_format::html_page;
