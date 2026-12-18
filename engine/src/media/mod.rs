@@ -424,6 +424,19 @@ pub struct Timing {
     pub end: f64,
 }
 
+impl Timing {
+    /// Frames a second, on average over the clip (30 when it cannot say).
+    pub fn rate(&self) -> f64 {
+        let n = self.times.len() as f64;
+        let span = self.end - self.times.first().copied().unwrap_or(0.0);
+        if n > 0.0 && span > 0.0 {
+            n / span
+        } else {
+            30.0
+        }
+    }
+}
+
 /// One open video clip, decoded by a platform's own decoder.
 pub trait Decoder {
     fn timing(&self) -> &Timing;
@@ -894,6 +907,19 @@ struct Clip {
     drawn: u64,
     /// in a real-time preview, the frame it came into view at while none from there is back yet
     entering: Option<usize>,
+    /// the frame it showed at its last draw, and since when it has shown it ([`Steadiness`])
+    showing: Option<(usize, crate::clock::Instant)>,
+}
+
+/// How steadily the clips drawn moved, for a bench (`moga-play`): the longest a clip in view held one picture, and how
+/// far each clip moved from one picture to the next, in its source frames. A preview that keeps up moves 1 at a
+/// time; one dropping frames evenly moves by a steady 2 or 3; one holding a picture until its decoder catches up
+/// holds long and then moves far.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Steadiness {
+    pub longest_hold_ms: f64,
+    /// moves of 1, 2, 3, 4 to 7, and 8 or more source frames (a move back, a jump, is not counted)
+    pub moves: [u64; 5],
 }
 
 /// Where `src` is: an absolute path that exists as it is, anything else under `root` (the project's folder).
@@ -984,6 +1010,8 @@ pub struct Media {
     entering: (usize, usize),
     /// how the clips drawn in the draw being drawn kept to the clock ([`Media::timeliness`])
     timely: Timeliness,
+    /// counted only for a bench that asks ([`Media::measure_steadiness`])
+    steady: Option<Steadiness>,
     arrivals: Arc<ahead::Arrivals>,
 }
 
@@ -1041,6 +1069,7 @@ impl Media {
             real_time: false,
             entering: (0, 0),
             timely: Timeliness::default(),
+            steady: None,
             arrivals: Arc::default(),
         }
     }
@@ -1231,6 +1260,7 @@ impl Media {
             key,
             Ok(Clip {
                 entering: None,
+                showing: None,
                 drawn: self.frame,
                 decoder: Source::Fed(Fed {
                     timing,
@@ -1566,6 +1596,7 @@ impl Media {
                             plans: HashMap::new(),
                             last: None,
                             entering: None,
+                            showing: None,
                         });
                     self.clips.insert(key.clone(), got);
                 }
@@ -1786,6 +1817,7 @@ impl Media {
                 plans: HashMap::new(),
                 last: None,
                 entering: None,
+                showing: None,
             });
             self.clips.insert(key.clone(), got);
         }
@@ -1806,6 +1838,45 @@ impl Media {
     /// How the clips drawn since [`Media::next_frame`] kept to the clock.
     pub fn timeliness(&self) -> Timeliness {
         self.timely
+    }
+
+    /// Counts how steadily the clips drawn from now on move ([`Media::steadiness`]).
+    pub fn measure_steadiness(&mut self) {
+        self.steady.get_or_insert_default();
+    }
+
+    /// How steadily the clips drawn moved since [`Media::measure_steadiness`].
+    pub fn steadiness(&self) -> Option<Steadiness> {
+        self.steady
+    }
+
+    /// Counts what clip `key` shows now in [`Steadiness`].
+    fn note_steadiness(&mut self, key: &Stream) {
+        let (Some(steady), Some(Ok(clip))) = (&mut self.steady, self.clips.get_mut(key)) else {
+            return;
+        };
+        let Some((index, _)) = clip.last else {
+            return;
+        };
+        let now = crate::clock::Instant::now();
+        match clip.showing {
+            Some((i, since)) if i == index => {
+                let ms = now.duration_since(since).as_secs_f64() * 1000.0;
+                steady.longest_hold_ms = steady.longest_hold_ms.max(ms);
+            }
+            Some((i, _)) if index > i => {
+                let bucket = match index - i {
+                    1 => 0,
+                    2 => 1,
+                    3 => 2,
+                    4..=7 => 3,
+                    _ => 4,
+                };
+                steady.moves[bucket] += 1;
+                clip.showing = Some((index, now));
+            }
+            _ => clip.showing = Some((index, now)),
+        }
     }
 
     /// After a paused draw, ask for one more draw when a reader makes progress
@@ -1839,7 +1910,11 @@ impl Media {
         if !self.frames.contains_key(src) {
             key.reading = reading.map(str::to_owned);
         }
+        let measured = self.steady.is_some().then(|| key.clone());
         let got = self.still_drawn(key, k, fps);
+        if let Some(key) = measured {
+            self.note_steadiness(&key);
+        }
         match &got {
             Ok((_, true)) => self.timely.exact += 1,
             Ok((_, false)) => self.timely.behind += 1,
@@ -1904,6 +1979,7 @@ impl Media {
                             plans: HashMap::new(),
                             last: None,
                             entering: None,
+                            showing: None,
                         });
                     self.clips.insert(key.clone(), got);
                 }
@@ -2648,6 +2724,76 @@ mod tests {
         assert!(!decoded.lock().unwrap().contains(&179), "{decoded:?}");
         // given up, not failed: it decodes when asked for again
         reach(&mut m, 179);
+    }
+
+    /// A clip whose decoder cannot keep up falls behind and catches up now and then: once it has timed a catch-up,
+    /// it lands about where the clock is when it gets there, not where the clock was when it left.
+    #[test]
+    fn a_lagging_clip_catches_up_to_where_the_clock_will_be() {
+        use std::time::{Duration, Instant};
+        // 30 ms a frame against the clock's 17 (60 frames a second); a seek (any frame but the next) 300 ms more
+        struct Slow;
+        struct SlowClip(Timing, Option<usize>);
+        impl Backend for Slow {
+            fn name(&self) -> &'static str {
+                "slow"
+            }
+            fn turns(&self) -> Arc<ahead::Turns> {
+                ahead::Turns::new(1)
+            }
+            fn open_clip(
+                &self,
+                _: &Path,
+                _: Option<crate::colour::Source>,
+            ) -> Result<Box<dyn Decoder>, Error> {
+                Ok(Box::new(SlowClip(at(60.0, 3000), None)))
+            }
+        }
+        impl Decoder for SlowClip {
+            fn timing(&self) -> &Timing {
+                &self.0
+            }
+            fn frame(&mut self, i: usize) -> Result<Picture, Error> {
+                let seek = self.1.is_none_or(|j| i != j + 1);
+                std::thread::sleep(Duration::from_millis(if seek { 330 } else { 30 }));
+                self.1 = Some(i);
+                Ok(Picture::new(
+                    1,
+                    1,
+                    Layout::Rgba8,
+                    (i as u32).to_le_bytes().to_vec(),
+                    0,
+                ))
+            }
+        }
+        let mut m = Media::new(Box::new(Slow), "/").pace(Pace::Live);
+        m.set_real_time(true);
+        let start = Instant::now();
+        let (mut last, mut landed) = (0usize, Vec::new());
+        while start.elapsed() < Duration::from_secs(8) {
+            m.next_frame();
+            let k = (start.elapsed().as_secs_f64() * 60.0) as i64;
+            if let Ok(p) = m.still("c.mp4", k, 60.0) {
+                let shown = u32::from_le_bytes(p.pixels[..4].try_into().unwrap()) as usize;
+                // a catch-up landed: how far behind the clock it is
+                if shown >= last + 8 {
+                    landed.push(k - shown as i64);
+                }
+                last = shown;
+            }
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        // the first catch-ups have nothing timed yet and land a seek behind (about 20 frames); the last two land
+        // within a few frames of the clock
+        assert!(
+            landed.len() >= 3,
+            "caught up {} times: {landed:?}",
+            landed.len()
+        );
+        assert!(
+            landed.iter().rev().take(2).all(|&lag| lag.abs() <= 5),
+            "behind the clock as each landed: {landed:?}"
+        );
     }
 
     #[test]
