@@ -30,6 +30,7 @@ pub mod linux_surface;
 pub mod media;
 pub mod parallel;
 pub use moga_format::morph;
+pub use moga_format::ocio;
 pub mod outside;
 pub use moga_format::paint;
 pub mod protocol;

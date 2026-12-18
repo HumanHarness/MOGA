@@ -559,6 +559,36 @@ inverse. Premultiplied colour at alpha 0.5 and 0.125 matches the straight figure
 stops around grey (36 864 colours, ACEScg to sRGB Display through the tetrahedral view) lands within 1.8e-7 of
 OpenColorIO's.
 
+### On the GPU: one interpreter, programs in one texture
+
+<a id="ocio-gpu"></a>
+_Accepted (2026-12-18, part of #2004; used by #2004 to #2006)._
+
+A conversion is drawn by the same ops, in the same order, with the same constants as on the CPU. `Processor::program`
+writes its ops as RGBA 32-bit float texels: a header (op count, texels that follow), then for each op a header (kind,
+flags, a scalar, a length) and its body (a matrix's three rows with their offsets, an exponent, a moncurve's five
+figures, a log's constants, a CDL's slope, offset and power, a range's scale and bounds, a 1D table's rows, a 3D table's
+values in OpenColorIO's blue-fastest order). `ocio.wgsl`'s `ocio_run(rgb, start)` reads a program from where it starts
+and runs its ops in a loop over a `switch`; there is no WGSL written per conversion.
+
+- **One texture for every program.** The renderer keeps all programs in one `Rgba32Float` texture 2048 texels wide
+  (`gpu/programs.rs`, frame bind group 0, binding 5), a program's texels running on from row to row. A program is kept
+  once, by an XXH3 hash of its texels, and a draw names it by the texel it starts at. The texture grows by doubling its
+  rows, which rebuilds the frame bind group once; a frame that uses no configuration costs nothing but the binding.
+- **Why not a pipeline per conversion.** OpenColorIO's GPU path writes a shader per processor. In MOGA that would mean
+  a pipeline compiled per pair of spaces on each device, the first frame with a new pair waiting on it (seconds on
+  some Android and browser drivers), pipelines multiplied across every blend and mask variant, and a second copy of
+  every op's arithmetic in generated WGSL. An interpreter has one pipeline set, compiled once; a layer's conversion
+  is data, so a new configuration or a changed LUT is a texture upload, never a compile. The cost is a loop and a
+  `switch` per pixel and texel fetches in place of constants; table lookups are texel fetches either way.
+- **Unfiltered reads.** Tables are read with `textureLoad` and interpolated in the shader (linear 1D, trilinear or
+  tetrahedral 3D, a binary search for an inverted 1D table), as the CPU does, so the result does not depend on a
+  device's filtering precision and float textures need no filterable feature.
+- **Checked against the CPU.** `programs_tests.rs` draws every conversion between usable spaces of `mini-v1` on a
+  13x13x13 sweep from -0.25 to 16 on the GPU and compares it with `Processor::apply_rgb`: 265 837 colours land within
+  2.2e-5 (relative, below 1 absolute) on llvmpipe, worst on `Graded Film` to `ACEScg` through the tetrahedral 3D table
+  and the CDL's power; the test allows 2e-4 for other drivers' `pow`, `log2` and `exp2`.
+
 ## 7. A project's colour configuration and working space
 
 <a id="project-colour"></a>

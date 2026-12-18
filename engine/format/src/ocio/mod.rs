@@ -858,6 +858,19 @@ impl Processor {
         p
     }
 
+    /// The conversion as a GPU program, for the engine's shaders to run on each pixel with the same arithmetic as
+    /// [`Processor::apply_rgb`] (`engine/src/ocio.wgsl` `ocio_run`, docs/decisions/colour.md#ocio-gpu).
+    pub fn program(&self) -> Program {
+        let mut p = Program {
+            texels: vec![[0.0; 4]],
+            ops: vec![],
+        };
+        for op in &self.ops {
+            p.push(op);
+        }
+        p
+    }
+
     /// Pixels of red, green, blue and alpha converted in place; alpha is never changed.
     pub fn apply_rgba(&self, pixels: &mut [f32], alpha: Alpha) {
         for px in pixels.as_chunks_mut::<4>().0 {
@@ -874,6 +887,43 @@ impl Processor {
                 }
             }
         }
+    }
+}
+
+/// A [`Processor`] as texels of RGBA f32 for a shader to read: a header `(ops, 0, 0, texels after it)`, then each op
+/// as [`ops::Op::encode`] writes it. Steps can follow a processor's own (the engine's matrix into its working space).
+#[derive(Clone, Debug)]
+pub struct Program {
+    texels: Vec<[f32; 4]>,
+    ops: Vec<Op>,
+}
+
+impl Program {
+    fn push(&mut self, op: &Op) {
+        op.encode(&mut self.texels);
+        self.ops.push(op.clone());
+        let len = (self.texels.len() - 1) as f32;
+        self.texels[0] = [self.ops.len() as f32, 0.0, 0.0, len];
+    }
+
+    /// The program followed by `m · rgb` (rows), built in double precision and applied in single as a matrix op is.
+    pub fn then_matrix(mut self, m: [[f64; 3]; 3]) -> Self {
+        self.push(&Op::matrix(m, [0.0; 3]));
+        self
+    }
+
+    /// The texels, header first.
+    pub fn texels(&self) -> &[[f32; 4]] {
+        &self.texels
+    }
+
+    /// One colour through the program's ops on the CPU: what the shader is held to.
+    pub fn apply_rgb(&self, rgb: [f32; 3]) -> [f32; 3] {
+        let mut p = rgb;
+        for op in &self.ops {
+            op.apply(&mut p);
+        }
+        p
     }
 }
 
