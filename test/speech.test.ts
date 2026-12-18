@@ -12,6 +12,7 @@ import { SPEECH_FILES, speechBytesMissing, speechDir, speechFile } from '../ops/
 import { RATE, fbank } from '../ops/speech/fbank.ts';
 import { segmentsOf } from '../ops/speech/vad.ts';
 import { wordsOf } from '../ops/speech/words.ts';
+import { Stretches } from '../ops/speech/transcribe.ts';
 import { ctcPath } from '../ops/speech/sense-voice.ts';
 import { parseTranscript, TRANSCRIPT_VERSION } from '../core/transcript.ts';
 
@@ -60,6 +61,41 @@ test('a long stretch of speech is cut into contiguous pieces the model can hear 
   for (let i = 1; i < segs.length; i++) assert.equal(segs[i]!.start, segs[i - 1]!.end);
   assert.ok(Math.abs(segs[0]!.end - dip * STEP) < 1e-9);
   assert.ok(segs.at(-1)!.end >= 50 - STEP);
+});
+
+test('stretches of a sound read as a stream are the samples the whole sound has there, holding one stretch at a time', async () => {
+  const whole = Float32Array.from({ length: 100_000 }, (_, i) => i);
+  let given = 0;
+  let stopped = false;
+  async function* sound() {
+    try {
+      for (let at = 0; at < whole.length; at += 3001) {
+        given = Math.min(whole.length, at + 3001);
+        yield whole.slice(at, given);
+      }
+    } finally {
+      stopped = true;
+    }
+  }
+  const s = new Stretches(sound());
+  // two stretches that touch, then one far on (what lies between is never kept), then one past the end
+  assert.deepEqual(await s.read(10, 5000), whole.slice(10, 5000));
+  assert.ok(given < 9000, 'it reads only as far as the stretch asked for');
+  assert.deepEqual(await s.read(4000, 7000), whole.slice(4000, 7000));
+  s.drop(60_000);
+  await assert.rejects(s.read(59_999, 60_100), /let go/);
+  assert.deepEqual(await s.read(60_000, 61_000), whole.slice(60_000, 61_000));
+  const held = (s as unknown as { length: number }).length;
+  assert.ok(held < 10_000, `it holds about one stretch, not the sound (${held} samples)`);
+  assert.deepEqual(await s.read(99_000, 120_000), whole.slice(99_000));
+  assert.equal((await s.read(100_000, 100_500)).length, 0);
+  await s.close();
+  // a reader that stops before the end ends the stream (on the desktop: ffmpeg is killed)
+  const early = new Stretches(sound());
+  await early.read(0, 10);
+  stopped = false;
+  await early.close();
+  assert.ok(stopped);
 });
 
 test('Chinese and Japanese become one word per character, in time order inside their segment, with punctuation on the word before', () => {

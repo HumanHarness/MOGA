@@ -213,7 +213,7 @@ export const reviewed = {
   media: {
     person: [
       'hub_import import_item update_original set_media_info link_reference relink_reference refetch_media',
-      'add_font clip_height clean interpret_media colour_hint import_package move_media delete_reference',
+      'add_font clip_height clean interpret_media colour_hint import_package move_media delete_reference set_project_colour reset_project_colour',
     ].join(' '),
     both: 'fetch_media relink_media import_file',
   },
@@ -303,7 +303,7 @@ export const prior = {
     'reference_frame list_assets get_asset list_compositions get_composition list_tokens folder_bundle',
     'package_tags list_packages list_styles list_motion used_in read_item read_tsx list_presets',
     'performance_keys tool_console_target tool_gesture_target browse list_templates get_template elements_at',
-    'still sheet preview',
+    'still sheet preview inspect_colour_config convert_colour project_colour',
   ].join(' '),
   both: [
     'render link history trail media_state read_document element_params timeline search find_silence',

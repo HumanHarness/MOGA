@@ -4399,8 +4399,10 @@ const NULL: &[Spec] = &[
 ];
 /// an adjustment (After Effects' adjustment layer): grades everything drawn before it in its container, as
 /// core/grade.ts does: `exposure` (stops), `contrast` (-1 to 1), `saturation` (0 to 2), `temperature` and `tint` (-1 to
-/// 1), a `.cube` `lut` (display values in) taken `lutMix` of the way; its `opacity` mixes the graded picture over the
-/// untouched one; `blur` softens it (a Gaussian, standard deviation in px). It covers the whole frame and has no box of
+/// 1), then on display values (0 to 1) levels (`inputBlack`, `inputWhite`, `gamma`, `outputBlack`, `outputWhite`, as
+/// After Effects' Levels), the master `curve` ([in, out] points), a `threshold` (luma at or past it white, the rest
+/// black) and a `gradientMap` (a CSS gradient whose stops luma 0 to 1 picks from), and a `.cube` `lut` (display values
+/// in) taken `lutMix` of the way; its `opacity` mixes the graded picture over the untouched one; `blur` softens it (a Gaussian, standard deviation in px). It covers the whole frame and has no box of
 /// its own, unless it holds shapes: then it changes only what is behind them (CSS backdrop-filter), through their
 /// alpha, and what is drawn after it is left alone.
 const GRADE: &[Spec] = &[
@@ -4412,6 +4414,14 @@ const GRADE: &[Spec] = &[
     p("tint", Type::Number, true, Some((-1.0, 1.0))),
     p("lut", Type::String, false, None),
     p("lutMix", Type::Number, true, Some((0.0, 1.0))),
+    p("inputBlack", Type::Number, true, Some((0.0, 1.0))),
+    p("inputWhite", Type::Number, true, Some((0.0, 1.0))),
+    p("gamma", Type::Number, true, Some((0.1, 10.0))),
+    p("outputBlack", Type::Number, true, Some((0.0, 1.0))),
+    p("outputWhite", Type::Number, true, Some((0.0, 1.0))),
+    p("curve", Type::Points, false, None),
+    p("threshold", Type::Number, true, Some((0.0, 1.0))),
+    paint("gradientMap"),
 ];
 /// an effect: the picture it takes, blurred
 const BLUR: &[Spec] = &[p("radius", Type::Number, true, Some((0.0, 1e3)))];
@@ -13376,6 +13386,34 @@ impl Node {
             lut: self.str("lut"),
             lut_mix: self.num("lutMix", t, 1.0),
             mix: self.num("opacity", t, 1.0).clamp(0.0, 1.0),
+            input_black: self.num("inputBlack", t, 0.0),
+            input_white: self.num("inputWhite", t, 1.0),
+            gamma: self.num("gamma", t, 1.0),
+            output_black: self.num("outputBlack", t, 0.0),
+            output_white: self.num("outputWhite", t, 1.0),
+            curve: match self.prop("curve") {
+                Some(Param::Fixed(Value::Points(p))) => p.iter().map(|q| [q[0], q[1]]).collect(),
+                _ => vec![],
+            },
+            threshold: self
+                .prop("threshold")
+                .is_some()
+                .then(|| self.num("threshold", t, 0.5)),
+            gradient_map: self.color("gradientMap", t).map_or(vec![], |css| {
+                if crate::paint::Gradient::is_gradient(&css) {
+                    crate::paint::Gradient::parse(&css).map_or(vec![], |g| g.stops)
+                } else {
+                    // one colour: everything becomes it
+                    crate::color(&css).map_or(vec![], |[r, g, b, a]| {
+                        let c = if a > 0.0 {
+                            [r / a, g / a, b / a, a]
+                        } else {
+                            [0.0; 4]
+                        };
+                        vec![(0.0, c), (1.0, c)]
+                    })
+                }
+            }),
         }
     }
 

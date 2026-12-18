@@ -99,6 +99,10 @@ struct Source {
     dir: Option<String>,
     /// each element the Studio can pick, by id, with the group it is in (ops/engine-preview.ts `pickable`)
     pickable: Option<JsonValue>,
+    /// the project's working colour space, BT.709's linear RGB to its own (docs/decisions/colour.md#project-colour);
+    /// absent or null on the built-in path
+    #[serde(default)]
+    working: Option<[[f64; 3]; 3]>,
     skipped: Option<String>,
     error: Option<String>,
 }
@@ -114,6 +118,7 @@ struct Compiled {
     sounds: Vec<moga_gpu::mix::Sound>,
     /// what is done to their mix as a whole (docs/decisions/media.md#loudness)
     master: moga_gpu::sounds::Master,
+    working: moga_gpu::colour::Working,
 }
 
 /// A source drawn: the engine's session holding it, with its faces and clips.
@@ -172,6 +177,7 @@ impl Compiled {
             media.set_real_time(real_time.unwrap_or(tracks));
         }
         moga_gpu::fonts::add_used(&mut session.painter, &self.faces, &self.comp.chars())?;
+        session.painter.working = self.working;
         let rate = RateIn {
             num: self.comp.rate.num,
             den: self.comp.rate.den,
@@ -468,6 +474,10 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
             .unwrap_or_else(|| "no engine source".into())
     })?;
     let files = got.files;
+    let working = match got.working {
+        Some(m) => moga_gpu::colour::Working::from_bt709(m)?,
+        None => moga_gpu::colour::Working::BT709,
+    };
     let mut compiled = format::compile_files(&entry, &|p| files.get(p).cloned());
     errors_of(&compiled)?;
     let comp = compiled.comp.take().ok_or("nothing compiled")?;
@@ -506,6 +516,7 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
             pickable: got.pickable.unwrap_or_else(|| json!({})),
             sounds,
             master,
+            working,
         },
         base,
     ))
@@ -676,7 +687,6 @@ impl Stage {
     fn play_sounds(&mut self, sounds: &[moga_gpu::mix::Sound], master: &moga_gpu::sounds::Master) {
         if self.speaker.is_none() && !sounds.is_empty() && !self.mute {
             self.speaker = Speaker::new();
-            // a machine with no output device is not asked again each load
             self.mute = self.speaker.is_none();
             if let (Some(speaker), Some(v)) = (&self.speaker, self.volume) {
                 speaker.volume(v);
@@ -1043,6 +1053,11 @@ impl GpuRenderer for Stage {
         }
         self.answer(&mut events);
         let t = self.now(frame.time(), &mut events);
+        // a machine with no output device reads no samples, and is not asked again each load
+        if self.speaker.as_ref().is_some_and(Speaker::silent) {
+            self.speaker = None;
+            self.mute = true;
+        }
         if let Some(speaker) = &self.speaker {
             // the sound plays on from where the film is now, held while paused or while exact playing is behind
             speaker.at(
@@ -1172,6 +1187,12 @@ impl GpuRenderer for Stage {
         drawn.width = w;
         drawn.height = h;
         let (prims, _) = session.painter.paint(&drawn);
+        if !self.playing
+            && let (Some(media), Some(waker)) = (&session.painter.media, &self.waker)
+        {
+            let waker = waker.clone();
+            media.redraw_when_ready(move || waker.wake());
+        }
         if self.playing
             && let Some(comp) = &session.comp
         {

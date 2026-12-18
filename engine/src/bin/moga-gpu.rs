@@ -35,6 +35,10 @@
 //! `--interpret <src>=<id>` says what a clip or picture the film names by `src` was recorded in, when its tags do not
 //! say (a colour interpretation, engine/src/colour/camera.rs, such as `slog3-sgamut3cine`); repeat it for each file.
 //!
+//! `--working <nine numbers, comma-separated>` is the project's working space (engine/src/colour.rs Working): BT.709's
+//! linear RGB to its own, a 3×3 matrix by rows (moga.json `colour.fromBt709`, ops/project-colour.ts); BT.709's unless
+//! set.
+//!
 //! `--colour srgb|p3|pq|hlg` is the colour space frames leave in (engine/src/colour.rs): sRGB 8-bit (and BT.709 video)
 //! unless set; Display P3; BT.2100 PQ or HLG (10-bit HEVC or ProRes). PNGs in any but sRGB are 16-bit, tagged with a
 //! cICP chunk.
@@ -246,6 +250,7 @@ fn run() -> Result<(), String> {
     let (mut media_root, mut media_backend) = (None::<String>, None::<String>);
     // colour interpretations (`--interpret <src>=<id>`), by src
     let mut interpretations = Vec::new();
+    let mut working = moga_gpu::colour::Working::BT709;
     let mut outside = None::<String>;
     // html/unexact: draw the frames again in reverse order and fail on any that differs
     let mut unexact = false;
@@ -292,6 +297,16 @@ fn run() -> Result<(), String> {
                 let colour = moga_gpu::colour::Source::interpret(id)
                     .ok_or_else(|| format!("--interpret: no colour interpretation {id}"))?;
                 interpretations.push((src.to_owned(), colour));
+            }
+            "--working" => {
+                let v = args.next().unwrap_or_default();
+                let n: Vec<f64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                if n.len() != 9 {
+                    return Err("--working <nine numbers, comma-separated: a 3×3 matrix by rows>".into());
+                }
+                working = moga_gpu::colour::Working::from_bt709(std::array::from_fn(|r| {
+                    std::array::from_fn(|c| n[r * 3 + c])
+                }))?;
             }
             "--outside" => outside = args.next(),
             "--unexact" => unexact = true,
@@ -424,6 +439,7 @@ fn run() -> Result<(), String> {
             .map_err(|e| format!("{frames}: {e}"))?
     };
     let mut painter = Painter::new(device_fonts && !no_device_fonts);
+    painter.working = working;
     let backend = match &media_backend {
         Some(name) => moga_gpu::media::backend(name).map_err(|e| e.to_string())?,
         None => moga_gpu::media::native(),
@@ -878,6 +894,7 @@ impl Export {
             s.keyframe = k;
         }
         s.colour = gpu.output;
+        s.working = painter.working;
         s.ten_bit = self.ten_bit;
         s.prioritize_speed = self.prioritize_speed;
         s.sound = self.sound.as_ref().map(Into::into);

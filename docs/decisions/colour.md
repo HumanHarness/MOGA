@@ -14,7 +14,8 @@ BT.2408), `engine/src/colour.wgsl` (the same on the GPU, its matrices written by
 ## 1. One working space: linear light on sRGB's primaries, unbounded
 
 <a id="working-space"></a>
-_Accepted; built._
+_Accepted; built. A project that chooses an OpenColorIO config composites on its working space's primaries instead
+(section 7); everything below holds for every project that does not, which is every project by default._
 
 Every frame is drawn into RGBA16F textures holding **linear light on BT.709 / sRGB primaries (D65), unbounded**
 (scRGB): 1.0 is SDR reference white (203 cd/m², BT.2408), a colour outside sRGB has a negative component, a highlight
@@ -357,9 +358,9 @@ curve and one camera gamut, kept with the file. What a clip is drawn as: its int
   maker's LUT. No contrast curve is added: the look a maker's own LUT gives is a `<Grade>` on top, now working on
   the clip's full range rather than on a clipped display value.
 - **Not an ACES view by default.** Only a Log or HDR clip is converted, clip by clip; the film is not put through an
-  ACES output transform, which would wash out brand colours and bring pure-white text to about 0.8. Reading arbitrary
-  `.ocio` configs and the ACES 2.0 output transforms stay out until a person needs them; then OpenColorIO's code is
-  copied in under its licence rather than added as a dependency.
+  ACES output transform, which would wash out brand colours and bring pure-white text to about 0.8. Arbitrary
+  `.ocio` configs are now read and evaluated headless by MOGA's own port of OpenColorIO's renderers
+  ([section 6](#ocio)); the ACES 2.0 output transforms are still to come, and an ACES workflow stays opt-in.
 - **Kept with the file's id.** A file's interpretation is its entry's `colour` in `library/media.json`, set by
   `interpret_media` (a linked video too), so it follows the file when it moves or is renamed. A native engine reads
   the table itself (`media::ProjectColours`, read again when the file changes), so the Studio's stage, `moga-gpu serve`
@@ -474,6 +475,177 @@ file’s preset. The Studio’s fixed Log node and the properties panel edit the
 - `logStrength` defaults to 100. Zero uses the file’s tags. Intermediate values mix the two readings in
   linear working light before grades and LUTs. Each reading of a video may require a different Y′CbCr
   range, so the engine keeps separate decoders for the two readings. With no preset, both ends coincide.
+
+## 6. Colour configurations (OpenColorIO)
+
+<a id="ocio"></a>
+_Accepted (2026-12-18, #2002); built headless in `engine/format/src/ocio/` (feature `ocio` of moga-format) and
+offered as `inspect_colour_config` and `convert_colour`. Choosing one for a project, with the working space the engine
+composites in, is section 7 (#2003); media input spaces are #2004, a layer's colour space transform #2005, display
+and view #2006, ACES 2.0 #2007 (tracking #2008)._
+
+A **colour configuration** is an OpenColorIO config (`.ocio`) with the files it names: colour spaces with their
+transforms to a scene or display reference, roles, displays with views, view transforms and looks. MOGA's built-in
+path (sections 1 to 5) stays the default and is not changed by any of this; a configuration is used only where a
+person chooses one.
+
+**One bundle, nothing else.** A config is read from a `Bundle`: its text and the files it may name, by their paths
+from its own folder. Nothing a config does reaches the machine, so the same bundle converts the same way on any
+computer, in the browser and offline:
+
+- A `FileTransform`'s `src` is looked up along the config's `search_path` (the config's folder when it has none),
+  first match wins, as OpenColorIO looks. Every candidate is a path inside the folder: an absolute path, a drive
+  letter, a URL, or a `..` that climbs out (in `src` or in a search path entry) is refused (`ocio/path-escape`), and
+  so is a link in the folder that leads outside it (Node and the native reader check the real path). `wants(config)`
+  lists the candidates, so a config beside a large folder reads only them.
+- `$NAME`, `${NAME}` and `%NAME%` take their values only from the config's own `environment:` section. MOGA never
+  reads the process's environment (`ocio/environment`): a config that relied on `$SHOT` gets a default in its
+  `environment:` or is refused.
+- A missing file (`ocio/missing-file`, naming every place it was looked for) or a LUT that does not read
+  (`ocio/lut`, with its line) fails the load. A transform or LUT kind MOGA does not evaluate does not: the spaces that
+  need it are listed `usable: false` with why, and converting through one fails with that reason
+  (`ocio/unsupported`), so a large studio config can still be inspected and its other spaces used.
+- No network, no built-in config URIs (`ocio://`), no OCIOZ archives yet.
+
+**The subset MOGA evaluates.**
+
+| part       | supported                                                                                                                                                                                                                                                                                                                      | refused, with why                                                                                                                                                                                                                             |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| profile    | `ocio_profile_version` 1 and 2.0 to 2.5                                                                                                                                                                                                                                                                                        | 2.6 and later                                                                                                                                                                                                                                 |
+| config     | colour spaces (scene and display reference, aliases, families, encodings, categories, `isdata`), roles, `inactive_colorspaces`, displays with views and `shared_views`, active displays and views, view transforms, `default_view_transform`, looks (listed)                                                                   | named transforms, viewing rules and virtual displays are read past (`ignored` in the inspection)                                                                                                                                              |
+| transforms | `MatrixTransform`, `ExponentTransform` (clamp, mirror, pass_thru), `ExponentWithLinearTransform` (linear, mirror), `LogTransform`, `LogAffineTransform`, `LogCameraTransform`, `CDLTransform` (noclamp, OpenColorIO 2's default, and asc), `RangeTransform`, `GroupTransform`, `ColorSpaceTransform`, each forward and inverse | `BuiltinTransform`, `FixedFunctionTransform`, `ExposureContrastTransform`, the grading transforms, `LookTransform`, `DisplayViewTransform`, `AllocationTransform`, inline LUT transforms; a CDL read from a file; anything that changes alpha |
+| files      | `.cube` (Iridas `DOMAIN_MIN/MAX`, Resolve `LUT_1D/3D_INPUT_RANGE` with a 1D shaper), `.spi1d`; 3D read trilinearly or tetrahedrally (`tetrahedral`, `best`); a 1D table inverted when every channel rises strictly                                                                                                             | `.clf`, `.ctf`, `.spi3d`, `.3dl`, `.csp` and the rest; a 3D table used inverted; a 1D table with flat or falling stretches used inverted                                                                                                      |
+
+Between a scene-referred and a display-referred space a conversion goes through the config's
+`default_view_transform` (else its first scene-referred one), as OpenColorIO does; a data space at either end converts
+nothing. Spaces are found by name, alias or role without regard to case.
+
+**Alpha.** No colour transform changes alpha in MOGA: a matrix, exponent or offset that would is refused. Straight
+colour is converted as it is. Premultiplied colour is divided by alpha, converted and multiplied back, because every
+transform but a matrix is non-linear; a pixel with alpha 0 keeps its colour, as nothing can be divided out of it.
+
+**Fingerprint.** `Config::fingerprint` is XXH3-128 of the evaluation's own version (`moga-ocio-cpu 1`, raised when an
+op's arithmetic changes), the config's bytes, and each file the config uses with its path in the bundle; a file in
+the folder that it does not use changes nothing. A `Processor`'s fingerprint adds the two spaces' own names, so a
+frame cached under it is let go of when the config, any LUT it uses, or either end changes, whatever the file names
+and dates say.
+
+**How MOGA evaluates it, and why not the `ocio` crate at run time.** The subset is MOGA's own Rust in moga-format,
+whose arithmetic (constants, clamps, order of operations) follows OpenColorIO's CPU renderers as the BSD-3-Clause
+`ocio` crate ports them, with their copyright notices kept in `ops.rs` and credited in the Studio's licences. The
+crate itself stays a dev-dependency of the engine only (section 5):
+
+- Wasm and the bundle: the crate reads LUTs with `std::fs` and context variables from the process environment, and has
+  no way to be handed files from memory, so in the browser a config with a LUT does not load, and on a computer a
+  config could reach past its bundle.
+- Size: the crate built for `wasm32` with `opt-level = "s"` and LTO, reading one config and running one processor, is
+  3.03 MB; the subset adds 0.39 MB to the Node compiler Wasm (4.31 to 4.70 MB, before `wasm-bindgen`).
+- GPU: each op of the subset is a few lines of WGSL, to be written from the same Rust constants as camera Log's
+  curves are (`camera::wgsl`), so the CPU and the GPU keep one source when #2004 to #2006 draw with it.
+- The ACES 2.0 output transforms (#2007) need OpenColorIO's fixed functions: they are ported into this module the same
+  way, or this choice is measured again then.
+
+**Checked against OpenColorIO itself** (`cargo test` in engine/format, `test/colour-config.test.ts` through the
+registry). The fixture `engine/fixture/ocio/mini-v1` is a small versioned config with a 9-point 3D `.cube` and a
+64-entry `.spi1d` under a search path given by an environment variable of its own; `engine/fixture/ocio/reference.py`
+ran PyOpenColorIO 2.6.0 (Linux wheel, `OPTIMIZATION_NONE`, 32-bit float) on 15 colours (grey, black, white, 4 and 16
+above white, primaries, saturated colours, colours with negative parts, a skin tone, near black) through 21
+conversions covering every kind of transform both ways, the view transform's tetrahedral and trilinear 3D table, and
+names, aliases and roles, and pinned the files' SHA-256. All 300 colours land within 6e-8 (relative, below 1
+absolute) of OpenColorIO's; the tests allow 1e-6 for another platform's maths library. The one conversion MOGA
+refuses, `sRGB Display` to `Film Log`, needs the 3D table inverted. OpenColorIO's own default processor (fast powers
+and logarithms, its inverse 3D table) lands up to 1.3e-2 from its exact figures on these colours, mostly in that
+inverse. Premultiplied colour at alpha 0.5 and 0.125 matches the straight figures within 4e-6. A hue sweep over ten
+stops around grey (36 864 colours, ACEScg to sRGB Display through the tetrahedral view) lands within 1.8e-7 of
+OpenColorIO's.
+
+## 7. A project's colour configuration and working space
+
+<a id="project-colour"></a>
+_Accepted (2026-12-18, #2003); built. Operations `project_colour`, `set_project_colour`, `reset_project_colour`
+(`ops/project-colour.ts`); the Studio's 工程设置 → 色彩管理 (`studio/features/project-colour.tsx`)._
+
+A project uses MOGA's built-in colour management (sections 1 to 5) until someone chooses an OpenColorIO config for
+it. Nothing is written for the built-in path: a project without `colour` in its moga.json draws exactly as before,
+and opening, rendering or syncing it never adds one.
+
+**What the project keeps.**
+
+```text
+media/colour/<folder>/      the config and every file it uses, copied whole from the folder chosen
+moga.json colour            { config: "media/colour/<folder>/config.ocio", working: "ACEScg",
+                              fromBt709: [[…], […], […]] }   BT.709 linear RGB → the working space's, by rows
+```
+
+- The copy makes the project portable: it opens, renders and exports the same on a clean computer, offline, from a
+  project package, a cloud save or a live copy, whatever was installed where the config came from. Paths in
+  moga.json are from the project's folder. Choosing another config replaces the copy; `reset_project_colour`
+  removes the setting and the copy and leaves media, their colour interpretations and every element's own edits as
+  they are.
+- The matrix is kept beside the name so every engine draws the same without reading the config: the native engine,
+  the web version's and the Hub's (whose Worker has no OCIO code) all take `fromBt709` alone. `project_colour`
+  evaluates the copy again and says `ocio/stale` when the config no longer gives that matrix (edited by hand, or
+  synced without its moga.json), with choosing the space again as the recovery.
+- A copy that no longer reads (a file deleted, or still on its way from another device) is reported by
+  `project_colour` as `problem` with a `recovery` (copy the config in again, or go back to built-in), never thrown;
+  the engines keep drawing with the stored matrix meanwhile.
+- The Studio picks the config's folder with the system's picker on the desktop (MOGA copies from the path) and the
+  browser's in the web version, which sends the folder's config, LUT and CDL files (`set_project_colour { files,
+  name }`). Where nothing can ask (Linux, a MOGA on another computer) the path is typed.
+
+**The working space.** It must be scene-referred, not data, and linear light: the config's conversion from it to the
+reference is checked on probe colours to be a 3×3 matrix within 2e-5 (`ocio/not-working` otherwise, naming why).
+The config ties it to MOGA's linear BT.709 through its `aces_interchange` role (ACES2065-1, OpenColorIO 2's
+convention): ACES AP0 to XYZ is OpenColorIO's own `UTILITY - ACES-AP0_to_CIE-XYZ-D65_BFD` (Bradford to D65), XYZ to
+BT.709 the BT.709 primaries. A config without that role cannot tie its spaces to MOGA's colours
+(`ocio/no-anchor`); its spaces are still listed with why. The default is the working space chosen before, else
+the config's `scene_linear` role. Code: `engine/format/src/ocio/working.rs`.
+
+<a id="working-space-ocio"></a>
+**The engine composites, grades and blends on the working space's primaries.** This is the industry's practice (Nuke,
+Resolve's colour-managed timelines, ACES pipelines): a multiply, a screen, a saturation change or a blur in ACEScg is
+the one a colourist expects there, and the same in every application that shares the config. The textures still hold
+linear light, unbounded, premultiplied, with 1.0 at reference white; only the primaries change.
+`engine/src/colour.rs` `Working` carries the matrix both ways; a matrix within 1e-5 of identity is BT.709 itself, and
+every shader skips the conversion then, so a project on the built-in path or on a config whose working space is
+linear Rec.709 draws bit for bit as before (`engine/src/gpu/working_tests.rs`).
+
+How each kind of content enters the working space:
+
+| content                                                               | how it enters                                                                                                                                                                                                                                                    |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| authored colours (CSS, tokens, fills, strokes, gradients, the ground) | sRGB-encoded, linearised as section 1 says, then BT.709 linear → working by the matrix                                                                                                                                                                           |
+| text                                                                  | its fill colour as above; glyph coverage is shaped in display-encoded BT.709, as before, then converted in                                                                                                                                                       |
+| pictures and video                                                    | decoded to BT.709 linear from their own tags or colour interpretation (sections 2 and 5), then → working; a per-media input colour space from the config is #2004                                                                                                |
+| alpha                                                                 | never changed: the matrix is linear, so premultiplied colour converts as it is                                                                                                                                                                                   |
+| grades (section 4)                                                    | work on working values; luminance (saturation, luma masks) is BT.709's weights on the colour converted back to BT.709; a LUT, which is authored for display-encoded BT.709, and a grade's opacity mix in display encoding convert out and back around themselves |
+| blending (section 3)                                                  | linear blends happen on working values; a composition set to blend in sRGB converts to display-encoded BT.709, blends and converts back                                                                                                                          |
+| blurs, shadows, glows                                                 | on working values, linear in light as before                                                                                                                                                                                                                     |
+| displacement maps                                                     | read as display-encoded BT.709 values, as before                                                                                                                                                                                                                 |
+
+**Out of the working space.** The output's matrix (section 2) is composed with working → BT.709, so a render's
+`colour` (sRGB, Display P3, BT.2020 PQ/HLG…) is what it was: the working space changes where compositing happens, not
+what a frame is delivered as. The preview window shows the same pixels the export writes for the same output space.
+Preview display settings (which display and view the window shows, #2006) stay the computer's own and are never
+written into the project; export intent (the render's output space) stays the render's. The 8-bit sRGB fast path is
+used only when the working space is BT.709.
+
+**Every engine is told.** A protocol request `{ op: "working", fromBt709 }` sets the painter's working space
+(`engine/src/protocol.rs`), sent by the server's engine session, the stage, the web version and still/video renders
+(`--working` on `moga-gpu`) from moga.json (`ops/project-working.ts`). A baked frame's cache key includes the matrix
+when it is not BT.709, so frames drawn in one working space are never reused in another; the video encoder's
+conversion is made again when its working space changes.
+
+**Sync, packages and older MOGA.** The copy is media bytes: live copies get it lazily like any media and fetch the
+config's files when `project_colour` reads it; cloud saves keep it; a project package carries only the folder in use.
+`set_project_colour` and `reset_project_colour` are project writes for review and sync. A MOGA from before this
+ignores moga.json `colour` and composites in BT.709 (normal blends of colours inside sRGB look the same; multiply,
+screen, saturation and other primaries-dependent steps differ), syncs `media/colour/` as ordinary files, and refuses
+to open a project package that carries a config (its file types were not allowed in packages before).
+
+**Selections that depend on the config.** No input, view or CST selection exists yet; each of #2004 to #2006 adds its
+own check that `set_project_colour` runs before it replaces a config, so a change that would leave one invalid is
+refused with the selections it breaks, before anything is written.
 
 ## Backlog (in order)
 

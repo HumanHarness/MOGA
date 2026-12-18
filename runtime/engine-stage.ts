@@ -15,7 +15,7 @@ import { onFrame, picks, type Box, type Outline } from './region.ts';
 import { nearestOver } from '../core/near.ts';
 import { pickAnswer, type Under } from '../core/pick-under.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
-import { colourChanges } from './engine-colours.ts';
+import { colourChanges, workingChange } from './engine-colours.ts';
 import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
 
 type Pick = { scene: string; layer: string };
@@ -243,6 +243,7 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
     error?: string;
     pickable?: Record<string, string>;
     colours?: Record<string, string>;
+    working?: number[][] | null;
   };
   if (!gen()) return false;
   if (!got.entry || !got.files) throw new Error(got.skipped ?? got.error ?? 'no engine source');
@@ -252,6 +253,8 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
   // A later version can finish loading while this one still waits for its fonts.
   if (!gen()) return false;
   for (const req of colourChanges(e, got.colours ?? {})) await e.ask(req);
+  const working = workingChange(e, got.working ?? null);
+  if (working) await e.ask(working);
   const editable = await compile(e, got.entry, got.files);
   if (!gen()) return false;
   untuned = s.tune ? null : { entry: got.entry, files: got.files, editable };

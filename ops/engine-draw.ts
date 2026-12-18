@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process';
 import { Effect } from 'effect';
 import { ENCODE_DEFAULTS } from './encode.ts';
 import { engineCommand, engineEncodeArgs, hasPages } from './engine-render.ts';
+import { projectWorking } from './project-working.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { heardFor, type PlacedSound } from '../core/sound-track.ts';
 import { soundReport, type SoundMaster } from '../core/sound-track.ts';
@@ -84,6 +85,12 @@ function runsOf(frames: number[]): { from: number; to: number; step: number }[] 
 }
 
 /** PNGs of these frames of a TSX composition, named as the renderer names stills (f00012.png). */
+/** The project's working space for moga-gpu (`--working`, ops/project-colour.ts), or nothing for BT.709's. */
+function workingArgs(dir: string): string[] {
+  const m = projectWorking(dir);
+  return m ? ['--working', m.flat().join(',')] : [];
+}
+
 export async function engineStills(dir: string, rel: string, frames: number[], o: { theme?: Theme; outDir: string; transparent?: boolean }): Promise<Still[]> {
   const file = path.join(dir, rel);
   const { fps, pages } = await formatOf(file);
@@ -109,6 +116,7 @@ export async function engineStills(dir: string, rel: string, frames: number[], o
           '--out',
           tmp,
           ...(o.transparent ? ['--no-ground'] : []),
+          ...workingArgs(dir),
         ],
         pages,
         dir,
@@ -165,6 +173,7 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
         '--encoder',
         'auto',
         ...engineEncodeArgs(e, o.fast),
+        ...workingArgs(dir),
       ],
       f.pages,
       dir,

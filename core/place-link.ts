@@ -27,7 +27,7 @@ export const comparisonSchema = {
         type: 'string',
         pattern: '^\\S(?:.*\\S)?$',
         maxLength: 120,
-        description: 'TSX project branch from fork_branch. Give its version from read_branch, or omit version to pin its head.',
+        description: 'TSX project branch, as search kind branch lists them. Give a version it retained, or omit version to pin its head.',
       },
       version: {
         type: 'string',

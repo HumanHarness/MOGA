@@ -16,7 +16,8 @@ import { ENCODE_DEFAULTS } from '../../ops/encode.ts';
 import { sourceFiles } from '../../ops/engine-preview.ts';
 import type { Target } from '../../ops/project.ts';
 import { tsxTarget } from '../../ops/tsx-target.ts';
-import { colourChanges } from '../../runtime/engine-colours.ts';
+import { colourChanges, workingChange } from '../../runtime/engine-colours.ts';
+import { projectWorking } from '../../ops/project-working.ts';
 import { mediabunnyFrom } from '../../runtime/engine-media.ts';
 import { exportFilm } from '../../runtime/engine-export.ts';
 import { serveEngine, type DrawPages, type EngineServer, type Meta, type PlayEvent, type ProjectFiles } from '../../runtime/engine-serve.ts';
@@ -168,6 +169,8 @@ async function loaded(project: string, rel: string): Promise<{ e: EngineServer; 
   for (const text of Object.values(src.files)) for (const ch of text) chars.add(ch.codePointAt(0)!);
   await addFonts(e, project, chars);
   for (const req of colourChanges(e, colourTable(project))) await e.ask(req);
+  const working = workingChange(e, projectWorking(project));
+  if (working) await e.ask(working);
   const checked = (await e.ask({ op: 'load', entry: src.entry, files: src.files })).answer as {
     diagnostics: { severity: string; line: number; column: number; message: string }[];
   };

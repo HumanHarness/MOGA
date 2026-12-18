@@ -1,19 +1,20 @@
-// One admission queue for every project's proxies in this process. A job owns its slot until its last
-// subprocess has closed and temporary files are gone. A fallback waiting for software gives its slot back.
+// One admission queue for the heavy work beside drawing in this process: every project's proxies, and transcriptions
+// (holdPlace, #2011). A job owns its slot until its last subprocess has closed and temporary files are gone. A fallback
+// waiting for software gives its slot back.
 import fs from 'node:fs';
 import os from 'node:os';
 import { Effect, Exit } from 'effect';
 import { log, logError } from '../core/log.ts';
 import { MIB } from './disk-budget.ts';
-import { holdProxyMemory } from './memory-lease.ts';
+import { holdMemory } from './memory-lease.ts';
 import type { ProxyControl, ProxyDemand, ProxyWork } from './proxy-work.ts';
 import { RenderError, type JobRunner, type Job, type JobProgress, type JobStage, type QueueReason } from './render-jobs.ts';
 import { rendering } from './render-outputs.ts';
 
 type Request = {
-  id: string;
-  owner: JobRunner;
-  work: ProxyWork;
+  work: Pick<ProxyWork, 'dir' | 'src' | 'manual'>;
+  /** GiB it holds of the drawing pool while it runs. */
+  gib: number;
   since: number;
   software: boolean;
   ready?: () => void;
@@ -22,7 +23,12 @@ type Request = {
   stage?: JobStage;
   reason?: QueueReason;
 };
-const requests = new Map<string, Request>();
+type ProxyRequest = Request & { id: string; owner: JobRunner; work: ProxyWork };
+/** 4K decode surfaces and filters: about 40 YUV420 frames at 4K. */
+const PROXY_GIB = 0.5;
+const requests = new Map<string, ProxyRequest>();
+/** Work that is no proxy (holdPlace), waiting or running. */
+const others = new Set<Request>();
 const stopped = new Set<string>();
 const windows = new Map<string, { dir: string; demand: ProxyDemand; updated: number }>();
 let seq = 0;
@@ -30,7 +36,7 @@ let seq = 0;
 /** Only a window's latest demand counts. Don't start or stop work on each playhead update. */
 export function proxyDemand(dir: string, demand: ProxyDemand): void {
   windows.set(JSON.stringify([dir, demand.window]), { dir, demand, updated: Date.now() });
-  if (requests.size) wake();
+  if (requests.size || others.size) wake();
 }
 
 function priorities(now: number) {
@@ -79,9 +85,10 @@ function wake() {
 function admit() {
   scheduled = false;
   clearTimeout(retry);
-  const waiting = [...requests.values()].filter((r) => r.ready);
+  const all = [...requests.values(), ...others];
+  const waiting = all.filter((r) => r.ready);
   if (!waiting.length) return;
-  const running = [...requests.values()].filter((r) => r.release);
+  const running = all.filter((r) => r.release);
   const { busy, playing, late, rank } = priorities(Date.now());
   const cpus = os.availableParallelism();
   const disk = new Map<string, number>();
@@ -94,7 +101,8 @@ function admit() {
     // Leave CPU time for the Studio and the OS alongside two decode/filter threads per job.
     if (cpus < 4 && running.length) return 'cpu';
     const { dir } = request.work;
-    if (!disk.has(dir)) {
+    const proxy = !others.has(request);
+    if (proxy && !disk.has(dir)) {
       try {
         const { bavail, bsize } = fs.statfsSync(dir);
         disk.set(dir, bavail * bsize);
@@ -103,8 +111,10 @@ function admit() {
       }
     }
     // Keep 256 MiB free per writer even for a short proxy. The footage cache sets the long-term cap.
-    if ((disk.get(dir) ?? Infinity) < (running.length + 1) * 256 * MIB) return 'disk';
-    if (!memoryFull) request.release = holdProxyMemory();
+    if (proxy && (disk.get(dir) ?? Infinity) < (running.length + 1) * 256 * MIB) return 'disk';
+    if (!memoryFull) request.release = holdMemory(request.gib);
+    // Asked for by a person and with nothing else to wait on, it goes on as a render's first page does.
+    if (!request.release && !proxy && !running.length) request.release = () => {};
     if (!request.release) {
       memoryFull = true;
       return 'memory';
@@ -149,7 +159,7 @@ function waitForSlot(request: Request, signal: AbortSignal) {
   });
 }
 
-async function execute(request: Request, signal: AbortSignal) {
+async function execute(request: ProxyRequest, signal: AbortSignal) {
   await waitForSlot(request, signal);
   signal.throwIfAborted();
   let last = -Infinity;
@@ -198,7 +208,7 @@ async function execute(request: Request, signal: AbortSignal) {
   }
 }
 
-function program(request: Request, report: JobProgress) {
+function program(request: ProxyRequest, report: JobProgress) {
   return Effect.scoped(
     Effect.gen(function* () {
       const running = yield* Effect.acquireRelease(
@@ -228,6 +238,33 @@ function program(request: Request, report: JobProgress) {
   );
 }
 
+/** A place in the queue for other heavy work a person asked for, beside the proxies: it waits for what a proxy made by
+ * hand waits for (a render, a gesture, a free slot), told why through `queued`. Resolves with the function that gives
+ * the place back. */
+export async function holdPlace(o: { gib: number; signal: AbortSignal; queued?: (why: QueueReason) => void }): Promise<() => void> {
+  const request: Request = {
+    work: { dir: '', src: '', manual: true },
+    gib: o.gib,
+    since: Date.now(),
+    software: false,
+    report: (_done, _total, _stage, why) => why && o.queued?.(why),
+  };
+  others.add(request);
+  const leave = () => {
+    if (!others.delete(request)) return;
+    request.release?.();
+    wake();
+  };
+  try {
+    await waitForSlot(request, o.signal);
+    o.signal.throwIfAborted();
+  } catch (e) {
+    leave();
+    throw e;
+  }
+  return leave;
+}
+
 /** Manual creation retries even a previously cancelled or failed version. Ordinary prefetch leaves it alone. */
 export function queueProxy(runner: JobRunner, work: ProxyWork): Job | undefined {
   const shared = requests.get(work.key);
@@ -240,7 +277,7 @@ export function queueProxy(runner: JobRunner, work: ProxyWork): Job | undefined 
   }
   if (!work.manual && stopped.has(work.key)) return;
   const id = `proxy-${++seq}`;
-  const request: Request = { id, owner: runner, work, since: Date.now(), software: false };
+  const request: ProxyRequest = { id, owner: runner, work, gib: PROXY_GIB, since: Date.now(), software: false };
   requests.set(work.key, request);
   const input = { src: work.src, size: work.size, format: work.format };
   log('info', 'proxy.queued', { data: { job: id, ...input } });

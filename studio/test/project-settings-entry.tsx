@@ -20,6 +20,8 @@ focusScope(editor);
 
 const transport = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
+  // the colour section reads the project's colour management as the dialog opens: built-in, at once
+  if (String(url).endsWith('/api/ops/project_colour')) return Response.json({ ok: true, result: { mode: 'built-in' } });
   const match = String(url).match(/\/p\/([^/]+)\/api\/ops\/(project_settings|rename_project)$/);
   if (!match) return transport(url, init);
   const input = JSON.parse(String(init?.body));

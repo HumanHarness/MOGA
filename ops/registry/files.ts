@@ -22,6 +22,7 @@ import { TSX_OPERATIONS } from './tsx.ts';
 import { CAMERA_OPERATIONS } from './tsx-camera.ts';
 import { CAMERA_MOVE_OPERATIONS } from './tsx-camera-moves.ts';
 import { SPEED_OPERATIONS } from './tsx-speed.ts';
+import { COLOUR_CONFIG_OPERATIONS } from './colour-config.ts';
 
 /** The library's rows for compositions written in TSX (browse). */
 export { tsxRows } from './tsx.ts';
@@ -88,6 +89,7 @@ export const FILE_OPERATIONS: Operation[] = [
       return { media: `media:${id}`, path: at, ...looksLog(measured), measured, ...(colour ? { colour } : {}), ...(maker ? { maker } : {}), candidates };
     },
   }),
+  ...COLOUR_CONFIG_OPERATIONS,
   {
     name: 'find_media',
     fr: 'FR1',

@@ -20,27 +20,48 @@ const SPLIT_SPAN = 8;
 
 export type Segment = { start: number; end: number };
 
-/** Speech probability per window of WINDOW samples. */
-export async function speechScores(samples: Float32Array, model: Uint8Array, o: { ort?: Ort; signal?: AbortSignal } = {}): Promise<Float32Array> {
+/** Speech probability per window of WINDOW samples of a sound read as a stream (a trailing part window is not scored),
+ * and how many samples the sound had. Only the scores are kept (4 bytes per 32 ms), so a long sound takes the memory a
+ * short one does. */
+export async function speechScores(
+  sound: AsyncIterable<Float32Array>,
+  model: Uint8Array,
+  o: { ort?: Ort; signal?: AbortSignal } = {},
+): Promise<{ scores: Float32Array; samples: number }> {
   const ort = o.ort ?? (await onnx());
   const session: InferenceSession = await ort.InferenceSession.create(model, { executionProviders: ['wasm'] });
   try {
-    const windows = Math.floor(samples.length / WINDOW);
-    const out = new Float32Array(windows);
+    let out = new Float32Array(4096);
+    let windows = 0;
+    let samples = 0;
     let state: Tensor = new ort.Tensor('float32', new Float32Array(2 * 128), [2, 1, 128]);
     const sr = new ort.Tensor('int64', BigInt64Array.from([BigInt(RATE)]), []);
+    // CONTEXT samples before the window (silence before the first), then the window as it fills
     const input = new Float32Array(CONTEXT + WINDOW);
-    for (let w = 0; w < windows; w++) {
-      if (w % 500 === 0) o.signal?.throwIfAborted();
-      const at = w * WINDOW;
-      input.fill(0, 0, CONTEXT);
-      if (at >= CONTEXT) input.set(samples.subarray(at - CONTEXT, at), 0);
-      input.set(samples.subarray(at, at + WINDOW), CONTEXT);
-      const r = await session.run({ input: new ort.Tensor('float32', input.slice(), [1, CONTEXT + WINDOW]), state, sr });
-      out[w] = (r.output!.data as Float32Array)[0]!;
-      state = r.stateN!;
+    let filled = 0;
+    for await (const chunk of sound) {
+      samples += chunk.length;
+      for (let at = 0; at < chunk.length;) {
+        const take = Math.min(WINDOW - filled, chunk.length - at);
+        input.set(chunk.subarray(at, at + take), CONTEXT + filled);
+        filled += take;
+        at += take;
+        if (filled < WINDOW) break;
+        if (windows % 500 === 0) o.signal?.throwIfAborted();
+        const r = await session.run({ input: new ort.Tensor('float32', input.slice(), [1, CONTEXT + WINDOW]), state, sr });
+        if (windows === out.length) {
+          const grown = new Float32Array(out.length * 2);
+          grown.set(out);
+          out = grown;
+        }
+        out[windows++] = (r.output!.data as Float32Array)[0]!;
+        state = r.stateN!;
+        // the window's last CONTEXT samples are the next one's context
+        input.copyWithin(0, WINDOW, WINDOW + CONTEXT);
+        filled = 0;
+      }
     }
-    return out;
+    return { scores: out.slice(0, windows), samples };
   } finally {
     await session.release();
   }

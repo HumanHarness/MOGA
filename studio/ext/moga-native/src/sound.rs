@@ -22,6 +22,7 @@
 //! ([`PREROLL`]) before, so a filter's ring and a compressor's release are as the whole mix has them.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -94,6 +95,8 @@ struct Cache {
 struct Shared {
     state: Mutex<State>,
     cache: Mutex<Cache>,
+    /// no output device could be opened: nothing plays
+    silent: AtomicBool,
 }
 
 /// The stage's sound: the sound card's stream and the thread reading samples, both ended when it drops.
@@ -104,7 +107,9 @@ pub struct Speaker {
 }
 
 impl Speaker {
-    /// The default output device's stream, or None where there is none (a machine with no sound card).
+    /// The default output device's stream. The device opens on the stream's own thread and is not waited for (it takes
+    /// tens of milliseconds, and the stage draws on the thread that calls this): it plays from where the film is once
+    /// open, and [`silent`](Self::silent) says when there is none (a machine with no sound card).
     pub fn new() -> Option<Self> {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
@@ -112,32 +117,28 @@ impl Speaker {
                 ..State::default()
             }),
             cache: Mutex::new(Cache::default()),
+            silent: AtomicBool::new(false),
         });
         let (nudge, nudged) = channel::<()>();
-        let (ready, readied) = channel::<bool>();
         // the stream stays on the thread that made it (not every platform's stream may move between threads)
         let (stop, stopped) = channel::<()>();
         let played = shared.clone();
         std::thread::Builder::new()
             .name("moga-stage-sound".into())
             .spawn(move || {
-                let stream = match open(played) {
+                let stream = match open(played.clone()) {
                     Ok(stream) => stream,
                     Err(e) => {
                         log::info!("stage sound: no output: {e}");
-                        let _ = ready.send(false);
+                        played.silent.store(true, Ordering::Relaxed);
                         return;
                     }
                 };
-                let _ = ready.send(true);
                 // held until the speaker drops
                 let _ = stopped.recv();
                 drop(stream);
             })
             .ok()?;
-        if !readied.recv().unwrap_or(false) {
-            return None;
-        }
         let read = shared.clone();
         std::thread::Builder::new()
             .name("moga-stage-sound-read".into())
@@ -148,6 +149,11 @@ impl Speaker {
             })
             .ok()?;
         Some(Self { shared, nudge })
+    }
+
+    /// Whether no output device could be opened (false while it opens).
+    pub fn silent(&self) -> bool {
+        self.shared.silent.load(Ordering::Relaxed)
     }
 
     /// What plays: `sounds` (as the server's `/api/engine-source` lists them), their samples read from `origin`.
@@ -993,6 +999,7 @@ mod tests {
                 frames: HashMap::from([(url.clone(), Some(PER_WIN))]),
                 windows: HashMap::from([((0, 0), Arc::new(vec![1f32; PER_WIN * CHANNELS]))]),
             }),
+            silent: AtomicBool::new(false),
         };
         let mut mixer = Mixer::new(RATE as f64);
         let buffer = 480; // 10 ms
@@ -1111,6 +1118,7 @@ mod tests {
                 ..State::default()
             }),
             cache: Mutex::new(Cache::default()),
+            silent: AtomicBool::new(false),
         });
         let (nudge, nudged) = channel::<()>();
         let read = shared.clone();

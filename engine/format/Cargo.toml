@@ -11,8 +11,11 @@ crate-type = ["rlib", "cdylib"]
 [features]
 # compile to `Comp` and sample frames (format.rs and what it needs): what moga-gpu draws. The Wasm for TypeScript
 # leaves it out for now (scripts/format-wasm.ts), as it only reads, prints and checks.
-default = ["compile"]
+default = ["compile", "ocio"]
 compile = ["dep:kurbo", "dep:color", "dep:naga", "dep:i_overlay"]
+# OpenColorIO configurations read, checked and evaluated on the CPU (src/ocio/, docs/decisions/colour.md#ocio): a config
+# with the files it names, as one portable bundle; no file system, environment or network of its own
+ocio = ["dep:saphyr", "dep:xxhash-rust"]
 # the JavaScript bindings (tree, print, check) the Wasm for TypeScript exports: never in moga-gpu's own Wasm
 wasm = ["dep:wasm-bindgen"]
 
@@ -29,6 +32,13 @@ kurbo = { version = "0.13", optional = true }
 color = { version = "0.3", optional = true }
 naga = { version = "29", features = ["glsl-in", "wgsl-out"], optional = true }
 i_overlay = { version = "9.3", optional = true }
+# ocio: the configs' YAML (tags such as `!<MatrixTransform>` kept) and the fingerprint of a config with its files
+saphyr = { version = "0.4.1", optional = true }
+xxhash-rust = { version = "0.8", features = ["xxh3"], optional = true }
+
+[dev-dependencies]
+# the ocio tests check the fixture is the one engine/fixture/ocio/reference.py hashed
+sha2 = "0.10"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = { version = "0.2", optional = true }
