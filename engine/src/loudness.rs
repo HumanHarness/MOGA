@@ -18,6 +18,7 @@
 use crate::mix::{CHANNELS, RATE};
 use ebur128::{EbuR128, Mode};
 use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
 
 /// What [`measure`] found: loudness in LUFS, its range in LU, the true peak in dBTP. A silent mix measures `None`
 /// (minus infinity) for every loudness.
@@ -215,102 +216,177 @@ fn phases() -> [[f32; TAPS]; OVER] {
     out
 }
 
-/// Each frame's peak, the louder channel's, between it and the frame before as the signal 4× oversampled shows it.
-fn peaks(pcm: &[f32]) -> Vec<f32> {
-    let frames = pcm.len() / CHANNELS;
-    let phases = phases();
-    let at = |i: isize, c: usize| {
-        if i < 0 || i as usize >= frames {
-            0.0
-        } else {
-            pcm[i as usize * CHANNELS + c]
-        }
-    };
-    let mut out = vec![0f32; frames];
-    let half = TAPS as isize / 2 - 1;
-    for (n, peak) in out.iter_mut().enumerate() {
-        let mut m = 0f32;
-        for c in 0..CHANNELS {
-            m = m.max(at(n as isize, c).abs());
-            // the points between frame n − 1 and n
-            for phase in &phases[1..] {
-                let mut v = 0f32;
-                for (k, w) in phase.iter().enumerate() {
-                    v += w * at(n as isize - 1 - half + k as isize, c);
-                }
-                m = m.max(v.abs());
-            }
-        }
-        *peak = m;
-    }
-    out
+/// A look-ahead limiter that holds a stereo signal's true peak under a ceiling, a frame at a time, so the export
+/// ([`limit`]) and a player limit the same samples the same way. Its gain comes down over the look-ahead before a peak
+/// and recovers over the release after it, the same on both channels.
+///
+/// For each frame the gain it needs is worked out from the signal 4× oversampled (the points on either side of it);
+/// the least of those over the look-ahead behind it is averaged over the look-ahead in front, so every average that
+/// reaches a frame's need is taken with it in its window: the gain at a frame is never above what it needs, and it
+/// falls in a straight line over the look-ahead rather than at once. Each frame comes out [`Limiter::delay`] frames
+/// after it went in.
+pub struct Limiter {
+    top: f32,
+    ahead: usize,
+    /// how much of the way back up the gain is left after a frame
+    recover: f32,
+    phases: [[f32; TAPS]; OVER],
+    /// the last frames in, for the interpolator, the newest last
+    taps: VecDeque<[f32; CHANNELS]>,
+    /// frames in, waiting to be put out
+    held: VecDeque<[f32; CHANNELS]>,
+    /// the last peak found, for the next frame's need
+    peak: Option<f32>,
+    /// needs not yet put out, the oldest first, as many as `held` less what the interpolator still waits for
+    needs: VecDeque<f32>,
+    /// the least need over the look-ahead: (frame, need), rising
+    least: VecDeque<(u64, f32)>,
+    /// the least needs whose average is the gain, the oldest first, and their sum
+    window: VecDeque<f32>,
+    sum: f64,
+    /// frames whose need is known
+    known: u64,
+    gain: f32,
+    /// the lowest gain yet
+    pub deepest: f32,
 }
 
-/// Holds the true peak of `pcm` (stereo at [`RATE`], interleaved) under `ceiling` dBTP, in place, by a gain that comes
-/// down over `lookahead` ms before a peak and recovers over `release` ms after it, the same on both channels. Answers
-/// the deepest it went, in dB (0 when nothing reached the ceiling).
-pub fn limit(pcm: &mut [f32], ceiling: f64, lookahead: f64, release: f64) -> f64 {
-    let frames = pcm.len() / CHANNELS;
-    // the interpolator's ripple and the gain moving under it: aim a tenth of a dB under the ceiling
-    let top = 10f64.powf((ceiling - 0.1) / 20.0) as f32;
-    let found = peaks(pcm);
-    // a frame's peaks are the points on either side of it, which its gain scales with its neighbours'
-    let need: Vec<f32> = (0..frames)
-        .map(|n| {
-            let p = found[n].max(found.get(n + 1).copied().unwrap_or(0.0));
-            if p > top { top / p } else { 1.0 }
-        })
-        .collect();
-    if need.iter().all(|&g| g >= 1.0) {
-        return 0.0;
-    }
-    let ahead = ((lookahead / 1000.0 * RATE as f64).round() as usize).max(1);
-    // the least gain needed over the frames [n − ahead, n]
-    let mut least = vec![1f32; frames];
-    let mut window: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
-    for n in 0..frames {
-        while window.back().is_some_and(|&k| need[k] >= need[n]) {
-            window.pop_back();
+impl Limiter {
+    /// Limits to `ceiling` dBTP, looking `lookahead` ms ahead, recovering over `release` ms.
+    pub fn new(ceiling: f64, lookahead: f64, release: f64) -> Limiter {
+        let ahead = ((lookahead / 1000.0 * RATE as f64).round() as usize).max(1);
+        Limiter {
+            // the interpolator's ripple and the gain moving under it: aim a tenth of a dB under the ceiling
+            top: 10f64.powf((ceiling - 0.1) / 20.0) as f32,
+            ahead,
+            recover: (-1.0 / (release / 1000.0 * RATE as f64)).exp() as f32,
+            phases: phases(),
+            taps: VecDeque::from(vec![[0.0; CHANNELS]; TAPS]),
+            held: VecDeque::new(),
+            peak: None,
+            needs: VecDeque::new(),
+            least: VecDeque::new(),
+            window: VecDeque::from(vec![1.0; ahead + 1]),
+            sum: (ahead + 1) as f64,
+            known: 0,
+            gain: 1.0,
+            deepest: 1.0,
         }
-        window.push_back(n);
-        if window[0] + ahead < n {
-            window.pop_front();
-        }
-        least[n] = need[window[0]];
     }
-    // averaged over [n, n + ahead]: every one of those windows holds frame n, so the gain at n is never above its need,
-    // and it moves down in a straight line over the look-ahead rather than at once
-    let mut gain = vec![1f32; frames];
-    let span = ahead + 1;
-    let mut sum: f64 = (0..span)
-        .map(|k| if k < frames { least[k] as f64 } else { 1.0 })
-        .sum();
-    for n in 0..frames {
-        gain[n] = (sum / span as f64) as f32;
-        sum -= least[n] as f64;
-        sum += if n + span < frames {
-            least[n + span] as f64
+
+    /// Frames between one going in and coming out: the look-ahead and half the interpolator.
+    pub fn delay(&self) -> usize {
+        self.ahead + TAPS / 2
+    }
+
+    /// Takes one frame in; answers the frame [`Limiter::delay`] before it, limited (silence while the first are held).
+    pub fn frame(&mut self, x: [f32; CHANNELS]) -> [f32; CHANNELS] {
+        self.held.push_back(x);
+        self.detect(x);
+        if self.held.len() > self.delay() {
+            self.out()
         } else {
-            1.0
-        };
+            [0.0; CHANNELS]
+        }
     }
-    // recovering: up no faster than the release, down at once (still never above the need)
-    let k = (-1.0 / (release / 1000.0 * RATE as f64)).exp() as f32;
-    let mut g = 1f32;
-    let mut deepest = 1f32;
-    for n in 0..frames {
-        let want = gain[n].min(need[n]);
-        g = if want < g {
+
+    /// Every frame still held, limited.
+    pub fn finish(&mut self) -> Vec<[f32; CHANNELS]> {
+        let mut out = Vec::new();
+        let mut after = 0;
+        while !self.held.is_empty() {
+            // a frame goes out once the needs of it and the look-ahead after it are known: silence after the end lets
+            // the interpolator reach the last frames' peaks, and past that nothing needs bringing down
+            while self.needs.len() <= self.ahead {
+                if after < TAPS / 2 {
+                    self.detect([0.0; CHANNELS]);
+                    after += 1;
+                } else {
+                    self.know(1.0);
+                }
+            }
+            out.push(self.out());
+        }
+        out
+    }
+
+    /// Finds the peak between the frame [`TAPS`] / 2 back and the one before it, whose taps are all in with `x`.
+    fn detect(&mut self, x: [f32; CHANNELS]) {
+        self.taps.pop_front();
+        self.taps.push_back(x);
+        let mid = TAPS / 2;
+        let mut p = 0f32;
+        for c in 0..CHANNELS {
+            p = p.max(self.taps[mid][c].abs());
+            for phase in &self.phases[1..] {
+                let v: f32 = phase.iter().zip(&self.taps).map(|(w, t)| w * t[c]).sum();
+                p = p.max(v.abs());
+            }
+        }
+        // a frame's need takes the peaks on either side of it: the one just found closes the frame before
+        if let Some(before) = self.peak.replace(p) {
+            let q = before.max(p);
+            self.know(if q > self.top { self.top / q } else { 1.0 });
+        }
+    }
+
+    /// The next frame's need is `g`.
+    fn know(&mut self, g: f32) {
+        let n = self.known;
+        self.known += 1;
+        self.needs.push_back(g);
+        while self.least.back().is_some_and(|&(_, v)| v >= g) {
+            self.least.pop_back();
+        }
+        self.least.push_back((n, g));
+        if self.least[0].0 + (self.ahead as u64) < n {
+            self.least.pop_front();
+        }
+        let l = self.least[0].1;
+        self.sum += l as f64 - self.window.pop_front().unwrap_or(1.0) as f64;
+        self.window.push_back(l);
+    }
+
+    /// The oldest frame held, limited: its gain the average over the look-ahead in front of it, recovering no faster
+    /// than the release.
+    fn out(&mut self) -> [f32; CHANNELS] {
+        let x = self.held.pop_front().unwrap_or([0.0; CHANNELS]);
+        // the window holds the least needs of this frame and the look-ahead after it
+        let need = self.needs.pop_front().unwrap_or(1.0);
+        let avg = (self.sum / self.window.len() as f64) as f32;
+        let want = avg.min(need);
+        self.gain = if want < self.gain {
             want
         } else {
-            want + (g - want) * k
+            want + (self.gain - want) * self.recover
         };
-        deepest = deepest.min(g);
-        for c in 0..CHANNELS {
-            pcm[n * CHANNELS + c] *= g;
+        self.deepest = self.deepest.min(self.gain);
+        x.map(|v| v * self.gain)
+    }
+}
+
+/// Holds the true peak of `pcm` (stereo at [`RATE`], interleaved) under `ceiling` dBTP, in place, by a [`Limiter`]
+/// looking `lookahead` ms ahead and recovering over `release` ms. Answers the deepest it went, in dB (0 when nothing
+/// reached the ceiling).
+pub fn limit(pcm: &mut [f32], ceiling: f64, lookahead: f64, release: f64) -> f64 {
+    let mut l = Limiter::new(ceiling, lookahead, release);
+    let delay = l.delay();
+    let frames = pcm.len() / CHANNELS;
+    let mut limited = Vec::with_capacity(frames);
+    for n in 0..frames {
+        let y = l.frame([pcm[n * CHANNELS], pcm[n * CHANNELS + 1]]);
+        if n >= delay {
+            limited.push(y);
         }
     }
-    20.0 * (deepest as f64).log10()
+    limited.extend(l.finish());
+    if l.deepest >= 1.0 {
+        return 0.0;
+    }
+    for (n, y) in limited.into_iter().enumerate().take(frames) {
+        pcm[n * CHANNELS..n * CHANNELS + CHANNELS].copy_from_slice(&y);
+    }
+    20.0 * (l.deepest as f64).log10()
 }
 
 #[cfg(test)]
@@ -504,5 +580,36 @@ mod tests {
         );
         assert!((n.gain + 17.0).abs() < 0.1 && n.limited == 0.0 && !n.capped);
         assert!((n.after.integrated.unwrap() + 23.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn a_click_at_either_end_is_held_down() {
+        let mut pcm = vec![0f32; 4800 * 2];
+        let n = pcm.len();
+        pcm[0] = 1.0;
+        pcm[1] = -1.0;
+        pcm[n - 2] = 1.0;
+        pcm[n - 1] = 1.0;
+        assert!(limit(&mut pcm, -1.0, 3.0, 100.0) < -0.9);
+        assert!(
+            measure(&pcm).true_peak.unwrap() <= -1.0,
+            "{:?}",
+            measure(&pcm)
+        );
+    }
+
+    #[test]
+    fn a_player_limits_the_same_samples_as_an_export() {
+        let mut pcm = pink(2.0, 6.0);
+        let source = pcm.clone();
+        limit(&mut pcm, -1.0, 3.0, 100.0);
+        let mut l = Limiter::new(-1.0, 3.0, 100.0);
+        let d = l.delay();
+        let played: Vec<f32> = source
+            .chunks(2)
+            .map(|f| l.frame([f[0], f[1]]))
+            .flatten()
+            .collect();
+        assert_eq!(&played[d * 2..], &pcm[..pcm.len() - d * 2]);
     }
 }
