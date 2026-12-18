@@ -67,6 +67,10 @@ Gradient paints: render the TSX example in the gradient pixel test (`engine/src/
 
 For repeated copies, use the Repeat example in Hub MCP `read_spec` in a 640 × 360 composition at 30 fps. Check `lookup { ref: "skill:elements" }` and `lint` over local MCP. Call `look` at `[0, 0.3, 0.5, 1]` and compare the 0.3 s tile with CLI `still` at frame 9. One tile appears at frame 0. At frame 9 the fourth has just started, turned 60° and smaller and fainter than the first. The first reaches the bottom at 0.5 s and returns at 1 s. Run `cargo test --manifest-path engine/format/Cargo.toml repeat::tests` for both loop modes and delayed windows.
 
+For an element following a Path, render `engine/fixture/source/motion-path.tsx` at frames 0, 30 and 60. The box
+centres on (20, 180), near (300, 97) and on (600, 180). Seek back to frame 30 and compare it pixel for pixel.
+Run `cargo test --manifest-path engine/Cargo.toml --test motion_path` for transforms, timing and invalid references.
+
 For particle copies, run `cargo test --manifest-path engine/Cargo.toml --test particle_life --test wind`. A falling rectangle turns, shrinks and fades by its own age. At 30 fps and a 180° shutter, 120 px/s produces one 2 px trail. A stationary copy keeps its angle. Seek backward across a gust and check the same velocity and position.
 
 Row and Column transitions: run `cargo test --release --manifest-path engine/Cargo.toml --test layout_transitions`. Render the cards at frames 29, 30, 36, 42, 60, 66 and 72. The white card appears at 30 and disappears at 60. The cyan card starts moving on each change and reaches the new position twelve frames later. Compare the pixels after seeking out of order. Hub MCP `read_spec` describes the TSX `transition` attribute.

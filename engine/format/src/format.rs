@@ -527,6 +527,7 @@ pub struct Node {
     pub children: Vec<Node>,
     /// the layer it follows (`parent`), with the one that follows in turn: resolved once the composition is read
     pub parent: Option<Arc<Node>>,
+    pub motion_path: Option<Arc<Node>>,
     /// its outline, kept when nothing under it moves (see `still`)
     pub memo: Memo,
 }
@@ -536,6 +537,7 @@ mod camera_path;
 mod cameras;
 mod controls;
 mod layout;
+mod motion_path;
 mod particle_forces;
 mod particle_limit;
 mod repeat;
@@ -1287,7 +1289,21 @@ impl Compiler<'_, '_> {
                     .flat_map(|e| e.map.iter().map(|(r, _)| r.clone())),
             )
             .collect();
+        let guides: HashSet<_> = nodes
+            .iter()
+            .filter_map(|n| match n.props.get("motionPath") {
+                Some(Param::Fixed(Value::Str(id))) => Some(id),
+                _ => None,
+            })
+            .collect();
         for n in &nodes {
+            if guides.contains(&n.id) && !draw.refs.iter().any(|(r, _)| *r == n.id) {
+                // A guide is available to its siblings even when Draw leaves its stroke out.
+                let mut guide = n.clone();
+                guide.props.insert("when", Param::Fixed(Value::Num(0.)));
+                drawn.push(guide);
+                continue;
+            }
             if effects.iter().any(|e| e.id == n.id) {
                 continue;
             }
@@ -1417,6 +1433,7 @@ fn made(id: String, kind: Kind, props: Props, children: Vec<Node>) -> Node {
         props,
         children,
         parent: None,
+        motion_path: None,
         memo: Memo::default(),
     }
 }
@@ -1903,6 +1920,8 @@ pub struct Memo(
     /// a sketch of which names its props has (see `seen`): most names a frame asks for are not there, and this says
     /// so without hashing them
     std::sync::OnceLock<u64>,
+    /// Arc lengths of an unchanging guide in its own coordinates.
+    std::sync::OnceLock<Box<Flat>>,
 );
 
 /// A name's bit in `Memo`'s sketch of an element's prop names.
@@ -3694,6 +3713,7 @@ pub enum Type {
     List,
     /// a position moving along a motion path: keys of points, see `crate::eval::path`
     Motion,
+    MotionPath,
     String,
     Color,
     #[serde(rename = "boolean")]
@@ -3773,6 +3793,8 @@ const PLACE: &[Spec] = &[
     p("y", Type::Number, true, None),
     // x and y together, moving along a path with its own tangents (keys only; a still position is x and y)
     p("position", Type::Motion, true, None),
+    p("motionPath", Type::MotionPath, false, None),
+    p("motionProgress", Type::Number, true, Some((0., 1.))),
     p("rotate", Type::Number, true, None),
     // turned in depth about its centre (degrees, as CSS rotateX / rotateY; After Effects' X and Y Rotation), seen at an
     // angle by its container's camera; a group's turn, the camera's tilt and pan (docs/decisions/camera.md, point 5)
@@ -5835,8 +5857,16 @@ impl Compiler<'_, '_> {
             .map(|n| n.id.as_str())
             .collect();
         // Measures of camera pose depend only on these parameters. Explicit focusOn references also form edges.
-        const POSE: [&str; 8] = [
-            "x", "y", "z", "lens", "target", "rotateX", "rotateY", "parent",
+        const POSE: [&str; 9] = [
+            "motionProgress",
+            "x",
+            "y",
+            "z",
+            "lens",
+            "target",
+            "rotateX",
+            "rotateY",
+            "parent",
         ];
         let is_camera = |id: &str| cameras.contains(&id);
         // what each element's place depends on: the elements its measures read, and the layer it follows
@@ -5877,7 +5907,7 @@ impl Compiler<'_, '_> {
             }
         }
         for n in &all {
-            if let Some(up) = &n.parent {
+            if let Some(up) = n.placement_source() {
                 edges
                     .entry(n.id.clone())
                     .or_default()
@@ -5959,81 +5989,7 @@ impl Compiler<'_, '_> {
                 self.check_focus(c, id, nodes);
             }
         }
-        let named = |n: &Node| match n.props.get("parent") {
-            Some(Param::Fixed(Value::Str(p))) => Some(p.clone()),
-            _ => None,
-        };
-        // each layer's parent, nearest first, resolved after its own parent so the chain is whole
-        let mut done: Vec<Option<Option<Arc<Node>>>> = vec![None; nodes.len()];
-        for start in 0..nodes.len() {
-            let mut chain = vec![start];
-            loop {
-                let at = *chain.last().unwrap();
-                if done[at].is_some() {
-                    break;
-                }
-                let Some(want) = named(&nodes[at]) else {
-                    done[at] = Some(None);
-                    break;
-                };
-                let Some(p) = nodes.iter().position(|n| n.id == want) else {
-                    let ids: Vec<&str> = nodes
-                        .iter()
-                        .map(|n| n.id.as_str())
-                        .filter(|i| !i.is_empty())
-                        .collect();
-                    let span = self
-                        .reference_spans
-                        .get(&format!("{}/parent", nodes[at].id))
-                        .copied()
-                        .unwrap_or_default();
-                    let sug = closest(&want, &ids).map(|s| format!("did you mean \"{s}\"?"));
-                    let el = nodes[at].id.clone();
-                    self.error("unknown-parent", &format!("`parent` \"{want}\" is no layer of this container; a parent is a sibling"), span, Some(&el), Some("parent"), sug);
-                    done[at] = Some(None);
-                    break;
-                };
-                if let Some(k) = chain.iter().position(|&c| c == p) {
-                    let ids: Vec<&str> = chain[k..]
-                        .iter()
-                        .chain([&p])
-                        .map(|&c| nodes[c].id.as_str())
-                        .collect();
-                    let span = self
-                        .reference_spans
-                        .get(&format!("{}/parent", nodes[at].id))
-                        .copied()
-                        .unwrap_or_default();
-                    let el = nodes[at].id.clone();
-                    self.error(
-                        "parent-cycle",
-                        &format!("these layers follow each other round: {}", ids.join(" → ")),
-                        span,
-                        Some(&el),
-                        Some("parent"),
-                        Some("take `parent` off one of them".into()),
-                    );
-                    for &c in &chain[k..] {
-                        done[c] = Some(None);
-                    }
-                    break;
-                }
-                chain.push(p);
-            }
-            // the chain's top is resolved; each below it follows the one above
-            for w in chain.windows(2).rev() {
-                let (child, p) = (w[0], w[1]);
-                if done[child].is_none() {
-                    let mut up = nodes[p].clone();
-                    up.children.clear();
-                    up.parent = done[p].clone().flatten();
-                    done[child] = Some(Some(Arc::new(up)));
-                }
-            }
-        }
-        for (n, d) in nodes.iter_mut().zip(done) {
-            n.parent = d.flatten();
-        }
+        self.bind_siblings(nodes);
     }
 
     fn children(&mut self, e: &JSXElement, parent: &str) -> Vec<Node> {
@@ -6121,6 +6077,7 @@ impl Compiler<'_, '_> {
             ]),
             children: vec![template?],
             parent: None,
+            motion_path: None,
             memo: Memo::default(),
         })
     }
@@ -6266,6 +6223,7 @@ impl Compiler<'_, '_> {
             props,
             children: clips.into_iter().map(|(_, n)| n).collect(),
             parent: None,
+            motion_path: None,
             memo: Memo::default(),
         })
     }
@@ -6642,6 +6600,7 @@ impl Compiler<'_, '_> {
             props,
             children,
             parent: None,
+            motion_path: None,
             memo: Memo::default(),
         })
     }
@@ -6931,6 +6890,7 @@ impl Compiler<'_, '_> {
             kind: Kind::Group,
             props: own,
             parent: None,
+            motion_path: None,
             memo: Memo::default(),
         })
     }
@@ -7347,7 +7307,8 @@ impl Compiler<'_, '_> {
             }
         }
         // where a reference to a sibling is written, for what `settle` finds wrong with it
-        for name in ["parent", "focusOn"] {
+        self.check_motion(&props, e.opening_element.span, id.as_deref());
+        for name in ["parent", "focusOn", "motionPath"] {
             if let Some(Param::Fixed(Value::Str(_))) = props.get(name) {
                 let span = e.opening_element.attributes.iter().find_map(|a| match a {
                     JSXAttributeItem::Attribute(a) if attr_name(a) == name => Some(a.span),
@@ -7452,6 +7413,7 @@ impl Compiler<'_, '_> {
             Type::Bool
             | Type::Layout
             | Type::Reference
+            | Type::MotionPath
             | Type::Dash
             | Type::Marks
             | Type::Transition => {
@@ -7927,7 +7889,7 @@ impl Compiler<'_, '_> {
                 self.string(&text, tl.span, spec, el, path)
             }
             Expression::CallExpression(c)
-                if matches!(spec.ty, Type::Layout | Type::Reference)
+                if matches!(spec.ty, Type::Layout | Type::Reference | Type::MotionPath)
                     || (spec.ty == Type::String && spec.name == "parent") =>
             {
                 let Some((target, span)) = Self::one_ref(x) else {
@@ -7940,7 +7902,8 @@ impl Compiler<'_, '_> {
                 }
                 // The composition graph writes parent={ref("rig")}. Resolve it with
                 // the same sibling and cycle checks as the literal parent="rig".
-                if spec.ty == Type::Reference || (spec.name == "parent" && spec.ty == Type::String)
+                if matches!(spec.ty, Type::Reference | Type::MotionPath)
+                    || (spec.name == "parent" && spec.ty == Type::String)
                 {
                     return Some(Param::Fixed(Value::Str(target)));
                 }
@@ -10387,7 +10350,7 @@ impl Compiler<'_, '_> {
                 "stiffness" => (n > 0.0 && n <= 100_000.0, "above 0 to 100000"),
                 "damping" => (
                     n > 0.0 && n <= 10.0,
-                    "above 0 to 10 (the damping ratio; 1 settles without swinging past)",
+                    "above 0 to 10 (damping ratio c/(2√(km)), so k=400, m=1, c=40 gives 1)",
                 ),
                 other => {
                     let suggestion =
@@ -10532,6 +10495,7 @@ fn type_name(t: Type) -> &'static str {
         Type::Layout => "a layout target as ref(…)",
         Type::Transition => "a layout transition, { duration, ease } or { spring }",
         Type::Reference => "an element as ref(…)",
+        Type::MotionPath => r#"a sibling Path as ref("route")"#,
         Type::PathData => "SVG path data",
         Type::LineCap => "butt, round or square",
         Type::TrimBy => "length or parameter",
@@ -11226,7 +11190,8 @@ impl Comp {
                 number(camera(n, siblings, at).focus_distance())
             }
             None if matches!(attr, "x" | "y" | "z")
-                && matches!(n.prop("position"), Some(Param::Path(_))) =>
+                && (matches!(n.prop("position"), Some(Param::Path(_)))
+                    || (attr != "z" && n.motion_path.is_some())) =>
             {
                 number(n.num_when(attr, at.t, at.i, at.unit, 0.0))
             }
@@ -11257,6 +11222,11 @@ impl Comp {
         let mut params: Vec<(&'static str, Param)> = values
             .iter()
             .map(|&(k, v)| {
+                if (n.motion_path.is_some() && matches!(k, "x" | "y" | "position"))
+                    || (k == "motionProgress" && n.motion_path.is_none())
+                {
+                    return None;
+                }
                 // a param that can be keyed, or a colour, is read again every frame; the others (timing, layout, a
                 // seed) are worked out once when the composition is read
                 let spec = specs
@@ -11471,16 +11441,16 @@ fn set_in(nodes: &mut [Node], id: &str, set: &mut dyn FnMut(&mut Node)) -> bool 
         };
         let mut copy = n.clone();
         copy.children.clear();
-        copy.parent = up.parent.as_ref().map(|p| again(p, nodes));
+        copy.bind_placement(up.placement_source().map(|p| again(p, nodes)));
         Arc::new(copy)
     }
-    if nodes.iter().any(|n| n.parent.is_some()) {
+    if nodes.iter().any(|n| n.placement_source().is_some()) {
         let fresh: Vec<Option<Arc<Node>>> = nodes
             .iter()
-            .map(|n| n.parent.as_ref().map(|p| again(p, nodes)))
+            .map(|n| n.placement_source().map(|p| again(p, nodes)))
             .collect();
         for (n, p) in nodes.iter_mut().zip(fresh) {
-            n.parent = p;
+            n.bind_placement(p);
         }
     }
     true
@@ -11510,6 +11480,7 @@ impl Comp {
         if let Some(bg) = self.background.filter(|b| b != "transparent") {
             children.push(Node {
                 parent: None,
+                motion_path: None,
                 memo: Memo::default(),
                 id: "ground".into(),
                 kind: Kind::Rect,
@@ -11540,6 +11511,7 @@ impl Comp {
             composition: None,
             body: vec![Node {
                 parent: None,
+                motion_path: None,
                 memo: Memo::default(),
                 id: self.id,
                 kind: Kind::Group,
@@ -11555,6 +11527,7 @@ impl Node {
     fn filled(&self, prefix: &str, nums: &[Expr], texts: &[TextArg]) -> Node {
         Node {
             parent: None,
+            motion_path: None,
             memo: Memo::default(),
             id: format!("{prefix}/{}", self.id),
             kind: self.kind,
@@ -11579,7 +11552,8 @@ impl Node {
         match v {
             // Settle resolves references among the qualified ids of this instance.
             Param::Fixed(Value::Str(id))
-                if (k == "parent" || (self.kind == Kind::Camera && k == "focusOn"))
+                if (matches!(k, "parent" | "motionPath")
+                    || (self.kind == Kind::Camera && k == "focusOn"))
                     && !id.is_empty() =>
             {
                 Param::Fixed(Value::Str(format!("{prefix}/{id}")))
@@ -11701,6 +11675,7 @@ impl Node {
     fn copied(&self, own: &HashSet<String>, n: usize) -> Node {
         Node {
             parent: None,
+            motion_path: None,
             memo: Memo::default(),
             id: format!("{}-{n}", self.id),
             kind: self.kind,
@@ -11710,7 +11685,9 @@ impl Node {
                 .map(|(k, v)| {
                     let v = match v {
                         Param::Fixed(Value::Str(id))
-                            if self.kind == Kind::Camera && *k == "focusOn" && own.contains(id) =>
+                            if (*k == "motionPath"
+                                || (self.kind == Kind::Camera && *k == "focusOn"))
+                                && own.contains(id) =>
                         {
                             Param::Fixed(Value::Str(format!("{id}-{n}")))
                         }
@@ -12268,7 +12245,7 @@ impl Node {
 
     /// whether it has a place of its own, rather than its container's
     fn placed(&self) -> bool {
-        if self.parent.is_some() || self.prop("threeD").is_some() {
+        if self.placement_source().is_some() || self.prop("threeD").is_some() {
             return true;
         }
         // scaleZ alone leaves a group seen through: it stretches the depth of what it holds (`stretched`)
@@ -12374,6 +12351,14 @@ impl Node {
                     "z" => 2,
                     _ => return d,
                 };
+                if axis < 2 && self.motion_path.is_some() {
+                    return self.xy(At {
+                        t,
+                        i,
+                        unit,
+                        ..At::default()
+                    })[axis];
+                }
                 match self.prop("position") {
                     Some(Param::Path(m)) if axis < m.dims => sample_path(&m.keys, t)[axis],
                     _ => d,
@@ -12662,9 +12647,10 @@ impl Node {
     ) -> (f64, f64, f64, f64, f64) {
         let (r, s) = (self.num("rotate", t, 0.0), self.num("scale", t, 1.0));
         let [x, y, z] = self.turn_vector(t, [x * s, y * s, z * s * self.num("scaleZ", t, 1.0)]);
+        let [tx, ty] = self.xy(t);
         let out = (
-            self.num("x", t, 0.0) + x,
-            self.num("y", t, 0.0) + y,
+            tx + x,
+            ty + y,
             t.deep(self.num("z", t, 0.0)) + z,
             rotate + r,
             scale * s,
@@ -12677,11 +12663,8 @@ impl Node {
 
     /// Its centre in its container: x, y and z, carried by the layers it follows.
     fn world(&self, t: At) -> [f64; 3] {
-        let (x, y, z) = (
-            self.num("x", t, 0.0) + t.dx,
-            self.num("y", t, 0.0) + t.dy,
-            t.deep(self.num("z", t, 0.0)),
-        );
+        let [x, y] = self.xy(t);
+        let (x, y, z) = (x + t.dx, y + t.dy, t.deep(self.num("z", t, 0.0)));
         match &self.parent {
             Some(up) => {
                 let (x, y, z, _, _) = up.carry(t, x, y, z, 0.0, 1.0);
@@ -12701,9 +12684,10 @@ impl Node {
     }
 
     fn place(&self, t: At) -> Place {
+        let [x, y] = self.xy(t);
         let mut p = Place {
-            x: self.num("x", t, 0.0) + t.dx,
-            y: self.num("y", t, 0.0) + t.dy,
+            x: x + t.dx,
+            y: y + t.dy,
             rotate: self.num("rotate", t, 0.0),
             scale: self.num("scale", t, 1.0),
             scale_x: self.num("scaleX", t, 1.0),
@@ -12768,7 +12752,7 @@ impl Node {
                 && self
                     .children
                     .iter()
-                    .all(|c| c.still() && c.props.values().all(fixed))
+                    .all(|c| c.motion_path.is_none() && c.still() && c.props.values().all(fixed))
         })
     }
 
