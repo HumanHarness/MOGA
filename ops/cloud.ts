@@ -335,7 +335,10 @@ async function sendChunks(entries: Entry[], manifest: Manifest, o: Progress, sea
         );
         if (r.status === 201) return;
         const why = r.body?.error ?? `upload failed (${r.status})`;
-        throw r.status >= 500 || r.status === 408 || r.status === 429 ? new Transient(why) : hubAnswer(r.status, why);
+        if (r.status >= 500 || r.status === 408 || r.status === 429) throw new Transient(why);
+        // a full space, as the Hub marks it: its other 413 is a chunk too large, which is not
+        if (r.status === 413 && r.body?.full === true) throw Object.assign(coded('cloud/full', {}, why), { status: 413 });
+        throw hubAnswer(r.status, why);
       };
       await Effect.runPromise(withRetry(put), { signal });
       bytes += b.length;
