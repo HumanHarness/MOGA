@@ -19,6 +19,14 @@ export class FfmpegError extends Error {
     this.cmd = cmd;
   }
 }
+const refused = (cmd: string) => new FfmpegError(cmd, 'a browser tab cannot run it: it needs the MOGA desktop app (or `npx moga-studio`)');
 export function runFfmpeg(cmd: string, _args: string[], _o: { signal?: AbortSignal; stallMs?: number } = {}): Promise<string> {
-  return Promise.reject(new FfmpegError(cmd, 'a browser tab cannot run it: it needs the MOGA desktop app (or `npx moga-studio`)'));
+  return Promise.reject(refused(cmd));
+}
+export function runFfmpegBytes(cmd: string, _args: string[], _o: { signal?: AbortSignal; stallMs?: number } = {}): Promise<Uint8Array> {
+  return Promise.reject(refused(cmd));
+}
+// what a for await over the desktop's stream meets here: the same refusal at its first read
+export function streamFfmpeg(cmd: string, _args: string[], _o: { signal?: AbortSignal; stallMs?: number } = {}): AsyncIterable<Uint8Array> {
+  return { [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(refused(cmd)) }) };
 }
