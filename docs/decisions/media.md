@@ -360,6 +360,14 @@ WASM runtime now start for each file. Before, the server answered nothing while 
 it, so the process makes Windows' own through `node:ffi`, an experiment in Node 26; where that fails it transcribes all
 the same and logs `speech.throttled`. The tab transcribes in its worker, as before.
 
+**A transcription never holds the file's sound whole (#2083).** Six hours of it at 16 kHz is 1.4 GB of floats, and
+reading it at once ended the process near two hours. `sampleChunks` (`ops/media-read.ts`, the tab's in `web/src/media-read.ts`) gives it a stretch
+at a time as it is decoded, ffmpeg waiting for its reader (`streamFfmpeg`) and the tab resampling as it goes
+(`web/src/resample.ts`). It is decoded twice: the first pass keeps only the VAD's scores (4 bytes per 32 ms) to find
+the segments as one pass over the whole would, the second keeps only the stretch the segment being read needs (at most
+28 s and its margins). Decoding again costs a few percent of a run, against keeping the decoded sound on disk or
+deciding segments before the sound after them is known; the words are the same as before, word for word.
+
 ## Ownership
 
 - This work owns `engine/src/media`, `engine/src/encode`, `engine/src/apple_surface.rs`, `engine/src/pictures.wgsl`
