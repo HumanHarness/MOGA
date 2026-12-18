@@ -36,6 +36,8 @@
 //!                                              stored (no colour conversion), in `colour` (sRGB when none)
 //!   { op: "colour" } + a picture file's bytes → { primaries, transfer }: the colour its ICC profile says
 //!                                              (media::picture_colour), which `picture` then takes
+//!   { op: "working", fromBt709 } → {}: the project's working space, BT.709's linear RGB to its own (3×3, rows), or
+//!                                              null for BT.709's; frames drawn after are drawn in it
 //!   { op: "interpret", src, colour } → {}: what the file was recorded in when its tags do not say, a colour
 //!                                              interpretation's id (colour::camera, such as "slog3-sgamut3cine"), or
 //!                                              null to go by its tags again; its frames are asked for again
@@ -112,10 +114,15 @@ const KEY_VERSION: &str = "moga-baked-frame-1";
 
 /// The key a baked copy of `frame` is kept under (`key`): everything it draws, the engine that draws it and the host's
 /// stamp for the project's files, which a frame names but does not hold (a clip, a picture, a page, a face).
-pub fn frame_key(frame: &Frame, stamp: &str) -> String {
+pub fn frame_key(frame: &Frame, stamp: &str, working: &crate::colour::Working) -> String {
     let mut h = xxhash_rust::xxh3::Xxh3Default::new();
     for part in [KEY_VERSION, env!("CARGO_PKG_VERSION"), stamp] {
         h.update(part.as_bytes());
+        h.update(&[0]);
+    }
+    // a project's own working space draws every frame differently; BT.709's adds nothing, so keys kept before stay
+    if !working.is_bt709() {
+        h.update(format!("{:?}", working.from_bt709).as_bytes());
         h.update(&[0]);
     }
     h.update(format!("{frame:?}").as_bytes());
@@ -250,6 +257,13 @@ pub enum Request {
     Interpret {
         src: String,
         colour: Option<String>,
+    },
+    /// The project's working space (docs/decisions/colour.md#working-space-ocio): BT.709's linear RGB to its own, a
+    /// 3×3 matrix by rows, worked out by the host from the project's colour configuration; none for BT.709's own.
+    /// Every frame drawn after is drawn in it, and a baked frame's key names it.
+    Working {
+        #[serde(rename = "fromBt709")]
+        from_bt709: Option<[[f64; 3]; 3]>,
     },
     /// A file the engine reads as it is, not decoded by the host, in the bytes: an SVG picture (drawn as shapes) or a
     /// grade's `.cube` table. The web's way in for what the files seam reads natively (crate::files).
@@ -572,6 +586,13 @@ impl Session {
                 self.media().preview_original(&src, held);
                 json!({})
             }
+            Request::Working { from_bt709 } => {
+                self.painter.working = match from_bt709 {
+                    Some(m) => crate::colour::Working::from_bt709(m)?,
+                    None => crate::colour::Working::BT709,
+                };
+                json!({})
+            }
             Request::Interpret { src, colour } => {
                 let colour = colour
                     .map(|id| {
@@ -635,7 +656,7 @@ impl Session {
             }
             Request::Key { at, stamp } => {
                 let frame = self.frame_at(at)?;
-                json!({ "key": frame_key(&frame, &stamp) })
+                json!({ "key": frame_key(&frame, &stamp, &self.painter.working) })
             }
             Request::Encode { name, width } => {
                 let px = bytes.ok_or("a frame to encode comes with its pixels")?;
@@ -905,8 +926,12 @@ pub async fn planes(
         ));
     }
     let working = gpu.draw_working(&prims);
-    let convert =
-        convert.get_or_insert_with(|| Convert::new(&gpu.device, gpu.output, Layout::Nv12));
+    // made again when the project's working space changed since (its matrix is in the conversion)
+    if convert.as_ref().is_some_and(|c| c.working != gpu.working) {
+        *convert = None;
+    }
+    let convert = convert
+        .get_or_insert_with(|| Convert::new(&gpu.device, gpu.output, &gpu.working, Layout::Nv12));
     let layout = convert.planes;
     let (yf, uvf) = layout.formats();
     let (cw, ch) = layout.chroma(w, h);

@@ -75,6 +75,8 @@ pub struct Prims {
     /// The frame's ground, premultiplied; transparent when the composition has none.
     pub ground: Rgba,
     pub blend_space: scene::BlendSpace,
+    /// the working space it is drawn in (the painter's, [`Painter::working`])
+    pub working: colour::Working,
     pub ops: Vec<Op>,
     /// Every path's and glyph's line segments, in frame pixels: x0, y0, x1, y1.
     pub segments: Vec<[f32; 4]>,
@@ -344,6 +346,9 @@ pub struct Painter {
     /// the characters the last frame drew with no face that has them (as boxes), each once
     no_glyph: String,
     unsupported_glyphs: Vec<String>,
+    /// The project's working space (`colour::Working`), which every frame it paints is drawn in: BT.709's unless
+    /// the host says otherwise (`working` in the protocol).
+    pub working: colour::Working,
 }
 
 impl format::Lay for Painter {
@@ -378,6 +383,7 @@ impl Painter {
             held: Default::default(),
             no_glyph: String::new(),
             unsupported_glyphs: vec![],
+            working: colour::Working::BT709,
         }
     }
 
@@ -621,6 +627,7 @@ impl Painter {
             height: frame.height.round() as u32,
             blend_space: frame.blend_space,
             ground: frame.ground.as_deref().and_then(color).unwrap_or([0.0; 4]),
+            working: self.working,
             ops: Vec::with_capacity(self.room.0.max(frame.items.len())),
             segments: Vec::with_capacity(self.room.1),
             ..Default::default()

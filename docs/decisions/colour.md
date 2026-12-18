@@ -14,7 +14,8 @@ BT.2408), `engine/src/colour.wgsl` (the same on the GPU, its matrices written by
 ## 1. One working space: linear light on sRGB's primaries, unbounded
 
 <a id="working-space"></a>
-_Accepted; built._
+_Accepted; built. A project that chooses an OpenColorIO config composites on its working space's primaries instead
+(section 7); everything below holds for every project that does not, which is every project by default._
 
 Every frame is drawn into RGBA16F textures holding **linear light on BT.709 / sRGB primaries (D65), unbounded**
 (scRGB): 1.0 is SDR reference white (203 cd/m², BT.2408), a colour outside sRGB has a negative component, a highlight
@@ -454,9 +455,9 @@ file’s preset. The Studio’s fixed Log node and the properties panel edit the
 
 <a id="ocio"></a>
 _Accepted (2026-12-18, #2002); built headless in `engine/format/src/ocio/` (feature `ocio` of moga-format) and
-offered as `inspect_colour_config` and `convert_colour`. No project, render or preview uses one yet: choosing one for
-a project is #2003, media input spaces #2004, a layer's colour space transform #2005, display and view #2006, ACES 2.0
-#2007 (tracking #2008)._
+offered as `inspect_colour_config` and `convert_colour`. Choosing one for a project, with the working space the engine
+composites in, is section 7 (#2003); media input spaces are #2004, a layer's colour space transform #2005, display
+and view #2006, ACES 2.0 #2007 (tracking #2008)._
 
 A **colour configuration** is an OpenColorIO config (`.ocio`) with the files it names: colour spaces with their
 transforms to a scene or display reference, roles, displays with views, view transforms and looks. MOGA's built-in
@@ -532,6 +533,94 @@ and logarithms, its inverse 3D table) lands up to 1.3e-2 from its exact figures 
 inverse. Premultiplied colour at alpha 0.5 and 0.125 matches the straight figures within 4e-6. A hue sweep over ten
 stops around grey (36 864 colours, ACEScg to sRGB Display through the tetrahedral view) lands within 1.8e-7 of
 OpenColorIO's.
+
+## 7. A project's colour configuration and working space
+
+<a id="project-colour"></a>
+_Accepted (2026-12-18, #2003); built. Operations `project_colour`, `set_project_colour`, `reset_project_colour`
+(`ops/project-colour.ts`); the Studio's 工程设置 → 色彩管理 (`studio/features/project-colour.tsx`)._
+
+A project uses MOGA's built-in colour management (sections 1 to 5) until someone chooses an OpenColorIO config for
+it. Nothing is written for the built-in path: a project without `colour` in its moga.json draws exactly as before,
+and opening, rendering or syncing it never adds one.
+
+**What the project keeps.**
+
+```text
+media/colour/<folder>/      the config and every file it uses, copied whole from the folder chosen
+moga.json colour            { config: "media/colour/<folder>/config.ocio", working: "ACEScg",
+                              fromBt709: [[…], […], […]] }   BT.709 linear RGB → the working space's, by rows
+```
+
+- The copy makes the project portable: it opens, renders and exports the same on a clean computer, offline, from a
+  project package, a cloud save or a live copy, whatever was installed where the config came from. Paths in
+  moga.json are from the project's folder. Choosing another config replaces the copy; `reset_project_colour`
+  removes the setting and the copy and leaves media, their colour interpretations and every element's own edits as
+  they are.
+- The matrix is kept beside the name so every engine draws the same without reading the config: the native engine,
+  the web version's and the Hub's (whose Worker has no OCIO code) all take `fromBt709` alone. `project_colour`
+  evaluates the copy again and says `ocio/stale` when the config no longer gives that matrix (edited by hand, or
+  synced without its moga.json), with choosing the space again as the recovery.
+- A copy that no longer reads (a file deleted, or still on its way from another device) is reported by
+  `project_colour` as `problem` with a `recovery` (copy the config in again, or go back to built-in), never thrown;
+  the engines keep drawing with the stored matrix meanwhile.
+- The Studio picks the config's folder with the system's picker on the desktop (MOGA copies from the path) and the
+  browser's in the web version, which sends the folder's config, LUT and CDL files (`set_project_colour { files,
+  name }`). Where nothing can ask (Linux, a MOGA on another computer) the path is typed.
+
+**The working space.** It must be scene-referred, not data, and linear light: the config's conversion from it to the
+reference is checked on probe colours to be a 3×3 matrix within 2e-5 (`ocio/not-working` otherwise, naming why).
+The config ties it to MOGA's linear BT.709 through its `aces_interchange` role (ACES2065-1, OpenColorIO 2's
+convention): ACES AP0 to XYZ is OpenColorIO's own `UTILITY - ACES-AP0_to_CIE-XYZ-D65_BFD` (Bradford to D65), XYZ to
+BT.709 the BT.709 primaries. A config without that role cannot tie its spaces to MOGA's colours
+(`ocio/no-anchor`); its spaces are still listed with why. The default is the working space chosen before, else
+the config's `scene_linear` role. Code: `engine/format/src/ocio/working.rs`.
+
+<a id="working-space-ocio"></a>
+**The engine composites, grades and blends on the working space's primaries.** This is the industry's practice (Nuke,
+Resolve's colour-managed timelines, ACES pipelines): a multiply, a screen, a saturation change or a blur in ACEScg is
+the one a colourist expects there, and the same in every application that shares the config. The textures still hold
+linear light, unbounded, premultiplied, with 1.0 at reference white; only the primaries change.
+`engine/src/colour.rs` `Working` carries the matrix both ways; a matrix within 1e-5 of identity is BT.709 itself, and
+every shader skips the conversion then, so a project on the built-in path or on a config whose working space is
+linear Rec.709 draws bit for bit as before (`engine/src/gpu/working_tests.rs`).
+
+How each kind of content enters the working space:
+
+| content                                                               | how it enters                                                                                                                                                                                                                                                    |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| authored colours (CSS, tokens, fills, strokes, gradients, the ground) | sRGB-encoded, linearised as section 1 says, then BT.709 linear → working by the matrix                                                                                                                                                                           |
+| text                                                                  | its fill colour as above; glyph coverage is shaped in display-encoded BT.709, as before, then converted in                                                                                                                                                       |
+| pictures and video                                                    | decoded to BT.709 linear from their own tags or colour interpretation (sections 2 and 5), then → working; a per-media input colour space from the config is #2004                                                                                                |
+| alpha                                                                 | never changed: the matrix is linear, so premultiplied colour converts as it is                                                                                                                                                                                   |
+| grades (section 4)                                                    | work on working values; luminance (saturation, luma masks) is BT.709's weights on the colour converted back to BT.709; a LUT, which is authored for display-encoded BT.709, and a grade's opacity mix in display encoding convert out and back around themselves |
+| blending (section 3)                                                  | linear blends happen on working values; a composition set to blend in sRGB converts to display-encoded BT.709, blends and converts back                                                                                                                          |
+| blurs, shadows, glows                                                 | on working values, linear in light as before                                                                                                                                                                                                                     |
+| displacement maps                                                     | read as display-encoded BT.709 values, as before                                                                                                                                                                                                                 |
+
+**Out of the working space.** The output's matrix (section 2) is composed with working → BT.709, so a render's
+`colour` (sRGB, Display P3, BT.2020 PQ/HLG…) is what it was: the working space changes where compositing happens, not
+what a frame is delivered as. The preview window shows the same pixels the export writes for the same output space.
+Preview display settings (which display and view the window shows, #2006) stay the computer's own and are never
+written into the project; export intent (the render's output space) stays the render's. The 8-bit sRGB fast path is
+used only when the working space is BT.709.
+
+**Every engine is told.** A protocol request `{ op: "working", fromBt709 }` sets the painter's working space
+(`engine/src/protocol.rs`), sent by the server's engine session, the stage, the web version and still/video renders
+(`--working` on `moga-gpu`) from moga.json (`ops/project-working.ts`). A baked frame's cache key includes the matrix
+when it is not BT.709, so frames drawn in one working space are never reused in another; the video encoder's
+conversion is made again when its working space changes.
+
+**Sync, packages and older MOGA.** The copy is media bytes: live copies get it lazily like any media and fetch the
+config's files when `project_colour` reads it; cloud saves keep it; a project package carries only the folder in use.
+`set_project_colour` and `reset_project_colour` are project writes for review and sync. A MOGA from before this
+ignores moga.json `colour` and composites in BT.709 (normal blends of colours inside sRGB look the same; multiply,
+screen, saturation and other primaries-dependent steps differ), syncs `media/colour/` as ordinary files, and refuses
+to open a project package that carries a config (its file types were not allowed in packages before).
+
+**Selections that depend on the config.** No input, view or CST selection exists yet; each of #2004 to #2006 adds its
+own check that `set_project_colour` runs before it replaces a config, so a change that would leave one invalid is
+refused with the selections it breaks, before anything is written.
 
 ## Backlog (in order)
 

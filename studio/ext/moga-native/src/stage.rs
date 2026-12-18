@@ -99,6 +99,10 @@ struct Source {
     dir: Option<String>,
     /// each element the Studio can pick, by id, with the group it is in (ops/engine-preview.ts `pickable`)
     pickable: Option<JsonValue>,
+    /// the project's working colour space, BT.709's linear RGB to its own (docs/decisions/colour.md#project-colour);
+    /// absent or null on the built-in path
+    #[serde(default)]
+    working: Option<[[f64; 3]; 3]>,
     skipped: Option<String>,
     error: Option<String>,
 }
@@ -112,6 +116,7 @@ struct Compiled {
     dir: String,
     pickable: JsonValue,
     sounds: Vec<moga_gpu::mix::Sound>,
+    working: moga_gpu::colour::Working,
 }
 
 /// A source drawn: the engine's session holding it, with its faces and clips.
@@ -170,6 +175,7 @@ impl Compiled {
             media.set_real_time(real_time.unwrap_or(tracks));
         }
         moga_gpu::fonts::add_used(&mut session.painter, &self.faces, &self.comp.chars())?;
+        session.painter.working = self.working;
         let rate = RateIn {
             num: self.comp.rate.num,
             den: self.comp.rate.den,
@@ -466,6 +472,10 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
             .unwrap_or_else(|| "no engine source".into())
     })?;
     let files = got.files;
+    let working = match got.working {
+        Some(m) => moga_gpu::colour::Working::from_bt709(m)?,
+        None => moga_gpu::colour::Working::BT709,
+    };
     let mut compiled = format::compile_files(&entry, &|p| files.get(p).cloned());
     errors_of(&compiled)?;
     let comp = compiled.comp.take().ok_or("nothing compiled")?;
@@ -501,6 +511,7 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
             dir,
             pickable: got.pickable.unwrap_or_else(|| json!({})),
             sounds,
+            working,
         },
         base,
     ))

@@ -37,6 +37,7 @@ import { NAME, FILE_TYPES } from '../core/source-package-file.ts';
 import { TOKEN_TYPES } from '../core/types.ts';
 import { LICENSES } from '../core/library.ts';
 import { parseCube } from '../core/grade.ts';
+import { COLOUR_CONFIG_EXT, COLOUR_DIR } from '../core/project-colour.ts';
 import { checkMediaInfo, checkMediaLicence, mediaTypeOf, type MediaInfo } from './media-meta.ts';
 import { normaliseTags } from './tags.ts';
 
@@ -77,8 +78,12 @@ export const MAX_MEDIA_BYTES = 1024 * 1024 * 1024;
 export const CHUNK_HASH = /^sha256-[0-9a-f]{64}$/;
 export type Remote = Record<string, { size: number; chunks: string[] }>;
 /** Refuses a file a package may not hold, naming it; media (a bundle's media/ file) may also be video or sound. */
+/** A file of a project's colour configuration (ops/project-colour.ts): the config and the LUTs and CDLs it names, in
+ * the formats OpenColorIO reads. Only a project package carries one; MOGA before #2003 refuses such a package. */
+export const COLOUR_CONFIG_FILE = new RegExp(`^${COLOUR_DIR}/[^/]+/.+${COLOUR_CONFIG_EXT.source}`, 'i');
 export function checkFileType(rel: string, media = false): void {
   const ext = extOf(rel);
+  if (media && COLOUR_CONFIG_FILE.test(rel)) return;
   if (media && MEDIA_TYPES.includes(ext)) return;
   if (!FILE_TYPES.includes(ext))
     throw new Error(
@@ -436,7 +441,7 @@ export function readAny(bytes: Uint8Array): {
       throw new Error(`${rel}: its pieces do not match its size`);
     remote[rel] = { size: r.size, chunks: [...r.chunks] };
   }
-  const isMedia = (rel: string) => m.kind !== 'component' && rel.startsWith('media/') && !rel.startsWith('media/luts/');
+  const isMedia = (rel: string) => m.kind !== 'component' && rel.startsWith('media/') && !rel.startsWith('media/luts/') && !COLOUR_CONFIG_FILE.test(rel);
   const code = Object.entries(files).reduce((n, [rel, b]) => n + (isMedia(rel) ? 0 : b.length), 0);
   if (code > MAX_BYTES || Object.keys(m.files).length > MAX_FILES)
     throw new Error(`the package holds more than ${MAX_BYTES / 1048576} MB or ${MAX_FILES} files`);
