@@ -1181,6 +1181,12 @@ impl GpuRenderer for Stage {
         drawn.width = w;
         drawn.height = h;
         let (prims, _) = session.painter.paint(&drawn);
+        if !self.playing
+            && let (Some(media), Some(waker)) = (&session.painter.media, &self.waker)
+        {
+            let waker = waker.clone();
+            media.redraw_when_ready(move || waker.wake());
+        }
         if self.playing
             && let Some(comp) = &session.comp
         {
