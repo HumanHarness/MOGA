@@ -29,6 +29,10 @@ test('search pages stay valid, return every token once and hand off refs', async
   );
   const page = await run({ kind: 'preset', cursor: 0, limit: 1 });
   assert.ok(!page.items[0].steps);
+  const presets = await run({ kind: 'preset', cursor: 0 });
+  assert.equal(presets.items.length, presets.total);
+  assert.ok(presets.items.length > 20);
+
   const [token, preset] = await run({ ref: [refs[0], page.items[0].ref] });
   assert.equal(token.ref, refs[0]);
   assert.ok(preset.steps.length);

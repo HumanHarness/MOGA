@@ -1258,7 +1258,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       }
       const page = (ctx.surface === 'mcp' && ctx.by) || i.cursor !== undefined;
       const result = await searchRows(ctx, page ? { ...i, limit: Number.MAX_SAFE_INTEGER } : i);
-      return page && Array.isArray(result) ? searchPage(result, i.cursor, i.limit) : result;
+      return page && Array.isArray(result) ? searchPage(result, i.cursor, i.limit ?? (i.kind === 'preset' ? 50 : 20)) : result;
     },
   },
   rpcOperation('list_references', {

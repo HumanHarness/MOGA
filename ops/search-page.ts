@@ -5,8 +5,8 @@ type Hit = Record<string, unknown>;
 
 function summary(row: Hit): Hit {
   if (row.kind === 'preset' && row.family === 'motion') {
-    const { steps: _, ...rest } = row;
-    return { ...rest, ref: 'preset:' + row.name };
+    const { name, role, ref, description } = row;
+    return { name, role, ref, description };
   }
   if (row.kind === 'skill' && !row.ref) return { ...row, ref: 'skill:' + row.name };
   if (row.kind === 'token') {
