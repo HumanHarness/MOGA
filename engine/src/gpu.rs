@@ -2920,15 +2920,24 @@ mod tests {
         let instance = wgpu::Instance::default();
         let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
         let pixels = read_square(&mut Renderer::new(device, queue), &prims, 64);
-        let [a, b, c, d] = [8, 24, 40, 56].map(|x| pixels[(32 * 64 + x) * 4] as f64);
+        // each placement's red averaged over a 12 × 48 block: an 8-bit target is dithered, a level either way per pixel
+        let [a, b, c, d] = [8, 24, 40, 56].map(|x0| {
+            let mut sum = 0.;
+            for y in 8..56 {
+                for x in x0 - 6..x0 + 6 {
+                    sum += pixels[(y * 64 + x) * 4] as f64;
+                }
+            }
+            sum / (48. * 12.)
+        });
         // the original, and the transform's identity, show the file's dark grey as it is
         assert!(
             (d - 64.).abs() < 10. && (c - d).abs() < 2.,
             "{a} {b} {c} {d}"
         );
         // decoded once, by the transform, as the CPU decodes code 128 (no second decode of linear light)
-        // d is the code rounded to 8 bits, which LogC4's steep shadows spread by several levels: the decoded light of
-        // the codes half a level either side bounds it
+        // d is the average of dithered 8-bit codes, which LogC4's steep shadows spread by several levels: the decoded
+        // light of the codes half a level either side bounds it
         let once = |code: f64| {
             from_working(
                 mul_vec(
