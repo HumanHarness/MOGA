@@ -99,6 +99,16 @@ export const hubCall = { ms: 60_000, bytesMs: 300_000, backoffMs: 500, retries: 
 class Again extends Data.TaggedError('Again')<{ error: Error; after?: number }> {}
 /** The Hub's answer to a request it will not do (4xx): the same answer again. */
 class Refused extends Data.TaggedError('Refused')<{ error: Error }> {}
+/** A request the Hub answered and did not do: its HTTP status beside its reason. An error that never reached the Hub
+ * (the network, a timeout) has none, so what the Hub said is read from `status`, never from the message, which may
+ * name the Hub's address (unreachable). */
+export type HubAnswer = Error & { status: number };
+export const hubAnswer = (status: number, message: string): HubAnswer => Object.assign(new Error(message), { status });
+/** The HTTP status the Hub answered a failed request with; undefined when it never answered. */
+export const hubStatus = (e: unknown): number | undefined => {
+  const s = (e as { status?: unknown } | null)?.status;
+  return typeof s === 'number' ? s : undefined;
+};
 const unreachable = (e: unknown) => {
   // a browser says only "Load failed" or "Failed to fetch": its name and cause, where it gives one, say a little more
   const err = e as Error & { cause?: unknown };
@@ -139,7 +149,7 @@ export async function call<T>(p: string, init?: RequestInit): Promise<T> {
         body = undefined;
       }
       if (res.ok) return Effect.succeed(body as T);
-      const error = new Error((body as { error?: string })?.error ?? `the online library answered ${res.status}`);
+      const error = hubAnswer(res.status, (body as { error?: string })?.error ?? `the online library answered ${res.status}`);
       if (res.status !== 408 && res.status !== 429 && res.status < 500) return Effect.fail(new Refused({ error }));
       const after = Number(res.headers.get('retry-after'));
       return Effect.fail(new Again({ error, ...(Number.isFinite(after) && after > 0 ? { after: Math.min(30_000, after * 1000) } : {}) }));

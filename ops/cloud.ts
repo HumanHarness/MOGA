@@ -17,7 +17,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { COVER_FILE, home, idOf, onMoved, openProject, viewIn, type ProjectEntry } from './projects.ts';
-import { authed, call, hubUrl, token, type HubUser } from './hub.ts';
+import { authed, call, hubAnswer, hubStatus, hubUrl, token, type HubUser } from './hub.ts';
 import { addLater, comesLater, comingPointer, comingPointers, dropLater, mediaLater, pointer } from './media-later.ts';
 import { download, downloadGroup, type Download } from './download.ts';
 import { writeFileAtomic } from './write-atomic.ts';
@@ -335,7 +335,7 @@ async function sendChunks(entries: Entry[], manifest: Manifest, o: Progress, sea
         );
         if (r.status === 201) return;
         const why = r.body?.error ?? `upload failed (${r.status})`;
-        throw r.status >= 500 || r.status === 408 || r.status === 429 ? new Transient(why) : new Error(why);
+        throw r.status >= 500 || r.status === 408 || r.status === 429 ? new Transient(why) : hubAnswer(r.status, why);
       };
       await Effect.runPromise(withRetry(put), { signal });
       bytes += b.length;
@@ -406,7 +406,9 @@ async function saveOnce(dir: string, name: string, o: Progress & { force?: boole
     r = await commit(s.project, manifest, entries, { ...o, base: s.base, force: o.force, seal: sealOf(d) });
   } catch (e) {
     // one made here and never saved is let go by the Hub a day later (docs/decisions/sync.md#create): another is made
-    if (s.base !== null || !/no such project|being deleted|deleted/.test((e as Error).message)) throw e;
+    // gone or being deleted, as the Hub answers it (404, 410): never read from the words, which may name its address
+    const gone = hubStatus(e) === 404 || hubStatus(e) === 410;
+    if (s.base !== null || !gone) throw e;
     s = await make();
     r = await commit(s.project, manifest, entries, { ...o, base: null, force: o.force, seal: sealOf(d) });
   }
@@ -462,7 +464,7 @@ async function commit(project: string, manifest: Manifest, entries: Entry[], o: 
       uploaded += (await sendChunks(entries, manifest, o, o.seal)).bytes;
       continue;
     }
-    throw new Error(r.body?.error ?? `saving failed (${r.status})`);
+    throw hubAnswer(r.status, r.body?.error ?? `saving failed (${r.status})`);
   }
 }
 
@@ -579,8 +581,8 @@ export async function reserveFile(project: string, f: ManifestFile): Promise<voi
   if (res.ok || res.status === 404) return;
   const b = (await res.json().catch(() => ({}))) as { error?: string; used?: number; quota?: number | null; need?: number };
   const message = b.error ?? `the online library answered ${res.status}`;
-  if (res.status === 413) throw Object.assign(coded('cloud/full', {}, message), { full: { used: b.used, quota: b.quota, need: b.need } });
-  throw new Error(message);
+  if (res.status === 413) throw Object.assign(coded('cloud/full', {}, message), { status: 413, full: { used: b.used, quota: b.quota, need: b.need } });
+  throw hubAnswer(res.status, message);
 }
 
 /** Sends one file's chunks the Hub lacks (none again after a cut: it resumes at the next chunk); sealed, in a sealed
