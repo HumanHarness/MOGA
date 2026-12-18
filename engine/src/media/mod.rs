@@ -881,6 +881,19 @@ struct Clip {
     drawn: u64,
     /// in a real-time preview, the frame it came into view at while none from there is back yet
     entering: Option<usize>,
+    /// the frame it showed at its last draw, and since when it has shown it ([`Steadiness`])
+    showing: Option<(usize, crate::clock::Instant)>,
+}
+
+/// How steadily the clips drawn moved, for a bench (`moga-play`): the longest a clip in view held one picture, and how
+/// far each clip moved from one picture to the next, in its source frames. A preview that keeps up moves 1 at a
+/// time; one dropping frames evenly moves by a steady 2 or 3; one holding a picture until its decoder catches up
+/// holds long and then moves far.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Steadiness {
+    pub longest_hold_ms: f64,
+    /// moves of 1, 2, 3, 4 to 7, and 8 or more source frames (a move back, a jump, is not counted)
+    pub moves: [u64; 5],
 }
 
 /// Where `src` is: an absolute path that exists as it is, anything else under `root` (the project's folder).
@@ -971,6 +984,8 @@ pub struct Media {
     entering: (usize, usize),
     /// how the clips drawn in the draw being drawn kept to the clock ([`Media::timeliness`])
     timely: Timeliness,
+    /// counted only for a bench that asks ([`Media::measure_steadiness`])
+    steady: Option<Steadiness>,
     arrivals: Arc<ahead::Arrivals>,
 }
 
@@ -1028,6 +1043,7 @@ impl Media {
             real_time: false,
             entering: (0, 0),
             timely: Timeliness::default(),
+            steady: None,
             arrivals: Arc::default(),
         }
     }
@@ -1218,6 +1234,7 @@ impl Media {
             key,
             Ok(Clip {
                 entering: None,
+                showing: None,
                 drawn: self.frame,
                 decoder: Source::Fed(Fed {
                     timing,
@@ -1553,6 +1570,7 @@ impl Media {
                             plans: HashMap::new(),
                             last: None,
                             entering: None,
+                            showing: None,
                         });
                     self.clips.insert(key.clone(), got);
                 }
@@ -1773,6 +1791,7 @@ impl Media {
                 plans: HashMap::new(),
                 last: None,
                 entering: None,
+                showing: None,
             });
             self.clips.insert(key.clone(), got);
         }
@@ -1793,6 +1812,45 @@ impl Media {
     /// How the clips drawn since [`Media::next_frame`] kept to the clock.
     pub fn timeliness(&self) -> Timeliness {
         self.timely
+    }
+
+    /// Counts how steadily the clips drawn from now on move ([`Media::steadiness`]).
+    pub fn measure_steadiness(&mut self) {
+        self.steady.get_or_insert_default();
+    }
+
+    /// How steadily the clips drawn moved since [`Media::measure_steadiness`].
+    pub fn steadiness(&self) -> Option<Steadiness> {
+        self.steady
+    }
+
+    /// Counts what clip `key` shows now in [`Steadiness`].
+    fn note_steadiness(&mut self, key: &Stream) {
+        let (Some(steady), Some(Ok(clip))) = (&mut self.steady, self.clips.get_mut(key)) else {
+            return;
+        };
+        let Some((index, _)) = clip.last else {
+            return;
+        };
+        let now = crate::clock::Instant::now();
+        match clip.showing {
+            Some((i, since)) if i == index => {
+                let ms = now.duration_since(since).as_secs_f64() * 1000.0;
+                steady.longest_hold_ms = steady.longest_hold_ms.max(ms);
+            }
+            Some((i, _)) if index > i => {
+                let bucket = match index - i {
+                    1 => 0,
+                    2 => 1,
+                    3 => 2,
+                    4..=7 => 3,
+                    _ => 4,
+                };
+                steady.moves[bucket] += 1;
+                clip.showing = Some((index, now));
+            }
+            _ => clip.showing = Some((index, now)),
+        }
     }
 
     /// After a paused draw, ask for one more draw when a reader makes progress
@@ -1826,7 +1884,11 @@ impl Media {
         if !self.frames.contains_key(src) {
             key.reading = reading.map(str::to_owned);
         }
+        let measured = self.steady.is_some().then(|| key.clone());
         let got = self.still_drawn(key, k, fps);
+        if let Some(key) = measured {
+            self.note_steadiness(&key);
+        }
         match &got {
             Ok((_, true)) => self.timely.exact += 1,
             Ok((_, false)) => self.timely.behind += 1,
@@ -1891,6 +1953,7 @@ impl Media {
                             plans: HashMap::new(),
                             last: None,
                             entering: None,
+                            showing: None,
                         });
                     self.clips.insert(key.clone(), got);
                 }
