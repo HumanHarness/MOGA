@@ -22,8 +22,9 @@
 //! (arithmetic, `PI`, a few pure functions and `token("shape.corner.large")`, a token that is a number; shown in the
 //! timeline but not draggable), or keyframes under an expression, `{ keys: [...], expr: (value, t) => value +
 //! wiggle(2, 30) }`, whose keys stay draggable and which may loop them (`loopOut("cycle")`, `loopIn`) or read them at
-//! another time (`valueAt(t - 0.2)`; `crate::eval::expr`). Anything else (a variable, a
-//! call, a spread) is an error that says so; state across frames belongs in a Solver node. Every element carries an `id`, which is how edits find it.
+//! another time (`valueAt(t - 0.2)`; `crate::eval::expr`). For a whole cycle, write `{ keys: [...], loop: "cycle" }`.
+//! Anything else (a variable, a call, a spread) is an error. State across frames belongs in a Solver node.
+//! Every element carries an `id`, which is how edits find it.
 //!
 //! A key pins its value at its time; the segment into it eases as the key says (`crate::eval::keys`):
 //! `ease: "hold" | "linear" | "smooth" | "bezier" | "in" | "out" | "inOut"`, a curve (`"outBack(1.4)"`,
@@ -537,6 +538,7 @@ mod controls;
 mod layout;
 mod particle_forces;
 mod particle_limit;
+mod repeat;
 mod text_marks;
 
 impl Compiler<'_, '_> {
@@ -3983,6 +3985,10 @@ const VIDEO: &[Spec] = &[
     p("track", Type::String, false, None),
 ];
 const REPEAT: &[Spec] = &[
+    p("stagger", Type::Number, false, Some((0.0, 60.0))),
+    p("rotateEach", Type::Number, true, None),
+    p("scaleEach", Type::Number, true, Some((0.0, 100.0))),
+    p("opacityEach", Type::Number, true, Some((0.0, 1.0))),
     p("count", Type::Number, true, Some((0.0, 100000.0))),
     p("columns", Type::Number, true, Some((1.0, 100000.0))),
     p("gap", Type::Number, true, None),
@@ -8619,11 +8625,14 @@ impl Compiler<'_, '_> {
         Some(Expr::Loop(own, how, name == "loopOut", segments))
     }
 
-    /// `{ keys: [...], expr: (value, t) => value + wiggle(2, 30) }`: keyframes a person drags, and an expression that
-    /// changes what they give (`value`) at every time
+    /// Numeric keys with either an expression or a shorthand for looping the whole span.
     fn keyed(&mut self, o: &ObjectExpression, spec: &Spec, el: &str, path: &str) -> Option<Param> {
-        let shape = "a value with keyframes under an expression is { keys: [{ at: 0, value: 0 }, …], expr: (value, t) => … }";
-        let (mut keys, mut expr) = (None, None);
+        enum Playback<'a, 'b> {
+            Expr(&'a ArrowFunctionExpression<'b>),
+            Loop(Loop),
+        }
+        let shape = r#"give `keys` and exactly one of `expr: (value, t) => …`, `loop: "cycle"` or `loop: "pingpong"`"#;
+        let (mut keys, mut playback) = (None, None);
         for prop in &o.properties {
             let ObjectPropertyKind::ObjectProperty(prop) = prop else {
                 self.error(
@@ -8637,11 +8646,30 @@ impl Compiler<'_, '_> {
                 return None;
             };
             match (key_name(&prop.key).as_str(), unparen(&prop.value)) {
-                ("keys", Expression::ArrayExpression(a)) => keys = Some(a),
-                ("expr", Expression::ArrowFunctionExpression(f)) => expr = Some(f),
+                ("keys", Expression::ArrayExpression(a)) if keys.is_none() => keys = Some(a),
+                ("expr", Expression::ArrowFunctionExpression(f)) if playback.is_none() => {
+                    playback = Some(Playback::Expr(f));
+                }
+                ("loop", Expression::StringLiteral(mode)) if playback.is_none() => {
+                    let name = mode.value.as_str().unwrap_or("");
+                    let Some(how @ (Loop::Cycle | Loop::PingPong)) = Loop::named(name) else {
+                        self.error(
+                            "bad-expression",
+                            shape,
+                            mode.span,
+                            Some(el),
+                            Some(spec.name),
+                            closest(name, &["cycle", "pingpong"])
+                                .map(|n| format!("did you mean `{n}`?")),
+                        );
+                        return None;
+                    };
+                    playback = Some(Playback::Loop(how));
+                }
                 (other, v) => {
-                    let sug =
-                        closest(other, &["keys", "expr"]).map(|n| format!("did you mean `{n}`?"));
+                    let sug = closest(other, &["keys", "expr", "loop"])
+                        .filter(|n| n != other)
+                        .map(|n| format!("did you mean `{n}`?"));
                     self.error(
                         "bad-expression",
                         shape,
@@ -8654,7 +8682,7 @@ impl Compiler<'_, '_> {
                 }
             }
         }
-        let (Some(keys), Some(expr)) = (keys, expr) else {
+        let (Some(keys), Some(playback)) = (keys, playback) else {
             self.error(
                 "bad-expression",
                 shape,
@@ -8668,10 +8696,16 @@ impl Compiler<'_, '_> {
         let Param::Keys(keys) = self.keys(keys, spec, el, path)? else {
             return None;
         };
-        self.own = Some(Arc::new(keys));
-        let out = self.arrow(expr, spec, el, path);
-        self.own = None;
-        out
+        let keys = Arc::new(keys);
+        match playback {
+            Playback::Loop(how) => Some(Param::Expr(Program::new(&Expr::Loop(keys, how, true, 0)))),
+            Playback::Expr(expr) => {
+                self.own = Some(keys);
+                let out = self.arrow(expr, spec, el, path);
+                self.own = None;
+                out
+            }
+        }
     }
 
     fn lower(&mut self, x: &Expression, spec: &Spec, el: &str) -> Option<Expr> {
@@ -13958,49 +13992,7 @@ impl Node {
                 }
                 items.push(Item::Pop);
             }
-            Kind::Repeat => {
-                // copies of its children on a grid around its place; each copy reads its index as `i`
-                let (s, c) = place.rotate.to_radians().sin_cos();
-                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
-                items.push(Item::Push {
-                    matrix: [c * kx, s * kx, -s * ky, c * ky, place.x, place.y],
-                    opacity: place.opacity,
-                    clip: None,
-                    corners: None,
-                    grade: None,
-                    blend: Default::default(),
-                    blend_space: None,
-                    mask: None,
-                    streak: None,
-                    blur: 0.0,
-                    warp: None,
-                    filter: None,
-                    displace: None,
-                });
-                let count = self.num("count", t, 1.0).round().clamp(0.0, 100_000.0) as usize;
-                let cols =
-                    (self.num("columns", t, count as f64).round() as usize).clamp(1, count.max(1));
-                let rows = count.div_ceil(cols);
-                let (gx, gy) = (self.num("gap", t, 100.0), self.num("gapY", t, f64::NAN));
-                let gy = if gy.is_nan() { gx } else { gy };
-                for n in 0..count {
-                    let (col, row) = ((n % cols) as f64, (n / cols) as f64);
-                    let at = At {
-                        t: t.t,
-                        i: n as f64,
-                        // what `p.n` reads in a copy's `(t, p) => …` (a split text inside sets its own)
-                        unit: [n as f64, count as f64],
-                        dx: (col - (cols as f64 - 1.0) / 2.0) * gx,
-                        dy: (row - (rows as f64 - 1.0) / 2.0) * gy,
-                        cam: None,
-                        ..t
-                    };
-                    for ch in &self.children {
-                        ch.paint(at, cx, items);
-                    }
-                }
-                items.push(Item::Pop);
-            }
+            Kind::Repeat => self.repeat(place, t, cx, items),
         }
     }
 }
