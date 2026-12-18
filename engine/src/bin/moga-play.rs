@@ -88,6 +88,9 @@ struct App {
     hdr: bool,
     run: Option<Run>,
     start: Option<Instant>,
+    /// the film's clock, looping over the composition from the first draw (on `epoch`), and its cue and read-ahead
+    playback: moga_gpu::playback::Playback,
+    epoch: Instant,
     last: Option<Instant>,
     frame_ms: Vec<f64>,
     cpu_ms: Vec<f64>,
@@ -258,24 +261,22 @@ impl App {
         let _held = r.gpu.outside.is_some().then(paint_guard::Held::new);
         // before the clock starts, the clips of the first half second are opened and their first frames decoded, as a
         // player cues its playhead: the first frame and a cut soon after it then wait on nothing
-        if self.start.is_none() && self.clips {
-            let comp = &self.comp;
+        if self.clips {
             let until = Instant::now() + std::time::Duration::from_secs(2);
-            let ready = self
-                .painter
-                .cue(0.0, PREROLL, until, |p, s| comp.frame_lay(s, &mut *p));
-            if !ready {
+            if self.playback.cue(&mut self.painter, &self.comp, 0.0, until) == Some(false) {
                 eprintln!("moga-play: the first half second was not decoded within 2 s");
             }
         }
         let now = Instant::now();
-        let start = *self.start.get_or_insert(now);
+        self.start.get_or_insert(now);
         // Real time, looping over the composition.
-        let t = (now - start).as_secs_f64() % self.comp.duration.max(1e-3);
+        let at = self
+            .playback
+            .now(now - self.epoch, self.comp.duration, None);
+        let t = at.t;
         if let Some(last) = self.last.replace(now) {
-            let delta = (now - last).as_secs_f64();
-            self.frame_ms.push(delta * 1e3);
-            if delta > t
+            self.frame_ms.push((now - last).as_secs_f64() * 1e3);
+            if at.wrapped
                 && let Some(media) = &mut self.painter.media
             {
                 media.restart();
@@ -310,17 +311,7 @@ impl App {
         // A cold open and a seek can span more than one short shot. Keep sampling
         // the nearer cuts as well, so looking farther ahead never skips one.
         if self.clips && self.frame_ms.len() % 2 == 0 {
-            let comp = &self.comp;
-            let painter = &mut self.painter;
-            for step in 1..=moga_gpu::media::PREROLL_STEPS {
-                let lead = PREROLL * step as f64;
-                if lead >= comp.duration {
-                    break;
-                }
-                let at = (t + lead) % comp.duration;
-                let soon = comp.frame_lay(at, &mut *painter);
-                painter.preroll_from(t, at, &soon, |p, s| comp.frame_lay(s, &mut *p));
-            }
+            self.playback.read_ahead(&mut self.painter, &self.comp, t);
         }
         let sample_ms = now.elapsed().as_secs_f64() * 1e3;
         self.cpu_ms.push(sample_ms);
@@ -445,10 +436,6 @@ fn settle(
         by_page.entry(src.clone()).or_default()[!*f as usize] += 1;
     }
 }
-
-/// How far ahead, in seconds, the clips a film will show are read: more than a seek takes (up to about 250 ms with
-/// Media Foundation).
-const PREROLL: f64 = 0.5;
 
 /// The window's paints while CEF pumps (Windows). A draw with pages runs CEF's message pump
 /// (`do_message_loop_work`), which dispatches this thread's window messages too. Windows sends WM_PAINT for as long as
@@ -703,6 +690,12 @@ fn run() -> Result<(), String> {
         hdr,
         run: None,
         start: None,
+        playback: {
+            let mut p = moga_gpu::playback::Playback::looping();
+            p.set_playing(true);
+            p
+        },
+        epoch: Instant::now(),
         last: None,
         frame_ms: vec![],
         cpu_ms: vec![],

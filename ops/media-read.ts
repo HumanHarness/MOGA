@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { count, emptyCounts, SAMPLE_FRAMES, SAMPLE_WIDTH, type CodeCounts } from '../core/log-hint.ts';
 import { footageFps } from '../core/rate.ts';
-import { ffmpeg, runFfmpeg, runFfmpegBytes } from './ffmpeg.ts';
+import { ffmpeg, runFfmpeg, runFfmpegBytes, streamFfmpeg } from './ffmpeg.ts';
 
 /** Whether files can be read here at all: false on a desktop without ffmpeg (a file that fails then is not known to be
  * unreadable, and is read again once ffmpeg is installed). */
@@ -305,6 +305,26 @@ export async function samplesOf(file: string, o: { rate: number; channels: numbe
   const b = await ffmpegOut([...seek, '-i', file, ...duration, '-vn', '-ac', String(o.channels), '-ar', String(o.rate), '-f', 's16le', '-']);
   // copied: the buffer Node gives may start at an odd byte
   return new Int16Array(b.slice().buffer, 0, Math.floor(b.length / 2));
+}
+
+/** The whole of a file's sound as samplesOf reads it, a stretch at a time as it is decoded: memory stays the same however
+ * long the file is (a six-hour recording is 690 MB of 16 kHz samples). The reader sets the pace; `signal` stops it. */
+export async function* sampleChunks(file: string, o: { rate: number; channels: number; signal?: AbortSignal }): AsyncGenerator<Int16Array> {
+  const args = ['-v', 'error', '-i', file, '-vn', '-ac', String(o.channels), '-ar', String(o.rate), '-f', 's16le', '-'];
+  let odd: number | undefined; // a sample split between two pipe reads: its first byte
+  let read = 0;
+  for await (const d of streamFfmpeg('ffmpeg', args, o.signal ? { signal: o.signal } : {})) {
+    const bytes = odd === undefined ? d : Buffer.concat([Buffer.of(odd), d]);
+    const n = bytes.length >> 1;
+    odd = bytes.length & 1 ? bytes[bytes.length - 1] : undefined;
+    if (!n) continue;
+    // copied: the buffer Node gives may start at an odd byte
+    const out = new Int16Array(n);
+    new Uint8Array(out.buffer).set(bytes.subarray(0, n * 2));
+    read += n;
+    yield out;
+  }
+  if (!read) throw new Error('ffmpeg: read nothing');
 }
 
 /** `seconds` of the file's sound from `from`, to hear: stereo AAC in an .m4a (Opus where AAC cannot be made). */

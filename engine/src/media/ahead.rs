@@ -67,6 +67,9 @@ struct Queue {
     pinned: HashSet<usize>,
     /// whether the clip is on screen (it has shown a frame): its frames are due before a coming cut's
     shown: bool,
+    /// The frame being decoded, when a jump may give it up ([`Decoder::gives_up_on_jumps`]). Several workers share one
+    /// flag and decode single frames: never set.
+    decoding: Option<usize>,
     stop: bool,
 }
 
@@ -76,7 +79,8 @@ struct Wanted {
     ledger: Arc<Ledger>,
     queue: Mutex<Queue>,
     more: Condvar,
-    /// set as the reader goes: the frame being decoded is no longer wanted ([`Decoder::cancel_with`])
+    /// set as the reader goes, or as the playhead jumps away: the frame being decoded is no longer wanted
+    /// ([`Decoder::cancel_with`]). Written with the queue locked, so it always speaks of `Queue::decoding`.
     cancel: Arc<AtomicBool>,
 }
 
@@ -93,8 +97,9 @@ impl Wanted {
 
     /// The next frame to decode, whether the playhead waits on it, and when it is due ([`Due`]); None once the reader
     /// is dropped.
-    fn take(&self) -> Option<(usize, bool, Due)> {
+    fn take(&self, gives_up: bool) -> Option<(usize, bool, Due)> {
         let mut q = self.queue.lock().unwrap();
+        q.decoding = None;
         loop {
             if q.stop {
                 return None;
@@ -110,11 +115,34 @@ impl Wanted {
                     } else {
                         Due::Coming
                     };
+                    if gives_up {
+                        q.decoding = Some(i);
+                        self.cancel.store(false, Ordering::Relaxed);
+                    }
                     return Some((i, urgent, due));
                 }
             }
             q = self.more.wait(q).unwrap();
         }
+    }
+
+    /// Nothing more is wanted, the frame being decoded neither.
+    fn stop(&self) {
+        let mut q = self.queue.lock().unwrap();
+        q.stop = true;
+        self.cancel.store(true, Ordering::Relaxed);
+        drop(q);
+        self.more.notify_all();
+    }
+
+    /// Whether frame `i` was given up for a jump: it may be asked for again.
+    fn gave_up(&self, i: usize) -> bool {
+        let mut q = self.queue.lock().unwrap();
+        let given_up = !q.stop && q.decoding == Some(i) && self.cancel.load(Ordering::Relaxed);
+        if given_up {
+            q.taken.remove(&i);
+        }
+        given_up
     }
 }
 
@@ -185,9 +213,15 @@ impl Drop for Turn<'_> {
 type Read = (usize, Result<Picture, Error>, f64);
 
 /// A worker's loop: take a frame, decode it, hand it back.
-fn work(mut decoder: Box<dyn Decoder>, wanted: &Wanted, turns: &Turns, put: &Sender<Read>) {
+fn work(
+    mut decoder: Box<dyn Decoder>,
+    wanted: &Wanted,
+    turns: &Turns,
+    put: &Sender<Read>,
+    alone: bool,
+) {
     decoder.cancel_with(wanted.cancel.clone());
-    while let Some((i, urgent, due)) = wanted.take() {
+    while let Some((i, urgent, due)) = wanted.take(alone && decoder.gives_up_on_jumps()) {
         let turn = turns.take(due);
         let t = Instant::now();
         let got = if urgent {
@@ -196,6 +230,10 @@ fn work(mut decoder: Box<dyn Decoder>, wanted: &Wanted, turns: &Turns, put: &Sen
             decoder.frame(i)
         };
         drop(turn);
+        // The playhead jumped away: no answer, so the frame is neither shown nor remembered as failed.
+        if matches!(&got, Err(e) if e.cancelled()) && wanted.gave_up(i) {
+            continue;
+        }
         let ms = t.elapsed().as_secs_f64() * 1000.0;
         let got = got.map(|mut pic| {
             // counted at its decoded size wherever it lives (pixels, a staging buffer, a decoder's surface)
@@ -251,9 +289,7 @@ pub(super) struct Reader {
 
 impl Drop for Reader {
     fn drop(&mut self) {
-        self.wanted.cancel.store(true, Ordering::Relaxed);
-        self.wanted.queue.lock().unwrap().stop = true;
-        self.wanted.more.notify_all();
+        self.wanted.stop();
         for t in self.threads.drain(..) {
             let _ = t.join();
         }
@@ -264,9 +300,7 @@ impl Reader {
     /// Release the queue and pictures now. The last decode and device teardown can finish
     /// off the drawing thread. Media still joins every outstanding worker at shutdown.
     pub fn stop(&mut self, retiring: &mut Vec<std::thread::JoinHandle<()>>) {
-        self.wanted.cancel.store(true, Ordering::Relaxed);
-        self.wanted.queue.lock().unwrap().stop = true;
-        self.wanted.more.notify_all();
+        self.wanted.stop();
         retiring.append(&mut self.threads);
     }
 
@@ -331,7 +365,7 @@ impl Reader {
                         d.start_preview();
                     }
                     let _ = opened.send(Ok((timing, d.backend())));
-                    work(d, &w, &turns, &put);
+                    work(d, &w, &turns, &put, true);
                 }
                 Err(e) => {
                     let _ = opened.send(Err(e));
@@ -356,9 +390,10 @@ impl Reader {
         let threads = (0..frames.workers().max(1))
             .map(|k| {
                 let (f, w, put) = (frames.clone(), wanted.clone(), put.clone());
+                let alone = frames.workers() <= 1;
                 crate::parallel::spawn(format!("moga-decode-{k}"), move || {
                     super::cpu::lower();
-                    work(f.decoder(), &w, &Turns::shared(), &put)
+                    work(f.decoder(), &w, &Turns::shared(), &put, alone)
                 })
                 .map_err(|e| err(format!("decode thread: {e}")))
             })
@@ -517,6 +552,18 @@ impl Reader {
         }
     }
 
+    /// After a jump: gives up the frame being decoded when nothing asks for it now. Reaching it can take a whole
+    /// group of pictures from its key frame, and the frame jumped to would wait behind that. Only a jump does this:
+    /// playing on, a late frame still shows.
+    fn give_up_passed(&self) {
+        let q = self.wanted.queue.lock().unwrap();
+        if let Some(i) = q.decoding
+            && !q.frames.contains(&i)
+        {
+            self.wanted.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
     /// Takes in what came back since.
     fn drain(&mut self) {
         while let Ok(r) = self.read.try_recv() {
@@ -626,7 +673,8 @@ impl Reader {
         const FORWARD: usize = 48; // sequential range of the native readers, in source frames
         self.drain();
         let (due, mut first) = self.live.unwrap_or((held.0, held.0));
-        if index < due || index > due + FORWARD {
+        let jumped = index < due || index > due + FORWARD;
+        if jumped {
             // a jump: the decoder's forward run is elsewhere in the clip now. Without this, a jump back onto
             // pictures still held (the cued opening) asked on from the old run, and the picture stayed put
             // until the clock reached it (#1632)
@@ -661,7 +709,7 @@ impl Reader {
         self.forward = from;
         let start = plan.partition_point(|&i| i < from);
         let mut previous = None;
-        let frames: Vec<usize> = plan[start..]
+        let mut frames: Vec<usize> = plan[start..]
             .iter()
             .copied()
             .filter(|&i| previous.replace(i) != Some(i))
@@ -669,16 +717,32 @@ impl Reader {
             .collect();
         // before they are asked for: what is still held from before (frames ahead of where a jump back left) makes
         // room for them rather than going past the budget with them
-        let each = held.1.layout.bytes(held.1.width, held.1.height) as u64;
-        let coming = frames
+        let each = held.1.layout.bytes(held.1.width, held.1.height).max(1) as u64;
+        let missing = frames
             .iter()
             .filter(|i| !self.ready.contains_key(i))
-            .count() as u64
-            * each;
-        if self.wanted.ledger.sheds(Class::Ahead, coming) {
+            .count();
+        let ledger = self.wanted.ledger.clone();
+        if ledger.sheds(Class::Ahead, missing as u64 * each) {
             self.shed(&frames, at);
+            // What others hold (the pictures every clip shows, other readers' frames) can leave less room than this
+            // reader's share: ask only for as many as fit, and always for the first. Overloaded, 16 readers of 4K
+            // went 30 % past the budget before this (BEAR-PC).
+            let room = ledger.budget().saturating_sub(ledger.used()) / each;
+            let mut fit = room.max(1) as usize;
+            frames.retain(|i| {
+                if self.ready.contains_key(i) {
+                    return true;
+                }
+                let asked = fit > 0;
+                fit = fit.saturating_sub(1);
+                asked
+            });
         }
         self.ask(frames);
+        if jumped {
+            self.give_up_passed();
+        }
         ready.unwrap_or_else(|| held.clone())
     }
 }

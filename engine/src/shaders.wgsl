@@ -95,6 +95,8 @@ struct LayerPrim {
 @group(0) @binding(2) var<storage, read> paths: array<PathPrim>;
 @group(0) @binding(3) var<storage, read> segs: array<vec4<f32>>;
 @group(0) @binding(4) var<storage, read> layers: array<LayerPrim>;
+// OpenColorIO conversions' programs (gpu/programs.rs, ocio.wgsl)
+@group(0) @binding(5) var colour_programs: texture_2d<f32>;
 @group(1) @binding(0) var layer_tex: texture_2d<f32>;
 @group(2) @binding(0) var mask_tex: texture_2d<f32>;
 @group(3) @binding(0) var backdrop_tex: texture_2d<f32>;

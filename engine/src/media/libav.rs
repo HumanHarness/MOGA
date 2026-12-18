@@ -1039,6 +1039,10 @@ impl Decoder for Clip {
         })
     }
 
+    fn gives_up_on_jumps(&self) -> bool {
+        self.hw.is_none()
+    }
+
     fn cancel_with(&mut self, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
         self.stop.set(stop);
     }
@@ -1048,8 +1052,9 @@ impl Decoder for Clip {
         let got = unsafe { self.decode(index).and_then(|_| self.picture()) };
         match got {
             Ok(p) => Ok(p),
-            // a hardware decoder that failed mid-stream: this clip decodes in software from here on
-            Err(_) if self.hw.is_some() => {
+            // a hardware decoder that failed mid-stream: this clip decodes in software from here on. One given up has
+            // not failed.
+            Err(e) if self.hw.is_some() && !e.cancelled() => {
                 unsafe { self.open_decoder(false, false)? };
                 unsafe { self.decode(index)? };
                 unsafe { self.picture() }

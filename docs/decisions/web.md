@@ -444,7 +444,7 @@ draws it 79.2 dB from native (at most 1 off), and a family the project lacks fal
 a shipped colour emoji face.
 
 Row 15: what a file is and what it looks like are read by one module, `ops/media-read.ts`: its facts (`probeMedia`), a
-still (`stillOf`), a video's strip (`stripOf`), its sound as samples (`samplesOf`) and a stretch to hear (`soundClip`).
+still (`stillOf`), a video's strip (`stripOf`), its sound as samples (`samplesOf`, or `sampleChunks` a stretch at a time) and a stretch to hear (`soundClip`).
 The desktop's runs ffprobe and ffmpeg; the tab's (`web/src/media-read.ts`, swapped in by the web build) reads with
 mediabunny over WebCodecs and createImageBitmap, and answers facts from what it read ahead of each request, since
 listing references asks synchronously. Measuring media for the Marketplace (its waveform, cover, strip and sound
