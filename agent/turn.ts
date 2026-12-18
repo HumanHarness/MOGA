@@ -73,16 +73,19 @@ export type TurnInput = {
    * turn, with what the write says it answers and follows. Without it, a write only waits for the lock and the turn's
    * end records what it changed (history.settle). */
   record?: <T>(c: FileChange, write: () => T) => Promise<T>;
+  /** Root compositions affected by a file, including imports and rule edits. */
+  affected?: (file: string) => string[];
   /** The compile errors of a TSX composition a file tool just wrote, as lines to act on; '' when it compiles or the
    * path is no composition (WriteChecks.compiled). */
-  compiled?: (path: string) => Promise<string>;
+  compiled?: (path: string, before?: string) => Promise<string>;
 };
 /** What a conversation's file writes ask of MOGA's compiler and its refs, which conversations do not import (the
  * registry and the renderer depend on them, not they on those: design/axioms.json); given by whoever opens the
  * conversations (ops/context.ts, web/src/moga.ts). */
 export type WriteChecks = {
+  affected?: (projectDir: string, file: string) => string[];
   /** The compile errors of the TSX composition at `path`, as lines to act on; '' when it compiles or is none. */
-  compiled(projectDir: string, path: string): Promise<string>;
+  compiled(projectDir: string, path: string, before?: string): Promise<string>;
   /** Throws when a feedback id or a basis ref names nothing; turns the basis into full refs. */
   refs(w: FileChange): void;
 };

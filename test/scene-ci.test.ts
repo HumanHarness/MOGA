@@ -1,7 +1,12 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync, readdirSync } from 'node:fs';
+import { parse } from 'yaml';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { parallelChecks, testGroups, runChecks, type CheckLane } from '../scripts/check-plan.ts';
+import { testFiles } from '../scripts/tests.ts';
 import { PROJECTS, reached } from '../scripts/scene-ci.ts';
-import { reaches, reachesCef, reachesCi, reachesEngine, reachesUi, SKIP } from '../scripts/changes.ts';
+import { reachesFormal, reaches, reachesCef, reachesCi, reachesEngine, reachesUi, SKIP } from '../scripts/changes.ts';
 
 test('scene CI renders the example projects a change can reach: its own, none, or all of them', () => {
   assert.deepEqual(reached(['examples/tobs/compositions/teaser.json', 'examples/depth/moga.json']), ['tobs', 'depth']);
@@ -78,4 +83,111 @@ test('the CEF job runs for the engine, its outside fixtures and the job itself, 
   for (const f of ['engine/format/src/lib.rs', 'engine/fixture/source/film.tsx', 'engine/README.md', 'studio/app.tsx', 'docs/decisions/gpu-engine.md'])
     assert.equal(reachesCef([f]), false, f);
   assert.equal(reachesCef(null), true);
+});
+
+const plan: { name: string; lane?: CheckLane }[] = [
+  { name: 'format' },
+  { name: 'fast', lane: 'fast' },
+  { name: 'build' },
+  { name: 'walk', lane: 'walk' },
+  { name: 'scenes', lane: 'walk' },
+  { name: 'ui', lane: 'ui' },
+];
+
+test('pre-push finishes setup, overlaps independent checks and runs scenes after the key walk', async () => {
+  const calls: string[] = [];
+  const check = async ({ name }: (typeof plan)[number]) => {
+    calls.push(name);
+    await Promise.resolve();
+    calls.push(name + ' done');
+    return 0;
+  };
+  assert.equal(await runChecks(plan, true, check, () => false), 0);
+  assert.deepEqual(calls.slice(0, 7), ['format', 'format done', 'build', 'build done', 'fast', 'walk', 'ui']);
+  assert.ok(calls.indexOf('walk done') < calls.indexOf('scenes'));
+  assert.equal(calls.length, plan.length * 2);
+  calls.length = 0;
+  assert.equal(await runChecks(plan, false, check, () => false), 0);
+  assert.deepEqual(
+    calls,
+    plan.flatMap(({ name }) => [name, name + ' done']),
+  );
+  assert.equal(parallelChecks(4, 32 * 1024 ** 3), false);
+  assert.equal(parallelChecks(14, 4 * 1024 ** 3), false);
+  assert.equal(parallelChecks(14, 32 * 1024 ** 3), true);
+});
+
+test('pre-push drains started work, propagates failure and stops dependent checks', async () => {
+  const finished: string[] = [];
+  assert.equal(
+    await runChecks(
+      plan,
+      true,
+      async ({ name }) => {
+        if (name === 'walk') return 7;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        finished.push(name);
+        return 0;
+      },
+      () => false,
+    ),
+    7,
+  );
+  assert.deepEqual(finished, ['format', 'build', 'fast', 'ui']);
+  assert.equal(
+    await runChecks(
+      plan,
+      true,
+      async ({ name }) => {
+        assert.equal(name, 'format');
+        return 2;
+      },
+      () => false,
+    ),
+    2,
+  );
+  assert.equal(
+    await runChecks(
+      plan,
+      true,
+      async () => assert.fail('interrupted'),
+      () => true,
+    ),
+    130,
+  );
+});
+
+test('pre-push runs every fast and render file once with either worker plan', () => {
+  const fast = testFiles('fast'),
+    render = testFiles('render');
+  assert.deepEqual(testGroups(fast, render, false), { fast, render, walk: [], pixels: [] });
+  const groups = testGroups(fast, render, true);
+  assert.deepEqual(groups.walk, ['test/monkey.test.ts']);
+  assert.deepEqual(groups.pixels, ['test/monkey-pixels.test.ts']);
+  assert.deepEqual([...groups.fast, ...groups.walk].sort(), fast.sort());
+  assert.deepEqual([...groups.render, ...groups.pixels].sort(), render.sort());
+});
+
+test('the full CI matrix queues the longest models first without adding them to unrelated changes', () => {
+  assert.deepEqual(reachesFormal(null).slice(0, 2), ['sync', 'timeline-tracks']);
+  assert.deepEqual(reachesFormal(['docs/guide.md']), []);
+});
+
+test('the CI sync groups run every TLC config once with its original module and expected outcome', () => {
+  const workflow = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
+  const groups: string[] = workflow.jobs.sync.strategy.matrix.group;
+  const plan = (...args: string[]) => {
+    const models: { module: string; expect: Record<string, string> }[] = JSON.parse(
+      execFileSync(process.execPath, ['formal/sync/check.mjs', '--list', ...args], { encoding: 'utf8' }),
+    );
+    return models.flatMap((m) => Object.entries(m.expect).map(([cfg, want]) => [cfg, m.module, want]));
+  };
+  const all = plan();
+  assert.deepEqual(
+    all.map(([cfg]) => cfg + '.cfg').sort(),
+    readdirSync('formal/sync')
+      .filter((f) => f.endsWith('.cfg'))
+      .sort(),
+  );
+  assert.deepEqual(groups.flatMap((g) => plan(g)).sort(), all.sort());
 });

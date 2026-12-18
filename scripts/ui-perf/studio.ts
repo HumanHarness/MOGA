@@ -145,13 +145,9 @@ export async function serveDesktop(project: string): Promise<{ base: string; clo
 /** `moga serve`'s process while one runs (serveDesktop): its tree is MOGA's, not the page's. */
 let server: number | null = null;
 /** Every process `pid` started, and it: their pids and RSS in KB, from one `ps`. */
-function tree(pid: number): Map<number, number> {
-  const rows = execSync('ps -eo pid=,ppid=,rss=')
-    .toString()
-    .trim()
-    .split('\n')
-    .map((l) => l.trim().split(/\s+/).map(Number) as [number, number, number]);
+function tree(pid: number, rows: [number, number, number][]): Map<number, number> {
   const out = new Map<number, number>();
+
   let grew = true;
   out.set(pid, rows.find((r) => r[0] === pid)?.[2] ?? 0);
   while (grew) {
@@ -167,7 +163,12 @@ function tree(pid: number): Map<number, number> {
 /** RSS (MB) of `moga serve` and what it started, while one runs. Linux and macOS (ps). */
 export function serverRss(): number | null {
   if (server == null || os.platform() === 'win32') return null;
-  return Math.round([...tree(server).values()].reduce((a, b) => a + b, 0) / 1024);
+  const rows = execSync('ps -eo pid=,ppid=,rss=')
+    .toString()
+    .trim()
+    .split('\n')
+    .map((l) => l.trim().split(/\s+/).map(Number) as [number, number, number]);
+  return Math.round([...tree(server, rows).values()].reduce((a, b) => a + b, 0) / 1024);
 }
 
 /** A browser to open Studios in. WebKit keeps OPFS only in a profile on disk (an ephemeral context fails to open it
@@ -423,19 +424,29 @@ export function rssPeak(engine: Engine): () => number | null {
   };
 }
 
-/** RSS (MB) of the page processes: Chromium's renderers, WebKit's web content processes. Linux only (ps). One browser
- * runs at a time in these checks, so every such process is this run's. */
+/** Linux renderer RSS in MB. Other checks may run browsers at the same time. */
 function pageRss(engine: Engine): number | null {
   if (os.platform() !== 'linux') return null;
+  return rendererRss(engine, process.pid, server, execSync('ps -eo pid=,ppid=,rss=,args=').toString());
+}
+
+export function rendererRss(engine: Engine, root: number, desktop: number | null, snapshot: string): number | null {
   const is =
     engine === 'ipad' ? (a: string) => /WebProcess/.test(a) && /webkit|WPE|WebKit/i.test(a) : (a: string) => /--type=renderer/.test(a) && /chrom/i.test(a);
-  // the desktop's MOGA renders in a browser of its own: its renderers are MOGA's (serverMB), not the page's
-  const mine = server == null ? new Map<number, number>() : tree(server);
-  let mb = 0;
-  for (const line of execSync('ps -eo pid=,rss=,args=').toString().split('\n')) {
-    const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
-    if (m && !mine.has(Number(m[1])) && is(m[3]!)) mb += Number(m[2]) / 1024;
+  const rows: [number, number, number][] = [];
+  const renderers: number[] = [];
+  for (const line of snapshot.split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    if (!m) continue;
+    const pid = Number(m[1]);
+    rows.push([pid, Number(m[2]), Number(m[3])]);
+    if (is(m[4]!)) renderers.push(pid);
   }
+  const children = tree(root, rows);
+  // The desktop's browser is charged to serverMB separately.
+  const excluded = desktop === null ? undefined : tree(desktop, rows);
+  let mb = 0;
+  for (const pid of renderers) if (!excluded?.has(pid)) mb += (children.get(pid) ?? 0) / 1024;
   return mb ? Math.round(mb) : null;
 }
 

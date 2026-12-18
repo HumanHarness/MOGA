@@ -415,8 +415,7 @@ curve and one camera gamut, kept with the file. What a clip is drawn as: its int
     a notice with an action to use the original colours. A batch gets one summary. Importing the same
     file again never describes a manual choice as automatic.
   - The choice belongs to the media id. Clearing it with `interpret_media` and `colour: null` lets the
-    file's tags determine the colours again, with sRGB as the fallback. This changes every use of that file
-    in the project. Restore writes the previous preset back to the same id.
+    file's tags determine the colours again, with sRGB as the fallback. Layers that inherit the preset follow this change. Restore writes the previous preset back to the same id.
   - **Hold for original** affects only the current preview. The Studio shows the source picture or reveals
     the video beneath the web stage's canvas. The native reference session bypasses the interpretation
     and any proxy while held. Releasing the button resumes the project's interpretation without a write.
@@ -425,6 +424,31 @@ curve and one camera gamut, kept with the file. What a clip is drawn as: its int
   - The Studio keys stills by interpretation. `reference_frame` reads a project picture with `picture`
     or a video with `reference`. In the web stage the video still runs the clock and sound while its
     decoded frames are drawn with the same camera table as the stills.
+
+### Log on a video or picture layer
+
+A shot can show the original beside the correction, or fade between them, while other shots keep the
+file’s preset. The Studio’s fixed Log node and the properties panel edit the same TSX attributes through
+`set_tsx_attr`. The library still shows the file’s own interpretation. Hold for original remains temporary.
+
+```tsx
+<Video
+  id="reveal"
+  src="media/camera.mp4"
+  logStrength={[
+    { at: 0, value: 0 },
+    { at: 2, value: 100, ease: 'linear' },
+  ]}
+/>
+```
+
+- `logPreset` defaults to `"inherit"`. An explicit camera interpretation id replaces the file’s preset.
+  Decode the camera codes once. A second conversion would treat linear light as camera codes.
+- `logEnabled` defaults to true. False shows the original without erasing the preset or strength.
+  Both the switch and the preset hold their values until the next key.
+- `logStrength` defaults to 100. Zero uses the file’s tags. Intermediate values mix the two readings in
+  linear working light before grades and LUTs. Each reading of a video may require a different Y′CbCr
+  range, so the engine keeps separate decoders for the two readings. With no preset, both ends coincide.
 
 ## Backlog (in order)
 

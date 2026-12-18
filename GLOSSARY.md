@@ -29,11 +29,11 @@ _Avoid_: precomp (the result is a composition), grouping
 An element that shows a composition inside another. Its placement and timing belong to the parent. Its contents belong to the composition it shows.
 
 **Anchor point** (锚点):
-The point of an element that its position (`x`, `y`) places in the composition that holds it. Rotation and scale act around this point. Each axis (`anchorX`, `anchorY`) is measured in pixels from the element box's top-left corner and defaults to the midpoint of that axis. Each can have its own keyframes.
+The point of an element that its position (`x`, `y`) places in the composition that holds it. Rotation and scale act around this point. Each axis (`anchorX`, `anchorY`) is measured in local pixels from the top left of the element's box and can have its own keyframes. An omitted axis keeps the midpoint for a box or the local origin for a path.
 
 **Adjusting an element** (调整):
 Showing one picked element's values and keyframes in the composition it is in: its values under its row in the element list, its keyframes over the play bar. Only a composition opens in a tab of its own, so this is where a shape, a text or a component is tuned.
-_Avoid_: element tab (no new one opens), inspector (the frame's hover tool)
+_Avoid_: element tab (no new one opens), inspector (the canvas's hover tool)
 
 **Crop**:
 The region of a nested composition a composition element shows (`crop: { x, y, w, h }`, in that composition's own pixels), fitted into the element's box. The composition itself is unchanged; another element can show another region of it.
@@ -48,7 +48,7 @@ The composition a new project starts with, `main` (主合成, Main in English): 
 _Avoid_: default composition, root composition, entry composition, 默认合成
 
 **Element**:
-One thing a composition shows or plays, with its own start and end in that composition: a video, audio, text, image, code, shape or adjustment. In the TSX format of 1.0 the general word for any tag in a composition: a child of the composition is a **layer**, a child of a layer a **node**.
+One thing a composition shows or plays, with its own start and end in that composition: a video, audio, text, image, code, shape or adjustment. In TSX, the general word for a tag in a composition, including layers, nodes and annotations.
 _Avoid_: track, item
 
 **Video element**:
@@ -80,7 +80,7 @@ Something other than the engine that draws a code element's frames: given a time
 _Avoid_: plugin, web layer, browser source
 
 **Layer** (图层):
-A child of a composition: one thing in its stack (a video, picture, text, sound, camera, null, adjustment, imported composition, or a generic `<Layer>` of shapes, generators and effects), later ones drawn over earlier ones; what changes it is written inside it as nodes ([decision](docs/decisions/tsx-expressions.md#layers-and-nodes)). In the JSON documents of MOGA 0.x the word for it is element.
+One item in a composition's stack (a video, picture, text, sound, camera, null, adjustment, imported composition, or a generic `<Layer>` of shapes, generators and effects), later ones drawn over earlier ones; what changes it is written inside it as nodes ([decision](docs/decisions/tsx-expressions.md#layers-and-nodes)). In the JSON documents of MOGA 0.x the word for it is element.
 _Avoid_: track, clip (for the layer itself)
 
 **Initial state** (初始态):
@@ -111,9 +111,9 @@ _Avoid_: particle trail, motion path
 A filter written once as a TSX file and imported wherever it is used: its `params`, and one `<Shader>` whose GLSL reads the layer's picture (`uIn`). Placed in a layer after its `<Draw>` (`<Vignette id="v" in={ref("draw")} amount={0.4} />`), it is an effect node whose values are its parameters, keyframed like any other. MOGA's presets (`engine/library/shaders/`) are shader files ([decision](docs/decisions/nodes.md#node-catalogue)).
 _Avoid_: shader preset node, built-in shader (for these)
 
-**Group**:
-A folder of rows in the timeline (`<Group>`), nested as deep as wanted, that draws nothing and takes no place in the stacking order: no transform, effect or time of its own; its bar runs from its earliest child's start to its latest child's end ([decision](docs/decisions/tsx-expressions.md#layers-and-nodes)).
-_Avoid_: composition, precomp, layer folder; group for what moves its children together (that is a `<Layer>`)
+**Layer group** (图层组):
+A timeline folder (`<Group>`) that folds layer rows and other layer groups and has no transform, effect, time or stacking position of its own. Its bar spans the earliest member start to the latest end, and dragging it moves each layer once ([timeline](docs/decisions/timeline.md#group-layer), [TSX contract](docs/decisions/tsx-expressions.md#layers-and-nodes)).
+_Avoid_: group, group layer, 组图层, node group, precomp
 
 **Adjustment element**:
 An element that colour-grades everything drawn before it in its composition (exposure, contrast, saturation, white balance, curve, a LUT), mixed in by its opacity; what comes after it is drawn over it ungraded. With `to` it grades only the elements it names, wherever they are; a grade inside an element is that element's effect.
@@ -330,8 +330,8 @@ _Avoid_: tag, colour tag, category, layer colour
 The view a composition is seen through: where it looks, how far it is zoomed or has pushed in, its lens, and what is in focus. A camera is a layer with its own start and end; a composition may hold several, and at any time the topmost one live then films ([decision](docs/decisions/camera.md)).
 _Avoid_: viewport
 
-**Target**:
-The point a camera looks at, wherever it moves: a point in the world or an element it follows (After Effects' point of interest). A camera with a target is a two-node camera. A one-node camera uses manual rotation or follows its motion path (`orient="path"`).
+**Camera target** (摄像机目标):
+The point in the world or element that a two-node camera looks at as it moves (After Effects' point of interest). A one-node camera uses manual rotation or follows its motion path (`orient="path"`).
 _Avoid_: point of interest, aim, look-at
 
 **Null**:
@@ -350,7 +350,7 @@ Replace one property's numeric expression with ordinary keyframes over its layer
 _Avoid_: freeze, convert, partial bake (a range is a separate design, #2010)
 
 **Parent**:
-The layer whose position, rotation and scale another layer follows, never its opacity or time. Unlike a group, a parent does not hold what follows it.
+The layer whose position, rotation and scale another layer follows, never its opacity or time. This link leaves both layers in their existing layer groups.
 _Avoid_: link, attach
 
 **Depth space**:
@@ -393,13 +393,9 @@ _Avoid_: magnetic timeline, primary storyline
 The two kinds of composition the timeline shows ([decision](docs/decisions/timeline.md#kinds)): a layer composition (the default) has one row per element in element order, as After Effects; a track composition (`timeline: "tracks"`) puts elements on numbered tracks, as Premiere and CapCut.
 _Avoid_: AE mode, NLE mode
 
-**Layer** (图层):
-An element as the row of a layer composition's timeline it has to itself. Said only of that row and what is on it; the element is still an element everywhere else.
-_Avoid_: track (a track composition's row), clip
-
-**Group layer** (组图层):
-A row of a layer composition that holds adjacent layers so they are dragged together and folded away, each still a layer of the same composition keyed and trimmed on its own; it draws nothing, and ungrouping leaves every layer where it was (`layer_groups`, `layer_group`; [decision](docs/decisions/timeline.md#group-layer)).
-_Avoid_: precomp and nesting (those move the layers into a new composition), card (that moves them as one plane), folder
+**Layer row** (图层行):
+The row a layer has to itself in a layer composition's timeline. Folding its layer group hides the row while the layer keeps its place in the composition.
+_Avoid_: track, clip
 
 **Timeline row header** (时间线行头):
 The part of a timeline row left of its lane: its chevron, its type icon, its name, its keyframe chip and its switches (a layer's or a track's); a keyframe row's has its value's name and number, and the keyframe toggle between its arrows. The header gap beside it sizes every row header.
@@ -451,7 +447,7 @@ _Avoid_: colour profile, gamut (for the space itself), HDR mode
 The space in which a composition combines layers. `blend="linear"` uses the working colour space. `blend="srgb"` uses the extended sRGB curve. A composition inherits this choice when nested and defaults to linear light on its own. A layer's blend mode (normal, multiply, screen or add) selects the operation in that space ([decision](docs/decisions/colour.md#blending)).
 
 **Colour interpretation** (色彩解读):
-What a media file was recorded in when its own colour tags do not say: one camera Log curve with one camera gamut (S-Log3 / S-Gamut3.Cine, LogC4 / ARRI Wide Gamut 4), saved by a stable id with the file, never per element. A clip is drawn as its interpretation, else its tags, else sRGB ([decision](docs/decisions/colour.md#camera-log)).
+What a media file was recorded in when its own colour tags do not say: one camera Log curve with one camera gamut (S-Log3 / S-Gamut3.Cine, LogC4 / ARRI Wide Gamut 4), saved by a stable id with the file. A video or picture layer inherits this preset by default. It can choose another preset, disable Log or vary its strength. Original colours follow the file’s tags, with sRGB as the fallback ([decision](docs/decisions/colour.md#camera-log)).
 _Avoid_: LUT (a look on top, not what the file is), input transform, IDT, colour profile, interpret footage
 
 **Motion preset**:
@@ -462,6 +458,10 @@ _Avoid_: animation preset, effect
 The Studio's view of how a composition's data flows: each element a box, each reference (`ref`, `prop`, `size`) a wire, kept in step with the TSX it shows; box positions live in `compositions/<name>.graph.json` ([decision](docs/decisions/graph-view.md)).
 _Avoid_: node editor, node (for an element), patch
 
+**Node section** (节点分区):
+A titled area in the [graph view](docs/decisions/graph-view.md#node-sections) that names nodes in a layer or layers in a composition through `<Section of={…} />`. It leaves their nesting, wires, timing and rendered output unchanged.
+_Avoid_: section, node group, group, frame, 节点组
+
 **Take** (录制片段):
 The timed input recorded during one stretch of a performance. A later take replaces only that stretch when making keyframes. Keep the original takes to try a different mapping or undo a retake.
 
@@ -469,8 +469,12 @@ The timed input recorded during one stretch of a performance. A later take repla
 A text's per-unit motion: how it splits into units (`split`: characters, words, either by script, or lines), how far apart they start (`stagger`) and the unit values keyframed as one unit moves (`unitY`, `unitOpacity`…), every other unit playing the same keyframes in turn. One per text; per-unit fonts, fills or several timings are `<Units>` nodes ([decision](docs/decisions/text-animators.md)).
 _Avoid_: range selector, text effect (for the animator)
 
-**Keyframe**:
-A value an element's prop moves to at a time, by hand rather than by a motion preset.
+**Frame** (帧):
+One image of a video at a particular time. A frame number identifies it at the composition's frame rate.
+_Avoid_: frame for a spatial area, folder or node section
+
+**Keyframe** (关键帧):
+A property value set at a specific time. The ease determines how the property approaches that value.
 _Avoid_: anim segment
 
 **Ease**:
@@ -536,12 +540,12 @@ A person's own words or symbols attached to feedback. A tag can be used to find 
 **Favorite feedback tag** (常用批注标签):
 A feedback tag a person keeps close at hand across projects on this device. Removing a favorite leaves every discussion and its tags intact.
 
-**Target** (指向):
+**Feedback target** (批注指向):
 One thing a piece of feedback is about: an element, a node, some keyframes of one value, or a region of the frame. A piece of feedback has none or several, and its time follows the one it was said about.
 _Avoid_: anchor (for the thing), attachment, link
 
 **Lapsed** (已失效):
-Open feedback whose every target is gone. It is kept and listed apart, never deleted, and comes back when what it pointed at does.
+Open feedback that has lost all its feedback targets. It is kept and listed apart, never deleted, and comes back when what it pointed at does.
 _Avoid_: orphaned, stale, dead
 
 **Verdict**:
@@ -575,12 +579,12 @@ _Avoid_: assignee, owner, turn (a chat's)
 ### Working on a project
 
 **Canvas** (画布):
-The preview's upper part in the Studio, as After Effects' composition panel and Figma's canvas: a surface that zooms and moves, with the frame on it. Elements can be placed and dragged anywhere on it; outside the frame their content is not drawn, but a picked one keeps its outline and handles there, and picking it in the timeline or a tab shows them again ([decision](docs/decisions/studio.md), "The preview is a canvas").
+The surface in the upper part of the Studio preview that a person can pan and zoom. Elements can be placed anywhere on it. A selected element keeps its outline and handles even outside the composition bounds ([decision](docs/decisions/studio.md), "The preview is a canvas").
 _Avoid_: viewport, pasteboard, 预览区域, 洞
 
-**Frame** (画面):
-The composition's own rectangle on the canvas (its `width` × `height`, 1920 × 1080 say): the only place its content is drawn, the hole the video is seen through.
-_Avoid_: 画面框, comp area, safe area (that is a guide inside it)
+**Composition bounds** (合成边界):
+The rectangle on the canvas defined by a composition's width and height. Only content inside it appears in the exported video.
+_Avoid_: frame, 画面框, safe area (a guide inside the bounds)
 
 **Operation**:
 One thing MOGA can do, reachable the same way from the command line, an agent and the Studio.
@@ -607,7 +611,7 @@ How loud the Studio plays sound while a person watches (试听音量): turned do
 _Avoid_: master volume, output volume, mute (for the level itself)
 
 **Pick**:
-The elements (and the stretch of time) a person points at in the Studio, to talk about. A press on an element adds it or takes it out, on the frame, in the element list and on a nearby chip alike; a press on nothing clears it ([decision](docs/decisions/studio.md#selection-model)).
+The elements (and the stretch of time) a person points at in the Studio, to talk about. A press on an element adds it or takes it out, on the canvas, in the element list and on a nearby chip alike; a press on nothing clears it ([decision](docs/decisions/studio.md#selection-model)).
 _Avoid_: pick mode, focus (for this)
 
 **Chat**:
@@ -655,5 +659,5 @@ A render with no ground (`render { transparent }`, or any WebM or ProRes render 
 _Avoid_: alpha export, green screen
 
 **Rendered alone**:
-One element rendered by itself (`render { element, alone }`): nothing else of its composition and no sound, the frame cut to its box where it rests (the composition's frame when it has no size).
+One element rendered by itself (`render { element, alone }`): nothing else of its composition and no sound, the frame cut to its box where it rests (the full composition bounds when it has no size).
 _Avoid_: solo (the preview's own word for showing one element)

@@ -16,6 +16,9 @@ import type { RpcInput } from '../../core/operation-rpc.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { valueFocus } from './adjusted';
+import { tsxParamAt } from './tsx-sample';
+import { colorOf, tokenList } from './choices';
+import { tokenMap } from './curve-maths';
 import { nowOf, sampler } from './param-now';
 import { paramLooks, rowPlan } from './param-looks';
 import { aim, answer, dataOf, fail, IDLE, seqOf, sends, type ParamsSync, type Want } from './params-sync';
@@ -191,7 +194,9 @@ export const focusedParam = scopedComputed(() => {
 export const byName = scopedComputed(() => new Map(params()?.params.map((x) => [x.name, x])));
 export function toggleKey(p: Params, x: Param) {
   focusParam(x.name, p);
-  return stopHere(p, x) ? setParam(p, x, undefined, { remove: true }) : setParam(p, x, shown(p, x), { key: true });
+  if (stopHere(p, x)) return setParam(p, x, undefined, { remove: true });
+  const value = shown(p, x);
+  return value === undefined ? Promise.resolve(false) : setParam(p, x, value, { key: true });
 }
 
 /** Dragging time stops at keyframes near the pointer (the magnet in the tool row). Kept on this device. */
@@ -349,6 +354,16 @@ export const liveValue = scopedComputed(() => {
 /** A value as the document has it: its keyframe here, where it is at the playhead, or where it rests. */
 export function stored(p: Params, x: Param): unknown {
   if (!x.stops?.length) return x.value;
+  if (p.tsx && (x.prop === 'd' || x.type === 'color')) {
+    const value = tsxParamAt(
+      x,
+      momentOf(p),
+      p.fps,
+      () => tokenMap(tokenList(p.tsx)),
+      (s) => colorOf(s, p.tsx),
+    );
+    if (value !== undefined || x.prop === 'd') return value;
+  }
   if (params()?.element === p.element) return stopHere(p, x)?.v ?? now()?.[x.name] ?? x.stops[0]!.v;
   let at = samplers.get(p);
   if (!at) samplers.set(p, (at = nowOf(p.params, p.tokens ?? {}, p.theme ?? 'light')));

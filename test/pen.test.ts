@@ -6,7 +6,7 @@ import { convertPath } from '../core/path-convert.ts';
 import { printTree } from '../core/tsx-tree.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { compileTsxSources } from '../ops/tsx-compile.ts';
-import { blendOutline, movePart, onCurve, readOutline, splitAt, toggleAnchor, writeOutline } from '../core/pen-edit.ts';
+import { blendOutline, lifted, movePart, onCurve, readOutline, splitAt, toggleAnchor, writeOutline } from '../core/pen-edit.ts';
 import { penTarget, paintTrack, penClock, pickedPath } from '../studio/features/pen-target.ts';
 import { valueOf } from '../core/tsx-values.ts';
 import { tsxParams } from '../studio/features/tsx-keys.ts';
@@ -140,6 +140,109 @@ test('a keyed path edits the layer-local frame and keeps both surrounding keys',
   await check(printTree(tree));
   assert.equal(tsxParams('test.tsx', tree).params.find((x) => x.prop === 'd')?.stops?.length, 3);
   assert.equal(blendOutline(t.contour, readOutline('M0 0 L1 1 Z')!, 0.5), null);
+});
+
+for (const closed of [false, true])
+  test('each of seven anchors can move independently on a keyed ' + (closed ? 'closed' : 'open') + ' path', async () => {
+    const shape = (y: number) => 'M20 40 L80 40 L140 ' + y + (closed ? ' L200 40 L220 180 L110 260 L10 160 Z' : ' L200 40 L260 40 L320 40 L380 40');
+    const tree = composition(
+      `<Path id="p" d={[{at:0,value:"${shape(40)}"},{at:2,value:"${shape(100)}",ease:"smooth"}]} fill="#112233" stroke="#556677" strokeWidth={6}/>`,
+    );
+    const attrs = tree.root[0]!.children[0]!.attrs;
+    const pick = { kind: 'layer', layer: 'p' } as const;
+    const t = penTarget(tree, pick, 1)!;
+    assert.equal(writeOutline(t.contour), shape(70));
+    for (let i = 0; i < 7; i++) {
+      const moved = movePart(t.contour, [i], i, 'point', [0, 25], false, false);
+      attrs.d = t.source(writeOutline(moved));
+      const sampled = penTarget(tree, pick, 1)!.contour;
+      assert.equal(sampled.points.length, 7);
+      for (const [j, p] of sampled.points.entries()) {
+        const [x, y] = t.contour.points[j]!.point;
+        assert.deepEqual(p.point, [x, y + (i === j ? 25 : 0)]);
+      }
+      const replacement = penTarget(tree, pick, 1)!;
+      const curve = toggleAnchor(replacement.contour, i);
+      attrs.d = replacement.source(writeOutline(curve));
+      const keys = valueOf(attrs.d);
+      assert.ok(keys.kind === 'keys');
+      assert.deepEqual(
+        keys.stops.map((s) => s.at),
+        [0, 1, 2],
+      );
+      assert.equal(keys.stops[2]!.ease, 'smooth');
+      assert.deepEqual(penTarget(tree, pick, 1)!.contour.points[i]!.point, curve.points[i]!.point);
+      await check(printTree(tree));
+    }
+    assert.deepEqual([attrs.fill, attrs.stroke, attrs.strokeWidth], ['"#112233"', '"#556677"', '{6}']);
+  });
+
+test('a seven-point pen loop can split its closing cubic while the paint animates', async () => {
+  const make = (dy: number) =>
+    pathAttrs([anchor([0, 0], 10, -dy), anchor([50, 0]), anchor([100, 10]), anchor([130, 60]), anchor([110, 110]), anchor([60, 130]), anchor([0, 100])], true)
+      .d;
+  const tree = composition(
+    `<Path id="p" d={[{at:0,value:${make(0)}},{at:2,value:${make(60)}}]} fill={[{at:0,value:"#000000"},{at:2,value:"#ffffff"}]} stroke={[{at:0,value:"#ffffff"},{at:2,value:"#000000"}]} strokeWidth={[{at:0,value:6},{at:2,value:36}]}/>`,
+  );
+  const attrs = tree.root[0]!.children[0]!.attrs;
+  const pick = { kind: 'layer', layer: 'p' } as const;
+  const t = penTarget(tree, pick, 1)!;
+  assert.equal(t.contour.points.length, 7);
+  assert.equal(t.contour.implicit, false);
+  const split = t.reshape((o) => splitAt(o, 6, 0.25))!;
+  attrs.d = split.src;
+  assert.equal(writeOutline(penTarget(tree, pick, 1)!.contour), split.d);
+  for (const at of [0, 1, 2]) assert.equal(penTarget(tree, pick, at)!.contour.points.length, 8);
+  const rows = tsxParams('test.tsx', tree).params;
+  for (const prop of ['d', 'fill', 'stroke', 'strokeWidth'])
+    assert.deepEqual(
+      rows.find((p) => p.prop === prop)?.stops?.map((s) => s.t),
+      [0, 2],
+    );
+  await check(printTree(tree));
+});
+
+test('splitting the same segment across keys preserves the animated curve, including line and cubic pairs', async () => {
+  const tree = composition(
+    '<Path id="p" d={[{at:0,value:"M0 0 L120 0 L120 100 Z"},{at:2,value:"M0 0 C10 64 72 96 120 0 L120 100 Z",ease:"smooth"}]} stroke="#112233"/>',
+  );
+  const attrs = tree.root[0]!.children[0]!.attrs;
+  const pick = { kind: 'layer', layer: 'p' } as const;
+  const start = penTarget(tree, pick, 0)!;
+  const hit = onCurve(lifted(start.contour, true), true, [30, 0], 6)!;
+  assert.equal(hit.t, 0.25);
+  const middle = penTarget(tree, pick, 1)!;
+  const split = middle.reshape((o) => splitAt(o, hit.index, hit.t))!;
+  attrs.d = split.src;
+  assert.equal(writeOutline(penTarget(tree, pick, 1)!.contour), split.d);
+  assert.equal(writeOutline(penTarget(tree, pick, 0)!.contour), 'M0 0 L30 0 L120 0 L120 100 Z');
+  const keys = valueOf(split.src);
+  assert.ok(keys.kind === 'keys');
+  assert.deepEqual(
+    keys.stops.map((s) => [s.at, s.ease]),
+    [
+      [0, undefined],
+      [2, 'smooth'],
+    ],
+  );
+  await check(printTree(tree));
+  const updated = penTarget(tree, pick, 1)!;
+  attrs.d = updated.reshape((o) => ({ ...o, points: o.points.filter((_, i) => i !== 1) }))!.src;
+  for (const at of [0, 1, 2]) assert.equal(penTarget(tree, pick, at)!.contour.points.length, 3);
+  await check(printTree(tree));
+  assert.equal(
+    updated.reshape((o) => ({ ...o, points: o.points.slice(0, 1) })),
+    null,
+  );
+});
+
+test('topology edits decline to rewrite an unsupported key outside the current interval', () => {
+  const tree = composition('<Path id="p" d={[{at:0,value:"M0 0 L120 0"},{at:1,value:"M0 0 L120 50"},{at:2,value:"M0 0 A60 60 0 0 1 120 0"}]}/>');
+  const t = penTarget(tree, { kind: 'layer', layer: 'p' }, 0.5)!;
+  assert.equal(
+    t.reshape((o) => splitAt(o, 0, 0.5)),
+    null,
+  );
 });
 
 const paint = (src: string, at: number) =>

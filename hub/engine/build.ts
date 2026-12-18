@@ -10,6 +10,7 @@ import path from 'node:path';
 import { build } from 'esbuild';
 import { Ajv } from 'ajv';
 import standalone from 'ajv/dist/standalone/index.js';
+import { ruleSchema } from '../../ops/tsx-rules.ts';
 import { OPERATIONS } from '../../ops/registry.ts';
 
 const repo = path.resolve(import.meta.dirname, '../..');
@@ -20,7 +21,7 @@ fs.mkdirSync(out, { recursive: true });
 // 1. validators: one module, each operation's under an id, found again by its schema (engine/ajv.ts)
 const ajv = new Ajv({ allErrors: true, useDefaults: true, strict: false, code: { source: true, esm: true } });
 const keys: Record<string, string> = {};
-for (const [i, o] of OPERATIONS.entries()) {
+for (const [i, o] of [...OPERATIONS, { input: ruleSchema }].entries()) {
   const key = JSON.stringify(o.input);
   if (keys[key]) continue;
   keys[key] = `v${i}`;

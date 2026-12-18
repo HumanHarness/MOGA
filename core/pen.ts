@@ -62,11 +62,17 @@ export function pathAttrs(points: Anchor[], closed: boolean, style: PenStyle = d
     y = centre(1);
   const pair = ([a, b]: XY) => `${+(a - x).toFixed(4)} ${+(b - y).toFixed(4)}`;
   const d = ['M' + pair(points[0]!.point), ...curves.map(([, b, c, d]) => 'C' + [b, c, d].map(pair).join(' ')), ...(closed ? ['Z'] : [])].join(' ');
-  const filled = closed && style.fillOn;
   return {
     x: '{' + x + '}',
     y: '{' + y + '}',
     d: JSON.stringify(d),
+    ...paintAttrs(closed, style),
+  };
+}
+
+export function paintAttrs(closed: boolean, style: PenStyle) {
+  const filled = closed && style.fillOn;
+  return {
     ...(filled ? { fill: JSON.stringify(style.fill) } : {}),
     ...(!filled || style.strokeOn ? { stroke: JSON.stringify(style.stroke), strokeWidth: '{' + style.strokeWidth + '}' } : {}),
   };

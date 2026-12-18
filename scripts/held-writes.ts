@@ -265,6 +265,7 @@ export function checkHeldWrites(files: { rel: string; text: string }[], mutating
       'element-timing:NumberField': 1,
       'units-header:NumberField': 1,
       'timeline-keys:NumberField': 2,
+      'timeline-keys:ColorValue': 1,
     }),
   );
   // These callbacks cross a component boundary or invoke an adapter returned by a factory.
@@ -275,6 +276,7 @@ export function checkHeldWrites(files: { rel: string; text: string }[], mutating
     ['element-timing:NumberField', /props\.preview\(/],
     ['units-header:NumberField', /^field\.move$/],
     ['timeline-keys:NumberField', /keyHeld\(\)\.hold\(/],
+    ['timeline-keys:ColorValue', /keyHeld\(\)\.hold\(/],
     ['control-property:NumberField', /^(?:props\.move|set)$/],
     ['control-property:Slider', /^(?:props\.move|set)$/],
     ['graph-focus:NumberField', /^change$/],

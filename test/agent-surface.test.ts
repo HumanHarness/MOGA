@@ -17,7 +17,7 @@ const pinned = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../age
   approved: Record<string, string>;
 };
 /** How many tools an agent may have at most: lower it when one goes, never raise it without the person's yes. */
-const MOST = { sent: 14, loadable: 66 };
+const MOST = { sent: 10, loadable: 25 };
 
 test('an agent calls only the tools pinned in agent/tools.json, and the list only shrinks', () => {
   const rule =

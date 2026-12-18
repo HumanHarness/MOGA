@@ -14,7 +14,7 @@
 import type { Input, Source, VideoSampleSink } from 'mediabunny';
 
 /** What the engine asks for, as `draw` and `pixels` answer it. */
-export type Wanted = { src: string; preview?: string; frames: number[]; waited: boolean; open?: boolean };
+export type Wanted = { src: string; reading?: string; preview?: string; frames: number[]; waited: boolean; open?: boolean };
 
 /** One request to the engine (engine/src/protocol.rs), tagged by `op`, and its answer with any bytes. */
 export type Ask = { op: string } & Record<string, unknown>;
@@ -226,7 +226,7 @@ export function mediaDriver(
 ) {
   const planes = opts.planes ?? true;
   const clips = new Map<string, Promise<Clip | null>>();
-  const keyOf = ({ src, preview }: Pick<Wanted, 'src' | 'preview'>) => JSON.stringify([src, preview]);
+  const keyOf = ({ src, preview, reading }: Pick<Wanted, 'src' | 'preview' | 'reading'>) => JSON.stringify([src, preview, reading]);
   // A preview's clip, by the preview's draw its timing came in or the engine last asked for it: its decoder is let go
   // two of the preview's draws after, as the engine lets go of the clip (Media::next_frame). Neither counts a frame
   // read back (`exact`): a resting preview's bake reads hundreds, and counting them let go of the paused frame's clip
@@ -258,7 +258,7 @@ export function mediaDriver(
   };
 
   const open = (w: Wanted): Promise<Clip | null> => {
-    const { src, preview } = w;
+    const { src, preview, reading } = w;
     const key = keyOf(w);
     const start = async () => {
       const m = await load();
@@ -286,7 +286,7 @@ export function mediaDriver(
         }
       };
       const proxy = async () => {
-        if (!preview || opts.files || opts.opfs || /^(https?|blob|data):/.test(src)) return null;
+        if (reading || !preview || opts.files || opts.opfs || /^(https?|blob|data):/.test(src)) return null;
         // Studio's sandboxed frame is about:srcdoc. Use the same project base as the original.
         const route = url('footage?proxy&src=' + encodeURIComponent(src));
         const response = await fetch(route + '&timing');
@@ -309,7 +309,7 @@ export function mediaDriver(
         clip.input.dispose();
         return null;
       }
-      await ask({ op: 'clip', src, preview, times, end });
+      await ask({ op: 'clip', src, preview, reading, times, end });
       if (preview && clips.get(key) === kept) previews.set(key, draw);
       return clip;
     };
@@ -404,7 +404,7 @@ export function mediaDriver(
   };
 
   const start = (clip: Clip, w: Wanted, current: Promise<Clip | null> | undefined, key: string, asked: number[], from: number): Stream => {
-    const { src, preview } = w;
+    const { src, preview, reading } = w;
     const last = clip.times.length - 1;
     const s = { pending: asked, flight: [], top: -1, from, out: new Set(), handing: null, wake: null, done: false, stopped: false } as unknown as Stream;
     const stamps: AsyncIterableIterator<number> = {
@@ -455,7 +455,7 @@ export function mediaDriver(
             continue;
           }
           const frame = planes ? sample.toVideoFrame() : null;
-          const yuv = frame ? await ycbcr(frame, clip.tagged, interpretations.has(fileOf(src)), buffers) : null;
+          const yuv = frame ? await ycbcr(frame, clip.tagged, reading ? reading !== 'original' : interpretations.has(fileOf(src)), buffers) : null;
           frame?.close();
           if (gone()) {
             sample.close();
@@ -464,7 +464,7 @@ export function mediaDriver(
           s.handing = index;
           if (yuv) {
             sample.close();
-            await ask({ op: 'frame', src, preview, index, width: yuv.w, height: yuv.h, ycbcr: yuv.ycbcr, turn: clip.turn }, yuv.bytes);
+            await ask({ op: 'frame', src, preview, reading, index, width: yuv.w, height: yuv.h, ycbcr: yuv.ycbcr, turn: clip.turn }, yuv.bytes);
           } else {
             // as stored, not turned: the engine turns it
             const vf = sample.toVideoFrame();
@@ -473,7 +473,7 @@ export function mediaDriver(
             const px = rgba((ctx) => ctx.drawImage(vf, 0, 0), w, h);
             vf.close();
             sample.close();
-            await ask({ op: 'frame', src, preview, index, width: w, height: h, turn: clip.turn }, px);
+            await ask({ op: 'frame', src, preview, reading, index, width: w, height: h, turn: clip.turn }, px);
           }
           s.out.add(index);
           s.handing = null;
@@ -545,7 +545,8 @@ export function mediaDriver(
   // already knows the original timestamps and never requests a second open.
   function refreshProxy() {
     for (const key of previews.keys()) {
-      const [src, preview] = JSON.parse(key) as [string, string];
+      const [src, preview, reading] = JSON.parse(key) as [string, string, string | null];
+      if (reading) continue;
       const previous = clips.get(key);
       broken.delete(key);
       void open({ src, preview, frames: [], waited: false, open: true }).finally(() => {

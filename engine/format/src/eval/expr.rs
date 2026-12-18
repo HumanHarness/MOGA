@@ -61,8 +61,21 @@ pub fn loop_out(keys: &[Key], mode: Loop, segments: usize, t: f64) -> f64 {
         return last.value + speed * (t - last.at);
     }
     let since = t - first.at;
-    let k = (since / period).floor();
-    let phase = since - k * period;
+    // At a cycle boundary, subtracting the first key can leave the quotient just below
+    // an integer (e.g. (0.3 - 0.1) / 0.1). Do not show the previous cycle's last frame.
+    let cycles = since / period;
+    let nearest = cycles.round();
+    // Subtraction loses precision with late starts, and each repeat carries the period's error.
+    let error = 4.0 * f64::EPSILON * (t.abs() + nearest * (first.at.abs() + last.at.abs()));
+    let (k, phase) = if (since - nearest * period).abs() <= error {
+        if nearest == 1.0 {
+            return sample(keys, last.at);
+        }
+        (nearest, 0.0)
+    } else {
+        let k = cycles.floor();
+        (k, since - k * period)
+    };
     match mode {
         Loop::Cycle => sample(keys, first.at + phase),
         Loop::PingPong if k as i64 % 2 == 1 => sample(keys, last.at - phase),

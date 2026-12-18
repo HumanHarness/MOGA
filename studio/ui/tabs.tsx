@@ -1,5 +1,5 @@
 // M3 secondary tabs on nsh/base Tabs: a label (and icon) per section, an indicator under the selected one.
-import { Text, View } from 'nsh';
+import { Text, View, type JSX } from 'nsh';
 import { Tab, Tabs as BaseTabs } from 'nsh/base';
 import { Icon, type IconName } from './icon';
 import { spot } from './spot';
@@ -36,7 +36,7 @@ export function Tabs<T extends string>(props: { value: T; items: { value: T; lab
  * to screen readers. `size` is the shared control height (small by default): `lg` stands beside a large field. */
 export function Segmented<T extends string>(props: {
   value: T;
-  items: { value: T; label: string; icon?: IconName }[];
+  items: { value: T; label: string; icon?: IconName; after?: JSX.Element }[];
   onChange: (v: T) => void;
   size?: ControlSize;
   testID?: string;
@@ -48,25 +48,28 @@ export function Segmented<T extends string>(props: {
       testID={props.testID && `${props.testID}-bar`}
     >
       {props.items.map((it) => (
-        <Tab
-          ref={spot(props.testID && `${props.testID}-${it.value}`, () => () => props.onChange(it.value))}
-          selected={props.value === it.value}
-          onPress={() => props.onChange(it.value)}
-          accessibilityLabel={it.label}
-          testID={`${props.testID ?? 'segment'}-${it.value}`}
-          tooltip={it.icon ? <Hint>{it.label}</Hint> : undefined}
-          class={`group items-center justify-center rounded-(--radius-full) ${it.icon && !large() ? 'px-(--space-3)' : 'px-(--space-4)'} hover:bg-surface-container-highest selected:bg-secondary-container`}
-        >
-          {it.icon ? (
-            <View>
-              <Icon name={it.icon} size={large() ? 20 : 16} tone={props.value === it.value ? 'on-secondary-container' : 'muted-foreground'} />
-            </View>
-          ) : (
-            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground group-selected:text-on-secondary-container">
-              {it.label}
-            </Text>
-          )}
-        </Tab>
+        <>
+          <Tab
+            ref={spot(props.testID && `${props.testID}-${it.value}`, () => () => props.onChange(it.value))}
+            selected={props.value === it.value}
+            onPress={() => props.onChange(it.value)}
+            accessibilityLabel={it.label}
+            testID={`${props.testID ?? 'segment'}-${it.value}`}
+            tooltip={it.icon ? <Hint>{it.label}</Hint> : undefined}
+            class={`group items-center justify-center rounded-(--radius-full) ${it.icon && !large() ? 'px-(--space-3)' : 'px-(--space-4)'} hover:bg-surface-container-highest selected:bg-secondary-container`}
+          >
+            {it.icon ? (
+              <View>
+                <Icon name={it.icon} size={large() ? 20 : 16} tone={props.value === it.value ? 'on-secondary-container' : 'muted-foreground'} />
+              </View>
+            ) : (
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground group-selected:text-on-secondary-container">
+                {it.label}
+              </Text>
+            )}
+          </Tab>
+          {it.after}
+        </>
       ))}
     </View>
   );

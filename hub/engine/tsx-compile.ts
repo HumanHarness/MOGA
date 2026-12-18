@@ -32,3 +32,7 @@ export const expressionTracks: typeof import('../../ops/tsx-compile.ts').express
 export async function tsxCameras(_dir: string, _rel: string, _frame = 0): Promise<import('../../core/parent-space.ts').CameraPlan> {
   throw away();
 }
+
+export async function nodeAttributes(_tag: string) {
+  throw away();
+}

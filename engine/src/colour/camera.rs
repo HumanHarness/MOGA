@@ -797,6 +797,11 @@ mod tests {
         let listed: Vec<Listed> =
             serde_json::from_str(include_str!("../../../core/colour-interpretations.json"))
                 .unwrap();
+        assert_eq!(crate::format::LOG_PRESETS[0], "inherit");
+        assert_eq!(
+            &crate::format::LOG_PRESETS[1..],
+            listed.iter().map(|p| p.id.as_str()).collect::<Vec<_>>()
+        );
         let here: Vec<Listed> = INTERPRETATIONS
             .iter()
             .map(|i| Listed {

@@ -50,6 +50,12 @@ fn picture_fs(in: Out) -> @location(0) vec4<f32> {
   } else {
     rgb = to_linear(rgb);
   }
+  if (b.original.z < 1.0) {
+    // Group 2 holds the original frame for pictures (a mask for masked layers).
+    let raw = textureSampleLevel(mask_tex, picture_sampler, uv, level);
+    let codes = raw.rgb / max(raw.a, 1e-8);
+    rgb = mix(source_to_working(codes, b.original.xy, view.colour.out.x), rgb, b.original.z);
+  }
   let pic = blend_colour(vec4(rgb * c.a, c.a)) * inner * dest;
   let fill = paint(b.fill, b.paints.x, in.pos.xy + view.origin);
   var color = pic + fill * inner * (1.0 - pic.a);

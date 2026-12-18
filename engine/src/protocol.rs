@@ -215,6 +215,7 @@ pub enum Request {
     Clip {
         #[serde(default)]
         preview: String,
+        reading: Option<String>,
         src: String,
         times: Vec<f64>,
         end: f64,
@@ -222,6 +223,7 @@ pub enum Request {
     Frame {
         #[serde(default)]
         preview: String,
+        reading: Option<String>,
         src: String,
         index: usize,
         width: u32,
@@ -534,13 +536,15 @@ impl Session {
                 src,
                 times,
                 end,
+                reading,
                 preview,
             } => {
                 self.media()
-                    .feed_for(&src, preview, crate::media::Timing { times, end });
+                    .feed_for(&src, preview, reading, crate::media::Timing { times, end });
                 json!({})
             }
             Request::Frame {
+                reading,
                 preview,
                 src,
                 index,
@@ -555,7 +559,7 @@ impl Session {
                 };
                 let picture = pixels(bytes, width, height, layout, turn)?;
                 self.media()
-                    .put_frame_for(&src, preview, index, picture)
+                    .put_frame_for(&src, preview, reading, index, picture)
                     .map_err(|e| e.0)?;
                 json!({})
             }
@@ -796,12 +800,19 @@ impl Session {
         (!wants.is_empty()).then(|| json!(wants))
     }
 
-    /// What a drawn frame answers: its tally, the frames it wanted, and the pages it wanted from the host.
-    pub fn drawn(&mut self, t: Tally) -> Value {
-        let mut v = json!({ "items": t.items, "glyphs": t.glyphs });
+    fn glyph_diagnostics(&self, v: &mut Value) {
         if !self.painter.no_glyph().is_empty() {
             v["noGlyph"] = self.painter.no_glyph().into();
         }
+        if !self.painter.unsupported_glyphs().is_empty() {
+            v["unsupportedGlyphs"] = json!(self.painter.unsupported_glyphs());
+        }
+    }
+
+    /// What a drawn frame answers: its tally, the frames it wanted, and the pages it wanted from the host.
+    pub fn drawn(&mut self, t: Tally) -> Value {
+        let mut v = json!({ "items": t.items, "glyphs": t.glyphs });
+        self.glyph_diagnostics(&mut v);
         if let Some(w) = self.wants() {
             v["wants"] = w;
         }
@@ -815,9 +826,7 @@ impl Session {
     /// What a frame read back answers: its size, and the frames it wanted.
     pub fn read_back(&mut self, w: u32, h: u32) -> Value {
         let mut v = json!({ "width": w, "height": h });
-        if !self.painter.no_glyph().is_empty() {
-            v["noGlyph"] = self.painter.no_glyph().into();
-        }
+        self.glyph_diagnostics(&mut v);
         if let Some(wants) = self.wants() {
             v["wants"] = wants;
         }
@@ -1140,7 +1149,7 @@ mod tests {
         ));
         let at = |f: i64| json!({ "frame": f, "rate": { "num": 30, "den": 1 } });
         // the host's side of a draw: paint, then what the answer says
-        let mut draw = |s: &mut Session, f: i64| {
+        let draw = |s: &mut Session, f: i64| {
             let Ok(Step::Show(frame)) = ask(s, json!({ "op": "draw", "at": at(f) })) else {
                 panic!("a frame")
             };

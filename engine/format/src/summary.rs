@@ -120,6 +120,7 @@ pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
                 Param::Fixed(Value::Taper(_)) => "taper",
                 Param::Fixed(Value::Marks(_)) => "marks",
                 Param::Fixed(Value::Pixels(_)) => "pixels",
+                Param::Fixed(Value::Transition { .. }) => "transition",
                 Param::Keys(_) => "keys",
                 Param::Path(_) => "motion path",
                 Param::Expr(_) => "expression",
@@ -147,7 +148,7 @@ pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
                 stops: match p {
                     Param::Colors(k) => k
                         .iter()
-                        .map(|(at, _, _, raw)| (shifted(*at, -own, c.fps), raw.clone().into()))
+                        .map(|key| (shifted(key.at, -own, c.fps), key.raw.clone().into()))
                         .collect(),
                     Param::Outlines(k) => k
                         .iter()

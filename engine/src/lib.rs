@@ -205,7 +205,7 @@ pub enum Op {
         blend_space: Option<scene::BlendSpace>,
         mask: Option<scene::MaskMode>,
         /// motion blur, in screen pixels
-        streak: Option<[f32; 2]>,
+        streak: Option<[f32; 6]>,
         /// Gaussian blur, standard deviation in screen pixels (0 none)
         blur: f32,
         /// turned in depth: from the flat layer's frame pixels to where it is seen (3 × 3, row by row)
@@ -241,8 +241,16 @@ pub struct BoxPrim {
     pub stroke_paint: Option<u32>,
 }
 
+/// The camera reading and the original sample to mix in linear light.
+pub struct LayerLog {
+    pub source: colour::Source,
+    pub original: u32,
+    pub strength: f32,
+}
+
 /// A box as [`BoxPrim`] draws it, with a picture inside its border, fitted and clipped to its rounded corners.
 pub struct PicturePrim {
+    pub log: Option<LayerLog>,
     pub transform: Affine,
     pub size: [f32; 2],
     pub radius: f32,
@@ -301,13 +309,26 @@ struct GlyphKey {
     coords: Vec<i16>,
 }
 
+#[derive(Clone)]
+struct HeldPicture {
+    picture: Arc<media::Picture>,
+    original: Option<Arc<media::Picture>>,
+    log: scene::Log,
+}
+
+#[derive(Clone)]
+enum GlyphPaint {
+    Layers(Arc<colr::ColourGlyph>),
+    Unsupported(&'static str),
+    Outline,
+}
+
 /// Fonts, text layout and the frame's primitives. Holds no GPU state, so it runs anywhere.
 pub struct Painter {
     fonts: FontContext,
     layout: LayoutContext<Rgba>,
     outlines: HashMap<GlyphKey, Arc<BezPath>>,
-    /// a glyph's colour layers (an emoji's), or None for a plain glyph: read once, as outlines are
-    colours: HashMap<GlyphKey, Option<Arc<colr::ColourGlyph>>>,
+    colours: HashMap<GlyphKey, GlyphPaint>,
     /// Where pictures and video frames come from; none draws their boxes only.
     pub media: Option<media::Media>,
     /// how many ops and segments the last frame had: the next is made that roomy, not grown as it goes
@@ -319,9 +340,10 @@ pub struct Painter {
     shaders: shader::Cache,
     /// The picture each video's track (else the video itself) showed: in the frame drawn before, and in this one. In a
     /// real-time preview a clip not decoded yet shows its track's picture from the draw before ([`media::Media::set_real_time`]).
-    held: [HashMap<String, Arc<media::Picture>>; 2],
+    held: [HashMap<String, HeldPicture>; 2],
     /// the characters the last frame drew with no face that has them (as boxes), each once
     no_glyph: String,
+    unsupported_glyphs: Vec<String>,
 }
 
 impl format::Lay for Painter {
@@ -355,6 +377,7 @@ impl Painter {
             shaders: shader::Cache::default(),
             held: Default::default(),
             no_glyph: String::new(),
+            unsupported_glyphs: vec![],
         }
     }
 
@@ -579,8 +602,14 @@ impl Painter {
         &self.no_glyph
     }
 
+    /// Glyphs the face has but the engine could not draw in the last frame.
+    pub fn unsupported_glyphs(&self) -> &[String] {
+        &self.unsupported_glyphs
+    }
+
     pub fn paint(&mut self, frame: &Frame) -> (Prims, Tally) {
         self.no_glyph.clear();
+        self.unsupported_glyphs.clear();
         if let Some(m) = &mut self.media {
             m.next_frame();
         }
@@ -610,7 +639,7 @@ impl Painter {
             taper: usize,
         }
         let mut shared: HashMap<
-            (usize, Option<StrokeKey>, i32),
+            (usize, Option<StrokeKey>, i32, bool),
             ((u32, u32), (u32, u32)),
             std::hash::BuildHasherDefault<format::Fx>,
         > = HashMap::default();
@@ -707,16 +736,7 @@ impl Painter {
                         (*blur * (k[0] * k[3] - k[1] * k[2]).abs().sqrt()) as f32
                     };
                     let blur = if blur >= 0.25 { blur.min(200.0) } else { 0.0 };
-                    // in screen pixels: the move turned and scaled as the container is
-                    let streak = streak
-                        .map(|[dx, dy]| {
-                            let k = parent.as_coeffs();
-                            [
-                                (k[0] * dx + k[2] * dy) as f32,
-                                (k[1] * dx + k[3] * dy) as f32,
-                            ]
-                        })
-                        .filter(|[x, y]| x.hypot(*y) >= 1.0);
+                    let streak = streak.and_then(|motion| motion.in_frame(parent));
                     // a layer only where it changes something: each one costs a pass and a texture
                     let opens = *opacity < 1.0
                         || blend_space.is_some()
@@ -861,6 +881,7 @@ impl Painter {
                     place,
                     taper,
                     path,
+                    even_odd,
                     fill,
                     stroke,
                     style,
@@ -911,9 +932,16 @@ impl Painter {
                         // Repeated copies share one immutable taper for the lifetime of this frame.
                         taper: taper.as_ref().map_or(0, |t| Arc::as_ptr(t) as usize),
                     });
-                    let key = (Arc::as_ptr(path) as usize, outline, bucket);
+                    let parity = *even_odd && fill.is_some();
+                    let key = (Arc::as_ptr(path) as usize, outline, bucket, parity);
                     let (f, s) = *shared.entry(key).or_insert_with(|| {
-                        let f = flatten_tol(path, tol, false, &mut out.segments);
+                        let region = parity.then(|| format::even_odd_fill(path, tol));
+                        let f = flatten_tol(
+                            region.as_ref().unwrap_or(path),
+                            tol,
+                            false,
+                            &mut out.segments,
+                        );
                         let s = if stroke.is_none() {
                             (0, 0)
                         } else {
@@ -1040,6 +1068,7 @@ impl Painter {
                         size,
                     });
                     out.ops.push(Op::Picture(PicturePrim {
+                        log: None,
                         paint: None,
                         stroke_paint: None,
                         transform,
@@ -1099,6 +1128,7 @@ impl Painter {
                         duration: *duration,
                     });
                     out.ops.push(Op::Picture(PicturePrim {
+                        log: None,
                         paint: None,
                         stroke_paint: None,
                         transform,
@@ -1122,6 +1152,7 @@ impl Painter {
                     }));
                 }
                 Item::Image {
+                    log,
                     place,
                     w,
                     h,
@@ -1133,6 +1164,7 @@ impl Painter {
                     stroke_width,
                 }
                 | Item::Video {
+                    log,
                     place,
                     w,
                     h,
@@ -1185,6 +1217,8 @@ impl Painter {
                         );
                         continue;
                     }
+                    let mut original = None;
+                    let mut held_log = None;
                     let got = match (&mut self.media, item) {
                         (None, _) => Err(media::Error("no media to draw from".into())),
                         (
@@ -1202,17 +1236,47 @@ impl Painter {
                             } else {
                                 track.clone()
                             };
-                            let got = match m.still_for(src, id, *still, *fps) {
-                                // not decoded yet in a real-time preview: the track holds what it showed
+                            let reading = if log.strength == 0. {
+                                Some("original")
+                            } else {
+                                log.preset.as_deref()
+                            };
+                            let next =
+                                m.layer_frame(src, id, *still, *fps, reading)
+                                    .and_then(|picture| {
+                                        let raw = if log.strength > 0.
+                                            && log.strength < 1.
+                                            && picture.colour.is_log()
+                                        {
+                                            Some(m.layer_frame(
+                                                src,
+                                                id,
+                                                *still,
+                                                *fps,
+                                                Some("original"),
+                                            )?)
+                                        } else {
+                                            None
+                                        };
+                                        Ok(HeldPicture {
+                                            picture,
+                                            original: raw,
+                                            log: log.clone(),
+                                        })
+                                    });
+                            // Hold both readings together when either decoder is waiting.
+                            let ready = match next {
                                 Err(e) if e.0 == media::PENDING && m.real_time() => {
                                     self.held[0].get(&hold).cloned().ok_or(e)
                                 }
                                 got => got,
                             };
-                            if let Ok(p) = &got {
-                                self.held[1].insert(hold, p.clone());
-                            }
-                            got
+                            ready.map(|frame| {
+                                self.held[1].insert(hold, frame.clone());
+                                original = frame.original;
+                                held_log = Some(frame.log);
+                                frame.picture
+                            })
                         }
                         (Some(m), _) => m.picture(src),
                     };
@@ -1247,14 +1311,28 @@ impl Painter {
                     };
                     let (uv, dest) =
                         fitted(&pic, fit.as_deref().unwrap_or("cover"), *w, *h, border);
-                    let index = match out.pictures.iter().position(|q| q.id == pic.id) {
-                        Some(i) => i,
-                        None => {
-                            out.pictures.push(pic);
-                            out.pictures.len() - 1
+                    let log = held_log.as_ref().unwrap_or(log);
+                    let source = log
+                        .preset
+                        .as_deref()
+                        .and_then(colour::Source::interpret)
+                        .unwrap_or(pic.colour);
+                    let mut register = |p: std::sync::Arc<media::Picture>| {
+                        if let Some(i) = out.pictures.iter().position(|q| q.id == p.id) {
+                            return i as u32;
                         }
+                        out.pictures.push(p);
+                        (out.pictures.len() - 1) as u32
                     };
+                    let index = register(pic);
+                    let log = (source.is_log() && (log.strength < 1. || log.preset.is_some()))
+                        .then(|| LayerLog {
+                            source,
+                            original: original.map(register).unwrap_or(index),
+                            strength: log.strength as f32,
+                        });
                     out.ops.push(Op::Picture(PicturePrim {
+                        log,
                         paint,
                         stroke_paint,
                         transform,
@@ -1264,7 +1342,7 @@ impl Painter {
                         fill: fill.unwrap_or([0.0; 4]),
                         stroke: stroke.unwrap_or([0.0; 4]),
                         opacity,
-                        picture: index as u32,
+                        picture: index,
                         uv,
                         dest,
                     }));
@@ -2021,23 +2099,9 @@ impl Painter {
                         size: r.font_size().to_bits(),
                         coords: coords.clone(),
                     };
-                    let colour = self
-                        .colours
-                        .entry(key.clone())
-                        .or_insert_with(|| {
-                            colr::colour_glyph(
-                                font.data.as_ref(),
-                                font.index,
-                                gid,
-                                r.font_size(),
-                                &coords,
-                            )
-                            .map(Arc::new)
-                        })
-                        .clone();
                     let outline = self
                         .outlines
-                        .entry(key)
+                        .entry(key.clone())
                         .or_insert_with(|| {
                             Arc::new(outline(
                                 font.data.as_ref(),
@@ -2048,7 +2112,30 @@ impl Painter {
                             ))
                         })
                         .clone();
-                    if outline.elements().is_empty() && colour.is_none() {
+                    let colour = self
+                        .colours
+                        .entry(key)
+                        .or_insert_with(|| {
+                            if let Some(c) = colr::colour_glyph(
+                                font.data.as_ref(),
+                                font.index,
+                                gid,
+                                r.font_size(),
+                                &coords,
+                            ) {
+                                GlyphPaint::Layers(Arc::new(c))
+                            } else if gid != 0
+                                && outline.elements().is_empty()
+                                && let Some(format) =
+                                    fonts::unsupported_colour(font.data.as_ref(), font.index, gid)
+                            {
+                                GlyphPaint::Unsupported(format)
+                            } else {
+                                GlyphPaint::Outline
+                            }
+                        })
+                        .clone();
+                    if outline.elements().is_empty() && matches!(colour, GlyphPaint::Outline) {
                         continue;
                     }
                     let mut at = match &along {
@@ -2113,6 +2200,17 @@ impl Painter {
                     if opacity <= 0.0 {
                         continue;
                     }
+                    if let GlyphPaint::Unsupported(format) = colour {
+                        let note = format!(
+                            "unsupported {format} glyph {gid} in {}. Use a COLR or outline font.",
+                            s.family
+                        );
+                        if !self.unsupported_glyphs.contains(&note) {
+                            self.unsupported_glyphs.push(note.clone());
+                            out.missing.push(note);
+                        }
+                        continue;
+                    }
                     // glyphs in a row as soft as one another share one blurred layer
                     if blur != soft {
                         if soft > 0.0 {
@@ -2160,7 +2258,7 @@ impl Painter {
                         _ => (run_brush, paint),
                     };
                     // an emoji: its layers, each a glyph outline in its own colour or gradient (colr.rs)
-                    if let Some(c) = &colour {
+                    if let GlyphPaint::Layers(c) = &colour {
                         // its layers overlap: faded, they fade as one picture
                         let fills = c.layers().count();
                         let layer = opacity < 1.0 && (fills > 1 || fills < c.steps.len());

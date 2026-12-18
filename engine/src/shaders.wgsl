@@ -40,6 +40,7 @@ struct BoxPrim {
   uv: vec4<f32>,      // a picture's (pictures.wgsl): box space to texture coordinates, a b c d; a box's corner radii
   uv_t: vec4<f32>,    // e f for a picture; for a box, first outer shadow, first inset and end in segs
   dest: vec4<f32>,    // where the picture lies in the box: x0 y0 x1 y1
+  original: vec4<f32>, // source transfer, primaries, Log strength, unused
 };
 
 struct PathPrim {
@@ -59,7 +60,8 @@ struct LayerPrim {
   bounds: vec4<f32>,
   clip: vec4<f32>,    // w h, 1 when it clips, mask mode (1 alpha, 2 luma, 3 inverse, 4 displace)
   corners: vec4<f32>, // the clip's radii: top left, top right, bottom right, bottom left
-  streak: vec4<f32>,  // motion blur: the move in px, copies along it (a blur pass: step x y, σ, taps)
+  streak: vec4<f32>,  // motion blur: move at origin in px, cap (a blur pass: step x y, σ, taps)
+  gradient: vec4<f32>, // change in the move per pixel right (xy) and down (zw)
   grade: vec4<f32>,   // a colour grade: white balance gains (linear), 2^exposure
   grade2: vec4<f32>,  // contrast (1 + c), saturation, the LUT's share, the graded picture's share (0: none)
   lut: vec4<f32>,     // LUT offset, size (0: none), sRGB source, sRGB mask
@@ -68,6 +70,7 @@ struct LayerPrim {
   warp0: vec4<f32>,   // turned in depth: frame pixels to the flat layer's, row by row (warp2.w 1 when set)
   warp1: vec4<f32>,
   warp2: vec4<f32>,
+  backdrop: vec4<f32>, // crop origin xy, z selects soft light
 };
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -77,6 +80,7 @@ struct LayerPrim {
 @group(0) @binding(4) var<storage, read> layers: array<LayerPrim>;
 @group(1) @binding(0) var layer_tex: texture_2d<f32>;
 @group(2) @binding(0) var mask_tex: texture_2d<f32>;
+@group(3) @binding(0) var backdrop_tex: texture_2d<f32>;
 
 struct Out {
   @builtin(position) pos: vec4<f32>,
@@ -355,26 +359,37 @@ fn layer_color(in: Out) -> vec4<f32> {
   if (l.clip.z > 0.0) {
     k = k * coverage(rounded4(to_local(l.inv, l.inv_t, frame_px), l.clip.xy, l.corners), l.inv_t.z);
   }
-  if (l.streak.z < 1.5) {
-    let c = load_at(layer_tex, frame_px - l.origins.xy);
-    // No round trip through half floats for a nested composition in the same space.
-    if (l.lut.z == view.srgb && l.grade2.w <= 0.0) {
-      return c * k;
+  if (l.streak.z > 0.0) {
+    let travel = l.streak.xy + l.gradient.xy * frame_px.x + l.gradient.zw * frame_px.y;
+    let distance_px = length(travel);
+    if (distance_px >= 1.0) {
+      return exposed(l, frame_px, travel, distance_px) * k;
     }
-    return blend_colour(graded(l, working_colour(c, l.lut.z))) * k;
   }
+  let c = load_at(layer_tex, frame_px - l.origins.xy);
+  // No round trip through half floats for a nested composition in the same space.
+  if (l.lut.z == view.srgb && l.grade2.w <= 0.0) {
+    return c * k;
+  }
+  return blend_colour(graded(l, working_colour(c, l.lut.z))) * k;
+}
+
+fn exposed(l: LayerPrim, frame_px: vec2<f32>, travel: vec2<f32>, distance_px: f32) -> vec4<f32> {
   // motion blur: the layer averaged at copies spread evenly along its move, centred on where it is now
-  let n = i32(l.streak.z);
+  // Keep taps at most one pixel apart even at the ends of a spinning bar.
+  let span = min(distance_px, l.streak.z);
+  let delta = travel * (span / distance_px);
+  let n = i32(ceil(span)) + 1;
   let size = vec2<i32>(textureDimensions(layer_tex));
   var sum = vec4(0.0);
   for (var i = 0; i < n; i++) {
     let u = f32(i) / f32(n - 1) - 0.5;
     // past the frame's edge the layer goes on as its edge pixels (what was drawn there is not kept), so a move or
     // a blur that crosses the edge does not fade into it
-    let at = clamp(vec2<i32>(floor(frame_px - l.streak.xy * u)) - vec2<i32>(l.origins.xy), vec2(0), size - 1);
+    let at = clamp(vec2<i32>(floor(frame_px - delta * u)) - vec2<i32>(l.origins.xy), vec2(0), size - 1);
     sum += textureLoad(layer_tex, at, 0);
   }
-  return blend_colour(sum / f32(n)) * k;
+  return blend_colour(sum / f32(n));
 }
 
 // A colour grade as core/grade.ts GRADE_GLSL applies it, on display values: white balance and exposure in linear
@@ -494,6 +509,10 @@ fn blur_fs(in: Out) -> @location(0) vec4<f32> {
 
 @fragment
 fn masked_fs(in: Out) -> @location(0) vec4<f32> {
+  return masked_color(in);
+}
+
+fn masked_color(in: Out) -> vec4<f32> {
   let frame_px = in.pos.xy + view.origin;
   let l = layers[in.index];
   let m = working_colour(load_at(mask_tex, frame_px - l.origins.zw), l.lut.w);
@@ -507,6 +526,33 @@ fn masked_fs(in: Out) -> @location(0) vec4<f32> {
     k = dot(m.rgb, vec3(0.2126, 0.7152, 0.0722));
   }
   return layer_color(in) * k;
+}
+
+// The separable blend sees straight channels in the parent composition's blending space.
+// Only the overlap uses it. The uncovered parts keep their own premultiplied colour.
+@fragment
+fn blend_fs(in: Out) -> @location(0) vec4<f32> {
+  let l = layers[in.index];
+  var src: vec4<f32>;
+  if (l.clip.w > 0.5) {
+    src = masked_color(in);
+  } else {
+    src = layer_color(in);
+  }
+  let dst = load_at(backdrop_tex, in.pos.xy + view.origin - l.backdrop.xy);
+  if (src.a <= 0.0) { return dst; }
+  if (dst.a <= 0.0) { return src; }
+  let b = dst.rgb / dst.a;
+  let s = src.rgb / src.a;
+  var mixed: vec3<f32>;
+  if (l.backdrop.z > 0.5) {
+    let d = select(sqrt(max(b, vec3(0.0))), ((16.0 * b - 12.0) * b + 4.0) * b, b <= vec3(0.25));
+    mixed = b + (2.0 * s - 1.0) * select(d - b, b * (1.0 - b), s <= vec3(0.5));
+  } else {
+    mixed = select(1.0 - 2.0 * (1.0 - b) * (1.0 - s), 2.0 * b * s, b <= vec3(0.5));
+  }
+  let rgb = src.rgb * (1.0 - dst.a) + dst.rgb * (1.0 - src.a) + mixed * src.a * dst.a;
+  return vec4(rgb, src.a + dst.a * (1.0 - src.a));
 }
 
 // The present pass: the working texture (RGBA16F) onto the output, one triangle over the frame. An 8-bit sRGB

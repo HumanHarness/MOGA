@@ -347,7 +347,7 @@ function Canvas(props: {
         style={{
           cursor: middleHeld()
             ? dragCursor(true)
-            : cameraTool() === 'pen'
+            : cameraTool() === 'pen' || cameraTool() === 'shape'
               ? 'crosshair'
               : cameraTool() !== 'select' && hasCamera()
                 ? dragCursor(false)

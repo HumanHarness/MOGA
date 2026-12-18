@@ -570,7 +570,7 @@ export async function lintedTurn(
   const all = { ...r, tools: [...r.tools] };
   for (let round = 0; round < LINT_ROUNDS && !i.signal?.aborted; round++) {
     const touched: Touched = new Map();
-    for (const t of r.tools) if (t.ok !== false) touch(touched, t.name, t.input);
+    for (const t of r.tools) if (t.ok !== false) touch(touched, t.name, t.input, i.affected);
     if (!touched.size) break;
     const tools = lintTools(i);
     let found = '';

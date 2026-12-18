@@ -196,7 +196,7 @@ the prompt to use it: `use the taste in taste/<slug> to build …`.
 The canvas is the evidence; the project is where the taste works. Write it in, so every composition
 and every later turn holds it without reading the canvas again:
 
-- **Values → project tokens.** Each `:root` value becomes a token of the same role with `put_token`:
+- **Values → project tokens.** Each `:root` value becomes a token of the same role in the project tokens file named by `moga.json`:
   `--taste-ground` is `{taste.ground}`, `--taste-sans` `{taste.sans}` (type `fontFamily`),
   `--taste-radius` `{taste.radius}` (`dimension`), `--taste-ease` `{taste.ease}` (`cubicBezier`, or
   `spring` when it overshoots). A source with light and dark gives each colour its `dark` value.
@@ -205,13 +205,12 @@ and every later turn holds it without reading the canvas again:
   Swaps and Avoid exactly as in the header, in token names where a value has one, and the canvas
   path. Signature moves become motion presets in its front matter (`motion.presets`: role,
   description, steps with the measured curve and duration), so layers move with `motion: [{ "use": … }]`
-  instead of hand keys. If the M3 scheme stays, set `seed`/`variant` to the nearest one. `taste`
-  must list no diagnostics.
+  instead of hand keys. If the M3 scheme stays, set `seed`/`variant` to the nearest one. Check that `search {kind:"preset"}` lists the new presets.
 - **Signature and element pieces → TSX components.** Give each reusable piece a file in `components/`.
   Declare its text, colours and motion as parameters. Import it into a composition and key each placement
   independently. Use `look` in light and dark and compare with the canvas. The Palette, Fonts, Type scale
   and Application pieces stay in the canvas.
-- **Check it.** `search { kind: "token" }`, `taste`, then build a first shot and `look` at it beside the source.
+- **Check it.** `search { kind: "token" }`, read back `TASTE.md`, then build a first shot and `look` at it beside the source.
   Name what still differs.
 
 The source's pictures, names and logos never enter the project: not as media, tokens, components

@@ -222,17 +222,20 @@ a stack of layers, as in After Effects; what changes a layer is written inside i
 
 - **In the graph view** the stages are not drawn: boxes go wherever the person puts them, and the stages hold through
   the ports' types (nothing takes a Pixel back into a vector port; Draw is the one box that turns Vector into
-  Pixel). A person may draw frames around boxes, as in Figma; frames, like box places, live only in the graph file.
+  Pixel). A [node section](graph-view.md#node-sections) names related boxes in TSX. The graph file stores their layout.
   Decided 2026-12-13 by VeReach, replacing stage bands the same day.
 - **Effects on a whole composition.** Per use: nest them under its tag (`<Intro><Blur /></Intro>`), as on a video.
   Every time it is used: an effect at the top of its own file, above every layer, is an adjustment over everything
   below it, as After Effects' adjustment layer is. No separate output node is needed.
 - **Where an adjustment applies**: everything under it, or with `to={[ref("a"), ref("b")]}` only the layers named,
   wherever they are (freer than After Effects).
-- **A group is only a folder.** `<Group>` folds rows in the timeline; groups nest; it draws nothing, takes no place in
-  the stacking order, and has no transform, effect or time of its own. Its bar runs from its earliest child's start to
-  its latest child's end (worked out, never written), and dragging it moves every child. An effect on a group is a
-  compile error that says to put it in what it changes.
+- **A layer group is a timeline folder.** A `<Group>` folds rows and can contain other layer groups. Its member
+  layers keep their stacking order and time. Its [bar](timeline.md#group-layer) runs from the earliest start to the latest end.
+  Transforms, effects, clipping and time belong to the layers or a nested composition.
+  The engine still accepts visual and timed uses of `<Group>`. Converting these uses must preserve rendered frames,
+  including nested camera bounds, before the compiler can reject them
+  ([timeline](https://github.com/HumanHarness/MOGA/issues/1815), [migration](https://github.com/HumanHarness/MOGA/issues/1847),
+  [camera regression cases](https://github.com/HumanHarness/MOGA/issues/2016)).
 - **The eye is `show={false}`**: computed, not put in the picture.
 - **Mattes.** A layer's own vector mask (`mask`) is applied before its effects; its track matte (`matte={ref("logo")}`,
   any other layer of the same composition) after its effects and transform, in the composition's space, as in After

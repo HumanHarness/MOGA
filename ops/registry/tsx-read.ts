@@ -1,3 +1,4 @@
+import { projectFindings } from '../tsx-rules.ts';
 import { rigControls } from '../../core/tsx-inputs.ts';
 import { isAnimatorAttr, UNIT_VALUES } from '../../core/text-animator.ts';
 import { reads } from '../../core/tsx-dependencies.ts';
@@ -187,9 +188,9 @@ export async function tsxTimeline(ctx: Context, rel: string, i: TsxReadInput): P
 }
 
 /** `lint` for a TSX composition: the compiler's findings, each with where it is, what it is about and how to fix it. */
-export async function tsxLint(ctx: Context, rel: string): Promise<Lint> {
+export async function tsxLint(ctx: Context, rel: string, input: { render?: boolean } = {}): Promise<Lint> {
   const s = await compileTsx(ctx.project.dir, rel);
-  const issues = s.diagnostics.map((d) => ({
+  const issues: Lint['issues'] = s.diagnostics.map((d) => ({
     rule: d.code,
     severity: d.severity === 'error' ? ('error' as const) : ('warn' as const),
     message: d.message,
@@ -198,7 +199,14 @@ export async function tsxLint(ctx: Context, rel: string): Promise<Lint> {
     ...(d.param ? { param: d.param } : {}),
     at: where(d),
   }));
-  return { errors: issues.filter((x) => x.severity === 'error').length, warnings: issues.filter((x) => x.severity === 'warn').length, issues };
+  if (s.composition) issues.push(...(await projectFindings(ctx.project.dir, rel, !!input.render)));
+  const reviews = issues.filter((i) => i.severity === 'review').length;
+  return {
+    ...(reviews ? { reviews } : {}),
+    errors: issues.filter((x) => x.severity === 'error').length,
+    warnings: issues.filter((x) => x.severity === 'warn').length,
+    issues,
+  };
 }
 
 /** A nested composition's name, from its file (`compositions/intro.tsx` → `intro`); null for any other element. */

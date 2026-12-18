@@ -1,3 +1,4 @@
+import { unreadFeedback } from '../ops/inbox.ts';
 // Conversations (DP8): a person talks to an agent about the video, pointing at moments, regions, elements, notes and examples.
 //   chats/<id>.json   one conversation: its engine, the engine's session to resume, and its messages
 //   skills/<name>/SKILL.md (MOGA's and the project's)   what a "/name" in a message asks the agent to do
@@ -337,6 +338,10 @@ export class Chats {
     if (!brief) parts.push(...asks.look, ...this.guide(c, m));
     // the composition the person is on, as it is now, so a turn starts editing instead of reading it; on none, the project
     const on = m.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
+    if (!brief && on && !c.orchestrator && !c.mode) {
+      const refs = unreadFeedback({ project: this.project, surface: 'mcp', by: { chat: c.id } }, on);
+      if (refs.length) parts.push('Unread feedback on this composition (open relevant refs with search): ' + refs.join(', '));
+    }
     const pointed = isPointed(m);
     const shown = !brief && now === undefined && on ? { composition: on, lines: tsxShownLines(this.project, on, pointed) } : undefined;
     for (const q of m.quotes ?? []) parts.push(this.quotePart(c.messages, q, brief, shown));
@@ -482,7 +487,7 @@ export class Chats {
         const names = Object.keys(schema.properties);
         return `<${tag} kind="component" id="${r.id}" ref="component:${r.id}" title="${esc(schema.title ?? r.id)}">
   ${schema.description ?? ''}
-  Reuse as ${element}.${names.length ? ` Set attrs from: ${names.slice(0, 24).join(', ')}${names.length > 24 ? ', …' : ''}.` : ''} Pass the ref to lookup for the full prop schema.
+  Reuse as ${element}.${names.length ? ` Set attrs from: ${names.slice(0, 24).join(', ')}${names.length > 24 ? ', …' : ''}.` : ''} Pass the ref to search for the full prop schema.
 </${tag}>`;
       }
       if (r.kind === 'asset') {
@@ -577,7 +582,7 @@ export class Chats {
   private guidesNote(): string {
     const guides = this.skills().filter((s) => s.kind === 'guide');
     if (!guides.length) return '';
-    return `Guides. Before you build a new film or a new part of one, or write a kind of element, node or effect this project does not use yet, read the one or two guides that fit it, in one call (run lookup { ref: ["skill:<name>", …] }), and follow them. Skip them for a change to what is there.\n${guides.map((g) => `- ${g.name}: ${g.description}`).join('\n')}`;
+    return `Guides. Before you build a new film or a new part of one, or write a kind of element, node or effect this project does not use yet, read the one or two guides that fit it, in one call (search { ref: ["skill:<name>", …] }), and follow them. Skip them for a change to what is there.\n${guides.map((g) => `- ${g.name}: ${g.description}`).join('\n')}`;
   }
 
   /** What the agent is told about the product's codebases, when the project links any. */

@@ -145,7 +145,9 @@ export function formalModels(): Map<string, Set<string>> {
  * it is gone. */
 export function reachesFormal(files: string[] | null, read: (f: string) => string | null = readHere): string[] {
   const models = formalModels();
-  const all = [...models.keys()].sort();
+  // Queue the longest TLC models first so they can run alongside the shorter ones.
+  const long = new Set(['sync', 'timeline-tracks']);
+  const all = [...models.keys()].sort().sort((a, b) => Number(long.has(b)) - Number(long.has(a)));
   if (files === null || files.some((f) => f === 'formal/tlc.mjs' || f === '.github/workflows/ci.yml' || f === 'scripts/changes.ts')) return all;
   const ui = reachesUi(files);
   const named = new Set<string>();
@@ -173,7 +175,8 @@ export const reaches = (files: string[] | null, skip: { test: (f: string) => boo
 if (import.meta.main) {
   const files = changedFiles(process.argv[2]);
   if (files === null) console.error('Cannot compare revisions; running all CI checks.');
+  const models = reachesFormal(files);
   console.log(
-    `ci=${reachesCi(files)}\nengine=${reachesEngine(files)}\nui=${reachesUi(files)}\ncef=${reachesCef(files)}\nformal=${JSON.stringify(reachesFormal(files))}`,
+    `ci=${reachesCi(files)}\nengine=${reachesEngine(files)}\nui=${reachesUi(files)}\ncef=${reachesCef(files)}\nsync=${models.includes('sync')}\nformal=${JSON.stringify(models.filter((model) => model !== 'sync'))}`,
   );
 }

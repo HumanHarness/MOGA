@@ -141,6 +141,7 @@ export type Still = {
   file: string;
   /** the characters it drew as boxes, which no face it was given has: add a font that has them */
   noGlyph?: string;
+  unsupportedGlyphs?: string[];
 };
 /** A box on a frame, in its own pixels. */
 export type Region = { x: number; y: number; w: number; h: number };
@@ -159,6 +160,7 @@ export type ExportedFrame = {
   /** whether the picture keeps an alpha channel */
   alpha: boolean;
   noGlyph?: string;
+  unsupportedGlyphs?: string[];
 };
 
 export type FrameResults = {

@@ -659,15 +659,15 @@ function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: 
   );
 }
 
-function ValueRow(props: RowProps) {
+export function ValueRow(props: RowProps & { graph?: boolean }) {
   const v = computed(() => (props.src === '' ? { kind: 'ref' as const, ids: [], list: false } : valueOf(props.src)));
-  const id = () => `tsx-value-${props.node}-${props.name}`;
+  const id = () => `${props.graph ? 'graph' : 'tsx'}-value-${props.node}-${props.name}`;
   const at = { layer: props.layer, node: props.node, attr: props.name };
   const element = () => (props.layer ? props.layer + '/' + props.node : props.node);
   const control = computed(() => propertyControl(tsxState().tree, element(), props.tag, props.name, v()));
   const x = () => byName().get(element() + '/' + props.name);
   const state = rows(),
-    key = [props.layer, props.node, props.name].filter(Boolean).join('/');
+    key = [props.graph && 'graph', props.layer, props.node, props.name].filter(Boolean).join('/');
   let ref: ViewRef | undefined;
   cleanup(() => {
     if (state.refs.get(key) === ref) state.refs.delete(key);

@@ -10,7 +10,7 @@ Status: v0, December 2026. The names below are what MOGA ships today; a later ve
 
 ## Blending in a MOGA TSX composition
 
-`<Composition blend="linear">` blends layers in linear light (default). Choose `blend="srgb"` to match browser opacity, layer blend modes and antialiased edges. A nested composition inherits the parent's choice when omitted. An explicit choice applies inside it, then the parent blends the result as one layer. Blur and glow stay in linear light. On a layer, `blend` still selects `normal`, `multiply`, `screen` or `add`.
+`<Composition blend="linear">` blends layers in linear light (default). Choose `blend="srgb"` to match browser opacity, layer blend modes and antialiased edges. A nested composition inherits the parent's choice when omitted. An explicit choice applies inside it, then the parent blends the result as one layer. Blur and glow stay in linear light. On a layer or Group, `blend` selects `normal`, `multiply`, `screen`, `add`, `overlay` or `softLight`. Overlay multiplies over dark channels and screens over light ones. Soft light uses the top colour to darken or lighten the backdrop more gently.
 
 ## Card shadows in a MOGA TSX composition
 
@@ -30,6 +30,46 @@ the stroke and children. Card opacity applies once to the result. A layout's own
 ancestor's clip cuts off the whole card, including its shadow. Omit `boxShadow` or set it to `"none"` to turn it off.
 Keep using `<Shadow>` in a `<Layer>` for the silhouette of everything drawn in the layer.
 
+## Following a Path in a MOGA TSX composition
+
+```tsx
+<Path id="route" d="M20 180 Q120 0 600 180" stroke="#888" />
+<Rect id="box" w={32} h={32} fill="#fff" motionPath={ref("route")}
+  motionProgress={[{at:0,value:0},{at:2,value:1,ease:"linear"}]} />
+```
+
+`motionPath` names one sibling `Path` by literal reference. It supplies both coordinates, so omit `position`,
+`x`, `y` and `parent` on the moving element. The Path can have a parent. References must be acyclic.
+`motionProgress` is a number from 0 (default, start) to 1 (end), a numeric expression or ordinary number keys
+timed from the moving element's start. Linear progress covers equal distances in equal time on a static curve.
+Expressions and spring overshoot clamp at the ends. Separate contours contribute their lengths without connecting gaps.
+
+The engine measures the Path's current outline, including trims, in container pixels after the Path's 2D scale,
+rotation and translation, before camera projection. It reads the Path on its own clock even when hidden.
+The moving element keeps its own rotation, scale and depth. In a `Layer` the Path can be left out of `Draw`.
+
+A TSX key with `spring: { stiffness: 400, damping: 1 }` uses a **damping ratio** (above 0 through 10).
+Given physical stiffness k, mass m and damping coefficient c, write `stiffness = k/m` and `damping = c/(2√(km))`.
+For m=1, k=400, c=40, this gives stiffness 400 and ratio 1 (critical damping). Each spring starts at rest at the
+preceding key and runs in seconds. Mass is folded into those two numbers. A nonzero initial velocity would change
+the starting slope and needs a separate input with defined units. TSX accepts neither `mass` nor `initialVelocity`.
+These attributes belong to the composition engine and add no requirements for web component hosts.
+
+## Fills, rounded clips and anchor points in MOGA TSX
+
+```tsx
+<Group id="frame" x={40} y={40} w={300} h={240} clip radius={48}>
+  <Path id="ring" d="M0 0H240V240H0Z M60 60H180V180H60Z" fill="#fff" fillRule="evenodd" />
+  <Rect id="bar" x={180} y={60} w={120} h={12} anchorX={0} anchorY={0} rotate={45} fill="#f00" />
+</Group>
+```
+
+- A shape or path operation defaults to `fillRule="nonzero"`. The two contours above run in the same direction, so the default fills both. Use `fillRule="evenodd"` to leave the inner square empty. The rule applies only to the fill.
+- On a `Group` with `w`, `h` and `clip`, key `radius` in local pixels to round the clip as on a `Row` or `Column`. The radius stops at half the shorter side. Without `clip`, a group's radius has no effect.
+- `x` and `y` place the anchor point. Rotation and scale act around it. Set or key `anchorX` and `anchorY` in local pixels from the top left of the box (the bounds for a path, the local origin for a group). The bar above turns around its top left. Each omitted axis keeps its usual position, the midpoint for a box or the original coordinate origin for a path or group.
+- A `Row` or `Column` also supports `originX` and `originY` as fractions of its laid-out width and height (default 0.5). These keep the untransformed box centred at `x`, `y` and move only the pivot. Choose either pixel anchors or proportional origins for the whole element. Mixing the two, even on different axes, is a compile error.
+- If a component declares `radius`, `anchorX` or `anchorY` as an input, that name still sets its input. Wrap the component in a `Group` to set the same attribute on the group.
+
 ## Shape strokes in a MOGA TSX composition
 
 These attributes belong to shapes drawn by the MOGA engine. They add no requirements for web component hosts.
@@ -40,6 +80,19 @@ On a stroked `Rect`, `Ellipse`, `Polygon`, `Star`, `Path` or the result of a pat
 `dash={[24, 12]}` alternates 24 local pixels of stroke and 12 of gap. Lengths must be finite and non-negative.
 An odd list repeats twice. An empty or all-zero list gives a solid line. Keyframe `dashOffset` in local pixels,
 for example `dashOffset={[{at:0,value:0},{at:1,value:36}]}` to travel one cycle in a second.
+
+## Trimming paths in a MOGA TSX composition
+
+On a shape, `trimStart` and `trimEnd` select fractions from 0 to 1 (defaults 0 and 1). The path runs from start to end.
+A larger start reverses the selected segment, including its dash and taper direction. Equal values draw nothing.
+
+- `trimBy="length"` (default) measures distance along the path. With `trimBy="parameter"`, every line, quadratic and cubic gets an equal share, including a closing line. Within a segment the fraction is its Bézier parameter. On `M0 0 C0 0 0 0 160 0`, halfway by length is x=80 and halfway by parameter is x=20.
+- `trimOffset` shifts a partial span by a signed fraction of one turn, wrapping at the ends. A shape's `offset` still grows or shrinks its outline before trimming. An ellipse runs clockwise from three o’clock. Use `trimOffset={-0.25}` to start at twelve.
+- On `<Trim>`, use `start`, `end`, `offset` and the same `trimBy`. Add `each` to measure each contour separately. Without it the contours share one range.
+
+```tsx
+<Ellipse id="quarter" x={100} y={100} w={120} h={120} trimOffset={-0.25} trimEnd={0.25} stroke="#fff" strokeWidth={6} />
+```
 
 ## Tapered strokes in a MOGA TSX composition
 
@@ -89,6 +142,38 @@ highlight. The array takes precedence for glyph colours. Use `typed` to reveal c
 Reference a path in the same `Layer`. The alignment point stays 50 local pixels along the path as it changes.
 For a fraction of the current length use `pathOffset={0.25}`. The baseline moves 8 pixels along each glyph's
 local normal, down on a path running to the right. A negative shift moves the other way.
+
+## Repeated copies and looping numeric keys in a MOGA TSX composition
+
+```tsx
+<Repeat id="copies" count={4} gap={90} x={320} y={180} stagger={0.1} rotateEach={20} scaleEach={0.9} opacityEach={0.75}>
+  <Rect
+    id="tile"
+    w={50}
+    h={30}
+    fill="#fff"
+    y={{
+      keys: [
+        { at: 0, value: 0 },
+        { at: 0.5, value: 80 },
+      ],
+      loop: 'pingpong',
+    }}
+  />
+</Repeat>
+```
+
+Copies count from zero in row order. Copy `i` appears `i * stagger` seconds after the Repeat starts.
+Its children share that delay and retain their own starts and durations. The Repeat's duration still bounds the whole grid.
+Each copy rotates around its grid point by `i * rotateEach` degrees. Its scale and opacity are multiplied
+by `scaleEach ** i` and `opacityEach ** i`. The first copy is unchanged. Delay and rotation default to 0,
+both factors to 1. Use a nonnegative delay and an opacity factor from 0 to 1.
+
+For a numeric attribute, pair `keys` with either `loop` or `expr`. At 30 fps, `at: "15f"` also works
+for the second key above. Keep `stagger` in seconds. The two loop modes act like
+`loopOut("cycle")` and `loopOut("pingpong")` on all segments. The first pass includes the exact last key.
+After it, `cycle` repeats from the first key and `pingpong` alternates backward and forward over the same curves.
+In this example the fourth tile starts at 0.3 s, reaches 80 at 0.8 s and returns to 0 at 1.3 s.
 
 ## Particle copies in a MOGA TSX composition
 
@@ -173,6 +258,34 @@ or whole frames with an `f` suffix. The composition’s `fps` sets the frame rat
 `start="30f" duration="45f"` starts one second into the parent and lasts 1.5 seconds. A keyframe
 `{ at: "30f", value: 100 }` lands one second after the layer starts. The host still supplies `t` in seconds.
 On `opacityOverLife` and `scaleOverLife`, `at` is a fraction of the particle’s life. Use a number from 0 to 1.
+
+### Checking a MOGA TSX composition
+
+Run `moga-gpu --source film.tsx --check` to see spelling suggestions for tags such as `<Grade>`, `<Glow>`
+and `<Emitter>`. Unknown keyframe fields are errors. Use `path.out` and `path.in` for tangents in pixels.
+
+```tsx
+<Rect
+  id="box"
+  start="15f"
+  w={40}
+  h={40}
+  fill="#fff"
+  position={[
+    { at: 0, value: [20, 50], path: { out: [40, 0] } },
+    { at: '30f', value: [120, 90] },
+  ]}
+/>
+```
+
+Top-level `out` and `in` control timing when the segment ends with `ease: "bezier"`. They take offsets
+in seconds and value units, or seconds and a fraction of the segment for a position.
+
+Render with `moga-gpu --source film.tsx --from 0 --to 29 --out frames` for the first 30 frames.
+Use `--frames list.jsonl` alone for an existing display list. Both checking and rendering warn with
+`no-fonts` when text has no usable font source. Declare a family in `fonts/fonts.css` under
+`--media <project>` and set `font` on `<Text>`, or use `--device-fonts` for installed fonts.
+For CPU rendering on Linux, install lavapipe (`sudo apt install mesa-vulkan-drivers` on Debian or Ubuntu).
 
 ## 3. ctx
 
@@ -290,6 +403,52 @@ An intervening group without both dimensions inherits that frame. If no group su
 the composition. A 400 × 300 group at (100, 100) puts the centre at (200, 150) locally, or (300, 250) in the
 composition. `clip` only cuts off what lies outside the box.
 
+Between positive `zoom` keys the camera multiplies by equal ratios for equal steps of eased progress.
+From 1× to 4× over two seconds with linear easing, the zoom at one second is 2×. A 100 px wide subject
+at life size then spans 200 px. Keys keep their exact values. A segment with a zero endpoint uses ordinary
+numeric interpolation. Key times start when the camera starts.
+
+Use `focusOn={ref("subject")}` to keep a moving element sharp with a nonzero `aperture`. The camera
+measures the subject's centre along its view axis every frame. This leaves its aim unchanged. Choose
+either `focusOn` or `focusDistance` in pixels. For a pull between two subjects, key `focusDistance`
+with `depthOf("a")` and `depthOf("b")`.
+
+```tsx
+<Camera
+  id="cam"
+  x={320}
+  y={180}
+  lens={600}
+  zoom={[
+    { at: 0, value: 1 },
+    { at: 2, value: 4 },
+  ]}
+  aperture={24}
+  focusOn={ref("subject")}
+/>
+<Rect id="subject" x={320} y={180} z={t => 100 * (t - 1)} w={100} h={60} fill="#fff" />
+```
+
+### Motion blur
+
+Set `motionBlur={180}` on an element or `shutter={180}` on a `Camera` to expose half a frame.
+At 30 fps this spans 1/60 s. A rotating bar stays sharp at its pivot and smears most at the ends.
+Scaling and camera zoom move pixels farther as their distance from the centre grows.
+
+```tsx
+<Rect id="bar" x={320} y={180} w={320} h={14} fill="#fff" rotate={(t) => 720 * t} motionBlur={180} />
+```
+
+A particle's final local velocity, its layer and the camera contribute to one screen displacement.
+A tracking camera can cancel the particle's travel. A stationary particle can still move on screen.
+Use `motionBlurOff` on an element to keep it sharp, or on the camera to disable its shutter.
+
+The engine estimates a straight trail from the current transform and the transform at shutter open.
+It centres the trail on the current frame, leaves travel under one screen pixel sharp and limits travel
+to 300 screen pixels. A fast spin approximates the arc with a line. The limit keeps samples at most one
+pixel apart with at most 301 texture reads per blurred pixel. A longer exposure can reach this limit
+without making the trail longer.
+
 ## 9. Gradient paints in MOGA TSX
 
 In a TSX composition, `fill`, `stroke` and `Text.color` accept CSS `linear-gradient(…)` and `radial-gradient(…)`.
@@ -314,7 +473,13 @@ where the path has no extent. A text shares one gradient across its layout, incl
 
 Keep the gradient kind, direction or radial geometry, and stop count the same across keys. Each stop moves to
 its next percentage and changes colour with the keyframe easing. At 0.5 seconds the example's stops are at 10%
-and 90%. Colour keys interpolate in premultiplied sRGB. To animate from a solid colour, repeat it at every stop.
+and 90%. To animate from a solid colour, repeat it at every stop.
+
+Put `colorSpace: "oklab"` or `colorSpace: "lch"` on the key you are moving **to**, just like `ease`. For example, `fill={[{ at: 0, value: "red" }, { at: 1, value: "blue", colorSpace: "oklab" }]}`. Each segment defaults to premultiplied sRGB. LCH follows the shorter hue arc. For gradient keys the choice applies to each matching pair of stop colours over time. It leaves stop positions, the gradient across the box and composition blending unchanged.
+
+### Colour fonts in MOGA TSX
+
+The engine draws COLR colour glyphs. When a glyph has only a CBDT bitmap or OpenType-SVG artwork, the engine skips it and reports the format and glyph in `unsupportedGlyphs` on frames returned by `look`, `still` and `export_frame`. Choose a font with COLR or an outline for that glyph.
 
 ## 10. Text reveal in MOGA TSX
 
@@ -347,3 +512,13 @@ for `particle-limit`. One warning names the emitter and a sampled frame. At capa
 Above capacity the emitter discards older candidates first. If a bounded check of animated lifetimes cannot
 confirm a live particle was lost, the warning says the discarded candidates may still have been alive.
 Lower `rate` or shorten `life` to stay below the limit.
+
+## 11. Row and Column layout transitions in MOGA TSX
+
+Use `transition={{ duration: 0.3, ease: 'inOut' }}` on a `Row` or `Column` to move its children into place
+when a child appears, disappears or changes size in a step. For a spring, use
+`transition={{ spring: { bounce: 0.2, duration: 0.5 } }}` or supply a spring token under `spring`.
+
+A child appears on its start frame and disappears on its end frame. The other children move from their
+positions on that frame, and the container changes size with them. A second change starts from the positions
+already reached. Continuous size keyframes keep their own ease. At 30 fps, `transition={{ duration: "9f" }}` lasts 0.3 seconds. Omit `transition` for instant layout.

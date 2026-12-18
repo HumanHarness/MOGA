@@ -20,6 +20,36 @@ pub struct Frame {
     pub items: Vec<Item>,
 }
 
+/// Where a point in the current drawing was at shutter open, in its container's pixels.
+/// Keep the two-number display list form for a uniform displacement.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(untagged)]
+pub enum Streak {
+    Move([f64; 2]),
+    Previous([f64; 6]),
+}
+
+impl Streak {
+    /// Displacement at a frame pixel p is p - parent · previous · parent⁻¹ · p.
+    pub fn in_frame(self, parent: kurbo::Affine) -> Option<[f32; 6]> {
+        let field = match self {
+            Self::Move([x, y]) => {
+                let [a, b, c, d, _, _] = parent.as_coeffs();
+                [0., 0., 0., 0., a * x + c * y, b * x + d * y]
+            }
+            Self::Previous(m) => {
+                let [a, b, c, d, x, y] =
+                    (parent * kurbo::Affine::new(m) * parent.inverse()).as_coeffs();
+                [1. - a, -b, -c, 1. - d, -x, -y]
+            }
+        }
+        .map(|n| n as f32);
+        let [a, b, c, d, x, y] = field;
+        (field.iter().all(|v| v.is_finite()) && ([a, b, c, d] != [0.; 4] || x.hypot(y) >= 1.))
+            .then_some(field)
+    }
+}
+
 /// Where an element stands, as the stage's CSS places a `.layer`: its box's anchor (its centre unless `anchorX`/`anchorY`
 /// say otherwise, in px of its own box) at (`x`, `y`), turned by `rotate` degrees and scaled by `scale` about it.
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -74,6 +104,22 @@ impl PathOffset {
     }
 }
 
+/// Per-placement camera decoding. An absent preset follows the project's media table.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Log {
+    pub preset: Option<String>,
+    pub strength: f64,
+}
+
+impl Default for Log {
+    fn default() -> Self {
+        Self {
+            preset: None,
+            strength: 1.0,
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Item {
@@ -103,6 +149,7 @@ pub enum Item {
     Geometry {
         place: Place,
         path: std::sync::Arc<kurbo::BezPath>,
+        even_odd: bool,
         taper: Option<std::sync::Arc<crate::taper::Taper>>,
         fill: Option<String>,
         stroke: Option<String>,
@@ -258,6 +305,8 @@ pub enum Item {
     /// drawn inside the edge over it. `src` is a path, relative to the project's folder.
     #[serde(rename_all = "camelCase")]
     Image {
+        #[serde(default)]
+        log: Log,
         place: Place,
         w: f64,
         h: f64,
@@ -278,6 +327,8 @@ pub enum Item {
     /// `rate` as the stage does (`runtime/preview-clips.ts`): `floor((in + max(0, t − start) × rate) × fps)`.
     #[serde(rename_all = "camelCase")]
     Video {
+        #[serde(default)]
+        log: Log,
         #[serde(default)]
         id: String,
         /// The track it is on (a track composition's): in a real-time preview, a clip whose frame is not decoded yet
@@ -348,7 +399,7 @@ pub enum Item {
         /// motion blur: the layer averaged along this move (in its container's units), centred on where it is now,
         /// as a shutter open while it moved
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        streak: Option<[f64; 2]>,
+        streak: Option<Streak>,
         /// Gaussian blur, standard deviation in its own units (CSS `filter: blur()`)
         #[serde(default)]
         blur: f64,
@@ -424,6 +475,9 @@ pub enum LayerBlend {
     Multiply,
     Screen,
     Add,
+    Overlay,
+    #[serde(rename = "softLight")]
+    SoftLight,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

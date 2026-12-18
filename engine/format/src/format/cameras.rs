@@ -40,7 +40,7 @@ struct Local {
 }
 
 impl Local {
-    fn read(c: &Node, t: At) -> Self {
+    fn read(c: &Node, t: At, cam: &super::Cam) -> Self {
         let lens = c.num("lens", t, 0.);
         Self {
             position: [c.num("x", t, 0.), c.num("y", t, 0.), c.num("z", t, lens)],
@@ -53,8 +53,8 @@ impl Local {
             rotate_y: c.num("rotateY", t, 0.),
             roll: c.num("roll", t, 0.),
             lens,
-            zoom: c.num("zoom", t, 1.),
-            focus_distance: c.num("focusDistance", t, lens),
+            zoom: cam.zoom,
+            focus_distance: cam.focus_distance(),
             aperture: c.num("aperture", t, 0.),
             shutter: c.num("shutter", t, 0.),
             motion_blur_off: c.bool("motionBlurOff"),
@@ -130,7 +130,7 @@ impl Comp {
                 off: c.bool("off"),
                 span,
                 effective: Vec::new(),
-                local: Local::read(c, sample),
+                local: Local::read(c, sample, &cam),
                 world: World {
                     eye: [cam.x, cam.y, cam.z + cam.lens],
                     forward: cam.axes[2],

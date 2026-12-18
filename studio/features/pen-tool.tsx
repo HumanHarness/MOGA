@@ -1,3 +1,4 @@
+import { ShapeOverlay, cancelShape, shapePress, shapeMove, shapeRelease } from './shape-tool';
 import { Canvas, token } from 'nsh';
 import { anchor, defaultPen, inLayer, pathAttrs, segments, type Anchor, type XY } from '../../core/pen.ts';
 import { freeId } from '../../core/tsx-tree.ts';
@@ -19,6 +20,7 @@ const draft = scoped<Draft | null>(null);
 export const penStyle = scoped(defaultPen);
 export const drawingPath = () => !!current();
 export function resetPen() {
+  cancelShape();
   cancelEdit();
   draft.set(null);
 }
@@ -27,6 +29,7 @@ const active = () => cameraTool() === 'pen' && canDraw() && pickTool() !== 'hand
 const current = () => (draft()?.file === tsxShown() ? draft() : null);
 
 export function penPress(e: Point, k: number) {
+  if (cameraTool() === 'shape' && canDraw() && pickTool() !== 'hand') return shapePress(e, k);
   if (!active()) return false;
   if (!current() && editPress(e, k)) return true;
   const p: XY = [e.locationX / k, e.locationY / k];
@@ -39,6 +42,7 @@ export function penPress(e: Point, k: number) {
 }
 
 export function penMove(e: Point, k: number) {
+  if (shapeMove(e, k)) return;
   const d = current();
   if (!d) return editMove(e, k);
   if (!d?.held) return;
@@ -51,6 +55,9 @@ export function penMove(e: Point, k: number) {
 
 export function penRelease(cancel = false) {
   const d = current();
+  if (cancel || !canDraw() || cameraTool() !== 'shape' || pickTool() === 'hand') {
+    if (cancelShape()) return;
+  } else if (shapeRelease(penStyle())) return;
   if (!d) return editRelease(cancel);
   if (!d?.held) return;
   if (cancel) undoPoint();
@@ -66,6 +73,7 @@ export function undoPoint() {
 }
 
 export function finishPen(closed = false) {
+  if (cancelShape()) return true;
   const d = current(),
     root = tsxOpen()?.tree.root[0];
   if (!d || !root) return active() && cancelEdit();
@@ -96,52 +104,55 @@ export function finishPen(closed = false) {
 export function PenOverlay(props: { k: number; ax: number; ay: number }) {
   const view = () => (current() ? null : editView());
   return (
-    <If when={active() && !!(current() || view())}>
-      <Canvas
-        class="absolute inset-0"
-        style={{ pointerEvents: 'none' }}
-        testID={current() ? 'pen-draft' : 'pen-edit'}
-        draw={(cx, size) => {
-          cx.clearRect(0, 0, size.width, size.height);
-          const editing = view();
-          const points = current()?.points ?? editing?.points;
-          if (!points) return;
-          const screen = ([x, y]: XY): XY => [x * props.k - props.ax, y * props.k - props.ay];
-          const style = penStyle();
-          const stroke = colorOf(style.stroke, composition());
-          cx.strokeStyle = editing || stroke === 'transparent' ? (token('primary') as string) : stroke;
-          cx.lineWidth = editing ? 1 : style.strokeWidth * props.k;
-          cx.beginPath();
-          cx.moveTo(...screen(points[0]!.point));
-          for (const [, b, c, d] of segments(points, editing?.closed ?? false)) cx.bezierCurveTo(...screen(b), ...screen(c), ...screen(d));
-          cx.stroke();
-          cx.strokeStyle = cx.fillStyle = token('primary') as string;
-          cx.lineWidth = 1;
-          if (editing?.box) {
-            const [x, y] = screen(editing.box[0]),
-              [u, v] = screen(editing.box[1]);
-            cx.strokeRect(Math.min(x, u), Math.min(y, v), Math.abs(u - x), Math.abs(v - y));
-          }
-          for (const [i, a] of points.entries()) {
-            const [x, y] = screen(a.point);
+    <>
+      <ShapeOverlay k={props.k} ax={props.ax} ay={props.ay} style={penStyle()} />
+      <If when={active() && !!(current() || view())}>
+        <Canvas
+          class="absolute inset-0"
+          style={{ pointerEvents: 'none' }}
+          testID={current() ? 'pen-draft' : 'pen-edit'}
+          draw={(cx, size) => {
+            cx.clearRect(0, 0, size.width, size.height);
+            const editing = view();
+            const points = current()?.points ?? editing?.points;
+            if (!points) return;
+            const screen = ([x, y]: XY): XY => [x * props.k - props.ax, y * props.k - props.ay];
+            const style = penStyle();
+            const stroke = colorOf(style.stroke, composition());
+            cx.strokeStyle = editing || stroke === 'transparent' ? (token('primary') as string) : stroke;
+            cx.lineWidth = editing ? 1 : style.strokeWidth * props.k;
             cx.beginPath();
-            cx.moveTo(...screen(a.incoming));
-            cx.lineTo(...screen(a.outgoing));
+            cx.moveTo(...screen(points[0]!.point));
+            for (const [, b, c, d] of segments(points, editing?.closed ?? false)) cx.bezierCurveTo(...screen(b), ...screen(c), ...screen(d));
             cx.stroke();
-            for (const h of [a.incoming, a.outgoing]) {
-              const [u, v] = screen(h);
-              cx.fillRect(u - 2, v - 2, 4, 4);
+            cx.strokeStyle = cx.fillStyle = token('primary') as string;
+            cx.lineWidth = 1;
+            if (editing?.box) {
+              const [x, y] = screen(editing.box[0]),
+                [u, v] = screen(editing.box[1]);
+              cx.strokeRect(Math.min(x, u), Math.min(y, v), Math.abs(u - x), Math.abs(v - y));
             }
-            const r = a === points[0] ? 5 : 4;
-            cx.fillRect(x - r, y - r, 2 * r, 2 * r);
-            if (editing && !editing.ids.includes(i)) {
-              cx.fillStyle = token('background') as string;
-              cx.fillRect(x - r + 2, y - r + 2, 2 * r - 4, 2 * r - 4);
-              cx.fillStyle = token('primary') as string;
+            for (const [i, a] of points.entries()) {
+              const [x, y] = screen(a.point);
+              cx.beginPath();
+              cx.moveTo(...screen(a.incoming));
+              cx.lineTo(...screen(a.outgoing));
+              cx.stroke();
+              for (const h of [a.incoming, a.outgoing]) {
+                const [u, v] = screen(h);
+                cx.fillRect(u - 2, v - 2, 4, 4);
+              }
+              const r = a === points[0] ? 5 : 4;
+              cx.fillRect(x - r, y - r, 2 * r, 2 * r);
+              if (editing && !editing.ids.includes(i)) {
+                cx.fillStyle = token('background') as string;
+                cx.fillRect(x - r + 2, y - r + 2, 2 * r - 4, 2 * r - 4);
+                cx.fillStyle = token('primary') as string;
+              }
             }
-          }
-        }}
-      />
-    </If>
+          }}
+        />
+      </If>
+    </>
   );
 }

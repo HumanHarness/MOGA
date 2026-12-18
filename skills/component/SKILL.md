@@ -20,6 +20,6 @@ travels with its schema as an HTML page. Inspect the report and compare each pla
 times, including keyframes and holds. Report any difference to the person. Keep the old package for recovery.
 
 Use `search { kind: "component" }` to find definitions by tag, parameter or import path. Use the returned
-`ref` with `lookup`. Old tags still expose their
+`ref` with `search {ref:"component:<name>"}`. Old tags still expose their
 schema and package metadata. `look { component: "../components/badge.tsx", t: [0, 1] }` previews the exact import returned in `from`. Old packages use their tag. For new work, define reusable TSX content
 as above. A component's source lives in the project. A placement's values and keyframes live in its composition.
