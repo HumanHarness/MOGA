@@ -54,3 +54,39 @@ test('all pages of a long detail reconstruct the original value', () => {
   } while (cursor !== undefined);
   assert.deepEqual(JSON.parse(json), value);
 });
+
+test('node references use the installed compiler and its examples compile', async (t) => {
+  const dir = tmpProject();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ctx = createContext(dir);
+  const hits = (await registry.run('search', { kind: 'node' }, ctx)) as { ref: string }[];
+  assert.ok(hits.some((h) => h.ref === 'node:Trim'));
+  const all = (await registry.run('search', { ref: ['node:Trim', 'node:Morph'] }, ctx)) as {
+    params: Record<string, { keyable: boolean; range: number[] }>;
+    example: string;
+  }[];
+  assert.deepEqual(all[0].params.start.range, [0, 1]);
+  assert.ok(all[1].params.progress.keyable);
+  const { compileTsx } = await import('../ops/tsx-compile.ts');
+  for (const node of all) {
+    const layer =
+      '<Layer id="badge"><Rect id="a" w={60} h={60}/><Ellipse id="b" w={20} h={20}/>' +
+      node.example +
+      '<Draw id="draw" in={[ref("result")]}/><Output id="out" in={ref("draw")}/></Layer>';
+    const file = 'compositions/probe.tsx';
+    fs.writeFileSync(dir + '/' + file, 'export default (<Composition id="probe" width={1280} height={720} fps={30} duration={1}>' + layer + '</Composition>);');
+    const result = await compileTsx(dir, file);
+    assert.ok(result.composition, JSON.stringify(result.diagnostics));
+  }
+  fs.mkdirSync(dir + '/presets', { recursive: true });
+  fs.writeFileSync(
+    dir + '/presets/cut.layer.tsx',
+    `export default (<Layer id="cut" takes={{shape:'Path'}}><Trim id="result" in={ref("shape")}/><Draw id="draw" in={[ref("result")]}/><Output id="out" in={ref("draw")}/></Layer>);`,
+  );
+  const [preset] = (await registry.run('search', { kind: 'preset', target: { path: 'compositions/probe.tsx', element: 'badge' } }, ctx)) as {
+    fits: boolean;
+    ref: string;
+  }[];
+  assert.equal(preset.fits, true);
+  assert.ok(await registry.run('search', { ref: preset.ref }, ctx));
+});

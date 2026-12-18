@@ -1,3 +1,5 @@
+import { graphKinds } from '../core/node-edits.ts';
+import { curvePresets, graphPresets, openNode } from './search-graph.ts';
 // The single source of every MOGA capability. Each operation is a name, a description, a JSON Schema
 // for its input and a run function. The CLI, the MCP server and the HTTP API (which the Studio uses)
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
@@ -146,11 +148,25 @@ const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any)
   reference: { op: (i) => (i.filter?.missing ? 'missing_references' : 'list_references') },
 };
 /** Every kind search takes: what its index holds and what it lists through LISTS. */
-const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', 'element', 'component', ...Object.keys(LISTS)])];
+const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', 'element', 'component', 'node', ...Object.keys(LISTS)])];
 
 /** One kind of search, listed by the operation that lists it: words go to its own query when it has one, else every
  * word must match somewhere in an item; filter is checked against that operation's input. */
 async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
+  if (kind === 'preset') {
+    const { family, role, ...extra } = i.filter ?? {};
+    if (Object.keys(extra).length || (family && !['layer', 'motion', 'curve'].includes(family)))
+      throw new Error('Preset filter takes family (motion, layer, curve) and role');
+    if (i.target && ((family && family !== 'layer') || role)) throw new Error('A target needs a layer preset');
+    const rows: Record<string, unknown>[] = [];
+    if (!i.target && (!family || family === 'motion')) {
+      const motion = (await registry.run('list_motion', role ? { role } : {}, ctx)) as Record<string, unknown>[];
+      rows.push(...motion.map((v) => ({ ...v, family: 'motion', ref: 'preset:' + v.name })));
+    }
+    if (!role && (!family || family === 'layer')) rows.push(...graphPresets(ctx.project.dir, i.target));
+    if (!role && !i.target && (!family || family === 'curve')) rows.push(...curvePresets());
+    return filterRows(ctx, kind, i, rows, String(i.q ?? '').trim());
+  }
   const l = LISTS[kind]!;
   const name = l.op(i);
   const op = OPS[name]!;
@@ -182,6 +198,15 @@ async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
 
 async function searchRows(ctx: Context, i: In) {
   const asked: string[] = i.kind === undefined ? [] : [i.kind].flat();
+  if (i.target && !asked.includes('preset')) throw new Error('Use target with kind preset');
+  if (asked.length === 1 && asked[0] === 'media' && i.filter) {
+    const { uses, missing, credits } = i.filter;
+    if ([uses, missing, credits].filter(Boolean).length !== 1 || Object.keys(i.filter).length !== 1)
+      throw new Error('Media filter takes one of uses (path), missing or credits');
+    if (uses) return registry.run('source_uses', { path: uses }, ctx);
+    if (missing) return registry.run('missing_media', {}, ctx);
+    return registry.run('media_credits', {}, ctx);
+  }
   // a library folder: what browse shows there
   if (i.folder !== undefined)
     return OPS.browse!.run(ctx, {
@@ -196,9 +221,10 @@ async function searchRows(ctx: Context, i: In) {
   const listed = asked.filter((k) => LISTS[k] && (!indexed.has(k) || (i.filter && Object.keys(i.filter).length)));
   const out: unknown[] = [];
   for (const k of listed) out.push(...(await listKind(ctx, k, i)));
+  if (asked.includes('node')) out.push(...filterRows(ctx, 'node', i, graphKinds(), String(i.q ?? '').trim()));
   if (asked.includes('component')) out.push(...searchComponents(ctx, i));
   if (asked.includes('element')) out.push(...searchElements(ctx.project, String(i.q ?? ''), { composition: i.composition, limit: i.limit }));
-  const rest = asked.filter((k) => !listed.includes(k) && k !== 'element' && k !== 'component');
+  const rest = asked.filter((k) => !listed.includes(k) && k !== 'element' && k !== 'component' && k !== 'node');
   if (asked.length && !rest.length) return out;
   if (asked.length) i.kind = rest;
   i.q = i.q ?? '';
@@ -1026,7 +1052,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
         // a built-in lint rule (layout/collision) is not a library item: lookup opens its doc
         if (i.name.includes('/') && !/^(rule:)?(taste|project)\//.test(i.name))
           throw new Error(
-            `"${i.name}" is one of MOGA's built-in lint rules, not the project's: open it with lookup { ref: "rule:${i.name.replace(/^rule:/, '')}" }`,
+            `"${i.name}" is one of MOGA's built-in lint rules, not the project's: open it with search { ref: "rule:${i.name.replace(/^rule:/, '')}" }`,
           );
         const file = ruleFile(ctx.project, i.name.replace(/^(rule:)?(taste|project)\//, ''));
         if (!fs.existsSync(file)) throw new Error(`no rule "${i.name}"`);
@@ -1186,12 +1212,13 @@ export const OPERATIONS: Operation[] = tsxRouted([
     name: 'search',
     fr: 'FR1',
     description:
-      'Find project items by kind and words. Use kind component for TSX imports, element for text or /regex/ in a composition, token for resolved values, preset for motion. filter narrows one kind (e.g. {role:"enter"}). Repeat with cursor: nextCursor for more. Open one result or a list by ref alone. Concatenate jsonPart pages for long details.',
+      'Find project items by kind and words. Use kind component for TSX imports, element for text or /regex/ in a composition, token for resolved values, preset for motion, layer or curve (filter.family; target checks layer compatibility), node for this compiler’s ports and parameters. Media filter: {uses:path}, {missing:true} or {credits:true}. filter narrows one kind (e.g. {role:"enter"}). Repeat with cursor: nextCursor for more. Open one result or a list by ref alone. Concatenate jsonPart pages for long details.',
     input: {
       type: 'object',
       properties: {
         ref: { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1 }] },
         cursor: { type: 'integer', minimum: 0 },
+        target: { type: 'object', required: ['path', 'element'], properties: { path: { type: 'string' }, element: { type: 'string' } } },
         q: elementSearchInput.properties.q,
         kind: {
           anyOf: [{ enum: ALL_SEARCH_KINDS }, { type: 'array', items: { enum: ALL_SEARCH_KINDS } }],
@@ -1208,7 +1235,13 @@ export const OPERATIONS: Operation[] = tsxRouted([
     run: async (ctx, i) => {
       if (i.ref !== undefined) {
         if (Object.keys(i).some((k) => k !== 'ref' && k !== 'cursor')) throw new Error('Open ref alone, without search filters.');
-        const open = (ref: string) => {
+        const open = async (ref: string) => {
+          if (ref.startsWith('node:')) return openNode(ref);
+          if (ref.startsWith('layer-preset:') || ref.startsWith('curve:')) {
+            const row = (ref.startsWith('curve:') ? curvePresets() : graphPresets(ctx.project.dir)).find((v) => v.ref === ref);
+            if (!row) throw new Error('Unknown preset ' + ref);
+            return row;
+          }
           if (ref.startsWith('preset:')) {
             const row = motionPresets(ctx.project).find((r) => r.name === ref.slice(7));
             if (!row) throw new Error('Unknown preset ' + ref);
@@ -1221,7 +1254,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
           }
           return refs.open(ctx, ref);
         };
-        return searchDetail(Array.isArray(i.ref) ? i.ref.map(open) : open(i.ref), i.cursor);
+        return searchDetail(Array.isArray(i.ref) ? await Promise.all(i.ref.map(open)) : await open(i.ref), i.cursor);
       }
       const page = (ctx.surface === 'mcp' && ctx.by) || i.cursor !== undefined;
       const result = await searchRows(ctx, page ? { ...i, limit: Number.MAX_SAFE_INTEGER } : i);

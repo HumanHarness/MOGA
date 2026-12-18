@@ -30,7 +30,8 @@ type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: strin
 /** An outside agent's own tools: CORE, and what making a film takes besides its own file tools, so a first film needs
  * no load_tools. It changes a composition as its file (compositions/<name>.tsx, a new file a new composition), and
  * lint answers what does not compile (issue #1905). */
-export const MCP_CORE = [...CORE, 'timeline', 'element_params', 'note', 'render', 'jobs', 'link'];
+const EDITOR_OUTSIDE = new Set(['list_projects', 'new_project', 'jobs', 'cancel', 'inbox', 'wait_feedback', 'info']);
+export const MCP_CORE = [...CORE, 'inbox', 'timeline', 'element_params', 'note', 'render', 'jobs', 'link'];
 
 /** These pick the project the tools after them work on. */
 const SWITCHES = new Set(['open_project', 'new_project']);
@@ -101,7 +102,7 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
   );
   // an agent gets the operations pinned for agents (agent/tools.json); one connected from outside also picks its project
   // and follows its jobs, while one answering in a MOGA conversation (by) works on that conversation's project
-  const exposed = (name: string) => AGENT_OPS.has(name) || (!by && OUTSIDE_OPS.has(name));
+  const exposed = (name: string) => AGENT_OPS.has(name) || (!by && (ALL_TOOLS ? OUTSIDE_OPS : EDITOR_OUTSIDE).has(name));
   const offered = registry.operations.filter((o) => !(fixedProject && SWITCHES.has(o.name)) && exposed(o.name));
   const tool = (o: Operation) => ({ name: o.name, description: o.description, inputSchema: o.input, annotations: annotations(o) });
   const mode = by && start ? modeOf(start.chats.get(by.chat).mode) : undefined;
@@ -382,11 +383,11 @@ export function unwrap(v: unknown, op?: Operation): Record<string, unknown> | un
 }
 
 /** What an agent connected from outside reads first (the server's instructions): how to make a film in few calls. Kept
- * short; the details are in the guides (skills/<name>/SKILL.md), read on demand with lookup. MOGA's own agent has its
+ * short; the details are in the guides (skills/<name>/SKILL.md), read on demand with search by ref. MOGA's own agent has its
  * own system prompt (agent/chat.ts). */
 export const guide = (guides = guideNames()) => `How to work with MOGA, in few calls:
 - Draw any outline with <Path d="…"> relative to x,y. Keyframe d with matching anchors or use <Morph> for different outlines. convert_path turns a static Rect, Ellipse, Star or Polygon into a Path.
-- Plan the film first (shots with times, exact words, look), then build it in a few large calls, not many small ones. An empty project has nothing to search: do not list templates, tokens or examples there. Read a guide only for its details, all you need in one call: lookup { ref: ["skill:elements", "skill:explainer"] }. Guides: ${guides}.
+- Plan the film first (shots with times, exact words, look), then build it in a few large calls, not many small ones. An empty project has nothing to search: do not list templates, tokens or examples there. Read a guide only for its details, all you need in one call: search { ref: ["skill:elements", "skill:explainer"] }. Guides: ${guides}.
 - On TSX Text, use marks={[{text:"red",color:"#f00"},{text:"blue",color:"#00f"}]} for separate colours, or mark and markColor for one animated highlight. With path={ref("line")}, pathOffset="50px" stays 50 pixels along it as it changes, pathOffset={0.25} stays a quarter along it, and baselineShift={8} moves across it (down on a rightward line). Keep typed for typing.
 - For TSX cuts use camera_rig {composition, at, cuts: true} for the camera filming then (active), the gaps and effective [start,end) frames; add camera to inspect one Camera even while another films. For a moving Camera key position with [{at,value:[x,y,z]}] and write orient="path" with no target; to aim, write target={[x,y,z]} with no orient; with neither it turns by its own rotation. Inspect world.forward at turns.
 - ${CAMERA_GUIDE} Use look to check the frames.

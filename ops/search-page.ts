@@ -4,7 +4,7 @@ import { MAX_RESULT } from '../agent/results.ts';
 type Hit = Record<string, unknown>;
 
 function summary(row: Hit): Hit {
-  if (row.kind === 'preset' && !row.ref) {
+  if (row.kind === 'preset' && row.family === 'motion') {
     const { steps: _, ...rest } = row;
     return { ...rest, ref: 'preset:' + row.name };
   }

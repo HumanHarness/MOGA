@@ -25,7 +25,7 @@ for the contact sheets, `render { quality: "draft", scale: 0.5 }` for the previe
 the film, then measure the file it wrote. Sound is the `sound` guide's.
 
 Every frame must pass as a photo: build it with `photographing-software` and device geometry
-from `device-frames` (read both: `lookup { ref: ["skill:photographing-software", "skill:device-frames"] }`).
+from `device-frames` (read both: `search { ref: ["skill:photographing-software", "skill:device-frames"] }`).
 This skill adds the story, the shots, the moves, the edit, the render and the checks.
 
 Use the project's tools. Check before assuming (`ffmpeg -encoders | grep libx264`, a

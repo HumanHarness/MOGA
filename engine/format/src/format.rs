@@ -4340,6 +4340,22 @@ fn makes_path(kind: Kind) -> bool {
     )
 }
 
+/// Query the exact attributes checked by this compiler. Wiring is described separately by the graph editor.
+pub fn node_attributes(tag: &str) -> String {
+    let Some(kind) = tag_kind(tag) else {
+        return "null".into();
+    };
+    let mut params = serde_json::Map::new();
+    for spec in specs(Some(kind)) {
+        let mut property = serde_json::json!({"type":spec.ty,"keyable":spec.keys});
+        if let Some(range) = spec.range {
+            property["range"] = serde_json::json!(range);
+        }
+        params.insert(spec.name.to_owned(), property);
+    }
+    serde_json::Value::Object(params).to_string()
+}
+
 fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
     let own: &[Spec] = match kind {
         None => COMP,

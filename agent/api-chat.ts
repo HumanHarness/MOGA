@@ -3,7 +3,7 @@
 // tool source: the MCP server on the desktop, the registry itself in the web version.
 import type { Image, ToolCall, Tools, TurnEvent, TurnInput, TurnResult } from './turn.ts';
 import { fromCompletion } from '../ops/usage.ts';
-import { LOAD, REPLY, RUN, toolset } from './toolset.ts';
+import { LOAD, REPLY, RUN, staleTools, toolset } from './toolset.ts';
 import { citeMade, compactResult } from './results.ts';
 import { HANDOUTS } from './orchestrate.ts';
 import { endsWith, LINT_ROUNDS, lintReport, touch, type Touched } from './endlint.ts';
@@ -73,8 +73,10 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
     const earlier = deferred.get(i.conversation);
     deferred.delete(i.conversation);
     const owed = earlier ? await earlier.catch(() => '') : '';
+    const previous = [...(i.transcript?.messages ?? [])] as Msg[];
+    if (!i.mode && staleTools(i.transcript?.tools) && previous[0]?.role === 'system') previous[0] = { role: 'system', content: i.system };
     const messages: Msg[] = [
-      ...(i.transcript?.messages.length ? (i.transcript.messages as Msg[]) : [{ role: 'system' as const, content: i.system }]),
+      ...(previous.length ? previous : [{ role: 'system' as const, content: i.system }]),
       {
         role: 'user',
         content: owed
