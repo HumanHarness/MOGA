@@ -127,8 +127,7 @@ export default () => (
 ```
 
 A composition placed in another is used as a component (`<Intro id="intro" start={0} />`); a component is placed the
-same way. An instance takes the attributes every group takes (place, time, blend, mask) and the parameters its file
-declares, nothing else.
+same way. An instance takes placement, time, blend, mask and the parameters declared by its file.
 
 **Assets are components.** Today an asset is "a reusable element template". In 1.0 that is exactly a component file
 whose parameters are what an instance may change, so the format has no third kind. (The glossary's _Asset_ follows if
@@ -187,7 +186,7 @@ and at the element's own time it shows frame n as a picture (`engine/format/src/
 
 <a id="notes"></a>
 
-**Notes, sections and markers are written in the file (VeReach, 2026-12-13).** What a person or an agent says about a
+**Notes, node sections and markers are written in the file (VeReach, 2026-12-13).** What a person or an agent says about a
 composition, and how its graph is grouped, lives in its TSX beside what it is about, not in a side file and not only in
 feedback: a model reads and writes it as it reads the rest, and a person sees it in the graph view and the code panel.
 None of them is ever drawn, and none is a node: no wire, no place in Draw's list, no node state.
@@ -196,24 +195,23 @@ None of them is ever drawn, and none is a node: no wire, no place in Draw's list
   `about` is optional, `{ref("a")}` or `{[ref("a"), ref("b")]}`, naming what the note explains: the nodes of its own
   layer (written above or below it), or, straight in the composition, what the composition holds. Each note is its own
   element.
-- `<Section id title of />`: the graph view's titled area around nodes (as a section in Figma and FigJam), in a layer
-  around its nodes or straight in the composition around its layers. `title` is a string; `of` names what it holds, as `about` does, and is kept as
-  `{[]}` when everything it held is gone. It does not wrap its nodes in the source: they stay the layer's children.
-  (`<Group>` is not reused: it is the drawn group of elements; nor `Frame`, which reads as a video's frame: VeReach,
-  2026-12-14.)
+- `<Section id title of />` is a [node section](graph-view.md#node-sections). Its `title` is a string. Its `of`
+  names nodes within a layer or layers within a composition and stays `{[]}` when the last member is removed.
+  Members keep their place in the source tree. A [layer group](timeline.md#group-layer) uses `<Group>` in the
+  timeline. The [TSX contract](tsx-expressions.md#layers-and-nodes) tracks legacy visual uses of that tag.
 - `<Marker id at text />`: straight in the composition only; `at` is a moment in seconds, a number from 0 (the unit of
   a keyframe's `at`), `text` optional. The play bar and the timeline read markers; a marker past the composition's end
   is warned about.
-- Where they are written: a new note or section goes just above the first (in the file's order) of what it names, so it
+- Where they are written: a new note or node section goes just above the first (in the file's order) of what it names, so it
   reads beside them in the code panel; one naming nothing goes after the layer's nodes (straight in the composition:
   last). Every later write keeps each one just above what followed it. Renaming a node renames it in every `about` and
-  `of`; deleting one takes it out of them (a note about nothing left has no `about`). Their places and a section's size
+  `of`; deleting one takes it out of them (a note about nothing left has no `about`). Their places and a node section's size
   in the graph view are kept in the composition's graph.json, by id ([graph view](graph-view.md)).
 - Checks (`engine/src/format.rs`): `note-about` and `section-of` for a name that is not there (with the nearest),
-  `note-ref` for a note or a section taken as an input, `marker-place` for a marker anywhere but straight in the
+  `note-ref` for a note or a node section taken as an input, `marker-place` for a marker anywhere but straight in the
   composition, `missing-at` for a marker without its moment, `unknown-prop` for any other attribute. An imported
   component of the same name is that component. `write_tsx_nodes` adds, deletes, renames and changes them as it does
-  nodes (`core/node-edits.ts`; a section's `of` and a note's `about` are written as values, and must name what is
+  nodes (`core/node-edits.ts`; a node section's `of` and a note's `about` are written as values, and must name what is
   there), and, with `layer` null, the ones straight in the composition (`editTop`).
 - Later, by the same rule: other things said about the composition that are not drawn (a region, a comment thread's
   anchor) are elements of this kind, never side files.
@@ -223,7 +221,7 @@ None of them is ever drawn, and none is a node: no wire, no place in Draw's list
 **The layer switches are attributes (2026-12-14).** The timeline's layer switches are attributes of the element they switch, written only when on, under the same names
 as a JSON layer's (`set_layers` writes them): `off={true}`, `solo={true}`, `muted={true}`, `locked={true}`, and
 `label="<colour>"`, one of the Studio's label colours (amber, blue, clay, green, pink, purple, red, teal; else
-`switch-value`). They go on any element drawn on the clock (a child of the composition or of a group, a layer itself),
+`switch-value`). They go on any element drawn on the clock (a child of the composition or of a layer group, a layer itself),
 never on a layer's node, which is its layer's to switch (`switch-on-node`). The compiler reads them once the
 composition is read: an element `off` is not drawn nor heard, with all it holds; while any element is `solo`, an element
 is drawn and heard only when it is solo, is in a solo one, or holds one (so the solo one's containers still draw it);
@@ -233,7 +231,7 @@ is drawn and heard only when it is solo, is in a solo one, or holds one (so the 
 
 **A track composition holds `<Track>`s (Vain, 2026-12-17; #1859).** An editing composition
 ([timeline: two kinds](timeline.md#kinds)) says `timeline="tracks"` on its `<Composition>` and holds only `<Track>`
-elements, bottom track first, beside what is never drawn (notes, sections, markers). A `<Track>` holds its clips in the
+elements, bottom track first, beside what is never drawn (notes, node sections, markers). A `<Track>` holds its clips in the
 order they play; a clip is any element with its own `start` and `duration` (a video also takes `offset` and `speed`):
 
 ```tsx
@@ -249,11 +247,11 @@ order they play; a clip is any element with its own `start` and `duration` (a vi
 ```
 
 - A track takes `id` and the track's switches only: `off`, `solo`, `muted`, `locked`, `label`, and `sync={false}` for a
-  track a ripple leaves alone. It has no place, effect or time of its own (`unknown-prop`): it is a folder, as a group is
+  track a ripple leaves alone. It has no place, effect or time of its own (`unknown-prop`): it is a folder, as a layer group is
   ([#1847](https://github.com/HumanHarness/MOGA/issues/1847)). Its number ("track 1") is its place in the file, never
   written; the first is the main track.
 - The file order is the draw order: track 1 first, so a higher track draws on top, and on a track its clips as written.
-  The compiler reads a track's switches onto its clips as it does a group's ([switches](#switches)): an `off` track's
+  The compiler reads a track's switches onto its clips as it does a layer group's ([switches](#switches)): an `off` track's
   clips are neither drawn nor heard, while a track is `solo` only the solo tracks are, and a `muted` track's clips are
   silent, a video's own sound too. `locked` and `sync` are for the operations and change nothing drawn.
 - Ripple, insert and overwrite are arguments of the operations; the file keeps only the times they give.
@@ -273,7 +271,7 @@ order they play; a clip is any element with its own `start` and `duration` (a vi
 
 **A layer's graph is saved and shared as a preset (VeReach, 2026-12-13; [graph view](graph-view.md)).** A preset is
 one `<Layer>` in a file of its own, `presets/<name>.layer.tsx`, its default export, with the composition's imports it
-needs. It holds a graph and none of a placement: its nodes, effects, notes and sections, Draw and Output.
+needs. It holds a graph and none of a placement: its nodes, effects, notes and node sections, Draw and Output.
 
 - `takes={{name: 'Type'}}` on the `<Layer>` declares its ports, what it needs from the layer it is applied to; each
   type is `Path` (a shape or a path operation), `Vector` (anything drawn), `Points` (particles) or `Pixel` (the
@@ -284,7 +282,7 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and s
   node of the layer of the port's type; a `Pixel` port to the picture the layer shows), the preset's nodes after the
   layer's, its Draw's list stacked on top of the layer's, its effects after the layer's taking the picture the layer
   showed (where they took its Draw or its `Pixel` port), the layer then showing what the preset's Output shows; its
-  notes and sections beside what they were beside. A node bound to a port is taken by the preset and leaves Draw's
+  notes and node sections beside what they were beside. A node bound to a port is taken by the preset and leaves Draw's
   list. An id the layer already has is written free (`id-2`) and said (`renamed`). A port unbound, or bound to what
   does not fit, or a write that would break the layer, is refused with why and nothing is written.
 - Sound (`presetBroken`, said by `list_presets`): its `takes` reads, every port is taken by something in it, and it
