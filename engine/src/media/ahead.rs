@@ -16,16 +16,6 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use super::{Backend, Decoder, Error, Frames, Picture, Timing, err};
 
-/// How far ahead the native readers decode on from the picture they reached rather than seek, in source frames
-/// (their own `AHEAD`).
-const FORWARD: usize = 48;
-
-/// Whether a jump gives up frame `decoding`, no longer wanted, when `next` is wanted first now
-/// ([`Reader::give_up_passed`]).
-fn gives_up(decoding: usize, next: Option<usize>, always: bool) -> bool {
-    always || next.is_none_or(|j| j < decoding || j > decoding + FORWARD)
-}
-
 /// One notification for a paused draw, shared by all its readers. A reply can arrive
 /// between sampling a clip and finding out that the draw used an older picture.
 #[derive(Default)]
@@ -75,12 +65,9 @@ struct Queue {
     pinned: HashSet<usize>,
     /// whether the clip is on screen (it has shown a frame): its frames are due before a coming cut's
     shown: bool,
-    /// The frame a lone worker is decoding, which a jump may give up ([`Reader::give_up_passed`]). Several workers
-    /// share one flag and decode single frames: never set.
+    /// The frame being decoded, when a jump may give it up ([`Decoder::gives_up_on_jumps`]). Several workers share one
+    /// flag and decode single frames: never set.
     decoding: Option<usize>,
-    /// whether a jump gives up `decoding` wherever it lands ([`Decoder::gives_up_on_jumps`]), not only where the
-    /// decoder would seek anyway
-    always_gives_up: bool,
     stop: bool,
 }
 
@@ -105,7 +92,7 @@ impl Wanted {
 
     /// The next frame to decode, whether the playhead waits on it, and when it is due ([`Due`]); None once the reader
     /// is dropped.
-    fn take(&self, alone: bool) -> Option<(usize, bool, Due)> {
+    fn take(&self, gives_up: bool) -> Option<(usize, bool, Due)> {
         let mut q = self.queue.lock().unwrap();
         q.decoding = None;
         loop {
@@ -123,7 +110,7 @@ impl Wanted {
                     } else {
                         Due::Coming
                     };
-                    if alone {
+                    if gives_up {
                         q.decoding = Some(i);
                         self.cancel.store(false, Ordering::Relaxed);
                     }
@@ -229,8 +216,7 @@ fn work(
     alone: bool,
 ) {
     decoder.cancel_with(wanted.cancel.clone());
-    wanted.queue.lock().unwrap().always_gives_up = decoder.gives_up_on_jumps();
-    while let Some((i, urgent, due)) = wanted.take(alone) {
+    while let Some((i, urgent, due)) = wanted.take(alone && decoder.gives_up_on_jumps()) {
         let turn = turns.take(due);
         let t = Instant::now();
         let got = if urgent {
@@ -525,20 +511,11 @@ impl Reader {
     /// After a jump: gives up the frame being decoded when nothing asks for it now. Reaching it can take a whole
     /// group of pictures from its key frame, and the frame jumped to would wait behind that. Only a jump does this:
     /// playing on, a late frame still shows.
-    ///
-    /// A decoder on the CPU gives it up wherever the jump lands. Hardware gives it up only where it would seek for
-    /// the frame jumped to anyway: behind the one it decodes, or more than [`FORWARD`] past it. A jump on into the
-    /// same run goes on through that frame, and giving it up there only threw away pictures the hardware had nearly
-    /// finished (BEAR-PC, two 4K H.264 clips, 44 to 53).
     fn give_up_passed(&self) {
         let q = self.wanted.queue.lock().unwrap();
-        let Some(i) = q.decoding else {
-            return;
-        };
-        if q.frames.contains(&i) {
-            return;
-        }
-        if gives_up(i, q.frames.first().copied(), q.always_gives_up) {
+        if let Some(i) = q.decoding
+            && !q.frames.contains(&i)
+        {
             self.wanted.cancel.store(true, Ordering::Relaxed);
         }
     }
@@ -649,6 +626,7 @@ impl Reader {
         held: &(usize, Arc<Picture>),
         depth: usize,
     ) -> (usize, Arc<Picture>) {
+        const FORWARD: usize = 48; // sequential range of the native readers, in source frames
         self.drain();
         let (due, mut first) = self.live.unwrap_or((held.0, held.0));
         let jumped = index < due || index > due + FORWARD;
@@ -698,23 +676,5 @@ impl Reader {
             self.give_up_passed();
         }
         ready.unwrap_or_else(|| held.clone())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hardware_gives_up_a_frame_only_where_it_would_seek() {
-        // on into the run it decodes: it goes on through that frame
-        assert!(!gives_up(44, Some(53), false));
-        assert!(!gives_up(44, Some(44 + FORWARD), false));
-        // behind it, far past it, or nothing wanted: it seeks or stops anyway
-        assert!(gives_up(44, Some(43), false));
-        assert!(gives_up(44, Some(45 + FORWARD), false));
-        assert!(gives_up(44, None, false));
-        // on the CPU, wherever the jump lands
-        assert!(gives_up(44, Some(53), true));
     }
 }

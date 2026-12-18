@@ -434,10 +434,9 @@ pub trait Decoder {
     fn backend(&self) -> Option<&'static str> {
         None
     }
-    /// Whether a frame the playhead jumped away from is given up mid-decode wherever the jump lands. So for a decoder
-    /// on the CPU, where it holds up the frame jumped to for hundreds of milliseconds. Hardware gives it up only where
-    /// it would seek for the frame jumped to anyway; a jump on into the same run goes on through it, and giving it up
-    /// there made such a jump slower (BEAR-PC, two 4K H.264 clips).
+    /// Whether a frame the playhead jumped away from is given up mid-decode. So for a decoder on the CPU, where it holds
+    /// up the frame jumped to for hundreds of milliseconds. Hardware finishes it soon, and a jump back into the same
+    /// group of pictures goes on from there: giving it up made such a jump slower (BEAR-PC, two 4K H.264 clips).
     fn gives_up_on_jumps(&self) -> bool {
         false
     }
@@ -2586,20 +2585,10 @@ mod tests {
 
     #[test]
     fn a_jump_gives_up_the_frame_it_left() {
-        jump_back_gives_up(true);
-    }
-
-    /// Hardware too, when the jump lands behind the frame it decodes: it would seek back for it anyway.
-    #[test]
-    fn a_jump_back_gives_up_the_frame_on_hardware() {
-        jump_back_gives_up(false);
-    }
-
-    fn jump_back_gives_up(always: bool) {
         use std::time::{Duration, Instant};
         // 60 frames a group, 10 ms each, as a long-GOP clip on a busy decoder
-        struct Group(Arc<std::sync::Mutex<Vec<usize>>>, bool);
-        struct Clip(Timing, Stop, Arc<std::sync::Mutex<Vec<usize>>>, bool);
+        struct Group(Arc<std::sync::Mutex<Vec<usize>>>);
+        struct Clip(Timing, Stop, Arc<std::sync::Mutex<Vec<usize>>>);
         impl Backend for Group {
             fn name(&self) -> &'static str {
                 "group"
@@ -2609,7 +2598,7 @@ mod tests {
                 _: &Path,
                 _: Option<crate::colour::Source>,
             ) -> Result<Box<dyn Decoder>, Error> {
-                let clip = Clip(at(30.0, 200), Stop::default(), self.0.clone(), self.1);
+                let clip = Clip(at(30.0, 200), Stop::default(), self.0.clone());
                 Ok(Box::new(clip))
             }
             fn turns(&self) -> Arc<ahead::Turns> {
@@ -2621,7 +2610,7 @@ mod tests {
                 &self.0
             }
             fn gives_up_on_jumps(&self) -> bool {
-                self.3
+                true
             }
             fn cancel_with(&mut self, stop: Arc<std::sync::atomic::AtomicBool>) {
                 self.1.set(stop);
@@ -2636,7 +2625,7 @@ mod tests {
             }
         }
         let decoded = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let mut m = Media::new(Box::new(Group(decoded.clone(), always)), "/").pace(Pace::Live);
+        let mut m = Media::new(Box::new(Group(decoded.clone())), "/").pace(Pace::Live);
         let reach = |m: &mut Media, k: u8| {
             let until = Instant::now() + Duration::from_secs(5);
             loop {
