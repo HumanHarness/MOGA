@@ -5,6 +5,7 @@ import { MEDIA_REF, pathOf } from '../media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { GRADE_OPERATIONS } from './grade.ts';
+import { LOUDNESS_OPERATIONS } from './loudness.ts';
 import { CAMERA, cameraEdit, cardsStayBeside, elementOf, evenSides, formatSize, listOf, mediaRef, mutateComposition } from './editing.ts';
 import { S } from './inputs.ts';
 import { MG } from '../project.ts';
@@ -339,6 +340,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     },
   },
   ...GRADE_OPERATIONS,
+  ...LOUDNESS_OPERATIONS,
   {
     name: 'add_sound',
     fr: 'FR1',

@@ -13,7 +13,7 @@ import { ENCODE_DEFAULTS } from './encode.ts';
 import { engineCommand, engineEncodeArgs, hasPages } from './engine-render.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { heardFor, type PlacedSound } from '../core/sound-track.ts';
-import type { SoundMaster } from '../core/types.ts';
+import type { SoundMaster } from '../core/sound-track.ts';
 import { RATE, conformSound } from './sound-conform.ts';
 import { hasSound, mixSounds, soundReport } from './sound-mix.ts';
 import type { Target } from './project.ts';

@@ -142,3 +142,17 @@ export function reaches(map: [number, number][], end: number): number {
   }
   return Infinity;
 }
+
+/** What a composition does to its sounds' mix as a whole (engine/format sounds.rs `Master`,
+ * docs/decisions/media.md#loudness): `gain` dB, then a limiter holding the true peak under `truePeak` dBTP; `loudness`
+ * is the LUFS normalize_loudness brought it to, kept to tell when the mix has moved since. */
+export type SoundMaster = { loudness?: number; gain?: number; truePeak?: number };
+/** A mix's loudness (engine/src/loudness.rs `Measure`): LUFS, LU and dBTP; null where a silent mix has none. */
+export type Loudness = {
+  integrated: number | null;
+  range: number;
+  truePeak: number | null;
+  maxMomentary: number | null;
+  maxShortTerm: number | null;
+  silent: boolean;
+};

@@ -104,6 +104,8 @@ struct MixSpec {
     /// the composition's master, applied to the whole mix (moga_gpu::loudness::master)
     #[serde(default)]
     master: moga_gpu::sounds::Master,
+    /// in place of the master: bring the mix to this target and tell the gain that did (normalize_loudness)
+    normalize: Option<moga_gpu::loudness::Target>,
 }
 
 /// `--mix`: the film's sound over [from, from + len), from each sound's samples on disk.
@@ -135,6 +137,17 @@ fn mix(spec: &str, out: &str) -> Result<(), String> {
         println!("{{\"frames\":0}}");
         return Ok(());
     };
+    if let Some(target) = &spec.normalize {
+        let n = moga_gpu::loudness::normalize(&mut m, target);
+        let bytes: Vec<u8> = m.iter().flat_map(|v| v.to_le_bytes()).collect();
+        std::fs::write(out, bytes).map_err(|e| format!("{out}: {e}"))?;
+        let frames = m.len() / moga_gpu::mix::CHANNELS;
+        println!(
+            "{}",
+            serde_json::json!({ "frames": frames, "normalized": n })
+        );
+        return Ok(());
+    }
     // the mix's loudness, after its master, is told with every mix written (docs/decisions/media.md#loudness)
     let limited = moga_gpu::loudness::master(&mut m, &spec.master);
     let loudness = moga_gpu::loudness::measure(&m);

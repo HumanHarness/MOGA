@@ -1,6 +1,6 @@
 // Rendering a composition to a video and following its job, as the Studio's export queue does: the inputs the operation
 // registry and the Studio's Hono client share for pin, render, jobs and cancel, and what each answers.
-import type { Loudness } from './types.ts';
+import type { Loudness } from './sound-track.ts';
 import { timeFields } from './timeline-rpc.ts';
 import { CODECS, COLOURS, PRESETS } from '../ops/encode.ts';
 

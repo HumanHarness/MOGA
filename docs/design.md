@@ -317,6 +317,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/render-outputs.ts`
   - `ops/encode.ts`
   - `ops/sound-mix.ts`
+  - `ops/loudness.ts`
   - `ops/sound-tracks.ts`
   - `ops/frame-grab.ts`
   - `ops/engine-baked.ts`
