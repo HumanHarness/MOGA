@@ -1,0 +1,220 @@
+diff --git a/engine/src/media/ahead.rs b/engine/src/media/ahead.rs
+index 30ffb5e4c..b6a755032 100644
+--- a/engine/src/media/ahead.rs
++++ b/engine/src/media/ahead.rs
+@@ -65,6 +65,8 @@ struct Queue {
+     pinned: HashSet<usize>,
+     /// whether the clip is on screen (it has shown a frame): its frames are due before a coming cut's
+     shown: bool,
++    /// Frames the reader can use on this draw, excluding old seeks and read-ahead.
++    visible: Option<std::ops::RangeInclusive<usize>>,
+     stop: bool,
+ }
+
+@@ -201,7 +203,16 @@ fn work(mut decoder: Box<dyn Decoder>, wanted: &Wanted, turns: &Turns, put: &Sen
+         if put.send((i, got, ms)).is_err() {
+             return;
+         }
+-        wanted.arrivals.notify();
++        let useful = wanted
++            .queue
++            .lock()
++            .unwrap()
++            .visible
++            .as_ref()
++            .is_none_or(|r| r.contains(&i));
++        if useful {
++            wanted.arrivals.notify();
++        }
+     }
+ }
+
+@@ -473,6 +484,13 @@ impl Reader {
+         }
+     }
+
++    /// Publish the range before draining. A reply already sent is in the
++    /// channel; a later one checks this range before waking the preview.
++    fn drain_visible(&mut self, first: usize, index: usize) {
++        self.wanted.queue.lock().unwrap().visible = Some(first..=index);
++        self.drain();
++    }
++
+     /// Takes in what came back since.
+     fn drain(&mut self) {
+         while let Ok(r) = self.read.try_recv() {
+@@ -547,7 +565,7 @@ impl Reader {
+         index: usize,
+         next: impl IntoIterator<Item = usize>,
+     ) -> Result<Option<(usize, Arc<Picture>)>, Error> {
+-        self.drain();
++        self.drain_visible(first, index);
+         let ready = self
+             .ready
+             .range(first..=index)
+@@ -580,7 +598,6 @@ impl Reader {
+         depth: usize,
+     ) -> (usize, Arc<Picture>) {
+         const FORWARD: usize = 48; // sequential range of the native readers, in source frames
+-        self.drain();
+         let (due, mut first) = self.live.unwrap_or((held.0, held.0));
+         if index < due || index > due + FORWARD {
+             // a jump: the decoder's forward run is elsewhere in the clip now. Without this, a jump back onto
+@@ -589,6 +606,7 @@ impl Reader {
+             first = index;
+             self.forward = index;
+         }
++        self.drain_visible(first, index);
+         let ready = self
+             .ready
+             .range(first..=index)
+diff --git a/engine/src/media/mod.rs b/engine/src/media/mod.rs
+index c49b91a09..8a97bad79 100644
+--- a/engine/src/media/mod.rs
++++ b/engine/src/media/mod.rs
+@@ -1909,7 +1909,11 @@ impl Media {
+                             _ => index,
+                         };
+                         clip.entering = Some(first);
+-                        match r.enter(first, index, next(k + 1).take(depth))? {
++                        // While the opening picture decodes the playhead can move and
++                        // stop. Keep that new target ahead of the read-ahead pictures.
++                        let due = (first < index).then_some(index);
++                        let following = due.into_iter().chain(next(k + 1)).take(depth);
++                        match r.enter(first, index, following)? {
+                             Some(got) => {
+                                 clip.entering = None;
+                                 got
+@@ -2446,6 +2450,132 @@ mod tests {
+         assert!(d.len() >= 48, "{d:?}");
+     }
+
++    #[test]
++    fn paused_readers_wake_only_for_pictures_they_can_show() {
++        use std::sync::mpsc::{Sender, channel};
++        use std::time::Duration;
++
++        // Hold each decoder at a chosen frame. Starting the next proves that
++        // the previous reply, including its notification, has been sent.
++        type Step = (usize, Sender<()>);
++        struct Gate(Sender<Step>, Sender<Step>);
++        struct Clip(Timing, Sender<Step>);
++        impl Backend for Gate {
++            fn name(&self) -> &'static str {
++                "gate"
++            }
++            fn open_clip(
++                &self,
++                path: &Path,
++                _: Option<crate::colour::Source>,
++            ) -> Result<Box<dyn Decoder>, Error> {
++                let tx = if path.ends_with("a.mp4") {
++                    &self.0
++                } else {
++                    &self.1
++                };
++                Ok(Box::new(Clip(at(30.0, 200), tx.clone())))
++            }
++            fn turns(&self) -> Arc<ahead::Turns> {
++                ahead::Turns::new(1)
++            }
++        }
++        impl Decoder for Clip {
++            fn timing(&self) -> &Timing {
++                &self.0
++            }
++            fn frame(&mut self, i: usize) -> Result<Picture, Error> {
++                if matches!(i, 160 | 53..=55) {
++                    let (tx, rx) = channel();
++                    let _ = self.1.send((i, tx));
++                    let _ = rx.recv_timeout(Duration::from_secs(3));
++                }
++                Ok(Picture::new(1, 1, Layout::Rgba8, vec![i as u8; 4], 0))
++            }
++        }
++        let (a, left) = channel();
++        let (b, right) = channel();
++        let mut m = Media::new(Box::new(Gate(a, b)), "/").pace(Pace::Live);
++        let step = |rx: &std::sync::mpsc::Receiver<Step>, expected| {
++            let (index, done) = rx.recv_timeout(Duration::from_secs(2)).unwrap();
++            assert_eq!(index, expected);
++            done
++        };
++        let (wake, draws) = channel();
++        let draw = |m: &mut Media, k| {
++            m.next_frame();
++            for name in ["a.mp4", "b.mp4"] {
++                m.still(name, k, 30.0).unwrap();
++            }
++            if k == 53 {
++                let tx = wake.clone();
++                m.redraw_when_ready(move || {
++                    let _ = tx.send(());
++                });
++            }
++        };
++        draw(&mut m, 0);
++        draw(&mut m, 160);
++        let old_a = step(&left, 160);
++        let old_b = step(&right, 160);
++        draw(&mut m, 53);
++        old_a.send(()).unwrap();
++        old_b.send(()).unwrap();
++        let a53 = step(&left, 53);
++        let b53 = step(&right, 53);
++        assert!(draws.try_recv().is_err(), "stale seek woke the preview");
++        a53.send(()).unwrap();
++        let a54 = step(&left, 54);
++        draws.recv_timeout(Duration::from_secs(1)).unwrap();
++        draw(&mut m, 53);
++        assert_eq!(m.timeliness().exact, 1);
++        a54.send(()).unwrap();
++        let a55 = step(&left, 55);
++        assert!(draws.try_recv().is_err(), "read-ahead woke the preview");
++        b53.send(()).unwrap();
++        draws.recv_timeout(Duration::from_secs(1)).unwrap();
++        draw(&mut m, 53);
++        assert!(m.timeliness().on_time());
++        drop(a55);
++        drop(left);
++        drop(right);
++    }
++
++    #[test]
++    fn a_seek_that_stops_while_entering_a_clip_reaches_its_final_frame() {
++        use std::sync::mpsc::channel;
++        use std::time::Duration;
++        let (mut m, decoded) = counted(100, 80, Pace::Live);
++        m.set_real_time(true);
++        m.next_frame();
++        assert_eq!(m.still("c.mp4", 0, 30.0).unwrap_err().0, PENDING);
++        let (ready, wait) = channel();
++        m.redraw_when_ready(move || ready.send(()).unwrap());
++        wait.recv_timeout(Duration::from_secs(2)).unwrap();
++        m.next_frame();
++        assert_eq!(m.still("c.mp4", 0, 30.0).unwrap_err().0, PENDING);
++        // Another move while the opening picture is still being decoded.
++        m.next_frame();
++        assert_eq!(m.still("c.mp4", 3, 30.0).unwrap_err().0, PENDING);
++        for _ in 0..15 {
++            let (tx, rx) = channel();
++            m.redraw_when_ready(move || {
++                let _ = tx.send(());
++            });
++            if rx.recv_timeout(Duration::from_millis(1200)).is_err() {
++                break;
++            }
++            m.next_frame();
++            if let Ok(p) = m.still("c.mp4", 3, 30.0) {
++                eprintln!("requested 3, presented {}", p.pixels[0]);
++                if p.pixels[0] == 3 {
++                    return;
++                }
++            }
++        }
++        panic!("paused at 3, decoded {:?}", decoded.lock().unwrap().clone());
++    }
++
+     /// A stopped clock: only the decoder can ask for another draw.
+     fn wait_for_paused_picture(m: &mut Media, k: u8) {
+         use std::sync::mpsc::channel;

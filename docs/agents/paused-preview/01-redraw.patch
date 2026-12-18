@@ -1,0 +1,272 @@
+diff --git a/.agents/skills/verify-moga/features/look-and-render.md b/.agents/skills/verify-moga/features/look-and-render.md
+index 428d751c0..93ba5eb37 100644
+--- a/.agents/skills/verify-moga/features/look-and-render.md
++++ b/.agents/skills/verify-moga/features/look-and-render.md
+@@ -22,6 +22,12 @@ An agent calls `still` / `preview` over MCP or the CLI after an edit. A person p
+
+ ## Driving it with verify-moga
+
++In the native Studio, pause a composition with two different videos visible. Drag the playhead
++far ahead and quickly back, then release it between key frames. Without playing or moving
++the pointer again, check that both videos settle on the frame at the playhead. Compare the
++pictures with a still at that frame. Repeat across a cut to a new clip. The time readout
++alone can advance while the preview still holds an earlier picture.
++
+ ```bash
+ node cli/moga.ts still teaser 1 --project $RUN/project        # → out/stills/teaser/f00030.png
+ node cli/moga.ts preview teaser --from 0 --to 2 --project $RUN/project
+diff --git a/engine/src/media/ahead.rs b/engine/src/media/ahead.rs
+index 742f6a9cc..30ffb5e4c 100644
+--- a/engine/src/media/ahead.rs
++++ b/engine/src/media/ahead.rs
+@@ -16,6 +16,42 @@ use std::sync::{Arc, Condvar, Mutex};
+
+ use super::{Backend, Decoder, Error, Frames, Picture, Timing, err};
+
++/// One notification for a paused draw, shared by all its readers. A reply can arrive
++/// between sampling a clip and finding out that the draw used an older picture.
++#[derive(Default)]
++pub(super) struct Arrivals(Mutex<SinceDraw>);
++
++#[derive(Default)]
++enum SinceDraw {
++    #[default]
++    Quiet,
++    Arrived,
++    Waiting(Box<dyn FnOnce() + Send>),
++}
++
++impl Arrivals {
++    pub fn reset(&self) {
++        *self.0.lock().unwrap() = SinceDraw::Quiet;
++    }
++
++    pub fn listen(&self, wake: impl FnOnce() + Send + 'static) {
++        let mut state = self.0.lock().unwrap();
++        if matches!(*state, SinceDraw::Arrived) {
++            drop(state);
++            wake();
++        } else {
++            *state = SinceDraw::Waiting(Box::new(wake));
++        }
++    }
++
++    pub fn notify(&self) {
++        let last = std::mem::replace(&mut *self.0.lock().unwrap(), SinceDraw::Arrived);
++        if let SinceDraw::Waiting(wake) = last {
++            wake();
++        }
++    }
++}
++
+ /// The frames wanted next, shared by the workers.
+ #[derive(Default)]
+ struct Queue {
+@@ -32,8 +68,8 @@ struct Queue {
+     stop: bool,
+ }
+
+-#[derive(Default)]
+ struct Wanted {
++    arrivals: Arc<Arrivals>,
+     queue: Mutex<Queue>,
+     more: Condvar,
+     /// set as the reader goes: the frame being decoded is no longer wanted ([`Decoder::cancel_with`])
+@@ -41,6 +77,15 @@ struct Wanted {
+ }
+
+ impl Wanted {
++    fn new(arrivals: Arc<Arrivals>) -> Arc<Self> {
++        Arc::new(Self {
++            arrivals,
++            queue: Mutex::default(),
++            more: Condvar::new(),
++            cancel: Arc::default(),
++        })
++    }
++
+     /// The next frame to decode, whether the playhead waits on it, and when it is due ([`Due`]); None once the reader
+     /// is dropped.
+     fn take(&self) -> Option<(usize, bool, Due)> {
+@@ -156,6 +201,7 @@ fn work(mut decoder: Box<dyn Decoder>, wanted: &Wanted, turns: &Turns, put: &Sen
+         if put.send((i, got, ms)).is_err() {
+             return;
+         }
++        wanted.arrivals.notify();
+     }
+ }
+
+@@ -253,8 +299,9 @@ impl Reader {
+         colour: Option<crate::colour::Source>,
+         project: Option<PathBuf>,
+         overlap: bool,
++        arrivals: Arc<Arrivals>,
+     ) -> Result<Self, Error> {
+-        let wanted = Arc::new(Wanted::default());
++        let wanted = Wanted::new(arrivals);
+         let (put, read) = channel::<Read>();
+         let (opened, open) = channel::<Result<(Timing, Option<&'static str>), Error>>();
+         let w = wanted.clone();
+@@ -290,8 +337,8 @@ impl Reader {
+     }
+
+     /// Frames that decode on their own: `frames.workers()` workers, each with a decoder of its own.
+-    pub fn frames(frames: Arc<dyn Frames>) -> Result<Self, Error> {
+-        let wanted = Arc::new(Wanted::default());
++    pub fn frames(frames: Arc<dyn Frames>, arrivals: Arc<Arrivals>) -> Result<Self, Error> {
++        let wanted = Wanted::new(arrivals);
+         let (put, read) = channel::<Read>();
+         let threads = (0..frames.workers().max(1))
+             .map(|k| {
+diff --git a/engine/src/media/mod.rs b/engine/src/media/mod.rs
+index 72f236a29..c49b91a09 100644
+--- a/engine/src/media/mod.rs
++++ b/engine/src/media/mod.rs
+@@ -961,6 +961,7 @@ pub struct Media {
+     entering: (usize, usize),
+     /// how the clips drawn in the draw being drawn kept to the clock ([`Media::timeliness`])
+     timely: Timeliness,
++    arrivals: Arc<ahead::Arrivals>,
+ }
+
+ /// How the video clips of one draw kept to the clock: drawn at their own frame, drawn behind it (a frame from before,
+@@ -1016,6 +1017,7 @@ impl Media {
+             real_time: false,
+             entering: (0, 0),
+             timely: Timeliness::default(),
++            arrivals: Arc::default(),
+         }
+     }
+
+@@ -1293,6 +1295,7 @@ impl Media {
+     /// A new frame is being drawn: a clip not asked for in the one before comes back into view (after a cut) rather
+     /// than playing on.
+     pub fn next_frame(&mut self) {
++        self.arrivals.reset();
+         self.frame += 1;
+         self.read_project_colours(true);
+         self.timely = Timeliness::default();
+@@ -1400,8 +1403,13 @@ impl Media {
+         let (backend, path) = (self.backend.clone(), self.path(&key.src));
+         let project = (self.pace == Pace::Live).then(|| self.root.clone());
+         let colour = self.colour_for(&key.src);
++        let arrivals = self.arrivals.clone();
+         let opening = move || {
+-            let _ = done.send(ahead::Reader::open(backend, path, colour, project, overlap));
++            let reader =
++                ahead::Reader::open(backend, path, colour, project, overlap, arrivals.clone());
++            if done.send(reader).is_ok() {
++                arrivals.notify();
++            }
+         };
+         // No thread available: open on first draw.
+         if crate::parallel::spawn("moga-open".into(), opening).is_ok() {
+@@ -1681,9 +1689,8 @@ impl Media {
+             let colour = self.colour_for(src);
+             let got = match (self.pace, self.frames.get(src)) {
+                 (Pace::Asked, Some(f)) => Ok(Source::Asked(f.decoder())),
+-                (_, Some(f)) => {
+-                    ahead::Reader::frames(f.clone()).map(|r| Source::Ahead(Box::new(r)))
+-                }
++                (_, Some(f)) => ahead::Reader::frames(f.clone(), self.arrivals.clone())
++                    .map(|r| Source::Ahead(Box::new(r))),
+                 (Pace::Asked, None) => self.backend.open_clip(&path, colour).map(Source::Asked),
+                 _ => match self.opening.remove(key) {
+                     // being opened for a coming cut: wait for it there
+@@ -1696,6 +1703,7 @@ impl Media {
+                         colour,
+                         (self.pace == Pace::Live).then(|| self.root.clone()),
+                         false,
++                        self.arrivals.clone(),
+                     ),
+                 }
+                 .map(|r| Source::Ahead(Box::new(r))),
+@@ -1728,6 +1736,14 @@ impl Media {
+         self.timely
+     }
+
++    /// After a paused draw, ask for one more draw when a reader makes progress
++    /// if any clip is still missing its picture. A new draw replaces the request.
++    pub fn redraw_when_ready(&self, wake: impl FnOnce() + Send + 'static) {
++        if self.timely.behind > 0 || self.timely.waiting > 0 {
++            self.arrivals.listen(wake);
++        }
++    }
++
+     pub(crate) fn still_for(
+         &mut self,
+         src: &str,
+@@ -2430,6 +2446,56 @@ mod tests {
+         assert!(d.len() >= 48, "{d:?}");
+     }
+
++    /// A stopped clock: only the decoder can ask for another draw.
++    fn wait_for_paused_picture(m: &mut Media, k: u8) {
++        use std::sync::mpsc::channel;
++        use std::time::Duration;
++
++        let (wake, draws) = channel();
++        let until = std::time::Instant::now() + Duration::from_secs(3);
++        loop {
++            let wake = wake.clone();
++            m.redraw_when_ready(move || wake.send(()).unwrap());
++            draws
++                .recv_timeout(until.saturating_duration_since(std::time::Instant::now()))
++                .expect("a paused preview never redrew");
++            m.next_frame();
++            if let Ok(p) = m.still("c.mp4", k.into(), 30.0)
++                && p.pixels[0] == k
++            {
++                break;
++            }
++        }
++        // Reading ahead after the requested frame must not keep a paused view drawing.
++        m.redraw_when_ready(move || wake.send(()).unwrap());
++        assert_eq!(
++            draws.recv_timeout(Duration::from_secs(1)),
++            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
++        );
++    }
++
++    #[test]
++    fn a_paused_seek_redraws_until_the_latest_picture_arrives() {
++        let (mut m, _) = counted(400, 10, Pace::Live);
++        m.next_frame();
++        assert_eq!(shown(&mut m, 0, 30.0), 0);
++        // Move again before the first seek finishes, then stop.
++        m.next_frame();
++        assert_eq!(shown(&mut m, 300, 30.0), 0);
++        m.next_frame();
++        assert_ne!(shown(&mut m, 53, 30.0), 53);
++        wait_for_paused_picture(&mut m, 53);
++    }
++
++    #[test]
++    fn a_paused_cut_redraws_when_the_clip_opens_and_its_picture_arrives() {
++        let (mut m, _) = counted(100, 10, Pace::Live);
++        m.set_real_time(true);
++        m.next_frame();
++        assert_eq!(m.still("c.mp4", 53, 30.0).unwrap_err().0, PENDING);
++        wait_for_paused_picture(&mut m, 53);
++    }
++
+     #[test]
+     fn a_preview_never_waits_on_a_seek() {
+         let (mut m, _) = counted(400, 80, Pace::Live);
+diff --git a/studio/ext/moga-native/src/stage.rs b/studio/ext/moga-native/src/stage.rs
+index c21032060..2b76e4914 100644
+--- a/studio/ext/moga-native/src/stage.rs
++++ b/studio/ext/moga-native/src/stage.rs
+@@ -1165,6 +1165,12 @@ impl GpuRenderer for Stage {
+         drawn.width = w;
+         drawn.height = h;
+         let (prims, _) = session.painter.paint(&drawn);
++        if !self.playing
++            && let (Some(media), Some(waker)) = (&session.painter.media, &self.waker)
++        {
++            let waker = waker.clone();
++            media.redraw_when_ready(move || waker.wake());
++        }
+         if self.playing
+             && let Some(comp) = &session.comp
+         {

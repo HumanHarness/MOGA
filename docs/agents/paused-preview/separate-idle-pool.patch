@@ -1,0 +1,96 @@
+diff --git a/engine/src/gpu.rs b/engine/src/gpu.rs
+index 31b99a45d..cf08476e7 100644
+--- a/engine/src/gpu.rs
++++ b/engine/src/gpu.rs
+@@ -2588,6 +2588,26 @@ mod tests {
+         }
+     }
+
++    #[test]
++    fn a_staged_frame_outlives_its_renderer_but_an_idle_remap_does_not() {
++        use crate::media::{Layout, Picture, YuvMatrix, staging};
++        use std::sync::Arc;
++        let instance = wgpu::Instance::default();
++        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
++        let ring = staging::share(&device, &queue);
++        let weak = Arc::downgrade(&ring);
++        let layout = Layout::Nv12(YuvMatrix::Bt709);
++        let mut picture = Picture::new(64, 32, layout, vec![16; layout.bytes(64, 32)], 0);
++        picture.opaque = true;
++        ring.stage(&mut picture);
++        drop(staging::take(&picture, &ring).unwrap());
++        drop(ring);
++        assert!(weak.upgrade().is_some());
++        drop(picture);
++        assert!(weak.upgrade().is_none());
++        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
++    }
++
+     /// A frame its decoder staged (`media::staging`), its rows padded in the buffer, gives its pixels back to its pool
+     /// and draws as the same frame uploaded from them, again once its texture was let go; the CPU reads its pixels
+     /// from the buffer, before and after the GPU took it; once it is dropped its buffer comes back, and the next frame
+diff --git a/engine/src/media/staging.rs b/engine/src/media/staging.rs
+index 780aa8644..753f8535e 100644
+--- a/engine/src/media/staging.rs
++++ b/engine/src/media/staging.rs
+@@ -170,7 +170,8 @@ impl Ring {
+ }
+
+ #[cfg(not(target_arch = "wasm32"))]
+-static SHARED: Mutex<Option<Arc<Ring>>> = Mutex::new(None);
++// Only renderers and frames own the ring. Closing the last preview must release its idle buffers.
++static SHARED: Mutex<std::sync::Weak<Ring>> = Mutex::new(std::sync::Weak::new());
+
+ /// Makes `device` the one frames are staged for from now on, in the ring returned.
+ pub fn share(device: &wgpu::Device, queue: &wgpu::Queue) -> Arc<Ring> {
+@@ -184,7 +185,7 @@ pub fn share(device: &wgpu::Device, queue: &wgpu::Queue) -> Arc<Ring> {
+     });
+     #[cfg(not(target_arch = "wasm32"))]
+     {
+-        *SHARED.lock().unwrap() = Some(ring.clone());
++        *SHARED.lock().unwrap() = Arc::downgrade(&ring);
+     }
+     ring
+ }
+@@ -246,7 +247,7 @@ pub fn pack(
+         let ring = SHARED
+             .lock()
+             .unwrap()
+-            .clone()
++            .upgrade()
+             .filter(|r| uploaded(layout, opaque, r.norm16));
+         // each row packed where it stays in cache, then written out once: mapped memory may be write-combined, where
+         // the scattered writes a pack makes are slow
+@@ -295,7 +296,7 @@ pub struct Staged {
+ /// Nothing when no device is shared.
+ #[cfg(not(target_arch = "wasm32"))]
+ pub fn stage(pic: &mut Picture) {
+-    let ring = SHARED.lock().unwrap().clone();
++    let ring = SHARED.lock().unwrap().upgrade();
+     if let Some(ring) = ring {
+         ring.stage(pic);
+     }
+@@ -391,12 +392,19 @@ impl Drop for Staged {
+             self.ring.give(buffer);
+             return;
+         }
+-        let (ring, back) = (self.ring.clone(), buffer.clone());
++        // The last draw can leave a remap pending until another device poll. A spare
++        // buffer is useful only while its ring is still in use.
++        let ring = Arc::downgrade(&self.ring);
++        let back = buffer.clone();
+         buffer
+             .slice(..)
+-            .map_async(wgpu::MapMode::Write, move |mapped| match mapped {
+-                Ok(()) => ring.give(back),
+-                Err(_) => ring.lose(back),
++            .map_async(wgpu::MapMode::Write, move |mapped| {
++                if let Some(ring) = ring.upgrade() {
++                    match mapped {
++                        Ok(()) => ring.give(back),
++                        Err(_) => ring.lose(back),
++                    }
++                }
+             });
+     }
+ }
