@@ -1070,9 +1070,14 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
        segments turned across hundreds of rows (each row crossing two or three of them) then stayed whole, though
        banding cuts its reads about tenfold; so the rule is the reads themselves: band when the bands' mean of
        segments plus their entry is below the path's segment count. On the promo's ink burst (`jump.tsx` frames
-       270–274, 320 such strands) that took 4.36 s to 3.04 s on lavapipe with identical pixels. Binning across x too (per-tile segments plus the
-       winding carried in from the left, as Vello and Pathfinder do) would also drop the segments left of a pixel
-       within its band; not needed yet.
+       270–274, 320 such strands) that took 4.36 s to 3.04 s on lavapipe with identical pixels.
+       A banded path still ran every pixel of its bounding box, and a long strand turned across the frame fills
+       little of its box. Each band is now its own instance, drawn only between its segments' leftmost and rightmost
+       x within its rows: left of every segment a row crosses a pixel's coverage is nothing, and right of them all it
+       is the closed outline's winding, also nothing. So the rule became pixels run times segments read, whole
+       against banded. Same frames, with the blur scale (#2058) in too: 2.84 s to 2.23 s,
+       pixels identical. Binning across x too (per-tile segments plus the winding carried in from the left,
+       as Vello and Pathfinder do) would also drop the segments left of a pixel within its span; not needed yet.
     6. **Two kinds of blend modes** (Ruffle; about 1 week and 2 days). Those the fixed pipeline can do stay in the
        current pass; the rest break the batch and read a copy of the backdrop. Offscreen layers sized by content
        bounds plus the filter's reach, not the full screen (blurred layers already composite only their area grown by
