@@ -1,6 +1,8 @@
 struct OutputColour {
   // the output (colour.rs Output::uniform): x its transfer (0 sRGB, 1 linear, 2 PQ, 3 HLG), y 1 when it is 8-bit
-  // sRGB, which takes the working values as they are
+  // sRGB, which takes the working values as they are; z the display view's program start plus 1 (present pass only,
+  // shaders.wgsl present_colour); w 1 when the frame already holds a display view's code values (an encoder's
+  // input: encode::Convert), which go out as they are
   out: vec4<f32>,
   // the working space's primaries to the output's, by rows
   out_r: vec4<f32>,
@@ -247,6 +249,9 @@ fn from_working(w: vec3<f32>, view: OutputColour) -> vec3<f32> {
 fn output_colour(c: vec4f, view: OutputColour) -> vec4f {
   if (c.a <= 0.0) {
     return vec4(0.0);
+  }
+  if (view.out.w > 0.5) {
+    return vec4<f32>(clamp(c.rgb / c.a, vec3(0.0), vec3(1.0)) * c.a, c.a);
   }
   if (view.out.y > 0.5) {
     let rgb = clamp(c.rgb / c.a, vec3(0.0), vec3(1.0));

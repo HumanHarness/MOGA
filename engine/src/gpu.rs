@@ -5,7 +5,12 @@ mod batch;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod batch_tests;
 mod observe;
+mod programs;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod programs_tests;
 mod targets;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod view_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod working_tests;
 pub use observe::Observation;
@@ -361,6 +366,13 @@ pub struct Renderer {
     /// the view uniform and the boxes, paths, segments and layers, kept between frames
     buffers: [Option<wgpu::Buffer>; 5],
     group: Option<wgpu::BindGroup>,
+    /// OpenColorIO conversions' programs, bound with the frame (`programs`)
+    programs: programs::Programs,
+    /// where the display view's program starts (docs/decisions/colour.md#views): run once on the finished frame by
+    /// the present pass in place of the output transform, so what leaves is that display's code values
+    view: Option<u32>,
+    /// the RGBA16F target `draw_working` presents a frame through the view into, kept between frames of a size
+    viewed: Option<wgpu::Texture>,
     /// `<Shader>`s' pipelines by their WGSL, and the layout of the uniform block each reads
     shader_pipes: HashMap<u64, wgpu::RenderPipeline>,
     shader_group: wgpu::BindGroupLayout,
@@ -386,6 +398,26 @@ impl Renderer {
         Self::with_output(device, queue, FORMAT)
     }
 
+    /// Where an OpenColorIO conversion's program starts in the shaders' `colour_programs`, for a primitive to run it
+    /// with (`ocio.wgsl` `ocio_run`): added the first time it is asked for, then kept for the renderer's life.
+    pub fn colour_program(&mut self, program: &crate::ocio::Program) -> u32 {
+        self.programs.start(&self.device, &self.queue, program)
+    }
+
+    /// The display view frames leave through (docs/decisions/colour.md#views), or None for the output transform of
+    /// section 2. `program` converts the working space to the display's code values (moga-format
+    /// `Config::view_processor`); the present pass runs it once on the finished frame, straight colour, alpha kept,
+    /// and writes the codes as they are, and [`Renderer::draw_working`] hands the encoder those codes.
+    pub fn set_view(&mut self, program: Option<&crate::ocio::Program>) {
+        self.view = program.map(|p| self.colour_program(p));
+    }
+
+    /// True when frames leave as a display view's code values rather than through [`Renderer::output`]'s transform:
+    /// an encoder takes them as they are (`encode::Convert::new` `encoded`).
+    pub fn delivers_codes(&self) -> bool {
+        self.view.is_some()
+    }
+
     /// A renderer whose frames go out in `output`, the format of a window's surface (Bgra8Unorm on most), rather than
     /// [`FORMAT`]. [`Renderer::target`] still makes [`FORMAT`] textures, for reading back.
     pub fn with_output(
@@ -399,6 +431,7 @@ impl Renderer {
                 [
                     crate::colour::wgsl().as_str(),
                     include_str!("shaders.wgsl"),
+                    include_str!("ocio.wgsl"),
                     include_str!("pictures.wgsl"),
                 ]
                 .concat()
@@ -432,6 +465,16 @@ impl Renderer {
                 storage(2),
                 storage(3),
                 storage(4),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let group2 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -594,6 +637,7 @@ impl Renderer {
         #[cfg(all(feature = "libav", target_os = "linux"))]
         let cuda = crate::linux_surface::Link::new(&device);
         let staging = crate::media::staging::share(&device, &queue);
+        let programs = programs::Programs::new(&device);
         Self {
             staging,
             device,
@@ -629,6 +673,9 @@ impl Renderer {
             stack: HashMap::new(),
             buffers: Default::default(),
             group: None,
+            programs,
+            view: None,
+            viewed: None,
             shader_pipes: HashMap::new(),
             shader_group,
             shader_vs,
@@ -692,7 +739,22 @@ impl Renderer {
 
     /// Submits the frame without presenting it. The handle shares the renderer's linear, premultiplied
     /// texture. Submit its conversion before drawing the next frame into the same texture.
+    /// With a display view (`set_view`), the frame is presented through it into an RGBA16F texture of its own first,
+    /// which is handed over instead: the view's code values, premultiplied.
     pub fn draw_working(&mut self, prims: &Prims) -> wgpu::Texture {
+        if self.view.is_some() {
+            let (w, h) = (prims.width, prims.height);
+            let fits = self
+                .viewed
+                .as_ref()
+                .is_some_and(|t| t.width() == w && t.height() == h);
+            if !fits {
+                self.viewed = Some(self.texture(w, h, wgpu::TextureFormat::Rgba16Float));
+            }
+            let t = self.viewed.clone().unwrap();
+            self.draw_into(prims, Some(&t.create_view(&Default::default())));
+            return t;
+        }
         self.draw_into(prims, None);
         self.stack[&Target::frame(prims.width, prims.height).slot]
             .view
@@ -1337,8 +1399,9 @@ impl Renderer {
                     .write_buffer(self.buffers[i].as_ref().unwrap(), 0, bytes);
             }
         }
-        if grown {
-            let entries: Vec<wgpu::BindGroupEntry> = self
+        if grown || self.programs.rebind {
+            self.programs.rebind = false;
+            let mut entries: Vec<wgpu::BindGroupEntry> = self
                 .buffers
                 .iter()
                 .enumerate()
@@ -1355,6 +1418,10 @@ impl Renderer {
                     },
                 })
                 .collect();
+            entries.push(wgpu::BindGroupEntry {
+                binding: 5,
+                resource: wgpu::BindingResource::TextureView(&self.programs.view),
+            });
             self.group = Some(self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
                 layout: &self.group0,

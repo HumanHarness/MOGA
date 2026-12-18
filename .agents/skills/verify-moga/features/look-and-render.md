@@ -22,6 +22,12 @@ An agent calls `still` / `preview` over MCP or the CLI after an edit. A person p
 
 ## Driving it with verify-moga
 
+In the native Studio, pause a composition with two different videos visible. Drag the playhead
+far ahead and quickly back, then release it between key frames. Without playing or moving
+the pointer again, check that both videos settle on the frame at the playhead. Compare the
+pictures with a still at that frame. Repeat across a cut to a new clip. The time readout
+alone can advance while the preview still holds an earlier picture.
+
 ```bash
 node cli/moga.ts still teaser 1 --project $RUN/project        # → out/stills/teaser/f00030.png
 node cli/moga.ts preview teaser --from 0 --to 2 --project $RUN/project

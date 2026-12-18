@@ -6,17 +6,20 @@
 //   share when there is one, and none when the pool is spent); each one more only while the pool has its share then.
 // - Leases are scoped (Effect.acquireRelease): what a job took goes back when it ends, fails or is stopped.
 // - The pool follows the budget: a cap changed in Settings resizes it at the next lease.
+// - The budget is the device's, shared by every MOGA process on it (#2102): the pool is the budget less what the other
+//   processes say they hold (ops/memory-ledger.ts), and this process says what it holds each time that changes.
 // Only this layer uses Effect: holdPages is the same lease for code outside it (an object with release).
 import { Effect, Exit, Scope, Semaphore } from 'effect';
 import { availableGiB, COST, memoryBudget, reserveGiB, UI_GIB, type PageKind } from './memory.ts';
+import { holdingNow, othersMiB } from './memory-ledger.ts';
 
 const MIB_PER_GIB = 1024;
 const mib = (gib: number) => Math.max(0, Math.round(gib * MIB_PER_GIB));
 
 let pool: { sem: Semaphore.Semaphore; total: number } | null = null;
-/** The pool, sized to the budget now. */
+/** The pool, sized to the budget now less what the device's other MOGA processes hold. */
 function current(budget = memoryBudget()) {
-  const total = mib(budget - UI_GIB);
+  const total = Math.max(0, mib(budget - UI_GIB) - othersMiB());
   if (!pool) pool = { sem: Semaphore.makeUnsafe(total), total };
   else if (pool.total !== total) {
     Effect.runSync(pool.sem.resize(total));
@@ -26,22 +29,23 @@ function current(budget = memoryBudget()) {
 }
 /** Bytes held now, for Settings and the CLI (MiB). */
 let held = 0;
+/** `n` MiB more (or less) held, said to the device's other processes. */
+const hold = (n: number) => holdingNow((held += n));
 
 /** Takes `n` MiB if the pool has them now; the Effect answers whether it did. */
 const tryTake = (sem: Semaphore.Semaphore, n: number) =>
-  n === 0 ? Effect.succeed(true) : Effect.map(Semaphore.takeIfAvailable(sem, n), (ok) => (ok && (held += n), ok));
+  n === 0 ? Effect.succeed(true) : Effect.map(Semaphore.takeIfAvailable(sem, n), (ok) => (ok && hold(n), ok));
 
-/** A proxy's 4K decode surfaces and filters share the pool with drawing. Allow half a GiB (about 40 YUV420
- * frames at 4K) and never borrow past either the cap or the device reserve, even for the first proxy. */
-export function holdProxyMemory(): (() => void) | undefined {
-  const cost = 0.5;
+/** `cost` GiB for work beside drawing (a proxy, a transcription: ops/proxy-jobs.ts), which shares the pool with it and
+ * never borrows past either the cap or the device reserve, even for the first. */
+export function holdMemory(cost: number): (() => void) | undefined {
   const free = availableGiB();
   if (free !== undefined && free < reserveGiB() + cost) return;
   const { sem } = current();
   const n = mib(cost);
   if (!Effect.runSync(tryTake(sem, n))) return;
   return () => {
-    held -= n;
+    hold(-n);
     Effect.runSync(Semaphore.release(sem, n));
   };
 }
@@ -65,7 +69,7 @@ export const leasePages = (kind: PageKind, want: number, budget?: number): Effec
     }),
     ({ took, sem }) =>
       Effect.sync(() => {
-        held -= took;
+        hold(-took);
       }).pipe(Effect.andThen(took ? Semaphore.release(sem, took) : Effect.void)),
   ).pipe(Effect.map(({ n }) => n));
 
@@ -84,8 +88,9 @@ export function holdPages(kind: PageKind, want: number, budget?: number): { n: n
   };
 }
 
-/** The pool and what is held of it, in GiB. */
+/** The pool and what is held of it, and what the device's other MOGA processes hold, in GiB. */
 export const poolState = () => {
   const total = pool?.total ?? current().total;
-  return { pool: Math.round((total / MIB_PER_GIB) * 10) / 10, held: Math.round((held / MIB_PER_GIB) * 10) / 10 };
+  const gib = (m: number) => Math.round((m / MIB_PER_GIB) * 10) / 10;
+  return { pool: gib(total), held: gib(held), others: gib(othersMiB()) };
 };

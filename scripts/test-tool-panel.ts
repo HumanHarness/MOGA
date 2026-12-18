@@ -15,6 +15,7 @@ const dir = tmpProject(),
   file = 'compositions/layers.tsx';
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tool-test-'));
 process.env.MOGA_HOME = home;
+process.env.MOGA_FILE_MANAGER = 'off'; // opens no Finder or Explorer window (ops/reveal.ts)
 const ctx = createContext(dir);
 const original = fs.readFileSync(path.join(REPO, 'engine/fixture/source/layers.tsx'), 'utf8');
 const read = () => fs.readFileSync(path.join(dir, file), 'utf8');

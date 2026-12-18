@@ -37,7 +37,7 @@ export const CLOUD_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'For a TSX mapping give composition, element and attr. For 2–4 saved versions give only compare and optional t. Pin each version for replay in chat. A link that opens this project in MOGA at a place in it, to hand the person when they should look at something (a change to check, a composition): desktop opens it in the MOGA app on this computer (moga://), web in the browser on any computer the person signs in on (only for a project saved to the cloud: cloud_save). composition, asset or reference: the tab in front; diff: a version (the commit an edit answered) shows that change before and after, or from..to two versions; t: where the playhead stands, in seconds. The project is remembered as opened, so the app finds it.',
+      'For a TSX mapping give composition, element and attr. For 2–4 saved versions give only compare and optional t: it answers the versions it pinned (compare), which chat replays; files a chat turn wrote so far are saved first. A link that opens this project in MOGA at a place in it, to hand the person when they should look at something (a change to check, a composition): desktop opens it in the MOGA app on this computer (moga://), web in the browser on any computer the person signs in on (only for a project saved to the cloud: cloud_save). composition, asset or reference: the tab in front; diff: a version (the commit an edit answered) shows that change before and after, or from..to two versions; t: where the playhead stands, in seconds. The project is remembered as opened, so the app finds it.',
     input: {
       type: 'object',
       properties: {
@@ -73,7 +73,9 @@ export const CLOUD_OPERATIONS: Operation[] = [
         diff: diff ? (diff.length > 1 ? { from: diff[0]!, to: diff[1]! } : { to: diff[0]! }) : undefined,
         t: typeof i.t === 'number' ? i.t : undefined,
       };
-      return placeLinks(place, process.env.MOGA_WEB_URL || WEB_APP);
+      // a comparison answers the versions it pinned (a saved composition's, a branch's head) beside its links, so a
+      // conversation keeps them with the call and reopens exactly those (studio/features/call-touches.ts comparisonsOf)
+      return { ...placeLinks(place, process.env.MOGA_WEB_URL || WEB_APP), ...(compare ? { compare } : {}) };
     },
   },
   rpcOperation('cloud_save', {
@@ -127,8 +129,8 @@ export const CLOUD_OPERATIONS: Operation[] = [
     writes: true,
     fr: 'FR1',
     description:
-      "Put back the values overwritten when a copy came back online (docs/decisions/sync.md#offline): live_sync_status says over { n, by, mine } when edits made away overwrote newer values another device set meanwhile (mine: false), or another device's did that to this one's (mine: true). This writes those values back as an edit here, which syncs like any other. Answers the files written.",
-    run: (ctx) => live.restoreOverwritten(ctx.project.dir),
+      "Put back the values overwritten when a copy came back online or two copies changed one value at once (docs/decisions/sync.md#offline): live_sync_status says over { n, by, mine } when edits made away overwrote newer values another device set meanwhile (mine: false), or another device's did that to this one's (mine: true), and lists every value the room keeps to put back under kept (id, file, path, by, replacedBy), for 30 days, after a restart and on any device. With no id this puts back exactly what over counts, one way only (over.ids, and any it said that the room did not keep); id or ids puts back those. A keyframe curve brings back only its own stretches, keeping the other side's elsewhere. This writes them back as an edit here, which syncs like any other. Answers the files written.",
+    run: (ctx, i) => live.restoreOverwritten(ctx.project.dir, i.ids ?? i.id),
   }),
   rpcOperation('live_sync_seen', {
     writes: true,

@@ -17,7 +17,9 @@ import {
   type Device,
   type Files,
   type FromRoom,
+  type Kept,
   type Origin,
+  type Over,
   type RoomPresence,
   type ToRoom,
 } from '../core/sync-patch.ts';
@@ -26,6 +28,7 @@ import { keepView, needsProjectFiles, syncedBytes, syncedNow } from './sync-kind
 import { keepLegacy, skipLegacyWrite } from './sync-source-kinds.ts';
 import { TsxFiles } from './live-tsx.ts';
 import { hashFile, livePointer, type Cached } from './cloud.ts';
+import { hubStatus } from './hub.ts';
 import { trySealOf } from './seal.ts';
 import { dropLater } from './media-later.ts';
 import { namesWithCopies } from './media-ids.ts';
@@ -161,7 +164,8 @@ export class LiveSync {
       ...(this.shadow ? {} : { joining: true }),
       ...(this.dropped ? { dropped: this.dropped } : {}),
       ...(this.tsx.held().length ? { held: this.tsx.held() } : {}),
-      ...(this.overs.status() ? { over: this.overs.status() } : {}),
+      ...(this.overs.status(this.o.device) ? { over: this.overs.status(this.o.device) } : {}),
+      ...(this.overs.list().length ? { kept: this.overs.list() } : {}),
       ...(this.uploading ? { uploading: this.uploading } : {}),
       ...(Object.keys(this.incoming).length ? { incoming: { ...this.incoming } } : {}),
       ...(this.fetching.size
@@ -218,9 +222,23 @@ export class LiveSync {
     return this.asks.show(c);
   }
 
-  /** The overwritten values to put back (the person asked), as changes to write here; said no more after. */
-  overBack(): Change[] {
-    const back = this.overs.restore();
+  /** The values the room keeps to put back (sync.md#offline): those named, or those status says (Overs.pick). */
+  keptBack(id?: string | string[]): Kept[] {
+    return this.overs.pick(id, this.o.device);
+  }
+
+  /** These kept values were written back here: said no more, and let go by the room with the next change; over: the
+   * values putting them back overwrote, said with that change (the room keeps them in turn). */
+  putBack(list: Kept[], over: Over[]) {
+    this.overs.note(over, true);
+    this.overs.putBack(list);
+    this.emit();
+  }
+
+  /** The overwritten values to put back (the person asked), as changes to write here, except those a kept value puts
+   * back (keys: file and path, as JSON); said no more after. */
+  overBack(keys?: Set<string>): Change[] {
+    const back = this.overs.restore(keys);
     this.emit();
     return back;
   }
@@ -278,7 +296,7 @@ export class LiveSync {
       this.watch.arm(this.o.answerMs ?? ANSWER_MS, still, () => this.lost(s, true));
       const over = this.overs.take(out.changes, this.shadow!);
       const seed = this.base && !Object.keys(this.shadow!).length ? { seed: true as const } : {};
-      this.send({ t: 'change', seq: flight.seq, ...out, ...seed, over: over.length ? over : undefined });
+      this.send({ t: 'change', seq: flight.seq, ...out, ...seed, over: over.length ? over : undefined, settle: this.overs.settle() });
     };
     if (!out.changes.some((c) => 'value' in c && isBytes(c.value) && this.o.media)) return send();
     // a file's bytes go up to the Hub first, so no copy ever hears of a file it cannot fetch
@@ -296,8 +314,9 @@ export class LiveSync {
         this.full = undefined;
       } catch (e) {
         // not sent: the file stays changed here and goes again later (a cut upload resumes at the next chunk)
-        const message = (e as Error).message;
-        if (/full|413/.test(message)) this.full = c.file;
+        // the space is full as the Hub answers it (cloud/full: a 413 it marks full), never as the words say: an offline
+        // error names its address, and a chunk too large is a 413 too
+        if (hubStatus(e) === 413 && (e as { code?: string }).code === 'cloud/full') this.full = c.file;
         this.uploading = undefined;
         if ((this.link as Link) === up) this.link = move(this.link, { s: 'idle' });
         this.emit();
@@ -374,7 +393,10 @@ export class LiveSync {
 
   /** What the room said. */
   private async receive(m: FromRoom) {
-    if (m.t === 'state' || m.t === 'catchup') this.keys = m.keys === true;
+    if (m.t === 'state' || m.t === 'catchup') {
+      this.keys = m.keys === true;
+      this.overs.joined(m.kept, m.rev);
+    }
     if (m.t === 'read') {
       this.reading = m.limit === null ? null : { limit: m.limit, ...(m.moved ? { moved: m.moved } : {}) };
       this.emit();
@@ -557,8 +579,10 @@ export class LiveSync {
       const base = pickFiles(this.shadow!, here, sent);
       const local = this.read(here, true, (f) => base[f] === shadow[f] && m.changes.some((c) => c.file === f));
       if (m.by !== this.you) this.overs.heard(m.over, this.o.device, m.from?.device, shadow);
+      else if (answered) this.overs.answered(m.over, shadow);
       applyAll(shadow, m.changes, { published: true });
       this.rev = m.rev;
+      this.overs.applied(m, this.o.device);
       const next = pickFiles(this.shadow!, files);
       if (answered) {
         for (const c of sent) this.snapshot.pending.delete(c.file);

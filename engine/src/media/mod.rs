@@ -71,6 +71,13 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+impl Error {
+    /// Whether the decode was given up ([`CANCELLED`]) rather than failed: the decoder is as good as before.
+    pub(crate) fn cancelled(&self) -> bool {
+        self.0.contains(CANCELLED)
+    }
+}
+
 pub(crate) fn err(s: impl Into<String>) -> Error {
     Error(s.into())
 }
@@ -427,6 +434,12 @@ pub trait Decoder {
     fn backend(&self) -> Option<&'static str> {
         None
     }
+    /// Whether a frame the playhead jumped away from is given up mid-decode. So for a decoder on the CPU, where it holds
+    /// up the frame jumped to for hundreds of milliseconds. Hardware finishes it soon, and a jump back into the same
+    /// group of pictures goes on from there: giving it up made such a jump slower (BEAR-PC, two 4K H.264 clips).
+    fn gives_up_on_jumps(&self) -> bool {
+        false
+    }
     /// Frame `index` (in presentation order) of the clip. Asked in increasing order it decodes forward; asked for
     /// one behind, or far ahead, it seeks.
     fn frame(&mut self, index: usize) -> Result<Picture, Error>;
@@ -443,7 +456,7 @@ pub trait Decoder {
     }
 }
 
-/// What a decoder answers when its reader went while it decoded ([`Decoder::cancel_with`]).
+/// What a decoder answers when its reader went, or its playhead jumped away, while it decoded ([`Decoder::cancel_with`]).
 pub const CANCELLED: &str = "no longer wanted";
 
 /// A backend's copy of the flag [`Decoder::cancel_with`] hands it, checked between the frames it decodes forward.
@@ -971,6 +984,7 @@ pub struct Media {
     entering: (usize, usize),
     /// how the clips drawn in the draw being drawn kept to the clock ([`Media::timeliness`])
     timely: Timeliness,
+    arrivals: Arc<ahead::Arrivals>,
 }
 
 /// How the video clips of one draw kept to the clock: drawn at their own frame, drawn behind it (a frame from before,
@@ -1027,6 +1041,7 @@ impl Media {
             real_time: false,
             entering: (0, 0),
             timely: Timeliness::default(),
+            arrivals: Arc::default(),
         }
     }
 
@@ -1340,6 +1355,7 @@ impl Media {
     /// A new frame is being drawn: a clip not asked for in the one before comes back into view (after a cut) rather
     /// than playing on.
     pub fn next_frame(&mut self) {
+        self.arrivals.reset();
         self.frame += 1;
         self.read_project_colours(true);
         self.timely = Timeliness::default();
@@ -1459,8 +1475,13 @@ impl Media {
         let (backend, path) = (self.backend.clone(), self.path(&key.src));
         let project = self.proxy_project(&path, &key);
         let colour = self.stream_colour(&key);
+        let arrivals = self.arrivals.clone();
         let opening = move || {
-            let _ = done.send(ahead::Reader::open(backend, path, colour, project, overlap));
+            let reader =
+                ahead::Reader::open(backend, path, colour, project, overlap, arrivals.clone());
+            if done.send(reader).is_ok() {
+                arrivals.notify();
+            }
         };
         // No thread available: open on first draw.
         if crate::parallel::spawn("moga-open".into(), opening).is_ok() {
@@ -1740,9 +1761,8 @@ impl Media {
             let colour = self.stream_colour(key);
             let got = match (self.pace, self.frames.get(src)) {
                 (Pace::Asked, Some(f)) => Ok(Source::Asked(f.decoder())),
-                (_, Some(f)) => {
-                    ahead::Reader::frames(f.clone()).map(|r| Source::Ahead(Box::new(r)))
-                }
+                (_, Some(f)) => ahead::Reader::frames(f.clone(), self.arrivals.clone())
+                    .map(|r| Source::Ahead(Box::new(r))),
                 (Pace::Asked, None) => self.backend.open_clip(&path, colour).map(Source::Asked),
                 _ => match self.opening.remove(key) {
                     // being opened for a coming cut: wait for it there
@@ -1755,6 +1775,7 @@ impl Media {
                         colour,
                         self.proxy_project(&path, key),
                         false,
+                        self.arrivals.clone(),
                     ),
                 }
                 .map(|r| Source::Ahead(Box::new(r))),
@@ -1785,6 +1806,14 @@ impl Media {
     /// How the clips drawn since [`Media::next_frame`] kept to the clock.
     pub fn timeliness(&self) -> Timeliness {
         self.timely
+    }
+
+    /// After a paused draw, ask for one more draw when a reader makes progress
+    /// if any clip is still missing its picture. A new draw replaces the request.
+    pub fn redraw_when_ready(&self, wake: impl FnOnce() + Send + 'static) {
+        if self.timely.behind > 0 || self.timely.waiting > 0 {
+            self.arrivals.listen(wake);
+        }
     }
 
     pub(crate) fn still_for(
@@ -2502,6 +2531,123 @@ mod tests {
         let d = decoded.lock().unwrap();
         assert!(d.windows(2).all(|w| w[0] < w[1]), "{d:?}");
         assert!(d.len() >= 48, "{d:?}");
+    }
+
+    /// A stopped clock: only the decoder can ask for another draw.
+    fn wait_for_paused_picture(m: &mut Media, k: u8) {
+        use std::sync::mpsc::channel;
+        use std::time::Duration;
+
+        let (wake, draws) = channel();
+        let until = std::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            let wake = wake.clone();
+            m.redraw_when_ready(move || wake.send(()).unwrap());
+            draws
+                .recv_timeout(until.saturating_duration_since(std::time::Instant::now()))
+                .expect("a paused preview never redrew");
+            m.next_frame();
+            if let Ok(p) = m.still("c.mp4", k.into(), 30.0)
+                && p.pixels[0] == k
+            {
+                break;
+            }
+        }
+        // Reading ahead after the requested frame must not keep a paused view drawing.
+        m.redraw_when_ready(move || wake.send(()).unwrap());
+        assert_eq!(
+            draws.recv_timeout(Duration::from_secs(1)),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        );
+    }
+
+    #[test]
+    fn a_paused_seek_redraws_until_the_latest_picture_arrives() {
+        let (mut m, _) = counted(400, 10, Pace::Live);
+        m.next_frame();
+        assert_eq!(shown(&mut m, 0, 30.0), 0);
+        // Move again before the first seek finishes, then stop.
+        m.next_frame();
+        assert_eq!(shown(&mut m, 300, 30.0), 0);
+        m.next_frame();
+        assert_ne!(shown(&mut m, 53, 30.0), 53);
+        wait_for_paused_picture(&mut m, 53);
+    }
+
+    #[test]
+    fn a_paused_cut_redraws_when_the_clip_opens_and_its_picture_arrives() {
+        let (mut m, _) = counted(100, 10, Pace::Live);
+        m.set_real_time(true);
+        m.next_frame();
+        assert_eq!(m.still("c.mp4", 53, 30.0).unwrap_err().0, PENDING);
+        wait_for_paused_picture(&mut m, 53);
+    }
+
+    #[test]
+    fn a_jump_gives_up_the_frame_it_left() {
+        use std::time::{Duration, Instant};
+        // 60 frames a group, 10 ms each, as a long-GOP clip on a busy decoder
+        struct Group(Arc<std::sync::Mutex<Vec<usize>>>);
+        struct Clip(Timing, Stop, Arc<std::sync::Mutex<Vec<usize>>>);
+        impl Backend for Group {
+            fn name(&self) -> &'static str {
+                "group"
+            }
+            fn open_clip(
+                &self,
+                _: &Path,
+                _: Option<crate::colour::Source>,
+            ) -> Result<Box<dyn Decoder>, Error> {
+                let clip = Clip(at(30.0, 200), Stop::default(), self.0.clone());
+                Ok(Box::new(clip))
+            }
+            fn turns(&self) -> Arc<ahead::Turns> {
+                ahead::Turns::new(1)
+            }
+        }
+        impl Decoder for Clip {
+            fn timing(&self) -> &Timing {
+                &self.0
+            }
+            fn gives_up_on_jumps(&self) -> bool {
+                true
+            }
+            fn cancel_with(&mut self, stop: Arc<std::sync::atomic::AtomicBool>) {
+                self.1.set(stop);
+            }
+            fn frame(&mut self, i: usize) -> Result<Picture, Error> {
+                for _ in 0..=i % 60 {
+                    self.1.check()?;
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                self.2.lock().unwrap().push(i);
+                Ok(Picture::new(1, 1, Layout::Rgba8, vec![i as u8; 4], 0))
+            }
+        }
+        let decoded = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut m = Media::new(Box::new(Group(decoded.clone())), "/").pace(Pace::Live);
+        let reach = |m: &mut Media, k: u8| {
+            let until = Instant::now() + Duration::from_secs(5);
+            loop {
+                m.next_frame();
+                if m.still("c.mp4", k.into(), 30.0).unwrap().pixels[0] == k {
+                    return;
+                }
+                assert!(Instant::now() < until, "never reached {k}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        reach(&mut m, 0);
+        // 179 is 600 ms from its key frame; let it start, then leave
+        m.next_frame();
+        m.still("c.mp4", 179, 30.0).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        m.next_frame();
+        m.still("c.mp4", 62, 30.0).unwrap();
+        reach(&mut m, 62);
+        assert!(!decoded.lock().unwrap().contains(&179), "{decoded:?}");
+        // given up, not failed: it decodes when asked for again
+        reach(&mut m, 179);
     }
 
     #[test]

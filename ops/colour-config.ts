@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { load } from './tsx-compile.ts';
-import type { ColourConfigFault, WorkingSpace } from '../core/project-colour.ts';
+import type { ColourConfigFault, ViewChoice, ViewOutput, WorkingSpace } from '../core/project-colour.ts';
 
 // What went wrong in the engine's own words (a stable code and, when it is about one, the file and the colour space),
 // and a working space: core/project-colour.ts, which the Studio reads too
@@ -145,6 +145,36 @@ export async function inspectBundle(b: Bundle): Promise<ColourConfigInfo> {
   const m = await load();
   try {
     return JSON.parse(m.ocio_inspect(b.config, b.paths, b.lengths, b.data));
+  } catch (e) {
+    throw fault(e);
+  }
+}
+
+/** Every display and view of the config as a choice from the working space `from`, with the config's fingerprint. */
+export async function viewChoices(b: Bundle, from: string): Promise<{ config: string; views: ViewChoice[] }> {
+  const m = await load();
+  try {
+    const r = JSON.parse(m.ocio_views(b.config, b.paths, b.lengths, b.data, from)) as { config: string; views: (ViewChoice & { encoding: string })[] };
+    return { config: r.config, views: r.views.map(({ encoding, ...v }) => ({ ...v, ...(encoding ? { encoding } : {}) })) };
+  } catch (e) {
+    throw fault(e);
+  }
+}
+
+export type ViewConverted = Converted & { output: ViewOutput };
+
+/** RGBA pixels (four numbers each) from a space to what one display shows through one of its views. */
+export async function viewConvert(
+  b: Bundle,
+  from: string,
+  display: string,
+  view: string,
+  pixels: number[],
+  alpha: 'straight' | 'premultiplied',
+): Promise<ViewConverted> {
+  const m = await load();
+  try {
+    return JSON.parse(m.ocio_view_convert(b.config, b.paths, b.lengths, b.data, from, display, view, Float32Array.from(pixels), alpha));
   } catch (e) {
     throw fault(e);
   }
