@@ -118,6 +118,7 @@ test("by default MCP lists the core tools, with load_tools and run for the rest,
     assert.equal((await client.callTool({ name: 'info', arguments: {} })).isError, undefined);
     assert.equal((await client.callTool({ name: 'run', arguments: { name: 'run', input: {} } })).isError, true);
     // how to work comes first in the instructions, with the guides to read by name
+    assert.match(client.getInstructions()!, /Unknown keyframe fields.*path: .*search .*skill:elements/);
     assert.match(client.getInstructions()!, /motionPath=.*motionProgress.*arc length.*damping is a ratio/);
     assert.match(client.getInstructions()!, /^How to work with MOGA[\s\S]*Guides: [\s\S]*\belements\b/);
     // the same advice for every agent: the project opens in the Studio, so tunable values are params and reusable parts their own component

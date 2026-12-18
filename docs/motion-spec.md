@@ -259,6 +259,34 @@ or whole frames with an `f` suffix. The composition’s `fps` sets the frame rat
 `{ at: "30f", value: 100 }` lands one second after the layer starts. The host still supplies `t` in seconds.
 On `opacityOverLife` and `scaleOverLife`, `at` is a fraction of the particle’s life. Use a number from 0 to 1.
 
+### Checking a MOGA TSX composition
+
+Run `moga-gpu --source film.tsx --check` to see spelling suggestions for tags such as `<Grade>`, `<Glow>`
+and `<Emitter>`. Unknown keyframe fields are errors. Use `path.out` and `path.in` for tangents in pixels.
+
+```tsx
+<Rect
+  id="box"
+  start="15f"
+  w={40}
+  h={40}
+  fill="#fff"
+  position={[
+    { at: 0, value: [20, 50], path: { out: [40, 0] } },
+    { at: '30f', value: [120, 90] },
+  ]}
+/>
+```
+
+Top-level `out` and `in` control timing when the segment ends with `ease: "bezier"`. They take offsets
+in seconds and value units, or seconds and a fraction of the segment for a position.
+
+Render with `moga-gpu --source film.tsx --from 0 --to 29 --out frames` for the first 30 frames.
+Use `--frames list.jsonl` alone for an existing display list. Both checking and rendering warn with
+`no-fonts` when text has no usable font source. Declare a family in `fonts/fonts.css` under
+`--media <project>` and set `font` on `<Text>`, or use `--device-fonts` for installed fonts.
+For CPU rendering on Linux, install lavapipe (`sudo apt install mesa-vulkan-drivers` on Debian or Ubuntu).
+
 ## 3. ctx
 
 | Field                        | What it is                                                                |

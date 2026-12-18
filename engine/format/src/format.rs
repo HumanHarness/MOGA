@@ -4470,77 +4470,50 @@ fn timed_kind(kind: Kind) -> bool {
     kind != Kind::Trim
 }
 
-fn tag_kind(tag: &str) -> Option<Kind> {
-    match tag {
-        "Rect" => Some(Kind::Rect),
-        "Ellipse" => Some(Kind::Ellipse),
-        "Polygon" => Some(Kind::Polygon),
-        "Star" => Some(Kind::Star),
-        "Path" => Some(Kind::Path),
-        "Morph" => Some(Kind::Morph),
-        "Camera" => Some(Kind::Camera),
-        "Null" => Some(Kind::Null),
-        "Audio" => Some(Kind::Audio),
-        "Repeat" => Some(Kind::Repeat),
-        "Units" => Some(Kind::Units),
-        "Outline" => Some(Kind::Outline),
-        "Trim" => Some(Kind::Trim),
-        "Image" => Some(Kind::Image),
-        "Shader" => Some(Kind::Shader),
-        "Video" => Some(Kind::Video),
-        "Html" => Some(Kind::Html),
-        "Union" => Some(Kind::Union),
-        "Intersect" => Some(Kind::Intersect),
-        "Subtract" => Some(Kind::Subtract),
-        "Xor" => Some(Kind::Xor),
-        "Text" => Some(Kind::Text),
-        "Group" => Some(Kind::Group),
-        // After Effects' shape layer: shapes and text that move together, drawn as a group is (tsx-expressions.md,
-        // layers and nodes); `layer-holds` keeps pictures and other layers out of it
-        "Layer" => Some(Kind::Group),
-        "Row" => Some(Kind::Row),
-        "Column" => Some(Kind::Column),
-        "Grade" => Some(Kind::Grade),
-        "Blur" => Some(Kind::Blur),
-        "Glow" => Some(Kind::Glow),
-        "Displace" => Some(Kind::Displace),
-        "Emitter" => Some(Kind::Emitter),
-        "Solver" => Some(Kind::Solver),
-        "Instances" => Some(Kind::Instances),
-        "Shadow" => Some(Kind::Shadow),
-        _ => None,
-    }
-}
-const TAGS: &[&str] = &[
-    "Composition",
-    "Rect",
-    "Ellipse",
-    "Polygon",
-    "Star",
-    "Path",
-    "Morph",
-    "Camera",
-    "Null",
-    "Audio",
-    "Repeat",
-    "Image",
-    "Video",
-    "Html",
-    "Shader",
-    "Union",
-    "Intersect",
-    "Subtract",
-    "Xor",
-    "Text",
-    "Group",
-    "Layer",
-    "Track",
-    "Row",
-    "Column",
-    "Note",
-    "Section",
-    "Marker",
+// Element recognition and spelling suggestions share the same names.
+const TAGS: &[(&str, Kind)] = &[
+    ("Rect", Kind::Rect),
+    ("Ellipse", Kind::Ellipse),
+    ("Polygon", Kind::Polygon),
+    ("Star", Kind::Star),
+    ("Path", Kind::Path),
+    ("Morph", Kind::Morph),
+    ("Camera", Kind::Camera),
+    ("Null", Kind::Null),
+    ("Audio", Kind::Audio),
+    ("Repeat", Kind::Repeat),
+    ("Units", Kind::Units),
+    ("Outline", Kind::Outline),
+    ("Trim", Kind::Trim),
+    ("Image", Kind::Image),
+    ("Shader", Kind::Shader),
+    ("Video", Kind::Video),
+    ("Html", Kind::Html),
+    ("Union", Kind::Union),
+    ("Intersect", Kind::Intersect),
+    ("Subtract", Kind::Subtract),
+    ("Xor", Kind::Xor),
+    ("Text", Kind::Text),
+    ("Group", Kind::Group),
+    // A Layer draws as a group. layer-holds restricts its children.
+    ("Layer", Kind::Group),
+    ("Row", Kind::Row),
+    ("Column", Kind::Column),
+    ("Grade", Kind::Grade),
+    ("Blur", Kind::Blur),
+    ("Glow", Kind::Glow),
+    ("Displace", Kind::Displace),
+    ("Emitter", Kind::Emitter),
+    ("Solver", Kind::Solver),
+    ("Instances", Kind::Instances),
+    ("Shadow", Kind::Shadow),
 ];
+
+fn tag_kind(tag: &str) -> Option<Kind> {
+    TAGS.iter()
+        .find(|(name, _)| *name == tag)
+        .map(|(_, kind)| *kind)
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // diagnostics
@@ -6336,7 +6309,11 @@ impl Compiler<'_, '_> {
             return None;
         }
         let Some(kind) = tag_kind(&tag) else {
-            let mut names: Vec<&str> = TAGS.to_vec();
+            let mut names: Vec<_> = TAGS.iter().map(|(name, _)| *name).collect();
+            names.extend(["Composition", "Track", "Note", "Section", "Marker"]);
+            if self.layer.is_some() {
+                names.extend(["Draw", "Output"]);
+            }
             names.extend(self.components.keys().map(String::as_str));
             let suggestion = closest(&tag, &names).map(|t| format!("did you mean <{t}>?"));
             self.error(
@@ -9489,6 +9466,48 @@ impl Compiler<'_, '_> {
         None
     }
 
+    fn key_field<'a, 'ast>(
+        &mut self,
+        field: &'a ObjectPropertyKind<'ast>,
+        el: &str,
+        spec: &Spec,
+    ) -> Option<&'a ObjectProperty<'ast>> {
+        if let ObjectPropertyKind::ObjectProperty(p) = field
+            && !p.key.is_computed()
+        {
+            return Some(p);
+        }
+        self.error(
+            "not-literal",
+            "write keyframe fields directly, without spreads or computed names",
+            field.span(),
+            Some(el),
+            Some(spec.name),
+            None,
+        );
+        None
+    }
+
+    fn unknown_key_field(&mut self, field: &ObjectProperty, el: &str, spec: &Spec) {
+        let key = key_name(&field.key);
+        let names: &[&str] = match spec.ty {
+            Type::Motion => &[
+                "at", "value", "ease", "spring", "in", "out", "handles", "path",
+            ],
+            Type::Number => &["at", "value", "ease", "spring", "in", "out", "handles"],
+            Type::Color => &["at", "value", "ease", "colorSpace"],
+            _ => &["at", "value", "ease"],
+        };
+        self.error(
+            "unknown-prop",
+            &format!("a keyframe has no `{key}`"),
+            field.key.span(),
+            Some(el),
+            Some(spec.name),
+            closest(&key, names).map(|n| format!("did you mean `{n}`?")),
+        );
+    }
+
     /// `[{ at: 0, value: 0 }, { at: 0.6, value: 1, ease: "out" }, { at: 2, value: 3, spring: { bounce: 0.3, duration: 0.8 } }]`
     /// `[{ at: 0, value: "#fff" }, { at: 1, value: "{md.sys.color.primary}" }]`
     fn step_keys(
@@ -9504,10 +9523,7 @@ impl Compiler<'_, '_> {
             let mut ok = true;
             if let Some(Expression::ObjectExpression(obj)) = item.as_expression().map(unparen) {
                 for field in &obj.properties {
-                    let ObjectPropertyKind::ObjectProperty(p) = field else {
-                        ok = false;
-                        continue;
-                    };
+                    let p = self.key_field(field, el, spec)?;
                     let v = unparen(&p.value);
                     match (key_name(&p.key).as_str(), v) {
                         ("at", _) if at.is_none() => at = time(v, self.rate),
@@ -9527,7 +9543,11 @@ impl Compiler<'_, '_> {
                         }
                         ("ease", Expression::StringLiteral(s))
                             if s.value.as_str() == Some("hold") => {}
-                        _ => ok = false,
+                        ("at" | "value" | "ease", _) => ok = false,
+                        _ => {
+                            self.unknown_key_field(p, el, spec);
+                            return None;
+                        }
                     }
                 }
             }
@@ -9578,9 +9598,7 @@ impl Compiler<'_, '_> {
                 return None;
             };
             for prop in &o.properties {
-                let ObjectPropertyKind::ObjectProperty(prop) = prop else {
-                    continue;
-                };
+                let prop = self.key_field(prop, el, spec)?;
                 let v = unparen(&prop.value);
                 match (key_name(&prop.key).as_str(), v) {
                     ("at", _) => at = time(v, self.rate),
@@ -9618,7 +9636,7 @@ impl Compiler<'_, '_> {
                             return None;
                         }
                     }
-                    _ => {
+                    ("value", _) => {
                         self.error(
                             "bad-keyframe",
                             "an outline key takes at, value (path data) and ease",
@@ -9627,6 +9645,10 @@ impl Compiler<'_, '_> {
                             Some(spec.name),
                             None,
                         );
+                        return None;
+                    }
+                    _ => {
+                        self.unknown_key_field(prop, el, spec);
                         return None;
                     }
                 }
@@ -9705,9 +9727,7 @@ impl Compiler<'_, '_> {
             let (mut at, mut value) = (None, None);
             if let Some(Expression::ObjectExpression(o)) = item.as_expression().map(unparen) {
                 for prop in &o.properties {
-                    let ObjectPropertyKind::ObjectProperty(prop) = prop else {
-                        continue;
-                    };
+                    let prop = self.key_field(prop, el, spec)?;
                     let v = unparen(&prop.value);
                     match key_name(&prop.key).as_str() {
                         "at" => at = time(v, self.rate),
@@ -9779,14 +9799,7 @@ impl Compiler<'_, '_> {
                             }
                         }
                         _ => {
-                            self.error(
-                                "bad-keyframe",
-                                "a colour key takes at, value, ease and colorSpace",
-                                v.span(),
-                                Some(el),
-                                Some(spec.name),
-                                None,
-                            );
+                            self.unknown_key_field(prop, el, spec);
                             return None;
                         }
                     }
@@ -9853,6 +9866,7 @@ impl Compiler<'_, '_> {
         // a position's keys: each one's point and spatial tangents, beside its timing in `keys`
         let motion = spec.ty == Type::Motion;
         let mut points: Vec<PathPoint> = vec![];
+        let mut timing_handles = vec![];
         // how many components each point and tangent is written with: all alike
         let mut dims: Vec<(usize, Span)> = vec![];
         let mut ok = true;
@@ -9874,18 +9888,7 @@ impl Compiler<'_, '_> {
             let (mut point, mut path_in, mut path_out) = (None, None, None);
             let mut live = None;
             for prop in &o.properties {
-                let ObjectPropertyKind::ObjectProperty(prop) = prop else {
-                    self.error(
-                        "not-literal",
-                        "a spread is not allowed in a keyframe",
-                        prop.span(),
-                        Some(el),
-                        Some(spec.name),
-                        None,
-                    );
-                    ok = false;
-                    continue;
-                };
+                let prop = self.key_field(prop, el, spec)?;
                 let key = key_name(&prop.key);
                 let v = unparen(&prop.value);
                 let kp = format!("{path}/keys/{i}/{key}");
@@ -9922,9 +9925,7 @@ impl Compiler<'_, '_> {
                             continue;
                         };
                         for pp in &po.properties {
-                            let ObjectPropertyKind::ObjectProperty(pp) = pp else {
-                                continue;
-                            };
+                            let pp = self.key_field(pp, el, spec)?;
                             let side = key_name(&pp.key);
                             let pv = unparen(&pp.value);
                             match (side.as_str(), self.point(pv, &format!("{kp}/{side}"))) {
@@ -10036,6 +10037,9 @@ impl Compiler<'_, '_> {
                     },
                     "in" | "out" => match self.handle(v, el, spec, &kp, key == "out") {
                         Some(h) => {
+                            if motion {
+                                timing_handles.push((i, key == "out", prop.key.span()));
+                            }
                             if key == "out" {
                                 out = Some(h)
                             } else {
@@ -10068,20 +10072,8 @@ impl Compiler<'_, '_> {
                             ok = false;
                         }
                     },
-                    other => {
-                        let suggestion = closest(
-                            other,
-                            &["at", "value", "ease", "spring", "in", "out", "handles"],
-                        )
-                        .map(|n| format!("did you mean `{n}`?"));
-                        self.error(
-                            "unknown-prop",
-                            &format!("a keyframe has no `{other}`"),
-                            prop.key.span(),
-                            Some(el),
-                            Some(spec.name),
-                            suggestion,
-                        );
+                    _ => {
+                        self.unknown_key_field(prop, el, spec);
                         ok = false;
                     }
                 }
@@ -10140,6 +10132,28 @@ impl Compiler<'_, '_> {
             return None;
         }
         if motion {
+            // A segment takes its timing from the arrival key, including the departure key's out handle.
+            if ok {
+                for (i, outgoing, span) in timing_handles {
+                    let end = i + usize::from(outgoing);
+                    if end > 0 && keys.get(end).is_some_and(|k| k.ease == Ease::Bezier) {
+                        continue;
+                    }
+                    let side = if outgoing { "out" } else { "in" };
+                    let suggestion = format!(
+                        r#"For path.{side} write path: {{ {side}: [dx, dy] }}. For timing use ease: "bezier" on the segment's last key."#
+                    );
+                    self.error(
+                        "bad-keyframe",
+                        &format!("this segment does not use the `{side}` timing handle"),
+                        span,
+                        Some(el),
+                        Some(spec.name),
+                        Some(suggestion),
+                    );
+                    ok = false;
+                }
+            }
             let n = dims.first().map(|d| d.0).unwrap_or(2);
             if let Some((m, span)) = dims.iter().find(|d| d.0 != n) {
                 self.error(
@@ -10414,9 +10428,7 @@ impl Compiler<'_, '_> {
         };
         let (mut bounce, mut duration, mut stiffness, mut damping) = (None, None, None, None);
         for prop in &o.properties {
-            let ObjectPropertyKind::ObjectProperty(prop) = prop else {
-                continue;
-            };
+            let prop = self.key_field(prop, el, spec)?;
             let key = key_name(&prop.key);
             let x = unparen(&prop.value);
             let value = if key == "duration" {
@@ -10569,11 +10581,9 @@ fn read_taper(x: &Expression) -> Result<Taper, (Span, String)> {
 }
 
 fn key_name(k: &PropertyKey) -> String {
-    match k {
-        PropertyKey::StaticIdentifier(i) => i.name.to_string(),
-        PropertyKey::StringLiteral(s) => s.value.as_str().unwrap_or("").to_owned(),
-        _ => String::new(),
-    }
+    k.literal_name()
+        .map(|name| name.display().to_string())
+        .unwrap_or_default()
 }
 
 fn type_name(t: Type) -> &'static str {

@@ -27,6 +27,13 @@ pub(crate) fn unsupported_colour(data: &[u8], index: u32, glyph: u32) -> Option<
         .then_some("CBDT")
 }
 
+impl Painter {
+    /// Check what actually registered, including system families when device fonts are enabled.
+    pub fn has_fonts(&mut self) -> bool {
+        self.fonts.collection.family_names().next().is_some()
+    }
+}
+
 /// One `@font-face`: where its bytes are, and how the stage names it.
 #[derive(Debug, Clone)]
 pub struct Face {

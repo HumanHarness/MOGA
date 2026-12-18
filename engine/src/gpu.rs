@@ -3282,7 +3282,12 @@ pub async fn device(
             apply_limit_buckets: false,
         })
         .await
-        .map_err(|e| format!("no GPU adapter: {e}"))?;
+        .map_err(|e| {
+            let message = format!("no GPU adapter: {e}");
+            #[cfg(target_os = "linux")]
+            let message = format!("{message}. For CPU rendering install the lavapipe Vulkan driver (Debian/Ubuntu: sudo apt install mesa-vulkan-drivers).");
+            message
+        })?;
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor {
             label: Some("moga-gpu"),
