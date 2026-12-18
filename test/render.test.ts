@@ -103,7 +103,7 @@ test('an encoder that stops fails the render at once with what it said, not afte
   );
   const PATH = process.env.PATH;
   process.env.PATH = `${bin}${path.delimiter}${PATH}`;
-  const t0 = Date.now();
+  const t0 = performance.now();
   try {
     await assert.rejects(
       run('render', { composition: 'teaser', from: 0, to: 2, out: 'out/refused.mp4' }),
@@ -112,7 +112,7 @@ test('an encoder that stops fails the render at once with what it said, not afte
   } finally {
     process.env.PATH = PATH;
   }
-  assert.ok(Date.now() - t0 < 30_000, `failed after ${Date.now() - t0} ms`);
+  assert.ok(performance.now() - t0 < 30_000, `failed after ${performance.now() - t0} ms`);
   assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'out/refused.mp4')));
 });
 
