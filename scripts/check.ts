@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { changedFiles, reaches, reachesUi, SKIP } from './changes.ts';
 import { PROJECTS, reached } from './scene-ci.ts';
+import { parallelChecks, testGroups, runChecks, type CheckLane } from './check-plan.ts';
 import { remaining, retryFiles } from './check-report.ts';
 import { testArgs, testFiles } from './tests.ts';
 
@@ -23,16 +24,17 @@ const all = process.argv.includes('--all');
 const files = all ? null : changedFiles();
 const scenes = files ? reached(files) : PROJECTS;
 const render = reaches(files, SKIP.render);
+const parallel = parallelChecks(os.availableParallelism(), Math.min(os.totalmem(), process.constrainedMemory() || Infinity));
+const groups = testGroups(testFiles('fast'), testFiles('render'), parallel);
 const MIN = 60_000;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-check-'));
 
-/** A package script of node tests (scripts/tests.ts and its list in test/lists/), split into node's flags and its test
- * files. */
-function testScript(script: string): { flags: string[]; files: string[] } {
-  const list = ({ test: 'fast', 'test:render': 'render' } as const)[script as 'test' | 'test:render'];
-  if (!list) throw new Error(`check: ${script} is not a test list`);
-  const files = testFiles(list);
-  const workers = Math.min(list === 'fast' ? 6 : 3, Math.max(1, os.availableParallelism() - 1));
+type Suite = keyof typeof groups;
+function testScript(script: Suite): { flags: string[]; files: string[] } {
+  const list = script === 'fast' || script === 'walk' ? 'fast' : 'render';
+  const files = groups[script];
+  const budget = { fast: groups.walk.length ? 5 : 6, walk: 1, pixels: 1, render: groups.pixels.length ? 2 : 3 };
+  const workers = Math.min(budget[script], Math.max(1, os.availableParallelism() - 1));
   return { flags: [...testArgs(list, []), `--test-concurrency=${workers}`], files };
 }
 
@@ -49,21 +51,20 @@ function testCmd(t: { flags: string[] }, files: string[], report: string): strin
   ];
 }
 
-type Step = { name: string; cmd: string[]; run: boolean; why?: string; limit: number; tests?: string };
+type Step = { lane?: CheckLane; name: string; cmd: string[]; run: boolean; why?: string; limit: number; tests?: Suite };
+function suite(name: string, tests: Suite, run: boolean, why: string, minutes: number): Step[] {
+  return groups[tests].length ? [{ name, lane: tests, cmd: [], tests, run, why, limit: minutes * MIN }] : [];
+}
+const fastChecks = [reaches(files, SKIP.test), 'only docs, Markdown at the top, hooks or workflows changed', 10] as const;
+const renderChecks = [render, 'no change reaches the render tests', 15] as const;
 const steps: Step[] = [
   // the TSX format's Wasm the tests and types read (engine/format/dist), built again when engine/format changed since: a hash when not
   { name: 'format Wasm', cmd: ['node', 'scripts/format-wasm.ts'], run: true, limit: 10 * MIN },
   { name: 'format', cmd: ['pnpm', 'fmt:check'], run: true, limit: 5 * MIN },
   { name: 'lint', cmd: ['pnpm', 'lint'], run: true, limit: 5 * MIN },
   { name: 'types', cmd: ['pnpm', 'typecheck'], run: true, limit: 5 * MIN },
-  {
-    name: 'tests',
-    cmd: [],
-    tests: 'test',
-    run: reaches(files, SKIP.test),
-    why: 'only docs, Markdown at the top, hooks or workflows changed',
-    limit: 10 * MIN,
-  },
+  ...suite('tests', 'fast', ...fastChecks),
+  ...suite('key walk', 'walk', ...fastChecks),
   // a first download of Chromium on a slow network takes a while
   { name: 'doctor', cmd: ['node', 'cli/moga.ts', 'doctor', '--fix'], run: render || scenes.length > 0, why: 'nothing renders', limit: 15 * MIN },
   // A TSX composition is drawn only by moga-gpu (#1497), and MCP converts the project it opens to TSX, so what renders
@@ -76,18 +77,15 @@ const steps: Step[] = [
     why: 'nothing renders',
     limit: 20 * MIN,
   },
-  {
-    name: 'render tests',
-    cmd: [],
-    tests: 'test:render',
-    run: render,
-    why: 'no change reaches the render tests',
-    limit: 15 * MIN,
-  },
+  ...suite('render tests', 'render', ...renderChecks),
+  ...suite('pixel tests', 'pixels', ...renderChecks),
+  // Start scenes as the key walk frees a worker. Bound concurrent browsers
+  // while render tests and UI checks may still be active.
   // scene-ci.ts limits each project and runs a failed one again itself
   {
     name: 'scene CI',
-    cmd: ['node', 'scripts/scene-ci.ts', ...(all ? ['--all'] : [])],
+    lane: 'walk',
+    cmd: ['node', 'scripts/scene-ci.ts', ...(parallel && render ? ['--jobs', '2'] : []), ...(all ? ['--all'] : [])],
     run: scenes.length > 0,
     why: 'no change reaches an example project',
     limit: 20 * MIN,
@@ -96,6 +94,7 @@ const steps: Step[] = [
   // work on every move, memory that climbs) before they reach a PR
   {
     name: 'UI perf',
+    lane: 'ui',
     cmd: ['pnpm', 'ui:check', '--steps', all ? '400' : '80'],
     run: reachesUi(files),
     why: 'no change reaches the Studio or the web version',
@@ -154,11 +153,12 @@ function run(cmd: string[], limit: number, progress?: string): Promise<{ code: n
 let interrupted = false;
 const t0 = Date.now();
 const done: string[] = [];
-for (const s of steps) {
+async function check(s: Step) {
   if (!s.run) {
     done.push(`  – ${s.name.padEnd(13)} skipped: ${s.why}`);
-    continue;
+    return 0;
   }
+  console.log('check: starting ' + s.name);
   const t = Date.now();
   let r: { code: number; timedOut: boolean };
   let note = '';
@@ -166,7 +166,7 @@ for (const s of steps) {
   else {
     const ts = testScript(s.tests);
     const first = path.join(scratch, `${s.tests}-1.json`);
-    r = await run(testCmd(ts, ts.files, first), s.limit, s.tests === 'test' ? first : undefined);
+    r = await run(testCmd(ts, ts.files, first), s.limit, s.tests === 'fast' ? first : undefined);
     const pending = r.timedOut || interrupted ? [] : retryFiles(first, ts.files, r.code);
     if (pending.length) {
       const which = pending.length === ts.files.length ? 'the whole suite' : pending.join(', ');
@@ -188,13 +188,16 @@ for (const s of steps) {
   }
   const secs = ((Date.now() - t) / 1000).toFixed(1);
   done.push(`  ${r.code === 0 ? '✓' : '✗'} ${s.name.padEnd(13)} ${secs}s${r.timedOut ? ` timed out (killed)` : ''}${note}`);
-  if (r.code !== 0) {
-    console.log(`\ncheck: ${s.name} ${r.timedOut ? `timed out after ${secs}s, killed` : 'failed'}\n${done.join('\n')}`);
-    fs.rmSync(scratch, { recursive: true, force: true });
-    process.exit(r.code);
-  }
+  return r.code;
 }
-fs.rmSync(scratch, { recursive: true, force: true });
-console.log(
-  `\ncheck: passed in ${((Date.now() - t0) / 1000).toFixed(1)}s${files ? ` (${files.length} files changed since the branch this grew from, scripts/changes.ts localBase)` : ''}\n${done.join('\n')}`,
-);
+
+try {
+  const code = await runChecks(steps, parallel, check, () => interrupted);
+  const seconds = ((Date.now() - t0) / 1000).toFixed(1);
+  console.log(
+    `\ncheck: ${code ? 'failed' : 'passed'} in ${seconds}s${files ? ` (${files.length} files changed since the branch this grew from, scripts/changes.ts localBase)` : ''}\n${done.join('\n')}`,
+  );
+  process.exitCode = code;
+} finally {
+  fs.rmSync(scratch, { recursive: true, force: true });
+}
