@@ -658,16 +658,12 @@ impl Renderer {
         let (mut boxes, mut paths, mut layers) = (vec![], vec![], vec![]);
         // the frame's colour tables go after its path segments, in the same buffer (a stage has only four storage
         // buffers everywhere), one after another (rgb, red fastest); each starts where its entries do
-        let tables = !prims.luts.is_empty() || !prims.gradients.is_empty();
-        let mut table: Vec<[f32; 4]> = if tables {
-            prims.segments.clone()
-        } else {
-            vec![]
-        };
+        let mut table = std::borrow::Cow::Borrowed(prims.segments.as_slice());
         let luts: Vec<(usize, &crate::media::Cube)> = prims
             .luts
             .iter()
             .map(|c| {
+                let table = table.to_mut();
                 let at = table.len();
                 table.extend(c.data.iter().map(|[r, g, b]| [*r, *g, *b, 0.0]));
                 (at, &**c)
@@ -679,6 +675,7 @@ impl Renderer {
             .gradients
             .iter()
             .map(|g| {
+                let table = table.to_mut();
                 let at = table.len();
                 let k = g.from_px.as_coeffs().map(|v| v as f32);
                 table.push([g.radial as u32 as f32, g.stops.len() as f32, 0.0, 0.0]);
@@ -741,16 +738,36 @@ impl Renderer {
                     let inv = b.transform.inverse();
                     let k = b.transform.as_coeffs();
                     let scale = (k[0] * k[3] - k[1] * k[2]).abs().sqrt().max(1e-6);
-                    // the box and a pixel around it, in frame pixels
-                    let rect = b
-                        .transform
-                        .transform_rect_bbox(kurbo::Rect::new(
-                            0.0,
-                            0.0,
-                            b.size[0] as f64,
-                            b.size[1] as f64,
-                        ))
-                        .inflate(1.0, 1.0);
+                    let face = kurbo::Rect::new(0.0, 0.0, b.size[0] as f64, b.size[1] as f64);
+                    let mut rect = b.transform.transform_rect_bbox(face);
+                    let mut ranges = [0.0; 4];
+                    if let Some(shadows) = &b.shadows {
+                        // Two vec4s per shadow, outer first. Keep the same four storage buffers
+                        // as a plain box and grow the enclosing layer before it is cropped.
+                        let table = table.to_mut();
+                        let start = table.len();
+                        let mut split = start;
+                        for shadow in shadows.iter() {
+                            let [x, y] = shadow.offset;
+                            if !shadow.inset {
+                                let spread = shadow.spread as f64;
+                                let shape = face.inflate(spread, spread);
+                                if shape.width() <= 0.0 || shape.height() <= 0.0 {
+                                    continue;
+                                }
+                                // CSS blur radius is twice sigma. Include the tail out to four sigma.
+                                let reach = 2.0 * shadow.blur as f64;
+                                let area = shape.inflate(reach, reach)
+                                    + kurbo::Vec2::new(x as f64, y as f64);
+                                rect = rect.union(b.transform.transform_rect_bbox(area));
+                                split += 2;
+                            }
+                            table.push([x, y, shadow.blur, shadow.spread]);
+                            table.push(ink(shadow.color));
+                        }
+                        ranges = [start as f32, split as f32, table.len() as f32, 0.0];
+                    }
+                    let rect = rect.inflate(1.0, 1.0);
                     let (i, t) = coeffs(inv);
                     add(&mut passes, Kind::Box, boxes.len() as u32);
                     let bounds = clamp_bounds(
@@ -766,22 +783,14 @@ impl Renderer {
                     boxes.push(BoxData {
                         inv: i,
                         inv_t: [t[0], t[1], (1.0 / scale) as f32, b.opacity],
-                        bounds: clamp_bounds(
-                            [
-                                rect.x0.floor() as f32,
-                                rect.y0.floor() as f32,
-                                rect.x1.ceil() as f32,
-                                rect.y1.ceil() as f32,
-                            ],
-                            full,
-                        ),
+                        bounds,
                         size: [b.size[0], b.size[1], b.radius, b.border],
                         fill: ink(b.fill),
                         stroke: ink(b.stroke),
                         paints: [paint(b.paint), paint(b.stroke_paint), 0.0, 0.0],
                         // a box draws no picture: its uv holds each corner's radius
                         uv: b.corners.unwrap_or([b.radius; 4]),
-                        uv_t: [0.0; 4],
+                        uv_t: ranges,
                         dest: [0.0; 4],
                     });
                 }
@@ -1209,7 +1218,7 @@ impl Renderer {
             bytemuck::cast_slice(&view_data),
             bytemuck::cast_slice(&boxes),
             bytemuck::cast_slice(&paths),
-            bytemuck::cast_slice(if tables { &table } else { &prims.segments }),
+            bytemuck::cast_slice(&table),
             bytemuck::cast_slice(&layers),
         ];
         let mut grown = self.group.is_none();

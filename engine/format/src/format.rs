@@ -593,6 +593,7 @@ pub struct Node {
     pub memo: Memo,
 }
 
+mod box_shadow;
 mod camera_path;
 mod cameras;
 mod controls;
@@ -1996,6 +1997,7 @@ pub enum Value {
     Path(Arc<BezPath>, u64),
     /// points in space, x y z (z 0 when left out)
     Points(Arc<Vec<[f64; 3]>>),
+    BoxShadow(Arc<[crate::paint::BoxShadow]>),
     Dash(Arc<[f64]>),
     Taper(Arc<Taper>),
     Attractor {
@@ -3757,6 +3759,7 @@ pub enum Type {
     Points,
     LineCap,
     LineJoin,
+    BoxShadow,
     Dash,
     Taper,
     Attractor,
@@ -3947,6 +3950,7 @@ const RECT: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
+    p("boxShadow", Type::BoxShadow, false, None),
     CORNERS[0],
     CORNERS[1],
     CORNERS[2],
@@ -4192,6 +4196,7 @@ const ROW: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
+    p("boxShadow", Type::BoxShadow, false, None),
     CORNERS[0],
     CORNERS[1],
     CORNERS[2],
@@ -7414,6 +7419,20 @@ impl Compiler<'_, '_> {
                 self.type_error(span, spec, el, &format!("\"{v}\""));
                 None
             }
+            Type::BoxShadow => match crate::paint::BoxShadow::parse(v) {
+                Ok(list) => Some(Param::Fixed(Value::BoxShadow(list.into()))),
+                Err(reason) => {
+                    self.error(
+                        "bad-box-shadow",
+                        reason,
+                        span,
+                        Some(el),
+                        Some(spec.name),
+                        Some("boxShadow=\"0 8px 16px #0003, inset 0 1px 2px #fff\"".into()),
+                    );
+                    None
+                }
+            },
             Type::Color if spec.gradient && crate::paint::Gradient::is_gradient(v) => {
                 self.gradient(v, span, spec, el)?;
                 Some(Param::Fixed(Value::Str(v.to_owned())))
@@ -10441,6 +10460,7 @@ fn type_name(t: Type) -> &'static str {
         Type::LineCap => "butt, round or square",
         Type::LineJoin => "miter, round or bevel",
         Type::Dash => "list of finite, non-negative lengths",
+        Type::BoxShadow => "box shadow string",
         Type::Taper => "stroke taper object",
         Type::Attractor => "a point { x, y, strength }",
         Type::Points => "a list of points, [x, y] or [x, y, z]",
@@ -13496,6 +13516,7 @@ impl Node {
                     h: self.num("h", t, 100.0),
                     radius: self.num("radius", t, 0.0),
                     corners: self.corners(t),
+                    shadows: self.shadows(),
                     fill: self.color("fill", t),
                     stroke: None,
                     stroke_width: 0.0,
@@ -13561,17 +13582,7 @@ impl Node {
             | Kind::Xor
             | Kind::Outline
             | Kind::Trim => {
-                items.push(Item::Geometry {
-                    place,
-                    path: self.geometry(t, cx.paths).0,
-                    taper: match self.prop("taper") {
-                        Some(Param::Fixed(Value::Taper(t))) if t.active() => Some(t.clone()),
-                        _ => None,
-                    },
-                    fill: self.color("fill", t),
-                    stroke: self.color("stroke", t),
-                    style: self.stroke_style(t),
-                });
+                self.draw_path(place, t, cx, items);
             }
             Kind::Image => items.push(Item::Image {
                 place,
@@ -13681,6 +13692,10 @@ impl Node {
                     self.num("originX", t, 0.5) * w,
                     self.num("originY", t, 0.5) * h,
                 );
+                let shadows = self.shadows();
+                let clip = self.bool("clip");
+                let child_clip = clip && shadows.is_some();
+                let radii = || self.corners(t).unwrap_or([self.num("radius", t, 0.0); 4]);
                 items.push(Item::Push {
                     matrix: [
                         c * kx,
@@ -13691,10 +13706,8 @@ impl Node {
                         place.y + oy - h / 2.0 - (s * kx * ox + c * ky * oy),
                     ],
                     opacity: place.opacity,
-                    clip: self.bool("clip").then_some([w, h]),
-                    corners: self
-                        .bool("clip")
-                        .then(|| self.corners(t).unwrap_or([self.num("radius", t, 0.0); 4])),
+                    clip: (clip && !child_clip).then_some([w, h]),
+                    corners: (clip && !child_clip).then(radii),
                     grade: None,
                     blend: Default::default(),
                     blend_space: None,
@@ -13706,7 +13719,7 @@ impl Node {
                     displace: None,
                 });
                 let (fill, stroke) = (self.color("fill", t), self.color("stroke", t));
-                if fill.is_some() || stroke.is_some() {
+                if fill.is_some() || stroke.is_some() || shadows.is_some() {
                     items.push(Item::Box {
                         place: crate::scene::Place {
                             x: w / 2.0,
@@ -13723,10 +13736,14 @@ impl Node {
                         h,
                         radius: self.num("radius", t, 0.0),
                         corners: self.corners(t),
+                        shadows,
                         fill,
                         stroke,
                         stroke_width: self.num("strokeWidth", t, 0.0),
                     });
+                }
+                if child_clip {
+                    items.push(box_shadow::layer(1.0, Some(([w, h], radii()))));
                 }
                 for (ch, [dx, dy]) in slots {
                     let at = At {
@@ -13737,6 +13754,9 @@ impl Node {
                         ..t
                     };
                     contents(std::slice::from_ref(ch), at, false, cx, items);
+                }
+                if child_clip {
+                    items.push(Item::Pop);
                 }
                 items.push(Item::Pop);
             }

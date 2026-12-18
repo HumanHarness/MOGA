@@ -125,6 +125,24 @@ Every drawn element also takes `start` and `duration`, the placement above and t
 | `Html`                            | `src` (a page), `w`, `h`, `param:<name>` for each value the page declares                                                                                                                      |
 | `Grade`, `Blur`, `Glow`, `Shadow` | effects: in a `<Layer>`, see below                                                                                                                                                             |
 
+### Card shadows
+
+Set `boxShadow` on a `Rect` or the backplate of a `Row` or `Column`. The shadow follows the rounded corners and
+transform without changing the space the card takes in layout.
+
+```tsx
+<Rect id="card" x={320} y={160} w={240} h={140} radius={24} fill="#ddd" boxShadow="0 12px 24px 0 rgba(0,0,0,0.2), inset 0 2px 4px 1px rgba(0,0,0,0.3)" />
+```
+
+Write a fixed string with x and y offsets, optional blur and optional spread in local pixels (`px` or bare numbers).
+Blur and spread default to zero. Blur must be non-negative. A positive spread grows the shadow and a negative one
+shrinks it. The CSS colour defaults to black. Separate shadows with commas, frontmost first on each side.
+
+Outer shadows stop at the card edge, even with a transparent fill. `inset` shades the inside over the fill and under
+the stroke and children. Card opacity applies once to the result. A layout's own `clip` clips its children and an
+ancestor's clip cuts off the whole card, including its shadow. Omit `boxShadow` or set it to `"none"` to turn it off.
+Keep using `<Shadow>` in a `<Layer>` for the silhouette of everything drawn in the layer.
+
 ### Shape strokes
 
 On `Rect`, `Ellipse`, `Polygon`, `Star`, `Path` and the result of `Morph`, `Outline`, `Trim`, `Union`, `Intersect`, `Subtract` or `Xor`, set `stroke` and `strokeWidth` on the element that draws the outline.
