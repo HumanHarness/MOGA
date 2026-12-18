@@ -5,8 +5,8 @@
 // composition here (TSX_EXCHANGE, which the operation registry gives it).
 import fs from 'node:fs';
 import path from 'node:path';
-import { printTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
-import { valueOf } from '../core/tsx-values.ts';
+import { printTree, type TsxTree } from '../core/tsx-tree.ts';
+import { mediaNamed } from '../core/tsx-values.ts';
 import type { Origin } from '../core/types.ts';
 import { head } from './history.ts';
 import { idOf } from './projects.ts';
@@ -69,18 +69,7 @@ function closure(dir: string, name: string) {
       else if (/^compositions\/[^/]+\.tsx$/.test(im.rel) && fs.existsSync(im.abs)) visit(im.rel, [...up, rel]);
       else files.add(im.rel);
     }
-    const walk = (els: TsxEl[]) => {
-      for (const e of els) {
-        for (const src of Object.values(e.attrs)) {
-          const v = valueOf(src);
-          if (v.kind !== 'text' || v.text.includes('://') || v.text.includes('..')) continue;
-          const m = v.text.replace(/^\//, '');
-          if (m.startsWith('media/') && fs.statSync(path.join(dir, m), { throwIfNoEntry: false })?.isFile()) media.add(m);
-        }
-        walk(e.children);
-      }
-    };
-    walk(r.tree.root);
+    for (const m of mediaNamed(r.tree.root)) if (fs.statSync(path.join(dir, m), { throwIfNoEntry: false })?.isFile()) media.add(m);
     comps.push(r);
   };
   visit(fileOf(name), []);
