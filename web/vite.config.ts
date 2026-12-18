@@ -104,7 +104,7 @@ function prebuiltDeckStage(): Plugin {
 
 // ops/render.ts, ops/chromium.ts, ops/ffmpeg.ts and agent/engines.ts start Chromium, ffmpeg and agent processes, ops/media-read.ts
 // runs ffprobe and ffmpeg, ops/sheet.ts tiles stills with ffmpeg, ops/webp.ts and ops/jpeg.ts read their WebAssembly
-// from disk, and the speech model's files and runtime (ops/speech/files.ts, runtime.ts) live in the MOGA home and Node;
+// from disk, ops/speech-job.ts starts a process to transcribe in, and the speech model's files and runtime (ops/speech/files.ts, runtime.ts) live in the MOGA home and Node;
 // the tab has its own versions
 function tabModules(): Plugin {
   const swap: Record<string, string> = {
@@ -117,6 +117,7 @@ function tabModules(): Plugin {
     [path.join(repo, 'ops/webp.ts')]: path.join(web, 'src/webp.ts'),
     [path.join(repo, 'ops/jpeg.ts')]: path.join(web, 'src/jpeg.ts'),
     [path.join(repo, 'ops/sheet.ts')]: path.join(web, 'src/sheet.ts'),
+    [path.join(repo, 'ops/speech-job.ts')]: path.join(web, 'src/speech-job.ts'),
     [path.join(repo, 'ops/speech/files.ts')]: path.join(web, 'src/speech-files.ts'),
     [path.join(repo, 'ops/speech/runtime.ts')]: path.join(web, 'src/speech-runtime.ts'),
   };
