@@ -2180,7 +2180,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('lint', {
     fr: 'FR3',
     description:
-      'Lint a composition or an asset: data rules (tokens, timeline, beat grid, springs settling, dead holds, reading time) and, unless render=false, render rules in light and dark (safe area, overflow, overlap, contrast). Every issue carries a fix hint.',
+      'Check a TSX composition for compiler diagnostics and project rules in lint/rules.json. Set render=true to sample configured frame bounds. Review items need verification. JSON compositions and assets use data and render rules. Issues include fixes.',
     positional: ['composition'],
     run: async (ctx, i) => {
       needTarget(i);

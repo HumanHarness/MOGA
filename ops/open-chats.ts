@@ -1,3 +1,4 @@
+import { changedRules } from './tsx-rules.ts';
 // A project's conversations as MOGA opens them: their agent's file writes are checked as MOGA's operations check
 // theirs, against what the compiler refuses in a composition written and the feedback and refs a write names
 // (agent/turn.ts WriteChecks). The conversations do not import the compiler or the registry's refs (those depend on
@@ -14,13 +15,14 @@ export function openChats(project: Project, repo = REPO): Chats {
 }
 
 /** The compile errors of the TSX composition at `p` (compositions/<name>.tsx in the project, relative or absolute), as
- * lines an agent acts on; '' when it compiles or the path is no such composition. A conversation's file write answers
+ * lines an agent acts on, followed on success by any project rule changes. A conversation's file write answers
  * with them so the agent fixes the composition in its next step. */
-export async function compileNote(dir: string, p: string): Promise<string> {
+export async function compileNote(dir: string, p: string, before?: string): Promise<string> {
   const rel = path.relative(dir, path.resolve(dir, p)).split(path.sep).join('/');
-  if (!/^compositions\/[^/]+\.tsx$/.test(rel)) return '';
+  if (rel.startsWith('../') || path.isAbsolute(rel)) return '';
+  if (!/^compositions\/[^/]+\.tsx$/.test(rel)) return changedRules(dir, [rel], before);
   const errors = (await compileTsx(dir, rel)).diagnostics.filter((d) => d.severity === 'error');
-  if (!errors.length) return '';
+  if (!errors.length) return changedRules(dir, [rel], before);
   const lines = errors.slice(0, 5).map((d) => `- line ${d.line}, column ${d.column}: ${d.message}${d.expected ? ` (write: ${d.expected})` : ''}`);
   const more = errors.length > 5 ? `\n- and ${errors.length - 5} more` : '';
   return `${rel} was written but does not compile; fix:\n${lines.join('\n')}${more}`;

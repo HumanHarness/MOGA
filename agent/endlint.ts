@@ -6,7 +6,7 @@ const rec = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (
 
 /** Operations that change a composition: a turn that ran one is linted at its end. */
 export const EDITS =
-  /^(edit_elements|link_value|set_|patch_|put_composition|add_|new_composition|move_|look_at|stagger_|nest_|use_template|restore|undo|redo|remove)/;
+  /^(edit_elements|link_value|set_|patch_|put_composition|add_|new_composition|move_|look_at|stagger_|nest_|use_template|restore|undo|redo|remove|cut$|split_element$|slip_elements$|separate_audio$|convert_text$|bake_control$)/;
 /** A call that can finish the request with its reply (REPLY in toolset.ts): an operation that changes a composition,
  * or a write of the agent's file tools (the composition's file, issue #1856). */
 export const endsWith = (name: string) => EDITS.test(name) || /^(write|edit)$/.test(name);
@@ -43,9 +43,11 @@ export function touch(touched: Touched, name: string, input: unknown): boolean {
     touched.set(c, null);
     return true;
   }
-  const c = rec(input).composition;
+  const args = rec(input);
+  const c = args.composition ?? (typeof args.path === 'string' ? /^compositions\/([^/]+)\.tsx$/.exec(args.path)?.[1] : undefined);
   if (!EDITS.test(name) || typeof c !== 'string') return false;
-  const ls = layersOf(name, input);
+  const ls = /^(cut|split_element|separate_audio|nest_elements|slip_elements|bake_control|convert_text)$/.test(name) ? null : layersOf(name, input);
+  if (name === 'nest_elements' && typeof args.name === 'string') touched.set(args.name, null);
   const had = touched.get(c);
   touched.set(c, had === null || ls === null ? null : new Set([...(had ?? []), ...ls]));
   return true;
@@ -58,8 +60,11 @@ export async function lintReport(call: (name: string, input: unknown) => Promise
     const r = await call('lint', { composition, render: true }).catch(() => undefined);
     let issues: Issue[] = [];
     try {
-      issues = (JSON.parse(r?.text ?? '{}').issues ?? []) as Issue[];
+      const checked = JSON.parse(r?.text ?? 'null');
+      if (!checked || !Array.isArray(checked.issues)) throw Error('missing lint results');
+      issues = checked.issues;
     } catch {
+      out.push('Lint unavailable on ' + composition + '. Check manually before claiming it passed.');
       continue;
     }
     const at = (x: Issue) => x.element ?? x.layer;
