@@ -11,6 +11,7 @@
 // The app that shows the stage sets how loud it is heard (its listening volume, host.ts "volume"): one gain every sound
 // goes through on its way out, so muting or turning it down changes nothing a render mixes.
 import { gainAt, type Sound } from '../core/types.ts';
+import type { SoundMaster } from '../core/sound-track.ts';
 import { playStream, SoundStream, type ReadFrames, type StreamMeta } from './sound-stream.ts';
 
 /** One sound on the play clock (seconds since it started at the playhead): from `start`, `skip` seconds into its file,
@@ -184,7 +185,39 @@ export class Sounds {
     this.mixer?.clear();
   }
 
-  async start(list: Sound[], from: number, at?: number): Promise<(() => number) | null> {
+  /** The composition's master (its gain, then its true-peak limiter) between the sounds and the listening volume, and
+   * the master it was made for. */
+  private master: { key: string; input: AudioNode } | null = null;
+
+  /** Where the sounds go in `ctx`: through `master` as an export applies it, then the listening volume. The browser
+   * holds the ceiling with its own compressor as a limiter (3 ms attack, 100 ms release, as the export's), which
+   * holds the sample peak rather than the true peak; the export's limiter is exact (engine/src/loudness.rs). */
+  private into(ctx: AudioContext, out: GainNode, master: SoundMaster): AudioNode {
+    const key = JSON.stringify([master.gain ?? 0, master.truePeak ?? null]);
+    if (this.master?.key === key) return this.master.input;
+    this.master?.input.disconnect();
+    let input: AudioNode = out;
+    if (master.truePeak !== undefined) {
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = master.truePeak;
+      limiter.knee.value = 0;
+      limiter.ratio.value = 20;
+      limiter.attack.value = 0.003;
+      limiter.release.value = 0.1;
+      limiter.connect(out);
+      input = limiter;
+    }
+    if (master.gain) {
+      const gain = ctx.createGain();
+      gain.gain.value = Math.pow(10, master.gain / 20);
+      gain.connect(input);
+      input = gain;
+    }
+    this.master = { key, input };
+    return input;
+  }
+
+  async start(list: Sound[], from: number, at?: number, master: SoundMaster = {}): Promise<(() => number) | null> {
     const generation = this.generation;
     if (!list.length) return null;
     if (typeof AudioContext === 'undefined') return this.hand(list, from);
@@ -196,7 +229,7 @@ export class Sounds {
       this.out.connect(ctx.destination);
       outs.add(this.out);
     }
-    const out = this.out;
+    const out = this.into(ctx, this.out, master);
     await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 300))]);
     if (generation !== this.generation) return null;
     if (ctx.state !== 'running') return this.hand(list, from);

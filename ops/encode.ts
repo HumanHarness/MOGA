@@ -59,14 +59,6 @@ export const LOUDNESS_PRESETS = {
   atsc: { loudness: -24, truePeak: -2 },
 } as const;
 export type LoudnessPreset = keyof typeof LOUDNESS_PRESETS;
-/** Sound encoded at this many kbps or fewer peaks higher once decoded: its ceiling is a dB lower (Spotify keeps 1 dB
- * of headroom for lossy encodings). */
-export const LOW_KBPS = 128;
-/** The ceiling a master's `truePeak` comes to in sound encoded at `kbps`. */
-export function ceilingAt(truePeak: number, kbps: number): number {
-  return kbps <= LOW_KBPS ? truePeak - 1 : truePeak;
-}
-
 export const ENCODE_DEFAULTS = {
   final: { codec: 'h264', crf: 18, preset: 'veryfast', keyframe: 2, audio: 192 },
   draft: { codec: 'h264', crf: 26, preset: 'ultrafast', keyframe: 2, audio: 128 },

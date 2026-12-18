@@ -156,3 +156,35 @@ export type Loudness = {
   maxShortTerm: number | null;
   silent: boolean;
 };
+
+/** Sound encoded at this many kbps or fewer peaks higher once decoded: its ceiling is a dB lower (Spotify keeps 1 dB
+ * of headroom for lossy encodings). */
+export const LOW_KBPS = 128;
+/** The ceiling a master's `truePeak` comes to in sound encoded at `kbps`. */
+export function ceilingAt(truePeak: number, kbps: number): number {
+  return kbps <= LOW_KBPS ? truePeak - 1 : truePeak;
+}
+
+/** What a mix came to: its loudness after its master, and the deepest its limiter went (dB, 0 when it never acted). */
+export type Mixed = { loudness: Loudness; limited: number };
+/** A render's sound as its answer tells it: the mix's loudness, with a warning when its true peak passes 0 dBTP. */
+export type SoundReport = Mixed & { warning?: string };
+
+/** The report of a mix written, its numbers to a tenth. */
+export function soundReport(m: Mixed | undefined): SoundReport | undefined {
+  if (!m) return undefined;
+  const r1 = (v: number | null) => (v === null ? null : Math.round(v * 10) / 10);
+  const l = m.loudness;
+  const loudness: Loudness = {
+    ...l,
+    integrated: r1(l.integrated),
+    range: r1(l.range) ?? 0,
+    truePeak: r1(l.truePeak),
+    maxMomentary: r1(l.maxMomentary),
+    maxShortTerm: r1(l.maxShortTerm),
+  };
+  const out: SoundReport = { loudness, limited: Math.round(m.limited * 10) / 10 };
+  if ((l.truePeak ?? -Infinity) > 0)
+    out.warning = `the sound's true peak is ${l.truePeak!.toFixed(1)} dBTP, over 0: it clips once decoded. Bring it down with normalize_loudness (a truePeak ceiling), or lower the loudest sounds' volume.`;
+  return out;
+}

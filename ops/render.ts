@@ -23,8 +23,8 @@ import { ffmpeg } from './ffmpeg.ts';
 // the contact sheet and look's sheet (the tab's are web/src/sheet.ts)
 import { contactSheet, type Still } from './sheet.ts';
 export { contactSheet, lookSheet, type Still } from './sheet.ts';
-import { mixSounds, soundReport } from './sound-mix.ts';
-import type { SoundReport } from './sound-mix.ts';
+import { mixSounds } from './sound-mix.ts';
+import { soundReport, type SoundReport } from '../core/sound-track.ts';
 import { ENCODE_DEFAULTS, encodeArgs, frameCrop, pixelFormat, rateArg, type Crop, type Encode } from './encode.ts';
 import { checkGrading, launchChromium } from './chromium.ts';
 import { drained, JobRunner, leasePages, RenderError, roomFor, within, type Progress } from './render-jobs.ts';

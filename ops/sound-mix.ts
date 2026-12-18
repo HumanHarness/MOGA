@@ -8,8 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import type { Sound } from '../core/types.ts';
-import type { Loudness, SoundMaster } from '../core/sound-track.ts';
-import { ceilingAt } from './encode.ts';
+import { ceilingAt, type Loudness, type Mixed, type SoundMaster } from '../core/sound-track.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { engineBinary } from './engine-render.ts';
 import { CHANNELS, RATE, conformSound } from './sound-conform.ts';
@@ -40,30 +39,6 @@ export function hasSound(f: string): boolean {
     heard.set(key, v);
   }
   return v;
-}
-
-/** What a mix came to: its loudness after its master, and the deepest its limiter went (dB, 0 when it never acted). */
-export type Mixed = { loudness: Loudness; limited: number };
-/** A render's sound as its answer tells it: the mix's loudness, with a warning when its true peak passes 0 dBTP. */
-export type SoundReport = Mixed & { warning?: string };
-
-/** The report of a mix written, its numbers to a tenth. */
-export function soundReport(m: Mixed | undefined): SoundReport | undefined {
-  if (!m) return undefined;
-  const r1 = (v: number | null) => (v === null ? null : Math.round(v * 10) / 10);
-  const l = m.loudness;
-  const loudness: Loudness = {
-    ...l,
-    integrated: r1(l.integrated),
-    range: r1(l.range) ?? 0,
-    truePeak: r1(l.truePeak),
-    maxMomentary: r1(l.maxMomentary),
-    maxShortTerm: r1(l.maxShortTerm),
-  };
-  const out: SoundReport = { loudness, limited: Math.round(m.limited * 10) / 10 };
-  if ((l.truePeak ?? -Infinity) > 0)
-    out.warning = `the sound's true peak is ${l.truePeak!.toFixed(1)} dBTP, over 0: it clips once decoded. Bring it down with normalize_loudness (a truePeak ceiling), or lower the loudest sounds' volume.`;
-  return out;
 }
 
 /** The composition's sounds, mixed under a rendered stretch [from, from + len) seconds of the video (AAC; Opus in a WebM),

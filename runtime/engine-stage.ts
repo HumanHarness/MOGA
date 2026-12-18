@@ -7,6 +7,7 @@
 // `hit` (a marquee or lasso), `drawn` and `near`, each in the DOM stage's words (runtime/host.ts); `solo` draws only
 // the elements named, or leaves those hidden out.
 import type { Sound } from '../core/types.ts';
+import type { SoundMaster } from '../core/sound-track.ts';
 import { setVolume } from './sound.ts';
 import { comparisonSound } from './compare-sound.ts';
 import { engineMixer } from './engine-sound.ts';
@@ -306,7 +307,7 @@ async function load(m: Msg) {
   if (!got) return;
   const meta = (await e.ask<Meta>({ op: 'meta' })).answer;
   // its sound track as the engine places it, what an export mixes (engine/format/src/sounds.rs)
-  const track = (await e.ask<{ sounds: Sound[] } | null>({ op: 'sounds' })).answer;
+  const track = (await e.ask<{ sounds: Sound[]; master?: SoundMaster } | null>({ op: 'sounds' })).answer;
   if (gen !== loadGen) return;
   width = meta.width;
   height = meta.height;
@@ -319,7 +320,7 @@ async function load(m: Msg) {
   reply({
     type: 'loaded',
     engine: true,
-    hasSound: comparison.load(track?.sounds),
+    hasSound: comparison.load(track?.sounds, false, track?.master),
     version: m.version,
     branch: m.branch,
     duration,
