@@ -120,3 +120,71 @@ fn an_unchecked_interval_is_only_a_possible_loss_and_a_proven_cut_takes_priority
     assert_eq!(both.len(), 1);
     assert!(both[0].1.contains("truncated") && both[0].1.contains("frame 90"));
 }
+
+fn keyed(rate: &str) -> Output {
+    let out = compile(&format!(
+        r##"export default (
+          <Composition id="r" width={{640}} height={{360}} fps={{30}} duration={{3}}>
+            <Layer id="f">
+              <Emitter id="e" rate={{{rate}}} life={{10}} seed={{7}} speed={{100}} />
+              <Rect id="dot" w={{4}} h={{4}} fill="#fff" />
+              <Instances id="copies" in={{ref("e")}} of={{ref("dot")}} />
+              <Draw id="draw" in={{[ref("copies")]}} />
+              <Output id="out" in={{ref("draw")}} />
+            </Layer>
+          </Composition>
+        );"##
+    ));
+    assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+    out
+}
+
+fn born(out: &Output, t: f64) -> Vec<f64> {
+    // the layer's Instances holds the emitter it copies at
+    let emitter: &Node = &out.comp.as_ref().unwrap().nodes[0].children[0].children[0];
+    particles(emitter, At { t, ..At::default() }, &PathCache::default())
+        .iter()
+        .map(|p| t - p.age)
+        .collect()
+}
+
+/// A keyed rate is a count per second that changes: the births by time t are its integral, so a rate rising from 0 to
+/// 200 over half a second has born 50 by then and 150 a second in, the first ones late and sparse, the later ones
+/// dense, the same whichever frame is asked first.
+#[test]
+fn a_keyed_rate_gives_birth_as_it_changes() {
+    let out = keyed(r#"[{ at: 0, value: 0 }, { at: 0.5, value: 200, ease: "linear" }]"#);
+    assert!(born(&out, 0.).is_empty());
+    // N(0.25) = 12.5: births 0 to 12
+    let early = born(&out, 0.25);
+    assert_eq!(early.len(), 13);
+    let at_one = born(&out, 1.);
+    assert_eq!(at_one.len(), 150);
+    // N(t) = 200 t² below 0.5 s: birth n comes at √(n / 200)
+    for (n, b) in at_one.iter().enumerate().take(50) {
+        let exact = (n as f64 / 200.).sqrt();
+        assert!((b - exact).abs() < 2e-3, "birth {n} at {b}, not {exact}");
+    }
+    // past the ramp, one every 1/200 s
+    assert!((at_one[149] - at_one[148] - 0.005).abs() < 1e-6);
+    // asked again, after a later time, or fresh: the same births
+    assert_eq!(born(&out, 0.25), early);
+    let fresh = keyed(r#"[{ at: 0, value: 0 }, { at: 0.5, value: 200, ease: "linear" }]"#);
+    assert_eq!(born(&fresh, 1.), at_one);
+    assert_eq!(born(&fresh, 0.25), early);
+}
+
+/// A rate keyed to one value gives the births a fixed rate gives, and an expression is read over time as keys are.
+#[test]
+fn a_constant_keyed_rate_matches_a_fixed_one() {
+    let fixed = born(&keyed("30"), 2.);
+    let keys = born(&keyed("[{ at: 0, value: 30 }, { at: 2, value: 30 }]"), 2.);
+    let expr = born(&keyed("(t) => 30"), 2.);
+    assert_eq!(fixed.len(), 61);
+    // the fixed rate counts the birth on this very frame; a changing one once N passes it
+    assert_eq!(keys.len(), 60);
+    assert_eq!(expr.len(), 60);
+    for (a, b) in fixed.iter().zip(&keys) {
+        assert!((a - b).abs() < 1e-9, "{a} {b}");
+    }
+}

@@ -1937,6 +1937,9 @@ pub struct Memo(
     std::sync::OnceLock<u64>,
     /// Arc lengths of an unchanging guide in its own coordinates.
     std::sync::OnceLock<Box<Flat>>,
+    /// An `<Emitter>`'s births so far under a keyed `rate`: how many were born by each step of its own time
+    /// (`particle_limit::Births`), grown as later times are asked for
+    std::sync::Mutex<Arc<Vec<f64>>>,
 );
 
 /// A name's bit in `Memo`'s sketch of an element's prop names.
@@ -4304,7 +4307,8 @@ const GLOW: &[Spec] = &[
     p("color", Type::Color, false, None),
     p("opacity", Type::Number, true, Some((0.0, 1.0))),
 ];
-/// particles born and sent out (`seed` an integer, not keyed; `rate` read where it starts)
+/// particles born and sent out (`seed` an integer, not keyed; `rate` births a second, keyed or not: births follow
+/// its running total, `particle_limit::Births`)
 const EMITTER: &[Spec] = &[
     p("rate", Type::Number, true, Some((0.0, 10000.0))),
     p("seed", Type::Number, false, None),
@@ -14220,7 +14224,7 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
     let Some(window) = particle_limit::Window::new(emitter, t) else {
         return vec![];
     };
-    let rate = window.rate;
+    let births = &window.births;
     let seed = window.seed;
     let rand = |n, k| particle_forces::draw(seed, n, k);
     let forces = particle_forces::Forces::new(points, t, gravity, drag);
@@ -14233,7 +14237,7 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
     let mut from = from;
     let mut out = vec![];
     for n in window.candidates() {
-        let born = n as f64 / rate;
+        let born = births.born(n);
         let at = At { t: born, ..t };
         let life = particle_forces::life(emitter, at, seed, n);
         let age = t.t - born;
@@ -14308,7 +14312,7 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
         wind::apply(
             points,
             t,
-            rate,
+            births,
             drag,
             &mut out,
             record.then_some(&mut history),
@@ -14316,7 +14320,7 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
     }
     if let Some(forces) = forces {
         for (p, launch) in out.iter_mut().zip(launches) {
-            forces.apply(p, launch, seed, rate, &history);
+            forces.apply(p, launch, seed, births, &history);
         }
     }
     out
@@ -14326,6 +14330,7 @@ mod wind {
     //! A horizontal force shared by the living particles. Integrate one trajectory over their lifetimes, then
     //! subtract the part each one missed. Work is linear in steps plus particles, even for a dense emitter.
 
+    use super::particle_limit::Births;
     use super::{At, Node, Particle};
     use crate::time::{TICKS, ticks};
     use std::cell::Cell;
@@ -14425,8 +14430,8 @@ mod wind {
     }
 
     /// A particle first feels the wind on the first whole step after (or at) its birth.
-    fn born(index: usize, rate: f64) -> i64 {
-        let birth = ticks(index as f64 / rate);
+    fn born(index: usize, births: &Births) -> i64 {
+        let birth = ticks(births.born(index));
         birth / STEP + i64::from(birth % STEP != 0)
     }
 
@@ -14453,7 +14458,7 @@ mod wind {
     pub(super) fn apply(
         solver: &Node,
         at: At,
-        rate: f64,
+        births: &Births,
         drag: f64,
         particles: &mut [Particle],
         mut history: Option<&mut History>,
@@ -14462,7 +14467,7 @@ mod wind {
             return;
         };
         let end = ticks(at.t) / STEP;
-        let first_step = born(first.index, rate);
+        let first_step = born(first.index, births);
         if end <= first_step {
             return;
         }
@@ -14478,7 +14483,7 @@ mod wind {
             h.origin = origin;
             h.states.push(state);
         }
-        let mut births = Vec::with_capacity(particles.len());
+        let mut starts = Vec::with_capacity(particles.len());
         let mut advance = |until: i64| {
             while step < until {
                 let a = solver.num(
@@ -14498,12 +14503,12 @@ mod wind {
             state
         };
         for p in particles.iter() {
-            let start = born(p.index, rate).min(end);
-            births.push((start, advance(start)));
+            let start = born(p.index, births).min(end);
+            starts.push((start, advance(start)));
         }
         let now = advance(end);
         TRACK.set(track);
-        for (p, (start, birth)) in particles.iter_mut().zip(births) {
+        for (p, (start, birth)) in particles.iter_mut().zip(starts) {
             if now.last_gust.is_some_and(|last| last >= start) {
                 // The trajectory before birth contributes its existing displacement plus the distance its
                 // velocity would have covered under drag, without any further wind. Remove both.
