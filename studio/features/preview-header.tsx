@@ -13,6 +13,7 @@ import { PanelHeader } from '../ui/panel';
 import { PREVIEW } from '../panels';
 import { ExportButton, ExportProgress } from './export';
 import { PreviewQuality, PreviewMotion, PreviewRatio } from './preview-quality-menu';
+import { hasMonitorView, MonitorView } from './monitor-view';
 import { CompareScope, comparing } from './compare';
 import { CheckCount } from './inbox';
 import { StageRefresh } from './stage-refresh';
@@ -118,6 +119,12 @@ export function Toolbar(props: { still: () => boolean }) {
           when: frame,
           render: () => <PreviewQuality />,
           compact: { width: 32, render: () => <PreviewQuality compact /> },
+        },
+        {
+          priority: 12,
+          when: () => frame() && hasMonitorView(),
+          render: () => <MonitorView />,
+          compact: { width: 32, render: () => <MonitorView compact /> },
         },
         { priority: 9, when: frame, render: () => <PreviewMotion /> },
         { priority: 8, when: () => frame() && !!previewFormat(), render: () => <PreviewRatio /> },

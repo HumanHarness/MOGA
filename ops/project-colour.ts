@@ -17,6 +17,8 @@ import { bundle, configFile, inputLook, inspectBundle, workingSpaces, type Bundl
 import { configSpaceOf } from './input-look.ts';
 import { mediaTable } from './media-ids.ts';
 import { tsxFiles } from './tsx-files.ts';
+import { coded } from '../core/error-code.ts';
+import { brokenViewSelections, clearMonitorView } from './colour-views.ts';
 import { exclusive } from './history.ts';
 import type { Project } from './project.ts';
 import { relPath } from './rel.ts';
@@ -50,7 +52,7 @@ const faultOf = (e: unknown): ColourConfigFault => {
 export async function projectColour(p: Project, bring?: (rel: string) => Promise<unknown>): Promise<ProjectColour> {
   const s = colourSetting(p);
   if (!s) return { mode: 'built-in' };
-  const base = { mode: 'config' as const, config: s.config, working: s.working };
+  const base = { mode: 'config' as const, config: s.config, working: s.working, ...(s.delivery ? { delivery: s.delivery } : {}) };
   let b: Bundle;
   try {
     const dir = path.posix.dirname(s.config);
@@ -123,14 +125,14 @@ export async function setProjectColour(p: Project, i: ColourChoice): Promise<Pro
   if (i.config !== undefined) throw new Error('set_project_colour takes a config or its files, not both');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-colour-'));
   try {
-    return await choose(p, { config: received(tmp, i.files, i.name), working: i.working });
+    return await choose(p, { config: received(tmp, i.files, i.name), working: i.working, release: i.release });
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
 /** What set_project_colour takes: a config by its path, or its folder's files sent whole (from a browser). */
-export type ColourChoice = { config?: string; working?: string; files?: { path: string; data: string }[]; name?: string };
+export type ColourChoice = { config?: string; working?: string; files?: { path: string; data: string }[]; name?: string; release?: boolean };
 
 /** A folder's files sent whole, written under `tmp` in a folder of its name: its config file. Only a config's own
  * formats, each inside the folder. */
@@ -150,7 +152,7 @@ function received(tmp: string, files: { path: string; data: string }[], name = '
   return path.join(dir, config);
 }
 
-async function choose(p: Project, i: { config?: string; working?: string }): Promise<ProjectColour> {
+async function choose(p: Project, i: { config?: string; working?: string; release?: boolean }): Promise<ProjectColour> {
   const was = colourSetting(p);
   if (i.config === undefined && i.working === undefined) throw new Error('set_project_colour needs a config, a working space, or both');
   if (i.config === undefined && !was)
@@ -168,15 +170,28 @@ async function choose(p: Project, i: { config?: string; working?: string }): Pro
   }
   // every file and layer read in one of the config's spaces still finds it in the new config, before anything is
   // written (docs/decisions/colour.md#input-space)
-  const broken: ConfigSelection[] = [];
+  const orphaned: ConfigSelection[] = [];
   for (const sel of configSelections(p)) {
     const why = await inputLook(b, sel.space, working.name, 2).then(
       () => undefined,
       (e: Error) => e.message,
     );
-    if (why) broken.push({ ...sel, why });
+    if (why) orphaned.push({ ...sel, why });
   }
-  if (broken.length) throw selectionsBroken(broken, 'the new configuration cannot read them');
+  if (orphaned.length) throw selectionsBroken(orphaned, 'the new configuration cannot read them');
+  // the choices that depend on the config (docs/decisions/colour.md#views): the delivery view is the project's, so
+  // replacing the config under it is refused unless released; this device's monitor view just goes back to the default
+  const broken = await brokenViewSelections(p, b, working.name);
+  const delivery = broken.find((x) => x.selection === 'delivery');
+  if (delivery && !i.release)
+    throw Object.assign(
+      coded(
+        'colour/breaks_delivery',
+        { display: delivery.display, view: delivery.view },
+        `this would break the project's delivery view (${delivery.display} / ${delivery.view}: ${delivery.why}): choose another with set_delivery_view first, or pass release: true to go back to MOGA's own output`,
+      ),
+      { selections: broken },
+    );
   const files = new Map<string, Buffer>([[path.basename(source), Buffer.from(b.config)]]);
   let at = 0;
   b.paths.forEach((rel, n) => {
@@ -202,10 +217,12 @@ async function choose(p: Project, i: { config?: string; working?: string }): Pro
     }
     const f = path.join(p.dir, 'moga.json');
     const m = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {};
-    const colour: ProjectColourSetting = { config, working: working.name, fromBt709: working.fromEngine };
+    const keep = was?.delivery && !delivery ? { delivery: was.delivery } : {};
+    const colour: ProjectColourSetting = { config, working: working.name, fromBt709: working.fromEngine, ...keep };
     writeFileAtomic(f, JSON.stringify({ ...m, colour }, null, 2) + '\n');
     if (was && path.posix.dirname(was.config) !== path.posix.dirname(config)) removeCopy(p, was.config);
-    return projectColour(p);
+    if (broken.some((x) => x.selection === 'monitor')) clearMonitorView(p);
+    return { ...(await projectColour(p)), ...(broken.length ? { released: broken } : {}) };
   });
 }
 
@@ -222,6 +239,7 @@ export async function resetProjectColour(p: Project): Promise<ProjectColour> {
     const { colour: _, ...m } = JSON.parse(fs.readFileSync(f, 'utf8'));
     writeFileAtomic(f, JSON.stringify(m, null, 2) + '\n');
     removeCopy(p, was.config);
+    clearMonitorView(p);
     return { mode: 'built-in' as const };
   });
 }

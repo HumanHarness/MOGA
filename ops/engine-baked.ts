@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { bakeBudget, PAGE_FRAME_BUDGET, TAB_BUDGET } from './disk-budget.ts';
+import { bakeBudget, noteHeld, PAGE_FRAME_BUDGET, TAB_BUDGET, within } from './disk-budget.ts';
 
 export const BAKED_ENGINE = path.join('out', 'baked', 'engine');
 /** Which baked frames: the engine preview's whole frames, or `<Html>` pages' own. */
@@ -48,7 +48,9 @@ export function putBakedFrame(projectDir: string, name: string, bytes: Uint8Arra
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.part`;
   fs.writeFileSync(tmp, bytes);
   fs.renameSync(tmp, file);
-  pruneBakedFrames(projectDir, budgetOf(kind, inTab), kind);
+  const out = path.join(projectDir, 'out');
+  const as = kind === 'engine' ? 'baked' : 'pages';
+  noteHeld(out, as, pruneBakedFrames(projectDir, within(out, as, budgetOf(kind, inTab)), kind).bytes);
 }
 
 /** Removes the frames written longest ago until their folder is within `budget`, then to a fifth under it. */

@@ -9,10 +9,15 @@
 //   (MOGA_FRAME_CACHE_MB sets it);
 // - out/covers/: the covers cards show (ops/covers.ts), whole and shrunk, 1 % of the disk, 256 MiB–2 GiB
 //   (MOGA_COVER_CACHE_MB sets it).
+// Together they keep within one total, 15 % of the disk, 8–80 GiB (MOGA_CACHE_TOTAL_MB sets it; #2105,
+// docs/decisions/resources.md#disk): each cache's budget is its own share, or less when the caches kept before it
+// (KEEP_ORDER: what is dearest to make again, and what playback reads, first) already take the rest of the total, so
+// the cheapest to make again gives back first.
 // The whole disk, not what is free, so a cache never shrinks from its own growth. Several processes share a project's
 // caches (the Studio, each agent's MCP server, the CLI), so a file used in the last IN_USE_MS is in use whoever used it:
 // none ever goes, and a temporary file is removed only once the process writing it is gone (leftBehind).
 import fs from 'node:fs';
+import path from 'node:path';
 
 export const MIB = 2 ** 20;
 export const GIB = 2 ** 30;
@@ -52,6 +57,42 @@ export const renderFrameBudget = (dir: string) => diskShare(dir, 0.05, 2 * GIB, 
 
 /** The bytes out/covers/ may take on the disk holding `dir`: 1 % of it, 256 MiB–2 GiB. */
 export const coverBudget = (dir: string) => diskShare(dir, 0.01, 256 * MIB, 2 * GIB, 'MOGA_COVER_CACHE_MB');
+
+/** The bytes all of a project's caches may take together on the disk holding `dir`: 15 % of it, 8–80 GiB. */
+export const cacheTotal = (dir: string) => diskShare(dir, 0.15, 8 * GIB, 80 * GIB, 'MOGA_CACHE_TOTAL_MB');
+
+/** A project's caches, by the folder under out/ each keeps. */
+export type CacheKind = 'footage' | 'baked' | 'pages' | 'frames' | 'covers';
+/** Which cache keeps its room first when the total runs short, and so which lets go first (the last): the footage's
+ * stills and proxies take a decoder and minutes to make again and playback reads them (class `ahead`), then the
+ * preview's baked frames and pages' frames (`ahead`), then the frames renders painted and the covers (`later`), the
+ * cheapest to make again. */
+export const KEEP_ORDER: readonly CacheKind[] = ['footage', 'baked', 'pages', 'frames', 'covers'];
+/** What a cache keeps however full the others are: one stretch of work, so it never makes again what it just made. */
+const FLOOR = 256 * MIB;
+
+/** What each project's caches hold, by its out/ folder, as their last sweep in this process counted it. */
+const held = new Map<string, Map<CacheKind, number>>();
+const outOf = (dir: string) => path.resolve(dir);
+
+/** A cache of the project whose out/ folder is `out` holds `bytes` now (after a sweep counted it). */
+export function noteHeld(out: string, kind: CacheKind, bytes: number): void {
+  const at = outOf(out);
+  const m = held.get(at) ?? new Map<CacheKind, number>();
+  held.set(at, m);
+  m.set(kind, Math.max(0, bytes));
+}
+
+/** The budget a cache keeps to: `own` (its share of the disk), or what the total leaves once the caches kept before it
+ * take theirs, never under FLOOR (or `own` when that is smaller). */
+export function within(out: string, kind: CacheKind, own: number, total = cacheTotal(out)): number {
+  const m = held.get(outOf(out));
+  const before = KEEP_ORDER.slice(0, KEEP_ORDER.indexOf(kind)).reduce((n, k) => n + (m?.get(k) ?? 0), 0);
+  return Math.max(Math.min(own, FLOOR), Math.min(own, total - before));
+}
+
+/** Forgets what the caches were counted to hold (tests). */
+export const forgetHeld = () => held.clear();
 
 /** A temporary file with no process to finish it (a crash, a kill): one whose name carries its writer's pid
  * (`<name>.<pid>.<n>.part`, `.tmp`, `.part-<pid>.mp4`) once that process is gone, one with none once untouched for an hour. */

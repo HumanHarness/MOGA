@@ -12,6 +12,8 @@ mod programs;
 mod programs_tests;
 mod targets;
 #[cfg(all(test, not(target_arch = "wasm32")))]
+mod view_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod working_tests;
 pub use observe::Observation;
 use targets::{Slot, Surface, Target, VIEW_STRIDE};
@@ -365,6 +367,11 @@ pub struct Renderer {
     group: Option<wgpu::BindGroup>,
     /// OpenColorIO conversions' programs, bound with the frame (`programs`)
     programs: programs::Programs,
+    /// where the display view's program starts (docs/decisions/colour.md#views): run once on the finished frame by
+    /// the present pass in place of the output transform, so what leaves is that display's code values
+    view: Option<u32>,
+    /// the RGBA16F target `draw_working` presents a frame through the view into, kept between frames of a size
+    viewed: Option<wgpu::Texture>,
     /// `<Shader>`s' pipelines by their WGSL, and the layout of the uniform block each reads
     shader_pipes: HashMap<u64, wgpu::RenderPipeline>,
     shader_group: wgpu::BindGroupLayout,
@@ -394,6 +401,20 @@ impl Renderer {
     /// with (`ocio.wgsl` `ocio_run`): added the first time it is asked for, then kept for the renderer's life.
     pub fn colour_program(&mut self, program: &crate::ocio::Program) -> u32 {
         self.programs.start(&self.device, &self.queue, program)
+    }
+
+    /// The display view frames leave through (docs/decisions/colour.md#views), or None for the output transform of
+    /// section 2. `program` converts the working space to the display's code values (moga-format
+    /// `Config::view_processor`); the present pass runs it once on the finished frame, straight colour, alpha kept,
+    /// and writes the codes as they are, and [`Renderer::draw_working`] hands the encoder those codes.
+    pub fn set_view(&mut self, program: Option<&crate::ocio::Program>) {
+        self.view = program.map(|p| self.colour_program(p));
+    }
+
+    /// True when frames leave as a display view's code values rather than through [`Renderer::output`]'s transform:
+    /// an encoder takes them as they are (`encode::Convert::new` `encoded`).
+    pub fn delivers_codes(&self) -> bool {
+        self.view.is_some()
     }
 
     /// A renderer whose frames go out in `output`, the format of a window's surface (Bgra8Unorm on most), rather than
@@ -652,6 +673,8 @@ impl Renderer {
             buffers: Default::default(),
             group: None,
             programs,
+            view: None,
+            viewed: None,
             shader_pipes: HashMap::new(),
             shader_group,
             shader_vs,
@@ -715,7 +738,22 @@ impl Renderer {
 
     /// Submits the frame without presenting it. The handle shares the renderer's linear, premultiplied
     /// texture. Submit its conversion before drawing the next frame into the same texture.
+    /// With a display view (`set_view`), the frame is presented through it into an RGBA16F texture of its own first,
+    /// which is handed over instead: the view's code values, premultiplied.
     pub fn draw_working(&mut self, prims: &Prims) -> wgpu::Texture {
+        if self.view.is_some() {
+            let (w, h) = (prims.width, prims.height);
+            let fits = self
+                .viewed
+                .as_ref()
+                .is_some_and(|t| t.width() == w && t.height() == h);
+            if !fits {
+                self.viewed = Some(self.texture(w, h, wgpu::TextureFormat::Rgba16Float));
+            }
+            let t = self.viewed.clone().unwrap();
+            self.draw_into(prims, Some(&t.create_view(&Default::default())));
+            return t;
+        }
         self.draw_into(prims, None);
         self.stack[&Target::frame(prims.width, prims.height).slot]
             .view

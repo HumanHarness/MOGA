@@ -1644,6 +1644,10 @@ impl Decoder for Clip {
         self.seat.as_ref().map(|_| "mediafoundation-hw")
     }
 
+    fn gives_up_on_jumps(&self) -> bool {
+        self.seat.is_none()
+    }
+
     fn cancel_with(&mut self, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
         self.stop.set(stop);
     }
@@ -1652,7 +1656,8 @@ impl Decoder for Clip {
         let index = index.min(self.timing.times.len() - 1);
         match self.read(index) {
             Ok(Some(p)) => return Ok(p),
-            Err(e) if self.seat.is_none() => return Err(e),
+            // given up, not failed: the clip keeps its place on the GPU
+            Err(e) if self.seat.is_none() || e.cancelled() => return Err(e),
             // the GPU did not take the clip, or failed on it: on in software, from this frame
             _ => self.leave_gpu()?,
         }
@@ -2014,6 +2019,34 @@ mod tests {
             on_gpu.then_some("mediafoundation-hw"),
             "still on the GPU after the seeks"
         );
+        drop((hw, sw));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A frame given up for a jump is no failure of the GPU's: the clip stays on it and shows the right frames after.
+    #[test]
+    fn a_clip_given_up_mid_decode_stays_on_the_gpu() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        if !decodes_h264(1280, 720) {
+            eprintln!("no H.264 decoder on this GPU: nothing to stay on");
+            return;
+        }
+        let (dir, path) = test_clip("given-up", "1280x720", "2");
+        let mut hw = open_video(&path, None, true, false).unwrap();
+        let mut sw = open_video(&path, None, false, false).unwrap();
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        hw.cancel_with(stop.clone());
+        hw.frame(5).unwrap();
+        for i in [40, 6, 59, 10] {
+            stop.store(true, Ordering::Relaxed);
+            assert!(hw.frame(i).err().is_some_and(|e| e.cancelled()));
+            assert_eq!(hw.backend(), Some("mediafoundation-hw"), "given up at {i}");
+            stop.store(false, Ordering::Relaxed);
+            let (a, b) = (hw.frame(i).unwrap(), sw.frame(i).unwrap());
+            let db = psnr(&a.packed(), &b.packed());
+            assert!(db > 50.0, "frame {i}: {db:.1} dB");
+            assert_eq!(hw.backend(), Some("mediafoundation-hw"), "after {i}");
+        }
         drop((hw, sw));
         let _ = std::fs::remove_dir_all(&dir);
     }
