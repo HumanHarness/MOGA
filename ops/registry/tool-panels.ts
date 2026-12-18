@@ -1,6 +1,4 @@
-import { findElement } from '../../core/tsx-attr.ts';
-import { mappedTime } from '../../core/tool-panel.ts';
-import { sourceOf } from '../../core/tsx-values.ts';
+import { bakeExpressionPlan, bakePlan } from './bake-control.ts';
 import { consoleLayout, consolePlan, consoleSets, originOf } from '../../core/tool-console.ts';
 import { hasMidi, timed } from '../../core/tool-sources.ts';
 import { musicOf, sourcePoints, type MidiEvent, type AudioSamples } from '../../core/tool-sources.ts';
@@ -12,7 +10,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { control, inlineTarget, gestureSets, PANEL_FILE, pullBack, target, type Gesture, type PadTarget, type ToolPanel } from '../../core/tool-panel.ts';
 import { exclusive } from '../history.ts';
 import { heard, mayWrite } from '../live-sync.ts';
-import { compileTsx, controlTracks } from '../tsx-compile.ts';
+import { compileTsx } from '../tsx-compile.ts';
 import { readTsx, writeTsxAttrs, prepareTsxAttrs } from '../tsx-nodes.ts';
 import { atomicWrites, writeFileAtomic } from '../write-atomic.ts';
 import type { Operation } from '../operation.ts';
@@ -156,51 +154,40 @@ const bakeInputs = {
   path: pathInput,
   element: { type: 'string', minLength: 1, description: 'The id of the Null holding the control value.' },
   control: controlIndex,
+  perFrame: { type: 'boolean', description: 'Keep one hold per active frame, including repeats.' },
+  tolerances: {
+    type: 'object',
+    minProperties: 1,
+    additionalProperties: { type: 'number', minimum: 0 },
+    description: 'Optional maximum absolute error per attribute in its own units, e.g. {"y":0.25,"scaleY":0.002}. Omitted or zero keeps exact holds.',
+  },
 };
-async function bakePlan(dir: string, input: { path: string; element: string; control: number; before?: string }) {
-  const { path: file, element, control } = input;
-  const { text, tree } = readTsx(dir, file);
-  const before = snapshot(file, text, JSON.stringify([element, control]));
-  if (input.before !== undefined && input.before !== before) throw Error('Control target changed');
-  if (inlineTarget(file, tree, element, control)?.binding?.owner === undefined) throw Error('Choose an independent composition or layer control');
-  const { fps, tracks } = await controlTracks(dir, file, element, text);
-  if (!tracks.length) throw Error('No linked expressions to bake');
-  // Compiler paths omit the composition id. The editor accepts both forms and
-  // gives a full path priority, so qualify before looking up or writing a node.
-  const root = tree.root[0]!;
-  const seen = new Set<string>();
-  for (const track of tracks) {
-    const found = findElement(tree, root.id + '/' + track.element);
-    if ('why' in found || found.path.slice(1).join('/') !== track.element || !Object.hasOwn(found.el.attrs, track.attr))
-      throw Error('Missing or ambiguous control destination');
-    const parent = root.children.find((e) => e.id === found.path[1]);
-    if (
-      !parent ||
-      (found.path.length !== 2 && !(found.path.length === 3 && parent.tag === 'Layer')) ||
-      [parent, found.el].some((e) => ['time', 'fps', 'speed', 'offset', 'start'].some((k) => e.attrs[k] !== undefined))
-    )
-      throw Error('Bake on the composition clock only');
-    const key = JSON.stringify([found.path, track.attr]);
-    if (seen.has(key)) throw Error('Ambiguous control destination');
-    seen.add(key);
-  }
-  return { text, before, tracks, fps, root: root.id };
-}
+
+const expressionInputs = {
+  path: pathInput,
+  element: { type: 'string', minLength: 1, description: 'The node holding the expression, as layer/node or its id.' },
+  attr: { type: 'string', minLength: 1, description: 'The numeric attribute written as an expression, e.g. y.' },
+  perFrame: { type: 'boolean', description: 'Keep one hold per active frame, including repeats.' },
+  tolerance: {
+    type: 'number',
+    exclusiveMinimum: 0,
+    description: 'Fit fewer keys within this maximum absolute error in the attribute’s own units, e.g. 0.25 for y. Omit for exact holds.',
+  },
+};
 
 export const TOOL_PANELS: Operation[] = [
   {
     name: 'control_bake_target',
     fr: 'FR6.3',
     description:
-      'Preview the attributes and key counts bake_control would replace. In TSX use a preceding <Null id="wind" value={0.5} /> and a meta.controls entry {"element":"wind","attr":"value","type":"slider","min":0,"max":1,"step":0.01,"scope":"composition"} or scope {"layer":"badge"}. Read it on nodes with w={t => 80 + 240 * prop("wind","value")}. Key or record only wind via apply_tool_gesture. Baking is optional.',
+      'Preview bake_control. Each target reports sample and key counts, maximum error and worst composition frame. Repeat the same options with before. In TSX use a preceding <Null id="wind" value={0.5} /> and a meta.controls entry {"element":"wind","attr":"value","type":"slider","min":0,"max":1,"step":0.01,"scope":"composition"} or scope {"layer":"badge"}. Read it on nodes with w={t => 80 + 240 * prop("wind","value")}. Key or record only wind via apply_tool_gesture. Baking is optional.',
     input: {
       type: 'object',
       required: ['path', 'element', 'control'],
       properties: bakeInputs,
     },
     async run({ project }, i) {
-      const { before, tracks, fps } = await bakePlan(project.dir, { path: i.path, element: i.element, control: i.control });
-      return { before, fps, targets: tracks.map(({ element, attr, values }) => ({ element, attr, keys: values.length })) };
+      return (await bakePlan(project.dir, { path: i.path, element: i.element, control: i.control, perFrame: i.perFrame, tolerances: i.tolerances })).preview;
     },
   },
   {
@@ -209,21 +196,43 @@ export const TOOL_PANELS: Operation[] = [
     mutates: true,
     destructive: true,
     description:
-      'Explicitly replace the linked expressions of one independent control with numeric keys, one per composition frame. Keep the input keys. Pass before from control_bake_target. One undo restores all links.',
+      'Replace linked expressions of one control with editable keys. Repeated holds collapse. Pass the options and before from control_bake_target. Checked on whole frames only. Input keys stay and one undo restores all links.',
     input: { type: 'object', required: ['path', 'element', 'control', 'before'], properties: { ...bakeInputs, before: revision } },
     async run({ project }, i) {
-      const { text, tracks, fps, root } = await bakePlan(project.dir, { path: i.path, element: i.element, control: i.control, before: i.before });
-      const sets = tracks.map(({ element, attr, values }) => ({
-        element: root + '/' + element,
-        attr,
-        value: sourceOf({
-          kind: 'keys',
-          numeric: true, // A stored time can round just below the frame. Interpolation would
-          // otherwise bleed the next sample into a hard cut at fractional fps.
-          stops: values.map((value, frame) => ({ at: mappedTime(frame / fps), value, ease: 'hold' })),
-        }),
-      }));
-      return applySets(project.dir, i.path, text, sets);
+      return (
+        await bakePlan(project.dir, { path: i.path, element: i.element, control: i.control, perFrame: i.perFrame, tolerances: i.tolerances, before: i.before })
+      ).write();
+    },
+  },
+  {
+    name: 'expression_bake_target',
+    fr: 'FR6.3',
+    description:
+      'Preview bake_expression for one numeric t => … expression, e.g. y={t => 500 + 100 * sin(t * 3)}: its layer’s active composition frames (first, sampled), key count, maximum error, worst frame and any fallback to exact holds. Writes nothing. Repeat the same options with before.',
+    input: { type: 'object', required: ['path', 'element', 'attr'], properties: expressionInputs },
+    async run({ project }, i) {
+      return (await bakeExpressionPlan(project.dir, { path: i.path, element: i.element, attr: i.attr, perFrame: i.perFrame, tolerance: i.tolerance })).preview;
+    },
+  },
+  {
+    name: 'bake_expression',
+    fr: 'FR6.3',
+    mutates: true,
+    destructive: true,
+    description:
+      'Replace one numeric expression with editable keys over its layer’s whole active window, sampled on whole composition frames and checked against the expression before writing. Other attributes reading the same inputs stay live. Pass the options and before from expression_bake_target. One undo restores the expression.',
+    input: { type: 'object', required: ['path', 'element', 'attr', 'before'], properties: { ...expressionInputs, before: revision } },
+    async run({ project }, i) {
+      return (
+        await bakeExpressionPlan(project.dir, {
+          path: i.path,
+          element: i.element,
+          attr: i.attr,
+          perFrame: i.perFrame,
+          tolerance: i.tolerance,
+          before: i.before,
+        })
+      ).write();
     },
   },
   {

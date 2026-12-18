@@ -28,12 +28,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:rail-timeline');
     await app.waitFor('id:timeline-head-row-camera', { timeout: 10000 });
     // the header is narrow beside the chat: the tools are in their panel
-    if (!app.shows('id:camera-tool-bar')) await app.press('id:preview-tools');
-    await app.waitFor('id:camera-tool-bar', { timeout: 3000 });
+    if (!app.shows('id:camera-motion-bar')) await app.press('id:preview-tools');
+    await app.waitFor('id:camera-motion-bar', { timeout: 3000 });
     await app.wait(400);
     await app.screenshot(out(`camera-tool-${colorScheme}`));
-    await app.press('id:camera-tool-orbit');
+    await app.press('id:camera-motion-orbit');
     await app.wait(300);
-    await app.screenshot(out(`camera-tool-orbit-${colorScheme}`));
-    expect(app.shows('id:camera-tool-pan')).toBe(true);
+    await app.screenshot(out(`camera-motion-orbit-${colorScheme}`));
+    expect(app.shows('id:camera-motion-pan')).toBe(true);
   }, 120000);

@@ -152,10 +152,10 @@ function whereWords(p: Participant): string {
 }
 
 /** The preview header's stack of the others on the project, and the list of them under it. Nothing when alone. */
-export function PresenceStack() {
+export function PresenceStack(props: { compact?: boolean }) {
   const open = signal(false);
-  const shown = () => others().slice(0, SHOWN);
-  const more = () => Math.max(0, others().length - SHOWN);
+  const shown = () => others().slice(0, props.compact ? 1 : SHOWN);
+  const more = () => Math.max(0, others().length - shown().length);
   return (
     <If when={others().length}>
       <Popover

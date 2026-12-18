@@ -135,7 +135,6 @@ test('the compact preview offers the pen without a camera', async () => {
   const app = await open('./pen-entry.tsx', { width: 400, height: 600, locale: 'zh-CN' });
   await app.waitFor('id:camera-tool-pen');
   await app.keyboard.press('f1');
-  await app.press('id:preview-tools');
   await app.waitFor('id:camera-tool-pen');
   await app.press('id:camera-tool-pen');
   await app.waitFor('id:pen-style');

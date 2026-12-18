@@ -63,6 +63,8 @@ export const historyInputs = {
       snapshots: { type: 'boolean', default: false },
       pending: { type: 'boolean', description: 'What agents changed that no one has looked at yet' },
       all: { type: 'boolean', description: 'With pending: batches already decided too' },
+      before: { type: 'string', description: 'List older versions, excluding this commit id' },
+      query: { type: 'string', description: 'Filter versions by id, message, snapshot name, operation or ISO date' },
       limit: { type: 'integer', minimum: 1, default: 50 },
     },
   },

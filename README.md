@@ -308,6 +308,10 @@ leave it on **Use original colours**. Importing the same file again preserves yo
 Automatic detection covers supported ARRI and Fujifilm MXF metadata and Sony S-Log3 metadata in MP4, MOV or M4V.
 When importing by path, keep Sony’s XML beside the video (for example, `C0765M01.XML` beside `C0765.MP4`).
 
+A video with no such metadata whose blacks are lifted and colours flat gets a notice that it looks like Log footage.
+Choose **Choose curve** to open the curves, the camera maker’s first when the file names it. Nothing is applied until
+you pick one. `moga colour_hint media/clip.mp4` gives the same answer and the measurements behind it.
+
 From the project directory, use the first command to apply Sony S-Log3 / S-Gamut3.Cine and the second to clear it.
 Replace `media/clip.mp4` with your file’s path and choose a [preset ID](core/colour-interpretations.json).
 

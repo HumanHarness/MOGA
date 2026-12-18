@@ -6,7 +6,10 @@ for (const tag of ['Rect', 'Ellipse', 'Polygon', 'Star']) {
     await app.waitFor('id:camera-tool-shape');
     if (tag === 'Rect') await app.keyboard.press('q');
     else {
-      await app.press('id:shape-menu');
+      await app.press('id:camera-tool-shape');
+      await app.waitFor('id:pen-style');
+      expect(app.shows('id:shape-Rect')).toBe(false);
+      await app.press('id:camera-tool-shape');
       await app.waitFor('id:shape-' + tag);
       if (tag === 'Star') await app.screenshot('../out/pen/shape-menu.png');
       await app.press('id:shape-' + tag);
@@ -67,9 +70,10 @@ test('compact shape menu draws a stroke-only ellipse by dragging', async () => {
   const app = await open('./pen-entry.tsx', { width: 400, height: 640, locale: 'zh-CN', colorScheme: 'dark' });
   await app.waitFor('id:camera-tool-shape');
   await app.keyboard.press('f1');
-  await app.press('id:preview-tools');
-  await app.waitFor('id:shape-menu');
-  await app.press('id:shape-menu');
+  await app.press('id:camera-tool-shape');
+  await app.waitFor('id:pen-style');
+  expect(app.shows('id:shape-Rect')).toBe(false);
+  await app.press('id:camera-tool-shape');
   await app.waitFor('id:shape-Ellipse');
   await app.press('id:shape-Ellipse');
   await app.waitFor('id:pen-style');
@@ -78,8 +82,7 @@ test('compact shape menu draws a stroke-only ellipse by dragging', async () => {
   await app.press('id:pen-fill-toggle');
   await app.waitUntil(() => !app.shows('id:pen-fill-color'));
   await app.keyboard.press('escape');
-  await app.keyboard.press('escape');
-  await app.waitUntil(() => !app.shows('id:preview-tools-panel'));
+
   await app.drag('id:drawing-frame', { x: 84, y: 60 });
   await app.wait(200);
   const writes = app.requests().filter((r) => r.url.endsWith('/write_tsx_nodes'));

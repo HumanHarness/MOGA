@@ -706,8 +706,9 @@ export function checkOrbit(server: string, colorScheme: 'dark' | 'light', reopen
         await shot('detail');
         return;
       }
-      if (!app.shows('id:camera-tool-bar')) await press('preview-tools');
-      await press('camera-tool-orbit');
+      if (!app.shows('id:camera-motion-bar')) await press('preview-tools');
+      await press('camera-motion-orbit');
+      await app.keyboard.press('escape');
       await app.drag('id:inspector', { x: 32, y: -16 });
       await app.wait(1200);
       await shot('drag');

@@ -5,13 +5,104 @@
 import { Scroll, signal, Text, View, windowSize, type JSX } from 'nsh';
 import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { Hint } from '../ui/button';
+import { Button, Hint } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { Picker } from '../ui/select';
 import { Segmented } from '../ui/tabs';
 import { proxySettings, restoreProxies } from './proxy';
 import { ProxyControls, proxyStatus } from './proxy-controls';
 import { MOTION_LEVELS, type Resolution, previewMotion, previewResolution, RESOLUTIONS, setPreviewMotion, setPreviewResolution } from './preview-quality';
+
+import { composition } from '../store';
+import { previewFormat } from './preview-format';
+import { openFormat } from './format';
+
+export function PreviewMotion() {
+  const open = signal(false);
+  return (
+    <Popover
+      open={open()}
+      onOpenChange={(e) => open.set(e.open)}
+      placement="bottom"
+      align="end"
+      offset={6}
+      popupClass="rounded-(--radius) bg-surface-container-highest p-(--space-3) shadow-lg"
+      trigger={
+        <View
+          class="h-8 flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-surface-container-high px-(--space-3) hover:bg-accent"
+          testID="preview-effect"
+          accessibilityLabel={tr('settings.motion')}
+          tooltip={<Hint off={open()}>{tr('settings.motion')}</Hint>}
+        >
+          <Text class="text-(length:--type-label-medium) text-foreground">{tr(`preview.motion.${previewMotion()}`)}</Text>
+          <Icon name="chevron-down" size={16} tone="muted-foreground" />
+        </View>
+      }
+    >
+      <Segmented
+        value={previewMotion()}
+        items={MOTION_LEVELS.map((value) => ({ value, label: tr(`preview.motion.${value}`) }))}
+        onChange={(v) => {
+          setPreviewMotion(v);
+          open.set(false);
+        }}
+        testID="preview-effect-level"
+      />
+    </Popover>
+  );
+}
+
+function ratio() {
+  const film = previewFormat();
+  if (!film) return '';
+  let a = film.width,
+    b = film.height;
+  while (b) [a, b] = [b, a % b];
+  return `${film.width / a}:${film.height / a}`;
+}
+
+export function PreviewRatio() {
+  const open = signal(false);
+  const dimensions = () => {
+    const f = previewFormat();
+    return f ? f.width + ' × ' + f.height : '';
+  };
+  return (
+    <If
+      when={!!composition()}
+      else={
+        <Popover
+          open={open()}
+          onOpenChange={(e) => open.set(e.open)}
+          placement="bottom"
+          align="end"
+          offset={6}
+          popupClass="rounded-(--radius) bg-surface-container-highest p-(--space-4) shadow-lg"
+          trigger={
+            <View
+              class="h-8 flex-row items-center rounded-(--radius-full) bg-surface-container-high px-(--space-3) hover:bg-accent"
+              testID="preview-ratio"
+              accessibilityLabel={tr('format.title') + ' · ' + dimensions() + ' · ' + ratio()}
+            >
+              <Text class="text-(length:--type-label-medium) text-foreground">{dimensions()}</Text>
+            </View>
+          }
+        >
+          <Text class="text-(length:--type-body-medium) text-foreground">{dimensions() + ' · ' + ratio()}</Text>
+        </Popover>
+      }
+    >
+      <Button
+        label={dimensions()}
+        accessibilityLabel={tr('format.title') + ' · ' + dimensions() + ' · ' + ratio()}
+        size="sm"
+        variant="tonal"
+        onPress={() => openFormat('edit')}
+        testID="preview-ratio"
+      />
+    </If>
+  );
+}
 
 function Section(props: { title: string; body: string; children: JSX.Element }) {
   return (
@@ -25,6 +116,7 @@ function Section(props: { title: string; body: string; children: JSX.Element }) 
 
 export function PreviewQuality(props: { compact?: boolean }) {
   const open = signal(false);
+  const resolution = () => (previewResolution() === 'full' ? tr('preview.resolution_short.full') : '1/' + 2 ** RESOLUTIONS.indexOf(previewResolution()));
   const changed = () => previewMotion() !== 'full' || previewResolution() !== 'full' || (proxySettings()?.mode ?? 'auto') !== 'auto';
   const hint = () => [tr('preview.quality'), proxyStatus()].filter(Boolean).join(' · ');
   return (
@@ -43,10 +135,20 @@ export function PreviewQuality(props: { compact?: boolean }) {
           testID="preview-quality"
           accessibilityLabel={hint()}
           tooltip={<Hint>{hint()}</Hint>}
-          class={`h-9 min-w-0 shrink flex-row items-center justify-center gap-(--space-2) rounded-(--radius-full) ${proxyStatus() ? 'px-(--space-3)' : 'w-9'} ${changed() ? 'bg-secondary-container' : 'bg-surface-container-high hover:bg-accent'}`}
+          class={`h-8 min-w-0 shrink flex-row items-center justify-center gap-(--space-2) rounded-(--radius-full) ${props.compact ? 'w-8' : 'px-(--space-3)'} ${changed() ? 'bg-secondary-container' : 'bg-surface-container-high hover:bg-accent'}`}
         >
-          <Icon name="gauge" size={20} tone={changed() ? 'on-secondary-container' : 'muted-foreground'} />
-          <If when={proxyStatus()}>
+          <If
+            when={props.compact}
+            else={
+              <>
+                <Text class="text-(length:--type-label-medium) font-medium text-foreground">{resolution()}</Text>
+                <Icon name="chevron-down" size={16} tone="muted-foreground" />
+              </>
+            }
+          >
+            <Icon name="gauge" size={16} tone={changed() ? 'on-secondary-container' : 'muted-foreground'} />
+          </If>
+          <If when={!props.compact && proxyStatus()}>
             <Text testID="proxy-status" class="min-w-0 shrink truncate tabular-nums text-(length:--type-label-medium) text-foreground">
               {proxyStatus(props.compact)}
             </Text>

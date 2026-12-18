@@ -40,6 +40,12 @@ test("an element's history lists only the versions that changed it, and it alone
   // the composition's own history has every change to it
   assert.equal((await run('history', { composition: 'teaser' })).filter((c: any) => c.op === 'put_composition').length, 3);
 
+  const page = { composition: 'teaser', before: mine[0].id, limit: 1 };
+  assert.equal((await run('history', page))[0].message, 'logo');
+  assert.deepEqual(await run('history', { ...page, element: 'headline' }), [mine[1]]);
+  assert.deepEqual(await run('history', { ...page, query: 'HEADLINE' }), [mine[1]]);
+  assert.deepEqual(await run('history', { ...page, before: mine[2].id }), []);
+
   // back to the first version of it: the logo changed in between stays
   await run('restore', { commit: mine[1].id, composition: 'teaser', element: 'headline' });
   assert.equal((await element('headline')).props.text, 'one');

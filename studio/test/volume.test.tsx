@@ -3,8 +3,8 @@
 // play) at the left, the clock, the volume chip
 // and the loop button at the right; in a stage narrower than the controls the right group wraps under, still inside it.
 // The volume chip shows how loud it is heard; dragged sideways it goes up to 150%, a tap mutes and a second plays at
-// 100% again, all remembered. In the header, up a level and the pick switches; in a narrow preview the switches fold
-// into one settings button that opens them in words. At a desktop's size, an iPad's (the preview beside the
+// 100% again, all remembered. The header keeps the hand visible and groups pick settings
+// under the settings button at every width. At a desktop's size, an iPad's (the preview beside the
 // conversation) and a narrow window's, light and dark.
 // nsh test --target web test/volume.test.tsx, against a seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
@@ -80,22 +80,16 @@ for (const [size, box] of Object.entries(SIZES))
       expect(label(app, 'volume')).toBe('音量 60%');
       expect(app.shows('id:volume >> text:60%')).toBe(true);
 
-      // the pick switches are in the header; a narrow one folds them into its settings button
       const header = app.layout('id:header-preview')!;
-      if (size === 'narrow') {
-        expect(app.shows('id:preview-tools-inline')).toBe(false);
-        await app.press('id:preview-tools');
-        await app.waitFor('id:preview-tools-panel', { timeout: 3000 });
-        expect(app.shows('id:pick-tool-lasso')).toBe(true);
-        await app.screenshot(out(`preview-tools-open-${size}-${colorScheme}`));
-        // the button shuts it again
-        await app.press('id:preview-tools');
-        await app.waitUntil(() => !app.shows('id:preview-tools-panel'), { timeout: 3000 });
-        await app.wait(500);
-      } else {
-        expect(app.shows('id:preview-tools-inline')).toBe(true);
-        expect(Math.abs(app.layout('id:pick-tool-lasso')!.y + app.layout('id:pick-tool-lasso')!.height / 2 - (header.y + header.height / 2))).toBeLessThan(2);
-      }
+      expect(app.shows('id:preview-tools-inline')).toBe(true);
+      expect(Math.abs(mid(app, 'camera-tool-hand') - (header.y + header.height / 2))).toBeLessThan(2);
+      expect(app.shows('id:pick-tool-lasso')).toBe(false);
+      await app.press('id:preview-tools');
+      await app.waitFor('id:preview-tools-panel', { timeout: 3000 });
+      expect(app.shows('id:pick-tool-lasso')).toBe(true);
+      await app.screenshot(out(`preview-tools-open-${size}-${colorScheme}`));
+      await app.keyboard.press('escape');
+      await app.waitUntil(() => !app.shows('id:preview-tools-panel'), { timeout: 3000 });
 
       // a tap mutes, a second plays at 100%
       await app.press('id:volume');

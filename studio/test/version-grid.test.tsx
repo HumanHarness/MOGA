@@ -1,3 +1,4 @@
+import { openHistoryMenu } from './place';
 // Run against a fresh node scripts/studio-seed.ts --plain --version-grid project.
 // nsh test --target web test/version-grid.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -18,7 +19,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('f6');
     await app.waitFor('id:tab-handle-composition-version-grid-demo', { timeout: 90000 });
     await app.wait(1200);
-    await app.press('id:history-open');
+    await openHistoryMenu(app);
     await app.waitFor('id:grid-pick', { timeout: 10000 });
     await app.press('id:grid-pick');
     await app.waitFor('id:grid-pick-3', { timeout: 5000 });
@@ -109,14 +110,14 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(width()).toBe(tiled);
     await picture('back');
     expect(app.value('id:clock')).toBe(paused);
-    await app.press('id:history-open');
+    await openHistoryMenu(app);
     await app.press('id:grid-pick');
     await app.press('id:grid-pick-3');
     await app.press('id:grid-open');
     await app.waitUntil(() => !app.shows('id:stage-grid-3'), { timeout: 5000 });
     expect(app.shows('id:stage-grid-2')).toBe(true);
     expect(app.shows('id:grid-row-3')).toBe(false);
-    await app.press('id:history-open');
+    await openHistoryMenu(app);
     await app.press('id:grid-pick');
     await app.press('id:grid-pick-2');
     await app.press('id:grid-open');

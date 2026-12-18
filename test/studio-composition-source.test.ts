@@ -58,11 +58,13 @@ test('long composition source stays complete and fresh, and returning preserves 
     if (new URL(r.url()).pathname.endsWith('/api/stage')) loads++;
   });
   for (let opening = 0; opening < 2; opening++) {
+    await page.getByTestId('header-more-preview').first().click();
     await toggle.click();
     assert.deepEqual(JSON.parse(await copy()), composition);
     assert.deepEqual(await stage.boundingBox(), bounds, 'source keeps the stage at its painted size');
     assert.ok((await editor.locator('*').count()) < source.split('\n').length, 'only visible rows should mount');
     assert.equal(s.takeOps().read_item ?? 0, opening === 0 ? 1 : 0);
+    await page.getByTestId('header-more-preview').first().click();
     await toggle.click();
     await editor.waitFor({ state: 'hidden' });
     await page.getByTestId('stage-ready').first().waitFor();
@@ -72,6 +74,7 @@ test('long composition source stays complete and fresh, and returning preserves 
     assert.ok((await stage.screenshot()).equals(pixels));
     assert.equal(loads, 0);
   }
+  await page.getByTestId('header-more-preview').first().click();
   await toggle.click();
   await editor.waitFor();
   const edited = page.waitForResponse((r) => r.url().endsWith('/api/ops/read_item') && r.ok());

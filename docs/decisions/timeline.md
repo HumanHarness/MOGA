@@ -75,7 +75,7 @@ offsets on the element (`audioIn`, `audioOut`), still one element.
 
 **In the Studio, per tab on this device** (never sent to an agent): the pick and pick mode ([studio §5](studio.md#selection-model)),
 picked keyframes, snapping (on), the magnetic main track (off), zoom and scroll, the time unit (`h:m:s:f`), the work area (in and
-out), which rows and group layers are open (and to which keyframe rows), the row header width, track heights, and the held gesture ([§6](#held)).
+out), which rows and layer groups are open (and to which keyframe rows), the row header width, track heights, and the held gesture ([§6](#held)).
 
 ## 3. Invariants
 
@@ -95,7 +95,7 @@ Track compositions:
 - `I6` A ripple keeps the order in time of the elements on every track it moves, and moves no track whose `sync` is false.
 - `I7` No operation changes an element on a `locked` track.
 
-Layer compositions: `I8` no element has `track`, and the composition has no `tracks`. `I9` the members of a group layer
+Layer compositions: `I8` no element has `track`, and the composition has no `tracks`. `I9` the members of a layer group
 are adjacent in element order. `I10` no timeline operation but `set_layers` changes a `locked` element.
 
 ## 4. Actions
@@ -126,7 +126,7 @@ compositions only, `L` = layer compositions only.
 | Rename, mute (关闭原声) or turn off, lock, sync a track           | T     |                                           | `set_track`                                                                                        | field, value                                               |
 | Turn a layer off, solo, lock, mute (layer row switches)           | L     |                                           | `set_layers { off \| solo \| locked \| muted }`                                                    | switch, value, rows                                        |
 | Set a layer label colour                                          | L     |                                           | `set_layers { label }`                                                                             | label                                                      |
-| Group, ungroup, rename a group layer                              | L     | group: layers picked                      | `group_elements`, `ungroup_elements`, `set_group`                                                  | elements, group                                            |
+| Group, ungroup, rename a layer group                              | L     | group: layers picked                      | `group_elements`, `ungroup_elements`, `set_group`                                                  | elements, group                                            |
 | Separate audio                                                    | both  | a video with its own sound                | `separate_audio`                                                                                   | 1 video, a track or row below it free or not               |
 | Hold the frame at the playhead (定格当前帧)                       | L     | a TSX video, playhead over it             | `freeze_frame`                                                                                     | element, at, duration (2 s)                                |
 | Mute a clip's own sound (关闭原声)                                | both  | a video or composition with sound         | `set_layers { muted }`                                                                             | value                                                      |
@@ -382,7 +382,7 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   change; refused with several elements, in a track composition, or inside a group. In the Studio a clip's body dragged
   up or down in a layer composition goes into the row under the hand (the same `trackAt` as tracks; a locked layer's
   row is passed, since it is not changed), one write when let go; `studio/test/timeline-move-row.test.tsx` drags the
-  intro's kicker two rows up. A layer moved into a group layer's row joins it.
+  intro's kicker two rows up. A layer moved into a layer group's row joins it.
 - **Then (TB33).** New elements (`ops/registry/timeline-add.ts`): `add_elements { items: [{ kind }], start, end?, text?,
   track? | row? }` adds a text (centred), a shape (a rectangle a quarter of the frame), an adjustment element or an empty
   composition (made at this one's size and frame rate, as long as the element, `<composition>-part`, and nested), 3 s
@@ -417,7 +417,7 @@ along, keyframes across values) is one draft, so at most one value is held at a 
 - **Then.** Keyframe shapes ([§7.13](#keyframe-rows)): the timeline's rows and the preview panel's keyframe row draw
   each keyframe by its ease; `studio/test/timeline-key-shape.test.tsx` keys `intro-glow`'s
   scale beside its linear X.
-- **Then.** Group layers ([§7.15](#group-layer)), `ops/registry/timeline-group.ts`: `group_elements` makes the
+- **Then.** Layer groups ([§7.15](#group-layer)), `ops/registry/timeline-group.ts`: `group_elements` makes the
   picked layers side by side where the topmost was (each keeps its place in time and on the frame), `ungroup_elements`
   leaves every layer where it is, `set_group` renames or colours the group. `I9` holds after any change
   (`core/group-layers.ts` `tidyGroups`, run by every composition edit): a layer moved into a group's row joins it, one
@@ -429,7 +429,7 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   the headline of `intro`, drags the kicker into its row and folds it. Still to come: dragging the group's row up or
   down (its layers together in element order), the label colour picked on the folder icon.
 - **Then (#1864).** A track composition in TSX is drawn as its tracks (`timeline_rows` gives `layout: "tracks"`, its
-  `<Track>`s top first, each clip named `<track>/<clip>` as the track operations take it), no longer as group layers.
+  `<Track>`s top first, each clip named `<track>/<clip>` as the track operations take it), no longer as layer groups.
   Gaps and the magnetic main track. `close_gaps { track, at? }` closes the gap of a track at `at`, or
   every gap of the track without it, moving the later clips of the track and its sync tracks back (refused where a locked
   clip would move or a sync track's clip would be passed, I6). In the Studio a click on an empty stretch of a track
@@ -612,7 +612,7 @@ header renames with a double press and cuts its name in the middle as a layer's 
   time, which a press turns into a field (`1:05`, `35f` or `35` in the shown unit; Enter goes there, Esc puts it back), and
   beside it the switch between seconds and frames (this device). Then snapping and ＋. No words that explain.
 - **Search field.** In the panel header, right after its title; the magnet and the add button sit at the header's right
-  end (_Vain, 2026-12-17_). It filters rows by name as it is typed (a group layer stays while one of its layers
+  end (_Vain, 2026-12-17_). It filters rows by name as it is typed (a layer group stays while one of its layers
   matches); on a track composition it dims the clips that do not match instead.
 - **Column heads.** Above the row headers, left of the time ruler: each switch column's icon over it, the state
   switches at the left and a TSX composition's 3D, motion blur and parent at the right ([§7.12](#row-header)).
@@ -777,28 +777,24 @@ One number field everywhere (keyframe rows, the value popover, the panels): `Num
 A drag across it steps the value (the sideways arrows), a press types into it, Shift steps ten times, Alt a tenth; held
 as [§6](#held) and written once.
 
-### 7.15 Group layer
+### 7.15 Layer group
 
 <a id="group-layer"></a>
 
-- **What it is.** A row that holds adjacent layers of a layer composition, so they are dragged together and folded
-  away to save height. Each layer inside stays a layer of the same composition, picked, keyed and trimmed on its own; the
-  group draws nothing and changes no frame. It is a folder in the Studio only: it takes no place in the order of layers,
-  and nothing attaches to it (an effect, a mask or a motion belongs on a layer inside, never on the group).
-- **Not nesting.** [Nesting elements](../../GLOSSARY.md) moves the layers into a new composition and puts one element
-  where the topmost was; a group layer moves nothing, and taking it away (ungroup) leaves every layer where it was.
-  Not a card either: a card makes them travel as one plane.
-- **In the document.** `layer_groups: [{ id, name, label? }]` on the composition and `layer_group: <id>` on each
-  member (not `groups` / `group`, which the compiled document already uses for nested compositions). `I9`: the members
-  of a group are adjacent in element order. Open or folded is this device's.
-- **On the timeline.** Its header has the chevron, a folder icon in its label colour, its name and the same switches,
-  which show mixed when its layers differ and set them all when pressed. Its bar spans its members, from the earliest
-  start to the latest end; dragging it moves them all (`move_elements`), and its edges do not trim. Dragging a layer in or
-  out of it changes its `group`; dragging the group moves its members in element order together.
-- **Operations.** `group_elements { elements, name? }` (they become adjacent, above the topmost), `ungroup_elements { group }`,
-  `set_group { group, name?, label? }`. Picking several layers and ⌘/Ctrl+G groups them; ⌘/Ctrl+Shift+G ungroups.
-- **Later: groups inside groups.** The person wants a group to hold another group, as folders do. Today a layer
-  names one group and a group sits in no group; nesting needs `layer_groups[].layer_group` and `I9` checked per level.
+- **Layer group (图层组).** The folder icon identifies a row that folds adjacent layers in a layer composition.
+  Each layer stays in the same composition with its own timing, keyframes and stacking position. Folding the
+  row changes only this device's view. A [node section](graph-view.md#node-sections) organizes the graph view.
+- **Time and switches.** The bar spans the earliest member start to the latest end. Dragging it shifts each
+  member layer once, even across nested layer groups. The bar has no trim handles. The header offers visibility,
+  solo, lock and mute. Each switch shows mixed values and acts on the applicable members when pressed.
+- **TSX contract.** A `<Group>` can hold layers and other layer groups. Its own fields are `id`, `label` and the
+  switches `off`, `solo`, `locked` and `muted`. It contributes no time, transform, effect or place in the stack.
+  See [layers and nodes](tsx-expressions.md#layers-and-nodes) for the pending migration of visual uses.
+- **JSON documents.** A composition records `layer_groups: [{ id, name, label? }]` and each member records
+  `layer_group: <id>`. Membership is flat in this representation. I9 requires adjacent members.
+- **Operations.** `group_elements { elements, name? }` makes the selected layers adjacent above the topmost
+  selection. `ungroup_elements { group }` keeps each layer where it was. `set_group { group, name?, label? }`
+  edits the folder. Use ⌘/Ctrl+G to group layers and ⌘/Ctrl+Shift+G to ungroup them.
 
 ### 7.16 Trackpad and mouse
 

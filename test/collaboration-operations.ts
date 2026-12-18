@@ -16,7 +16,7 @@ export const outputs = {
     'set_props edit_elements set_param set_keyframe trim_elements move_elements delete_elements split_element set_layers move_keyframes paste_keyframes',
     'delete_keyframes ease_keyframes set_track add_track move_track delete_track close_gaps group_elements ungroup_elements set_group paste_elements slip_elements',
     'separate_audio add_elements transform_elements delete_composition write_tsx_nodes set_tsx_attr set_tsx_attrs edit_tsx convert_text convert_path apply_preset apply_take',
-    'apply_tool_console apply_tool_gesture bake_control edit_change review_change restore undo redo revert adopt_branch use_template',
+    'apply_tool_console apply_tool_gesture bake_control bake_expression edit_change review_change restore undo redo revert adopt_branch use_template',
     'add_camera add_null link_value set_parent move_camera look_at set_speed freeze_frame cut',
   ].join(' '),
   'compositions/main.graph.json': 'place_nodes',
@@ -80,14 +80,14 @@ export const remaining = {
   Review:
     'list_feedback_tags list_notes feedback_state features list_features cases distill check_lint_rule recall_feedback trail list_examples get_example check_examples',
   'Media, files and staging': [
-    'read_picture media_credits list_references list_media find_media source_uses media_state upload_part missing_references missing_media',
+    'read_picture media_credits list_references list_media find_media source_uses media_state colour_hint upload_part missing_references missing_media',
     'list_codebases list_sites read_document reference_frame transcript inspect_colour_config convert_colour',
   ].join(' '),
   'Project and library': [
     'info list_assets get_asset list_compositions get_composition list_fonts list_tokens layer_dependencies folder_bundle package_tags list_packages',
     'taste list_styles list_motion used_in element_params timeline_rows read_item timeline search read_tsx list_presets performance_keys',
     'find_silence',
-    'control_bake_target tool_console_target tool_panel tool_gesture_target browse list_templates get_template list_skills list_strings camera_rig',
+    'control_bake_target expression_bake_target tool_console_target tool_panel tool_gesture_target browse list_templates get_template list_skills list_strings camera_rig',
   ].join(' '),
   'Inspect and render': 'lint motion elements_at still look profile sheet preview compare',
   'Device and settings': 'list_engines list_providers memory usage activity logs analytics list_prices list_projects working_projects indexed_folders',

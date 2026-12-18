@@ -1,3 +1,4 @@
+import { openHistoryMenu } from './place';
 // History, from the preview header, a list of versions as a document's version history reads: a version made for a
 // comment says it, a row pressed puts the composition's own tab in compare mode (✕ on the compare bar leaves it), and
 // taking one back from the compare bar, and naming one, are versions of their own.
@@ -28,7 +29,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     const app = await start(colorScheme);
     await app.waitFor('id:stage', { timeout: 15000 });
     await app.wait(800);
-    await app.press('id:history-open');
+    await openHistoryMenu(app);
     await app.waitFor('id:history-popup', { timeout: 10000 });
     // the whole project's versions
     await app.press('id:history-scope-project');
@@ -64,7 +65,7 @@ test('taking a version back (light)', async () => {
   await openVersion(app, LOGO);
   const restores = () => app.texts().filter((t) => t.startsWith(`撤销：${LOGO}`)).length;
   await app.press('id:compare-revert');
-  await app.press('id:history-open');
+  await openHistoryMenu(app);
   await app.waitFor('id:history-popup', { timeout: 10000 });
   await app.waitUntil(() => restores() > 0, { timeout: 10000 });
   await app.wait(400);
@@ -75,7 +76,7 @@ test('name a version in the project history and read it again after reopening', 
   const app = await start('light');
   const name = `改完 logo ${Date.now()}`;
   await app.waitFor('id:stage', { timeout: 15000 });
-  await app.press('id:history-open');
+  await openHistoryMenu(app);
   await app.press('id:history-scope-project');
   // a named version, from the whole project's tab
   await app.press('id:snapshot');
@@ -84,7 +85,7 @@ test('name a version in the project history and read it again after reopening', 
   await app.waitFor(`id:history >> text:${name}`, { timeout: 5000 });
   await app.keyboard.press('Escape');
   await app.waitUntil(() => !app.shows('id:history-popup'));
-  await app.press('id:history-open');
+  await openHistoryMenu(app);
   await app.waitFor(`id:history >> text:${name}`);
   await app.wait(400);
   await app.screenshot(out('history-snapshot-light'));
@@ -103,7 +104,7 @@ test("go back to a reply's checkpoint and undo it in the same conversation", asy
   const [back, undo] = restores.map((r) => JSON.parse(r.body!));
   expect(back.commit === undo.commit).toBe(false);
   expect(undo.message).toBe('撤销回退');
-  await app.press('id:history-open');
+  await openHistoryMenu(app);
   await app.press('id:history-scope-project');
   await app.waitFor('id:history >> text:撤销回退');
 }, 90000);

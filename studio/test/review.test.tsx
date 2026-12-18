@@ -1,3 +1,4 @@
+import { openHistoryMenu } from './place';
 // Reviewing an agent's reply: the one line under the reply opens its change in compare mode on the composition's own
 // tab, its edits listed one by one. A single edit can be watched in context or alone and taken back.
 // nsh test --target web test/review.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
@@ -49,7 +50,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     // the logo's edit taken back at once, with no reason asked (once: both themes share one seeded demo)
     if (colorScheme === 'dark') return;
     await app.press('id:compare-revert');
-    await app.press('id:history-open');
+    await openHistoryMenu(app);
     await app.waitFor('id:history-popup', { timeout: 10000 });
     await app.waitUntil(() => app.texts().some((t) => t.startsWith(`撤销：${LOGO}`)), { timeout: 10000 });
     expect(app.shows('id:reject-reason')).toBe(false);
