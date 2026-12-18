@@ -6,38 +6,30 @@ import { previewFormat } from './preview-format';
 // the anchor with ⌘ or Ctrl held moves the anchor alone; several picked elements share one box. While dragging, the stage draws the change
 // (tuned, not written); on release it is written in one change (transform_elements), one undo. The boxes come from the
 // renderer (core/preview-boxes.ts): the WebView stage's today, the wgpu engine's later; the gestures are core/transform-gesture.ts.
-// An element in depth picked alone also shows three arrows from its anchor, X red, Y green, Z blue, along the axes of the
-// space its camera sees it in (core/axis-handles.ts, #2000): a press on one (they come before the box) drags it along
-// that axis only, held and written once (held-axis.ts).
-import { Canvas, token, untracked, View } from 'nsh';
+// An element in depth picked alone also shows three arrows from its anchor and three rings about the point it turns
+// about, X red, Y green, Z blue (axis-gizmo.tsx, #2000): a press on one (they come before the box) moves it along that
+// axis or turns it about it, held and written once (held-axis.ts).
+import { Canvas, token, untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { PreviewBox, PreviewBoxes, Pt, Quad } from '../../core/preview-boxes.ts';
 import { anchorAt, changed, dragTo, grab, handleBox, handles, turnHandle, type Grab, type Guide } from '../../core/transform-gesture.ts';
 import { here, scoped } from '../scope';
 import { playhead, selection, timelineComposition } from '../store';
 import type { Point } from '../ui/spot';
-import { dragCursor, resizeCursor, turnCursor, type Cursor } from '../ui/cursors';
+import { resizeCursor, turnCursor, type Cursor } from '../ui/cursors';
 import { picksOf } from './feedback';
 import { cancelTransform, dropTransform, holdTransform, transformShown, type TransformDrag } from './held-transform';
 import { DRAG_SLOP } from './double-press';
-import { drawn, drawnRevision, pickAt, trace } from './preview-stage';
+import { drawn, pickAt } from './preview-stage';
 import { followed } from './stage-follow';
 import { rows } from './timeline-rows';
 import { pathCancel, pathMove, pathPress, pathRelease } from './motion-path';
-import { AXES, axisDrag, grabAxis, handlesOf, movedPivot, type Axis, type Handle } from '../../core/axis-handles.ts';
-import { axisShown, cancelAxis, dropAxis, holdAxis, type AxisDrag, type AxisMove } from './held-axis';
+import { drawGizmo, gizmoCancel, gizmoCursor, gizmoDragging, gizmoMove, gizmoPress, gizmoRelease } from './axis-gizmo';
 
 /** A handle's size and its reach, and how far above the box the turn handle is (screen points). */
 const HANDLE = 8;
 const REACH = 7;
 const STEM = 24;
-/** How long an axis handle's arrow is on screen (points), and its head. */
-const ARROW = 64;
-const HEAD = 7;
-const AXIS_COLOUR: Record<Axis, 'label-red' | 'label-green' | 'label-blue'> = { x: 'label-red', y: 'label-green', z: 'label-blue' };
-/** Whether boxes the stage said after load `n` are of the load on now: that load drawn, and none asked since (a load
- * since, by an undo, an agent's write or a cut moved, draws its own arrows once the stage answers). */
-const loadOn = (n: number | undefined) => n !== undefined && drawnRevision() === n && (trace()?.seq ?? n) === n;
 
 /** The WebView stage as a preview renderer: the boxes it follows on the frame shown, and what is under a point. */
 export const webBoxes: PreviewBoxes = {
@@ -51,24 +43,10 @@ export function pickedBoxes(): PreviewBox[] {
   return (followed()?.boxes ?? []).flatMap((b) => (b.frame && picks.includes(b.layer) ? [b.frame] : []));
 }
 
-/** The picked element's arrows (frame pixels; k: screen points per frame pixel), when one element in depth is picked
- * alone: none for several, for a flat one, a fixed one, a camera or a null (the stage gives those no depth). */
-export function axisHandles(k: number): { id: string; handles: Handle[]; box: PreviewBox } | null {
-  const bs = pickedBoxes();
-  const b = bs.length === 1 ? bs[0]! : null;
-  // drawn from the load on now only (the stage answers boxes after each load)
-  if (!b?.depth || !loadOn(followed()?.load)) return null;
-  return { id: b.id, box: b, handles: handlesOf(b.depth, ARROW / k) };
-}
-
-/** The arrow drag on now: its press, where it began (frame pixels) and its last good move. */
-type Pull = { drag: AxisDrag; from: Pt; moved: AxisMove | null };
-const pulling = scoped<Pull | null>(null);
-
 type Drag = { held: TransformDrag; grab: Grab; from: Pt; others: Quad[]; moved: boolean; guides: Guide[] };
 const dragging = scoped<Drag | null>(null);
 /** Whether the picked elements are being moved, scaled or turned on the frame (the pick toolbar keeps out of the way). */
-export const transforming = () => !!dragging()?.moved || !!pulling()?.moved;
+export const transforming = () => !!dragging()?.moved || gizmoDragging();
 
 const frameSize = () => ({ w: untracked(previewFormat)?.width ?? 1920, h: untracked(previewFormat)?.height ?? 1080 });
 
@@ -76,7 +54,7 @@ const frameSize = () => ({ w: untracked(previewFormat)?.width ?? 1920, h: untrac
 export function transformPress(e: Point, k: number): boolean {
   // a keyframe's square on the motion path is pressed before the box (motion-path.tsx)
   if (pathPress(e, k)) return true;
-  if (axisPress(e, k)) return true;
+  if (gizmoPress(e, k, pickedBoxes)) return true;
   const boxes = untracked(pickedBoxes);
   // the composition on screen, a TSX tab's by its file's path (the operations take either)
   const name = untracked(timelineComposition);
@@ -106,34 +84,15 @@ export function transformPress(e: Point, k: number): boolean {
   return true;
 }
 
-/** A press on one of the arrows: the drag along its axis begins (nothing drawn until it moves). */
-function axisPress(e: Point, k: number): boolean {
-  const name = untracked(timelineComposition);
-  // none from a load since replaced (an undo, an agent's write, a cut moved; axisHandles): the box takes the press
-  const on = untracked(() => axisHandles(k));
-  if (!name || !on?.box.depth) return false;
-  const p: Pt = [e.locationX / k, e.locationY / k];
-  const h = grabAxis(on.handles, p, REACH / k);
-  if (!h) return false;
-  const at = +Math.max(0, untracked(playhead)).toFixed(4);
-  pulling.set({
-    drag: { composition: name, element: on.id, at, depth: on.box.depth, handle: h, version: untracked(rows)?.version ?? null },
-    from: p,
-    moved: null,
-  });
-  return true;
-}
-
 /** The pointer's shape over the frame, as transformCursor says: the arrow when null. */
 export const frameCursor = scoped<Cursor | null>(null);
 /** The pointer's shape over the frame at (x, y) (screen points; k: screen points per frame pixel): the resize arrows
  * along a handle's axis as the box is turned, the turning shape on the turn handle or just outside a corner, else none
  * (the frame keeps its arrow). */
 export function transformCursor(x: number, y: number, k: number): Cursor | null {
-  // an arrow: things picked up and moved, the hand (closed while held)
-  if (untracked(pulling)) return dragCursor(true);
-  const on = untracked(() => axisHandles(k));
-  if (on && grabAxis(on.handles, [x / k, y / k], REACH / k)) return dragCursor(false);
+  // a 3D handle: an arrow the hand, a ring the turning one (closed while held)
+  const held = gizmoCursor(x, y, k, pickedBoxes);
+  if (held) return held;
   const d = untracked(dragging);
   if (d?.moved) return d.grab.kind === 'rotate' ? turnCursor(true) : d.grab.kind === 'scale' ? handleCursor(handleBox(d.held.boxes), d.grab) : null;
   const boxes = untracked(pickedBoxes);
@@ -157,16 +116,7 @@ const middleOf = (b: PreviewBox): Pt => {
 /** The pointer moved: once past the slop the drag is the box's, held (held-transform.ts). Whether it is. */
 export function transformMove(e: Point, k: number): boolean {
   if (pathMove(e, k)) return true;
-  const a = untracked(pulling);
-  if (a) {
-    const to: Pt = [e.locationX / k, e.locationY / k];
-    if (!a.moved && Math.hypot(to[0] - a.from[0], to[1] - a.from[1]) * k < DRAG_SLOP) return true;
-    // read onto the axis; where it cannot be (past the axis's vanishing point, behind the eye) the last good place stays
-    const m = axisDrag(a.drag.depth, a.drag.handle, a.from, to) ?? a.moved ?? { by: 0, shift: [0, 0, 0] };
-    pulling.set({ ...a, moved: m });
-    holdAxis(a.drag, m);
-    return true;
-  }
+  if (gizmoMove(e, k)) return true;
   const d = untracked(dragging);
   if (!d) return false;
   const to: Pt = [e.locationX / k, e.locationY / k];
@@ -180,12 +130,7 @@ export function transformMove(e: Point, k: number): boolean {
 /** The pointer let go: a drag is written, one change. Whether there was one (else the press was a click). */
 export function transformRelease(): boolean {
   if (pathRelease()) return true;
-  const a = untracked(pulling);
-  if (a) {
-    pulling.set(null);
-    if (a.moved) void dropAxis();
-    return true;
-  }
+  if (gizmoRelease()) return true;
   const d = untracked(dragging);
   dragging.set(null);
   if (!d?.moved) return false;
@@ -195,9 +140,7 @@ export function transformRelease(): boolean {
 
 export function transformCancel() {
   pathCancel();
-  const a = untracked(pulling);
-  pulling.set(null);
-  if (a?.moved) cancelAxis();
+  gizmoCancel();
   const d = untracked(dragging);
   dragging.set(null);
   if (d?.moved) cancelTransform(d.held);
@@ -280,49 +223,6 @@ export function TransformBox(props: { width: number; area?: { x: number; y: numb
         cx.lineWidth = 1.5;
         cx.stroke();
         if (bs.length > 1) return cx.restore();
-        const drawAxes = (c: typeof cx, s: number) => {
-          // the arrows of an element in depth: held, from where the drag has its anchor, the arrow pulled drawn along
-          // its whole axis as a guide
-          const shown = axisShown();
-          const on = axisHandles(s);
-          if (!on?.box.depth) return;
-          const d =
-            shown && shown.drag.element === on.id
-              ? { ...shown.drag.depth, pivot: movedPivot(shown.drag.depth, shown.drag.handle.dir, shown.move.by) }
-              : on.box.depth;
-          const hs = shown && shown.drag.element === on.id ? handlesOf(d, ARROW / s) : on.handles;
-          const pulled = shown?.drag.handle.axis ?? pulling()?.drag.handle.axis;
-          for (const a of AXES) {
-            const h = hs.find((x) => x.axis === a);
-            if (!h) continue;
-            const colour = token(AXIS_COLOUR[a]) as string;
-            const [fx, fy] = at(h.from);
-            const [tx, ty] = at(h.to);
-            c.strokeStyle = colour;
-            c.fillStyle = colour;
-            if (pulled === a) {
-              c.setLineDash([4, 4]);
-              c.lineWidth = 1;
-              c.beginPath();
-              c.moveTo(fx - (tx - fx) * 8, fy - (ty - fy) * 8);
-              c.lineTo(fx + (tx - fx) * 8, fy + (ty - fy) * 8);
-              c.stroke();
-              c.setLineDash([]);
-            }
-            c.lineWidth = pulled === a ? 3 : 2;
-            c.beginPath();
-            c.moveTo(fx, fy);
-            c.lineTo(tx, ty);
-            c.stroke();
-            const turn = Math.atan2(ty - fy, tx - fx);
-            c.beginPath();
-            c.moveTo(tx + Math.cos(turn) * HEAD, ty + Math.sin(turn) * HEAD);
-            c.lineTo(tx + Math.cos(turn + 2.4) * HEAD, ty + Math.sin(turn + 2.4) * HEAD);
-            c.lineTo(tx + Math.cos(turn - 2.4) * HEAD, ty + Math.sin(turn - 2.4) * HEAD);
-            c.closePath();
-            c.fill();
-          }
-        };
         // the anchor: a ring with a cross, as After Effects draws it
         const [ax, ay] = at(anchorAt(box));
         cx.beginPath();
@@ -333,34 +233,9 @@ export function TransformBox(props: { width: number; area?: { x: number; y: numb
         cx.lineTo(ax, ay + HANDLE);
         cx.lineWidth = 1.5;
         cx.stroke();
-        drawAxes(cx, s);
+        drawGizmo(cx, s, at, bs);
         cx.restore();
       }}
     />
-  );
-}
-
-/** Where each arrow can be taken, for assistive technologies and tests: a point three quarters along it, in the
- * frame's points (`TransformBox`'s place), taking no presses (the frame under it does). */
-export function AxisMarks(props: { width: number }) {
-  const k = () => props.width / (previewFormat()?.width ?? 1920);
-  const marks = () => (axisShown() || pulling() ? [] : (axisHandles(k())?.handles ?? []));
-  return (
-    <>
-      {marks().map((h) => (
-        <View
-          class="absolute"
-          style={{
-            left: (h.from[0] + 0.75 * (h.to[0] - h.from[0])) * k() - 2,
-            top: (h.from[1] + 0.75 * (h.to[1] - h.from[1])) * k() - 2,
-            width: 4,
-            height: 4,
-            pointerEvents: 'none',
-          }}
-          testID={`axis-handle-${h.axis}`}
-          accessibilityLabel={tr('preview.axis_handle', { axis: h.axis.toUpperCase() })}
-        />
-      ))}
-    </>
   );
 }

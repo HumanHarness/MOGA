@@ -333,6 +333,7 @@
         "core/preview-document.ts",
         "core/transform-gesture.ts",
         "core/axis-handles.ts",
+        "core/axis-rings.ts",
         "core/pen.ts",
         "core/pen-edit.ts",
         "core/camera-moves.ts",

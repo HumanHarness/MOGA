@@ -25,12 +25,28 @@ export type Depth = {
   plane: [Vec, Vec];
   /** Who sees it: the camera filming ("camera") or a layer's own 50 mm lens where none films ("own"). */
   lens: 'camera' | 'own';
+  /** How it is turned, for the rotation rings (core/axis-rings.ts); none where its own turn in depth is not drawn. */
+  turn?: Turn;
+};
+/** How an element in depth is turned (engine/format/src/boxes.rs `Turn`): its plane as drawn is `parent · Rx · Ry · Rz`
+ * of its own rotateX, rotateY and rotate, turned about `about`. */
+export type Turn = {
+  /** Its own rotateX, rotateY and rotate (degrees). */
+  angles: Vec;
+  /** The turn of the layers it follows, as columns (where its own x, y and z directions go), scale left out. */
+  parent: [Vec, Vec, Vec];
+  /** The point it turns about (originZ in front of its anchor). */
+  about: Vec;
+  /** −1 where it is drawn mirrored along its own x or y. */
+  mirror: [number, number];
 };
 
 export type Axis = 'x' | 'y' | 'z';
 /** Drawn in this order: the last is on top, and wins a press equally near two. */
 export const AXES: Axis[] = ['x', 'y', 'z'];
-const UNIT: Record<Axis, Vec> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+/** The axes of the space it is seen in (world), or its own as drawn (local: core/axis-rings.ts axesOf). */
+export type Axes = Record<Axis, Vec>;
+export const UNIT: Axes = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 
 /** An arrow as drawn: from the anchor to its tip, in frame pixels, along `dir` in the element's space. */
 export type Handle = { axis: Axis; from: Pt; to: Pt; dir: Vec };
@@ -41,8 +57,8 @@ export const EDGE_ON = 0.15;
 /** Nothing nearer the eye than this share of the frame's width is drawn (the camera's own near limit, `seen` in Cam). */
 const NEAR = 1e-3;
 
-const row = (v: number[], r: number, p: Vec, w: number) => v[r * 4]! * p[0] + v[r * 4 + 1]! * p[1] + v[r * 4 + 2]! * p[2] + v[r * 4 + 3]! * w;
-const add = (a: Vec, b: Vec, k = 1): Vec => [a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2]];
+export const row = (v: number[], r: number, p: Vec, w: number) => v[r * 4]! * p[0] + v[r * 4 + 1]! * p[1] + v[r * 4 + 2]! * p[2] + v[r * 4 + 3]! * w;
+export const add = (a: Vec, b: Vec, k = 1): Vec => [a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2]];
 
 /** A point of the space on the frame, or null at or behind the eye. */
 export function seen(d: Depth, p: Vec): Pt | null {
@@ -51,28 +67,28 @@ export function seen(d: Depth, p: Vec): Pt | null {
   return [row(d.view, 0, p, 1) / w, row(d.view, 1, p, 1) / w];
 }
 
-/** How far on the frame a step of 1 along `dir` from the anchor goes, in frame pixels (0 when it cannot be seen). */
-function pull(d: Depth, dir: Vec): number {
-  const a = seen(d, d.pivot);
-  // a small step: the slope at the anchor
-  const b = seen(d, add(d.pivot, dir, 1e-3));
+/** How far on the frame a step of 1 along `dir` from `at` (the anchor) goes, in frame pixels (0 when it cannot be seen). */
+export function pull(d: Depth, dir: Vec, at: Vec = d.pivot): number {
+  const a = seen(d, at);
+  // a small step: the slope there
+  const b = seen(d, add(at, dir, 1e-3));
   return a && b ? Math.hypot(b[0] - a[0], b[1] - a[1]) / 1e-3 : 0;
 }
 
 /** The arrows for an element seen as `d`, each about `length` frame pixels long on the frame, along the axes of its
- * space; an axis nearly along the line of sight (EDGE_ON), one no change of its own values reaches, or one whose tip is
- * behind the eye has none. */
-export function handlesOf(d: Depth, length: number): Handle[] {
+ * space (or `axes`: its own, local); an axis nearly along the line of sight (EDGE_ON), one no change of its own values
+ * reaches, or one whose tip is behind the eye has none. */
+export function handlesOf(d: Depth, length: number, axes: Axes = UNIT): Handle[] {
   const from = seen(d, d.pivot);
   if (!from) return [];
-  const pulls = AXES.map((a) => pull(d, UNIT[a]));
+  const pulls = AXES.map((a) => pull(d, axes[a]));
   const most = Math.max(...pulls);
   if (!(most > 0)) return [];
   return AXES.flatMap((axis, i) => {
     // nothing of its own reaches that way (a zero scale on the way): no arrow to pull
-    if (pulls[i]! < EDGE_ON * most || !ownShift(d, UNIT[axis])) return [];
-    const to = seen(d, add(d.pivot, UNIT[axis], length / pulls[i]!));
-    return to ? [{ axis, from, to, dir: UNIT[axis] }] : [];
+    if (pulls[i]! < EDGE_ON * most || !ownShift(d, axes[axis])) return [];
+    const to = seen(d, add(d.pivot, axes[axis], length / pulls[i]!));
+    return to ? [{ axis, from, to, dir: axes[axis] }] : [];
   });
 }
 
@@ -88,8 +104,8 @@ export function grabAxis(handles: Handle[], p: Pt, reach: number): Handle | null
   return best;
 }
 
-const lerp = (a: Pt, b: Pt, k: number): Pt => [a[0] + k * (b[0] - a[0]), a[1] + k * (b[1] - a[1])];
-function toSegment(p: Pt, a: Pt, b: Pt): number {
+export const lerp = (a: Pt, b: Pt, k: number): Pt => [a[0] + k * (b[0] - a[0]), a[1] + k * (b[1] - a[1])];
+export function toSegment(p: Pt, a: Pt, b: Pt): number {
   const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
   const len = dx * dx + dy * dy;
   const k = len > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len)) : 0;
@@ -146,8 +162,8 @@ export function ownShift(d: Depth, by: Vec): Vec | null {
   const miss = Math.hypot(got[0]! - by[0], got[1]! - by[1], got[2]! - by[2]);
   return s.every(Number.isFinite) && miss <= 1e-6 * Math.max(1, Math.hypot(...by)) ? s : null;
 }
-const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 /** A drag on arrow `h` from frame point `from` to `to`: how far the anchor moved along it, in the element's space, and
  * the change of its own x, y and z that makes it; null where either point cannot be read onto the axis or no change of
@@ -167,17 +183,24 @@ export const movedPivot = (d: Depth, dir: Vec, by: number): Vec => add(d.pivot, 
  * anchor along `plane` (null when it runs along it). For checking corners as drawn against a move (the monkey test). */
 export function onPlane(d: Depth, q: Pt): Vec | null {
   const [u, v] = d.plane;
-  // (P0 − qx·P2)·X = 0 and (P1 − qy·P2)·X = 0 with X = pivot + a·u + b·v: two lines in a and b
+  const ab = meet(d, d.pivot, u, v, q);
+  return ab && add(add(d.pivot, u, ab[0]), v, ab[1]);
+}
+
+/** Where the line of sight through frame point `q` meets the plane through `origin` along `u` and `v`: (a, b) of
+ * `origin + a·u + b·v`; null when it runs along the plane, or meets it at or behind the eye. */
+export function meet(d: Depth, origin: Vec, u: Vec, v: Vec, q: Pt): Pt | null {
+  // (P0 − qx·P2)·X = 0 and (P1 − qy·P2)·X = 0 with X = origin + a·u + b·v: two lines in a and b
   const eq = (r: number, k: number) => {
     const at = (p: Vec, w: number) => row(d.view, r, p, w) - k * row(d.view, 2, p, w);
-    return [at(u, 0), at(v, 0), -at(d.pivot, 1)] as const;
+    return [at(u, 0), at(v, 0), -at(origin, 1)] as const;
   };
   const [a1, b1, c1] = eq(0, q[0]);
   const [a2, b2, c2] = eq(1, q[1]);
   const det = a1 * b2 - a2 * b1;
   if (Math.abs(det) < 1e-12) return null;
   const [a, b] = [(c1 * b2 - c2 * b1) / det, (a1 * c2 - a2 * c1) / det];
-  return add(add(d.pivot, u, a), v, b);
+  return row(d.view, 2, add(add(origin, u, a), v, b), 1) > NEAR ? [a, b] : null;
 }
 
 /** A change of its own values with what is only rounding left out: a component that does not move is not written (a
