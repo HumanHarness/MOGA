@@ -1,5 +1,5 @@
 name: moga-ci
-# A trusted main push also triggers UAT after this workflow succeeds. Keep the main docs filter for that deploy.
+# A trusted main push no longer deploys UAT: Deploy UAT follows feature/wgpu (deploy-uat.yml).
 # Start the workflow for every PR so each job reports a status, including on prose-only changes.
 on:
   push:

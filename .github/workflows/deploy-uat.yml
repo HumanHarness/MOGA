@@ -1,8 +1,11 @@
 # Deploys MOGA Hub UAT (moga-hub-uat) and Studio Web UAT (moga-web-uat) to Cloudflare Workers.
 #
 # Triggers:
-#   - Automatic: after a green trusted `moga-ci` push run on `main` (pinned to the exact tested commit SHA).
-#   - Manual: workflow_dispatch from `main` (supports ref on main, skip_web, dry_run, allow_rollback).
+#   - Automatic: after a green trusted `moga-ci` push run on `feature/wgpu` (pinned to the exact tested commit SHA).
+#     UAT tracks feature/wgpu, the integration branch whose work UAT accepts; `main` holds the released line and
+#     would replace UAT with an older Hub and Studio (for example one without TSX layer packages).
+#   - Manual: workflow_dispatch (supports ref on feature/wgpu, skip_web, dry_run, allow_rollback).
+#   - GitHub runs `workflow_run` from the default branch's copy of this file: keep `main` and `feature/wgpu` the same.
 #
 # Isolation & safety:
 #   - Never runs on pull requests or forks; no production secrets or production routes are referenced.
@@ -18,11 +21,11 @@ on:
   workflow_run:
     workflows: ['moga-ci']
     types: [completed]
-    branches: [main]
+    branches: [feature/wgpu]
   workflow_dispatch:
     inputs:
       ref:
-        description: 'Commit SHA or ref on main to deploy (default: current main HEAD)'
+        description: 'Commit SHA or ref on feature/wgpu to deploy (default: current feature/wgpu HEAD)'
         required: false
         default: ''
       skip_web:
@@ -36,7 +39,7 @@ on:
         required: false
         default: false
       allow_rollback:
-        description: 'Allow deploying an older main commit than what is currently live on UAT'
+        description: 'Allow deploying an older feature/wgpu commit than what is currently live on UAT'
         type: boolean
         required: false
         default: false
@@ -51,11 +54,11 @@ env:
 jobs:
   plan:
     if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/wgpu')) ||
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_branch == 'feature/wgpu' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -68,10 +71,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: main
+          ref: feature/wgpu
           fetch-depth: 0
           persist-credentials: false
-      - name: Pin and verify target commit on main
+      - name: Pin and verify target commit on feature/wgpu
         id: resolve
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -88,14 +91,14 @@ jobs:
             DRY_RUN=false
             ALLOW_ROLLBACK=false
           else
-            RAW_REF="${INPUT_REF:-$GITHUB_SHA}"
+            RAW_REF="${INPUT_REF:-origin/feature/wgpu}"
             TARGET_SHA=$(git rev-parse --verify --end-of-options "${RAW_REF}^{commit}")
             SKIP_WEB="${INPUT_SKIP_WEB:-false}"
             DRY_RUN="${INPUT_DRY_RUN:-false}"
             ALLOW_ROLLBACK="${INPUT_ALLOW_ROLLBACK:-false}"
           fi
-          git merge-base --is-ancestor "$TARGET_SHA" origin/main || {
-            echo "::error::Commit $TARGET_SHA is not an ancestor of origin/main; refusing to deploy to UAT."
+          git merge-base --is-ancestor "$TARGET_SHA" origin/feature/wgpu || {
+            echo "::error::Commit $TARGET_SHA is not an ancestor of origin/feature/wgpu; refusing to deploy to UAT."
             exit 1
           }
           echo "target_sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
@@ -108,7 +111,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.skip_web != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 50 # the first run of an NSH revision builds its CLI and web runtime (scripts/setup-nsh.ts)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -119,8 +122,26 @@ jobs:
         with:
           node-version: 26
           cache: pnpm
+      - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
-      - uses: native-shell/setup-nsh@1c198b17b9d7af36855917cf8c1934652c70e54c # v1.0.0; installs the latest NSH release
+      # NSH from the project's fork at the revision moga-native pins, built once per revision (scripts/setup-nsh.ts)
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/moga-nsh
+          key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
+      - run: node scripts/setup-nsh.ts
+      # the engine's Wasm build ships in the site (web/src/engine-draw.ts draws TSX with it): Rust from
+      # rust-toolchain.toml, with wasm32, and wasm-bindgen at Cargo.lock's version
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: engine-wasm-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock', 'rust-toolchain.toml') }}
       - name: Build UAT Studio Web
         run: node scripts/uat-deploy.ts build-web --hub-url "$MOGA_UAT_HUB_URL"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -154,14 +175,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: main
+          ref: feature/wgpu
           fetch-depth: 0
           persist-credentials: false
       - name: Check out pinned target SHA
         run: |
           set -euo pipefail
-          git merge-base --is-ancestor "$TARGET_SHA" origin/main || {
-            echo "::error::Commit $TARGET_SHA is not on origin/main"
+          git merge-base --is-ancestor "$TARGET_SHA" origin/feature/wgpu || {
+            echo "::error::Commit $TARGET_SHA is not on origin/feature/wgpu"
             exit 1
           }
           git checkout --detach "$TARGET_SHA"
@@ -170,6 +191,7 @@ jobs:
         with:
           node-version: 26
           cache: pnpm
+      - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
 
       - name: Guard against delayed stale runs rolling back UAT
