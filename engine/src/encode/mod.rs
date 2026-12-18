@@ -34,7 +34,7 @@ pub mod light;
 pub mod readback;
 pub mod sound;
 #[cfg(all(test, not(target_arch = "wasm32")))]
-mod tests;
+pub(crate) mod tests;
 #[cfg(target_vendor = "apple")]
 mod timecode;
 #[cfg(not(target_arch = "wasm32"))]
@@ -167,6 +167,9 @@ pub struct Settings {
     pub colour: Output,
     /// The working space the frames were drawn in (`crate::gpu::Renderer::working`): BT.709's unless set.
     pub working: crate::colour::Working,
+    /// The frames already hold a display view's code values (`crate::gpu::Renderer::delivers_codes`,
+    /// docs/decisions/colour.md#views): they are written as they are, tagged as `colour`, with no output transform.
+    pub encoded: bool,
     /// 10 bits for an SDR HEVC film too (HDR and ProRes are always 10-bit).
     pub ten_bit: bool,
     /// Ask VideoToolbox to favour speed over quality for HEVC when supported.
@@ -186,6 +189,7 @@ impl Settings {
             sound: None,
             colour: Output::Srgb,
             working: crate::colour::Working::BT709,
+            encoded: false,
             ten_bit: false,
             prioritize_speed: false,
         }
@@ -331,6 +335,8 @@ pub struct Convert {
     pub planes: Layout,
     /// the working space the frames it converts were drawn in
     pub working: crate::colour::Working,
+    /// the frames are a display view's code values, converted to planes as they are
+    pub encoded: bool,
 }
 
 impl Convert {
@@ -339,11 +345,16 @@ impl Convert {
         colour: Output,
         working: &crate::colour::Working,
         planes: Layout,
+        encoded: bool,
     ) -> Self {
         let (kr, kb) = colour.primaries().luma();
         // nv12.wgsl Yuv, shared with the PQ meter.
         let mut params = [0.0f32; 20];
         params[..16].copy_from_slice(&colour.uniform(working));
+        // OutputColour.out.w: already the output's code values (colour.wgsl output_colour)
+        if encoded {
+            params[3] = 1.0;
+        }
         params[16..].copy_from_slice(&[
             kr as f32,
             kb as f32,
@@ -365,6 +376,7 @@ impl Convert {
             params,
             planes,
             working: *working,
+            encoded,
         }
     }
 
@@ -566,6 +578,7 @@ impl Encoder {
                 s.colour,
                 &s.working,
                 s.layout().unwrap_or(Layout::Nv12),
+                s.encoded,
             ),
             backend,
             light: (s.colour == Output::Pq).then(|| (light::Meter::new(device), s.path.clone())),

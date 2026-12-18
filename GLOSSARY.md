@@ -454,6 +454,14 @@ The space in which a composition combines layers. `blend="linear"` uses the work
 An OpenColorIO config (`.ocio`) with the LUTs it names, kept and read as one bundle: its colour spaces, roles, displays and views. MOGA reads it only inside its own folder and evaluates a defined subset of its transforms; its fingerprint follows every byte it uses. MOGA's built-in colour stays the default. A project that chooses one keeps its own copy under `media/colour/`, so it travels with the project ([decision](docs/decisions/colour.md#ocio)).
 _Avoid_: OCIO profile, colour profile, LUT pack
 
+**Monitor view** (监看视图):
+The display and view of the project's colour configuration that this computer's preview shows, with a bypass that shows MOGA's own output for a while. It belongs to the device: it is never written into the project and never changes a render, still or cover ([decision](docs/decisions/colour.md#views)).
+_Avoid_: viewer LUT, preview LUT, display LUT
+
+**Delivery view** (交付视图):
+The display and view of the project's colour configuration that renders, stills, `look` and covers are drawn through, once, after compositing; kept in moga.json so every computer delivers the same. Without one, a film is MOGA's own output. It must end in code values for an SDR or HDR screen, written as the render's colour ([decision](docs/decisions/colour.md#views)).
+_Avoid_: output LUT, ODT, export LUT, output transform (for the project's choice)
+
 **Colour interpretation** (色彩解读):
 What a media file was recorded in when its own colour tags do not say: one camera Log curve with one camera gamut (S-Log3 / S-Gamut3.Cine, LogC4 / ARRI Wide Gamut 4), saved by a stable id with the file. A video or picture layer inherits this preset by default. It can choose another preset, disable Log or vary its strength. Original colours follow the file’s tags, with sRGB as the fallback ([decision](docs/decisions/colour.md#camera-log)).
 _Avoid_: LUT (a look on top, not what the file is), input transform, IDT, colour profile, interpret footage

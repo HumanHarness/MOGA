@@ -57,6 +57,7 @@ test/collaboration-move.test.ts
 test/collaboration-races.test.ts
 test/collaboration-schedule.test.ts
 test/colour-config.test.ts
+test/colour-views.test.ts
 test/component-lint.test.ts
 test/component-upgrades.test.ts
 test/components.test.ts

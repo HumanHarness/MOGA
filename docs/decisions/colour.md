@@ -657,8 +657,9 @@ How each kind of content enters the working space:
 **Out of the working space.** The output's matrix (section 2) is composed with working → BT.709, so a render's
 `colour` (sRGB, Display P3, BT.2020 PQ/HLG…) is what it was: the working space changes where compositing happens, not
 what a frame is delivered as. The preview window shows the same pixels the export writes for the same output space.
-Preview display settings (which display and view the window shows, #2006) stay the computer's own and are never
-written into the project; export intent (the render's output space) stays the render's. The 8-bit sRGB fast path is
+Preview display settings (which display and view the window shows, the monitor view of section 8) stay the
+computer's own and are never written into the project; export intent (the render's output space, and the project's
+delivery view, section 8) stays the render's and the project's. The 8-bit sRGB fast path is
 used only when the working space is BT.709.
 
 **Every engine is told.** A protocol request `{ op: "working", fromBt709 }` sets the painter's working space
@@ -674,9 +675,89 @@ ignores moga.json `colour` and composites in BT.709 (normal blends of colours in
 screen, saturation and other primaries-dependent steps differ), syncs `media/colour/` as ordinary files, and refuses
 to open a project package that carries a config (its file types were not allowed in packages before).
 
-**Selections that depend on the config.** No input, view or CST selection exists yet; each of #2004 to #2006 adds its
-own check that `set_project_colour` runs before it replaces a config, so a change that would leave one invalid is
-refused with the selections it breaks, before anything is written.
+**Selections that depend on the config.** Each of #2004 to #2006 adds its own check that `set_project_colour` runs
+before it replaces a config, so a change that would leave one invalid is refused with the selections it breaks, before
+anything is written. The delivery and monitor views' check is section 8's.
+
+## 8. Displays and views: what a screen shows, apart from what a film delivers
+
+<a id="views"></a>
+_Accepted (2026-12-18, #2006). Built: the conversion (`engine/format/src/ocio/view.rs`), the operations `colour_views`,
+`set_monitor_view`, `set_delivery_view` and `convert_colour { display, view }` (`ops/colour-views.ts`), set_project_colour's
+check, and the Studio's monitor view chip (`studio/features/monitor-view.tsx`) and 交付视图 (`project-colour.tsx`).
+The engine draws a view once on the finished frame on the GPU processor of #2096 (`engine/src/gpu.rs` `set_view`, the
+present pass's `present_colour`), and `render`, `export_frame`, `still`, `look` and covers draw through the delivery
+view with `moga-gpu --view` (`ops/engine-draw.ts`). Not yet: the Studio's preview drawing through the monitor view,
+and stills through a view on the kept engine (each such still is a `moga-gpu` run of its own), which wait for the engine
+protocol to carry the project's config (#2004)._
+
+A configuration's displays each list views: a view transform (scene light to a display's light, the tone scale and
+gamut mapping) and the display's colour space (that light encoded for the screen), with looks before them. A person
+reviewing a film on one screen picks the view that suits it; the file delivered to someone else must not change
+because of that pick. So MOGA keeps two choices, made from the same list and never read for each other:
+
+| choice            | what it is for                                            | kept                                             | who reads it                                      |
+| ----------------- | --------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------- |
+| **monitor view**  | what this computer's preview shows                        | the MOGA home (`monitor-views.json`, per folder) | the Studio's preview, and nothing else            |
+| **delivery view** | what renders, stills, `look` and covers are drawn through | moga.json `colour.delivery: { display, view }`   | `render`, `export_frame`, `still`, `look`, covers |
+
+- The monitor view starts on the config's first active display's first active view MOGA can draw. **Bypass** shows
+  MOGA's own output (section 2) for a while and keeps the view to come back to; the Studio's chip is filled while it
+  is on, so a bypassed preview is never taken for the view. A monitor may show any view, a data or linear one too (to
+  look at working values as they are). Two people on two screens each keep their own; nothing about it syncs.
+- The delivery view is the project's, so a render on any computer, a cloud copy or the Hub's engine delivers the same
+  pixels. Without one, delivery is MOGA's own output, exactly as before (section 2): choosing a config never changes
+  a film until someone chooses a delivery view. A render can still ask for another (`view: { display, view }`), for
+  none (`view: "none"`), or to **match the monitor view** (`view: "monitor"`): the view it took is answered by name, so
+  the same render can be asked for again on another computer without that computer's preview.
+- Thumbnails, library covers, project package covers, `still` and `look` are reference pictures: they are drawn through
+  the delivery view (or MOGA's own output), never the monitor view, so a cover made on one computer is the cover on
+  every other, and a frame cached for one is never drawn for another.
+
+**The conversion.** `Config::view_processor(working, display, view)` is OpenColorIO's DisplayViewTransform on the
+subset section 6 evaluates: the working space to each look's process space and through it (`+look` forward, `-look`
+inverted; alternatives with `|` are refused), then to the view transform's reference (bridged by the default view
+transform when that reference is the other kind), through the view transform, and from the display reference into the
+display's colour space (`<USE_DISPLAY_NAME>` names the space after the display). A version 1 view (a colour space and
+no view transform) is a conversion to that space; a data space at either end shows the values as they are. Checked
+against PyOpenColorIO 2.6.0's `DisplayViewTransform` (`reference.py`, the `views` of reference.json: the fixture's
+three views, from ACEScg, linear Rec.709 and a Log space, and two views with a look forward and inverted): within 6e-8,
+as the colour-space conversions are. A processor's fingerprint is the config's with the working space, the display and
+the view, so a frame cached under one view is never shown under another, and none is shared with a conversion between
+two spaces.
+
+**Exactly once, after compositing, on the right kind of file.** The engine composites in the working space (section
+7); a view runs once on the finished, premultiplied frame (straight colour converted, alpha untouched, as section 6),
+and its result is the display's code values. Those are written as they are: the output transform of section 2 is not
+applied again, and the file is tagged as the render's `encode.colour` says. What a view ends in decides what it can be
+written as, by its colour space's `encoding`:
+
+| the view ends in                                                      | written as                                  | otherwise                             |
+| --------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------- |
+| `sdr-video` (or a display space that names none; any version 1 space) | `sdr` or `p3`                               | refused, naming the colours it can be |
+| `hdr-video`                                                           | `pq` or `hlg`, named by the render          | refused without one                   |
+| linear light, a log curve or data                                     | never delivered (`colour/view_not_display`) | a monitor may still show it           |
+
+So a display view is never baked into scene-linear or log values, and SDR code values are never tagged as HDR. Which
+primaries and curve the display space encodes (sRGB or Display P3; PQ or HLG) only the config knows; MOGA tags the file
+with the colour the render names and does not check that it is the display's own. A transparent render keeps its
+alpha and is SDR (section 2); an `extended-linear` window is not a delivery.
+
+**Changing the config.** `set_project_colour` checks the choices that depend on the config before it writes anything
+(section 7): a config or working space that cannot draw the project's delivery view (gone, or now refused) is refused
+with `colour/breaks_delivery` and every selection it breaks, unless `release: true` lets the delivery view go (MOGA's own
+output again). This device's monitor view, when the new config lacks it, goes back to the config's default and is
+answered as released; a config that still has the delivery view keeps it. `reset_project_colour` forgets both.
+
+**Verification (#2006's acceptance).** Changing only the monitor view (another view, bypass, a data view) leaves the
+delivery view and its fingerprint unchanged (`test/colour-views.test.ts`) and the exported PNG byte for byte the same
+(`test/delivery-view.test.ts`). Against MOGA's CPU evaluation of the view (itself within 6e-8 of OpenColorIO): an
+exported frame and a cover within 1 code of 255, a half-transparent patch keeping its alpha with its straight colour
+within 2, an H.264 film decoded back within 4 (8-bit 4:2:0 at CRF 18), neutral UI white staying neutral; on the GPU
+(`engine/src/gpu/view_tests.rs`, lavapipe) every patch within 1.6 codes, twice white added over white reaching the view
+as a highlight rather than clipped, and the encoder writing the view's codes without a second output transform. A
+cover's name holds the view's fingerprint, so a cover kept for one delivery view is never shown for another or for
+none. The preview's pixels come with the Studio drawing through the monitor view.
 
 ## Backlog (in order)
 
