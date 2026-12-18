@@ -24,7 +24,9 @@ use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, OutputCallbackInfo, SizedSample};
+use moga_gpu::loudness::{LOOKAHEAD, Limiter, RELEASE};
 use moga_gpu::mix::{CHANNELS, RATE, Sound, Stretch};
+use moga_gpu::sounds::Master;
 
 /// Seconds a window of samples holds, and how far ahead of the stage windows are read.
 const WINDOW: f64 = 2.0;
@@ -45,6 +47,8 @@ struct State {
     load: u64,
     /// the composition's sounds
     sounds: Vec<Voice>,
+    /// what is done to their mix as a whole: its gain, then its true-peak limiter (moga_gpu::loudness::master)
+    master: Master,
     playing: bool,
     /// exact playing is behind the clock
     muted: bool,
@@ -142,10 +146,11 @@ impl Speaker {
     }
 
     /// What plays: `sounds` (as the server's `/api/engine-source` lists them), their samples read from `origin`.
-    pub fn sounds(&self, sounds: &[Sound], origin: &str) {
+    pub fn sounds(&self, sounds: &[Sound], master: &Master, origin: &str) {
         let mut state = self.shared.state.lock().expect("sound state");
         state.load += 1;
         state.sounds = voices(sounds, origin);
+        state.master = master.clone();
         drop(state);
         let _ = self.nudge.send(());
     }
@@ -257,6 +262,8 @@ struct Mixer {
     busy: usize,
     /// each sound's grains, by its place in the load's sounds (engine/src/mix.rs `Stretch`)
     stretches: Vec<Stretch>,
+    /// the master's limiter, as the export's (engine/src/loudness.rs `Limiter`): started again where playing jumps
+    limiter: Option<Limiter>,
 }
 
 impl Mixer {
@@ -267,6 +274,7 @@ impl Mixer {
             load: 0,
             busy: 0,
             stretches: Vec::new(),
+            limiter: None,
         }
     }
 
@@ -285,7 +293,10 @@ impl Mixer {
         let film = state.film_at(heard);
         let pos = match self.pos {
             Some(pos) if self.load == state.load && (pos - film).abs() <= SLIP => pos,
-            _ => film,
+            _ => {
+                self.limiter = None;
+                film
+            }
         };
         if self.load != state.load || self.stretches.len() != state.sounds.len() {
             self.stretches = state.sounds.iter().map(|_| Stretch::default()).collect();
@@ -300,21 +311,32 @@ impl Mixer {
         if cache.load != state.load {
             return;
         }
-        let volume = state.volume;
         for (v, stretch) in state.sounds.iter().zip(&mut self.stretches) {
             let Some(Some(have)) = cache.frames.get(&v.url) else {
                 continue;
             };
-            mix_one(
-                &v.sound,
-                *have,
-                pos,
-                self.rate,
-                out,
-                volume,
-                stretch,
-                |win| cache.windows.get(&(v.file, win)).map(|w| w.as_slice()),
-            );
+            mix_one(&v.sound, *have, pos, self.rate, out, 1.0, stretch, |win| {
+                cache.windows.get(&(v.file, win)).map(|w| w.as_slice())
+            });
+        }
+        // the composition's master as the export applies it (its gain, then its limiter), then the listening volume,
+        // which only the speakers hear
+        let master = &state.master;
+        let gain = master.gain.map_or(1.0, |g| 10f32.powf(g as f32 / 20.0));
+        let limiter = master.true_peak.map(|ceiling| {
+            self.limiter
+                .get_or_insert_with(|| Limiter::at(self.rate, ceiling, LOOKAHEAD, RELEASE))
+        });
+        let volume = state.volume;
+        match limiter {
+            Some(l) => {
+                for f in out.chunks_exact_mut(CHANNELS) {
+                    let y = l.frame([f[0] * gain, f[1] * gain]);
+                    f[0] = y[0] * volume;
+                    f[1] = y[1] * volume;
+                }
+            }
+            None => out.iter_mut().for_each(|v| *v *= gain * volume),
         }
     }
 }
@@ -810,6 +832,65 @@ mod tests {
         let mut out = vec![0f32; buffer * CHANNELS];
         mixer.fill(&shared, start + Duration::from_millis(300), &mut out);
         assert!(out.iter().all(|v| *v == 0.0));
+    }
+
+    /// The composition's master is heard as the export applies it: a sine at full scale raised 6 dB and held under
+    /// −1 dBTP by the same limiter, sample for sample but for the limiter's delay, before the listening volume.
+    #[test]
+    fn the_master_is_heard_as_the_export_writes_it() {
+        let url = "http://s/sound?src=media/a.wav".to_string();
+        let sine: Vec<f32> = (0..PER_WIN)
+            .flat_map(|i| {
+                let v = (std::f64::consts::TAU * 997.0 * i as f64 / RATE as f64).sin() as f32;
+                [v, v]
+            })
+            .collect();
+        let master = Master {
+            gain: Some(6.0),
+            true_peak: Some(-1.0),
+            ..Master::default()
+        };
+        let start = Instant::now();
+        let shared = Shared {
+            state: Mutex::new(State {
+                load: 1,
+                sounds: vec![Voice {
+                    sound: sound(0.0, 0.0, None),
+                    url: url.clone(),
+                    file: 0,
+                }],
+                master: master.clone(),
+                playing: true,
+                at: Some(start),
+                volume: 0.5,
+                ..State::default()
+            }),
+            cache: Mutex::new(Cache {
+                load: 1,
+                frames: HashMap::from([(url.clone(), Some(PER_WIN))]),
+                windows: HashMap::from([((0, 0), Arc::new(sine.clone()))]),
+            }),
+        };
+        let mut mixer = Mixer::new(RATE as f64);
+        let mut heard = vec![];
+        for k in 0..50 {
+            let mut out = vec![0f32; 480 * CHANNELS];
+            mixer.fill(&shared, start + Duration::from_millis(10 * k), &mut out);
+            heard.extend(out);
+        }
+        let mut export = sine[..heard.len()].to_vec();
+        moga_gpu::loudness::master(&mut export, &master);
+        let delay = Limiter::new(-1.0, LOOKAHEAD, RELEASE).delay() * CHANNELS;
+        // the export's limiter looks past the end of the stretch it is given; the card's does not yet
+        let n = heard.len() - delay - 2 * 48 * CHANNELS;
+        for k in 0..n {
+            assert!(
+                (heard[k + delay] - export[k] * 0.5).abs() < 1e-6,
+                "sample {k}: {} {}",
+                heard[k + delay],
+                export[k] * 0.5
+            );
+        }
     }
 
     /// A stress run against a running stage server (`MOGA_STRESS_SOURCE`: an `/api/engine-source` URL): its sounds read

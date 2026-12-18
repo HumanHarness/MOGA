@@ -272,12 +272,17 @@ pub struct Limiter {
 impl Limiter {
     /// Limits to `ceiling` dBTP, looking `lookahead` ms ahead, recovering over `release` ms.
     pub fn new(ceiling: f64, lookahead: f64, release: f64) -> Limiter {
-        let ahead = ((lookahead / 1000.0 * RATE as f64).round() as usize).max(1);
+        Limiter::at(RATE as f64, ceiling, lookahead, release)
+    }
+
+    /// The same for a signal at `rate` frames a second (a sound card's, which may not run at [`RATE`]).
+    pub fn at(rate: f64, ceiling: f64, lookahead: f64, release: f64) -> Limiter {
+        let ahead = ((lookahead / 1000.0 * rate).round() as usize).max(1);
         Limiter {
             // the interpolator's ripple and the gain moving under it: aim a tenth of a dB under the ceiling
             top: 10f64.powf((ceiling - 0.1) / 20.0) as f32,
             ahead,
-            recover: (-1.0 / (release / 1000.0 * RATE as f64)).exp() as f32,
+            recover: (-1.0 / (release / 1000.0 * rate)).exp() as f32,
             phases: phases(),
             taps: VecDeque::from(vec![[0.0; CHANNELS]; TAPS]),
             held: VecDeque::new(),
