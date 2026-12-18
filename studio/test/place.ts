@@ -46,8 +46,7 @@ export async function pickFilter(app: App, chip: string) {
 /** Opens a version from History in the preview header (its whole project's tab), so the tab in front compares it before
  * and after; the popover is shut again so what follows sees the preview. */
 export async function openVersion(app: App, title: string) {
-  await app.waitFor('id:history-open', { timeout: 15000 });
-  await app.press('id:history-open');
+  await openHistoryMenu(app);
   await app.waitFor('id:history-popup', { timeout: 10000 });
   // the popover opens on the element or composition in front
   if (app.shows('id:history-scope-project')) await app.press('id:history-scope-project');
@@ -84,4 +83,13 @@ export async function pickOnFrame(app: App, t: number) {
  * clock. */
 export async function quiet(app: App) {
   await app.waitUntil(() => !app.shows('id:notice-text'), { timeout: 10000 });
+}
+
+export async function openHistoryMenu(app: App) {
+  if (!app.shows('id:history-open')) {
+    await app.waitFor('id:header-more-preview', { timeout: 30000 });
+    await app.press('id:header-more-preview');
+  }
+  await app.waitFor('id:history-open');
+  await app.press('id:history-open');
 }

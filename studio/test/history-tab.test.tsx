@@ -1,3 +1,4 @@
+import { openHistoryMenu } from './place';
 // Compare is a mode of the composition's own tab, not a tab of its own: a change opened from the history or from the
 // chat shows before and after in the tab of the composition it changed, and opens no new tab. Another change takes the
 // place of the one shown; the compare bar's ✕ takes the tab back to itself.
@@ -23,7 +24,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     });
     await app.waitFor('id:stage', { timeout: 15000 });
     await app.wait(2000);
-    await app.press('id:history-open');
+    await openHistoryMenu(app);
     await app.waitFor('id:history-popup', { timeout: 10000 });
 
     await app.press(`id:history-popup >> text:${A}`);

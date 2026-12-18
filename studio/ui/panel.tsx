@@ -66,7 +66,16 @@ function Flash(props: { id: string }) {
 
 type Tab = { id: string; icon: IconName; title: string };
 
-function HeaderMore(props: { handle: string; hiddenTabs: Tab[]; groups: HeaderGroup[]; folded: (index: number) => boolean; select: (id: string) => void }) {
+type MenuSection = (close: () => void) => JSX.Element;
+
+function HeaderMore(props: {
+  footer?: MenuSection;
+  handle: string;
+  hiddenTabs: Tab[];
+  groups: HeaderGroup[];
+  folded: (index: number) => boolean;
+  select: (id: string) => void;
+}) {
   const list = signal(false);
   return (
     <Popover
@@ -82,13 +91,14 @@ function HeaderMore(props: { handle: string; hiddenTabs: Tab[]; groups: HeaderGr
           class="ml-(--space-2) h-8 w-8 items-center justify-center rounded-(--radius-full) hover:bg-accent"
           accessibilityLabel={tr('rail.more')}
           tooltip={<Hint off={list()}>{tr('rail.more')}</Hint>}
+          ref={spot(`header-more-${props.handle}`)}
           testID={`header-more-${props.handle}`}
         >
           <Icon name="ellipsis" size={18} tone="foreground" />
         </View>
       }
     >
-      <Scroll class="max-h-96" contentClass="gap-(--space-2)" testID={`header-menu-${props.handle}`}>
+      <Scroll class={props.footer ? 'max-h-40' : 'max-h-96'} contentClass="gap-(--space-2)" testID={`header-menu-${props.handle}`}>
         <If when={props.hiddenTabs.length > 0}>
           <Text class="text-(length:--type-label-medium) text-muted-foreground">{tr('settings.section.panels')}</Text>
           {props.hiddenTabs.map((t) => (
@@ -111,11 +121,21 @@ function HeaderMore(props: { handle: string; hiddenTabs: Tab[]; groups: HeaderGr
           </If>
         ))}
       </Scroll>
+      <If when={list() && props.footer}>{props.footer?.(() => list.set(false))}</If>
     </Popover>
   );
 }
 
-export function PanelHeader(props: { handle: string; icon: IconName; title: string; stack?: Tab[]; groups?: HeaderGroup[]; floating?: boolean }) {
+export function PanelHeader(props: {
+  handle: string;
+  icon: IconName;
+  title: string;
+  stack?: Tab[];
+  groups?: HeaderGroup[];
+  footer?: MenuSection;
+  end?: () => JSX.Element;
+  floating?: boolean;
+}) {
   const key = props.stack?.[0]?.id ?? props.handle;
   const tabs = () => props.stack ?? [];
   const groups = props.groups ?? [];
@@ -133,7 +153,9 @@ export function PanelHeader(props: { handle: string; icon: IconName; title: stri
         width: shown(g) && widths[i]!() ? widths[i]!() + 4 : 0,
         compact: g.compact && compactWidths[i]!() + 4,
         priority: g.priority,
+        pinned: g.pinned,
       })),
+      !!props.footer,
     ),
   );
   const folded = (i: number) => fit().modes[i] === 'more';
@@ -171,7 +193,7 @@ export function PanelHeader(props: { handle: string; icon: IconName; title: stri
   return (
     <View
       ref={bind((r: ViewRef) => refs().headers.set(key, r))}
-      class={`h-(--panel-header) shrink-0 flex-row items-center px-(--space-5) ${dropAt()?.header === key ? 'bg-primary/25' : ''}`}
+      class={`h-(--panel-header) shrink-0 flex-row items-center ${props.footer ? 'px-(--space-2)' : 'px-(--space-5)'} ${dropAt()?.header === key ? 'bg-primary/25' : ''}`}
       testID={`header-${key}`}
     >
       <View class="min-w-0 flex-1 flex-row items-center" onLayout={(e) => room.set(e.bounds.size.width)}>
@@ -207,6 +229,7 @@ export function PanelHeader(props: { handle: string; icon: IconName; title: stri
         <If when={more()}>
           <HeaderMore
             handle={props.handle}
+            footer={props.footer}
             hiddenTabs={fit().hideTabs ? tabs().filter((t) => t.id !== props.handle) : []}
             groups={groups}
             folded={folded}
@@ -214,6 +237,7 @@ export function PanelHeader(props: { handle: string; icon: IconName; title: stri
           />
         </If>
       </View>
+      {props.end?.()}
       {props.floating ? (
         <IconButton icon="panels-top-left" label={tr('layout.dock_back')} size="sm" onPress={() => dockBack(props.handle)} testID={`dock-${props.handle}`} />
       ) : null}

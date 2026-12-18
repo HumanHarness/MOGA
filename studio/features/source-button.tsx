@@ -3,7 +3,7 @@ import { IconButton } from '../ui/button';
 import { playing } from '../store';
 import { layerSource } from './layer-focus';
 
-export function SourceButton() {
+export function SourceButton(props: { close?: () => void }) {
   return (
     <IconButton
       icon={layerSource() ? 'clapperboard' : 'file-code'}
@@ -11,6 +11,7 @@ export function SourceButton() {
       size="sm"
       variant={layerSource() ? 'tonal' : 'standard'}
       onPress={() => {
+        props.close?.();
         playing.set(false);
         layerSource.set(!layerSource());
       }}

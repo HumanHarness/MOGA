@@ -1,5 +1,5 @@
 // The preview's canvas (preview-view.ts, #1760): the wheel scrolls it up and down, Shift + wheel across, Ctrl + wheel
-// zooms it about the pointer; the chip says how far and 适合 puts the frame back fitted; the header's zoom menu reads
+// zooms it about the pointer; the chip says how far and 适合 puts the frame back fitted; the canvas zoom menu reads
 // as After Effects' and the hand tool moves the canvas with a drag. What is drawn over the frame
 // (stage-zoomed) moves and grows with it, and the canvas still takes presses around the frame.
 // Headless (the wheel): nsh test test/preview-canvas.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
@@ -67,12 +67,12 @@ test('the wheel moves the canvas, Ctrl + wheel zooms it, and 适合 puts the fra
   expect(app.texts()).toContain('25%');
 
   // the hand tool: a drag on the canvas moves it, and picks nothing
-  await app.press('id:pick-tool-hand');
+  await app.press('id:camera-tool-hand');
   const before = app.layout('id:stage-zoomed')!;
   await app.drag('id:preview-hand', { x: 50, y: 30 });
   await app.waitUntil(() => Math.abs(app.layout('id:stage-zoomed')!.x - (before.x + 50)) < 1, { timeout: 3000 });
   expect(app.shows('id:toolbar-picked')).toBe(false);
-  await app.press('id:pick-tool-box');
+  await app.press('id:camera-tool-select');
 
   // Shift + 1 fits it again
   await app.keyboard.press('shift+1');

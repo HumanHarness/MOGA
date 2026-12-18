@@ -27,6 +27,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('f6');
     try {
       await app.waitFor('id:tsx-phase-ready', { timeout: 20000 });
+      await app.press('id:header-more-preview');
       await app.press('id:layer-source');
       await app.waitFor('id:tsx-code-line-9');
       expect(app.shows('id:tsx-code-unlined')).toBe(false);

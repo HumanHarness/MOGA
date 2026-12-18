@@ -35,7 +35,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // the element plays: no code
     await app.waitFor('id:stage-ready', { timeout: 30000 });
     if (app.shows('id:doc-stage')) throw new Error('a code layer opened on its code');
-    await app.waitFor('id:layer-source', { timeout: 5000 });
+    await app.waitFor('id:header-more-preview', { timeout: 5000 });
     // a moment in the middle of its stretch
     await app.clear('id:clock');
     await app.type('id:clock', '6');
@@ -52,12 +52,14 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(600);
     await app.screenshot(out(`range-${colorScheme}`));
     // the header's button shows the code, and again the element
+    await app.press('id:header-more-preview');
     await app.press('id:layer-source');
     await app.waitFor('id:doc-stage', { timeout: 10000 });
     await app.wait(800);
     await app.screenshot(out(`code-${colorScheme}`));
     // back to the element: a new stage page, which draws it alone again (it drew the whole composition, title and
     // all, when the stage was taken for the page before it)
+    await app.press('id:header-more-preview');
     await app.press('id:layer-source');
     await app.waitFor('id:stage-ready', { timeout: 30000 });
     await app.wait(1500);
@@ -71,7 +73,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(2000);
     await app.screenshot(out(`composition-${colorScheme}`));
     await app.press('id:tab-handle-doc-layer:code#particles#burst');
-    await app.waitFor('id:layer-source', { timeout: 10000 });
+    await app.waitFor('id:header-more-preview', { timeout: 10000 });
     await app.wait(1500);
     await app.screenshot(out(`again-${colorScheme}`));
   }, 120000);
