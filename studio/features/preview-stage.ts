@@ -564,7 +564,7 @@ export function onMessage(data: string) {
     }
   } else if (m.type === 'perf') {
     stageTally(m as unknown as StageSecond & { t: number });
-  } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
+  } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? [], untracked(drawnRevision));
   else if (m.type === 'ended') {
     if (st().record?.(duration(), true)) return;
     const from = layerSpan()?.from ?? (looping() ? (workArea()?.from ?? 0) : null);

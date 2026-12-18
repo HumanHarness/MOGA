@@ -1152,6 +1152,16 @@ preview.transform_box:
   de: 'Transformationsrahmen: ziehen zum Verschieben, ein Griff zum Skalieren, außerhalb einer Ecke zum Drehen, ⌘ oder Strg und den Ankerpunkt zum Versetzen'
   fr: 'Cadre de transformation : glisser pour déplacer, une poignée pour redimensionner, hors d’un coin pour pivoter, ⌘ ou Ctrl et l’ancre pour la déplacer'
   pt: 'Caixa de transformação: arraste para mover, uma alça para escalar, fora de um canto para girar, ⌘ ou Ctrl e a âncora para movê-la'
+preview.axis_handle:
+  en: 'Axis handle %{axis}: drag to move along %{axis} only'
+  zh: '%{axis} 轴向手柄：拖动只沿 %{axis} 轴移动'
+  zh-Hant: '%{axis} 軸向控點：拖動只沿 %{axis} 軸移動'
+  ja: '%{axis} 軸ハンドル：ドラッグで %{axis} 軸方向にだけ移動'
+  ko: '%{axis} 축 핸들: 드래그하면 %{axis} 축으로만 이동'
+  es: 'Tirador del eje %{axis}: arrastra para mover solo a lo largo de %{axis}'
+  de: 'Achsengriff %{axis}: ziehen, um nur entlang %{axis} zu verschieben'
+  fr: 'Poignée d’axe %{axis} : glisser pour déplacer seulement le long de %{axis}'
+  pt: 'Alça do eixo %{axis}: arraste para mover só ao longo de %{axis}'
 preview.motion_path:
   en: 'Motion path: a dot per frame, a square per keyframe; drag a square to move that keyframe'
   zh: '运动路径：每帧一个点，每个关键帧一个方块；拖动方块移动那个关键帧的位置'
