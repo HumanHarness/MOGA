@@ -79,6 +79,8 @@ For particle copies, run `cargo test --manifest-path engine/Cargo.toml --test pa
 
 Row and Column transitions: run `cargo test --release --manifest-path engine/Cargo.toml --test layout_transitions`. Render the cards at frames 29, 30, 36, 42, 60, 66 and 72. The white card appears at 30 and disappears at 60. The cyan card starts moving on each change and reaches the new position twelve frames later. Compare the pixels after seeking out of order. Hub MCP `read_spec` describes the TSX `transition` attribute.
 
+Motion blur (#1942). In a 640 × 360 composition at 30 fps on black, use the rotating bar from the motion spec. Compare `still` at frame 30 with and without `motionBlur={180}`. The ends soften above and below the bar while the centre stays sharp. Replace rotation with `scale={(t) => 1 + 6 * (t - 1)}`, then apply the same expression to camera zoom instead with `shutter={180}`. Both soften the left and right edges. Check that `motionBlurOff` restores the sharp bar. Run `cargo test --manifest-path engine/Cargo.toml --test motion_blur` for pixel checks including a camera tracking a particle in wind and the 300 px limit.
+
 ## Gotchas
 
 - Frames are numbered from 0 at the composition's fps: t = 1 at 30 fps is `f00030`.

@@ -1,5 +1,5 @@
 use moga_format::format::{At, Comp, Node, Particle, PathCache, compile, particles};
-use moga_format::scene::Item;
+use moga_format::scene::{Item, Streak};
 
 fn source(emitter: &str, solver: &str) -> String {
     format!(
@@ -214,8 +214,11 @@ fn alignment_trails_and_life_scale_use_the_forced_particle() {
         .unwrap();
     close(matrix[0], 0.);
     close(matrix[1], 2. * p.size);
-    close(streak[0], 0.);
-    close(streak[1], 2.);
+    let Streak::Move([dx, dy]) = *streak else {
+        panic!("expected a translation")
+    };
+    close(dx, 0.);
+    close(dy, 2.);
 }
 
 #[test]

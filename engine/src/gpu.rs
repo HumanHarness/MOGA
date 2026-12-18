@@ -84,8 +84,10 @@ struct LayerData {
     clip: [f32; 4],
     /// the clip's corner radii: top left, top right, bottom right, bottom left
     corners: [f32; 4],
-    /// motion blur: the move (x, y, screen px) and how many copies along it
+    /// Motion blur displacement at the origin (x, y) and maximum travel in screen pixels.
     streak: [f32; 4],
+    /// Change in that displacement per pixel right and down.
+    gradient: [f32; 4],
     /// a grade: white balance gains (linear) and 2^exposure
     grade: [f32; 4],
     /// contrast (1 + c), saturation, the LUT's share, the graded picture's share (0: no grade)
@@ -100,6 +102,31 @@ struct LayerData {
     warp2: [f32; 4],
     /// The backdrop crop origin and whether to use soft light instead of overlay.
     backdrop: [f32; 4],
+}
+
+impl LayerData {
+    /// A sample can only land within half the cap of the drawing. On that expanded
+    /// rectangle each affine component reaches its extremes at the corners.
+    fn streak_reach(&self, area: [f32; 4]) -> [f32; 2] {
+        let [dx, dy, cap, _] = self.streak;
+        if cap == 0. {
+            return [0.; 2];
+        }
+        if self.gradient == [0.; 4] {
+            let k = 0.5 * (cap / dx.hypot(dy)).min(1.);
+            return [dx.abs() * k, dy.abs() * k];
+        }
+        let [a, b, c, d] = self.gradient;
+        let [left, top, right, bottom] = inflate(area, cap / 2., cap / 2.);
+        let mut reach = [0_f32; 2];
+        for x in [left, right] {
+            for y in [top, bottom] {
+                reach[0] = reach[0].max((a * x + c * y + dx).abs());
+                reach[1] = reach[1].max((b * x + d * y + dy).abs());
+            }
+        }
+        reach.map(|r| r.min(cap) / 2.)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -958,22 +985,9 @@ impl Renderer {
                             l.lut_max = [c.max[0], c.max[1], c.max[2], 0.0];
                         }
                     }
-                    if let Some([dx, dy]) = streak {
-                        // a copy at least every pixel along the move (up to 400), so a short streak is a smear and
-                        // not a few ghosts: copies 1.5 px apart or more show as doubled edges on thin text
-                        let taps = (dx.hypot(*dy).ceil() + 1.0).clamp(2.0, 400.0);
-                        l.streak = [*dx, *dy, taps, 0.0];
-                        // it reaches half the move either way
-                        let (hx, hy) = (dx.abs() / 2.0 + 1.0, dy.abs() / 2.0 + 1.0);
-                        l.bounds = clamp_bounds(
-                            [
-                                (l.bounds[0] - hx).floor(),
-                                (l.bounds[1] - hy).floor(),
-                                (l.bounds[2] + hx).ceil(),
-                                (l.bounds[3] + hy).ceil(),
-                            ],
-                            full,
-                        );
+                    if let Some([a, b, c, d, x, y]) = *streak {
+                        l.streak = [x, y, 300., 0.];
+                        l.gradient = [a, b, c, d];
                     }
                     l.clip[3] = match mask {
                         None => 0.0,
@@ -1077,13 +1091,13 @@ impl Renderer {
                     // it shows only around what was drawn into it: as far as the blur reaches, and half the streak
                     let reach = 3.0 * o.blur;
                     let mut l = o.layer;
-                    // (and as far as a displacement map moves it)
+                    let [hx, hy] = l.streak_reach(inflate(o.area, reach + 1., reach + 1.));
                     let spread = inflate(
                         o.area,
-                        reach + l.streak[0].abs() / 2.0 + l.lut_min[3].abs() + 1.0,
-                        reach + l.streak[1].abs() / 2.0 + l.lut_max[3].abs() + 1.0,
+                        reach + hx + l.lut_min[3].abs() + 1.0,
+                        reach + hy + l.lut_max[3].abs() + 1.0,
                     );
-                    l.bounds = meet(l.bounds, spread);
+                    l.bounds = meet(clamp_bounds(inflate(l.bounds, hx, hy), full), spread);
                     if let Some(w) = o.warp {
                         // where the flat drawing's corners are seen (all of the frame if one is behind the eye)
                         let mut seen = EMPTY;

@@ -1,7 +1,7 @@
 //! Particle expressions, placement and exposure all read the same sample.
 use moga_gpu::format::{Comp, compile};
 use moga_gpu::gpu::{self, Renderer};
-use moga_gpu::scene::Item;
+use moga_gpu::scene::{Item, Streak};
 use moga_gpu::{Painter, protocol};
 
 fn source(forces: &str, copy: &str, instances: &str) -> String {
@@ -99,7 +99,10 @@ fn one_shutter_for_the_particle_even_under_a_placed_layer() {
         for (input, length) in [(&src, 2.), (&with("motionBlur={360}"), 4.)] {
             let v = streaks(input);
             assert_eq!(v.len(), 1);
-            assert!((v[0][0] - length).abs() < 1e-9 && v[0][1] == 0.);
+            let Streak::Move([x, y]) = v[0] else {
+                panic!("expected a translation")
+            };
+            assert!((x - length).abs() < 1e-9 && y == 0.);
         }
         assert!(streaks(&with("motionBlurOff")).is_empty());
         assert!(streaks(&src.replace("<Layer", "<Layer motionBlurOff")).is_empty());

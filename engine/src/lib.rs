@@ -205,7 +205,7 @@ pub enum Op {
         blend_space: Option<scene::BlendSpace>,
         mask: Option<scene::MaskMode>,
         /// motion blur, in screen pixels
-        streak: Option<[f32; 2]>,
+        streak: Option<[f32; 6]>,
         /// Gaussian blur, standard deviation in screen pixels (0 none)
         blur: f32,
         /// turned in depth: from the flat layer's frame pixels to where it is seen (3 × 3, row by row)
@@ -721,16 +721,7 @@ impl Painter {
                         (*blur * (k[0] * k[3] - k[1] * k[2]).abs().sqrt()) as f32
                     };
                     let blur = if blur >= 0.25 { blur.min(200.0) } else { 0.0 };
-                    // in screen pixels: the move turned and scaled as the container is
-                    let streak = streak
-                        .map(|[dx, dy]| {
-                            let k = parent.as_coeffs();
-                            [
-                                (k[0] * dx + k[2] * dy) as f32,
-                                (k[1] * dx + k[3] * dy) as f32,
-                            ]
-                        })
-                        .filter(|[x, y]| x.hypot(*y) >= 1.0);
+                    let streak = streak.and_then(|motion| motion.in_frame(parent));
                     // a layer only where it changes something: each one costs a pass and a texture
                     let opens = *opacity < 1.0
                         || blend_space.is_some()
