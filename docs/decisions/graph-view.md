@@ -20,7 +20,7 @@ value kind, operation, lint error and panel state is listed in [nodes](nodes.md)
 Two levels, as the [layers and nodes](tsx-expressions.md#layers-and-nodes) decision has them
 ([prototype](https://claude.ai/artifact/SGF3iTnNSEa8nNeiaXr27V)):
 
-- **A layer's graph** (shown for the selected layer), laid out freely: the [stages](tsx-expressions.md#layers-and-nodes) are not drawn as bands, the ports' types keep them (a box goes anywhere; a person may draw frames around boxes, kept in the graph file only). In the vector part it fans in: each shape feeds the boolean, copy or layout node that holds it, and every top-level node feeds the layer's Draw node, whose inputs are listed in stacking order. The pixel part is a chain of effects, with side inputs above their effect. Typed ports: a wire goes only where its type fits ([node kinds](tsx-expressions.md#layers-and-nodes)).
+- **A layer's graph** (shown for the selected layer), laid out freely: the [stages](tsx-expressions.md#layers-and-nodes) are not drawn as bands, the ports' types keep them (a box goes anywhere; a [node section](#node-sections) can surround related boxes). In the vector part it fans in: each shape feeds the boolean, copy or layout node that holds it, and every top-level node feeds the layer's Draw node, whose inputs are listed in stacking order. The pixel part is a chain of effects, with side inputs above their effect. Typed ports: a wire goes only where its type fits ([node kinds](tsx-expressions.md#layers-and-nodes)).
 - **The composition's graph**: each layer a box, in stacking order, with the references that cross layers: `prop`
   (a Null as a controller), `parent`, `matte`, an adjustment's `to`, a sound's `level`. No picture wires, since no
   picture crosses layers but a matte.
@@ -37,7 +37,7 @@ Two levels, as the [layers and nodes](tsx-expressions.md#layers-and-nodes) decis
 | `<Draw in={[ref…]} />`, `<Output in={ref…} />`                  | the Draw and Output boxes, written like any node; Draw's list is the stacking, top last       |
 | A layer's nodes                                                 | its own graph, opened from its box                                                            |
 | `matte={ref(…)}`, an adjustment's `to`                          | wires, as any reference                                                                       |
-| A `<Group>` (a timeline folder)                                 | nothing: the graph shows data, not folders                                                    |
+| A layer group (`<Group>`)                                       | No box or wire                                                                                |
 | An instance of a component                                      | a folded box; double-click opens the component's own graph                                    |
 
 The rules a file keeps so this is always possible (literal ids, typed outputs, regions, `when` for a switch) are in
@@ -77,7 +77,7 @@ Beside the composition, in `compositions/<name>.graph.json`:
   that are gone are dropped on save, and a new box without a place goes to the right of what feeds it.
 - As built (`core/node-places.ts`): `{ "layers": { "<layer id>": { "nodes": {…}, "frames": [] } }, "composition":
   { "nodes": {…}, "frames": [] } }`. `layers` holds each layer's graph; `composition` holds the composition's own
-  graph (its layers as boxes, and the notes, sections and markers written straight in the `<Composition>`), apart
+  graph (its layers as boxes, and the notes, node sections and markers written straight in the `<Composition>`), apart
   from the layers so that no layer id can stand for it. `place_nodes` with `layer: null` writes there. Every write of
   the file keeps it to the composition's children (a renamed note keeps its place, a deleted one loses it), but makes
   no place up: the graph view lays out what has none.
@@ -90,16 +90,16 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
 - An input that takes several wires is one port with a count beside it, not one port per wire.
 - A port's colour and its shape both say its type (Path a circle, Vector a diamond, Pixel a square), so the type
   reads without colour too.
-- A group's title is a chip above its area, on its own background colour so it reads well; the area itself has no
+- A node section's title is a chip above its area, on its own background colour so it reads well; the area itself has no
   coloured header. A long title is cut in the middle (`ring …spark`), and the chip keeps its size on screen as the
-  graph zooms out, so groups can be found from far away.
-- A group is picked and dragged as a whole, as in FigJam: by its title chip or by any empty part of its area. A press on a
-  box or wire inside it goes to that box or wire. Only a picked group shows its four corner handles, and each one
+  graph zooms out, so node sections can be found from far away.
+- A node section is picked and dragged as a whole, as in FigJam: by its title chip or by any empty part of its area. A press on a
+  box or wire inside it goes to that box or wire. Only a picked node section shows its four corner handles, and each one
   resizes it.
 - The canvas follows the system's light or dark theme.
 - Handling: K or ctrl+right-drag cuts every wire the stroke crosses; right-click an output to wire it to a box and
   then one of its inputs; a wire dropped on empty space offers boxes that take it; drag on empty space box-selects
-  (shift adds, ctrl/⌘ toggles); space-drag pans; F fits; ctrl/⌘+G groups the
+  (shift adds, ctrl/⌘ toggles); space-drag pans; F fits; ctrl/⌘+G creates a node section around the
   picked boxes; N adds a note. Built (issue 1246): a box drawn on empty space picks what it touches, Shift adds and
   ⌘/Ctrl toggles a box pressed, Space held or the hand button pans, the picked boxes move together in one place_nodes,
   and an output's right-click menu lists each box and input that takes it.
@@ -135,11 +135,11 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   only its tabs. The choice is kept on the device (`moga.tabs`). With B on and the panel closed, the rows go back under
   the tabs, so they are never nowhere.
 
-- Laying out (L) never moves a box into or out of a group. With nothing picked, each group's boxes are laid out
-  inside it first, then each group is one block laid out with the boxes outside groups. With a group picked, only its
-  inside is laid out; with boxes picked, only those. Notes follow the boxes they are about.
+- Layout (L) preserves node section membership. With nothing picked, it lays out each node section's boxes first,
+  then places the whole area alongside the remaining boxes. Selecting a node section limits layout to its contents.
+  Selecting boxes limits layout to those boxes. Notes follow the boxes they are about.
 - The source is one switch away: the preview panel switches between the picture and the composition's TSX. Picking a
-  layer, a box or a group highlights its lines, and picking a line picks what it writes.
+  layer, a box or a node section highlights its lines, and picking a line picks what it writes.
 
 ## Notes in the graph
 
@@ -155,18 +155,29 @@ its `Draw`. Later writes leave a note where it is, beside the element after it. 
 box it is about, and laying out puts the note above them. Where a note sits is kept with the boxes' places in
 `<name>.graph.json`.
 
-## Groups in the TSX
+<a id="groups-in-the-tsx"></a>
 
-Decided 2026-12-14 by VeReach: a group is written in the TSX too, like a note, so an agent reads and writes groups
-directly. `<Section id="badge-shape" title="徽章形状" of={[ref("ring"), ref("hole")]} />` (`Group` is taken: it is the engine's drawn group; it was first named `Frame`, renamed because a frame reads as a video frame) is its own element; it does not
-wrap the elements it groups, so it changes neither their nesting nor what is drawn, and nothing can refer to it. A
-group in a layer groups that layer's elements; one at the composition's top groups layers. Rename and delete keep `of`
-in step. A new group is written just above the first element it groups. Where it sits and how big it is stay in
-`<name>.graph.json`, keyed by the section's id (the file's key is still `frames`).
+## Node sections
+
+A **node section** (节点分区) lets a person or an agent name related boxes without moving them in the source tree.
+The TSX stores its title and members (VeReach, 2026-12-14).
+
+```tsx
+<Section id="badge-shape" title="徽章形状" of={[ref('ring'), ref('hole')]} />
+```
+
+Inside a layer, `of` names its nodes. At composition level, it names layers. A new node section goes just above
+its first member. Renaming or deleting a member updates `of`. Nothing can take the node section as an input.
+Its geometry lives in `<name>.graph.json` under the existing key `frames`, keyed by the node section's id.
+
+**Naming decision (2026-12-19, [#2015](https://github.com/HumanHarness/MOGA/issues/2015)).**
+“Node section” names the graph annotation and “layer group” names the timeline folder. “Node group” would suggest
+the graph has the same containment rules as the timeline. Reserve “frame” for a video image. Using it for an area
+would make instructions about frames and keyframes ambiguous. The tags and stored keys stay unchanged.
 
 Built (issue 1252): the composition's graph draws what is written straight in the composition. A note sits under
-the first layer it is about, a section is drawn round the layers it holds; neither has a place of its own there, since
-the composition's layers are laid out each time. A note's dot binds layers as in a layer's graph; a section's dot takes
+the first layer it is about, a node section surrounds the layers it names; neither has a place of its own there, since
+the composition's layers are laid out each time. A note's dot binds layers as in a layer's graph; a node section's dot takes
 a layer in or out of `of`; its chip renames and deletes it.
 
 ## Presets: a layer's graph to reuse and share
