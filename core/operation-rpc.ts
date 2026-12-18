@@ -419,7 +419,7 @@ export type RpcResults = CurvePresetResults &
       path: string;
       looksLog: boolean;
       why: string;
-      measured: { black: number; chroma: number; flat: number; samples: number };
+      measured: { black: number; white: number; chroma: number; flat: number; samples: number };
       colour?: string;
       maker?: string;
       candidates: string[];
