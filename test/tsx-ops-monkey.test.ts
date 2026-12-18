@@ -28,7 +28,10 @@ import { checkpoint, tracked } from '../ops/history.ts';
 import { letGoOfEngine } from '../ops/engine-session.ts';
 import { parseTsx, printTsx } from '../ops/tsx-parse.ts';
 import type { Lint } from '../core/chat-rpc.ts';
-import { FEEDBACK, FILE, FRAMES, KINDS, SOURCE, type Hit, type Kind, type Look, type Step } from './tsx-ops/catalogue.ts';
+import { KINDS as OTHER_KINDS, FEEDBACK, FILE, FRAMES, SOURCE, type Hit, type Kind, type Look, type Step } from './tsx-ops/catalogue.ts';
+import { TEXT_KINDS } from './tsx-ops/text-kinds.ts';
+
+const KINDS = [...OTHER_KINDS, ...TEXT_KINDS];
 import { countTimers, describe, held, kept, measure, merge, noWorst, worse, type Limits, type Worst } from './tsx-ops/resources.ts';
 
 countTimers();
