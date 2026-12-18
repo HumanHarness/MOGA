@@ -3,7 +3,8 @@ ocio_profile_version: 2.1
 name: moga-mini-v1
 description: |
   MOGA's portable test colour configuration, version 1 (engine/fixture/ocio/README.md). Every file it names is in
-  this folder; its LUTs are written by ../make-luts.py. Change it only as mini-v2, so the references stay pinned.
+  this folder; its LUTs are written by ../make-luts.py. Add to it; change
+  an existing part only as mini-v2, so the references stay pinned.
 
 environment:
   LUT_DIR: luts
@@ -22,6 +23,7 @@ roles:
   compositing_log: Film Log
   color_timing: Film Log
   color_picking: sRGB Encoded
+  aces_interchange: ACES2065-1
 
 file_rules:
   - !<Rule> {name: Default, colorspace: default}
@@ -67,6 +69,15 @@ colorspaces:
     family: Scene-linear
     encoding: scene-linear
     description: Scene light on Rec.709 primaries and D65 white, the reference
+
+  - !<ColorSpace>
+    name: ACES2065-1
+    aliases: [ap0]
+    family: Scene-linear
+    encoding: scene-linear
+    description: Scene light on ACES AP0 primaries, the config's interchange space (Bradford from D60 to D65)
+    to_scene_reference: !<MatrixTransform>
+      matrix: [2.521686187, -1.134130988, -0.387555199, 0, -0.276479914, 1.372719088, -0.096239173, 0, -0.015378065, -0.152975336, 1.168353401, 0, 0, 0, 0, 1]
 
   - !<ColorSpace>
     name: ACEScg

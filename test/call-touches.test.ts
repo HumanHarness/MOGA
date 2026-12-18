@@ -202,3 +202,25 @@ test('camera calls cite the camera, the subject is only read, rejected batches h
   );
   assert.deepEqual(placesOf([call('run', { calls: [{ name: 'link', input: { composition: 'film', element: 'orbit', attr: 'lens' } }] }, false)]), []);
 });
+
+test('a comparison link replays the versions its answer pinned, never a version it left to the server', () => {
+  const asked = { compare: [{ composition: 'dir-a' }, { composition: 'main', branch: 'Warm', title: 'Warm' }], t: 1 };
+  const pinned = [
+    { composition: 'dir-a', version: 'c1' },
+    { composition: 'main', version: 'h1', branch: 'Warm', title: 'Warm' },
+  ];
+  const result = { desktop: 'moga://x', compare: pinned };
+  const want = [{ compare: pinned, t: 1 }];
+  assert.deepEqual(comparisonsOf([{ ...call('link', asked), result }]), want);
+  assert.deepEqual(comparisonsOf([{ ...call('run', { name: 'link', input: asked }), result }]), want);
+  // a failed call, a batch (whose answer is its steps') or a result that pins "now" offers nothing
+  assert.deepEqual(
+    comparisonsOf([
+      { ...call('link', asked, false), result },
+      { ...call('run', { calls: [{ name: 'link', input: asked }] }), result },
+      { ...call('link', asked), result: { compare: [pinned[0], { ...pinned[1], version: 'now' }] } },
+      call('link', asked),
+    ]),
+    [],
+  );
+});

@@ -13,7 +13,8 @@ import { type Env } from '../hub/worker.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
-import { keptLink, LEAVING_STALE_MS, moveLink, PROJECT_LINK, unmade } from '../ops/project-link.ts';
+import { keptLink, LEAVING_STALE_MS, markUnmade, moveLink, PROJECT_LINK, unmade } from '../ops/project-link.ts';
+import { hubCall } from '../ops/hub.ts';
 import { deleteUnmade, host, keepLive, linkState, leftCloud, liveDirs, liveSyncStatus, leaveCloud, readOnlyWhy } from '../ops/live-sync.ts';
 import { unbind } from '../ops/cloud.ts';
 import { idOf } from '../ops/projects.ts';
@@ -150,6 +151,42 @@ test('one the Hub cannot delete then is kept, and deleted once the Hub answers',
   await deleteUnmade();
   assert.deepEqual(unmade(), []);
   assert.equal((await metaOf(env, made))?.life, 'gone');
+});
+
+test('only the Hub’s own not-found lets a pending deletion go, never an offline error naming a Hub at a 404 port (#1917)', async () => {
+  const dir = tmpProject();
+  const back = cut(/\/snapshots$|\/v1\/projects\/[^/]+$/);
+  await assert.rejects(run(dir, 'live_sync', { on: true, fresh: true }), /offline/);
+  back();
+  assert.equal(unmade().length, 1);
+  const made = unmade()[0]!;
+  // the Hub away, at an address whose port holds 404: no request reaches anything, so nothing says the project is gone
+  const real = globalThis.fetch;
+  const retries = hubCall.retries;
+  globalThis.fetch = (() => Promise.reject(new Error('offline'))) as typeof fetch;
+  hubCall.retries = 0;
+  try {
+    for (const away of ['http://127.0.0.1:40399', 'http://127.0.0.1:40401', 'http://404.invalid:8404']) {
+      process.env.MOGA_HUB_URL = away;
+      await deleteUnmade();
+      assert.deepEqual(unmade(), [made], `kept while ${away} is away`);
+    }
+  } finally {
+    globalThis.fetch = real;
+    hubCall.retries = retries;
+    process.env.MOGA_HUB_URL = url;
+  }
+  assert.equal((await metaOf(env, made))?.life, 'live');
+  // the Hub back: the deletion is carried out
+  await deleteUnmade();
+  assert.deepEqual(unmade(), []);
+  assert.equal((await metaOf(env, made))?.life, 'gone');
+  // one the Hub answers 404 for (deleted already, or never made): nothing left to delete
+  for (const id of [made, 'pjaaaaaaaaaaaaaaaaaaaa']) {
+    markUnmade(id, true);
+    await deleteUnmade();
+    assert.deepEqual(unmade(), [], `${id}: the Hub says there is no such project`);
+  }
 });
 
 test('whether a project may change is said in one place: a link’s view changes nothing, a folder of its own anything', () => {

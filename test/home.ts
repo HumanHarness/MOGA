@@ -17,6 +17,8 @@ process.env.TMPDIR = tmp;
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(tmp, 'home-'));
 // - Keys: a model service's key stays in the test's own providers.json, never in this computer's keychain (agent/secrets.ts).
 process.env.MOGA_KEY_STORE ??= 'file';
+// - File manager: reveal never opens Finder, Explorer or a folder window on the computer the tests run on (ops/reveal.ts).
+process.env.MOGA_FILE_MANAGER ??= 'off';
 
 const clean = () => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
 process.on('exit', clean);

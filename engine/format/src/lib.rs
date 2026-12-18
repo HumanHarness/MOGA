@@ -243,6 +243,22 @@ mod web {
         super::ocio::json::inspect(&b).map_err(|e| JsError::new(&e))
     }
 
+    /// The working space named, or every space as a working-space choice (`name` empty).
+    #[cfg(feature = "ocio")]
+    #[wasm_bindgen]
+    pub fn ocio_working(
+        config: &str,
+        paths: Vec<String>,
+        lengths: Vec<u32>,
+        data: &[u8],
+        name: &str,
+    ) -> Result<String, JsError> {
+        let b = super::ocio::json::bundle(config, &paths, &lengths, data)
+            .map_err(|e| JsError::new(&e))?;
+        super::ocio::json::working(&b, (!name.is_empty()).then_some(name))
+            .map_err(|e| JsError::new(&e))
+    }
+
     #[cfg(feature = "ocio")]
     #[wasm_bindgen]
     #[allow(clippy::too_many_arguments)]

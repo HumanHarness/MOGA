@@ -1,0 +1,217 @@
+// A project's colour configuration (docs/decisions/colour.md#project-colour): MOGA's built-in colour management
+// unless someone chooses an OpenColorIO config, which the project then keeps as its own copy, so it opens the same on
+// any computer and travels with the project:
+//   media/colour/<folder>/    the config and every file it uses, copied whole (bytes, live-synced as media are)
+//   moga.json colour          { config: "media/colour/<folder>/<file>.ocio", working: "<colour space>",
+//                               fromBt709: BT.709's linear RGB to the working space's, 3×3 by rows }
+// A project without `colour` uses the built-in path, and nothing here writes one for it. The working space is the
+// space a project's conversions go through (media input, CSTs, views and delivery: #2004–#2006); it must be linear
+// light, tied to BT.709's linear light by a matrix (engine/format/src/ocio/working.rs); the engine composites on its
+// primaries (engine/src/colour.rs Working). The matrix is kept beside the name, so every engine (native, the web's, the
+// Hub's, which reads no configs) draws the same without evaluating the config; project_colour checks it still is what
+// the config says.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { bundle, configFile, inspectBundle, workingSpaces, type Bundle } from './colour-config.ts';
+import { exclusive } from './history.ts';
+import type { Project } from './project.ts';
+import { relPath } from './rel.ts';
+import { writeFileAtomic } from './write-atomic.ts';
+import {
+  COLOUR_CONFIG_EXT,
+  COLOUR_DIR,
+  colourSettingOf,
+  type ColourConfigFault,
+  type ProjectColour,
+  type ProjectColourSetting,
+  type WorkingSpace,
+} from '../core/project-colour.ts';
+
+export type { ProjectColour };
+
+/** The project's setting as moga.json has it, or null for the built-in path (core/project-colour.ts). */
+export const colourSetting = (p: Project): ProjectColourSetting | null => colourSettingOf(p.config);
+
+const RECOVERY =
+  'copy the complete config in again (set_project_colour { config: "<its .ocio or its folder>" }), or go back to MOGA\'s built-in colour management (reset_project_colour). If the project is synced, the file may still be on its way from another device.';
+
+const faultOf = (e: unknown): ColourConfigFault => {
+  const cause = (e as { cause?: ColourConfigFault })?.cause;
+  return cause?.code ? { ...cause, message: (e as Error).message } : { code: 'ocio/parse', message: e instanceof Error ? e.message : String(e) };
+};
+
+/** The project's colour management as it is now: the built-in path, or its config read from its copy, its working space
+ * checked, and the choices. A copy that no longer reads is reported with a recovery, never thrown. `bring` gets a file
+ * (by its path in the project) that a live copy left in the cloud (ops/live-sync.ts liveBring). */
+export async function projectColour(p: Project, bring?: (rel: string) => Promise<unknown>): Promise<ProjectColour> {
+  const s = colourSetting(p);
+  if (!s) return { mode: 'built-in' };
+  const base = { mode: 'config' as const, config: s.config, working: s.working };
+  let b: Bundle;
+  try {
+    const dir = path.posix.dirname(s.config);
+    b = await bundle(path.join(p.dir, ...s.config.split('/')), bring && ((rel) => bring(path.posix.join(dir, rel))));
+    const info = await inspectBundle(b);
+    const { choices } = await workingSpaces(b);
+    const chosen = await workingSpaces(b, s.working).then(
+      (r): { workingSpace?: WorkingSpace; problem?: ColourConfigFault & { recovery: string } } => {
+        const w = r.choices[0].working!;
+        // the matrix the engines draw with is the one the config gives now (a config changed by hand, or synced in
+        // without its moga.json): else frames would differ by computer
+        const off = w.fromEngine.flat().some((v, n) => Math.abs(v - s.fromBt709.flat()[n]) > 1e-6);
+        if (off)
+          return {
+            workingSpace: w,
+            problem: {
+              code: 'ocio/stale',
+              message: `moga.json's matrix for ${s.working} is not what the config now gives`,
+              recovery: `choose it again (set_project_colour { working: "${s.working}" }) to draw with the config's`,
+            },
+          };
+        return { workingSpace: w };
+      },
+      (e) => ({ problem: { ...faultOf(e), recovery: `choose another working space (set_project_colour { working }): ${okNames(choices)}` } }),
+    );
+    return {
+      ...base,
+      name: info.name,
+      version: info.version,
+      description: info.description,
+      fingerprint: info.fingerprint,
+      choices: choices.map((c) => ({ name: c.name, ok: !!c.working, ...(c.error ? { why: c.error.message } : {}) })),
+      ...chosen,
+    };
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT')
+      return { ...base, problem: { code: 'ocio/missing-file', message: `${s.config} is missing`, path: s.config, recovery: RECOVERY } };
+    return { ...base, problem: { ...faultOf(e), recovery: RECOVERY } };
+  }
+}
+
+const okNames = (choices: { name: string; working?: unknown }[]) => {
+  const ok = choices.filter((c) => c.working).map((c) => c.name);
+  return ok.length ? `this config's linear spaces are ${ok.join(', ')}` : 'this config has no linear space MOGA can tie to its own colours';
+};
+
+/** A folder name for a config's copy: its own folder's name, else its file's, kept to letters, digits, - and _. */
+function folderFor(source: string): string {
+  const dir = path.basename(path.dirname(source));
+  const stem = path.basename(source, path.extname(source));
+  const name = (dir && dir !== '.' ? dir : stem).replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  return name || 'config';
+}
+
+/** Whether a folder already holds exactly these files (the same config chosen again). */
+function holds(dir: string, files: Map<string, Buffer>): boolean {
+  for (const [rel, bytes] of files) {
+    const f = path.join(dir, ...rel.split('/'));
+    if (!fs.existsSync(f) || !fs.readFileSync(f).equals(bytes)) return false;
+  }
+  return true;
+}
+
+/** Chooses (or replaces) the project's config and its working space. With a config outside the project's copies, its
+ * bundle is copied into media/colour/<folder>/; with only `working`, the current config's space changes. Everything
+ * is checked before anything is written: a config that does not read, or a working space that cannot be one, changes
+ * nothing. The copy a replaced config had is removed. */
+export async function setProjectColour(p: Project, i: ColourChoice): Promise<ProjectColour> {
+  if (!i.files) return choose(p, i);
+  if (i.config !== undefined) throw new Error('set_project_colour takes a config or its files, not both');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-colour-'));
+  try {
+    return await choose(p, { config: received(tmp, i.files, i.name), working: i.working });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/** What set_project_colour takes: a config by its path, or its folder's files sent whole (from a browser). */
+export type ColourChoice = { config?: string; working?: string; files?: { path: string; data: string }[]; name?: string };
+
+/** A folder's files sent whole, written under `tmp` in a folder of its name: its config file. Only a config's own
+ * formats, each inside the folder. */
+function received(tmp: string, files: { path: string; data: string }[], name = 'config'): string {
+  const dir = path.join(tmp, name.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'config');
+  for (const f of files) {
+    const parts = f.path.split(/[\\/]/);
+    if (parts.some((s) => !s || s === '.' || s === '..') || !COLOUR_CONFIG_EXT.test(f.path))
+      throw new Error(`${f.path} is not a file of a colour configuration (a .ocio, LUT or CDL inside its folder)`);
+    const out = path.join(dir, ...parts);
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    fs.writeFileSync(out, Buffer.from(f.data, 'base64'));
+  }
+  const top = files.map((f) => f.path).filter((rel) => !/[\\/]/.test(rel) && /\.ocio$/i.test(rel));
+  const config = top.find((rel) => rel.toLowerCase() === 'config.ocio') ?? (top.length === 1 ? top[0] : undefined);
+  if (!config) throw new Error(top.length ? `the folder holds ${top.join(', ')}: name the config config.ocio` : 'the folder holds no .ocio config at its top');
+  return path.join(dir, config);
+}
+
+async function choose(p: Project, i: { config?: string; working?: string }): Promise<ProjectColour> {
+  const was = colourSetting(p);
+  if (i.config === undefined && i.working === undefined) throw new Error('set_project_colour needs a config, a working space, or both');
+  if (i.config === undefined && !was)
+    throw new Error('the project uses MOGA\'s built-in colour management: choose a config first (config: "<its .ocio or its folder>")');
+  const source = i.config !== undefined ? configFile(p.dir, i.config) : path.join(p.dir, ...was!.config.split('/'));
+  const b = await bundle(source);
+  await inspectBundle(b);
+  const want = i.working ?? was?.working ?? 'scene_linear';
+  let working: WorkingSpace;
+  try {
+    working = (await workingSpaces(b, want)).choices[0].working!;
+  } catch (e) {
+    const { choices } = await workingSpaces(b).catch(() => ({ choices: [] }));
+    throw Object.assign(new Error(`${(e as Error).message} (${okNames(choices)})`), { cause: (e as { cause?: unknown }).cause });
+  }
+  const files = new Map<string, Buffer>([[path.basename(source), Buffer.from(b.config)]]);
+  let at = 0;
+  b.paths.forEach((rel, n) => {
+    files.set(rel, Buffer.from(b.data.subarray(at, at + b.lengths[n])));
+    at += b.lengths[n];
+  });
+  const copies = path.join(p.dir, ...COLOUR_DIR.split('/'));
+  const inside = path.relative(copies, source);
+  const isCopy = !inside.startsWith('..') && !path.isAbsolute(inside);
+  return exclusive(p, async () => {
+    let config: string;
+    if (isCopy) config = relPath(p.dir, source);
+    else {
+      const name = folderFor(source);
+      let dir = path.join(copies, name);
+      for (let n = 2; fs.existsSync(dir) && !holds(dir, files); n++) dir = path.join(copies, `${name}-${n}`);
+      for (const [rel, bytes] of files) {
+        const f = path.join(dir, ...rel.split('/'));
+        fs.mkdirSync(path.dirname(f), { recursive: true });
+        fs.writeFileSync(f, bytes);
+      }
+      config = relPath(p.dir, path.join(dir, path.basename(source)));
+    }
+    const f = path.join(p.dir, 'moga.json');
+    const m = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {};
+    const colour: ProjectColourSetting = { config, working: working.name, fromBt709: working.fromEngine };
+    writeFileAtomic(f, JSON.stringify({ ...m, colour }, null, 2) + '\n');
+    if (was && path.posix.dirname(was.config) !== path.posix.dirname(config)) removeCopy(p, was.config);
+    return projectColour(p);
+  });
+}
+
+/** Back to MOGA's built-in colour management: the setting and the config's copy go; media, their interpretations and
+ * every layer's own edits stay as they are. */
+export async function resetProjectColour(p: Project): Promise<ProjectColour> {
+  return exclusive(p, () => {
+    const was = colourSetting(p);
+    if (!was) return { mode: 'built-in' as const };
+    const f = path.join(p.dir, 'moga.json');
+    const { colour: _, ...m } = JSON.parse(fs.readFileSync(f, 'utf8'));
+    writeFileAtomic(f, JSON.stringify(m, null, 2) + '\n');
+    removeCopy(p, was.config);
+    return { mode: 'built-in' as const };
+  });
+}
+
+/** A config's copy, only when it is one of the project's (under media/colour/), never a file elsewhere. */
+function removeCopy(p: Project, config: string) {
+  const dir = path.posix.dirname(config);
+  if (!dir.startsWith(COLOUR_DIR + '/') || dir.split('/').includes('..')) return;
+  fs.rmSync(path.join(p.dir, ...dir.split('/')), { recursive: true, force: true });
+}

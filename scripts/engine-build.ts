@@ -70,12 +70,14 @@ const KEEP = [
   'onnxruntime-web',
 ];
 
-/** The CLI bundled with its packages but KEEP, for Node to load as one file; the converter (engine/convert.ts) the same
- * way beside it, as dist/convert.js. */
+/** The CLI bundled with its packages but KEEP, for Node to load as one file; the converter (engine/convert.ts) and the
+ * process a transcription runs in (ops/speech/process.ts) the same way beside it, as dist/convert.js and
+ * dist/transcribe.js. */
 async function bundleCli(outfile: string) {
   for (const [entry, out] of [
     ['cli/moga.ts', outfile],
     ['engine/convert.ts', path.join(path.dirname(outfile), 'convert.js')],
+    ['ops/speech/process.ts', path.join(path.dirname(outfile), 'transcribe.js')],
   ])
     await bundle(path.join(ROOT, entry), out);
 }

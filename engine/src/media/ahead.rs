@@ -26,6 +26,42 @@ fn gives_up(decoding: usize, next: Option<usize>, always: bool) -> bool {
     always || next.is_none_or(|j| j < decoding || j > decoding + FORWARD)
 }
 
+/// One notification for a paused draw, shared by all its readers. A reply can arrive
+/// between sampling a clip and finding out that the draw used an older picture.
+#[derive(Default)]
+pub(super) struct Arrivals(Mutex<SinceDraw>);
+
+#[derive(Default)]
+enum SinceDraw {
+    #[default]
+    Quiet,
+    Arrived,
+    Waiting(Box<dyn FnOnce() + Send>),
+}
+
+impl Arrivals {
+    pub fn reset(&self) {
+        *self.0.lock().unwrap() = SinceDraw::Quiet;
+    }
+
+    pub fn listen(&self, wake: impl FnOnce() + Send + 'static) {
+        let mut state = self.0.lock().unwrap();
+        if matches!(*state, SinceDraw::Arrived) {
+            drop(state);
+            wake();
+        } else {
+            *state = SinceDraw::Waiting(Box::new(wake));
+        }
+    }
+
+    pub fn notify(&self) {
+        let last = std::mem::replace(&mut *self.0.lock().unwrap(), SinceDraw::Arrived);
+        if let SinceDraw::Waiting(wake) = last {
+            wake();
+        }
+    }
+}
+
 /// The frames wanted next, shared by the workers.
 #[derive(Default)]
 struct Queue {
@@ -48,8 +84,8 @@ struct Queue {
     stop: bool,
 }
 
-#[derive(Default)]
 struct Wanted {
+    arrivals: Arc<Arrivals>,
     queue: Mutex<Queue>,
     more: Condvar,
     /// set as the reader goes, or as the playhead jumps away: the frame being decoded is no longer wanted
@@ -58,6 +94,15 @@ struct Wanted {
 }
 
 impl Wanted {
+    fn new(arrivals: Arc<Arrivals>) -> Arc<Self> {
+        Arc::new(Self {
+            arrivals,
+            queue: Mutex::default(),
+            more: Condvar::new(),
+            cancel: Arc::default(),
+        })
+    }
+
     /// The next frame to decode, whether the playhead waits on it, and when it is due ([`Due`]); None once the reader
     /// is dropped.
     fn take(&self, alone: bool) -> Option<(usize, bool, Due)> {
@@ -208,6 +253,7 @@ fn work(
         if put.send((i, got, ms)).is_err() {
             return;
         }
+        wanted.arrivals.notify();
     }
 }
 
@@ -301,8 +347,9 @@ impl Reader {
         colour: Option<crate::colour::Source>,
         project: Option<PathBuf>,
         overlap: bool,
+        arrivals: Arc<Arrivals>,
     ) -> Result<Self, Error> {
-        let wanted = Arc::new(Wanted::default());
+        let wanted = Wanted::new(arrivals);
         let (put, read) = channel::<Read>();
         let (opened, open) = channel::<Result<(Timing, Option<&'static str>), Error>>();
         let w = wanted.clone();
@@ -338,8 +385,8 @@ impl Reader {
     }
 
     /// Frames that decode on their own: `frames.workers()` workers, each with a decoder of its own.
-    pub fn frames(frames: Arc<dyn Frames>) -> Result<Self, Error> {
-        let wanted = Arc::new(Wanted::default());
+    pub fn frames(frames: Arc<dyn Frames>, arrivals: Arc<Arrivals>) -> Result<Self, Error> {
+        let wanted = Wanted::new(arrivals);
         let (put, read) = channel::<Read>();
         let threads = (0..frames.workers().max(1))
             .map(|k| {

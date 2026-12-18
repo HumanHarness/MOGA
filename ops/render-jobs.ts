@@ -12,7 +12,7 @@ export class RenderError extends Data.TaggedError('RenderError')<{ message: stri
 export type Progress = (done: number, total: number) => void;
 
 export type JobStatus = 'running' | 'done' | 'failed' | 'cancelled';
-export type JobStage = 'queued' | 'probing' | 'encoding' | 'validating';
+export type JobStage = 'queued' | 'probing' | 'encoding' | 'validating' | 'transcribing';
 export type QueueReason = 'capacity' | 'memory' | 'cpu' | 'disk' | 'foreground' | 'software';
 export type JobProgress = (done: number, total: number, stage?: JobStage, reason?: QueueReason) => void;
 export type Job = {

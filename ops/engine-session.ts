@@ -25,6 +25,8 @@ import { engineBinary } from './engine-render.ts';
 import { sourceFiles } from './engine-preview.ts';
 import { partReader } from './parts.ts';
 import { writePng } from './png-work.ts';
+import { workingChange } from '../runtime/engine-colours.ts';
+import { projectWorking } from './project-working.ts';
 
 /** How long a project's engine is kept after its last still. */
 export const IDLE_MS = 30_000;
@@ -136,6 +138,9 @@ const fail = (what: string, a: Answer) => (a.json.error ? Effect.fail(new Error(
 /** `rel` loaded into `e`, unless it is already and nothing it imports changed. */
 const load = (e: Engine, dir: string, rel: string) =>
   Effect.gen(function* () {
+    // the project's working space (ops/project-colour.ts), before any frame is drawn: a change draws every frame anew
+    const working = workingChange(e, projectWorking(dir));
+    if (working) yield* fail('working', yield* e.ask(working));
     const src = sourceFiles(path.join(dir, rel));
     const key = JSON.stringify([src.entry, Object.entries(src.files).sort(([a], [b]) => a.localeCompare(b))]);
     if (e.loaded?.key === key) return e.loaded;
