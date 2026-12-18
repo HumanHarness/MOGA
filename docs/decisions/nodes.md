@@ -386,6 +386,19 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
     the playhead. For a life above 10 s use the smallest whole multiple of that step that fits the lifetime in
     1,200 steps, chosen at birth so the grid stays put. The limit applies only to these new forces. See
     [the particle controls](../motion-spec.md#particle-forces-and-variation-in-moga-tsx).
+  - **Resume each flight instead of replaying it (#2079).** A keyed or expression turbulence is read on the whole
+    120 Hz step at or before each step's start, so a change bends a flight only from when it happens, as wind
+    does; reading it at the playhead rewrote every living particle's past. Each drawing thread keeps, for up to
+    four emitters, every living flight's displacement and velocity after its last whole step, with what that
+    flight was born with (place, launch, life). The next frame continues from there, so playing forward costs
+    the steps since the last frame, not the particle's age (10,000 turbulent particles: 398 ms to 5 ms a
+    frame on a 4-core CPU), and gives bit for bit the flight a cold seek integrates from birth. A change to
+    the emitter's shared inputs (seed, rate, gravity, drag, attractor, a fixed turbulence) picks another
+    entry; a changed turbulence sample or wind history where both runs have one, a new wind origin, or a seek
+    back drops the kept flights. Unlike a whole-system simulation (EffectCraft's `SimCache`, After Effects'
+    particle plug-ins), particles here never act on each other, so a cold seek costs at most the longest life,
+    not the time since the layer began: no periodic checkpoints are kept for seeks. Check with
+    `cargo test --manifest-path engine/Cargo.toml -p moga-format --test particle_forces`.
   - The stage-3 nodes inside a layer, which reach the engine's picture passes. `Blur` and `Grade` first (TB6c): each
     takes exactly one picture in `in`, `<Draw>` or the effect before it, written above what takes it, and `<Output>`
     shows `<Draw>` or the last effect of that chain; the engine draws the chain as adjustments of the layer, in order
