@@ -21,6 +21,7 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Grading: adjustment elements (exposure, contrast, curve, LUT) | CLI, HTTP, MCP, Studio | no | [grading.md](grading.md) |
 | Loudness: measure a mix, normalize it to a preset with a true-peak ceiling, heard in the preview and exports | CLI, HTTP, MCP, Studio | no | [loudness.md](loudness.md) |
 | Sound effects: high-pass, EQ, compressor, gate, de-esser, de-hum, limiter inside a sound, keyable, heard alike in preview and render | CLI, HTTP, MCP | no | [sound-effects.md](sound-effects.md) |
+| Ducking: music lowered under speech (transcript or level), written as volume keys, again and off | CLI, HTTP, MCP | no | [ducking.md](ducking.md) |
 | Depth space: elements at a z, a camera with a lens (element "@camera"), focus pulls, shared nested compositions | CLI, HTTP, MCP, Studio | no | [depth-space.md](depth-space.md) |
 | Downloads from MOGA Hub: progress, resume, retries, integrity, cancel | CLI, HTTP, MCP, Studio | no | [hub-downloads.md](hub-downloads.md) |
 | Project packages: a whole project in the market (kind project), published, found and opened as a new project | CLI, HTTP, MCP | no | [project-packages.md](project-packages.md) |

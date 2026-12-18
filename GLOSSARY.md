@@ -71,6 +71,10 @@ _Avoid_: master bus, mastering chain
 A node inside an audio element or a video element that changes its sound: a high-pass, an EQ band, a compressor, a gate, a de-esser, de-hum or a limiter, run in order before its volume ([decision](docs/decisions/media.md#sound-effects)). Not a sound file of a sound effect (a whoosh), which is an audio element.
 _Avoid_: plugin, insert, filter (for the whole set); 音效 for this sense, use 音频效果
 
+**Ducking**:
+Music lowered while someone speaks, written as keys into the music's own volume by duck_music, its volume from before kept in duckedFrom ([decision](docs/decisions/media.md#ducking)).
+_Avoid_: sidechain (nothing listens while it plays), auto-volume; 闪避
+
 **Audio element**:
 An element that plays music, a voice-over or a sound effect.
 _Avoid_: sound, track

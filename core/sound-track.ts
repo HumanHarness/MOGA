@@ -115,7 +115,8 @@ export function volumeEnvelope(
 
 /** A sound of a TSX composition as the engine places it on the film's clock (engine/format/src/sounds.rs `Sound`): `dur`
  * runs to where its group or the composition ends. */
-export type PlacedSound = Sound & { id: string; at: number; dur: number };
+/** A sound as placed: `clock` is the film second at 0 on the clock its volume keys are written on, when not 0. */
+export type PlacedSound = Sound & { id: string; at: number; dur: number; clock?: number };
 
 /** The sounds, each for as long as it is heard: until its group or the composition ends, or its file does, whichever
  * is first, so a fade out ends where it stops; a sound along a time map ends where the map reaches its file's end.

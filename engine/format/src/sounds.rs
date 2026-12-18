@@ -56,6 +56,11 @@ pub struct Sound {
     /// its own effects, in the order they run, before its volume and fades
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<Effect>,
+    /// the film second at 0 on its parent's clock, which its volume's keys are written on, when that is not the
+    /// film's 0 (a parent at another speed gives it `map` instead): what an operation writing those keys from film
+    /// seconds (duck_music) takes away
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clock: Option<f64>,
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -267,6 +272,10 @@ fn sound(n: &Node, clock: &Clock) -> Option<Sound> {
         map: vec![],
         pitch: None,
         effects: vec![],
+        clock: match clock.time {
+            Time::Shift(zero) if zero != 0.0 => Some(zero),
+            _ => None,
+        },
     };
     // each effect's values as its keys are read: on the clock its sound is placed on (keys written from the sound's
     // start are moved there with it, as its volume's are)
@@ -496,6 +505,7 @@ mod tests {
                 map: vec![],
                 pitch: None,
                 effects: vec![],
+                clock: None,
             }]
         );
         let json = serde_json::to_value(&t).unwrap();
@@ -564,6 +574,12 @@ mod tests {
         assert_eq!((s.at, s.dur, s.volume), (1.0, 9.0, None));
         // a straight line from 0 to 1 over 2 s, then flat: only its ends and its bend are kept
         assert_eq!(s.gain, vec![(0.0, 0.0), (2.0, 1.0), (9.0, 1.0)]);
+        // where that clock's 0 is on the film, for keys written from film seconds
+        assert_eq!(s.clock, Some(1.0));
+        assert_eq!(
+            track_of(r#"<Audio id="a" src="a.wav" start={1} />"#).sounds[0].clock,
+            None
+        );
     }
 
     #[test]

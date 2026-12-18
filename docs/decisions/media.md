@@ -418,6 +418,26 @@ a second before (`PREROLL`), so a filter's ring and a compressor's release are a
 hold a window and a seek to the whole mix within 1e-4. A mix without the engine (the ffmpeg fallback) refuses a sound
 with effects rather than leave them out.
 
+<a id="ducking"></a>
+
+## 10. Music ducked under speech is written into its volume
+
+`duck_music` lowers music while someone speaks by writing keys into the music's own `volume`, not by a sidechain that
+runs while it plays. A mix is balanced once and then left alone, so the dip is a curve a person sees on the timeline,
+moves a key of, and hears the same in the preview and every render, as Premiere's Auto Ducking and Resolve's
+Fairlight ducking write keyframes. Where the voice speaks comes from its transcript's segments when it has one, or from
+its level: the stretches above half way between its noise floor and its speech (core/quiet.ts, as `find_silence`
+finds pauses), pauses under 0.3 s joined and clicks under 0.1 s left out. The music goes down `by` dB (default −12)
+over `attack` (0.15 s) ending where speech starts, stays down `hold` (0.3 s) after it stops, and comes back up over
+`release` (0.4 s); speech closer than a full fall and rise stays under one dip, so the music does not pump in short
+pauses (core/duck.ts).
+
+The dip multiplies the volume the music had, key by key, so a fade or swell under it is kept. That volume is kept in
+`duckedFrom` on the element, which nothing plays: ducking again (another depth, another voice) starts from it rather
+than dipping a dip, and `off` puts it back. The keys are written on the clock the volume is read on, the music's
+parent's: the compiled sound carries that clock's film second at 0 (`clock`), and a sound at another speed is refused
+until the dip is laid along its time map.
+
 ## Ownership
 
 - This work owns `engine/src/media`, `engine/src/encode`, `engine/src/apple_surface.rs`, `engine/src/pictures.wgsl`

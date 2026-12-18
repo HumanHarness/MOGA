@@ -102,6 +102,7 @@ const RATIO = new Set([
   'fadeOut',
   'loudness',
   'loudnessGain',
+  'duckedFrom',
   'truePeak',
   'speedVariance',
   'lifeVariance',

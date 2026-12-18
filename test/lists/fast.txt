@@ -85,6 +85,7 @@ test/diagnostics-rpc.test.ts
 test/doctor.test.ts
 test/documents.test.ts
 test/download.test.ts
+test/duck.test.ts
 test/e2ee-live.test.ts
 test/e2ee.test.ts
 test/edit-rpc.test.ts

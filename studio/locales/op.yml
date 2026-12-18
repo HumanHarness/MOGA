@@ -421,6 +421,16 @@ op.add_sound_effect:
   de: 'Audioeffekt hinzugefügt'
   fr: 'Effet audio ajouté'
   pt: 'Efeito de áudio adicionado'
+op.duck_music:
+  en: 'Ducked music under speech'
+  zh: '人声时压低音乐'
+  zh-Hant: '人聲時壓低音樂'
+  ja: '話し声の間は音楽を下げる'
+  ko: '말소리 동안 음악 낮춤'
+  es: 'Música atenuada bajo la voz'
+  de: 'Musik unter Sprache abgesenkt'
+  fr: 'Musique atténuée sous la voix'
+  pt: 'Música abaixada sob a voz'
 op.normalize_loudness:
   en: 'Normalized loudness'
   zh: '标准化响度'

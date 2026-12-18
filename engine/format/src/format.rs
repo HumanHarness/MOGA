@@ -4156,6 +4156,7 @@ const VIDEO: &[Spec] = &[
     p("pitch", Type::Pitch, false, None),
     // its own sound's level and fades, as an `<Audio>`'s (sounds.rs reads them on any element it hears)
     p("volume", Type::Number, true, Some((0.0, 10.0))),
+    p("duckedFrom", Type::Number, true, Some((0.0, 10.0))),
     p("fadeIn", Type::Number, false, Some((0.0, 1e4))),
     p("fadeOut", Type::Number, false, Some((0.0, 1e4))),
     // the track composition's track it is on: what a real-time preview holds while it is not decoded yet
@@ -4473,6 +4474,9 @@ const SHADOW: &[Spec] = &[
 const AUDIO: &[Spec] = &[
     p("src", Type::String, false, None),
     p("volume", Type::Number, true, Some((0.0, 10.0))),
+    // its volume before duck_music laid a dip over it (ops/registry/duck.ts): kept so ducking again starts from it
+    // and taking the dip away puts it back; nothing plays it
+    p("duckedFrom", Type::Number, true, Some((0.0, 10.0))),
     p("start", Type::Number, false, None),
     p("offset", Type::Number, false, Some((0.0, 1e6))),
     p("fadeIn", Type::Number, false, Some((0.0, 1e4))),
