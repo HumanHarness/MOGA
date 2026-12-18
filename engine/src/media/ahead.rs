@@ -516,9 +516,10 @@ impl Reader {
     /// until one of them is shown, so the cut does not wait on a seek.
     pub fn pin(&mut self, frames: Vec<usize>) {
         if frames != self.pinned {
-            // where the clock had the clip last
+            // where the clock had the clip last; pinned before anything was shown (a clip's opening frames), they
+            // are ahead too, and a clip that falls behind from its start passes them without showing one
             let due = self.live.map(|(index, _)| index);
-            self.pinned_ahead = due.is_some_and(|at| frames.iter().all(|&i| i > at));
+            self.pinned_ahead = due.is_none_or(|at| frames.iter().all(|&i| i > at));
             self.pinned = frames;
             self.ask(self.base.clone());
         }

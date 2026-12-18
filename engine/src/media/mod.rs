@@ -2653,6 +2653,34 @@ mod tests {
         assert_eq!(ledger.used(), 0, "every frame given back");
     }
 
+    /// A clip's opening frames, pinned before anything was shown, are let go once the clock passes them without
+    /// showing one: a clip behind from its start holds them to the end otherwise.
+    #[test]
+    fn opening_frames_passed_unshown_are_let_go() {
+        let (m, _) = counted(400, 1, Pace::Live);
+        let ledger = Arc::new(crate::memory::Ledger::new(1 << 20));
+        let mut m = m.with_ledger(ledger.clone());
+        // the first call opens it off this thread; the next pins the opening
+        m.preroll("c.mp4", 0, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        m.preroll("c.mp4", 0, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let pinned = |m: &Media| {
+            m.clips.values().any(|c| {
+                matches!(c, Ok(Clip { decoder: Source::Ahead(r), .. }) if !r.pinned().is_empty())
+            })
+        };
+        assert!(pinned(&m), "the opening is pinned");
+        // the first picture back is already past the opening
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while shown(&mut m, 100, 30.0) != 100 {
+            assert!(std::time::Instant::now() < until, "never reached 100");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            m.next_frame();
+        }
+        assert!(!pinned(&m), "the opening is let go");
+    }
+
     #[test]
     fn a_jump_gives_up_the_frame_it_left() {
         use std::time::{Duration, Instant};
