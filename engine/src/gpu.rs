@@ -5,6 +5,9 @@ mod batch;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod batch_tests;
 mod observe;
+mod programs;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod programs_tests;
 mod targets;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod working_tests;
@@ -358,6 +361,8 @@ pub struct Renderer {
     /// the view uniform and the boxes, paths, segments and layers, kept between frames
     buffers: [Option<wgpu::Buffer>; 5],
     group: Option<wgpu::BindGroup>,
+    /// OpenColorIO conversions' programs, bound with the frame (`programs`)
+    programs: programs::Programs,
     /// `<Shader>`s' pipelines by their WGSL, and the layout of the uniform block each reads
     shader_pipes: HashMap<u64, wgpu::RenderPipeline>,
     shader_group: wgpu::BindGroupLayout,
@@ -383,6 +388,12 @@ impl Renderer {
         Self::with_output(device, queue, FORMAT)
     }
 
+    /// Where an OpenColorIO conversion's program starts in the shaders' `colour_programs`, for a primitive to run it
+    /// with (`ocio.wgsl` `ocio_run`): added the first time it is asked for, then kept for the renderer's life.
+    pub fn colour_program(&mut self, program: &crate::ocio::Program) -> u32 {
+        self.programs.start(&self.device, &self.queue, program)
+    }
+
     /// A renderer whose frames go out in `output`, the format of a window's surface (Bgra8Unorm on most), rather than
     /// [`FORMAT`]. [`Renderer::target`] still makes [`FORMAT`] textures, for reading back.
     pub fn with_output(
@@ -396,6 +407,7 @@ impl Renderer {
                 [
                     crate::colour::wgsl().as_str(),
                     include_str!("shaders.wgsl"),
+                    include_str!("ocio.wgsl"),
                     include_str!("pictures.wgsl"),
                 ]
                 .concat()
@@ -429,6 +441,16 @@ impl Renderer {
                 storage(2),
                 storage(3),
                 storage(4),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let group2 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -591,6 +613,7 @@ impl Renderer {
         #[cfg(all(feature = "libav", target_os = "linux"))]
         let cuda = crate::linux_surface::Link::new(&device);
         let staging = crate::media::staging::share(&device, &queue);
+        let programs = programs::Programs::new(&device);
         Self {
             staging,
             device,
@@ -626,6 +649,7 @@ impl Renderer {
             stack: HashMap::new(),
             buffers: Default::default(),
             group: None,
+            programs,
             shader_pipes: HashMap::new(),
             shader_group,
             shader_vs,
@@ -1330,8 +1354,9 @@ impl Renderer {
                     .write_buffer(self.buffers[i].as_ref().unwrap(), 0, bytes);
             }
         }
-        if grown {
-            let entries: Vec<wgpu::BindGroupEntry> = self
+        if grown || self.programs.rebind {
+            self.programs.rebind = false;
+            let mut entries: Vec<wgpu::BindGroupEntry> = self
                 .buffers
                 .iter()
                 .enumerate()
@@ -1348,6 +1373,10 @@ impl Renderer {
                     },
                 })
                 .collect();
+            entries.push(wgpu::BindGroupEntry {
+                binding: 5,
+                resource: wgpu::BindingResource::TextureView(&self.programs.view),
+            });
             self.group = Some(self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
                 layout: &self.group0,

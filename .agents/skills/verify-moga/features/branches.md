@@ -8,7 +8,7 @@
 
 ## How to get to it (user POV)
 
-Use the CLI, HTTP or MCP. Take a snapshot, then try two edits to a nested composition from that base. Keep the same open project throughout.
+Use the CLI or HTTP. An agent only lists branches with `search { kind: "branch" }`. Take a snapshot, then try two edits to a nested composition from that base. Keep the same open project throughout.
 
 ## Driving it with verify-moga
 
@@ -18,8 +18,8 @@ Use the CLI with `--project "$RUN/project" --json` and HTTP at `POST /api/ops/<n
 1. Call `snapshot {name:"initial"}` over HTTP. Save its full id as BASE.
 2. Run `node cli/moga.ts fork_branch a "$BASE"` with the project flags. Fork b over HTTP with the same base.
 3. Call `set_branch_attr` over HTTP with branch a, expected BASE, path `compositions/nested/layers.tsx`, element bar, attr radius and value `"{11}"`. Repeat on b with `"{22}"`. Resend the last call with BASE and verify refusal.
-4. Read a with `read_branch a compositions/main.tsx` on the CLI and b with MCP `read_branch` at the same path. Check the nested sources for 11 and 22. Read b with version BASE for the original 30. Compare the working file and history log to their bytes just after the snapshot.
-5. With `MOGA_MCP_TOOLS=all`, check that MCP lists all three operations. Only the read carries the read-only hint.
+4. Read a with `read_branch a compositions/main.tsx` on the CLI and b with HTTP `read_branch` at the same path. Check the nested sources for 11 and 22. Read b with version BASE for the original 30. Compare the working file and history log to their bytes just after the snapshot.
+5. Over MCP, check that the three operations answer that they are the person's and that `search { kind: "branch" }` lists a and b with their heads.
 
 ## Verify a source package across copies
 

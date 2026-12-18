@@ -84,6 +84,7 @@ test/design-lint.test.ts
 test/design.test.ts
 test/diag.test.ts
 test/diagnostics-rpc.test.ts
+test/disk-total.test.ts
 test/doctor.test.ts
 test/documents.test.ts
 test/download.test.ts
@@ -315,6 +316,7 @@ test/region.test.ts
 test/registry.test.ts
 test/render-queue-rpc.test.ts
 test/reply-mentions.test.ts
+test/reveal.test.ts
 test/review.test.ts
 test/room-inflight.test.ts
 test/room-keep.test.ts
@@ -326,6 +328,7 @@ test/sample-package.test.ts
 test/sampler.test.ts
 test/scale-lock.test.ts
 test/scene-ci.test.ts
+test/sched-lint.test.ts
 test/search-words.test.ts
 test/secrets.test.ts
 test/send-keys.test.ts
@@ -442,6 +445,7 @@ test/web-alive.test.ts
 test/web-async-hooks.test.ts
 test/web-crypto.test.ts
 test/web-handles.test.ts
+test/web-resample.test.ts
 test/web.test.ts
 test/wheel-scrub.test.ts
 test/write-signal.test.ts

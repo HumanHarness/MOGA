@@ -28,7 +28,7 @@ export async function kikoCamera(ctx: Context, mode: 'external' | 'design' | 'co
         new StdioClientTransport({
           command: process.execPath,
           args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', dir],
-          env: { PATH: process.env.PATH!, HOME: process.env.HOME!, MOGA_HOME: process.env.MOGA_HOME!, MOGA_ANALYTICS: '0' },
+          env: { PATH: process.env.PATH!, HOME: process.env.HOME!, MOGA_HOME: process.env.MOGA_HOME!, MOGA_ANALYTICS: '0', MOGA_FILE_MANAGER: 'off' },
         }),
       );
     const names = (await c.listTools()).tools.map((t) => t.name);
