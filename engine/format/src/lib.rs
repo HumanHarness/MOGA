@@ -258,6 +258,16 @@ mod web {
 
     #[cfg(feature = "compile")]
     #[wasm_bindgen]
+    pub fn baked_tracks(entry: &str, files: &str, targets: &str) -> Result<String, JsError> {
+        let files: std::collections::HashMap<String, String> = serde_json::from_str(files)?;
+        let targets: Vec<(String, String)> = serde_json::from_str(targets)?;
+        let out = super::format::compile_files(entry, &|p| files.get(p).cloned());
+        let tracks = out.baked_tracks(&targets).map_err(|e| JsError::new(&e))?;
+        Ok(serde_json::to_string(&tracks)?)
+    }
+
+    #[cfg(feature = "compile")]
+    #[wasm_bindgen]
     pub fn props(entry: &str, files: &str, id: &str, t: f64) -> Result<String, JsError> {
         super::props_json(entry, files, id, t).map_err(|e| JsError::new(&e))
     }

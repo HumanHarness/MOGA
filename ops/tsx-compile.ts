@@ -101,14 +101,27 @@ export async function tsxProps(dir: string, rel: string, id: string, t: number):
   return JSON.parse(m.props(got.entry, JSON.stringify(got.files), id, t)) as TsxProp[] | null | { diagnostics: TsxDiagnostic[] };
 }
 
-/** Read every linked expression from a single compilation of the checked source. */
+export type ControlTrack = { element: string; attr: string; first: number; offset: number; values: number[] };
+
+/** Evaluate both the bindings and the printed keys against the same imported files. */
 export async function controlTracks(dir: string, rel: string, source: string, expected: string) {
   const m = await load();
   const got = files(dir, rel);
   if (got.files[got.entry] !== expected) throw Error('Control target changed');
-  return JSON.parse(m.control_tracks(got.entry, JSON.stringify(got.files), source)) as {
-    fps: number;
-    tracks: { element: string; attr: string; values: number[] }[];
+  const sources = JSON.stringify(got.files);
+  const { fps, tracks } = JSON.parse(m.control_tracks(got.entry, sources, source)) as { fps: number; tracks: ControlTrack[] };
+  const requests = JSON.stringify(tracks.map((t) => [t.element, t.attr]));
+  return {
+    fps,
+    tracks,
+    sources,
+    verify(text: string) {
+      const candidate = JSON.stringify({ ...got.files, [got.entry]: text });
+      return JSON.parse(m.baked_tracks(got.entry, candidate, requests)) as ControlTrack[];
+    },
+    checkCurrent() {
+      if (JSON.stringify(files(dir, rel).files) !== sources) throw Error('Control target changed');
+    },
   };
 }
 

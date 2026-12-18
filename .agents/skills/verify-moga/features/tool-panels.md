@@ -24,11 +24,19 @@ Check the two destinations, cancel, then confirm. Undo restores both expressions
 
 Copy controls.tsx into compositions. Call `control_bake_target` with
 `{"path":"compositions/controls.tsx","element":"wind","control":0}`.
-Expect 120 keys for badge/ring.w and 120 for meter/bar.h. Send those inputs
-plus the returned before token to `bake_control`. Check that Size still
-drives ring.h and that Wind still has its input keys. Undo once and repeat
-with a changed formula. The old token must fail. Run test/tool-bindings.test.ts
-for the frame comparison.
+Expect one key from 120 identical samples for each of badge/ring.w and
+meter/bar.h. Preview again with `perFrame: true` to see 120 keys each. The two
+tokens differ. Confirm the original preview with its original inputs plus
+`before` using `bake_control`. Size still drives ring.h and Wind keeps its input.
+Undo once. Change the formula and confirm that the old token fails.
+
+Run `node scripts/tests.ts fast test/tool-bindings.test.ts`. In the delayed
+jump, height changes on the composition clock and the letter starts at 0.5 s.
+Use `tolerances: { y: 0.25, scaleY: 0.002 }` in both calls. Check the preview
+against the printed keys, the landing and the worst error across all 60 active
+frames. Change the options or edit a key between calls and expect a refusal.
+Undo restores the live expressions. The threshold case checks that a sudden
+change stays a step even when fitting is enabled.
 
 Launch an isolated project. Put the example under compositions/inline.tsx.
 Call CLI `tool-gesture-target` with path compositions/inline.tsx, element rig and inline true.

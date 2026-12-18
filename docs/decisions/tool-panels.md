@@ -417,12 +417,32 @@ Existing direct controls still write their own targets.
 
 Use `tool_gesture_target` with `inline:true`, then `apply_tool_gesture` to key
 or record the input. A console can also address this track by its control id.
-Use `control_bake_target` with path, element and control index to see the affected
-properties and key counts. Confirm with `bake_control` and the returned `before`.
-A bake replaces all eligible expressions of this control in one history edit.
-It preserves the input, samples one key per composition frame and rejects stale
-writes, mixed dependencies, retimed targets and more than 36,000 output keys.
-The limit bounds the generated source in a single edit. The guarantee applies
-at the composition frame rate. Subframe motion can differ after sampling.
+Leave the expressions live while people still want to tune the input. To edit
+the resulting keys directly, preview with `control_bake_target` and confirm with
+`bake_control` using the same path, element, control index and options plus the
+returned `before`. One undo restores all the links. The input stays in the
+composition. A second bake requires linked expressions, so it cannot regenerate
+keys edited after a bake.
+
+The compiler samples the active composition frames of each destination and
+writes times relative to its start. For a delayed top-level letter, `t` is local
+and a keyed control remains on the composition clock. Only bindings the compiler
+can already read are eligible. A changed source, mixed dependencies, a remapped
+clock or more than 36,000 scalar samples stops the whole edit.
+
+By default consecutive identical holds collapse. Pass `perFrame: true` to keep
+every sample. Alternatively, request maximum absolute errors by attribute, for
+example `tolerances: { y: 0.25, scaleY: 0.002 }`. A zero or omitted tolerance
+keeps exact holds. The fit divides motion at rests and turns, keeps a one-frame
+step as a hold and uses the same cubic fit as `set_param`. It keeps the exact
+holds if the fit saves no keys. A channel longer than 512 frames skips the
+quadratic search. A fit that misses tolerance when compiled falls back to
+holds. If those fail the check too, nothing is written.
+
+Each preview target reports the first composition frame (`first`), `sampled`
+and `keys` counts, `maxError` in the attribute's unit, `worstFrame` on the
+composition clock and `fallback` for a skipped or failed fit. Both operations
+compile the proposed source and check every active frame. Subframe motion can
+differ after sampling, including during slow playback and motion blur.
 
 Enforced by `test/tool-bindings.test.ts` and the compiler tests in `engine/format/src/format.rs`.
