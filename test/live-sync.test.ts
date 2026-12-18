@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { commitOf, LiveSync, writes, type Agreed, type Socket } from '../ops/live-sync.ts';
+import { commitOf, LiveSync, restoreInto, writes, type Agreed, type Socket } from '../ops/live-sync.ts';
 import { LOOK_MS } from '../ops/live-stamps.ts';
 import * as history from '../ops/history.ts';
 import { Project } from '../ops/project.ts';
@@ -359,15 +359,21 @@ test('an offline edit over a newer value another device set meanwhile wins, both
   for (const s of [one, two]) assert.deepEqual(xs(s), [50, 80]);
   assert.deepEqual(one.status().over, { n: 1, by: ['Desk'], mine: false });
   assert.deepEqual(two.status().over, { n: 1, by: ['Laptop'], mine: true });
+  // the room keeps the replaced value (hub/room-kept.ts), named by both devices
+  assert.deepEqual(
+    two.status().kept?.map((k) => [k.path, k.by, k.replacedBy]),
+    [[['scenes', '#s1', 'layers', '#a', 'props', 'x'], 'Desk', 'Laptop']],
+  );
   // the device whose value it was puts it back: an edit there, which syncs like any other
-  const back = two.overBack();
-  assert.deepEqual(back, [{ file: 'compositions/main.json', path: ['scenes', '#s1', 'layers', '#a', 'props', 'x'], value: 70 }]);
-  const now = read(two.dir, 'compositions/main.json');
-  now.scenes[0].layers[0].props.x = 70;
-  write(two, 'compositions/main.json', now);
+  assert.deepEqual(restoreInto(two.dir, two).files, ['compositions/main.json']);
   await settle();
   for (const s of [one, two]) assert.deepEqual(xs(s), [70, 80]);
   assert.equal(two.status().over, undefined);
+  // and the value it replaced in turn, one's 50, is kept for one to put back
+  assert.deepEqual(
+    one.status().kept?.map((k) => [k.by, k.replacedBy]),
+    [['Laptop', 'Desk']],
+  );
   one.stop();
   two.stop();
 });

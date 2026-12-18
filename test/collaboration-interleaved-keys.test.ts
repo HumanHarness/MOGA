@@ -1,14 +1,18 @@
 // #2044. Two copies record interleaved stretches of one property while away from the room: A records
 // ranges 1 and 3, B records ranges 2 and 4, both from the same revision. Each copy sends everything it
-// recorded as one change. These tests pin what happens today; the lines marked "#2044 gap" are the
-// behaviour the issue asks to change (formal/keys/Interleaved.tla, InterleavedCode and InterleavedTold).
+// recorded as one change. The room keeps both (each batch is a list of stretches, core/keyframe-merge.ts);
+// where stretches clash it replaces the whole value, says so itself and keeps the replaced value in its
+// storage to put back (hub/room-kept.ts). Model: formal/keys/Interleaved.tla.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { applyTake, type PerformanceInput } from '../core/performance-keys.ts';
 import { stopsOf, valueAt } from '../core/tsx-values.ts';
-import { applyAll, diff, formatFile } from '../core/sync-patch.ts';
+import { applyAll, diff, formatFile, type Kept } from '../core/sync-patch.ts';
+import { durableStore } from '../hub/room-store.ts';
+import { KEPT_FOR } from '../hub/room-kept.ts';
+import { restoreInto } from '../ops/live-sync.ts';
 import { overlap } from '../ops/live-over.ts';
 import { tsxProps } from '../ops/tsx-compile.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
@@ -76,49 +80,60 @@ async function away(a: Member, b: Member) {
 
 /** heard: the later copy reconnects after the earlier batch landed and hears it before sending its own.
  * flight: both batches are on their way before either copy hears the other's.
- * ack: as flight, and the earlier copy's acknowledgement is lost (it restarts while its change is unsure). */
+ * ack: as flight, and the earlier copy's acknowledgement is lost (it restarts while its change is unsure), and the
+ * room starts again from its storage. */
 type Mode = 'heard' | 'flight' | 'ack';
+
+/** Both batches reach the room, the early one first, in the given way. */
+async function land(room: Room, early: Member, late: Member, mode: Mode, rev: number) {
+  const members = [early, late];
+  if (mode === 'heard') {
+    early.restart();
+    await ready(room, [early], rev + 1);
+    late.restart();
+    await ready(room, members, rev + 2);
+    return;
+  }
+  for (const m of members) {
+    m.hold(true);
+    m.restart();
+  }
+  await until(members, () => members.every((m) => m.up.length === 1));
+  early.up.shift()!();
+  await until(members, () => room.saved.rev === rev + 1);
+  late.up.shift()!();
+  await until(members, () => room.saved.rev === rev + 2);
+  if (mode === 'ack') {
+    early.restart();
+    room.restart();
+  }
+  for (const m of members) m.hold(false);
+  await ready(room, members, rev + 2);
+}
+
+const curveAt = (src: string, t: number) => valueAt(stopsOf(src)!, t);
+const ids = (s: number[]) => 'r' + ([...s].sort().join('+') || '-');
 
 for (const mode of ['heard', 'flight', 'ack'] as Mode[])
   for (const aFirst of [true, false]) {
-    test(`interleaved offline batches (${mode}, ${aFirst ? 'A' : 'B'} lands first): the later batch replaces the earlier`, async (t) => {
+    test(`interleaved offline batches (${mode}, ${aFirst ? 'A' : 'B'} lands first) keep both, and each undo takes back only its own`, async (t) => {
       const { room, a, b } = await start(t);
       const members = [a, b];
       const [early, late] = aFirst ? [a, b] : [b, a];
       await away(a, b);
-      if (mode === 'heard') {
-        early.restart();
-        await ready(room, [early], 3);
-        late.restart();
-        await ready(room, members, 4);
-      } else {
-        for (const m of members) {
-          m.hold(true);
-          m.restart();
-        }
-        await until(members, () => members.every((m) => m.up.length === 1));
-        early.up.shift()!();
-        await until(members, () => room.saved.rev === 3);
-        late.up.shift()!();
-        await until(members, () => room.saved.rev === 4);
-        if (mode === 'ack') early.restart();
-        for (const m of members) m.hold(false);
-        await ready(room, members, 4);
-      }
-      // one change per copy: an offline batch is a single whole-value change of x
+      await land(room, early, late, mode, 2);
+      // one change per copy, both kept
       assert.equal(room.applied.length, 4);
-      const later = late === a ? 'r0+2' : 'r1+3';
-      // #2044 gap: should be r0+1+2+3 (both contributions)
-      assert.equal(plays(roomX(room)), later);
+      assert.equal(plays(roomX(room)), 'r0+1+2+3');
       for (const m of members) assert.equal(fs.readFileSync(path.join(m.dir, file), 'utf8'), formatFile(file, room.saved.files[file]));
-      // #2044 gap: in flight (and with the lost acknowledgement) nobody is told and nothing is kept to put back
-      const told = mode === 'heard';
-      assert.deepEqual(early.sync.status().over ?? null, told ? { n: 1, by: [late.name], mine: true } : null);
-      assert.deepEqual(late.sync.status().over ?? null, told ? { n: 1, by: [early.name], mine: false } : null);
+      // nothing was replaced: nobody is told, nothing is kept
+      for (const m of members) assert.equal(m.sync.status().over, undefined);
+      assert.equal(room.applied.at(-1)!.over, undefined);
+      assert.deepEqual(room.saved.kept, []);
       const cold = member(t, room, 'C');
       const all = [...members, cold];
       await ready(room, all, 4);
-      const winner = record(base, late === a ? [0, 2] : [1, 3]);
+      const both = record(base, [0, 1, 2, 3]);
       // inside each range and one frame either side of each edge (compile snaps to frames; at an edge frame
       // itself the engine and valueAt order two stops at one time differently, so plays() covers the edges)
       for (const frame of [5, 7, 10, 14, 16, 23, 25, 28, 32, 34, 41, 43, 46, 50, 52, 59, 61, 64, 68, 70]) {
@@ -126,29 +141,34 @@ for (const mode of ['heard', 'flight', 'ack'] as Mode[])
         const props = await tsxProps(cold.dir, file, 'bar', time);
         assert.ok(Array.isArray(props));
         const got = props.find((p) => p.name === 'x')?.value as number;
-        assert.ok(Math.abs(got - valueAt(stopsOf(winner)!, time)) < 1e-9, `frame ${frame}: ${got}`);
+        assert.ok(Math.abs(got - valueAt(stopsOf(both)!, time)) < 1e-9, `frame ${frame}: ${got}`);
       }
-      // #2044 gap: the overwritten author cannot undo (the peer's overlapping write blocks its commits)
-      await assert.rejects(early.run('undo'), /nothing to undo/);
-      // the author whose batch won reverses only its own last recording
-      await late.run('undo');
+      // each author's undo takes back only its own last recording, whichever landed first
+      const [e, l] = aFirst
+        ? [
+            [0, 2],
+            [1, 3],
+          ]
+        : [
+            [1, 3],
+            [0, 2],
+          ];
+      await early.run('undo');
       await ready(room, all, 5);
-      assert.equal(plays(roomX(room)), late === a ? 'r0' : 'r1');
+      assert.equal(plays(roomX(room)), ids([0, 1, 2, 3].filter((i) => i !== e[1])));
+      await late.run('undo');
+      await ready(room, all, 6);
+      assert.equal(plays(roomX(room)), ids([e[0], l[0]]));
+      for (const m of all) assert.equal(fs.readFileSync(path.join(m.dir, file), 'utf8'), formatFile(file, room.saved.files[file]));
     });
   }
 
-test('control: two plain values set at the same moment in flight are not reported either', async (t) => {
+test('two plain values set at the same moment in flight: the room says which it replaced and keeps it past a restart', async (t) => {
   const { room, a, b } = await start(t);
   const members = [a, b];
   for (const m of members) m.hold(true);
-  await a.run('set_tsx_attrs', {
-    path: file,
-    sets: [{ element: 'bar', attr: 'x', value: '{5}' }],
-  });
-  await b.run('set_tsx_attrs', {
-    path: file,
-    sets: [{ element: 'bar', attr: 'x', value: '{7}' }],
-  });
+  await a.run('set_tsx_attrs', { path: file, sets: [{ element: 'bar', attr: 'x', value: '{5}' }] });
+  await b.run('set_tsx_attrs', { path: file, sets: [{ element: 'bar', attr: 'x', value: '{7}' }] });
   await until(members, () => members.every((m) => m.up.length === 1));
   a.up.shift()!();
   await until(members, () => room.saved.rev === 3);
@@ -157,47 +177,84 @@ test('control: two plain values set at the same moment in flight are not reporte
   for (const m of members) m.hold(false);
   await ready(room, members, 4);
   assert.equal(roomX(room), '{7}');
-  // sync.md#offline says copies changing one value in the same moment are told; with both in flight they are not
-  for (const m of members) assert.equal(m.sync.status().over, undefined);
+  // neither sender knew; the room said it (sync.md#offline)
+  assert.deepEqual(
+    room.applied.at(-1)!.over?.map((o) => [o.file, o.path.at(-1), o.device?.id]),
+    [[file, 'x', 'A']],
+  );
+  assert.deepEqual(a.sync.status().over, { n: 1, by: ['B'], mine: true });
+  assert.deepEqual(b.sync.status().over, { n: 1, by: ['A'], mine: false });
+  assert.equal(room.saved.kept.length, 1);
+  assert.equal(room.saved.kept[0].value, '{5}');
+  // the room and both copies start again: the kept value is still there to put back, from the room's storage
+  room.restart();
+  for (const m of members) m.restart();
+  await ready(room, members, 4);
+  assert.deepEqual(a.sync.status().over, { n: 1, by: ['B'], mine: true });
+  assert.deepEqual(
+    a.sync.status().kept?.map((k) => [k.by, k.replacedBy]),
+    [['A', 'B']],
+  );
+  // a third device puts it back by id: B's 7 is replaced in turn, said and kept
+  const c = member(t, room, 'C', false, { device: true });
+  const all = [...members, c];
+  await ready(room, all, 4);
+  const id = c.sync.status().kept![0].id;
+  assert.deepEqual(restoreInto(c.dir, c.sync, id).files, [file]);
+  await ready(room, all, 5);
+  assert.equal(roomX(room), '{5}');
+  assert.deepEqual(
+    room.saved.kept.map((k) => [k.value, k.by?.id, k.replacedBy?.id]),
+    [['{7}', 'B', 'C']],
+  );
+  assert.deepEqual(room.applied.at(-1)!.settled, [id]);
+  for (const m of all) assert.equal(fs.readFileSync(path.join(m.dir, file), 'utf8'), formatFile(file, room.saved.files[file]));
 });
 
-test('a heard overwrite can be put back only whole, and the offer is gone after a restart', async (t) => {
-  for (const restartFirst of [false, true]) {
+// A records ranges 1 and 3; B records range 2 and a stretch overlapping range 3: they clash only there.
+const clash = stroke(1500, 1800, 0.3);
+const withClash = (s: string) => applyTake(applyTake(s, ranges[1], mapping), clash, mapping);
+
+for (const mode of ['heard', 'flight', 'ack'] as Mode[])
+  test(`clashing offline batches (${mode}): the later replaces the whole value, the room keeps the earlier, and putting it back brings back only the clashing stretch over the other`, async (t) => {
     const { room, a, b } = await start(t);
     const members = [a, b];
-    await away(a, b);
-    a.restart();
-    await ready(room, [a], 3);
-    b.restart();
+    for (const m of members) m.sync.stop();
+    for (const i of [0, 2]) await take(a, i);
+    await take(b, 1);
+    await b.run('apply_take', { path: file, take: clash, targets: [mapping] });
+    await land(room, a, b, mode, 2);
+    assert.equal(roomX(room), withClash(base));
+    // both are told, whether or not B heard A first
+    assert.deepEqual(a.sync.status().over, { n: 1, by: ['B'], mine: true });
+    assert.deepEqual(b.sync.status().over, { n: 1, by: ['A'], mine: false });
+    assert.equal(room.saved.kept.length, 1);
+    // a restart of everything keeps it
+    room.restart();
+    for (const m of members) m.restart();
     await ready(room, members, 4);
-    if (restartFirst) {
-      a.restart();
-      await ready(room, members, 4);
-    }
-    // ops/live-sync.ts restoreOverwritten, on this copy's LiveSync
-    const back = a.sync.overBack();
-    if (restartFirst) {
-      // #2044 gap: Overs lives in memory only
-      assert.deepEqual(back, []);
-      assert.equal(a.sync.status().over, undefined);
-      assert.equal(plays(roomX(room)), 'r1+3');
-      continue;
-    }
-    assert.equal(back.length, 1);
-    const target = path.join(a.dir, file);
-    const files: Record<string, unknown> = {
-      [file]: parseTsx(fs.readFileSync(target, 'utf8')),
-    };
-    applyAll(files, back);
-    fs.writeFileSync(target, formatFile(file, files[file]));
-    a.sync.noteWrite(target);
+    assert.deepEqual(a.sync.status().over, { n: 1, by: ['B'], mine: true });
+    restoreInto(a.dir, a.sync);
     await ready(room, members, 5);
-    // #2044 gap: putting A's version back drops B's ranges; no version holds both
-    assert.equal(plays(roomX(room)), 'r0+2');
-  }
-});
+    // A's ranges back, B's range 2 kept; only the clash went A's way, and B's clashing stretch is kept in turn
+    assert.equal(plays(roomX(room)), 'r0+1+2');
+    assert.deepEqual(
+      room.saved.kept.map((k) => [k.by?.id, k.replacedBy?.id]),
+      [['B', 'A']],
+    );
+    // A chose to: it is not told again; B is, and B's stretch is kept to put back in turn
+    assert.equal(a.sync.status().over, undefined);
+    assert.deepEqual(b.sync.status().over, { n: 1, by: ['A'], mine: true });
+    // and B can put its stretch back the same way
+    restoreInto(b.dir, b.sync);
+    await ready(room, members, 6);
+    assert.equal(plays(roomX(room)), 'other');
+    assert.equal(curveAt(roomX(room), 1.65), curveAt(withClash(base), 1.65));
+    assert.equal(curveAt(roomX(room), 0.35), curveAt(record(base, [0]), 0.35));
+    for (const m of members) assert.equal(fs.readFileSync(path.join(m.dir, file), 'utf8'), formatFile(file, room.saved.files[file]));
+  });
 
-test('which offline batches the room merges: only one window per batch', () => {
+test('which offline batches the room merges: every batch is a list of stretches', () => {
   const both = (x: number[], y: number[]) => {
     const out: string[] = [];
     for (const [first, second] of [
@@ -211,15 +268,14 @@ test('which offline batches the room merges: only one window per batch', () => {
     }
     return out;
   };
-  // nested or one-sided batches fit in an unchanged interval of the other
   assert.deepEqual(both([0, 3], [1, 2]), ['r0+1+2+3', 'r0+1+2+3']);
   assert.deepEqual(both([0, 1], [2, 3]), ['r0+1+2+3', 'r0+1+2+3']);
   assert.deepEqual(both([0], [1, 3]), ['r0+1+3', 'r0+1+3']);
-  // #2044 gap: interleaved batches fall back to whole-value order, and the later sender reports it only if it heard first
-  assert.deepEqual(both([0, 2], [1, 3]), ['r1+3', 'r0+2']);
-  assert.equal(overlap(change(base, record(base, [1, 3])), change(base, record(base, [0, 2])), undefined).length, 1);
+  assert.deepEqual(both([0, 2], [1, 3]), ['r0+1+2+3', 'r0+1+2+3']);
+  assert.deepEqual(both([0, 2], [1]), ['r0+1+2', 'r0+1+2']);
+  // and the sender has nothing to report
+  assert.equal(overlap(change(base, record(base, [1, 3])), change(base, record(base, [0, 2])), undefined).length, 0);
 });
-
 test('interleaved edge cases fall back to whole-value order with an overwrite to report', () => {
   const t = (s: string, rs: [number, number, number][]) =>
     record(
@@ -261,7 +317,7 @@ test('interleaved edge cases fall back to whole-value order with an overwrite to
     }
 });
 
-test('#2044: interleaved batches keep both contributions in either order', { todo: '#2044 not fixed yet' }, () => {
+test('interleaved batches keep both contributions in either order', () => {
   for (const [first, second] of [
     [
       [0, 2],
@@ -277,4 +333,29 @@ test('#2044: interleaved batches keep both contributions in either order', { tod
     applyAll(files, change(base, record(base, second)));
     assert.equal(plays(files[file].attrs.x), 'r0+1+2+3');
   }
+});
+
+test('a Durable Object keeps replaced values beside the change, finds them on waking and lets old ones go', async () => {
+  const data = new Map<string, unknown>();
+  const sealed = {
+    get: async <T>(k: string) => data.get(k) as T | undefined,
+    list: async <T>(o: { prefix: string }) => new Map([...data].filter(([k]) => k.startsWith(o.prefix)).sort() as [string, T][]),
+    put: async (e: Record<string, unknown>) => void Object.entries(e).forEach(([k, v]) => data.set(k, structuredClone(v))),
+    delete: async (ks: string[]) => ks.filter((k) => data.delete(k)).length,
+  };
+  const store = durableStore(sealed, async () => []);
+  const at = Date.now();
+  const kept = (id: string, when = at): Kept => ({ id, file, path: ['x'], value: '{5}', rev: 1, at: when });
+  await store.save(1, 'o', {}, undefined, undefined, { put: [kept('1.0'), kept('1.1', at - KEPT_FOR - 1)], drop: [] });
+  assert.deepEqual(
+    (await store.load()).kept?.map((k) => k.id),
+    ['1.0'],
+  );
+  // the old one was let go from the storage too
+  assert.deepEqual(
+    [...data.keys()].filter((k) => k.startsWith('k:')),
+    ['k:1.0'],
+  );
+  await store.save(2, 'o', {}, undefined, undefined, { put: [], drop: ['1.0'] });
+  assert.deepEqual((await store.load()).kept, []);
 });

@@ -30,6 +30,7 @@ import * as history from './history.ts';
 import { atomicWrites, writeFileAtomic } from './write-atomic.ts';
 import { checkedPath } from './branch-migrate.ts';
 import { onWritten, WRITTEN } from './write-signal.ts';
+import { putBackKept } from './live-over.ts';
 import { LiveSync, type Agreed, type CopyRecord, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
 import { presenceLink, type PresenceLink } from './presence-live.ts';
 import { dropFramesOfGoneNotes } from './note-frame-files.ts';
@@ -634,18 +635,35 @@ export function liveSyncStatus(dir: string): SyncStatus | { state: 'off'; delete
 }
 
 /** Puts back the values overwritten on reconnect (sync.md#offline): the other device's that this copy's offline edits
- * overwrote, or this device's that another copy's overwrote. Written here as an edit, so they sync like one. */
-export function restoreOverwritten(dir: string): { files: string[] } {
-  const back = running.get(dir)?.sync.overBack() ?? [];
+ * overwrote, or this device's that another copy's overwrote, or the one kept value named by id (any device may). The
+ * room keeps them (hub/room-kept.ts), so this works after a restart and on any copy. Written here as an edit, so they
+ * sync like one. */
+export function restoreOverwritten(dir: string, id?: string): { files: string[] } {
+  const r = running.get(dir);
+  return r ? restoreInto(dir, r.sync, id) : { files: [] };
+}
+
+/** restoreOverwritten on one copy's sync. */
+export function restoreInto(dir: string, sync: LiveSync, id?: string): { files: string[] } {
+  const list = sync.keptBack(id);
+  // a room from before keeps nothing: this copy's own memory of the values is put back instead
+  const back = list.length || id !== undefined ? [] : sync.overBack();
   const files: Files = {};
-  for (const f of new Set(back.map((c) => c.file))) {
+  for (const f of new Set([...list.map((k) => k.file), ...back.map((c) => c.file)])) {
     try {
       files[f] = parseFile(f, fs.readFileSync(path.join(dir, f), 'utf8'));
     } catch {}
   }
+  const put = putBackKept(files, list);
   applyAll(files, back);
-  for (const [f, v] of Object.entries(files)) writeFileAtomic(path.join(dir, f), formatFile(f, v));
-  return { files: Object.keys(files) };
+  sync.putBack(list, put.over);
+  const changed = new Set([...put.files, ...back.map((c) => c.file)].filter((f) => f in files));
+  for (const f of changed) {
+    const abs = path.join(dir, f);
+    writeFileAtomic(abs, formatFile(f, files[f]));
+    sync.noteWrite(abs);
+  }
+  return { files: [...changed] };
 }
 
 /** Whether a project is live-synced: every cloud project is (auto sync leaves it alone). */

@@ -123,6 +123,7 @@ export function overs(v: unknown): Over[] | undefined {
   return ok.slice(0, 500).map((o) => ({
     file: o.file,
     path: o.path,
+    ...(o.base !== undefined && JSON.stringify(o.base).length <= 64 * 1024 ? { base: o.base } : {}),
     ...(o.device && typeof o.device.id === 'string' && typeof o.device.name === 'string'
       ? { device: { id: o.device.id, name: o.device.name.slice(0, 80) } }
       : {}),

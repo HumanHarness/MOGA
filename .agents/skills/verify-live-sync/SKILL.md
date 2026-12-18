@@ -58,6 +58,19 @@ KEY_SEEDS=200 node --test test/keyframe-sync.test.ts               # the real co
 | `Before.cfg` | every copy says `anim` as one value (the code before, and a copy talking to a room from before) | `Kept` broken: one device keys x while another keys opacity, and the later puts opacity back |
 | `Mixed.cfg` | one copy from before among new ones; the room sends it the whole array (`legacy`) | `Agree` holds |
 
+Two edits of one value's curve from the same revision (`formal/keys/Ranges.tla`, `formal/keys/Interleaved.tla`, run by the same command; `test/collaboration-keyframes.test.ts`, `test/collaboration-interleaved-keys.test.ts`). Each batch is a list of changed stretches (`core/keyframe-merge.ts` windows); the room keeps both when no stretch of one meets a stretch of the other, else replaces the whole value, says so itself (`over`) and keeps the replaced value in its storage (`hub/room-kept.ts`, `live_sync_status` kept, `live_sync_restore { id }`).
+
+| Config | Models | Expected |
+| --- | --- | --- |
+| `InterleavedCode.cfg` | the code: A {1, 3} and B {2, 4} merge per stretch; a clash is kept durably; restarts | `Agree`, `Kept`, `NoSilentLoss` hold |
+| `InterleavedTold.cfg` | the code, both batches in flight | `NoSilentLoss` holds |
+| `InterleavedBefore.cfg` | one window per batch (before #2044) | `Kept` broken |
+| `InterleavedBeforeTold.cfg` | before #2044, in flight: only a sender that heard first kept anything | `NoSilentLoss` broken |
+| `InterleavedCells.cfg` | per-stretch merge, nothing kept | `NoSilentLoss` broken |
+| `InterleavedHullKeep.cfg` | kept versions, one window per batch | `Kept` broken |
+| `InterleavedMemory.cfg` | kept versions only in the copies' memory | `NoSilentLoss` broken by a restart |
+| `InterleavedOff.cfg` | no range merge | `Kept` broken |
+
 `Kept` is checked against ghost `want`: per value, what the last change the room applied that meant to edit that value made it. Found on the code before, each reproduced in `test/keyframe-sync.test.ts` (they fail on it): keys on different values of one element at once, an element's first keyframes made on two devices, a value's last keyframe taken away while another device keys, and an undo of a keyframe edit wiping another device's later keyframes (`history.apply` measures with the same `diff`); seed 7 of the seeded test fails too. Not modeled: two edits of one value's keyframes (the later wins, by design); drops and reconnects (`Room.tla`; how a change is said does not change them).
 
 ## Reading a result

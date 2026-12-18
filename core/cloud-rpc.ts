@@ -28,7 +28,10 @@ export const cloudInputs = {
       },
     },
   },
-  live_sync_restore: { type: 'object', properties: {} },
+  live_sync_restore: {
+    type: 'object',
+    properties: { id: { type: 'string', description: 'One kept value, as live_sync_status lists it under kept' } },
+  },
   live_sync_seen: { type: 'object', properties: {} },
   live_sync_reconnect: { type: 'object', properties: {} },
   cloud_projects: { type: 'object', properties: { space: { type: 'string', description: 'An organization (org_…), or all' } } },

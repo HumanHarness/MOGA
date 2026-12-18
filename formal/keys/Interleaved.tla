@@ -6,16 +6,18 @@
 \*
 \* The room applies the later batch on top of the earlier one (core/keyframe-merge.ts mergeCurve, via
 \* core/sync-patch.ts resolveCollection). Rule says when it keeps both:
-\*   "hull"   the code: a batch's influence is one window from its first to its last changed stop (span); both are kept
+\*   "hull"   before #2044: a batch's influence is one window from its first to its last changed stop (span); both are kept
 \*            only when one batch's changes lie wholly outside the other's window (outside, insert in either order)
-\*   "cells"  each batch's changed stretches compared one by one: kept when no stretch is changed by both
+\*   "cells"  the code: each batch's changed stretches compared one by one (keyframe-merge.ts windows): kept when no
+\*            stretch is changed by both
 \*   "none"   no range merge at all: the later batch replaces the whole value (a room before #1621, an old client)
 \* Otherwise the later batch replaces the whole value. Then the earlier writer's stretches are gone from the room.
 \*
-\* Who can get them back: the code keeps the overwritten value only when the later copy heard the earlier batch before
-\* it sent its own (ops/live-over.ts overlap on the hello's catch-up, `over` on the change, Overs on both devices), and
-\* only in each device's memory (Overs, lost on restart). Keep: the room itself keeps the replaced value as a conflict
-\* version whenever it refuses a merge. Durable: a kept version survives a copy's restart.
+\* Who can get them back: before #2044 the overwritten value was kept only when the later copy heard the earlier batch
+\* before it sent its own (ops/live-over.ts overlap on the hello's catch-up, `over` on the change, Overs on both devices),
+\* and only in each device's memory (Overs, lost on restart). Keep (the code, hub/room-kept.ts): the room itself keeps
+\* the replaced value whenever it refuses a merge. Durable (the code): a kept version is in the room's storage and
+\* survives a copy's restart; every join says the list.
 \*
 \* Properties:
 \*   Kept         both writers done and their batches touch no common stretch: every stretch holds its writer's value

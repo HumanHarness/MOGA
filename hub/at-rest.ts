@@ -419,7 +419,8 @@ export async function rekeyRoute(req: Request, env: Env, u: URL): Promise<Respon
   return json({ rekeyed, more: rekeyed === limit }, 200, 'no-store');
 }
 
-/** A room's storage as Room (room.ts) uses it: the project (f:), its change log (l:) and agent asks (a:) sealed, each
+/** A room's storage as Room (room.ts) uses it: the project (f:), its change log (l:), agent asks (a:) and the values it
+ * replaced and keeps (k:, room-kept.ts) sealed, each
  * value bound to its own key; the rest (its name, revision, owner, who was seen) kept as they are. */
 type Storage = {
   get<T>(key: string): Promise<T | undefined>;
@@ -429,7 +430,7 @@ type Storage = {
   deleteAll(): Promise<void>;
 };
 type Box = { moga_sealed: 1; kid: string; iv: Uint8Array; data: Uint8Array };
-const SEALS = /^[fla]:/;
+const SEALS = /^[flak]:/;
 const isBox = (v: unknown): v is Box => !!v && typeof v === 'object' && (v as Box).moga_sealed === 1;
 
 export function sealedStorage<S extends Storage>(s: S, keys: DataKeys | null): S {
