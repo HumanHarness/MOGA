@@ -15,10 +15,12 @@ import type { Project } from './project.ts';
 import { home } from './projects.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import {
+  NO_VIEW,
   VIEW_OUTPUT_COLOURS,
   colourSettingOf,
   type BrokenSelection,
   type ColourViews,
+  type DeliveredView,
   type DisplayView,
   type MonitorView,
   type ProjectColourSetting,
@@ -27,6 +29,9 @@ import {
 
 export type { BrokenSelection, ColourViews };
 import type { Colour } from './encode.ts';
+import type { EngineView } from './render.ts';
+import { tsxTarget } from './tsx-target.ts';
+import type { Target } from './project.ts';
 import { coded } from '../core/error-code.ts';
 
 const colourSetting = (p: Project) => colourSettingOf(p.config);
@@ -214,14 +219,15 @@ export const clearMonitorView = (p: Project) => writeMonitor(p, undefined);
  * and answered so the same render can be asked for again by name), `none` MOGA's own output, or a display and view. */
 export type ViewAsk = 'project' | 'monitor' | 'none' | DisplayView;
 
+/** A view a render is delivered through: what the engine draws (`EngineView`: the config, the working space it starts
+ * in, the display and view, the view's fingerprint), what it comes out as and the colour it is written as, and which
+ * choice named it. */
+export type Delivery = EngineView & { output: ViewChoice['output']; colour: Colour; chosen: DeliveredView['chosen'] };
+
 /** The view a render, still or cover is delivered through, checked against the colour it is written as, or null for
  * MOGA's own output. Refuses a view that is not for a display and one whose output (SDR or HDR) the colour cannot
  * hold, so a display's view is applied once and never baked into values that are not for a display. */
-export async function deliveryFor(
-  p: Project,
-  ask: ViewAsk | undefined,
-  colour: Colour | undefined,
-): Promise<(DisplayView & { fingerprint: string; output: ViewChoice['output']; colour: Colour; from: 'project' | 'monitor' | 'asked' }) | null> {
+export async function deliveryFor(p: Project, ask: ViewAsk | undefined, colour: Colour | undefined): Promise<Delivery | null> {
   const c = await configOf(p);
   const want = ask ?? 'project';
   if (want === 'none') return null;
@@ -231,19 +237,21 @@ export async function deliveryFor(
   }
   const { views } = await viewChoices(c.b, c.s.working);
   let v: DisplayView | undefined;
-  let from: 'project' | 'monitor' | 'asked';
+  let chosen: DeliveredView['chosen'];
   if (want === 'project') {
     v = c.s.delivery;
-    from = 'project';
+    chosen = 'project';
     if (!v) return null;
   } else if (want === 'monitor') {
     const m = monitorOf(p, views);
+    if (m.lost)
+      throw new Error(`this computer's monitor view ${m.lost.view} on display ${m.lost.display} is no longer in the config: choose another (set_monitor_view)`);
     if (m.bypass || !m.display) return null;
     v = m;
-    from = 'monitor';
+    chosen = 'monitor';
   } else {
     v = want;
-    from = 'asked';
+    chosen = 'asked';
   }
   const choice = find(views, v);
   if (!choice) throw new Error(`the config has no view ${v.view} on display ${v.display} (${listed(views)})`);
@@ -255,5 +263,27 @@ export async function deliveryFor(
     throw new Error(
       `display ${choice.display}, view ${choice.view} gives ${choice.output === 'hdr' ? 'HDR' : 'SDR'} code values, which are written as ${fits.join(' or ')}${written ? `, not ${written}` : ': say which with encode.colour'}`,
     );
-  return { display: choice.display, view: choice.view, fingerprint: choice.fingerprint!, output: choice.output, colour: written as Colour, from };
+  return {
+    config: path.join(p.dir, ...c.s.config.split('/')),
+    from: c.s.working,
+    display: choice.display,
+    view: choice.view,
+    fingerprint: choice.fingerprint!,
+    output: choice.output,
+    colour: written as Colour,
+    chosen,
+  };
+}
+
+/** What an answer says of the view it was written through: the display and view, and which choice named it, so the
+ * same frames can be asked for again by name. */
+export const viewAnswer = (d: Delivery): DeliveredView => ({ display: d.display, view: d.view, chosen: d.chosen });
+
+/** The view a reference picture (`still`, `look`, a cover) of a target is drawn through: the project's delivery view
+ * unless `ask` names another, as SDR. Only the engine draws through a view, so a target it does not draw is refused
+ * rather than shown in MOGA's own output under the view's name. */
+export async function stillView(p: Project, tg: Target, ask?: ViewAsk): Promise<Delivery | null> {
+  const view = await deliveryFor(p, ask, 'sdr');
+  if (view && !tsxTarget(p.dir, tg)) throw new Error(NO_VIEW);
+  return view;
 }

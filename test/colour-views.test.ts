@@ -106,7 +106,7 @@ test('the delivery view is the project’s, must end in a display’s code value
   const project = await deliveryFor(ctx.project, undefined, undefined);
   assert.equal(project?.view, 'Film');
   assert.equal(project?.colour, 'sdr');
-  assert.equal(project?.from, 'project');
+  assert.equal(project?.chosen, 'project');
   // the monitor view changes, the delivery does not: same view, same fingerprint
   for (const ask of [{ display: 'sRGB', view: 'Film (trilinear)' }, { bypass: true }, { display: 'sRGB', view: 'Raw' }]) {
     await run(ctx, 'set_monitor_view', ask);
@@ -115,7 +115,7 @@ test('the delivery view is the project’s, must end in a display’s code value
   // matching the monitor view delivers through it, and says so by name
   await run(ctx, 'set_monitor_view', { display: 'sRGB', view: 'Film (trilinear)' });
   const matched = await deliveryFor(ctx.project, 'monitor', 'p3');
-  assert.deepEqual([matched?.view, matched?.colour, matched?.from], ['Film (trilinear)', 'p3', 'monitor']);
+  assert.deepEqual([matched?.view, matched?.colour, matched?.chosen], ['Film (trilinear)', 'p3', 'monitor']);
   assert.notEqual(matched?.fingerprint, project?.fingerprint);
   await run(ctx, 'set_monitor_view', { bypass: true });
   assert.equal(await deliveryFor(ctx.project, 'monitor', 'sdr'), null);

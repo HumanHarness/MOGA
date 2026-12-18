@@ -1,6 +1,7 @@
 // look: what an agent sees of a composition, asset, reference, picture, video or component as one image: one frame,
 // the frames at a list of times, or a grid over a stretch, each tile with its time under it.
 import crypto from 'node:crypto';
+import { stillView } from '../colour-views.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { stillOf } from '../media-read.ts';
@@ -178,7 +179,9 @@ export async function look(
         ? [toFrame(ctx, tg, tg.t)]
         : (({ fromFrame, toFrame: end }) => spread(fromFrame, end - 1, n))(range(ctx, tg));
     name = (tg.asset || tg.composition) + langSuffix(i);
-    files = await ctx.renderer.stills(target(tg), frames, { theme: i.theme, outDir: path.join(ctx.outDir, 'tmp', 'look', name) });
+    // a reference picture: through the project's delivery view, as still and covers are
+    const view = await stillView(ctx.project, target(tg));
+    files = await ctx.renderer.stills(target(tg), frames, { theme: i.theme, outDir: path.join(ctx.outDir, 'tmp', 'look', name), ...(view ? { view } : {}) });
   }
   const span =
     files.length === 1
@@ -287,13 +290,17 @@ async function lookAgainst(ctx: Context, i: In) {
   const dir = path.join(ctx.outDir, 'tmp', 'look', `${name}-against-${version.slice(0, 8)}`);
   let before: Still[], after: Still[];
   try {
+    // both through the delivery view the project has now, so only the composition's change shows
+    const view = await stillView(p, now);
     before = await ctx.renderer.stills({ composition: pin }, frames, {
       theme: i.theme,
       outDir: path.join(dir, 'before'),
+      ...(view ? { view } : {}),
     });
     after = await ctx.renderer.stills(now, frames, {
       theme: i.theme,
       outDir: path.join(dir, 'after'),
+      ...(view ? { view } : {}),
     });
   } finally {
     p.unpin(pin);

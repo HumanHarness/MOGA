@@ -142,3 +142,35 @@ fn the_video_path_hands_the_encoder_the_views_codes_and_it_writes_them_as_they_a
     gpu.set_view(None);
     assert!(!gpu.delivers_codes());
 }
+
+#[test]
+fn highlights_over_white_reach_the_view_as_they_are_composited() {
+    // two whites added: twice white in the working space, kept by the half-float working texture until the view
+    let items = json!([
+        {"kind":"box","place":{"x":8,"y":8},"w":16,"h":16,"fill":"#ffffff"},
+        {"kind":"push","matrix":[1,0,0,1,0,0],"blend":"add"},
+        {"kind":"box","place":{"x":8,"y":8},"w":16,"h":16,"fill":"#ffffff"},
+        {"kind":"pop"},
+        {"kind":"box","place":{"x":40,"y":8},"w":16,"h":16,"fill":"#ffffff"}
+    ]);
+    let mut gpu = renderer();
+    let rgba = draw(&mut gpu, Some("Film"), items);
+    let white = mul_vec(inverse(AP1_TO_BT709), [1.0; 3]);
+    let p = config().view_processor("ACEScg", "sRGB", "Film").unwrap();
+    let code = |w: [f64; 3]| {
+        p.apply_rgb(w.map(|v| v as f32))
+            .map(|v| f64::from(v.clamp(0.0, 1.0)) * 255.0)
+    };
+    let (twice, once) = (code(white.map(|v| 2.0 * v)), code(white));
+    assert!(
+        (0..3).any(|k| (twice[k] - once[k]).abs() > 3.0),
+        "the view tells a highlight from white: {twice:?} against {once:?}"
+    );
+    for (x, want) in [(8, twice), (40, once)] {
+        let got = at(&rgba, x, 8);
+        assert!(
+            (0..3).all(|k| (f64::from(got[k]) - want[k]).abs() <= 1.6),
+            "{x}: {got:?} against {want:?}"
+        );
+    }
+}

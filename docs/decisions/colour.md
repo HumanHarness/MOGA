@@ -685,7 +685,11 @@ anything is written. The delivery and monitor views' check is section 8's.
 _Accepted (2026-12-18, #2006). Built: the conversion (`engine/format/src/ocio/view.rs`), the operations `colour_views`,
 `set_monitor_view`, `set_delivery_view` and `convert_colour { display, view }` (`ops/colour-views.ts`), set_project_colour's
 check, and the Studio's monitor view chip (`studio/features/monitor-view.tsx`) and 交付视图 (`project-colour.tsx`).
-Drawing through a view in the engine runs on the GPU processor #2004 adds._
+The engine draws a view once on the finished frame on the GPU processor of #2096 (`engine/src/gpu.rs` `set_view`, the
+present pass's `present_colour`), and `render`, `export_frame`, `still`, `look` and covers draw through the delivery
+view with `moga-gpu --view` (`ops/engine-draw.ts`). Not yet: the Studio's preview drawing through the monitor view,
+and stills through a view on the kept engine (each such still is a `moga-gpu` run of its own), which wait for the engine
+protocol to carry the project's config (#2004)._
 
 A configuration's displays each list views: a view transform (scene light to a display's light, the tone scale and
 gamut mapping) and the display's colour space (that light encoded for the screen), with looks before them. A person
@@ -746,9 +750,14 @@ output again). This device's monitor view, when the new config lacks it, goes ba
 answered as released; a config that still has the delivery view keeps it. `reset_project_colour` forgets both.
 
 **Verification (#2006's acceptance).** Changing only the monitor view (another view, bypass, a data view) leaves the
-delivery view and its fingerprint unchanged (`test/colour-views.test.ts`); the pixel comparisons (preview, `look`,
-still and decoded video against reference pixels; transparency, highlights over white, neutral UI whites, cache
-separation) come with the engine's drawing through a view.
+delivery view and its fingerprint unchanged (`test/colour-views.test.ts`) and the exported PNG byte for byte the same
+(`test/delivery-view.test.ts`). Against MOGA's CPU evaluation of the view (itself within 6e-8 of OpenColorIO): an
+exported frame and a cover within 1 code of 255, a half-transparent patch keeping its alpha with its straight colour
+within 2, an H.264 film decoded back within 4 (8-bit 4:2:0 at CRF 18), neutral UI white staying neutral; on the GPU
+(`engine/src/gpu/view_tests.rs`, lavapipe) every patch within 1.6 codes, twice white added over white reaching the view
+as a highlight rather than clipped, and the encoder writing the view's codes without a second output transform. A
+cover's name holds the view's fingerprint, so a cover kept for one delivery view is never shown for another or for
+none. The preview's pixels come with the Studio drawing through the monitor view.
 
 ## Backlog (in order)
 
