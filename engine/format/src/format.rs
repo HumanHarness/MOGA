@@ -2701,7 +2701,7 @@ fn own_time(props: &mut Props) {
         return;
     }
     for (k, v) in props.iter_mut() {
-        if !matches!(*k, "start" | "duration") {
+        if !matches!(*k, "start" | "duration") && !life_curve(k) {
             *v = retimed(v, s);
         }
     }
@@ -4213,6 +4213,11 @@ const SOLVER: &[Spec] = &[
     p("wind", Type::Number, true, None),
     p("drag", Type::Number, true, Some((0.0, 100.0))),
 ];
+/// Life keys keep their 0..1 domain when the element or a container moves in time.
+fn life_curve(name: &str) -> bool {
+    matches!(name, "opacityOverLife" | "scaleOverLife")
+}
+
 /// a node drawn at each particle
 const INSTANCES: &[Spec] = &[
     p("scale", Type::Number, true, None),
@@ -9716,9 +9721,7 @@ impl Compiler<'_, '_> {
                                 computed: false,
                             });
                             if key == "at" {
-                                if matches!(spec.name, "opacityOverLife" | "scaleOverLife")
-                                    && !(0.0..=1.0).contains(&n)
-                                {
+                                if life_curve(spec.name) && !(0.0..=1.0).contains(&n) {
                                     self.error(
                                         "bad-keyframe",
                                         "a life key's `at` is age / life, from 0 to 1",
@@ -11839,6 +11842,7 @@ impl Node {
                     *v = Param::Fixed(Value::Num(at + s));
                 }
                 ("start" | "duration", _) if timed => {}
+                _ if life_curve(k) => {}
                 _ => *v = retimed(v, s),
             }
         }
