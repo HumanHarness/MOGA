@@ -60,6 +60,17 @@ function logTitle(node: string, value: string) {
   return preset ? preset.maker + ' · ' + preset.name : value;
 }
 
+/** A colour space transform's end: the working space, a camera's Log codes, or a space of the project's configuration. */
+function spaceTitle(value: string) {
+  if (value === 'working') return tr('attr.cst_working');
+  if (value.startsWith('ocio:')) return value.slice(5);
+  const preset = interpretation(value);
+  return preset ? preset.maker + ' · ' + preset.name : value;
+}
+const SPACE_ATTRS = ['logPreset', 'cstSource', 'cstTarget'];
+// a space of the project's configuration (`ocio:<name>`) is listed beside the built-in ones while a layer names it
+const withCurrent = (list: string[], now: string) => (now && !list.includes(now) ? [...list, now] : list);
+
 export function Field(props: {
   engineValue: (node: string, name: string) => unknown;
   param?: Param;
@@ -154,13 +165,19 @@ export function Field(props: {
         testID={`${props.id}-switch`}
       />
     );
-  if ((props.param?.type === 'choice' || (name === 'logPreset' && v.kind === 'text')) && choices[name])
+  if ((props.param?.type === 'choice' || (SPACE_ATTRS.includes(name) && v.kind === 'text')) && choices[name])
     return (
       <Picker
         label={name}
         size="sm"
         testID={props.id + '-choice'}
-        items={choices[name]!.map((value) => ({ title: name === 'logPreset' ? logTitle(props.at.node, value) : value, value }))}
+        wide={name === 'cstSource' || name === 'cstTarget'}
+        items={withCurrent(choices[name]!, !props.param && v.kind === 'text' ? v.text : String(read())).map((value) => ({
+          title: name === 'logPreset' ? logTitle(props.at.node, value) : SPACE_ATTRS.includes(name) ? spaceTitle(value) : value,
+          // the button names the curve and gamut alone, the menu its maker too
+          short: name === 'cstSource' || name === 'cstTarget' ? (interpretation(value)?.name ?? undefined) : undefined,
+          value,
+        }))}
         value={!props.param && v.kind === 'text' ? v.text : String(read())}
         onChange={(t) => (keyed ? write(t) : props.source(sourceOf({ kind: 'text', text: t })))}
       />

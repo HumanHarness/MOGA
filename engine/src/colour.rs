@@ -876,6 +876,19 @@ pub fn wgsl() -> String {
         }
     }
     s += "    default: { return mat3x3<f32>(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0)); }\n  }\n}\n";
+    // any gamut by its id to BT.709's linear light and back: a colour space transform's ends (a camera's gamut, or
+    // BT.2020, Apple Log's)
+    for (name, to) in [("gamut_to_bt709", true), ("bt709_to_gamut", false)] {
+        s += &format!("fn {name}(id: u32) -> mat3x3<f32> {{\n  switch id {{\n");
+        for p in Primaries::ALL {
+            if p.id() >= 1.0 {
+                let m = wgsl_mat("M", if to { p.to_working() } else { p.from_working() });
+                let m = m.trim_start_matches("const M = ").trim_end_matches(";\n");
+                s += &format!("    case {}u: {{ return {m}; }}\n", p.id() as u32);
+            }
+        }
+        s += "    default: { return mat3x3<f32>(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0)); }\n  }\n}\n";
+    }
     s += &camera::wgsl();
     s += &format!(
         "const REFERENCE_WHITE: f32 = {REFERENCE_WHITE:.1};\nconst HLG_PEAK: f32 = {HLG_PEAK:.1};\nconst HLG_GAMMA: f32 = {HLG_GAMMA:.2};\nconst HDR_PEAK: f32 = {HDR_PEAK:.1};\nconst LOG_PEAK: f32 = {LOG_PEAK:.1};\n"

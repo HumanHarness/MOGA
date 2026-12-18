@@ -360,6 +360,27 @@ pub(crate) fn wgsl() -> String {
     s += &case(Transfer::FLog, F_LOG.wgsl());
     s += &case(Transfer::FLog2, F_LOG2.wgsl());
     s += "    default: { return c; }\n  }\n}\n";
+    // and back: scene-linear light to code / 1023 (encode), the same curves' numbers inverted
+    s += "// Scene-linear light to a Log signal, code / 1023: colour/camera.rs encode, written by its wgsl\n\
+          fn camera_encode(c: vec3<f32>, transfer: u32) -> vec3<f32> {\n  switch transfer {\n";
+    let inverse = |body: String| body.replacen("log_curve(", "log_curve_encode(", 1);
+    s += &case(Transfer::SLog3, inverse(S_LOG3.wgsl()));
+    s += &case(Transfer::VLog, inverse(V_LOG.wgsl()));
+    s += &case(
+        Transfer::CanonLog2,
+        "full_range(canon_log2_encode(c))".into(),
+    );
+    s += &case(
+        Transfer::CanonLog3,
+        "full_range(canon_log3_encode(c))".into(),
+    );
+    s += &case(Transfer::LogC3, inverse(LOGC3_EI800.wgsl()));
+    s += &case(Transfer::LogC4, inverse(LOGC4.wgsl()));
+    s += &case(Transfer::AppleLog, "full_range(apple_log_encode(c))".into());
+    s += &case(Transfer::DLog, inverse(D_LOG.wgsl()));
+    s += &case(Transfer::FLog, inverse(F_LOG.wgsl()));
+    s += &case(Transfer::FLog2, inverse(F_LOG2.wgsl()));
+    s += "    default: { return c; }\n  }\n}\n";
     s += &format!(
         "const CANON_SCALE: f32 = {CANON_SCALE:?};\n\
          const CLOG2: vec3<f32> = vec3<f32>({CLOG2_A:?}, {CLOG2_C:?}, {CLOG2_D:?});\n\
@@ -797,6 +818,11 @@ mod tests {
         let listed: Vec<Listed> =
             serde_json::from_str(include_str!("../../../core/colour-interpretations.json"))
                 .unwrap();
+        assert_eq!(
+            crate::format::LOG_PRESETS[1..],
+            crate::format::CST_SPACES[1..]
+        );
+        assert_eq!(crate::format::CST_SPACES[0], "working");
         assert_eq!(crate::format::LOG_PRESETS[0], "inherit");
         assert_eq!(
             &crate::format::LOG_PRESETS[1..],

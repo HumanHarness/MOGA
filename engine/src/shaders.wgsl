@@ -56,7 +56,8 @@ struct BoxPrim {
   uv: vec4<f32>,      // a picture's (pictures.wgsl): box space to texture coordinates, a b c d; a box's corner radii
   uv_t: vec4<f32>,    // e f for a picture; for a box, first outer shadow, first inset and end in segs
   dest: vec4<f32>,    // where the picture lies in the box: x0 y0 x1 y1
-  original: vec4<f32>, // source transfer, primaries, Log strength, unused
+  original: vec4<f32>, // source transfer, primaries, Log strength, colour space transform's strength
+  cst: vec4<f32>,      // the transform's source transfer and primaries ids, its target's (0 0: the working space)
 };
 
 struct PathPrim {
