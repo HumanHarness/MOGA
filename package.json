@@ -134,7 +134,7 @@
     "mediabunny": "1.66.7",
     "memfs": "4.80.1",
     "oxfmt": "^0.82.0",
-    "oxlint": "^1.97.0",
+    "oxlint": "^1.98.0",
     "path-browserify": "1.0.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
