@@ -105,7 +105,10 @@ async function walk(seed: number, steps: number, arbiter: () => FrameGestures, t
         (done) =>
           void written.then(() =>
             loaded.push(() => {
-              if (tuned?.key === key) ((tuned = null), (shown = null));
+              if (tuned?.key === key) {
+                tuned = null;
+                shown = null;
+              }
               if (key === 'text' && field?.id === id) field.landed = true;
               done();
             }),
@@ -113,7 +116,10 @@ async function walk(seed: number, steps: number, arbiter: () => FrameGestures, t
       ),
     drop: () => {},
     undraw: () => {
-      if (tuned?.key === key) ((tuned = null), (shown = null));
+      if (tuned?.key === key) {
+        tuned = null;
+        shown = null;
+      }
     },
   });
   const holdCam = (d: Drag) => held.hold(adapter('cam', d.id, d.comp, d.rig), d.id);
