@@ -80,11 +80,14 @@ const load = (w = here()) => {
 const SEEN_KEY = 'moga.sync.over-seen';
 const SEEN_FOR = 30 * 24 * 3600 * 1000;
 let overSeen: Record<string, number> = {};
-void Storage.getItem(SEEN_KEY).then((v) => {
-  try {
-    overSeen = { ...(v ? (JSON.parse(v) as Record<string, number>) : {}), ...overSeen };
-  } catch {}
-});
+// read once; a notice is judged, and the map written, only after it, so a write never drops what was stored
+const seenLoaded = Storage.getItem(SEEN_KEY)
+  .then((v) => {
+    try {
+      overSeen = { ...(v ? (JSON.parse(v) as Record<string, number>) : {}), ...overSeen };
+    } catch {}
+  })
+  .catch(() => {});
 const seeOver = (ids: string[]) => {
   const now = Date.now();
   overSeen = Object.fromEntries(Object.entries({ ...overSeen, ...Object.fromEntries(ids.map((id) => [id, now])) }).filter(([, at]) => now - at < SEEN_FOR));
@@ -151,14 +154,19 @@ onScope((s) => {
         const o = l && l.state !== 'off' ? l.over : undefined;
         // (a kept value's id is the room's, so it is told apart by its cloud project)
         const ids = o?.ids?.map((id) => `${status()?.project ?? ''}/${id}`);
-        if (o && o.n > over && !ids?.every((id) => id in overSeen)) {
-          if (ids) seeOver(ids);
-          const by = o.by.join('、') || tr('cloud.live_over_someone');
-          tell(tr(o.mine ? 'cloud.live_overwritten' : 'cloud.live_overwrote', { n: o.n, by }), {
-            label: tr(o.mine ? 'cloud.live_over_mine_back' : 'cloud.live_over_theirs_back'),
-            run: () => void rpc('live_sync_restore', {}, s),
+        if (o && o.n > over)
+          void seenLoaded.then(() => {
+            if (ids?.every((id) => id in overSeen)) return;
+            if (ids) seeOver(ids);
+            const by = o.by.join('、') || tr('cloud.live_over_someone');
+            // it puts back what it said: the room's values by id when it keeps them all, else (some told and not kept,
+            // only in this copy's memory) every value told, as live_sync_restore with no id does
+            const restore = o.ids && o.ids.length === o.n ? { ids: o.ids } : {};
+            tell(tr(o.mine ? 'cloud.live_overwritten' : 'cloud.live_overwrote', { n: o.n, by }), {
+              label: tr(o.mine ? 'cloud.live_over_mine_back' : 'cloud.live_over_theirs_back'),
+              run: () => void rpc('live_sync_restore', restore, s),
+            });
           });
-        }
         over = o?.n ?? 0;
         const last = status()?.auto ? status()?.last : null;
         if (last?.state !== 'conflict' || last.theirs === told) return;
