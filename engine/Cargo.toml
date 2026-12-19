@@ -180,6 +180,8 @@ cef = { version = "=158.1.1", optional = true }
 # Media Foundation's frames opened by wgpu's Vulkan device where they lie (src/windows_surface.rs): ash as wgpu-hal 31
 # binds it
 ash = "0.38"
+# `#[implement]` (encode/d3d11.rs's allocator callback) names windows-core directly
+windows-core = "0.62"
 windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_Graphics_Direct3D",

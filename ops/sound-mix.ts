@@ -62,6 +62,33 @@ export async function mixSounds(
     if (fx) throw new Error(`${fx.id ?? fx.src} has sound effects, which only the engine mixes: run cargo build --release in engine/`);
     return mixWithFfmpeg(dir, video, sounds, from, len, kbps, m);
   }
+  const mix = await engineMix(dir, sounds, from, len, m, 'f32');
+  if (!mix) return;
+  try {
+    mux(video, ['-f', 'f32le', '-ar', String(RATE), '-ac', String(CHANNELS), '-i', mix.file], ['-map', '0:v', '-map', '1:a'], kbps);
+    return mix.mixed;
+  } finally {
+    mix.dispose();
+  }
+}
+
+/** A film's sound mixed by the engine as an export hands it to its encoder (`moga-gpu --sound`): a 32-bit float WAVE
+ * of the stretch [from, from + len) seconds, through its master, with the ceiling lowered for `kbps` as mixSounds
+ * lowers it. Undefined when nothing sounds in the stretch; `dispose` removes the file. */
+export async function mixFilm(dir: string, sounds: Sound[], from: number, len: number, kbps = 192, master: SoundMaster = {}) {
+  const m: SoundMaster = master.truePeak === undefined ? master : { ...master, truePeak: ceilingAt(master.truePeak, kbps) };
+  return engineMix(dir, sounds, from, len, m, 'wav');
+}
+
+/** The engine's mix (moga-gpu --mix) of the sounds that play in [from, from + len), written as raw samples or a WAVE. */
+async function engineMix(
+  dir: string,
+  sounds: Sound[],
+  from: number,
+  len: number,
+  master: SoundMaster,
+  as: 'f32' | 'wav',
+): Promise<{ file: string; mixed?: Mixed; dispose: () => void } | undefined> {
   const placed: Sound[] = [];
   for (const s of sounds) {
     const f = path.resolve(dir, s.src.replace(/^\//, ''));
@@ -73,18 +100,22 @@ export async function mixSounds(
   }
   if (!placed.length) return;
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-mix-'));
+  const dispose = () => fs.rmSync(work, { recursive: true, force: true });
   try {
     const spec = path.join(work, 'mix.json');
-    const pcm = path.join(work, 'mix.f32');
-    fs.writeFileSync(spec, JSON.stringify({ sounds: placed, from, len, master: m }));
-    const r = spawnSync(engineBinary(), ['--mix', spec, pcm], { encoding: 'utf8' });
+    const file = path.join(work, `mix.${as}`);
+    fs.writeFileSync(spec, JSON.stringify({ sounds: placed, from, len, master }));
+    const r = spawnSync(engineBinary(), ['--mix', spec, file], { encoding: 'utf8' });
     if (r.status) throw new Error(`moga-gpu --mix: ${(r.stderr || r.error?.message || '').trim()}`);
     const said = JSON.parse(r.stdout) as { frames: number } & Partial<Mixed>;
-    if (!said.frames) return;
-    mux(video, ['-f', 'f32le', '-ar', String(RATE), '-ac', String(CHANNELS), '-i', pcm], ['-map', '0:v', '-map', '1:a'], kbps);
-    return said.loudness ? { loudness: said.loudness, limited: said.limited ?? 0 } : undefined;
-  } finally {
-    fs.rmSync(work, { recursive: true, force: true });
+    if (!said.frames) {
+      dispose();
+      return;
+    }
+    return { file, dispose, ...(said.loudness && { mixed: { loudness: said.loudness, limited: said.limited ?? 0 } }) };
+  } catch (e) {
+    dispose();
+    throw e;
   }
 }
 

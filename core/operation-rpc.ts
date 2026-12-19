@@ -40,6 +40,7 @@ import type { ProjectEntry, ProjectInfo } from './project-info.ts';
 import { missingMediaInputs, type MissingMediaResults } from './missing-media-rpc.ts';
 import { applyTakeInput, type AppliedTake } from './performance-rpc.ts';
 import { curvePresetInputs, type CurvePresetResults } from './curve-preset-rpc.ts';
+import { extensionInputs, type ExtensionResults } from './extension-rpc.ts';
 import { proxyInputs, type ProxyResults } from './proxy-rpc.ts';
 import { transcriptInputs, type TranscriptResults } from './transcript-rpc.ts';
 import { waveformInputs, type WaveformResults } from './waveform-rpc.ts';
@@ -136,6 +137,7 @@ export const rpcInputs = {
   ...downloadInputs,
   apply_take: applyTakeInput,
   ...curvePresetInputs,
+  ...extensionInputs,
   ...renderInputs,
   ...proxyInputs,
   ...transcriptInputs,
@@ -381,6 +383,7 @@ export const rpcInputs = {
 } as const;
 
 export type RpcResults = CurvePresetResults &
+  ExtensionResults &
   ProjectColourResults &
   TimelineEditResults &
   RenderResults &

@@ -50,7 +50,7 @@ import type { LaneSlot } from './key-pick';
 import { TimeRuler } from './timeline-ruler';
 import { WorkAreaBand } from './timeline-range';
 import { drawnBox, laneBoxGesture } from './timeline-lane-box';
-import { keyedElements, opened, rows, type RowEdit } from './timeline-rows';
+import { keyedElements, opened, pickedClip, rows, type RowEdit } from './timeline-rows';
 import { ClipKeyChip, LANE, PickedClipName } from './timeline-clip-keys';
 import { laneHeight, TrackFoot } from './timeline-track-height';
 import { hasFader, TrackFader } from './timeline-track-volume';
@@ -703,7 +703,7 @@ function Clip(props: {
     moving = false;
     snapLine.set(null);
   };
-  const picked = () => selection()?.layer === c.element;
+  const picked = () => pickedClip(selection()?.layer, props.row, c.element);
   const look = () => props.look;
   // dimmed: an agent's change lights others, a search on a track composition misses it (§7.8), or it is hidden alone
   const dimmed = () => (lit()?.elements.size && !lit()!.elements.has(c.element)) || missed(c) || c.off;

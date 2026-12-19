@@ -127,6 +127,8 @@ test/events.test.ts
 test/exchange.test.ts
 test/explicit-layers.test.ts
 test/export-rpc.test.ts
+test/extension-access.test.ts
+test/extensions.test.ts
 test/feature-review.test.ts
 test/feedback-carry.test.ts
 test/feedback-events.test.ts
@@ -235,6 +237,7 @@ test/live-project-files.test.ts
 test/live-project-fonts.test.ts
 test/live-project-sources.test.ts
 test/live-read.test.ts
+test/live-refusal.test.ts
 test/live-retry.test.ts
 test/live-sync-fail.test.ts
 test/live-sync-key-order.test.ts
