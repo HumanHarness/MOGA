@@ -992,6 +992,16 @@ attr.stroke:
   de: 'Kontur'
   fr: 'Contour'
   pt: 'Contorno'
+attr.stroke_behind:
+  en: 'Outline behind the letters'
+  zh: '描边在文字后面'
+  zh-Hant: '描邊在文字後面'
+  ja: '縁取りを文字の後ろに'
+  ko: '윤곽선을 글자 뒤로'
+  es: 'Contorno detrás de las letras'
+  de: 'Kontur hinter der Schrift'
+  fr: 'Contour derrière les lettres'
+  pt: 'Contorno atrás das letras'
 attr.stroke_width:
   en: 'Stroke width'
   zh: '描边粗细'
