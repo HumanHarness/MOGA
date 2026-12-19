@@ -144,7 +144,7 @@ pub enum Item {
         /// each corner's own radius (top left, top right, bottom right, bottom left), in place of `radius`
         #[serde(default, skip_serializing_if = "Option::is_none")]
         corners: Option<[f64; 4]>,
-        #[serde(skip)]
+        #[serde(skip_deserializing, serialize_with = "keyed::debug")]
         shadows: Option<std::sync::Arc<[crate::paint::BoxShadow]>>,
         #[serde(default)]
         fill: Option<String>,
@@ -155,7 +155,7 @@ pub enum Item {
     },
     /// A path built by the format's standard library (`<Rect>`, `<Ellipse>`, `<Polygon>`, `<Star>`), centred on its
     /// place, already a curve: nothing between the source and the GPU is a string.
-    #[serde(skip)]
+    #[serde(skip_deserializing, serialize_with = "keyed::geometry")]
     Geometry {
         place: Place,
         path: std::sync::Arc<kurbo::BezPath>,
@@ -255,7 +255,7 @@ pub enum Item {
         /// high at the foot of its line for that share of each line it is on (a highlighter running under it)
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mark: Option<[usize; 2]>,
-        #[serde(skip)]
+        #[serde(skip_deserializing, serialize_with = "keyed::debug")]
         marks: Vec<TextMark>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mark_color: Option<String>,
@@ -291,9 +291,9 @@ pub enum Item {
         unit_origin_y: Option<f64>,
         /// a path its line runs along, where its parent places things (its own place then only fades it): each glyph
         /// on it at its distance along the line, turned to the path, its baseline on it
-        #[serde(skip)]
+        #[serde(skip_deserializing, serialize_with = "keyed::text_path")]
         path: Option<std::sync::Arc<kurbo::BezPath>>,
-        #[serde(skip)]
+        #[serde(skip_deserializing, serialize_with = "keyed::debug")]
         path_offset: PathOffset,
     },
     /// A w × h box drawn by its own fragment shader (`crate::shader`): `frag` at `resolution` of its pixels, seconds
@@ -615,4 +615,67 @@ pub fn dashed(
     }
     *budget -= dashed.elements().len();
     Ok(dashed)
+}
+
+/// How the values a frame is built with in Rust, never read from JSON, serialize: only a frame's key hashes them
+/// (the engine's `frame_cache::content_key`), so all of each goes in, paths as their points' bits.
+mod keyed {
+    use serde::Serializer;
+    use serde::ser::SerializeStruct;
+    use std::sync::Arc;
+
+    /// A value small enough that its `Debug` text is cheap.
+    pub(super) fn debug<T: std::fmt::Debug, S: Serializer>(v: &T, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(&format_args!("{v:?}"))
+    }
+
+    /// A path, element by element: its kind and its points' coordinates as bits.
+    struct Path<'a>(&'a kurbo::BezPath);
+
+    impl serde::Serialize for Path<'_> {
+        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            use kurbo::PathEl;
+            let bits = |p: &kurbo::Point| [p.x.to_bits(), p.y.to_bits()];
+            s.collect_seq(self.0.elements().iter().map(|el| match el {
+                PathEl::MoveTo(a) => (0u8, [bits(a), [0; 2], [0; 2]]),
+                PathEl::LineTo(a) => (1, [bits(a), [0; 2], [0; 2]]),
+                PathEl::QuadTo(a, b) => (2, [bits(a), bits(b), [0; 2]]),
+                PathEl::CurveTo(a, b, c) => (3, [bits(a), bits(b), bits(c)]),
+                PathEl::ClosePath => (4, [[0; 2]; 3]),
+            }))
+        }
+    }
+
+    pub(super) fn text_path<S: Serializer>(
+        v: &Option<Arc<kurbo::BezPath>>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        match v {
+            Some(p) => s.serialize_some(&Path(p)),
+            None => s.serialize_none(),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn geometry<S: Serializer>(
+        place: &super::Place,
+        path: &Arc<kurbo::BezPath>,
+        even_odd: &bool,
+        taper: &Option<Arc<crate::taper::Taper>>,
+        fill: &Option<String>,
+        stroke: &Option<String>,
+        style: &kurbo::Stroke,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        // a struct, which an internally tagged enum can carry with its tag (not a tuple)
+        let mut t = s.serialize_struct("Geometry", 7)?;
+        t.serialize_field("place", place)?;
+        t.serialize_field("path", &Path(path))?;
+        t.serialize_field("evenOdd", even_odd)?;
+        t.serialize_field("taper", &format!("{taper:?}"))?;
+        t.serialize_field("fill", fill)?;
+        t.serialize_field("stroke", stroke)?;
+        t.serialize_field("style", &format!("{style:?}"))?;
+        t.end()
+    }
 }

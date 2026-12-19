@@ -1212,11 +1212,13 @@ impl GpuRenderer for Stage {
             drawn.width = w;
             drawn.height = h;
             let key = content_key(&drawn, &self.stamp, &session.painter.working);
-            if cache.show(gpu, key, Some(place), frame.target()) {
+            if key.is_some_and(|key| cache.show(gpu, key, Some(place), frame.target())) {
                 None
             } else {
                 let (prims, _) = session.painter.paint(&drawn);
-                let whole = painted_whole(&session.painter, &prims);
+                // a frame with no key is drawn and not kept
+                let whole = key.is_some() && painted_whole(&session.painter, &prims);
+                let key = key.unwrap_or_default();
                 cache.draw(gpu, key, Some(place), &prims, whole, frame.target());
                 Some(prims)
             }

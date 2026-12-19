@@ -39,12 +39,13 @@ pub const HEADROOM: u64 = 8;
 const KEY_VERSION: &str = "moga-frame-cache-1";
 
 /// A frame's content key: what it draws (`frame`, the composition's frame laid out in the view), the engine that draws
-/// it, the host's `stamp` for the project's files and the working space.
+/// it, the host's `stamp` for the project's files and the working space. None when part of the frame does not
+/// serialize: such a frame is drawn and never kept, since a key that stopped short would name other frames too.
 pub fn content_key(
     frame: &crate::scene::Frame,
     stamp: &str,
     working: &crate::colour::Working,
-) -> u128 {
+) -> Option<u128> {
     use serde::Serialize;
     let mut h = xxhash_rust::xxh3::Xxh3Default::new();
     for part in [KEY_VERSION, env!("CARGO_PKG_VERSION"), stamp] {
@@ -52,9 +53,9 @@ pub fn content_key(
         h.update(&[0]);
     }
     let mut hasher = hash::Hasher(&mut h);
-    let _ = working.from_bt709.serialize(&mut hasher);
-    let _ = frame.serialize(&mut hasher);
-    h.digest128()
+    working.from_bt709.serialize(&mut hasher).ok()?;
+    frame.serialize(&mut hasher).ok()?;
+    Some(h.digest128())
 }
 
 /// A frame kept: its texture, when it was last shown, in which edit, and what it costs.
@@ -430,7 +431,7 @@ mod tests {
         painter: &mut crate::Painter,
         frame: &Frame,
     ) -> (bool, Vec<u8>) {
-        let key = content_key(frame, "", &painter.working);
+        let key = content_key(frame, "", &painter.working).unwrap();
         let target = gpu.target(16, 8);
         let view = target.create_view(&Default::default());
         let hit = cache.show(gpu, key, None, &view);
@@ -518,7 +519,7 @@ mod tests {
         let mut painter = crate::Painter::new(false);
         let mut cache = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
         let red = frame("#ff0000", None);
-        let key = content_key(&red, "", &painter.working);
+        let key = content_key(&red, "", &painter.working).unwrap();
         let target = gpu.target(16, 8);
         let view = target.create_view(&Default::default());
         assert!(!cache.show_place(&mut gpu, 7, &view));
@@ -532,5 +533,43 @@ mod tests {
         assert!(cache.show_place(&mut gpu, 7, &view));
         let s = cache.stats();
         assert_eq!((s.hits, s.misses), (3, 1));
+    }
+}
+
+/// The content key covers all a frame draws: two frames get the same key exactly when their whole description is the
+/// same. The fixtures draw every kind of item, the stdlib's shapes (`Item::Geometry`, built in Rust) included.
+#[cfg(test)]
+mod key_tests {
+    use super::content_key;
+    use crate::colour::Working;
+
+    #[test]
+    fn frames_share_a_key_exactly_when_they_draw_the_same() {
+        let sources = [
+            include_str!("../fixture/source/field.tsx"),
+            include_str!("../fixture/source/cards.tsx"),
+            include_str!("../fixture/source/layers.tsx"),
+            include_str!("../fixture/source/paths.tsx"),
+            include_str!("../fixture/source/text-on-path.tsx"),
+            include_str!("../fixture/source/blur.tsx"),
+            include_str!("../fixture/source/motion-path.tsx"),
+            include_str!("../fixture/source/particles.tsx"),
+        ];
+        let mut by_key = std::collections::HashMap::new();
+        let mut geometry = 0;
+        for source in sources {
+            let comp = crate::format::compile(source).comp.unwrap();
+            for k in 0..8 {
+                let frame = comp.frame(k as f64 * 0.37);
+                let text = format!("{frame:?}");
+                geometry += text.matches("Geometry {").count();
+                let key = content_key(&frame, "", &Working::BT709).expect("every item keys");
+                let same = by_key.entry(key).or_insert_with(|| text.clone());
+                assert!(*same == text, "two different frames share a key");
+            }
+        }
+        assert!(geometry > 0, "the fixtures draw no stdlib shape");
+        let texts: std::collections::HashSet<_> = by_key.values().collect();
+        assert_eq!(texts.len(), by_key.len(), "one frame got two keys");
     }
 }
