@@ -3,6 +3,7 @@
 // space (orgs.ts, who.ts); and WorkOS's events, which read them again at once.
 import { fail, json, type Env, type Role } from './base.ts';
 import { listAsk, orgAsk } from './space.ts';
+import type { Ending } from './space-orgs.ts';
 
 /** How long a person's organizations are trusted before they are read from WorkOS again. */
 const STALE_MS = 10 * 60_000;
@@ -78,19 +79,41 @@ export async function workosGone(env: Env, path: string): Promise<void> {
   }
 }
 
+/** How many memberships endMemberships asks WorkOS to end at once. */
+const ENDING_AT_ONCE = 4;
+
+/** A refusal WorkOS will give again (a 4xx other than a timeout or a rate limit), as against an outage worth waiting out. */
+const lasting = (e: unknown) => e instanceof WorkosError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429;
+
 /** Ends at WorkOS the memberships a removal from this organization has not ended yet (`list`, else those its space
- * has; space-orgs.ts ending_memberships): each that WorkOS ends, or finds gone, leaves the list; one it fails to end
- * stays there, keeping its person off the roster, for the next try (the organization's next removal, or its person's
- * next read of WorkOS). Never fails: whoever tries has done their own part already. */
-export async function endMemberships(env: Env, org: string, list?: string[]): Promise<void> {
-  const todo = list ?? (await orgAsk(env, org, { op: 'ending' })).ending ?? [];
+ * still tries; space-orgs.ts ending_memberships), ENDING_AT_ONCE at a time: each that WorkOS ends, or finds gone,
+ * leaves the list; one it fails to end stays there, keeping its person off the roster. A failure WorkOS would give
+ * again (a 4xx) is logged once and kept as refused, tried again only when its person is invited again (orgs.ts
+ * invite); an outage (a 5xx, a rate limit, no answer) is tried again at the organization's next removal or its
+ * person's next read of WorkOS. Answers every membership still to end. Never fails on WorkOS: whoever tries has done
+ * their own part already. */
+export async function endMemberships(env: Env, org: string, list?: string[]): Promise<Ending[]> {
+  const first = list ? null : await orgAsk(env, org, { op: 'ending' });
+  const todo = [...new Set(list ?? first?.ending ?? [])];
+  if (!todo.length && first) return first.held ?? [];
   const done: string[] = [];
-  for (const m of todo)
-    await workosGone(env, `/user_management/organization_memberships/${encodeURIComponent(m)}`).then(
-      () => done.push(m),
-      (e: Error) => console.error(`workos: membership ${m} of ${org} not ended yet: ${e.message}`),
-    );
-  if (done.length) await orgAsk(env, org, { op: 'ending', done });
+  const failed: { membership: string; error: string; lasting: boolean }[] = [];
+  const queue = [...todo];
+  const end = async () => {
+    for (let m = queue.shift(); m; m = queue.shift()) {
+      const id = m;
+      await workosGone(env, `/user_management/organization_memberships/${encodeURIComponent(id)}`).then(
+        () => done.push(id),
+        (e: Error) => {
+          const stays = lasting(e);
+          failed.push({ membership: id, error: e.message, lasting: stays });
+          console.error(`workos: membership ${id} of ${org} ${stays ? 'refused, not tried again at each removal' : 'not ended yet'}: ${e.message}`);
+        },
+      );
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(todo.length, ENDING_AT_ONCE) }, end));
+  return (await orgAsk(env, org, { op: 'ending', done, failed })).held ?? [];
 }
 
 /** Who runs MOGA Hub besides its token: a person with the role ADMIN_ROLE in the WorkOS organization HUB_ADMIN_ORG

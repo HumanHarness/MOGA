@@ -244,3 +244,118 @@ test('the space: a trim of the removed memberships keeps one WorkOS has not ende
   s.answer({ op: 'member', user: 'user_b', role: 'member', membership: 'om_b3', join: true });
   assert.equal(s.answer({ op: 'member', user: 'user_b' }).ok, true);
 });
+
+/** WorkOS answers every delete of a membership with `status` (0: ends them again), counting the tries. */
+function refuseDeletes(status: number) {
+  const tries: string[] = [];
+  fake.refuse((method, path) => {
+    if (method !== 'DELETE' || !path.startsWith('/user_management/organization_memberships/')) return;
+    tries.push(path.slice(path.lastIndexOf('/') + 1));
+    return status || undefined;
+  });
+  return tries;
+}
+
+test('inviting someone again whose removal WorkOS has not ended yet: ended first, else refused until it can be', async (t) => {
+  const { adm, org } = await team('user_o6', 'user_a6', 'user_h6');
+  const atWorkos = () => fake.memberships.filter((m) => m.user_id === 'user_h6' && m.organization_id === org);
+  const invited = () => fake.invitations.filter((i) => i.organization_id === org && i.email === 'user_h6@example.com');
+  t.after(() => fake.refuse(null));
+  refuseDeletes(503);
+  assert.equal((await adm(`/v1/orgs/${org}/members/user_h6`, { method: 'DELETE' })).status, 200);
+  const om = atWorkos()[0]!.id;
+  assert.deepEqual(await ending(org), [om]);
+  // WorkOS still cannot end it: an invitation now would let them back with the old membership, which the space then
+  // ends at their next read, so it is refused, and may be asked for again
+  const r = await adm(`/v1/orgs/${org}/invitations`, { body: { email: 'user_h6@example.com' } });
+  assert.equal(r.status, 503);
+  assert.match(r.body.error, /try again/);
+  assert.equal(invited().length, 0, 'nobody invited');
+  // someone else is invited all the same
+  assert.equal((await adm(`/v1/orgs/${org}/invitations`, { body: { email: 'someone@example.com' } })).status, 201);
+  // WorkOS ends memberships again: the invitation ends the old one first, then invites
+  fake.refuse(null);
+  assert.equal((await adm(`/v1/orgs/${org}/invitations`, { body: { email: 'user_h6@example.com' } })).status, 201);
+  assert.equal(atWorkos().length, 0, 'the old membership ended at WorkOS');
+  assert.deepEqual(await ending(org), []);
+  assert.equal(invited().length, 1);
+  // accepted, the new membership joins as a member and stays
+  fake.join('user_h6', org);
+  const h6 = await person('user_h6');
+  assert.deepEqual(
+    (await h6('/v1/me/orgs')).body.orgs.map((o: { id: string; role: string }) => [o.id, o.role]),
+    [[org, 'member']],
+  );
+  assert.equal((await h6('/v1/me/orgs')).body.orgs.length, 1, 'a later read keeps them');
+});
+
+test('a delete WorkOS refuses for good (a 4xx) is not tried again on each removal, and still keeps its person out', async (t) => {
+  const { own, adm, org } = await team('user_o7', 'user_a7', 'user_h7');
+  t.after(() => fake.refuse(null));
+  const tries = refuseDeletes(403);
+  assert.equal((await adm(`/v1/orgs/${org}/members/user_h7`, { method: 'DELETE' })).status, 200);
+  const om = fake.memberships.find((m) => m.user_id === 'user_h7' && m.organization_id === org)!.id;
+  assert.deepEqual(tries, [om]);
+  const kept = (await orgAsk(env, org, { op: 'ending' })).held ?? [];
+  assert.deepEqual(
+    kept.map((h) => [h.membership, h.user, h.tries, h.refused]),
+    [[om, 'user_h7', 1, true]],
+  );
+  assert.match(kept[0]!.error ?? '', /403|unavailable/);
+  assert.deepEqual(await ending(org), [], 'nothing left to try again');
+  // the next removal ends only its own membership, and their read of WorkOS neither tries it again nor lets them in
+  tries.length = 0;
+  fake.join('user_b7', org);
+  await (
+    await person('user_b7')
+  )('/v1/me/orgs');
+  assert.equal((await own(`/v1/orgs/${org}/members/user_b7`, { method: 'DELETE' })).status, 200);
+  assert.equal(tries.length, 1);
+  assert.notEqual(tries[0], om);
+  assert.equal((await (await person('user_h7'))('/v1/me/orgs')).body.orgs.length, 0);
+  assert.equal(tries.length, 1, 'not tried again');
+  assert.equal((await orgAsk(env, org, { op: 'member', user: 'user_h7' })).ok, false);
+  // inviting them again is refused while WorkOS has it: that is no outage to wait out
+  const r = await adm(`/v1/orgs/${org}/invitations`, { body: { email: 'user_h7@example.com' } });
+  assert.equal(r.status, 409);
+  // once WorkOS lets it go (ended outside the Hub: a 404), inviting them tries it once more, and it is done
+  fake.refuse(null);
+  fake.drop('user_h7', org);
+  assert.equal((await adm(`/v1/orgs/${org}/invitations`, { body: { email: 'user_h7@example.com' } })).status, 201);
+  assert.deepEqual(
+    ((await orgAsk(env, org, { op: 'ending' })).held ?? []).map((h) => h.user),
+    ['user_b7'],
+    'theirs is done; the other refused one stays',
+  );
+});
+
+test('the space: a delete WorkOS refused for good stays, blocking its membership, but is no longer offered to try', () => {
+  const s = new SpaceCore(memorySql());
+  s.answer({ op: 'org', set: { name: 'Org', owner: 'user_a', seats: 3, quota: null, plan: 'team', created: '', state: 'active', sub: null } });
+  s.answer({ op: 'member', user: 'user_a', role: 'owner', membership: 'om_a', add: true });
+  s.answer({ op: 'member', user: 'user_b', role: 'member', membership: 'om_b', add: true });
+  s.answer({ op: 'member', user: 'user_c', role: 'member', membership: 'om_c', add: true });
+  s.answer({ op: 'member', user: 'user_b', role: null, ended: ['om_b'] });
+  s.answer({ op: 'member', user: 'user_c', role: null, ended: ['om_c'] });
+  const r = s.answer({
+    op: 'ending',
+    failed: [
+      { membership: 'om_b', error: 'WorkOS: forbidden', lasting: true },
+      { membership: 'om_c', error: 'WorkOS: unavailable', lasting: false },
+    ],
+  });
+  assert.deepEqual(r.ending, ['om_c']);
+  assert.deepEqual(
+    r.held?.map((h) => [h.membership, h.user, h.tries, h.error, h.refused]),
+    [
+      ['om_b', 'user_b', 1, 'WorkOS: forbidden', true],
+      ['om_c', 'user_c', 1, 'WorkOS: unavailable', false],
+    ],
+  );
+  s.answer({ op: 'ending', failed: [{ membership: 'om_c', error: 'WorkOS: unavailable', lasting: false }] });
+  assert.equal(s.answer({ op: 'ending' }).held?.find((h) => h.membership === 'om_c')?.tries, 2);
+  // a read of WorkOS that lists the refused one is refused all the same, and offered nothing to end
+  const back = s.answer({ op: 'member', user: 'user_b', role: 'member', membership: 'om_b', join: true });
+  assert.equal(s.answer({ op: 'member', user: 'user_b' }).ok, false);
+  assert.deepEqual(back.ending, ['om_c']);
+});

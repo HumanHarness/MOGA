@@ -7,9 +7,11 @@
 //                               started before a removal cannot put the person back on the roster (join); the last
 //                               GONE_KEPT, and every one still in ending_memberships
 //   ending_memberships(...)     an organization's: the memberships a removal has to end at WorkOS that WorkOS has not
-//                               ended yet (its delete failed). Never trimmed, so no read of WorkOS brings the person
-//                               back however many removals come after; each is tried again later (workos.ts
-//                               endMemberships) and goes once WorkOS answers that it ended or is gone
+//                               ended yet (its delete failed), with whose they are, how often a delete failed and why.
+//                               Never trimmed, so no read of WorkOS brings the person back however many removals come
+//                               after; one that failed for a while (an outage) is tried again later (workos.ts
+//                               endMemberships), one WorkOS refused (a 4xx) is kept as refused and tried again only
+//                               when that person is invited again; each goes once WorkOS answers that it ended or is gone
 //   meta orgs, orgs_at, staff   a person's: their organizations and roles, when WorkOS was last read whole, whether they
 //                               run the Hub
 //   meta orgs_n, orgs_floor,    a person's: the numbers that order what changes that record (formal/access/Roster.tla).
@@ -56,8 +58,9 @@ export type OrgsAsk =
    * roster. membership: to's; was: the former owner's row, when it changed */
   | { op: 'hand'; from: string; to: string }
   /** an organization's memberships a removal still has to end at WorkOS: done, the ones WorkOS has ended (or found
-   * gone) since; answers those left (ending) */
-  | { op: 'ending'; done?: string[] }
+   * gone) since; failed, the ones it failed to end now, and why (lasting: WorkOS refused it, so it is not tried again
+   * at each removal); answers those to try again (ending) and all of them (held) */
+  | { op: 'ending'; done?: string[]; failed?: { membership: string; error: string; lasting: boolean }[] }
   /** a person's organizations and roles. begin: a number for a read of WorkOS about to start; set with that ticket:
    * what it read (set without one replaces the record outright), with the membership it found in each (found); the
    * Hub's own change of one: add (a new organization), put (a role, of the membership given, in an organization the
@@ -98,10 +101,16 @@ export type OrgsAnswer = {
   owner?: boolean;
   /** hand: the former owner and their membership, null when nobody's row changed */
   was?: { user: string; membership: string | null } | null;
-  /** ending: the memberships still to end at WorkOS; member with join: given when the membership read is one of them
-   * (the read is refused, and may end them) */
+  /** ending: the memberships still to end at WorkOS that are worth trying again (not refused); member with join:
+   * given when the membership read is one of those held (the read is refused, and may end them) */
   ending?: string[];
+  /** ending: every membership still to end at WorkOS, refused ones too */
+  held?: Ending[];
 };
+
+/** A membership a removal still has to end at WorkOS: whose, how many deletes failed, the last one's error, and
+ * whether WorkOS refused it (a 4xx: no outage, so it is not tried again at each removal). */
+export type Ending = { membership: string; user: string; tries: number; error: string | null; refused: boolean };
 
 /** How many removed memberships an organization remembers: enough for any read still under way. */
 const GONE_KEPT = 200;
@@ -111,7 +120,9 @@ export class OrgRecords {
   constructor(sql: Sql) {
     this.sql = sql;
     sql.all(`CREATE TABLE IF NOT EXISTS members (user TEXT PRIMARY KEY, role TEXT NOT NULL, membership TEXT)`);
-    sql.all(`CREATE TABLE IF NOT EXISTS ending_memberships (membership TEXT PRIMARY KEY, user TEXT NOT NULL)`);
+    sql.all(
+      `CREATE TABLE IF NOT EXISTS ending_memberships (membership TEXT PRIMARY KEY, user TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, error TEXT, refused INTEGER NOT NULL DEFAULT 0)`,
+    );
   }
 
   private meta(k: string): unknown {
@@ -226,8 +237,20 @@ export class OrgRecords {
   }
 
   /** The memberships still to end at WorkOS, oldest first. */
+  private held(): Ending[] {
+    return this.sql.all(`SELECT membership, user, tries, error, refused FROM ending_memberships ORDER BY rowid`).map((r) => ({
+      membership: String(r.membership),
+      user: String(r.user),
+      tries: Number(r.tries),
+      error: r.error == null ? null : String(r.error),
+      refused: !!r.refused,
+    }));
+  }
+  /** Those worth trying again: all but the ones WorkOS refused. */
   private ending(): string[] {
-    return this.sql.all(`SELECT membership FROM ending_memberships ORDER BY rowid`).map((r) => String(r.membership));
+    return this.held()
+      .filter((h) => !h.refused)
+      .map((h) => h.membership);
   }
 
   answer(a: OrgsAsk): OrgsAnswer {
@@ -235,7 +258,15 @@ export class OrgRecords {
     if (a.op === 'ending')
       return this.sql.tx(() => {
         for (const m of a.done ?? []) this.sql.all(`DELETE FROM ending_memberships WHERE membership = ?`, m);
-        return { ending: this.ending() };
+        for (const f of a.failed ?? [])
+          this.sql.all(
+            `UPDATE ending_memberships SET tries = tries + 1, error = ?, refused = ? WHERE membership = ?`,
+            f.error.slice(0, 300),
+            f.lasting ? 1 : 0,
+            f.membership,
+          );
+        const held = this.held();
+        return { ending: held.filter((h) => !h.refused).map((h) => h.membership), held };
       });
     if (a.op === 'hand') return this.hand(a.from, a.to);
     if (a.op === 'org') {
@@ -249,9 +280,9 @@ export class OrgRecords {
       };
     if (a.join) {
       const gone = this.json<string[]>('gone_memberships', []);
-      // one still to end at WorkOS is refused however long ago it was removed; the read is told what is left to end
-      const ending = this.ending();
-      if (a.membership && ending.includes(a.membership)) return { ...this.org(), ending };
+      // one still to end at WorkOS (refused by WorkOS or not) is refused however long ago it was removed; the read is
+      // told what is left to try ending
+      if (a.membership && this.held().some((h) => h.membership === a.membership)) return { ...this.org(), ending: this.ending() };
       if (a.membership && gone.includes(a.membership)) return this.org();
       // a membership other than the one the roster has is a new one (ended at WorkOS, then invited again): it starts
       // as a member, as any invitation does; the owner's stays the owner's
@@ -281,7 +312,7 @@ export class OrgRecords {
         if (ended.length) {
           const all = [...new Set([...this.json<string[]>('gone_memberships', []), ...ended])];
           // the last GONE_KEPT, and older ones only while WorkOS still has them
-          const pending = new Set(this.ending());
+          const pending = new Set(this.held().map((h) => h.membership));
           const kept = all.filter((m, i) => i >= all.length - GONE_KEPT || pending.has(m));
           this.setMeta('gone_memberships', JSON.stringify(kept));
         }

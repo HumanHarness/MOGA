@@ -194,6 +194,25 @@ async function invite(env: Env, who: Who, id: string, req: Request, u: URL): Pro
   if (v.taken >= v.seats) return fail(409, `all ${v.seats} seats are taken (members and open invitations); remove someone or take an invitation back`);
   if (v.invitations.some((i) => i.email === email) || v.members.some((m) => m.email?.toLowerCase() === email))
     return fail(409, `${email} is already here or invited`);
+  // a membership of theirs a removal here has not ended at WorkOS yet would come back with the invitation, and their
+  // next read of WorkOS would end it (space-orgs.ts ending_memberships), throwing them out again: end what removals
+  // here left at WorkOS first, theirs even when WorkOS refused it before, and invite only once theirs is ended
+  const held = (await orgAsk(env, id, { op: 'ending' })).held ?? [];
+  const users = [...new Set(held.map((h) => h.user))];
+  const emails = await Promise.all(users.map(async (user) => [user, (await profileOf(env, user))?.email?.toLowerCase() ?? null] as const));
+  const theirs = new Set(emails.filter(([, e]) => e === email).map(([user]) => user));
+  if (held.length) {
+    const still = (
+      await endMemberships(
+        env,
+        id,
+        held.filter((h) => !h.refused || theirs.has(h.user)).map((h) => h.membership),
+      )
+    ).filter((h) => theirs.has(h.user));
+    if (still.some((h) => h.refused))
+      return fail(409, `WorkOS refuses to end ${email}'s earlier membership of this organization, so they cannot be invited again yet; ask MOGA`);
+    if (still.length) return fail(503, `WorkOS has not ended ${email}'s earlier membership of this organization yet; try again in a few minutes`);
+  }
   await workos(env, '/user_management/invitations', { method: 'POST', body: JSON.stringify({ email, organization_id: id, inviter_user_id: who.id }) });
   return json(await view(env, id, u), 201, 'no-store');
 }
