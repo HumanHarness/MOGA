@@ -28,6 +28,7 @@ pub mod linux_gpu;
 #[cfg(all(feature = "libav", target_os = "linux"))]
 pub mod linux_surface;
 pub mod media;
+pub mod memory;
 pub mod parallel;
 pub mod playback;
 pub use moga_format::morph;
