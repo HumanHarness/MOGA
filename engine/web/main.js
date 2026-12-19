@@ -128,7 +128,7 @@ try {
       };
       window.mogaMix = async (sounds, from, len) => {
         const m = await mixSound(engine.ask, sounds, decodeSound, from, len);
-        return m ? base64(new Uint8Array(m.buffer)) : null;
+        return m ? base64(new Uint8Array(m.pcm.buffer)) : null;
       };
       window.mogaExport = async (o) => {
         const done = await exportFilm(engine.ask, {
