@@ -695,11 +695,14 @@ Build it in three reviews: the manifest and grants with no guest code, the guest
 Partial retakes (#1421), contributed operations, components, nodes and skills, agent discovery, distribution and rollback through the Hub, and
 a panel that draws its own pixels. Each needs the grants above first.
 
-### To decide
+### Provisional decisions
 
-1. Should grants be per project, as proposed, or may a person accept "all my projects" for one extension?
-2. Should `@local/` extensions keep their grants while the source changes on save? This proposes yes while the list of
-   grants stays the same, since otherwise each save would ask.
-3. Is a fixed set of host-drawn controls enough for the first version? It keeps focus and theme right, and means an author
-   waits for MOGA to add a control.
-4. May the original take be dropped once it is applied? #1408 wants it kept for remapping. This keeps it only while the panel is open.
+These answers let the work start. The owner has not reviewed them and may overturn any of them.
+
+1. Grants are for one extension in one project. There is no "all my projects".
+2. A `@local/` extension keeps its grants when its source changes on save, as long as the list of operations it
+   asks for is the same. A different list asks again.
+3. The first version offers only the controls the Studio draws. An author who needs another waits for MOGA to add it.
+4. The raw take is kept after the panel closes, so it can be mapped again (#1408). The host keeps the last applied take of each
+   bound target on this computer, beside the grants. It is never synced or packaged, and goes when the person clears it
+   or uninstalls the extension. The composition never needs it.
