@@ -554,6 +554,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/sync-kinds.ts`
   - `ops/sync-source-kinds.ts`
   - `ops/cloud-parallel.ts`
+  - `ops/cloud-files.ts`
   - `ops/cloud-renders.ts`
   - `ops/cloud-share.ts`
   - `ops/media-state.ts`

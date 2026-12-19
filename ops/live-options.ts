@@ -85,7 +85,8 @@ export type SyncStatus = {
  * sent, down from them once the room says a file is new. */
 export type MediaMover = {
   upload(abs: string, rel: string, f: ManifestFile, progress: (done: number, total: number) => void): Promise<void>;
-  fetch(rel: string, f: ManifestFile, progress?: (done: number) => void): Promise<Uint8Array>;
+  /** halted: the copy stopped while this fetch waited its turn (a fetch not started then is not started) */
+  fetch(rel: string, f: ManifestFile, progress?: (done: number) => void, halted?: () => boolean): Promise<Uint8Array>;
   /** Fetches a file only when asked (bring): the browser, whose storage is small, gets a file when it plays or
    * exports it, and meanwhile leaves it in the cloud. */
   lazy?: boolean;

@@ -48,6 +48,7 @@ test/chat-turn-rpc.test.ts
 test/chat.test.ts
 test/clip-stills.test.ts
 test/cloud-cover.test.ts
+test/cloud-files.test.ts
 test/cloud-parallel.test.ts
 test/cloud-projects-rpc.test.ts
 test/cloud-renders-rpc.test.ts
@@ -216,6 +217,7 @@ test/key-shape.test.ts
 test/keyframe-sync.test.ts
 test/kinetic-type.test.ts
 test/labels.test.ts
+test/large-project-sync.test.ts
 test/launch.test.ts
 test/layer-cst.test.ts
 test/layer-log.test.ts
