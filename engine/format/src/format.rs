@@ -14799,28 +14799,30 @@ fn contents(
     }
     // the last camera in it sees its children: with perspective each is placed where its depth projects;
     // flat, the whole group is moved, turned and zoomed about the frame's centre
-    let flat = filming(children, inner).filter(|_| view.is_none()).and_then(|c| {
-        let cam = camera(c, children, inner);
-        // Sample the same camera even at a cut.
-        inner.exposure = (cam.shutter > 0. && inner.fps > 0.).then(|| {
-            let seconds = cam.shutter / 360. / inner.fps;
-            let before = camera(
-                c,
-                children,
-                At {
-                    t: inner.t - seconds,
-                    ..inner
-                },
-            );
-            cam.exposure(before, seconds)
+    let flat = filming(children, inner)
+        .filter(|_| view.is_none())
+        .and_then(|c| {
+            let cam = camera(c, children, inner);
+            // Sample the same camera even at a cut.
+            inner.exposure = (cam.shutter > 0. && inner.fps > 0.).then(|| {
+                let seconds = cam.shutter / 360. / inner.fps;
+                let before = camera(
+                    c,
+                    children,
+                    At {
+                        t: inner.t - seconds,
+                        ..inner
+                    },
+                );
+                cam.exposure(before, seconds)
+            });
+            if cam.lens > 0.0 {
+                inner.cam = Some(cam);
+                None
+            } else {
+                Some(cam)
+            }
         });
-        if cam.lens > 0.0 {
-            inner.cam = Some(cam);
-            None
-        } else {
-            Some(cam)
-        }
-    });
     // the outermost container drawn is the composition: its camera is the one a hit says points in
     SURFACES.with(|s| {
         if let Some(s) = s.borrow_mut().as_mut() {

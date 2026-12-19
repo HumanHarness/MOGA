@@ -72,7 +72,11 @@ pub struct CameraPoses {
 impl Comp {
     /// Where every camera of the composition stands at each of `frames`, as the composition draws it.
     pub fn camera_poses(&self, frames: &[i64]) -> Poses {
-        let cams: Vec<_> = self.nodes.iter().filter(|n| n.kind == Kind::Camera).collect();
+        let cams: Vec<_> = self
+            .nodes
+            .iter()
+            .filter(|n| n.kind == Kind::Camera)
+            .collect();
         let mut out = Poses {
             width: self.width,
             height: self.height,
@@ -94,7 +98,8 @@ impl Comp {
                 ..At::default()
             };
             let _scope = Scope::enter(&self.nodes, at);
-            out.active.push(filming(&self.nodes, at).map(|c| c.id.clone()));
+            out.active
+                .push(filming(&self.nodes, at).map(|c| c.id.clone()));
             for (c, list) in cams.iter().zip(out.cameras.iter_mut()) {
                 let cam = super::camera(c, &self.nodes, at);
                 list.poses.push(Pose {
@@ -142,13 +147,22 @@ mod tests {
         let out = compile(SRC);
         let c = out.comp.expect("compiles");
         let p = c.camera_poses(&[0, 30, 59]);
-        assert_eq!(p.active, vec![Some("cam".into()), Some("side".into()), Some("side".into())]);
+        assert_eq!(
+            p.active,
+            vec![Some("cam".into()), Some("side".into()), Some("side".into())]
+        );
         let cam = &p.cameras[0];
         assert_eq!(cam.id, "cam");
         // the eye stands `lens` in front of the plane drawn at life size, keyed along x even where it does not film
-        assert!((cam.poses[0].eye[0] - 400.0).abs() < 1e-9 && (cam.poses[0].eye[2] - 1000.0).abs() < 1e-9);
+        assert!(
+            (cam.poses[0].eye[0] - 400.0).abs() < 1e-9
+                && (cam.poses[0].eye[2] - 1000.0).abs() < 1e-9
+        );
         assert!(cam.poses[2].eye[0] > 590.0);
-        assert_eq!(cam.poses[0].axes, [[1., 0., 0.], [0., 1., 0.], [0., 0., -1.]]);
+        assert_eq!(
+            cam.poses[0].axes,
+            [[1., 0., 0.], [0., 1., 0.], [0., 0., -1.]]
+        );
         // turned 30° right: forward has gone towards +x
         let side = &p.cameras[1].poses[1];
         assert!(side.axes[2][0] > 0.49 && side.axes[2][0] < 0.51);
@@ -174,6 +188,11 @@ mod tests {
         assert_eq!(places(&c, 0.0), places(&c, 1.5));
         c.viewpoint = None;
         assert_eq!(places(&c, 0.0), filmed);
-        assert!(c.frame(0.0).items.iter().any(|i| matches!(i, Item::Text { .. })));
+        assert!(
+            c.frame(0.0)
+                .items
+                .iter()
+                .any(|i| matches!(i, Item::Text { .. }))
+        );
     }
 }
