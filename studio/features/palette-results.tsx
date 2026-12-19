@@ -25,7 +25,7 @@ import { ElementCover, elementFrameKey, ElementThumb } from './element-cover';
 import { SoundCover } from './palette-sound-cover';
 
 /** An element as the search operation finds it (search kind element). */
-export type El = Pick<ElementHit, 'composition' | 'id' | 'name' | 'type' | 'in' | 'time' | 'text' | 'shows' | 'group'> & { at?: number };
+export type El = Pick<ElementHit, 'composition' | 'id' | 'name' | 'type' | 'in' | 'time' | 'text' | 'shows' | 'group' | 'clip'> & { at?: number };
 /** What the chips narrow by: the library's kinds, elements, effects to add and feedback. */
 export type ChipKind = Kind | 'element' | 'effect' | 'feedback';
 export type Entry = {

@@ -99,6 +99,15 @@ export const noteInputs = {
       to: { type: 'string', enum: ['agents', 'chat'], description: 'agents (default): every agent; chat: the built-in agent only, in its chat' },
     },
   },
+  edit_held_note: {
+    type: 'object',
+    required: ['id', 'text'],
+    properties: {
+      id: { type: 'string', description: 'The held note' },
+      text: { type: 'string', minLength: 1, description: 'Its words now' },
+      mentions: { type: 'array', items: { type: 'string' }, description: 'What its words point at now (as add_note mentions)' },
+    },
+  },
   list_feedback_tags: { type: 'object', properties: {} },
   list_notes: {
     type: 'object',
@@ -126,6 +135,11 @@ export const noteInputs = {
       node: {
         type: 'string',
         description: "With element: one node of that layer's graph the note is about (its id in the layer), kept as a node target after the element's",
+      },
+      nodes: {
+        type: 'array',
+        items: { type: 'string' },
+        description: "With element: several nodes of that layer's graph the note is about together (their ids in the layer), as node does for one",
       },
       track: { type: 'string', description: 'The track it is about: an asset name (every element showing it) or an inline element id' },
       keys: {

@@ -379,7 +379,7 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
               {/* made for a comment: what was said, so the version reads as its answer */}
               <If when={why()}>
                 <View class="min-w-0 flex-row items-center gap-(--space-2)" testID={`version-feedback-${c.id}`}>
-                  <Icon name="message-square" size={14} tone="muted-foreground" />
+                  <Icon name="feedback-pin" size={14} tone="muted-foreground" />
                   <Text class="min-w-0 flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{why()!}</Text>
                 </View>
               </If>

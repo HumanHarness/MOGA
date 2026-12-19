@@ -106,6 +106,13 @@ On lavapipe (4 CPU cores) the engine draws `film` at 75 frames per second at 192
 texture, 85 with an 8-bit one: the cost of 16-bit float blending on a CPU rasteriser, which a GPU does not pay the same
 way. In SwiftShader the browser build plays at the display's rate with 0.4 ms of script per frame.
 
+On a fallback adapter (SwiftShader: `isFallbackAdapter`, which wgpu reports as `DeviceType::Cpu`) the browser build
+does not present to its canvas: Chromium draws and reads back WebGPU there correctly, but a canvas it presents to stays
+blank and the adapter stops answering afterwards, so the web Studio's stage was blank on a machine with no GPU. There
+`createEngine` takes the canvas's 2D context instead, and each shown frame is drawn into the renderer's own texture,
+read back and put on the canvas (`engine/src/web.rs`, `Shown::Picture`). The texture is in CPU memory already, so the
+read back costs a copy; on a GPU the canvas is presented as before.
+
 Of the 1,701 elements and groups in `examples/*` (eight frames of every composition, `node engine/coverage.ts
 examples/*`), the engine draws 985 exactly. The rest, by first reason:
 
@@ -494,6 +501,12 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     item 6), where moga-play's IOSurface import applies. CEF is not packaged with the app yet: the Studio needs
     `CEF_PATH` and a moga-gpu built `--features cef` (`MOGA_GPU`, or `engine/target/release`). Without one, a page is
     drawn as nothing and the console says why once.
+  - **The native desktop preview** (`studio/ext/moga-native/src/pages.rs`) asks the same relay as the engine worker:
+    after each frame it draws with pages, one request at a time on a thread of its own, the next frame's pages while
+    playing, the owed ones again (at most 100 times) while still. What comes is handed into its session (`outside`) and
+    the frame drawn again. A frame with pages is not kept in its frame cache, since the page server keeps their frames.
+    A page the server cannot draw, or the server itself failing, is told as the engine page tells it (`unplayable`).
+    The page server paints in software on Linux and Windows, so `<Html>` pages show on a machine with no GPU too.
 - **Built: Linux** (#1234). CEF paints in software (`on_paint`) on Chromium's headless platform, with no display or
   GPU, and each frame's pixels are uploaded into a texture, then go through the same pass as an IOSurface. The fixtures
   export the same bytes twice. CI's `cef` job builds `--features cef` (the code macOS shares) and runs `outside_cef`.
@@ -727,7 +740,21 @@ only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/enco
   on it shows in no retain count.
 - **ffmpeg** (`encode/ffmpeg.rs`): reads the same planes back and pipes them to libx264/libx265. The fallback where no
   hardware backend exists yet, and the baseline: both get the same YUV, so a comparison measures only the encoders.
-- Next ([media.md](media.md#backlog-in-order)): sound, `render` through this route, NVENC or Media Foundation on
+- **Sound and size, one encode** (#2238): `render` mixes the film's sound first (`moga-gpu --mix … mix.wav`, 32-bit
+  float) and hands it to the encoder with the picture (`--sound`, `--audio-bitrate`): AAC by AVAssetWriter, Media
+  Foundation's sink writer (which takes 16-bit PCM only, at 96/128/160/192 kbps) or ffmpeg, cut at the last frame
+  (`encode/sound.rs`, formal/export). A scale below 1 draws each frame at the film's size (`--size`,
+  `Painter::paint_at`: the frame's matrix scaled, so outlines, strokes, blurs, text, pictures and pages are drawn at
+  that size as they are for a scaled layer), and the browser's export asks `planes` at that size. Nothing runs after
+  the encoder: no ffmpeg mux, no libx264 resize, no second generation of loss.
+- **Which sound** (`encode.audioCodec`, `export_sound`): an MP4 from the engine carries AAC or no sound
+  (`audioCodec: "none"` skips the mix). On Windows an AAC rate Media Foundation does not take (above 192 kbps, or
+  between its steps) is not snapped to one: the picture is encoded without sound and ffmpeg muxes the mix as AAC at that
+  rate beside it, the video copied (`ops/engine-draw.ts` MF_AAC_KBPS). The sound alone (`export_sound`) is the same mix
+  written by ffmpeg as WAV, FLAC, M4A, MP3 or Opus (`ops/sound-export.ts`), and in the browser by Mediabunny as WAV,
+  M4A or Opus (`web/src/sound-export.ts`). The hardware backends' other codecs (ALAC and HE-AAC on Apple, MP3 and
+  AC-3 in Media Foundation) are not offered yet.
+- Next ([media.md](media.md#backlog-in-order)): `render` through this route, NVENC or Media Foundation on
   Windows (D3D12/Vulkan shared textures), MediaCodec on Android (an `AHardwareBuffer` imported into Vulkan), WebCodecs
   in the browser.
 - Rate: `render`'s CRF maps to VideoToolbox's `Quality` (`apple::quality_for_crf`: Q = 1.077 − 0.021·CRF, equal VMAF with libx264; 18 → 0.70, 26 → 0.53; fitted in [media.md](media.md#backlog-in-order), item 3).
@@ -1057,7 +1084,9 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
     4. **Cache keys only on what a subtree reads** (1–2 weeks). Partly done: an outline that reads neither `t` nor `i`
        is kept on its element (PR 1052), and the path cache is keyed by parameter values. Still to do: the same static
        check for whole drawn subtrees (Graphite), with a many-entry LRU rather than Graphite's single entry, so
-       scrubbing back and forth doesn't redo work. Decided by: CPU sample time per frame while playing and while scrubbing back and forth.
+       scrubbing back and forth doesn't redo work. Done for top-level elements that read no time (#2228,
+       [layer cache](media.md#layer-cache)): sampled once and kept as GPU textures; nested steady subtrees
+       under a moving parent are not yet kept. Decided by: CPU sample time per frame while playing and while scrubbing back and forth.
     5. **GPUI's Slug-style analytic coverage for paths** (2–3 weeks): the CPU bins segments and records each bin's
        starting winding, the fragment shader works out exact coverage. No MSAA or triangulation, independent of scale,
        and it draws skrifa glyph outlines too. The engine already draws paths and glyphs with exact coverage and no

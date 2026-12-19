@@ -40,7 +40,10 @@ import type { ProjectEntry, ProjectInfo } from './project-info.ts';
 import { missingMediaInputs, type MissingMediaResults } from './missing-media-rpc.ts';
 import { applyTakeInput, type AppliedTake } from './performance-rpc.ts';
 import { curvePresetInputs, type CurvePresetResults } from './curve-preset-rpc.ts';
+import { extensionInputs, type ExtensionResults } from './extension-rpc.ts';
+import { panelInputs, type PanelResults } from './panel-rpc.ts';
 import { proxyInputs, type ProxyResults } from './proxy-rpc.ts';
+import { transcriptInputs, type TranscriptResults } from './transcript-rpc.ts';
 import { waveformInputs, type WaveformResults } from './waveform-rpc.ts';
 import { renderInputs, type RenderResults } from './render-rpc.ts';
 import { accountInputs, type AccountResults } from './account-rpc.ts';
@@ -135,8 +138,11 @@ export const rpcInputs = {
   ...downloadInputs,
   apply_take: applyTakeInput,
   ...curvePresetInputs,
+  ...extensionInputs,
+  ...panelInputs,
   ...renderInputs,
   ...proxyInputs,
+  ...transcriptInputs,
   ...waveformInputs,
   ...accountInputs,
   ...betaInputs,
@@ -379,10 +385,13 @@ export const rpcInputs = {
 } as const;
 
 export type RpcResults = CurvePresetResults &
+  ExtensionResults &
+  PanelResults &
   ProjectColourResults &
   TimelineEditResults &
   RenderResults &
   ProxyResults &
+  TranscriptResults &
   WaveformResults &
   AccountResults &
   BetaResults &
@@ -462,6 +471,7 @@ export type RpcResults = CurvePresetResults &
     add_note: Note;
     feedback_state: { waiting: { client?: string }[]; read: string[] };
     hand_feedback: { handed: number; ids: string[] };
+    edit_held_note: { id: string };
     mark_example: Omit<JudgedExample, 'snapshot' | 'address'>;
     remove_example: { removed: string };
     list_examples: ExampleSummary[];

@@ -14,6 +14,7 @@ import { relPath } from './rel.ts';
 import { coded } from '../core/error-code.ts';
 import { recordedColour } from './camera-metadata.ts';
 import { placeholders } from './placeholder.ts';
+import { jsonText } from '../core/json-tables.ts';
 
 /** What a person said about a file, kept with its id (set_media_info): what it is for, its loop, tempo and key, and
  * who made it; a package carries it (media-meta.ts). */
@@ -22,8 +23,9 @@ export type MediaGiven = Pick<MediaInfo, 'use' | 'loop' | 'bpm' | 'key' | 'credi
 export type MediaFrom = { package: string; version: string; license: string };
 /** Why a file's bytes are only on the device that added it, said on its entry so every copy shows it
  * (sync.md#media-quota): over-quota, refused for want of space (with how much more it needs); kept, kept off the cloud
- * on purpose. Removed once its upload is under way. */
-export type MediaUpload = { device: string; state: 'over-quota' | 'kept'; need?: number };
+ * on purpose; locked, an end-to-end encrypted project's file waiting for that device to hold the key (sync.md#e2ee).
+ * Removed once its upload is under way. */
+export type MediaUpload = { device: string; state: 'over-quota' | 'kept' | 'locked'; need?: number };
 /** colour: what the file was recorded in when its tags do not say, a colour interpretation's id
  * (core/colour-interpretations.ts; interpret_media) or ocio:<space> of the project's colour configuration: the engine
  * reads it from here and draws the file's frames from it (docs/decisions/colour.md sections 5 and 7). detected: the
@@ -69,7 +71,7 @@ export function mediaTable(dir: string): Table {
 function save(dir: string, t: Table) {
   const f = tableFile(dir);
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(f, JSON.stringify(Object.fromEntries(Object.entries(t).sort(([a], [b]) => a.localeCompare(b))), null, 2) + '\n');
+  fs.writeFileSync(f, jsonText('library/media.json', t));
   cache.delete(f);
 }
 

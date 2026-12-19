@@ -20,6 +20,8 @@ import {
   graphOf,
   isEffect,
   linkNodes,
+  lookAt,
+  lookShown,
   newLayer,
   orderDrawn,
   refsOf,
@@ -402,6 +404,32 @@ test('an effect added goes after the last picture and Output shows it; one given
   assert.ok(!addNode(glow.layer, { id: 'x', tag: 'Glow' }, ['soft', 'shine']).ok, 'an effect takes one picture');
 });
 
+test('a step looked at alone: a node drawn by itself, or the chain cut after an effect, with nothing else changed', () => {
+  const title = layers.find((l) => l.id === 'title')!;
+  const before = JSON.stringify(title);
+  const ids = (l: TsxEl) => l.children.map((c) => c.id);
+  const inOf = (l: TsxEl, id: string) => refsOf(l.children.find((c) => c.id === id)!.attrs.in);
+  const plate = lookAt(title, 'plate');
+  assert.ok(plate.ok);
+  assert.deepEqual(ids(plate.layer), ['plate', 'words', 'title-draw', 'title-out']);
+  assert.deepEqual(inOf(plate.layer, 'title-draw'), ['plate']);
+  assert.deepEqual(inOf(plate.layer, 'title-out'), ['title-draw']);
+  const shadow = lookAt(title, 'title-shadow');
+  assert.ok(shadow.ok);
+  assert.deepEqual(ids(shadow.layer), ['plate', 'words', 'title-draw', 'title-shadow', 'title-out']);
+  assert.deepEqual(inOf(shadow.layer, 'title-out'), ['title-shadow']);
+  const draw = lookAt(title, 'title-draw');
+  assert.ok(draw.ok);
+  assert.deepEqual(inOf(draw.layer, 'title-out'), ['title-draw']);
+  assert.ok(!draw.layer.children.some((c) => c.id === 'title-glow'));
+  // what is not drawn is left out as by choice (N5): the rest holds
+  const all = new Set(ids(title));
+  for (const l of [plate.layer, shadow.layer, draw.layer]) assert.deepEqual(broken(l, all), []);
+  assert.equal(lookAt(title, 'nope').ok, false);
+  assert.equal(lookAt(title, 'title-out').ok, false);
+  assert.equal(JSON.stringify(title), before); // the layer given is not changed
+});
+
 test('an effect moved after Draw comes first in the chain, and what took it takes what it took', () => {
   const title = layers.find((l) => l.id === 'title')!;
   const w = chainAfter(title, 'title-glow', 'title-draw');
@@ -416,4 +444,12 @@ test('an effect moved after Draw comes first in the chain, and what took it take
   assert.equal(w.layer.children.find((c) => c.id === 'title-glow')!.attrs.color, title.children.find((c) => c.id === 'title-glow')!.attrs.color);
   assert.equal(chainAfter(title, 'title-shadow', 'title-draw').ok, false, 'already there');
   assert.equal(chainAfter(title, 'plate', 'title-draw').ok, false, 'not an effect');
+});
+
+test('what a step looked at shows: the node and what it takes, or the chain up to the effect', () => {
+  const badge = layers.find((l) => l.id === 'badge')!;
+  assert.deepEqual([...lookShown(badge, 'donut')!].sort(), ['badge-draw', 'badge-out', 'donut', 'hole', 'ring']);
+  const title = layers.find((l) => l.id === 'title')!;
+  assert.deepEqual([...lookShown(title, 'title-shadow')!].sort(), ['plate', 'title-draw', 'title-out', 'title-shadow', 'words']);
+  assert.equal(lookShown(title, 'nope'), null);
 });

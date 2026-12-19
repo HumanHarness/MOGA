@@ -32,6 +32,20 @@ export type TsxPlace = {
   src?: string;
 };
 
+/** The names of the TSX compositions in compositions/, with none that a JSON file of the same name already holds. */
+export function tsxNames(project: Project): string[] {
+  const dir = path.join(project.dir, 'compositions');
+  const json = new Set(project.list('compositions'));
+  return fs.existsSync(dir)
+    ? fs
+        .readdirSync(dir)
+        .filter((f) => f.endsWith('.tsx'))
+        .map((f) => f.slice(0, -4))
+        .filter((n) => !json.has(n))
+        .sort()
+    : [];
+}
+
 /** A TSX composition read for where: its file, source, fps and every drawn element in the order written. */
 export type TsxWhere = { file: string; source: string; tree: TsxTree; fps: number; duration: number; elements: TsxPlace[] };
 

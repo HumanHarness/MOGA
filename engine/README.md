@@ -18,6 +18,7 @@ decision](../docs/decisions/gpu-engine.md).
 | `format/src/scene.rs`  | A frame as the engine draws it: boxes, paths, texts, pushes                                |
 | `src/lib.rs`           | `Painter`: fonts, text layout and glyph outlines; a frame as GPU primitives                |
 | `src/gpu.rs`           | `Renderer`: the pipelines, layers, the RGBA16F working texture and the present             |
+| `src/layer_cache.rs`   | Steady elements' layers kept between frames (which are steady: `format/.../steady.rs`)     |
 | `src/colour.rs`        | The working colour space; pictures in from their tags, frames out to sRGB, P3, PQ, HLG     |
 | `src/shaders.wgsl`     | Rounded boxes (signed distance), paths and glyphs (exact area coverage), layers            |
 | `src/pictures.wgsl`    | Pictures and video frames: a box with a picture fitted and clipped inside its border       |

@@ -10,6 +10,7 @@ import { registry } from '../ops/registry.ts';
 import * as history from '../ops/history.ts';
 import { MG } from '../ops/project.ts';
 import { trackIssues } from '../core/tracks.ts';
+import { layerProps } from '../core/core.ts';
 import type { Doc, Layer } from '../core/types.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -409,7 +410,7 @@ test('timeline_rows: a nested composition gives its whole length where it would 
   assert.equal(of('loops'), undefined);
 });
 
-test('move_keyframes and delete_keyframes: picked keyframes across values move (or are copied) by frames or go, one change each; refused onto another, before the start, on a locked element, or on a stale base', async () => {
+test('move_keyframes and delete_keyframes: picked keyframes across values move (or are copied) by frames or go, one change each; before the start too; refused onto another, on a locked element, or on a stale base', async () => {
   await put('keys', {
     version: 2,
     meta,
@@ -446,7 +447,10 @@ test('move_keyframes and delete_keyframes: picked keyframes across values move (
   // the base it was worked out on is stale now: refused, nothing written
   await assert.rejects(run('delete_keyframes', { composition: 'keys', base, keys: [{ element: 'a', value: 'opacity', t: 1 }] }), /changed since/);
   await assert.rejects(run('move_keyframes', { composition: 'keys', by: 15, keys: [{ element: 'a', value: 'opacity', t: 1 }] }), /land on another/);
-  await assert.rejects(run('move_keyframes', { composition: 'keys', by: -20, keys: [{ element: 'b', value: 'scale', t: 1.5 }] }), /before the element's start/);
+  // before the element's start, as in After Effects: it is kept there, and moves back as it went
+  await run('move_keyframes', { composition: 'keys', by: -20, keys: [{ element: 'b', value: 'scale', t: 1.5 }] });
+  assert.deepEqual(await stopsOf('b', 'scale'), [[-0.5, 2]]);
+  await run('move_keyframes', { composition: 'keys', by: 20, keys: [{ element: 'b', value: 'scale', t: -0.5 }] });
   await assert.rejects(run('delete_keyframes', { composition: 'keys', keys: [{ element: 'a', value: 'opacity', t: 3 }] }), /no keyframe at 3/);
   await run('delete_keyframes', {
     composition: 'keys',
@@ -503,10 +507,10 @@ test('paste_keyframes: copied keyframes go in at the playhead as far apart as co
     (await stopsOf('b', 'opacity')).map((x: unknown[]) => x.slice(0, 2)),
     [[1, 0.3]],
   );
-  await assert.rejects(
-    run('paste_keyframes', { composition: 'pastes', at: -1, keys: [{ element: 'a', value: 'opacity', t: 0, v: 1 }] }),
-    /before the element's start/,
-  );
+  // before the element's start: kept there, as in After Effects
+  await run('paste_keyframes', { composition: 'pastes', at: -1, keys: [{ element: 'a', value: 'opacity', t: 0, v: 1 }] });
+  assert.deepEqual((await stopsOf('a', 'opacity'))[0]!.slice(0, 2), [-1, 1]);
+  await run('delete_keyframes', { composition: 'pastes', keys: [{ element: 'a', value: 'opacity', t: -1 }] });
   await assert.rejects(run('paste_keyframes', { composition: 'pastes', at: 4, keys: [{ element: 'a', value: 'opacity', t: 0, v: 'red' }] }), /finite number/);
   await assert.rejects(run('paste_keyframes', { composition: 'pastes', at: 4, keys: [{ element: 'a', value: 'nothing', t: 0, v: 1 }] }), /no keyframed value/);
   await run('set_layers', { composition: 'pastes', elements: ['a'], locked: true });
@@ -541,4 +545,26 @@ test('ease_keyframes: picked keyframes across values and elements take one ease,
   assert.deepEqual((await easesOf('a', 'opacity'))[1][1], [0.2, 0, 0, 1]);
   await run('set_layers', { composition: 'eases', elements: ['b'], locked: true });
   await assert.rejects(run('ease_keyframes', { composition: 'eases', ease: 'linear', keys: [{ element: 'b', value: 'scale', t: 1 }] }), /locked/);
+});
+
+test('a keyframe moved outside its element, as in After Effects, still shapes the value it shows inside', async () => {
+  await put('outside', { version: 2, meta, elements: [shape('a', 2, 6)] });
+  await run('set_param', { composition: 'outside', element: 'a', name: 'opacity', t: 0, value: 0 });
+  await run('set_param', { composition: 'outside', element: 'a', name: 'opacity', t: 2, value: 1 });
+  await run('ease_keyframes', {
+    composition: 'outside',
+    ease: 'linear',
+    keys: [
+      { element: 'a', value: 'opacity', t: 0 },
+      { element: 'a', value: 'opacity', t: 2 },
+    ],
+  });
+  // the first one dragged 1 s before the element starts, the last 1 s past where it ends
+  await run('move_keyframes', { composition: 'outside', by: -10, keys: [{ element: 'a', value: 'opacity', t: 0 }] });
+  await run('move_keyframes', { composition: 'outside', by: 30, keys: [{ element: 'a', value: 'opacity', t: 2 }] });
+  const c = ctx.project.compiled({ composition: 'outside' });
+  const a = c.groups[0]!.layers.find((l) => l.id === 'a')!;
+  // from 0 at -1 s to 1 at 5 s (element time): a sixth of the way at its start, five sixths at its end
+  assert.ok(Math.abs(layerProps(a, 0, c).opacity - 1 / 6) < 1e-6);
+  assert.ok(Math.abs(layerProps(a, 4, c).opacity - 5 / 6) < 1e-6);
 });

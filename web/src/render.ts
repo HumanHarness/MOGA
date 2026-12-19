@@ -8,6 +8,7 @@ import path from 'node:path';
 import { Buffer } from 'buffer';
 import type { Crop, Encode } from '../../ops/encode.ts';
 import type { Project, Target } from '../../ops/project.ts';
+import type { JobProgress } from '../../ops/render-jobs.ts';
 import type { SiteCapture, SiteStyle } from '../../ops/sites.ts';
 import { StagePage, type Stage, canvasPng, stagePayload, type Theme } from './stage.ts';
 import type { StagePayload } from './stage-doc.ts';
@@ -16,7 +17,7 @@ import { mediaStill, probe } from './media.ts';
 
 export type { Theme };
 export type Still = { frame: number; t: number; file: string };
-export type Progress = (done: number, total: number) => void;
+export type Progress = JobProgress;
 export type VideoResult = {
   out: string;
   width?: number;
@@ -211,9 +212,8 @@ export class Renderer extends EventEmitter {
     const stop = new AbortController();
     const job: Job = { id, kind, input, status: 'running', done: 0, total: 0, started: new Date().toISOString() };
     const emit = () => this.emit('job', { ...job });
-    const task = make((done, total) => {
-      job.done = done;
-      job.total = total;
+    const task = make((done, total, stage, reason) => {
+      Object.assign(job, { done, total, ...(stage ? { stage } : {}), reason });
       emit();
     });
     const finishedP = task(stop.signal)
@@ -241,6 +241,10 @@ export class Renderer extends EventEmitter {
     o: { shape?: (a: A) => unknown; end?: () => void } = {},
   ): Job {
     return this.start(kind, input, (progress) => (signal) => run(signal ?? new AbortController().signal, progress), o);
+  }
+  /** A tab has one window and so one runner: a job asked for again is the same job. */
+  follow(_owner: unknown, id: string): Job {
+    return this.describe(id);
   }
   describe(id: string): Job {
     const job = this.jobs.get(id);

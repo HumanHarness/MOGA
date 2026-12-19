@@ -11,6 +11,8 @@
 // separators. Each expression repeats the timeline: the legend fades in `delay` seconds in, the rows from 0.3 s later a
 // little apart, each bar 0.35 s after its first dot; it holds 1.5 s at least (or `hold` seconds) and leaves so it is
 // gone at the element's end.
+// prettier-ignore
+export const meta = {"preview":{"duration":4.5}};
 export const params = {
   items: { type: 'list', default: ['Render', 'Export', 'Review'], group: 'Data' },
   froms: { type: 'list', default: ['12', '9', '22'], group: 'Data' },

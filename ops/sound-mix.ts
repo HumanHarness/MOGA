@@ -1,8 +1,9 @@
 // A render's sound (FR4): the composition's audio elements (and its video elements' own sound) trimmed, faded, at their volume (or keyframed gain) and
 // placed at their times, mixed under the encoded picture. The engine mixes it (moga-gpu --mix, engine/src/mix.rs) from
 // each sound's conformed samples (ops/sound-conform.ts), the mixer the web export mixes with in the browser
-// (runtime/engine-export.ts mixSound), so the same samples give the same mix on both; ffmpeg only writes it as AAC
-// (Opus in a WebM). A checkout without the engine built mixes with an ffmpeg graph instead.
+// (runtime/engine-export.ts mixSound), so the same samples give the same mix on both; ffmpeg only writes it, beside the
+// picture in the codec the render asks for (AAC, Opus in a WebM, PCM in a .mov), or by itself as a sound file
+// (export_sound). A checkout without the engine built mixes with an ffmpeg graph instead.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +14,7 @@ import { ffmpeg } from './ffmpeg.ts';
 import { engineBinary } from './engine-render.ts';
 import { CHANNELS, RATE } from './sound-conform.ts';
 import { soundSamples } from './denoise-job.ts';
+import { audioArgs, LOSSLESS_SOUND, SOUND_DEFAULTS, soundFileArgs, type AudioCodec, type SoundFile } from './encode.ts';
 
 /** A keyframed volume (gain points, seconds from the sound's start) as an ffmpeg expression of t, the time since
  * the trimmed sound begins (off seconds into it): straight lines between the points, flat before and after. */
@@ -42,26 +44,102 @@ export function hasSound(f: string): boolean {
   return v;
 }
 
-/** The composition's sounds, mixed under a rendered stretch [from, from + len) seconds of the video (AAC; Opus in a WebM),
- * through its master (gain, then its true-peak limiter, docs/decisions/media.md#loudness); answers the mix's loudness, or
- * undefined when nothing sounds in the stretch. */
+/** The composition's sounds, mixed under a rendered stretch [from, from + len) seconds of the video, written with
+ * `audio` (AAC, Opus in a WebM, or 24-bit PCM in a .mov) through its master (gain, then its true-peak limiter,
+ * docs/decisions/media.md#loudness); answers the mix's loudness, or undefined when nothing sounds in the stretch. */
 export async function mixSounds(
   dir: string,
   video: string,
   sounds: Sound[],
   from: number,
   len: number,
-  kbps = 192,
+  audio: { codec: Exclude<AudioCodec, 'none'>; kbps: number } = { codec: 'aac', kbps: 192 },
   master: SoundMaster = {},
 ): Promise<Mixed | undefined> {
   // lossy sound at a low rate peaks higher once decoded: its ceiling comes down a dB
-  const m: SoundMaster = master.truePeak === undefined ? master : { ...master, truePeak: ceilingAt(master.truePeak, kbps) };
+  const m = audio.codec === 'pcm' ? master : lowered(master, audio.kbps);
+  const args = audioArgs(audio.codec, audio.kbps);
   if (!fs.existsSync(engineBinary())) {
-    // ffmpeg has no filter that is the engine's effect chain: a sound with effects is mixed by the engine only
-    const fx = sounds.find((s) => s.effects?.length);
-    if (fx) throw new Error(`${fx.id ?? fx.src} has sound effects, which only the engine mixes: run cargo build --release in engine/`);
-    return mixWithFfmpeg(dir, video, sounds, from, len, kbps, m);
+    noEffects(sounds);
+    const g = ffmpegGraph(dir, sounds, from, len, m, 1);
+    if (!g) return undefined;
+    mux(video, g.inputs, ['-filter_complex', g.graph, '-map', '0:v', '-map', '[mix]'], args);
+    return { loudness: measureWithFfmpeg(video), limited: 0 };
   }
+  const mix = await engineMix(dir, sounds, from, len, m, 'f32');
+  if (!mix) return;
+  try {
+    mux(video, ['-f', 'f32le', '-ar', String(RATE), '-ac', String(CHANNELS), '-i', mix.file], ['-map', '0:v', '-map', '1:a'], args);
+    return mix.mixed;
+  } finally {
+    mix.dispose();
+  }
+}
+
+/** The master with its ceiling a dB lower where lossy sound at `kbps` would peak over it once decoded. */
+const lowered = (master: SoundMaster, kbps: number): SoundMaster =>
+  master.truePeak === undefined ? master : { ...master, truePeak: ceilingAt(master.truePeak, kbps) };
+
+/** ffmpeg has no filter that is the engine's effect chain: a sound with effects is mixed by the engine only. */
+function noEffects(sounds: Sound[]) {
+  const fx = sounds.find((s) => s.effects?.length);
+  if (fx) throw new Error(`${fx.id ?? fx.src} has sound effects, which only the engine mixes: run cargo build --release in engine/`);
+}
+
+/** The sounds over [from, from + len) mixed by themselves, through their master, into a sound file (export_sound):
+ * WAV, FLAC, M4A, MP3 or Opus (ops/encode.ts soundFileArgs). Answers what the mix came to (its loudness, where it was
+ * measured), or undefined when nothing sounds in the stretch (and no file is written). */
+export async function writeSoundFile(
+  dir: string,
+  sounds: Sound[],
+  from: number,
+  len: number,
+  master: SoundMaster,
+  out: string,
+  file: SoundFile,
+): Promise<{ mixed?: Mixed } | undefined> {
+  const lossy = !LOSSLESS_SOUND.includes(file.format);
+  const m = lossy ? lowered(master, file.kbps ?? SOUND_DEFAULTS.kbps[file.format as keyof typeof SOUND_DEFAULTS.kbps]) : master;
+  const write = (input: string[], maps: string[]) => {
+    const p = spawnSync(ffmpeg(), ['-v', 'error', '-y', ...input, ...maps, ...soundFileArgs(file), '-f', MUXER[file.format], out]);
+    if (p.status) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
+  };
+  if (!fs.existsSync(engineBinary())) {
+    noEffects(sounds);
+    const g = ffmpegGraph(dir, sounds, from, len, m, 0);
+    if (!g) return undefined;
+    write(g.inputs, ['-filter_complex', g.graph, '-map', '[mix]']);
+    return { mixed: { loudness: measureWithFfmpeg(out), limited: 0 } };
+  }
+  const mix = await engineMix(dir, sounds, from, len, m, 'wav');
+  if (!mix) return;
+  try {
+    write(['-i', mix.file], ['-map', '0:a']);
+    return { mixed: mix.mixed };
+  } finally {
+    mix.dispose();
+  }
+}
+
+/** The muxer each sound file is written with, whatever its name ends in (a hidden partial file's name says nothing). */
+const MUXER: Record<SoundFile['format'], string> = { wav: 'wav', flac: 'flac', m4a: 'ipod', mp3: 'mp3', opus: 'ogg' };
+
+/** A film's sound mixed by the engine as an export hands it to its encoder (`moga-gpu --sound`): a 32-bit float WAVE
+ * of the stretch [from, from + len) seconds, through its master, with the ceiling lowered for `kbps` as mixSounds
+ * lowers it. Undefined when nothing sounds in the stretch; `dispose` removes the file. */
+export async function mixFilm(dir: string, sounds: Sound[], from: number, len: number, kbps = 192, master: SoundMaster = {}) {
+  return engineMix(dir, sounds, from, len, lowered(master, kbps), 'wav');
+}
+
+/** The engine's mix (moga-gpu --mix) of the sounds that play in [from, from + len), written as raw samples or a WAVE. */
+async function engineMix(
+  dir: string,
+  sounds: Sound[],
+  from: number,
+  len: number,
+  master: SoundMaster,
+  as: 'f32' | 'wav',
+): Promise<{ file: string; mixed?: Mixed; dispose: () => void } | undefined> {
   const placed: Sound[] = [];
   for (const s of sounds) {
     const f = path.resolve(dir, s.src.replace(/^\//, ''));
@@ -73,51 +151,46 @@ export async function mixSounds(
   }
   if (!placed.length) return;
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-mix-'));
+  const dispose = () => fs.rmSync(work, { recursive: true, force: true });
   try {
     const spec = path.join(work, 'mix.json');
-    const pcm = path.join(work, 'mix.f32');
-    fs.writeFileSync(spec, JSON.stringify({ sounds: placed, from, len, master: m }));
-    const r = spawnSync(engineBinary(), ['--mix', spec, pcm], { encoding: 'utf8' });
+    const file = path.join(work, `mix.${as}`);
+    fs.writeFileSync(spec, JSON.stringify({ sounds: placed, from, len, master }));
+    const r = spawnSync(engineBinary(), ['--mix', spec, file], { encoding: 'utf8' });
     if (r.status) throw new Error(`moga-gpu --mix: ${(r.stderr || r.error?.message || '').trim()}`);
     const said = JSON.parse(r.stdout) as { frames: number } & Partial<Mixed>;
-    if (!said.frames) return;
-    mux(video, ['-f', 'f32le', '-ar', String(RATE), '-ac', String(CHANNELS), '-i', pcm], ['-map', '0:v', '-map', '1:a'], kbps);
-    return said.loudness ? { loudness: said.loudness, limited: said.limited ?? 0 } : undefined;
-  } finally {
-    fs.rmSync(work, { recursive: true, force: true });
+    if (!said.frames) {
+      dispose();
+      return;
+    }
+    return { file, dispose, ...(said.loudness && { mixed: { loudness: said.loudness, limited: said.limited ?? 0 } }) };
+  } catch (e) {
+    dispose();
+    throw e;
   }
 }
 
-/** The video with the sound `input` gives (mapped by `maps`) encoded beside its picture, in place. */
-function mux(video: string, input: string[], maps: string[], kbps: number) {
+/** A film's mix (mixFilm's WAVE) encoded as AAC at `kbps` beside the picture an encoder wrote without it, in place:
+ * for a bitrate the encoder's own AAC does not take (Media Foundation's stops at 192 kbps). */
+export function muxFilmSound(video: string, wav: string, kbps: number) {
+  mux(video, ['-i', wav], ['-map', '0:v', '-map', '1:a'], audioArgs('aac', kbps));
+}
+
+/** The video with the sound `input` gives (mapped by `maps`) encoded beside its picture with `args`, in place. */
+function mux(video: string, input: string[], maps: string[], args: string[]) {
   const ext = path.extname(video) || '.mp4';
   const tmp = video.slice(0, video.length - path.extname(video).length) + '.sound' + ext;
-  const p = spawnSync(ffmpeg(), [
-    '-v',
-    'error',
-    '-y',
-    '-i',
-    video,
-    ...input,
-    ...maps,
-    '-c:v',
-    'copy',
-    '-c:a',
-    // WebM carries Opus, not AAC
-    ext === '.webm' ? 'libopus' : 'aac',
-    '-b:a',
-    `${kbps}k`,
-    '-shortest',
-    tmp,
-  ]);
+  const p = spawnSync(ffmpeg(), ['-v', 'error', '-y', '-i', video, ...input, ...maps, '-c:v', 'copy', ...args, '-shortest', tmp]);
   if (p.status) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
   fs.renameSync(tmp, video);
 }
 
-/** The same mix as an ffmpeg graph, where the engine is not built. Its gain steps once per decoded frame (1,024
- * samples), not at every sample as the engine's does; its master's limiter is ffmpeg's alimiter, which holds the
- * sample peak rather than the true peak, and its loudness is ffmpeg's ebur128 filter's reading of the sound written. */
-function mixWithFfmpeg(dir: string, video: string, sounds: Sound[], from: number, len: number, kbps: number, master: SoundMaster): Mixed | undefined {
+/** The same mix as an ffmpeg graph, where the engine is not built: its inputs (numbered from `first`, after any
+ * input before them) and the graph that ends in [mix]; undefined when nothing sounds in the stretch. Its gain steps
+ * once per decoded frame (1,024 samples), not at every sample as the engine's does; its master's limiter is ffmpeg's
+ * alimiter, which holds the sample peak rather than the true peak, so its loudness is ffmpeg's ebur128 filter's
+ * reading of the sound written. */
+function ffmpegGraph(dir: string, sounds: Sound[], from: number, len: number, master: SoundMaster, first: number) {
   const inputs: string[] = [];
   const chains: string[] = [];
   sounds.forEach((s, i) => {
@@ -138,7 +211,7 @@ function mixWithFfmpeg(dir: string, video: string, sounds: Sound[], from: number
       s.gain ? `volume='${gainExpr(s.gain, Math.max(0, -at))}':eval=frame` : `volume=${s.volume ?? 1}`,
       `adelay=${Math.round(Math.max(0, at) * 1000)}:all=1`,
     );
-    chains.push(`[${k + 1}:a]${f2.join(',')}[a${i}]`);
+    chains.push(`[${k + first}:a]${f2.join(',')}[a${i}]`);
   });
   if (!chains.length) return undefined;
   const labels = chains.map((c) => c.slice(c.lastIndexOf('[')));
@@ -148,8 +221,7 @@ function mixWithFfmpeg(dir: string, video: string, sounds: Sound[], from: number
     ...chains,
     `${labels.join('')}amix=inputs=${labels.length}:normalize=0:dropout_transition=0,asetpts=N/SR/TB,apad,atrim=duration=${len.toFixed(3)}${masterChain(master)}[mix]`,
   ].join(';');
-  mux(video, inputs, ['-filter_complex', graph, '-map', '0:v', '-map', '[mix]'], kbps);
-  return { loudness: measureWithFfmpeg(video), limited: 0 };
+  return { inputs, graph };
 }
 
 /** A master as ffmpeg filters after the mix: its gain, then alimiter at its ceiling (3 ms look-ahead, 100 ms release,

@@ -57,8 +57,9 @@ const TURN_PER_POINT = 0.3;
 /** Halvings of the distance to what the camera frames for a drag across the whole frame (dollyBy). */
 const DOLLY_PER_FRAME = 2;
 
-/** Whether the composition shown has a camera: its tools show only then. */
-export const hasCamera = () => !!rows()?.rows.some((r) => r.tsx?.tag === 'Camera');
+/** Whether the composition shown has a camera: its tools show only then. A track composition never has them: it is
+ * fixed 2D, a camera being a layer composition's (the compiler's `track/compositing`). */
+export const hasCamera = () => rows()?.layout !== 'tracks' && !!rows()?.rows.some((r) => r.tsx?.tag === 'Camera');
 
 /** The next tool (Shift+V), round to select; nothing without a camera. */
 export function nextCameraTool() {

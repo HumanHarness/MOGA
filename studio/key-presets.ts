@@ -12,6 +12,22 @@
 // names, and an action it leaves out keeps no key there. A person's own keys (`scope:action`) sit on top of the chosen
 // preset and survive a switch of preset.
 
+/** One key action (shortcuts.ts ACTIONS). */
+/** `repeat`: a held key keeps doing it (stepping), else once per press. `always`: in a text field too (Escape).
+ * `over`: before the focused control's own binding of the keys (a text field's Ctrl+= and Ctrl+−). `overClicked`:
+ * before the press of a button a click focused (Space plays after a click on a menu button), not one Tab focused.
+ * `passThrough`: the page still gets the keys (⌘C still copies text that is selected). */
+export type Action = {
+  id: string;
+  label: string;
+  run: () => void;
+  repeat?: boolean;
+  always?: boolean;
+  over?: boolean;
+  overClicked?: boolean;
+  passThrough?: boolean;
+};
+
 export type Scope = 'all' | 'tracks' | 'layers' | 'graph';
 /** In the order Settings lists them. */
 export const SCOPES: readonly Scope[] = ['all', 'tracks', 'layers', 'graph'];

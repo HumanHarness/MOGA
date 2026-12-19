@@ -4,6 +4,8 @@
 // left of its box (`boxW` × `boxH`). The converter splits the stage's `rows` into `head` (a first row starting with
 // #) and the cells a row at a time, each in the list its kind draws (`cn`, `en` or `v`; "" in the others), with
 // a tag for each row in `tags`, and lays the columns out across the box (`x0`… their left edges, `w0`… widths).
+// prettier-ignore
+export const meta = {"preview":{"duration":2.5}};
 export const params = {
   head: { type: 'list', default: [], group: 'Text' },
   cn: { type: 'list', default: ['', '网页', '', '', '手机网页', '', '', 'iOS', '', '', '', ''], group: 'Text' },

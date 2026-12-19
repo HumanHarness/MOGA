@@ -34,8 +34,9 @@ import {
   uploadFile,
   type Progress,
 } from './cloud.ts';
+import { liveDownload } from './cloud-files.ts';
 import { home, idOf, onMoved } from './projects.ts';
-import { sealOf, trySealOf } from './seal.ts';
+import { projectE2ee, sealOf, trySealOf } from './seal.ts';
 import { Project, viewOnly, type ShareView } from './project.ts';
 import * as history from './history.ts';
 import { atomicWrites, writeFileAtomic } from './write-atomic.ts';
@@ -257,13 +258,20 @@ export function hubMedia(
             .then(() => uploadFile(abs, rel, f, { progress: (p) => progress(p.done, p.total ?? f.size), seal })),
         )
         .then(() => {}),
-    fetch: (rel, f, progress) => {
+    fetch: (rel, f, progress, halted) => {
       let done = 0;
       const onBytes = (n: number) => progress?.((done += n));
       const seal = dir ? trySealOf(dir) : null;
+      // a sealed project's chunks do not open without its key: none fetched until it is here (each try would fetch
+      // the whole file again for nothing); the copy keeps it on its way and tries again (live-copy.ts fetch)
+      if (dir && !seal && projectE2ee(dir)) return Promise.reject(new Error(`${rel} is end-to-end encrypted and this device has no key for it`));
       // a shared view reads by its link's token, not the person's own access to the room
-      return share ? fetchFile(`share=${share}`, rel, f, { onBytes, seal }) : fetchBytes(room, rel, f, { onBytes, seal });
+      const fetch = () => (share ? fetchFile(`share=${share}`, rel, f, { onBytes, seal }) : fetchBytes(room, rel, f, { onBytes, seal }));
+      return liveDownload(dir, rel, f, fetch, halted);
     },
+    // cleared as for a full space: once its upload is under way (reserveFile)
+    held: (rel) => say(rel, { device: thisDevice().name, state: 'locked' }),
+    named: (rel) => say(rel, null),
     lazy,
   };
 }
@@ -727,6 +735,13 @@ export function restoreInto(dir: string, sync: LiveSync, id?: string | string[])
     sync.noteWrite(abs);
   }
   return { files: [...changed] };
+}
+
+/** Whether a copy of this project is joined with its room here now, editing (not a view, whose moga.json stays its own;
+ * not paused or signed in as another account): its moga.json is the room's. */
+export function joinedHere(dir: string): boolean {
+  const r = running.get(dir) ?? running.get(path.resolve(dir));
+  return !!r && !r.paused && !r.switched && !viewOf(dir) && r.sync.status().state === 'live';
 }
 
 /** Whether a project is live-synced: every cloud project is (auto sync leaves it alone). */

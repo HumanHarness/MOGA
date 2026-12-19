@@ -23,7 +23,13 @@
       "layer-up": "mod+]",
       "layer-down": "mod+[",
       "group": null,
-      "ungroup": null
+      "ungroup": null,
+      "pick-forward": null,
+      "pick-under": null,
+      "nudge-left": "alt+pageup",
+      "nudge-right": "alt+pagedown",
+      "nudge-left-10": "alt+shift+pageup",
+      "nudge-right-10": "alt+shift+pagedown"
     }
   }
 }

@@ -24,7 +24,7 @@
 //! `{ width, height, fps, rate, duration, pickable, tracks }` (`tracks`: its videos are on tracks) once a source is drawn, `error` `{ message }` when one cannot be,
 //! `shown` `{ request, t }` once a frame is drawn for a request, `time` `{ t, boxes? }` each film frame drawn while
 //! playing (at the composition's rate, not the display's), `waiting` `{ waiting }` when exact playing starts or stops
-//! falling behind the clock for a frame not drawn in time or running slower than its rate, paced by what its frames cost (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, `tuned` `{}` or `{ error }` once a tune is drawn or cannot be, and `ended`.
+//! falling behind the clock for a frame not drawn in time or running slower than its rate, paced by what its frames cost (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, `tuned` `{}` or `{ error }` once a tune is drawn or cannot be, `unplayable` `{ src, message, html, failed }` for an `<Html>` page the page server could not draw (or the page server itself, `src` empty: crate::pages), and `ended`.
 //!
 //! The engine's protocol `Session` keeps what the web's engine worker keeps (the composition, its faces and clips,
 //! solo and hide), so a request is answered here as it is there: one protocol on every platform (docs/decisions/web.md,
@@ -232,7 +232,7 @@ enum Ask {
 
 /// Values tuned and not yet written, on what was loaded last: `over` by element id and prop (null: none any more),
 /// `url` the load's own with them, `as_written` when the load is a TSX composition as written (not the converter's).
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, Clone)]
 struct Tune {
     over: Option<JsonValue>,
     url: String,
@@ -763,6 +763,11 @@ pub struct Stage {
     tunes: u64,
     /// the values tuned set in the composition drawn, in place (`Comp::tune`), with what each replaced
     here: Option<Here>,
+    /// `tunes` when the last load was asked: a load carries the Studio's tune as it was then (in its URL, or none once
+    /// what was tuned is written), so only a tune taken after it is set again in what it draws (formal/native-tune)
+    load_tunes: u64,
+    /// the last tune taken, to ask of the loader again when a load drawn cannot hold it (formal/native-tune)
+    last_tune: Option<Tune>,
     /// what is drawn was compiled with values tuned in its source (a load that carried them, or a tune the loader
     /// compiled): a tune is set in place only on a source compiled as written, where taking it off gives the source back
     compiled_tuned: bool,
@@ -780,6 +785,10 @@ pub struct Stage {
     seen_n: u64,
     /// the viewpoint last drawn from, told with `viewpoint` once a frame is drawn from a new one
     seen_told: u64,
+    /// the `<Html>` pages the frames drawn want, asked of the server's page server (made with the first that has any)
+    pages: Option<crate::pages::Pages>,
+    /// the session whose pages the renderer draws (`Session::handed`, by address): set again for each one loaded
+    attached: usize,
 }
 
 /// The Studio's viewpoint (`viewpoint`), with its number.
@@ -904,12 +913,27 @@ impl Stage {
                             // a load that carried values tuned is compiled with them (hash 0)
                             self.compiled_tuned = hash == 0;
                             // values tuned here since the load was asked: set again in what it drew, which a tune
-                            // that cannot be set there leaves to the loader's next answer
+                            // that cannot be set there leaves to the loader's next answer. One from before is the
+                            // load's own business: it carried it, or what was tuned is written (or undone) and the
+                            // source says what to draw
+                            let since = self.tunes > self.load_tunes;
+                            let mut held = false;
                             if let Some(h) = self.here.take()
+                                && since
                                 && let Some(comp) = loaded.session.comp.as_mut()
                                 && let Some(tuned) = tune_in_place(comp, &h.over)
                             {
                                 self.here = Some(Here { over: h.over, tuned });
+                                held = true;
+                            }
+                            // a tune taken since that this load cannot hold (one that cannot be set in place, or one
+                            // let go while the load compiled the tune it carried): the loader draws it on the source
+                            if since
+                                && !held
+                                && let Some(t) = &self.last_tune
+                                && (t.over.is_some() || self.compiled_tuned)
+                            {
+                                self.ask(Ask::Tune(t.clone(), self.tunes));
                             }
                             // another composition: what played slow was another's
                             let id = loaded.session.comp.as_ref().map(|c| c.id.clone()).unwrap_or_default();
@@ -918,6 +942,9 @@ impl Stage {
                                 self.heavy_of = id;
                             }
                             self.shown = Some(loaded);
+                            if let Some(pages) = &mut self.pages {
+                                pages.reset();
+                            }
                             self.see();
                             self.pickable = pickable;
                             self.playback.cue_again();
@@ -1160,6 +1187,7 @@ impl GpuRenderer for Stage {
                         url: url.to_owned(),
                         tuned,
                     });
+                    self.load_tunes = self.tunes;
                     self.source = Some(load.to_owned());
                 }
                 Some(_) => {}
@@ -1196,6 +1224,14 @@ impl GpuRenderer for Stage {
                     self.last = None;
                 }
             }
+            // the device's memory account in GiB (ops/memory.ts `memory`, as the Studio's server answers it): the
+            // preview's ledger, and the extensions' views beside it, take what the device's other MOGA processes leave
+            // of it, and say what they hold so those processes leave room for it (#2102)
+            "memory" => {
+                if let Some(gib) = value.and_then(JsonValue::as_f64).filter(|g| *g > 0.0) {
+                    moga_gpu::memory::device::account((gib * (1u64 << 30) as f64) as u64, "window");
+                }
+            }
             // the listening volume (studio/features/volume.tsx): 0 to 1.5
             "volume" => {
                 self.volume = value.and_then(JsonValue::as_f64).map(|v| v as f32);
@@ -1228,6 +1264,7 @@ impl GpuRenderer for Stage {
                 if let Some(t) = value.and_then(|v| serde_json::from_value::<Tune>(v.clone()).ok())
                 {
                     self.tunes += 1;
+                    self.last_tune = Some(t.clone());
                     if self.tune_here(t.over.as_ref()) {
                         self.last = None;
                         self.edited();
@@ -1319,6 +1356,18 @@ impl GpuRenderer for Stage {
             return;
         };
         let Loaded { session, rate, .. } = shown;
+        // <Html> pages: drawn by the page server and handed in (crate::pages), into the session the renderer draws
+        // them from
+        let handed = std::rc::Rc::as_ptr(&session.handed) as usize;
+        if gpu.outside.is_none() || self.attached != handed {
+            gpu.outside = Some(Box::new(moga_gpu::outside::handed::HandedRenderer(
+                session.handed.clone(),
+            )));
+            self.attached = handed;
+        }
+        if let Some(pages) = &mut self.pages {
+            pages.take(&session.handed, &mut events);
+        }
         let film = (t * rate.num as f64 / rate.den.max(1) as f64 + 1e-6).floor() as i64;
         let at = At {
             frame: film,
@@ -1416,14 +1465,29 @@ impl GpuRenderer for Stage {
             if key.is_some_and(|key| cache.show(gpu, key, Some(place), frame.target())) {
                 None
             } else {
+                session.painter.draws_with(gpu);
+                session.painter.set_stamp(&self.stamp);
                 let (prims, _) = session.painter.paint(&drawn);
-                // a frame with no key is drawn and not kept
-                let whole = key.is_some() && painted_whole(&session.painter, &prims);
+                // a frame with no key is drawn and not kept, nor one with <Html> pages: they come later, from the page
+                // server, which keeps their frames itself
+                let whole = key.is_some()
+                    && painted_whole(&session.painter, &prims)
+                    && prims.outside.is_empty();
                 let key = key.unwrap_or_default();
                 cache.draw(gpu, key, Some(place), &prims, whole, frame.target());
                 Some(prims)
             }
         };
+        // the pages this frame wanted, asked of the page server; the frame is drawn again when they land
+        if prims.as_ref().is_some_and(|p| !p.outside.is_empty()) {
+            let wanted = session.handed.borrow_mut().take_wanted();
+            if self.pages.is_none() {
+                self.pages = crate::pages::Pages::new(self.waker.clone());
+            }
+            if let Some(pages) = &mut self.pages {
+                pages.want(&self.origin, wanted, film, self.playback.playing());
+            }
+        }
         // shown from the cache in real time: the clips still follow the clock (`Painter::follow_clips`)
         if prims.is_none()
             && session
@@ -1532,16 +1596,23 @@ impl GpuRenderer for Stage {
                     rate: *rate,
                 }) {
                     lay_out(&mut drawn, (width, height), placed);
+                    session.painter.draws_with(gpu);
+                    session.painter.set_stamp(&self.stamp);
                     let (prims, _) = session.painter.paint(&drawn);
                     let whole = painted_whole(&session.painter, &prims);
-                    let kept = cache.fill(
-                        gpu,
-                        place_of(f, (width, height), placed, seen),
-                        &prims,
-                        whole,
-                        size,
-                    );
-                    if kept {
+                    // a frame with <Html> pages is never kept (above), so none is filled: drawing one would ask its
+                    // pages of the renderer, in place of the frame shown's
+                    let kept = prims.outside.is_empty()
+                        && cache.fill(
+                            gpu,
+                            place_of(f, (width, height), placed, seen),
+                            &prims,
+                            whole,
+                            size,
+                        );
+                    if !prims.outside.is_empty() {
+                        self.fill_failures = FILL_TRIES;
+                    } else if kept {
                         self.fill_failures = 0;
                         if let Some(waker) = &self.waker {
                             waker.wake();

@@ -171,7 +171,7 @@ function snapshot(dir: string): Map<string, string> {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, e.name);
       if (e.isDirectory()) walk(p);
-      else out.set(path.relative(dir, p), crypto.createHash('sha1').update(fs.readFileSync(p)).digest('hex'));
+      else out.set(path.relative(dir, p).replaceAll(path.sep, '/'), crypto.createHash('sha1').update(fs.readFileSync(p)).digest('hex'));
     }
   };
   walk(dir);

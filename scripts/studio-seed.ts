@@ -8,7 +8,9 @@
 // `--tracks` adds `cut`, a track composition of two tracks (studio/test/timeline-move-track.test.tsx), `street`, `mix`
 // and `voice` (a video with its own sound and music under it: studio/test/timeline-clip-wave.test.tsx).
 // `--units` adds `type`, a text with a text animator and one without (studio/test/timeline-units.test.tsx).
-//   node scripts/studio-seed.ts [--reference <video>] [--lang en] [--nested] [--tracks] [--units]   then   node cli/moga.ts serve --project <dir> --port 8790
+// `--subtitles` adds `subs`, a track composition with three subtitles on tracks of their own over a ground and under a
+// logo (studio/test/timeline-nest-clips.test.tsx).
+//   node scripts/studio-seed.ts [--reference <video>] [--lang en] [--nested] [--tracks] [--units] [--subtitles]   then   node cli/moga.ts serve --project <dir> --port 8790
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -81,8 +83,13 @@ fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
 const ref = path.join(dir, 'media', 'reference.mp4');
 if (flag > 0) fs.copyFileSync(process.argv[flag + 1], ref.replace(/\.mp4$/, path.extname(process.argv[flag + 1])));
 else execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration=8', '-pix_fmt', 'yuv420p', ref]);
-// a picture and a sound from the sample project: the library shows the one and plays the other
-for (const f of ['coffee.webp', 'music.mp3']) fs.copyFileSync(path.join(REPO, 'examples/sample/media', f), path.join(dir, 'media', f));
+// a picture and a sound from the sample project: the library shows the one and plays the other. Imported, not copied,
+// so each gets its id and `mix` names them by the src the import answers (a copied file has no id until something
+// asks for it, and a `media:<id>` that names no file is drawn as nothing); one after the other, as each import writes
+// the media table
+const sample = { coffee: '', music: '' };
+for (const f of ['coffee', 'music'] as const)
+  sample[f] = (await run('import_file', { path: path.join(REPO, 'examples/sample/media', f === 'coffee' ? 'coffee.webp' : 'music.mp3') })).src;
 const [r] = await run('list_references', {});
 await run('mark_example', {
   scope: 'reference',
@@ -336,7 +343,7 @@ if (process.argv.includes('--tracks')) {
     '-filter_complex', "[1:a]volume='if(between(t,1.5,2.2)+between(t,3.6,4),0,4+3*sin(t*5))':eval=frame[a]", '-map', '0:v', '-map', '[a]', '-shortest',
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', path.join(dir, 'media', 'talk.mp4')]);
   await run('put_composition', { name: 'voice', composition: voice(L) });
-  await run('put_composition', { name: 'mix', composition: mix(L) });
+  await run('put_composition', { name: 'mix', composition: mix(L, sample) });
 }
 if (process.argv.includes('--units')) {
   const tsx = `export default (
@@ -359,6 +366,31 @@ if (process.argv.includes('--units')) {
 );
 `;
   await run('put_composition', { name: 'type', tsx });
+}
+if (process.argv.includes('--subtitles')) {
+  const line = (id: string, text: string, start: number, y: number) =>
+    `<Text id="${id}" text="${text}" size={64} x={960} y={${y}} color="{md.sys.color.on-surface}" start={${start}} duration={2} />`;
+  const tsx = `export default (
+  <Composition id="subs" timeline="tracks" width={1920} height={1080} fps={30} duration={8}>
+    <Track id="main">
+      <Rect id="ground" w={1920} h={1080} x={960} y={540} fill="{md.sys.color.surface-container}" start={0} duration={8} />
+    </Track>
+    <Track id="sub1">
+      ${line('line1', L('第一句字幕', 'The first line'), 0.5, 900)}
+    </Track>
+    <Track id="sub2">
+      ${line('line2', L('第二句字幕', 'The second line'), 2.5, 900)}
+    </Track>
+    <Track id="sub3">
+      ${line('line3', L('第三句字幕', 'The third line'), 4.5, 900)}
+    </Track>
+    <Track id="logo">
+      <Ellipse id="mark" w={120} h={120} x={1760} y={160} fill="{md.sys.color.primary}" start={0} duration={8} />
+    </Track>
+  </Composition>
+);
+`;
+  await run('put_composition', { name: 'subs', tsx });
 }
 // The revert-row test compares edits made after the Studio upgrade, at the paths it can revert today.
 if (process.argv.includes('--review-changes')) {

@@ -202,7 +202,7 @@ const ofElement = (e: El): Entry => ({
   key: elementKey(e),
   chip: 'element',
   title: e.name ?? e.id,
-  detail: [tr('palette.element_in', { composition: titleOf(e.composition) }), e.time, e.text].filter(Boolean).join(' · '),
+  detail: [tr(e.clip ? 'palette.clip_in' : 'palette.layer_in', { composition: titleOf(e.composition) }), e.time, e.text].filter(Boolean).join(' · '),
   fields: [e.name ?? '', e.id, e.text ?? ''],
   el: e,
 });
@@ -681,7 +681,7 @@ export function Palette() {
             {(picking() ? (picking()!.chips ?? PICK_CHIPS) : CHIPS).map((k) => (
               <Chip
                 label={k === 'element' ? tr('palette.element') : k === 'effect' ? tr('effects.chip') : k === 'feedback' ? tr('chat.g.feedback') : KIND_TITLE(k)}
-                icon={k === 'element' ? 'box' : k === 'effect' ? 'wand-sparkles' : k === 'feedback' ? 'message-square' : KIND_ICON[k]}
+                icon={k === 'element' ? 'box' : k === 'effect' ? 'wand-sparkles' : k === 'feedback' ? 'feedback-pin' : KIND_ICON[k]}
                 ink={k === 'feedback' ? undefined : k === 'effect' ? 'label-green' : chipInk(k)}
                 count={k !== 'element' && k !== 'effect' && k !== 'feedback' && countOf(counts(), k) ? String(countOf(counts(), k)) : undefined}
                 selected={kinds().includes(k)}

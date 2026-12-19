@@ -22,7 +22,7 @@ A video with its own size, frame rate, length and elements, written as one TSX f
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
 
 **Nesting elements** (预合成):
-Moving elements of a composition into a new composition and putting a composition element that shows it in their place, so every frame draws as before and the animation, made once, can be nested elsewhere (`nest_elements`). After Effects calls it Pre-compose.
+Moving elements of a composition into a new composition and putting a composition element that shows it in their place, so every frame draws as before and the animation, made once, can be nested elsewhere (`nest_elements`). After Effects calls it Pre-compose. In a track composition the same operation nests clips (嵌套为轨道合成): the picked clips, from one track or several, move into a new track composition on tracks of their own track's id, and one clip of it takes their place, as Resolve's compound clip and Premiere's nest.
 _Avoid_: precomp (the result is a composition), grouping
 
 **Composition instance**:
@@ -165,6 +165,10 @@ _Avoid_: media bundle, asset pack, stock pack, sound pack (in code; 音效包 in
 **Source package**:
 A package of components written in the engine's format (`.tsx`, with what they read), kept whole in a project's `packages/<name>/`, recorded in `moga.json` `packages` under its name and imported by name from a composition (`import Card from '@moga/callouts/arrow-note.tsx'`). MOGA 1.0's official packs are source packages; their 0.x bundles stay for projects the stage still draws.
 _Avoid_: TSX pack, engine pack, library (a source package is a pinned copy, never fetched again)
+
+**Layer package** (图层包; 图层 or 片段 in the Marketplace):
+A source package holding one layer as it was made: its nodes, its length and keyframes, the layers it reads (a parent, a mask, a control) and the pictures, colour looks, video and sound it uses. Placing it puts that layer into a composition at a time, playing as it did where it was made. What the Marketplace shares in place of 0.x components ([decision](docs/decisions/hub.md#shared-layers)).
+_Avoid_: component (for a shared layer), clip package, layer preset (a preset is a layer's nodes without its placement or time)
 
 **Item**:
 One thing a bundle holds, listed on the Hub on its own and imported alone; it carries its bundle's license, and the bundle's tokens it uses come with it.
@@ -437,6 +441,10 @@ _Avoid_: magnetic timeline, primary storyline
 The two kinds of composition the timeline shows ([decision](docs/decisions/timeline.md#kinds)): a layer composition (the default) has one row per element in element order, as After Effects; a track composition (`timeline: "tracks"`) puts elements on numbered tracks, as Premiere and CapCut.
 _Avoid_: AE mode, NLE mode
 
+**Clip** (片段):
+One item on a track of a track composition: a video, picture, sound, text or nested composition placed on a numbered track for a stretch of time. It is what a layer is in a layer composition, called by the word the timeline shows it as; search, @ and the Studio say 片段 for it there and 图层 elsewhere, and 图层/片段 where both can come up.
+_Avoid_: element (the TSX word, nodes included), 素材 (imported media), segment
+
 **Layer row** (图层行):
 The row a layer has to itself in a layer composition's timeline. Folding its layer group hides the row while the layer keeps its place in the composition.
 _Avoid_: track, clip
@@ -569,6 +577,14 @@ _Avoid_: envelope, automation
 A value a code element's page draws by (`param:<name>`), keyframed like any prop and read by the page at each time, so the page's moves keep MOGA's eases. The element declares each in `params` (its type, range, unit, the name a person reads, and a default); the Studio's knobs for it are made from that. A component's props are params too (`attr:<name>`, declared in its `schema.json`, `title` the name a person reads, `x-moga-group` the visible part of the picture it changes, such as 标题 or 注释; a component with more than 6 groups every one, and the params without a group form one group). Either kind is one of five: number, color, boolean, text, choice. In an element's own tab the Studio lists them under the tabs, and the moments any of them has a keyframe at are its keyframes A, B, C, each a press away there and on the play bar; a value set at one sets that keyframe (`set_param`). The agent and a person edit the same keyframes, and each sees the other's changes.
 _Avoid_: uniform, variable
 
+**Steady element**:
+An element at the top of a composition that draws the same at every frame it is drawn in: nothing in it reads time (no keyframes, no expression of `t`, no clip, page, particles or shader) or another element's place or size, and it is laid over the frame with plain alpha. It is sampled once and drawn into a layer of its own that the layer cache keeps ([decision](docs/decisions/media.md#layer-cache)).
+_Avoid_: held element, static element
+
+**Layer cache**:
+The steady elements' layers a renderer keeps on the GPU between frames, named by what their pixels depend on, and laid down again while the element is drawn; below the frame cache in the memory ledger ([decision](docs/decisions/media.md#layer-cache)).
+_Avoid_: held layers, layer memo
+
 **Held value**:
 A value a person is still moving (a slider or number dragged, a colour dragged, a keyframe slid along the play bar, a field typed in): shown at once in its row and on the stage, never written; it is written once, as one change, when the hand lets go ([decision](docs/decisions/studio.md#held-values)).
 _Avoid_: live edit, autosave
@@ -664,6 +680,14 @@ _Avoid_: priority number, QoS (the system's own setting)
 
 **Extension** (扩展):
 A contribution that gives a person or agent another way to work in MOGA, such as a control or a skill.
+
+**Extension manifest** (扩展清单):
+The file that says what an extension is, which MOGA versions it works with, what it contributes and which grants it asks for ([proposal](docs/decisions/tool-panels.md#extensions)).
+_Avoid_: plugin.json, package manifest (that describes a package's files)
+
+**Grant** (授权):
+What a person lets one extension do in one project. It is kept on their computer and ends when the extension is disabled or removed ([proposal](docs/decisions/tool-panels.md#extensions)).
+_Avoid_: permission (for the stored answer), scope, capability
 
 **Control console** (控制台):
 A set of controls recorded together on one playback clock. Each output parameter has its own keyframe track and can be recorded again independently.

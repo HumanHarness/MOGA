@@ -236,15 +236,18 @@ export async function itemsFor(
   const r = await call<{ items: HubItem[] }>(`/v1/items?${qs}`);
   const bundles = bundleRecords(p);
   const tags = new Set(Object.values(records(p)).map((rec) => rec.name));
+  const sources = sourceRecords(p);
   return {
     items: r.items.map((i) => {
       const rec = bundles[i.package.name];
       const key = `${i.kind}:${i.name}`;
       // an item imported under another tag (its own was taken here) is filed by that tag
-      const here = i.whole ? tags.has(i.package.name) : !!rec?.items[rec.as?.[key] ?? key];
+      const here = i.kind === 'layer' ? !!sources[i.package.name] : i.whole ? tags.has(i.package.name) : !!rec?.items[rec.as?.[key] ?? key];
       // what hub_import takes to bring just this one in
       const ref = i.whole ? i.package.name : `${i.package.name} --items ${i.kind}:${i.name}`;
-      return { ...i, import: ref, ...(here ? { imported: true } : {}) };
+      // a layer, once imported, goes into a composition with add_elements { items: [{ package: place }] }
+      const place = i.kind === 'layer' ? `${i.package.name}/${i.name}` : undefined;
+      return { ...i, import: ref, ...(place ? { place } : {}), ...(here ? { imported: true } : {}) };
     }),
   };
 }

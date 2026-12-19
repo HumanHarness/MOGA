@@ -56,14 +56,20 @@ export async function handFeedback(to: To, ids?: string[]) {
   void look(w);
   return r.handed;
 }
-async function drop(id: string) {
+/** Rewords a kept note in place (no agent has seen it): its words, and what they @-mention. */
+export async function editKept(id: string, text: string, mentions: string[]) {
+  const w = here();
+  await rpc('edit_held_note', { id, text, mentions }, w);
+  await w.run(refresh);
+}
+export async function dropKept(id: string) {
   const w = here();
   await rpc('remove_example', { id }, w);
   await w.run(refresh);
 }
 
 /** One note in the list: its words, where and when (a press goes there), whether an agent read it, and what to do with it. */
-function Row(props: { n: Note; index: number; count: number }) {
+function Row(props: { n: Note; index: number; count: number; editing?: string | null; onEdit?: (n: Note) => void; onGone?: (ids: string[]) => void }) {
   const n = props.n;
   const read = () => state().read.includes(n.id);
   const said = () =>
@@ -72,7 +78,7 @@ function Row(props: { n: Note; index: number; count: number }) {
     <ListRow
       index={props.index}
       count={props.count}
-      icon="message-square-plus"
+      icon="feedback-pin"
       headline={n.text}
       // a picture or a text has no clock: no time, and a press opens the comment over it (its circled part drawn again)
       supporting={`${n.layer ?? n.track ?? n.on?.slice(n.on.indexOf(':') + 1) ?? noteComposition()}${timeline() ? ` · ${span(n.t, n.to)}` : ''}${said()}`}
@@ -80,24 +86,49 @@ function Row(props: { n: Note; index: number; count: number }) {
       trailing={
         <>
           <If when={n.held}>
+            <If when={props.onEdit}>
+              <IconButton
+                icon="pencil-line"
+                label={tr('hub.edit_note')}
+                size="sm"
+                selected={props.editing === n.id}
+                onPress={() => props.onEdit!(n)}
+                testID={`batch-edit-${n.id}`}
+              />
+            </If>
             <If when={chatOn()}>
               <IconButton
-                icon="send"
+                icon="agent-spark"
                 label={tr('feedback.send_one_chat')}
                 size="sm"
-                onPress={() => void handFeedback('chat', [n.id])}
+                onPress={() => {
+                  props.onGone?.([n.id]);
+                  void handFeedback('chat', [n.id]);
+                }}
                 testID={`batch-chat-${n.id}`}
               />
             </If>
             <IconButton
-              icon="bot"
+              icon="plug"
               label={tr('feedback.send_one')}
               size="sm"
-              onPress={() => void handFeedback('agents', [n.id])}
+              onPress={() => {
+                props.onGone?.([n.id]);
+                void handFeedback('agents', [n.id]);
+              }}
               testID={`batch-send-${n.id}`}
             />
           </If>
-          <IconButton icon="trash" label={tr('feedback.delete_note')} size="sm" onPress={() => void drop(n.id)} testID={`batch-delete-${n.id}`} />
+          <IconButton
+            icon="trash"
+            label={tr('feedback.delete_note')}
+            size="sm"
+            onPress={() => {
+              props.onGone?.([n.id]);
+              void dropKept(n.id);
+            }}
+            testID={`batch-delete-${n.id}`}
+          />
         </>
       }
       testID={`batch-row-${n.id}`}
@@ -116,15 +147,31 @@ export function watchListeners() {
 }
 /** An agent of the person's own waits in wait_feedback. */
 export const agentWaiting = waiting;
+/** The waiting agent's program, as it named itself. */
+export const agentWaiter = waiter;
 
 /** The batch: the notes kept (each sent alone or deleted) or the ones handed, and the buttons that hand all that is
  * kept, each to its own agent. In the popup by 批注 under the play bar and at the foot of 反馈's 批注 side. `start`:
  * which list shows first; `done`: after a hand. */
-export function Batch(props: { start?: 'kept' | 'handed'; done?: () => void; testID?: string; class?: string; style?: Record<string, number> }) {
+export function Batch(props: {
+  start?: 'kept' | 'handed';
+  done?: () => void;
+  /** A kept note's words go back into a field to be reworded (反馈's foot); `editing` is the one there now. */
+  onEdit?: (n: Note) => void;
+  /** Kept notes that are leaving the batch now (handed or deleted), so a field rewording one lets go of it. */
+  onGone?: (ids: string[]) => void;
+  editing?: string | null;
+  testID?: string;
+  class?: string;
+  style?: Record<string, number>;
+}) {
   const tab = signal<'kept' | 'handed'>(props.start ?? (held() ? 'kept' : 'handed'));
   const shown = () => (held() ? tab() : 'handed');
   const rows = () => (shown() === 'kept' ? kept() : handed());
-  const hand = (to: To) => void handFeedback(to).then(() => props.done?.());
+  const hand = (to: To) => {
+    props.onGone?.(kept().map((n) => n.id));
+    void handFeedback(to).then(() => props.done?.());
+  };
   return (
     <View class={props.class ?? 'gap-(--space-2)'} style={props.style} testID={props.testID}>
       <Segmented
@@ -139,7 +186,7 @@ export function Batch(props: { start?: 'kept' | 'handed'; done?: () => void; tes
       <Scroll class="shrink" contentClass="gap-(--space-1)" testID="batch-list">
         <If when={rows().length} else={<Text class="p-(--space-5) text-center text-muted-foreground">{tr('feedback.none_handed')}</Text>}>
           {rows().map((n, i) => (
-            <Row n={n} index={i} count={rows().length} />
+            <Row n={n} index={i} count={rows().length} editing={props.editing} onEdit={props.onEdit} onGone={props.onGone} />
           ))}
         </If>
       </Scroll>
@@ -149,26 +196,12 @@ export function Batch(props: { start?: 'kept' | 'handed'; done?: () => void; tes
               on its hint */}
           <If when={chatOn()}>
             <View tooltip={<Hint>{tr('feedback.chat_hint')}</Hint>}>
-              <Button
-                label={tr('feedback.to_chat')}
-                icon="message-square"
-                iconBadge="send"
-                variant="tonal"
-                onPress={() => hand('chat')}
-                testID="batch-to-chat"
-              />
+              <Button label={tr('feedback.to_chat')} icon="agent-spark" variant="tonal" onPress={() => hand('chat')} testID="batch-to-chat" />
             </View>
           </If>
           {/* Agents outside MOGA, the one waiting or else the inbox */}
           <View tooltip={<Hint>{waiting() ? tr('feedback.to_mcp_hint', { who: waiter() }) : tr('feedback.to_inbox_hint')}</Hint>} testID="batch-leave-hint">
-            <Button
-              label={tr('feedback.outside')}
-              icon="bot"
-              iconBadge="message-square-plus"
-              variant="filled"
-              onPress={() => hand('agents')}
-              testID="batch-send-all"
-            />
+            <Button label={tr('feedback.outside')} icon="plug" variant="filled" onPress={() => hand('agents')} testID="batch-send-all" />
           </View>
         </View>
       </If>
