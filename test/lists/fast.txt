@@ -26,6 +26,11 @@ test/bundles.test.ts
 test/cache-store.test.ts
 test/call-touches.test.ts
 test/callouts.test.ts
+test/camera-focus-surfaces.test.ts
+test/camera-focus.test.ts
+test/camera-follow-monkey.test.ts
+test/camera-follow-surfaces.test.ts
+test/camera-follow.test.ts
 test/camera-pad.test.ts
 test/camera-tools-monkey.test.ts
 test/camera-view.test.ts
@@ -39,6 +44,7 @@ test/chat-store-rpc.test.ts
 test/chat-tsx.test.ts
 test/chat-turn-rpc.test.ts
 test/chat.test.ts
+test/clip-stills.test.ts
 test/cloud-cover.test.ts
 test/cloud-parallel.test.ts
 test/cloud-projects-rpc.test.ts
@@ -224,6 +230,7 @@ test/live-project-sources.test.ts
 test/live-read.test.ts
 test/live-retry.test.ts
 test/live-sync-fail.test.ts
+test/live-sync-long-offline.test.ts
 test/live-sync-media.test.ts
 test/live-sync-order.test.ts
 test/live-sync-restart.test.ts
@@ -399,11 +406,13 @@ test/tool-bindings.test.ts
 test/tool-console.test.ts
 test/tool-panel.test.ts
 test/toolset.test.ts
+test/track-clip-keys.test.ts
 test/trail.test.ts
 test/transitions.test.ts
 test/tsx-add-more.test.ts
 test/tsx-add.test.ts
 test/tsx-attr.test.ts
+test/tsx-camera-focus-monkey.test.ts
 test/tsx-camera-monkey.test.ts
 test/tsx-camera-moves.test.ts
 test/tsx-camera.test.ts

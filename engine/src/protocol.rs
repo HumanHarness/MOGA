@@ -897,7 +897,8 @@ impl Session {
                 json!({})
             }
             Request::CameraPoses { frames } => {
-                serde_json::to_value(self.comp()?.camera_poses(&frames)).map_err(|e| e.to_string())?
+                serde_json::to_value(self.comp()?.camera_poses(&frames))
+                    .map_err(|e| e.to_string())?
             }
         }))
     }

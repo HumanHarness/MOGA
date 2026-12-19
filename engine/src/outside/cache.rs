@@ -20,9 +20,9 @@ use std::time::{Duration, SystemTime};
 /// A frame to keep: its name, its pixels, and its width.
 type Keep = (String, Vec<u8>, u32);
 
-const SUFFIX: &str = ".rgba.z";
+pub(crate) const SUFFIX: &str = ".rgba.z";
 /// Past its budget the folder drops to this share of it, so a long run does not drop a frame for every one it keeps.
-const LOW_WATER: f64 = 0.8;
+pub(crate) const LOW_WATER: f64 = 0.8;
 
 /// How a page's frames were come by, for a report.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -199,33 +199,9 @@ impl Cached {
             return false;
         };
         let size = (w * h * 4) as usize;
-        let px = match crate::baked::open(&file, &bytes, size) {
-            Ok(frame) => {
-                let mut px = vec![0u8; size];
-                let bands: Vec<_> = (0..frame.chunks()).map(|k| frame.band(k)).collect();
-                let mut rest: &mut [u8] = &mut px;
-                let mut parts = vec![];
-                let mut at = 0;
-                for b in &bands {
-                    let (part, tail) = std::mem::take(&mut rest).split_at_mut(b.end - at);
-                    rest = tail;
-                    at = b.end;
-                    parts.push(part);
-                }
-                let ok =
-                    crate::parallel::each(parts.into_iter().enumerate().collect(), |(k, out)| {
-                        crate::baked::Decoder::new().chunk(&frame, k, out, &mut Default::default())
-                    });
-                if ok.iter().any(Result::is_err) {
-                    let _ = std::fs::remove_file(&path);
-                    return false;
-                }
-                px
-            }
-            Err(_) => {
-                let _ = std::fs::remove_file(&path);
-                return false;
-            }
+        let Ok(px) = crate::baked::decode_bands(&file, &bytes, size) else {
+            let _ = std::fs::remove_file(&path);
+            return false;
         };
         queue.write_texture(
             target.as_image_copy(),
@@ -435,12 +411,12 @@ fn frames(dir: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
         .collect()
 }
 
-fn folder_bytes(dir: &Path) -> u64 {
+pub(crate) fn folder_bytes(dir: &Path) -> u64 {
     frames(dir).iter().map(|f| f.1).sum()
 }
 
 /// Removes the frames used longest ago until the folder holds at most `to` bytes; the bytes it holds then.
-fn prune(dir: &Path, to: u64) -> u64 {
+pub(crate) fn prune(dir: &Path, to: u64) -> u64 {
     let mut all = frames(dir);
     all.sort_by_key(|f| f.2);
     let mut bytes: u64 = all.iter().map(|f| f.1).sum();

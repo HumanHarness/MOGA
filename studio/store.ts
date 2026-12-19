@@ -330,7 +330,7 @@ export async function refresh() {
     rpc('list_media', {}, s).catch(() => []),
     subject ? rpc('list_notes', subject, s).catch(() => []) : [],
     // the timeline panel's tracks and clips, with the version a trim dragged on them is written against
-    loadRows(timelineComposition(), read.current, s),
+    loadRows(timelineComposition(), read.current, s, s.run(selection)),
   ]);
   s.run(() => {
     if (!read.current()) return;

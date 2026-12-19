@@ -1,0 +1,95 @@
+// A track's picked clip opens its keyframe rows (issue 2163, docs/decisions/timeline.md §7.4), on the web target: closed,
+// a keyed clip shows small diamonds along its foot; picked, its track's chevron opens its values under the track, with
+// the same headers as a layer's; the title on the other track picked too opens its own; a box drawn across both
+// tracks' rows picks the keyframes of both clips, which are copied and pasted at the playhead, and their curves open
+// under the lanes. Pictures land in out/studio-nsh/timeline-track-keys-*.png.
+// Against `moga serve --project <a copy of examples/tobs with engine/fixture/source/tracks.tsx as compositions/tracks.tsx>`
+// on its default port: nsh test --target web test/timeline-track-keys.test.tsx
+import { expect, open, test } from 'nsh/test';
+
+const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+const out = (name: string) => `../out/studio-nsh/${name}.png`;
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`a track opens its picked clip's keyframe rows (${colorScheme})`, async () => {
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1600,
+      height: 1500,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.server': SERVER, 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    });
+    await app.waitFor('id:rail-chat', { timeout: 60000 });
+    await app.keyboard.press('mod+k');
+    await app.type('id:palette-input', 'tracks');
+    await app.waitFor('id:palette-row-composition:tracks', { timeout: 5000 });
+    await app.press('id:palette-row-composition:tracks');
+    await app.press('id:rail-timeline');
+    await app.waitFor('id:timeline-clip-main/shot-a', { timeout: 10000 });
+    if (app.shows('id:error-notice-close')) await app.press('id:error-notice-close');
+
+    if (app.shows('id:error-notice-close')) await app.press('id:error-notice-close');
+    // closed: the keyed clips show their keyframes along their foot; nothing picked, no chevron on a track
+    await app.waitFor('id:timeline-clip-key-main/shot-a-1', { timeout: 5000 });
+    expect(app.shows('id:timeline-clip-key-titles/title-0')).toBe(true);
+    expect(app.shows('id:timeline-clip-key-main/shot-b-0')).toBe(false);
+    expect(app.shows('id:timeline-open-main')).toBe(false);
+    await app.wait(400);
+    await app.screenshot(out(`timeline-track-keys-closed-${colorScheme}`));
+
+    // picked, its track gets the chevron and the keyframe chip, with the clip's name; the chevron opens its values
+    await app.drag('id:timeline-clip-main/shot-a', { x: 0, y: 0 });
+    await app.waitFor('id:timeline-open-main', { timeout: 3000 });
+    expect(app.shows('id:timeline-keys-main')).toBe(true);
+    expect(app.shows('id:timeline-track-clip-main')).toBe(true);
+    await app.press('id:timeline-open-main');
+    await app.waitFor('id:timeline-key-head-main/shot-a-scale', { timeout: 10000 });
+    await app.waitFor('id:timeline-key-main/shot-a-scale-1', { timeout: 5000 });
+    // open, the foot's marks give way to the rows
+    expect(app.shows('id:timeline-clip-key-main/shot-a-0')).toBe(false);
+    // a value's diamond writes a keyframe on the clip, at the playhead
+    const ruler = app.layout('id:timeline-ruler')!;
+    await app.drag('id:timeline-ruler', { x: -ruler.width * 0.35 });
+    await app.press('id:timeline-key-toggle-main/shot-a-x');
+    await app.waitFor('id:timeline-key-main/shot-a-x-0', { timeout: 10000 });
+    await app.wait(400);
+    await app.screenshot(out(`timeline-track-keys-open-${colorScheme}`));
+    await app.keyboard.press('mod+z');
+    await app.waitUntil(() => !app.shows('id:timeline-key-main/shot-a-x-0'), { timeout: 5000 });
+
+    // the title picked too, by a box from the main track's gap over both clips: its track opens its own values
+    const lane = app.layout('id:timeline-row-main')!;
+    const titles = app.layout('id:timeline-row-titles')!;
+    await app.drag('id:timeline-row-main', { x: -lane.width * 0.25, y: titles.y - lane.y });
+    await app.waitFor('id:timeline-open-titles', { timeout: 3000 });
+    await app.press('id:timeline-keys-titles');
+    await app.waitFor('id:timeline-key-titles/title-opacity-1', { timeout: 10000 });
+
+    // a box across both tracks' rows picks the keyframes of both clips: the pick toolbar carries them
+    const from = app.layout('id:timeline-key-lane-main/shot-a-scale')!;
+    const to = app.layout('id:timeline-key-lane-titles/title-opacity')!;
+    await app.drag('id:timeline-key-lane-main/shot-a-scale', { x: -from.width / 2 - 12, y: to.y - from.y - 4 });
+    await app.waitFor('id:timeline-key-delete', { timeout: 3000 });
+    await app.wait(400);
+    await app.screenshot(out(`timeline-track-keys-boxed-${colorScheme}`));
+
+    // their curves open under the lanes
+    await app.press('id:timeline-key-curve');
+    await app.waitFor('id:timeline-curves', { timeout: 5000 });
+    await app.wait(400);
+    await app.screenshot(out(`timeline-track-keys-curves-${colorScheme}`));
+
+    // copied, then pasted at the playhead a little later (0.2 s, the earliest copied there): each clip gets its own
+    // copies, inside it
+    await app.press('id:timeline-key-copy');
+    await app.drag('id:timeline-ruler', { x: -ruler.width * 0.48 });
+    await app.keyboard.press('mod+v');
+    await app.waitFor('id:timeline-key-main/shot-a-scale-3', { timeout: 10000 });
+    await app.waitFor('id:timeline-key-titles/title-opacity-3', { timeout: 10000 });
+    await app.wait(400);
+    await app.screenshot(out(`timeline-track-keys-pasted-${colorScheme}`));
+    await app.keyboard.press('mod+z');
+    await app.waitUntil(() => !app.shows('id:timeline-key-main/shot-a-scale-3'), { timeout: 5000 });
+  }, 180000);

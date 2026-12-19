@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { baker } from '../runtime/engine-bake.ts';
 import type { Answered, Ask } from '../runtime/engine-serve.ts';
-import { bakedFramePath, bakedStamp, pruneBakedFrames, putBakedFrame } from '../ops/engine-baked.ts';
+import { bakedFramePath, bakedStamp, pruneBakedFrames, putBakedFrame, usedBakedFrame } from '../ops/engine-baked.ts';
 
 const rate = { num: 10, den: 1 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -102,7 +102,7 @@ test('a new composition forgets what was heavy and baked', async () => {
   assert.equal(files.size, 0);
 });
 
-test('baked frames are kept under their key only, within the budget, the oldest going first', () => {
+test('baked frames are kept under their key only, within the budget, the one used longest ago going first', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-baked-'));
   assert.equal(bakedFramePath(dir, '../x.rgba.z'), null);
   assert.throws(() => putBakedFrame(dir, 'nope.rgba.z', new Uint8Array(4)));
@@ -112,10 +112,12 @@ test('baked frames are kept under their key only, within the budget, the oldest 
     const t = new Date(Date.now() - (10 - n) * 1000);
     fs.utimesSync(bakedFramePath(dir, name(n))!, t, t);
   }
+  // frame 0, read just now, is used last
+  usedBakedFrame(bakedFramePath(dir, name(0))!);
   const r = pruneBakedFrames(dir, 5000);
   assert.ok(r.bytes <= 4000, `${r.bytes}`);
   const left = fs.readdirSync(path.join(dir, 'out', 'baked', 'engine')).sort();
-  assert.deepEqual(left, [6, 7, 8, 9].map(name));
+  assert.deepEqual(left, [0, 7, 8, 9].map(name));
 });
 
 test("the stamp follows the files a frame names, not the project's others", async () => {
@@ -129,4 +131,28 @@ test("the stamp follows the files a frame names, not the project's others", asyn
   fs.writeFileSync(path.join(dir, 'media', 'clip.mp4'), 'bb');
   await sleep(1100);
   assert.notEqual(bakedStamp(dir), a);
+});
+
+test('stamped for the files a composition names, a clip it does not use changes nothing, one it uses changes it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-stamp-'));
+  fs.mkdirSync(path.join(dir, 'media', 'seq'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'media', 'clip.mp4'), 'a');
+  fs.writeFileSync(path.join(dir, 'media', 'seq', '0001.png'), 'a');
+  const named = ['media/clip.mp4', 'media/seq/{n}.png'];
+  const a = bakedStamp(dir, named);
+  // another file in media, added or changed: the same stamp
+  fs.writeFileSync(path.join(dir, 'media', 'other.mp4'), 'x');
+  await sleep(1100);
+  assert.equal(bakedStamp(dir, named), a);
+  // a frame of the sequence it names, replaced
+  fs.writeFileSync(path.join(dir, 'media', 'seq', '0001.png'), 'bb');
+  await sleep(1100);
+  const b = bakedStamp(dir, named);
+  assert.notEqual(b, a);
+  // the clip it names, replaced
+  fs.writeFileSync(path.join(dir, 'media', 'clip.mp4'), 'bb');
+  await sleep(1100);
+  assert.notEqual(bakedStamp(dir, named), b);
+  // a name outside the project is not read
+  assert.equal(bakedStamp(dir, [...named, '../outside.mp4']), bakedStamp(dir, named));
 });

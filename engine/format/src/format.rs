@@ -558,6 +558,7 @@ mod box_shadow;
 mod camera_path;
 mod cameras;
 mod controls;
+mod follow;
 mod layout;
 mod motion;
 mod motion_path;
@@ -2090,6 +2091,11 @@ pub enum Value {
     },
     Marks(Arc<Vec<(String, String)>>),
     Pixels(f64),
+    /// a spring by its stiffness and damping ratio (`followSpring={{ bounce: 0.2, duration: 0.6 }}`)
+    Spring {
+        k: f64,
+        z: f64,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -3914,6 +3920,8 @@ pub enum Type {
     Seed,
     /// how a scheme spreads from its seed, one of `eval::tokens::VARIANTS`
     Variant,
+    /// a spring, as a key's `spring` writes it: `{ bounce, duration }`, `{ stiffness, damping }` or a spring token
+    Spring,
 }
 
 #[derive(Clone, Copy)]
@@ -4447,6 +4455,10 @@ const CAMERA: &[Spec] = &[
     // the distance in focus, px from the eye along the view axis (After Effects' Focus Distance; default `lens`)
     p("focusDistance", Type::Number, true, Some((0.0, 1e7))),
     p("focusOn", Type::Reference, false, None),
+    // the layer its eye follows, through `followSpring`; its own x, y, z are then an offset from that layer's centre
+    // (docs/decisions/camera.md §4c)
+    p("follow", Type::Reference, false, None),
+    p("followSpring", Type::Spring, false, None),
     // motion blur for everything it sees: how long the shutter is open, in degrees of a frame (180: half a frame)
     p("shutter", Type::Number, false, Some((0.0, 720.0))),
 ];
@@ -6053,7 +6065,7 @@ impl Compiler<'_, '_> {
 
     /// A focus target must be reachable by `within` from this camera. Check the qualified
     /// ids after component expansion, then include the reference in cycle detection.
-    fn check_focus(&mut self, c: &Node, id: &str, siblings: &[Node]) {
+    fn check_focus(&mut self, c: &Node, id: &str, siblings: &[Node], param: &'static str) {
         fn reachable(nodes: &[Node], id: &str) -> bool {
             nodes
                 .iter()
@@ -6061,7 +6073,7 @@ impl Compiler<'_, '_> {
         }
         let span = self
             .reference_spans
-            .get(&format!("{}/focusOn", c.id))
+            .get(&format!("{}/{param}", c.id))
             .copied()
             .unwrap_or_default();
         if !reachable(siblings, id) {
@@ -6070,14 +6082,25 @@ impl Compiler<'_, '_> {
                 &format!("no element named \"{id}\" in this camera's container"),
                 span,
                 Some(&c.id),
-                Some("focusOn"),
+                Some(param),
+                None,
+            );
+            return;
+        }
+        if param == "follow" && id == c.id {
+            self.error(
+                "measure-cycle",
+                &format!("Camera \"{id}\" cannot follow itself"),
+                span,
+                Some(&c.id),
+                Some(param),
                 None,
             );
             return;
         }
         self.measures.push(Measured {
             el: c.id.clone(),
-            param: "focusOn",
+            param,
             id: Arc::from(id),
             depth: false,
             layout: false,
@@ -6111,7 +6134,8 @@ impl Compiler<'_, '_> {
             .map(|n| n.id.as_str())
             .collect();
         // Measures of camera pose depend only on these parameters. Explicit focusOn references also form edges.
-        const POSE: [&str; 9] = [
+        const POSE: [&str; 10] = [
+            "follow",
             "motionProgress",
             "x",
             "y",
@@ -6239,8 +6263,10 @@ impl Compiler<'_, '_> {
             self.settle(&mut n.children, width);
         }
         for c in nodes.iter().filter(|n| n.kind == Kind::Camera) {
-            if let Some(Param::Fixed(Value::Str(id))) = c.props.get("focusOn") {
-                self.check_focus(c, id, nodes);
+            for param in ["focusOn", "follow"] {
+                if let Some(Param::Fixed(Value::Str(id))) = c.props.get(param) {
+                    self.check_focus(c, id, nodes, param);
+                }
             }
         }
         self.bind_siblings(nodes);
@@ -7574,6 +7600,43 @@ impl Compiler<'_, '_> {
                 None,
             );
         }
+        if kind == Some(Kind::Camera) && props.contains_key("follow") {
+            for (other, why) in [
+                (
+                    "parent",
+                    "a Camera that follows a layer is carried by it already; remove parent, or follow the layer parent named",
+                ),
+                (
+                    "orient",
+                    "a Camera that follows a layer cannot also turn along its own path; remove orient, or aim it with target",
+                ),
+            ] {
+                if props.contains_key(other) {
+                    self.error(
+                        "camera-follow-conflict",
+                        why,
+                        e.opening_element.span,
+                        id.as_deref(),
+                        Some("follow"),
+                        None,
+                    );
+                }
+            }
+        }
+        if kind == Some(Kind::Camera)
+            && props.contains_key("followSpring")
+            && !props.contains_key("follow")
+        {
+            let mut d = self.diag(
+                Severity::Warning,
+                "follow-spring-unused",
+                "followSpring springs only a Camera that follows a layer: add follow={ref(\"id\")}, or remove it".into(),
+                e.opening_element.span,
+            );
+            d.element = id.clone();
+            d.param = Some("followSpring".into());
+            self.out.diagnostics.push(d);
+        }
         if kind == Some(Kind::Camera)
             && props.contains_key("orient")
             && props.contains_key("target")
@@ -7647,7 +7710,7 @@ impl Compiler<'_, '_> {
         }
         // where a reference to a sibling is written, for what `settle` finds wrong with it
         self.check_motion(&props, e.opening_element.span, id.as_deref());
-        for name in ["parent", "focusOn", "motionPath"] {
+        for name in ["parent", "focusOn", "follow", "motionPath"] {
             if let Some(Param::Fixed(Value::Str(_))) = props.get(name) {
                 let span = e.opening_element.attributes.iter().find_map(|a| match a {
                     JSXAttributeItem::Attribute(a) if attr_name(a) == name => Some(a.span),
@@ -7809,6 +7872,20 @@ impl Compiler<'_, '_> {
                 self.error("bad-color", &format!("`{v}` is not a colour"), span, Some(el), Some(spec.name), Some("a CSS colour: #b0bff4, rgb(176 191 244), oklch(…), or a name such as white".into()));
                 None
             }
+            Type::Spring => match Ease::token(v) {
+                Some(Ease::Spring { k, z }) => Some(Param::Fixed(Value::Spring { k, z })),
+                _ => {
+                    self.error(
+                        "unknown-ease",
+                        &format!("there is no spring token \"{v}\""),
+                        span,
+                        Some(el),
+                        Some(spec.name),
+                        Some("{ bounce: 0.2, duration: 0.6 } or \"{md.sys.motion.spring.expressive.spatial.default}\"".into()),
+                    );
+                    None
+                }
+            },
             Type::Curve => match Ease::token(v).or_else(|| Ease::named(v)) {
                 Some(Ease::Linear | Ease::Curve(_) | Ease::CubicBezier(_)) => {
                     Some(Param::Fixed(Value::Str(v.to_owned())))
@@ -8074,6 +8151,12 @@ impl Compiler<'_, '_> {
         }
         if spec.ty == Type::Transition {
             return self.transition(x, spec, el, path);
+        }
+        if spec.ty == Type::Spring {
+            return match self.spring(unparen(x), el, spec, path)? {
+                Ease::Spring { k, z } => Some(Param::Fixed(Value::Spring { k, z })),
+                _ => None,
+            };
         }
         if let Expression::CallExpression(call) = x
             && let Some((id, attr)) = controls::read(call)
@@ -10969,6 +11052,7 @@ fn type_name(t: Type) -> &'static str {
         Type::Theme => "theme",
         Type::Seed => "seed colour",
         Type::Variant => "scheme variant",
+        Type::Spring => "a spring { bounce, duration }",
     }
 }
 
@@ -12051,7 +12135,7 @@ impl Node {
             // Settle resolves references among the qualified ids of this instance.
             Param::Fixed(Value::Str(id))
                 if (matches!(k, "parent" | "motionPath")
-                    || (self.kind == Kind::Camera && k == "focusOn"))
+                    || (self.kind == Kind::Camera && matches!(k, "focusOn" | "follow")))
                     && !id.is_empty() =>
             {
                 Param::Fixed(Value::Str(format!("{prefix}/{id}")))
@@ -12184,7 +12268,8 @@ impl Node {
                     let v = match v {
                         Param::Fixed(Value::Str(id))
                             if (*k == "motionPath"
-                                || (self.kind == Kind::Camera && *k == "focusOn"))
+                                || (self.kind == Kind::Camera
+                                    && matches!(*k, "focusOn" | "follow")))
                                 && own.contains(id) =>
                         {
                             Param::Fixed(Value::Str(format!("{id}-{n}")))
@@ -15579,6 +15664,8 @@ fn eye_at(c: &Node, t: At) -> [f64; 3] {
 
 fn pose(c: &Node, siblings: &[Node], t: At) -> ([f64; 3], [[f64; 3]; 3]) {
     let eye = eye_at(c, t);
+    // a camera that follows a layer: its own x, y, z are an offset from where the spring has carried it
+    let eye = follow::eye(c, siblings, t, eye).unwrap_or(eye);
     let target = match c.props.get("target") {
         Some(Param::Path(m)) => Some(sample_path(&m.keys, t.t)),
         _ => None,

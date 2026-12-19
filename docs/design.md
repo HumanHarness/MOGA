@@ -19,6 +19,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   DP1 Document model: compositions (nested in compositions), elements, assets and design tokens, compiled into one evaluable form.
   - `core/core.ts`
   - `core/rate.ts`
+  - `core/clip-stills.ts`
   - `core/compiled-layers.ts`
   - `core/layer-switches.ts`
   - `core/placement.ts`
@@ -179,6 +180,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-attr.ts`
   - `core/tsx-edits.ts`
   - `core/tsx-values.ts`
+  - `core/camera-focus.ts`
+  - `core/camera-follow.ts`
   - `core/tsx-inputs.ts`
   - `core/number-precision.ts`
   - `core/tsx-dependencies.ts`
@@ -352,6 +355,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/page-frames.ts`
   - `ops/cache-store.ts`
   - `ops/covers.ts`
+  - `ops/clip-stills.ts`
   - `ops/engine-session.ts`
   - `ops/parts.ts`
   - `ops/engine-page.ts`
@@ -549,6 +553,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/live-copy.ts`
   - `ops/live-asks.ts`
   - `ops/live-fence.ts`
+  - `ops/live-dropped.ts`
   - `ops/ask-words.ts`
   - `ops/live-tsx.ts`
   - `ops/tsx-parse.ts`
