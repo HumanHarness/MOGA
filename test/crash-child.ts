@@ -21,6 +21,7 @@ if (mode === 'run') {
 } else if (mode === 'look') {
   // a test that is not measuring the wait for a crashed process's lock takes it as left at once
   if (process.env.MOGA_LOCK_STALE_MS) history.lockTiming.staleMs = Number(process.env.MOGA_LOCK_STALE_MS);
+  if (process.env.MOGA_LOCK_BEAT_MS) history.lockTiming.beatMs = Number(process.env.MOGA_LOCK_BEAT_MS);
   const t0 = Date.now();
   // the first operation after a start: any recovery runs under the project's lock first
   await history.recoverIfPending(dir!);

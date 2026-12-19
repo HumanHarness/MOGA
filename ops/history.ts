@@ -331,7 +331,7 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
   const dir = path.join(projectDir, 'history');
   const lock = path.join(dir, 'lock');
   fs.mkdirSync(dir, { recursive: true });
-  const me: Owner = { pid: process.pid, token: crypto.randomBytes(6).toString('hex'), host: hostName() };
+  const me: Owner = { pid: process.pid, token: crypto.randomBytes(6).toString('hex'), host: hostName(), machine: machineId() };
   for (let k = 0; ; k++) {
     try {
       fs.mkdirSync(lock);
@@ -367,8 +367,19 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
   }
 }
 /** Who holds a lock: its process, the computer it runs on (a project in a shared folder is locked from several), and a
- * token of that one hold. An older MOGA wrote no host. */
-type Owner = { pid: number; token: string; host?: string };
+ * token of that one hold. The computer is its MOGA home's lasting random id (ops/device.ts): a host name is shared by
+ * WSL and the Windows it runs in, by cloned machines and by two Macs both called "MacBook-Pro" on one shared folder,
+ * whose pids mean nothing to each other. Its name is kept for an older MOGA, which wrote a host and no machine, or
+ * neither. */
+type Owner = { pid: number; token: string; host?: string; machine?: string };
+/** This MOGA home's id; empty where there is none. */
+function machineId(): string {
+  try {
+    return thisDevice().id;
+  } catch {
+    return '';
+  }
+}
 /** This computer's name; empty where there is none (the browser). */
 function hostName(): string {
   try {
@@ -405,11 +416,14 @@ function breakIfLeft(lock: string) {
   try {
     const idle = Date.now() - fs.statSync(lock).mtimeMs;
     const owner = ownerOf(lock);
-    // a process of this computer that is no longer running holds nothing: its lock is taken at once, not after
-    // staleMs (#2046). Another computer's (a shared folder), or one that named no computer, is judged by its beat.
-    const gone = !!owner?.host && owner.host === hostName() && owner.pid !== process.pid && !running(owner.pid);
+    // a process of this computer that is no longer running holds nothing: its lock is taken once it has missed two
+    // beats, not after staleMs (#2046). Another computer's (a shared folder), or one that named no computer, is judged
+    // by its beat alone. The missed beats guard a machine copied with its MOGA home (a cloned VM), whose id is this
+    // one's: a lock still beating is never taken on its pid.
+    const here = owner?.machine ? owner.machine === machineId() : !!owner?.host && owner.host === hostName();
+    const gone = here && idle > 2 * lockTiming.beatMs && owner!.pid !== process.pid && !running(owner!.pid);
     if (!gone && idle <= lockTiming.staleMs) return;
-    const elsewhere = !!owner?.host && owner.host !== hostName();
+    const elsewhere = owner?.machine ? !here : !!owner?.host && owner.host !== hostName();
     if (!gone && idle <= lockTiming.hardMs && owner && (elsewhere || (owner.pid !== process.pid && running(owner.pid)))) return;
     const aside = `${lock}.left-${crypto.randomBytes(4).toString('hex')}`;
     fs.renameSync(lock, aside);

@@ -10,9 +10,11 @@
 // tested.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { thisDevice } from '../ops/device.ts';
 import { tmpProject } from './helpers.ts';
 import { LiveSync } from '../ops/live-sync.ts';
 import { memoryRoom, project, settle } from './live-room.ts';
@@ -60,7 +62,7 @@ function crash(dir: string, op: string, input: object, fault: object, o: { stale
   const file = path.join(dir, '..', path.basename(dir) + `-${op}.json`);
   fs.writeFileSync(file, JSON.stringify(input));
   const run = child(['run', dir, op, file], { MOGA_FAULT: JSON.stringify(fault) });
-  const look = child(['look', dir], { MOGA_LOCK_STALE_MS: String(o.staleMs ?? 0) }).out as Look;
+  const look = child(['look', dir], { MOGA_LOCK_STALE_MS: String(o.staleMs ?? 0), MOGA_LOCK_BEAT_MS: '100' }).out as Look;
   return { killed: run.killed, answer: run.out as Answer | null, look, text: (f: string) => fs.readFileSync(path.join(dir, f), 'utf8') };
 }
 const SET_B = { path: C, element: 't', attr: 'text', value: JSON.stringify('b') };
@@ -152,6 +154,54 @@ test("another computer's lock (a shared folder) is not broken by this computer's
   });
   assert.equal(r.signal, 'SIGTERM', `took another computer's lock: ${r.stdout}`);
   assert.ok(fs.existsSync(path.join(lock, 'owner')));
+});
+
+/** A process starting on the project while a lock of the given owner is held and still beating (its folder touched
+ * every 100 ms): whether it took the lock within 4 s. */
+async function lookWhileBeating(owner: object) {
+  const dir = setup();
+  const lock = path.join(dir, 'history', 'lock');
+  fs.mkdirSync(lock);
+  fs.writeFileSync(path.join(lock, 'owner'), JSON.stringify(owner));
+  const beat = setInterval(() => {
+    const now = new Date();
+    if (fs.existsSync(lock)) fs.utimesSync(lock, now, now);
+  }, 100);
+  try {
+    const c = spawn(process.execPath, ['test/crash-child.ts', 'look', dir], {
+      cwd: repo,
+      env: { ...process.env, MOGA_LOCK_STALE_MS: '500', MOGA_LOCK_BEAT_MS: '200' },
+    });
+    let out = '';
+    c.stdout.on('data', (d) => (out += d));
+    const done = await new Promise<boolean>((ok) => {
+      const t = setTimeout(() => {
+        c.kill('SIGTERM');
+        ok(false);
+      }, 4_000);
+      c.on('exit', () => {
+        clearTimeout(t);
+        ok(true);
+      });
+    });
+    return { took: done, out, ownerLeft: fs.existsSync(path.join(lock, 'owner')) };
+  } finally {
+    clearInterval(beat);
+  }
+}
+// a pid that runs nowhere here
+const DEAD = 2 ** 22 + 7;
+
+test('a beating lock of another machine with this host name (WSL and Windows, two Macs of one name) is not broken', { timeout: 30_000 }, async () => {
+  const r = await lookWhileBeating({ pid: DEAD, token: 'twin', host: os.hostname(), machine: 'another-moga-home' });
+  assert.equal(r.took, false, `took the twin machine's lock: ${r.out}`);
+  assert.ok(r.ownerLeft);
+});
+
+test("a beating lock with this machine's id and a pid not running here (a cloned machine) is not broken", { timeout: 30_000 }, async () => {
+  const r = await lookWhileBeating({ pid: DEAD, token: 'clone', host: os.hostname(), machine: thisDevice().id });
+  assert.equal(r.took, false, `took a lock that is still beating: ${r.out}`);
+  assert.ok(r.ownerLeft);
 });
 
 test('a full disk while the new body is written: the operation fails and the file is as it was', { timeout: 120_000 }, () => {
