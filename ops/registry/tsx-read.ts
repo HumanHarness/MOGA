@@ -15,6 +15,7 @@ import type { Context } from '../context.ts';
 import * as history from '../history.ts';
 import { isTsxPath, printTree, type TsxEl } from '../../core/tsx-tree.ts';
 import { readTsx } from '../tsx-nodes.ts';
+import { tsxFiles } from '../tsx-files.ts';
 import { instanceAttrs, trackKind, resting } from '../../core/tsx-inputs.ts';
 import { dependencies } from '../../core/tsx-dependencies.ts';
 import type { MappingInput } from '../../core/mapping-input.ts';
@@ -419,16 +420,6 @@ export function tsxItem(ctx: Context, kind: 'composition' | 'element', name: str
     text: `${body.map((l) => l.slice(indent)).join('\n')}\n`,
     path: `${rel} · ${found.path.join('/')}`,
   };
-}
-
-/** The project's TSX compositions, by path in the project. */
-export function tsxFiles(dir: string): string[] {
-  const root = path.join(dir, 'compositions');
-  if (!fs.existsSync(root)) return [];
-  return (fs.readdirSync(root, { recursive: true }) as string[])
-    .map((f) => `compositions/${f.split(path.sep).join('/')}`)
-    .filter(isTsxPath)
-    .sort();
 }
 
 export const IMPORT = /^\s*import\s+([\w$]+)\s+from\s+["']([^"']+)["']/;

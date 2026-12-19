@@ -479,7 +479,7 @@ The display and view of the project's colour configuration that renders, stills,
 _Avoid_: output LUT, ODT, export LUT, output transform (for the project's choice)
 
 **Colour interpretation** (色彩解读):
-What a media file was recorded in when its own colour tags do not say: one camera Log curve with one camera gamut (S-Log3 / S-Gamut3.Cine, LogC4 / ARRI Wide Gamut 4), saved by a stable id with the file. A video or picture layer inherits this preset by default. It can choose another preset, disable Log or vary its strength. Original colours follow the file’s tags, with sRGB as the fallback ([decision](docs/decisions/colour.md#camera-log)).
+What a media file was recorded in when its own colour tags do not say: one camera Log curve with one camera gamut (S-Log3 / S-Gamut3.Cine, LogC4 / ARRI Wide Gamut 4), saved by a stable id with the file. A video or picture layer inherits this preset by default. It can choose another preset, disable Log or vary its strength. Original colours follow the file’s tags, with sRGB as the fallback ([decision](docs/decisions/colour.md#camera-log)). In a project with a colour configuration it can instead be one of the config's colour spaces, saved as `ocio:<space>`; the camera the file's metadata named when it came in is kept beside the choice ([decision](docs/decisions/colour.md#input-space)).
 _Avoid_: LUT (a look on top, not what the file is), input transform, IDT, colour profile, interpret footage
 
 **Colour space transform** (CST, 色彩空间转换):

@@ -11,6 +11,25 @@ fn picture_vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) ->
   return Out(corner(boxes[i].bounds, v), i);
 }
 
+// A picture's straight values into the working space from its colour (`src`, gpu.rs draw_into `ids`): its tags or a
+// camera interpretation (colour.rs Source::ids), an sRGB one linearised; or, src.x under 0, a space of the project's
+// colour configuration, whose program starts at texel -src.x - 1 and ends in the working space (moga_format's
+// ocio::Input). A camera's light (src.y 1) is rolled off in an SDR output as camera Log is, on its BT.709 light
+// (Input::to_engine_light), so a clip looks the same read either way.
+fn picture_to_working(rgb: vec3<f32>, src: vec2<f32>) -> vec3<f32> {
+  if (src.x < -0.5) {
+    let w = ocio_run(rgb, u32(-src.x - 0.5));
+    if (src.y > 0.5 && view.colour.out.x < 0.5) {
+      return into_working(tone_map(out_of_working(w), LOG_PEAK));
+    }
+    return w;
+  }
+  if (src.x > 0.5 || src.y > 0.5) {
+    return into_working(source_to_working(rgb, src, view.colour.out.x));
+  }
+  return into_working(to_linear(rgb));
+}
+
 // A placement's colour space transform (colour.md, "A colour space transform on a layer"), on the picture as it reaches
 // it in working light (a camera source has been decoded into it by the Log node). A camera target's codes come back
 // as display values, as a LUT takes them. The
@@ -60,16 +79,12 @@ fn picture_fs(in: Out) -> @location(0) vec4<f32> {
   if (c.a > 0.0) {
     rgb = c.rgb / c.a;
   }
-  if (src.x > 0.5 || src.y > 0.5) {
-    rgb = into_working(source_to_working(rgb, src, view.colour.out.x));
-  } else {
-    rgb = into_working(to_linear(rgb));
-  }
+  rgb = picture_to_working(rgb, src);
   if (b.original.z < 1.0) {
     // Group 2 holds the original frame for pictures (a mask for masked layers).
     let raw = textureSampleLevel(mask_tex, picture_sampler, uv, level);
     let codes = raw.rgb / max(raw.a, 1e-8);
-    rgb = mix(into_working(source_to_working(codes, b.original.xy, view.colour.out.x)), rgb, b.original.z);
+    rgb = mix(picture_to_working(codes, b.original.xy), rgb, b.original.z);
   }
   if (b.original.w > 0.0) {
     rgb = layer_cst(rgb, b.cst, b.original.w);

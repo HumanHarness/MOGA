@@ -5,6 +5,7 @@
 // library's placeholders for a picture and a video.
 // Builds the tab like web-boot.test.ts (MOGA_WEB_DIST reuses one). It needs ffmpeg for the desktop's side, so it is a render
 // test (Chromium and ffmpeg), not a web one.
+import { lookOf } from '../ops/input-look.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -184,9 +185,9 @@ test('the tab reads pictures, videos and sounds as the desktop does, and its ope
     seen[`${name} ${JSON.stringify(o)}`] = +db.toFixed(1);
     assert.ok(db >= 35, `${name} ${JSON.stringify(o)}: ${db.toFixed(1)} dB from the desktop's`);
   }
-  const colour = 'slog3-sgamut3cine';
+  const look = await lookOf('', 'slog3-sgamut3cine');
   for (const name of ['log.webm', 'log.png']) {
-    const o = { format: 'png' as const, colour };
+    const o = { format: 'png' as const, look };
     const desk = rgb(await stillOf({ file: path.join(media, name) }, o));
     const tab = rgb((await inTab(w, 'stillOf', { file: at(name) }, o)) as Uint8Array);
     assert.deepEqual([tab.w, tab.h], [96, 48]);
@@ -201,7 +202,7 @@ test('the tab reads pictures, videos and sounds as the desktop does, and its ope
     }
   }
   // A saturated red bar exposes a source Y′CbCr matrix accidentally kept on the RGB output.
-  const red = { at: 1.5, format: 'png' as const, colour };
+  const red = { at: 1.5, format: 'png' as const, look };
   for (const bytes of [
     await stillOf({ file: path.join(media, 'clip.webm') }, red),
     (await inTab(w, 'stillOf', { file: at('clip.webm') }, red)) as Uint8Array,
@@ -210,7 +211,7 @@ test('the tab reads pictures, videos and sounds as the desktop does, and its ope
     const i = (251 * w + 51) * 3;
     assert.ok(data[i]! >= 250 && data[i + 1]! <= 3 && data[i + 2]! <= 3, data.subarray(i, i + 3).toString('hex'));
   }
-  const logStrip = { frames: 2, width: 96, duration: 1, colour };
+  const logStrip = { frames: 2, width: 96, duration: 1, look };
   const strip = rgb((await inTab(w, 'stripOf', at('log.webm'), logStrip)) as Uint8Array);
   const expected = rgb(await stripOf(path.join(media, 'log.webm'), logStrip));
   assert.deepEqual([strip.w, strip.h], [192, 48]);
@@ -301,7 +302,7 @@ test('the web stage shows the interpreted video frame and removes the look on re
       { timeout: 15000 },
     );
     const interpreted = await page.evaluate(() => document.querySelector<HTMLCanvasElement>('video + canvas')!.toDataURL());
-    const expected = await stillOf({ file: path.join(media, 'clip.webm') }, { at: 0, format: 'png', colour: 'logc4-awg4' });
+    const expected = await stillOf({ file: path.join(media, 'clip.webm') }, { at: 0, format: 'png', look: await lookOf('', 'logc4-awg4') });
     const pixels = Buffer.from(interpreted.split(',')[1]!, 'base64');
     assert.ok(psnr(pixels, expected) > 25, 'interpreted frame matches the desktop still');
     await load(null);

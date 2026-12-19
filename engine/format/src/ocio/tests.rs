@@ -208,6 +208,9 @@ fn inspection_lists_what_a_person_chooses_from_and_what_moga_cannot_use() {
         "{builtin:?}"
     );
     assert_eq!(i.spaces.iter().filter(|s| !s.usable).count(), 1);
+    // media is read in a space that holds colour and reaches the reference; data and the built-in one are not
+    let input = |n: &str| i.spaces.iter().find(|s| s.name == n).unwrap().input;
+    assert!(input("ACEScg") && input("Film Log") && !input("Raw") && !input("ACEScct (built-in)"));
     assert_eq!(i.displays.len(), 1);
     let views: Vec<&str> = i.displays[0]
         .views
@@ -527,6 +530,82 @@ fn a_working_space_is_linear_light_tied_to_the_engine_by_a_matrix() {
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::NoAnchor);
     assert!(e.message.contains("aces_interchange"), "{}", e.message);
+}
+
+#[test]
+fn an_input_space_is_read_into_the_working_space_and_a_camera_s_is_told_apart() {
+    let c = Config::load(&bundle()).unwrap();
+    let camera = |space: &str| c.input(space, "ACEScg").unwrap().camera;
+    // a Log curve reaches far past white at its top value: a camera's encoding, read as codes and rolled off in SDR
+    assert!(camera("Camera Log"));
+    assert!(camera("Film Log (table)"));
+    // a texture's curve reaches white at 1, scene-referred as the config says it is; linear light is the light itself
+    assert!(!camera("sRGB Encoded"));
+    assert!(!camera("Gamma 2.2"));
+    assert!(!camera("ACEScg"));
+    assert!(!camera("Linear Rec.709"));
+    // a name, alias or role, without regard to case: the space's own name comes back
+    let i = c.input("camera log", "scene_linear").unwrap();
+    assert_eq!(i.space, "Camera Log");
+    // the program is the config's conversion into the working space, and ends where the engine's light starts
+    let p = c.processor("Camera Log", "ACEScg").unwrap();
+    let probe = [0.41, 0.5, 0.62];
+    assert_eq!(
+        c.input("Camera Log", "ACEScg")
+            .unwrap()
+            .program
+            .apply_rgb(probe),
+        p.apply_rgb(probe)
+    );
+    let e = c.input("Raw", "ACEScg").unwrap_err();
+    assert_eq!(e.code, ErrorCode::NotInput);
+    assert_eq!(
+        c.input("Nowhere", "ACEScg").unwrap_err().code,
+        ErrorCode::UnknownSpace
+    );
+    assert_eq!(
+        c.input("Camera Log", "Camera Log").unwrap_err().code,
+        ErrorCode::NotWorking
+    );
+}
+
+#[test]
+fn an_input_s_look_draws_what_the_engine_draws_in_an_srgb_frame() {
+    let c = Config::load(&bundle()).unwrap();
+    let i = c.input("Camera Log", "ACEScg").unwrap();
+    let cube = i.cube(5);
+    let mut lines = cube.lines();
+    assert!(
+        lines
+            .next()
+            .unwrap()
+            .starts_with("TITLE \"Camera Log in linear sRGB\"")
+    );
+    assert!(cube.contains("code / 1023"));
+    let rows: Vec<[f64; 3]> = cube
+        .lines()
+        .filter(|l| l.starts_with(|ch: char| ch == '-' || ch.is_ascii_digit()))
+        .map(|l| {
+            let v: Vec<f64> = l.split(' ').map(|x| x.parse().unwrap()).collect();
+            [v[0], v[1], v[2]]
+        })
+        .collect();
+    assert_eq!(rows.len(), 125);
+    // red fastest: the point (r 1, g 2, b 3) of five
+    let want = i.to_engine_light([0.25, 0.5, 0.75], true);
+    let got = rows[1 + 5 * (2 + 5 * 3)];
+    assert!(
+        got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-6),
+        "{got:?} {want:?}"
+    );
+    // its brightest light rolled off under the peak a Log clip reaches, onto reference white
+    let top = i.to_engine_light([1.0; 3], true);
+    let open = i.to_engine_light([1.0; 3], false);
+    assert!(top[1] < open[1] && top[1] < crate::light::LOG_PEAK / crate::light::REFERENCE_WHITE);
+    // a texture is not rolled off at all
+    let srgb = c.input("sRGB Encoded", "ACEScg").unwrap();
+    let w = srgb.to_engine_light([1.0; 3], true);
+    assert!(w.iter().all(|v| (v - 1.0).abs() < 1e-5), "{w:?}");
 }
 
 const SAMPLES: [[f32; 3]; 6] = [

@@ -39,8 +39,15 @@
 //!   { op: "working", fromBt709 } → {}: the project's working space, BT.709's linear RGB to its own (3×3, rows), or
 //!                                              null for BT.709's; frames drawn after are drawn in it
 //!   { op: "interpret", src, colour } → {}: what the file was recorded in when its tags do not say, a colour
-//!                                              interpretation's id (colour::camera, such as "slog3-sgamut3cine"), or
-//!                                              null to go by its tags again; its frames are asked for again
+//!                                              interpretation's id (colour::camera, such as "slog3-sgamut3cine"),
+//!                                              "ocio:" and a space of the project's colour configuration, or null to
+//!                                              go by its tags again; its frames are asked for again
+//!   { op: "colourConfig", config, working, paths, lengths } + the files' bytes one after another → {}: the
+//!                                              project's colour configuration for an engine that reads no files (the
+//!                                              web's), as ops/colour-config.ts bundles it: the config's text (`config`)
+//!                                              and the files it uses, by their paths from its folder; `working` the
+//!                                              space its conversions end in. config null: MOGA's built-in colour
+//!                                              management. Fails with the config's own fault when it does not load
 //!   { op: "sound", src } + samples → {}: a sound file the host decoded, stereo 32-bit floats at 48 kHz, interleaved,
 //!                                              little-endian (none for a video with no sound of its own)
 //!   { op: "mix", sounds: [Sound, …], from, len } → { frames } + the mix of those sounds over the film's seconds
@@ -253,10 +260,24 @@ pub enum Request {
         held: bool,
     },
     /// What a file was recorded in when its tags do not say: a colour interpretation's id (`colour::camera`, such as
-    /// `slog3-sgamut3cine`), or none to go by its tags again. `src` as the film names the file.
+    /// `slog3-sgamut3cine`), `ocio:` and a space of the project's colour configuration, or none to go by its tags
+    /// again. `src` as the film names the file.
     Interpret {
         src: String,
         colour: Option<String>,
+    },
+    /// The project's colour configuration, for an engine that reads no files: the config's text and the files it
+    /// uses (by their paths from its folder, their bytes one after another in the request's), and the working space
+    /// its conversions end in. None for MOGA's built-in colour management.
+    #[serde(rename = "colourConfig")]
+    ColourConfig {
+        config: Option<String>,
+        #[serde(default)]
+        working: String,
+        #[serde(default)]
+        paths: Vec<String>,
+        #[serde(default)]
+        lengths: Vec<u32>,
     },
     /// The project's working space (docs/decisions/colour.md#working-space-ocio): BT.709's linear RGB to its own, a
     /// 3×3 matrix by rows, worked out by the host from the project's colour configuration; none for BT.709's own.
@@ -600,13 +621,32 @@ impl Session {
                 json!({})
             }
             Request::Interpret { src, colour } => {
-                let colour = colour
-                    .map(|id| {
-                        crate::colour::Source::interpret(&id)
-                            .ok_or_else(|| format!("no colour interpretation {id}"))
-                    })
-                    .transpose()?;
-                self.media().interpret(&src, colour);
+                if let Some(id) = &colour
+                    && !id.starts_with(crate::colour::CONFIG_SPACE)
+                    && crate::colour::Source::interpret(id).is_none()
+                {
+                    return Err(format!("no colour interpretation {id}"));
+                }
+                self.media().interpret_id(&src, colour.as_deref());
+                json!({})
+            }
+            Request::ColourConfig {
+                config,
+                working,
+                paths,
+                lengths,
+            } => {
+                let config = match config {
+                    None => None,
+                    Some(text) => {
+                        use moga_format::ocio::{Config, json};
+                        let b = json::bundle(&text, &paths, &lengths, bytes.unwrap_or_default())?;
+                        let c = Config::load(&b)
+                            .map_err(|e| serde_json::to_string(&e).unwrap_or(e.message))?;
+                        Some((c, working))
+                    }
+                };
+                self.media().set_colour_config(config);
                 json!({})
             }
             Request::Picture {

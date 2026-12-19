@@ -15,7 +15,7 @@ import { onFrame, picks, type Box, type Outline } from './region.ts';
 import { nearestOver } from '../core/near.ts';
 import { pickAnswer, type Under } from '../core/pick-under.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
-import { colourChanges, workingChange } from './engine-colours.ts';
+import { colourChanges, configChange, workingChange, type ColourBundle } from './engine-colours.ts';
 import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
 
 type Pick = { scene: string; layer: string };
@@ -244,6 +244,7 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
     pickable?: Record<string, string>;
     colours?: Record<string, string>;
     working?: number[][] | null;
+    colourConfig?: ColourBundle | null;
   };
   if (!gen()) return false;
   if (!got.entry || !got.files) throw new Error(got.skipped ?? got.error ?? 'no engine source');
@@ -252,6 +253,9 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
   await addFonts(e, got.sheets ?? []);
   // A later version can finish loading while this one still waits for its fonts.
   if (!gen()) return false;
+  // the config before the files that name its spaces (ocio:<space>), which the engine resolves through it
+  const config = configChange(e, got.colourConfig ?? null);
+  if (config) await e.ask(config.req, config.bytes);
   for (const req of colourChanges(e, got.colours ?? {})) await e.ask(req);
   const working = workingChange(e, got.working ?? null);
   if (working) await e.ask(working);

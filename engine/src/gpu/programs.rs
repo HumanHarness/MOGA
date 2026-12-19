@@ -45,16 +45,6 @@ fn texture(device: &wgpu::Device, rows: u32) -> (wgpu::Texture, wgpu::TextureVie
     (texture, view)
 }
 
-fn key(texels: &[[f32; 4]]) -> u64 {
-    let mut h = xxhash_rust::xxh3::Xxh3::new();
-    for t in texels {
-        for v in t {
-            h.update(&v.to_bits().to_le_bytes());
-        }
-    }
-    h.digest()
-}
-
 impl Programs {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let (texture, view) = texture(device, 1);
@@ -76,7 +66,7 @@ impl Programs {
         program: &crate::ocio::Program,
     ) -> u32 {
         let texels = program.texels();
-        let k = key(texels);
+        let k = program.key();
         if let Some(&s) = self.starts.get(&k) {
             return s;
         }

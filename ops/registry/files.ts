@@ -7,7 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { findMedia, listMedia } from '../references.ts';
-import { colourAt, idOf, MEDIA_REF, pathOf, setColour } from '../media-ids.ts';
+import { colourAt, idOf, MEDIA_REF, pathOf, setColour, withColour } from '../media-ids.ts';
+import { CONFIG_SPACE, configSpaceOf } from '../input-look.ts';
+import { inputSpace } from '../project-colour.ts';
 import { mediaTypeOf } from '../media-meta.ts';
 import { interpretation, INTERPRETATION_IDS, INTERPRETATIONS } from '../../core/colour-interpretations.ts';
 import { looksLog, measure } from '../../core/log-hint.ts';
@@ -46,29 +48,36 @@ export const FILE_OPERATIONS: Operation[] = [
     fr: 'FR1',
     description:
       "Pictures, sounds and subtitle files under media/ (videos are search kind reference): path in the project (media/…), id (an element's src, a message or a note names it as media:<id>, which holds when the file moves), name, kind and size in bytes. These are what a person @-mentions by name in the Studio.",
-    run: (ctx) =>
-      listMedia(ctx.project.dir).map((m) => {
-        const colour = colourAt(ctx.project.dir, m.path);
-        return { ...m, id: idOf(ctx.project.dir, m.path), ...(colour ? { colour } : {}) };
-      }),
+    run: (ctx) => listMedia(ctx.project.dir).map((m) => ({ ...withColour(ctx.project.dir, m), id: idOf(ctx.project.dir, m.path) })),
   }),
   rpcOperation('interpret_media', {
     mutates: true,
     fr: 'FR1',
-    description: `Say what a video or picture was recorded in when its file does not say: a camera's Log curve and gamut (colour: ${INTERPRETATION_IDS.join(', ')}), as an editor's "interpret footage" does. Camera Log footage is tagged as plain BT.709 or not at all, so it draws flat and grey until it is interpreted; then previews, renders and exports use it by default. A Video or Image layer may override it with logPreset, logEnabled and logStrength. The engine decodes the footage from the camera's codes into the film's colour, and a <Grade> or the maker's LUT works on its whole range. colour null goes by the file's own tags again. Kept with the file's id in library/media.json (a linked video too), so it follows the file when it moves. Returns the file, its path and its interpretation.`,
+    description: `Say what a video or picture was recorded in when its file does not say, as an editor's "interpret footage" does: a camera's Log curve and gamut built into MOGA (colour: ${INTERPRETATION_IDS.join(', ')}), or, in a project with a colour configuration (set_project_colour), one of its colour spaces as ocio:<space> (its name, an alias or a role; inspect_colour_config lists them). Camera Log footage is tagged as plain BT.709 or not at all, so it draws flat and grey until it is interpreted; then previews, stills, renders and exports use it by default. A Video or Image layer may override it with logPreset (the same values), logEnabled and logStrength. The engine reads the footage once, from the camera's codes when the space is a camera's, into the film's colour, and a <Grade> or the maker's LUT works on its whole range. colour null goes by the file's own tags again. Kept with the file's id in library/media.json (a linked video too), so it follows the file when it moves. Returns the file, its path and its interpretation (name: the camera and curve, or the config's space).`,
     positional: ['media', 'colour'],
-    run: (ctx, i) => {
+    run: async (ctx, i) => {
       const ref = String(i.media);
       const id = MEDIA_REF.exec(ref)?.[1] ?? idOf(ctx.project.dir, ref.replace(/^media:/, ''));
       const at = id ? pathOf(ctx.project.dir, id) : undefined;
       if (!id || !at) throw new Error(`${ref} is not a file of this project (search kind media or reference lists them)`);
       const type = mediaTypeOf(at);
       if (type !== 'video' && type !== 'image') throw new Error(`${at} is not a video or a picture: only they are recorded in a colour`);
-      const colour = i.colour === null || i.colour === undefined ? null : String(i.colour);
-      const it = colour === null ? undefined : interpretation(colour);
-      if (colour !== null && !it) throw new Error(`no colour interpretation ${colour}: one of ${INTERPRETATION_IDS.join(', ')}`);
-      setColour(ctx.project.dir, id, colour);
-      return { media: `media:${id}`, path: at, colour, ...(it ? { name: `${it.maker} ${it.name}` } : {}) };
+      const asked = i.colour === null || i.colour === undefined ? null : String(i.colour);
+      const space = configSpaceOf(asked ?? undefined);
+      if (space !== undefined) {
+        // the config's own name for it, checked before anything is written
+        const name = await inputSpace(ctx.project, space);
+        const colour = CONFIG_SPACE + name;
+        setColour(ctx.project.dir, id, colour);
+        return { media: `media:${id}`, path: at, colour, name };
+      }
+      const it = asked === null ? undefined : interpretation(asked);
+      if (asked !== null && !it)
+        throw new Error(
+          `no colour interpretation ${asked}: one of ${INTERPRETATION_IDS.join(', ')}, or ocio:<space> for a space of the project's colour configuration`,
+        );
+      setColour(ctx.project.dir, id, asked);
+      return { media: `media:${id}`, path: at, colour: asked, ...(it ? { name: `${it.maker} ${it.name}` } : {}) };
     },
   }),
   rpcOperation('colour_hint', {
