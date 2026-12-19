@@ -225,14 +225,20 @@ other tabs, which look at once and ask before closing until they have (`formal/o
 file exists, the code before, misses the second tab: `StorageTabsExists`). A tab that writes its memory over another
 tab's fresh start on the emptied storage (a `start:` generation) writes a `repair:` generation of its own and tells:
 taking the start one, a second tab with the same old generation would also find a fresh start, with nothing agreed to
-merge from, and write its files over the first's (`StorageTabsAdopt`). A tab whose generation was never written
-(storage full at its start) takes the start project's `moga.json` gone, which it read or wrote there, for storage
-emptied. Told of a `repair:` generation, it writes its memory back as a tab with one does (another tab may already have
-written that file back), so it writes back the projects only it holds. Told of a `start:` generation, it takes it: the
-first tab to write one once storage has room writes a `start:` generation too, with nothing emptied, and taken for a
-fresh start, the other tab's older copies would win over that tab's edits (`StorageTabsFull`; the code before in
-`StorageTabsFullRestart`). A write-back's new generation that storage refuses stays owed: the next mirror writes a new
-one again rather than taking a `start:` generation it finds there. A project only in storage then (not opened in this tab) is lost and said, as maybe still open in another tab of
+merge from, and write its files over the first's (`StorageTabsAdopt`). A generation's prefix says who wrote it:
+`start:` only a start that read storage empty (a fresh start), `first:` a tab's first one over storage that lost
+nothing (its start's was refused with storage full, or its start found projects there but no generation), `repair:` a
+write-back. A tab whose generation was never written (storage full at its start) takes the start project's `moga.json`
+gone, which it read or wrote there, for storage emptied. Told of a `repair:` or a `start:` generation, it writes its
+memory back as a tab with one does (another tab may already have written that file back, or started afresh with a start
+project of its own), so it writes back the projects only it holds (`StorageTabsFullFresh`; the code before, which took
+every `start:` one, in `StorageTabsFullStart`). Told of a `first:` one, it takes it: nothing was emptied, and taken for
+a fresh start, its older copies would win over that tab's edits (`StorageTabsFull`; the code before in
+`StorageTabsFullRestart`). A `first:` generation is never written over, so a tab with a generation that finds one merges
+onto it as onto a `repair:` one (in the model no tab with a generation ever finds another's). A write-back's new
+generation that storage refuses stays owed: the next mirror writes a new one again rather than taking a `start:`
+generation it finds there. No released build wrote these generations (#2046 never reached `main`), so storage holds
+none with an older meaning. A project only in storage then (not opened in this tab) is lost and said, as maybe still open in another tab of
 this site, which writes it back (this tab cannot know which; the notice says so, and the project leaves the list of
 lost ones if one does). A media file whose bytes the tab read from storage is read again where another tab wrote it
 back, left in the cloud where its live-synced project's room has its very bytes (as the storage budget leaves one), and

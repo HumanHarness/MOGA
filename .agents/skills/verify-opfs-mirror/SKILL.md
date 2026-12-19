@@ -74,9 +74,10 @@ tabs, and a new one written over a fresh start) and passes, no close losing a ch
 storage was emptied overwritten (`NoOverwrite`); `StorageTabsExists` (the file being there is the whole check,
 5fa96686c), `StorageTabsUntold` (no tell) and `StorageTabsAdopt` (a write-back over a fresh start keeps its start
 generation) must fail. `StorageTabsFull` starts both tabs with no generation (storage full): the first written once
-storage has room is a `start:` one, which the other tab takes, and passes; `StorageTabsFullRestart` (taking it for a
-fresh start, b140cb82f) must fail `NoOverwrite`; `StorageTabsFullFresh` fails `NoSilentLoss` by design, a known limit
-(storage then emptied and started afresh by a third tab). `test/web-local-copy.test.ts` checks the pieces
+storage has room is a `first:` one, which the other tab takes, and passes; `StorageTabsFullRestart` (taking it for a
+fresh start, b140cb82f) must fail `NoOverwrite`. `StorageTabsFullFresh` (storage then emptied and started afresh by a
+third tab, whose `start:` generation a tab with none writes its memory over) passes; `StorageTabsFullStart` (the first
+generation a `start:` one too, so every one is taken, 6aa2bcb54) must fail `NoSilentLoss`. `test/web-local-copy.test.ts` checks the pieces
 against a fake OPFS with a quota; `test/web-storage-full.test.ts` the real tab in Chromium.
 
 ## A full disk and an account change

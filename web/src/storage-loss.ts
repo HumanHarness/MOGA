@@ -9,10 +9,12 @@
 // that writes a new generation tells the others (tabs.ts tell), so they look at once rather than at their next write.
 // One that writes its memory over another tab's fresh start writes a new generation too, so the tabs that still had the
 // old one merge onto it rather than write their own files over it.
+// A generation's prefix says who wrote it: start: a start that read storage empty (a fresh start); first: a tab's first
+// one written over storage that lost nothing (its own start's was refused, storage full, or a start found projects
+// there without one); repair: a tab that wrote its memory back.
 // A tab with no generation (storage was full when it started, so the file was never written) looks instead for a file
-// it knows storage held (the start project's moga.json): gone, storage was emptied. Told of a repair: generation, it
-// writes its memory back as any tab does; told of a start: one, it takes it, as the first tab to write one once storage
-// had room writes a start: generation too, over storage that lost nothing.
+// it knows storage held (the start project's moga.json): gone, storage was emptied. Told of a generation, it reads a
+// first: one as kept (takes it), a start: one as restarted and a repair: one as repaired, as any tab does.
 
 /** The mirror's own file at the top of the tab's folder in browser storage. */
 export const SENTINEL = '.moga-kept';
@@ -21,6 +23,9 @@ export const SENTINEL = '.moga-kept';
  * tab from its memory (repaired: what it wrote merges as another tab's edits do); or started afresh on it by another
  * tab (restarted: what it wrote is a new tab's empty start, and this tab's own files win over it). */
 export type Seen = 'kept' | 'emptied' | 'repaired' | 'restarted';
+
+/** Why a tab writes a generation, its prefix (start:, first:, repair:): see the top of this file. */
+export type Why = 'start' | 'first' | 'repair';
 
 type Dir = Pick<FileSystemDirectoryHandle, 'getDirectoryHandle' | 'getFileHandle'>;
 
@@ -57,12 +62,13 @@ export class Sentinel {
   private heard = false;
 
   /** Whether storage was emptied under this tab since it last looked. `known`: files this tab knows storage holds, by
-   * their path in the tab's folder, for a tab with no generation yet. A tab with none that was told of a repair:
-   * generation writes its memory back (repaired): the files this tab knows of may be back already, so without it this
-   * tab would never write back the projects only it holds. Not taken for emptied: that would let go of the projects it
-   * has not read, which storage still has. Told of a start: generation, it takes it (kept): written by another tab
-   * without one once storage had room, nothing was emptied, and its memory written over storage as a fresh start would
-   * be, with nothing agreed, would put its older copies over that tab's edits (formal/opfs/StorageTabs.tla, Full). */
+   * their path in the tab's folder, for a tab with no generation yet. A tab with none that was told of a repair: or a
+   * start: generation writes its memory back (repaired, restarted): the files this tab knows of may be back already
+   * (written back, or the fresh start's own start project), so without it this tab would never write back the projects
+   * only it holds. Not taken for emptied: that would let go of the projects it has not read, which storage still has.
+   * Told of a first: generation, it takes it (kept): nothing was emptied, and its memory written over storage as over
+   * a fresh start, with nothing agreed, would put its older copies over that tab's edits. A tab with a generation that
+   * finds another's first: one merges onto it (repaired), never writes over it (formal/opfs/StorageTabs.tla, Full). */
   async look(root: Dir, known: string[] = []): Promise<Seen> {
     const told = this.heard;
     this.heard = false;
@@ -73,7 +79,7 @@ export class Sentinel {
     const now = await text(root, SENTINEL);
     if (now === undefined || now === this.gen) return 'kept';
     if (now === null) return 'emptied';
-    if (this.gen === null && now.startsWith('start:')) {
+    if (this.gen === null && now.startsWith('first:')) {
       this.gen = now;
       return 'kept';
     }
@@ -81,12 +87,14 @@ export class Sentinel {
   }
 
   /** Makes sure storage holds a generation this tab knows: another tab's when there is one (taken), else a new one,
-   * written with `write`; `why`: this tab starts, or writes its memory back. True when this tab wrote a new one (the
-   * other tabs are to be told); throws when storage refuses it (the next mirror tries again). A write-back over
+   * written with `write`; `why`: this tab starts on storage it read empty, writes its first over storage that holds
+   * projects (first), or writes its memory back. True when this tab wrote a new one (the other tabs are to be told);
+   * throws when storage refuses it (the next mirror tries again). A write-back over
    * another tab's fresh start (restarted) writes a new one too: kept, a tab with the same old generation would also
    * see restarted and write its files over this one's, as nothing they agreed on is left to merge from; told, it and
-   * the tab that started afresh see repaired and merge onto it (formal/opfs/StorageTabs.tla). */
-  async keep(root: Dir, why: 'start' | 'repair', write: (data: Uint8Array) => Promise<void>): Promise<boolean> {
+   * the tab that started afresh see repaired and merge onto it (formal/opfs/StorageTabs.tla). Never over a first: one,
+   * which emptied nothing: merged onto, it keeps that tab's edits. */
+  async keep(root: Dir, why: Why, write: (data: Uint8Array) => Promise<void>): Promise<boolean> {
     const now = await text(root, SENTINEL);
     if (now && !(why === 'repair' && now.startsWith('start:') && now !== this.gen)) {
       this.gen = now;
@@ -107,32 +115,34 @@ export class Sentinel {
 
   /** The generation `why` wrote did not reach storage (refused, or the browser cannot write there): this tab has none,
    * and a write-back's stays owed. */
-  lost(why: 'start' | 'repair') {
+  lost(why: Why) {
     this.gen = null;
     if (why === 'repair') this.owed = true;
   }
 
   /** After a mirror that found `seen` and wrote files (`wrote`): the generation to write (keep), or null for none. A
    * write-back writes a new one, and so does a mirror after one whose generation storage refused; a tab with none
-   * writes its first once a write of its lands. */
-  due(seen: Seen, wrote: boolean): 'start' | 'repair' | null {
+   * writes its first once a write of its lands (first: storage lost nothing, so never a start: one, which the tabs
+   * with none would take for a fresh start on emptied storage and write their memory over it). */
+  due(seen: Seen, wrote: boolean): Why | null {
     if (seen !== 'kept' || this.owed) return 'repair';
-    return !this.gen && wrote ? 'start' : null;
+    return !this.gen && wrote ? 'first' : null;
   }
 }
 
 /** A tab's start: reads the tab's folder (`read`, which takes the generation storage holds into the sentinel) and,
- * with none there, writes one (`keep`), alone among the origin's tabs (`alone`, tabs.ts), as each mirror runs: two tabs
- * starting at once would otherwise both read none and write two, and each would take the other's for storage emptied. */
+ * with none there, writes one (`keep`, given what `read` found: start: on storage it read empty, else first:), alone
+ * among the origin's tabs (`alone`, tabs.ts), as each mirror runs: two tabs starting at once would otherwise both read
+ * none and write two, and each would take the other's for storage emptied. */
 export function startAlone<T>(
   alone: <R>(fn: () => Promise<R>) => Promise<R>,
   sentinel: Sentinel,
   read: () => Promise<T>,
-  keep: () => Promise<void>,
+  keep: (read: T) => Promise<void>,
 ): Promise<T> {
   return alone(async () => {
     const out = await read();
-    if (!sentinel.gen) await keep();
+    if (!sentinel.gen) await keep(out);
     return out;
   });
 }

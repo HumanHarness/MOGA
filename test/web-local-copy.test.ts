@@ -292,6 +292,22 @@ test('two tabs starting at once on storage with no generation take one, as the s
   assert.equal(await b.look(root), 'kept');
 });
 
+test('a start writes a start: generation only on storage it read empty, a first: one over projects already there', async () => {
+  const lock = <T>(fn: () => Promise<T>) => fn();
+  const start = async (root: FileSystemDirectoryHandle) => {
+    const s = tab();
+    // what the start read: whether storage held any file (store.ts readStart)
+    const read = async () => ({ empty: !(root as unknown as FakeDir).entries.size });
+    await startAlone(lock, s, read, async ({ empty }) => void (await s.keep(root, empty ? 'start' : 'first', writer(root))));
+    return s;
+  };
+  assert.match(String((await start((await folder()).root)).gen), /^start:/);
+  const { root } = await folder();
+  await write(root, 'project/moga.json', '{"name":"Film"}');
+  // storage was full at an earlier start: its projects are there, its generation never was
+  assert.match(String((await start(root)).gen), /^first:/);
+});
+
 test('storage full at the start (no generation written): a file storage held, gone, is an emptied storage', async () => {
   let { top, root } = await folder();
   await write(root, 'project/moga.json', '{"name":"Film"}');
@@ -326,16 +342,41 @@ test('a tab with no generation, told of a new one, writes its memory back: stora
   assert.equal(a.gen, b.gen);
   // told once: the next look is an ordinary one
   assert.equal(await a.look(root, ['project/moga.json']), 'kept');
-  // told of a start: generation, it takes it: with none of its own it cannot tell a fresh start on emptied storage from
-  // another tab's first generation written once storage had room, which emptied nothing (the test below)
-  const c = tab();
-  c.told();
+});
+
+test('a tab with no generation told of a fresh start on emptied storage writes its memory over it, and takes a first one', async () => {
+  let { top, root } = await folder();
+  await write(root, 'project/moga.json', '{"name":"Film"}');
+  // storage was full at this tab's start: its generation was never written
+  const a = tab();
   top.empty();
   root = (await top.getDirectoryHandle('moga', { create: true })) as unknown as FileSystemDirectoryHandle;
+  // a third tab starts on the emptied storage, which it read empty: a start: generation, told
+  const c = tab();
+  assert.equal(await c.keep(root, 'start', writer(root)), true);
+  assert.ok(c.gen?.startsWith('start:'));
+  // its empty start project is there: the file this tab knows of tells it nothing
+  await write(root, 'project/moga.json', '{"name":"Untitled"}');
+  a.told();
+  assert.equal(await a.look(root, ['project/moga.json']), 'restarted', 'its projects win over the empty start');
+  assert.equal(a.due('restarted', true), 'repair');
+  assert.equal(await a.keep(root, 'repair', writer(root)), true, 'a generation of its own, so the new tab merges onto it');
+  assert.equal(await c.look(root), 'repaired');
+  // a first generation (written by a tab that had none, or by a start that found projects there) emptied nothing
+  const { root: other } = await folder();
+  await write(other, 'project/moga.json', '{"name":"Film"}');
   const d = tab();
-  await d.keep(root, 'start', writer(root));
-  assert.equal(await c.look(root), 'kept');
-  assert.equal(c.gen, d.gen);
+  const e = tab();
+  assert.equal(await d.keep(other, 'first', writer(other)), true);
+  e.told();
+  assert.equal(await e.look(other, ['project/moga.json']), 'kept');
+  assert.equal(e.gen, d.gen);
+  // a tab with a generation that finds another tab's first one there merges onto it, without a new one
+  const f = tab();
+  f.gen = 'start:old';
+  assert.equal(await f.look(other), 'repaired');
+  assert.equal(await f.keep(other, 'repair', writer(other)), false);
+  assert.equal(f.gen, d.gen);
 });
 
 test('two tabs with no generation: the first to write one once storage has room tells, and the other keeps its edit', async () => {
@@ -345,9 +386,9 @@ test('two tabs with no generation: the first to write one once storage has room 
   const a = tab();
   const b = tab();
   // a mirrors an edit, and with room again writes the first generation and tells
-  assert.equal(a.due('kept', true), 'start');
-  assert.equal(await a.keep(root, 'start', writer(root)), true);
-  assert.ok(a.gen?.startsWith('start:'));
+  assert.equal(a.due('kept', true), 'first');
+  assert.equal(await a.keep(root, 'first', writer(root)), true);
+  assert.ok(a.gen?.startsWith('first:'), 'not a start: one, which would read as a fresh start on emptied storage');
   // b is told: nothing was emptied, so it takes a's generation rather than write its whole memory over a's edit
   b.told();
   assert.equal(await b.look(root, ['project/moga.json']), 'kept');

@@ -64,16 +64,18 @@ check(here, 'OpfsMirror', EXPECT, [
       // before: a tab that writes its memory over a third tab's fresh start keeps that start generation and tells
       // nobody; the other tab, with the same old generation, sees restarted too and writes its files over the first's
       StorageTabsAdopt: 'NoOverwrite violated',
-      // storage full at both tabs' starts (no generation): the first to write one once storage has room writes a start
+      // storage full at both tabs' starts (no generation): the first to write one once storage has room writes a first
       // generation and tells; the code takes it, and merges onto a repair one
       StorageTabsFull: 'pass',
-      // before (b140cb82f): the other tab reads that start generation as a fresh start and writes its older copies over
-      // the first tab's edit
+      // before (b140cb82f): the other tab reads that first generation as a fresh start and writes its older copies
+      // over the first tab's edit
       StorageTabsFullRestart: 'NoOverwrite violated',
-      // a known limit: storage full at both starts, then emptied, and a third tab starts afresh on it. A tab with no
-      // generation cannot tell that start generation from the one above, takes it, and never writes back the project
-      // only it holds
-      StorageTabsFullFresh: 'NoSilentLoss violated',
+      // storage full at both starts, then emptied, and a third tab starts afresh on it: its start generation (written
+      // only by a start that read storage empty) is a fresh start to a tab with none, which writes its memory over it
+      StorageTabsFullFresh: 'pass',
+      // before (6aa2bcb54): that first generation was a start one too, so a tab with none took every start one, the
+      // third tab's fresh start with them, and never wrote back the project only it holds
+      StorageTabsFullStart: 'NoSilentLoss violated',
     },
   },
 ]);

@@ -13,7 +13,7 @@ import { log } from '../../core/log.ts';
 import { exclusiveDir } from '../../ops/history.ts';
 import { agreed, alone, hear, merge, merges, ownOnly, remember, tell } from './tabs.ts';
 import { Local } from './local-copy.ts';
-import { removedFolders, SENTINEL, Sentinel, standIns, startAlone, writtenIn, type Seen } from './storage-loss.ts';
+import { removedFolders, SENTINEL, Sentinel, standIns, startAlone, writtenIn, type Seen, type Why } from './storage-loss.ts';
 import { liveEvict } from '../../ops/live-sync.ts';
 import { closeProject, idOf } from '../../ops/projects.ts';
 import { dirFor, removeOpfs, walk } from './opfs-dir.ts';
@@ -214,11 +214,12 @@ export async function boot(kept?: string | null): Promise<{ fresh: boolean }> {
     return { fresh: true };
   }
   // read, and the generation written, alone among the origin's tabs, as each mirror is (storage-loss.ts startAlone)
-  const any = await startAlone(
+  // a start: generation only on storage the start read empty (a fresh start), else first: (storage-loss.ts)
+  const { any } = await startAlone(
     alone,
     sentinel,
     () => readStart(root, kept),
-    () => keepSentinel(root, 'start'),
+    ({ empty }) => keepSentinel(root, empty ? 'start' : 'first'),
   );
   local.writing(false);
   // the start is done once moga.ts start has made its own writes (local.started)
@@ -226,15 +227,17 @@ export async function boot(kept?: string | null): Promise<{ fresh: boolean }> {
 }
 
 /** Reads the tab's folder at the start: the generation, each project's moga.json, the MOGA home; whether storage holds
- * the start project. */
-async function readStart(root: FileSystemDirectoryHandle, kept: string | null | undefined): Promise<boolean> {
+ * the start project (any), and whether it held no file at all (empty). */
+async function readStart(root: FileSystemDirectoryHandle, kept: string | null | undefined) {
   let any = false;
+  let empty = true;
   // the start project's moga.json, read now: a folder with files but without it (its write never finished, or it went
   // while the project's other files stayed) is still the start project, given a moga.json again, never a start that
   // fails on every load
   let meta = false;
   unloaded.clear();
   for await (const [rel, file, handle] of walk(root)) {
+    if (rel !== SENTINEL) empty = false;
     // a project's files wait in OPFS until it is opened (ensureProject); only its moga.json is read now, which is all
     // the start screen's list needs (its name, the package it came from)
     // a write the tab never finished is dropped now, a project's too: its folder may not be opened for a long time
@@ -266,12 +269,12 @@ async function readStart(root: FileSystemDirectoryHandle, kept: string | null | 
     if (any) log('warn', 'web.project.no-meta', { data: { dir: 'project' } });
     await seed(root);
   }
-  return any;
+  return { any, empty };
 }
 
 /** Makes sure the mirror's own file holds a generation this tab knows; a new one is told to the other tabs, which
  * look at storage at once. With no room, the next mirror tries again. */
-async function keepSentinel(root: FileSystemDirectoryHandle, why: 'start' | 'repair') {
+async function keepSentinel(root: FileSystemDirectoryHandle, why: Why) {
   try {
     const wrote = await sentinel.keep(root, why, (data) => writeOpfs(root, SENTINEL, data));
     if (writerBroken) sentinel.lost(why);
