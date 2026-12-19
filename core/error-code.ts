@@ -44,6 +44,9 @@ export const ERROR_CODES = {
   'camera/follow_written': ['camera'],
   'colour/breaks_delivery': ['display', 'view'],
   'colour/view_not_display': ['display', 'view'],
+  'extension/denied': ['name'],
+  'extension/stale': ['name'],
+  'extension/incompatible': ['name'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

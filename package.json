@@ -74,6 +74,7 @@
     "verify:project-link": "node formal/project-link/check.mjs",
     "verify:presence": "node formal/presence/check.mjs",
     "verify:access": "node formal/access/check.mjs",
+    "verify:extension": "node formal/extension/check.mjs",
     "verify:system": "node formal/system/check.mjs",
     "verify:lists": "node formal/lists/check.mjs",
     "verify:move": "node formal/move/check.mjs",
