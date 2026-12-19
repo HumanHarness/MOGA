@@ -732,7 +732,7 @@ export function ExportDialog() {
               <Text class="tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
                 {tr('export.summary', { n: count(), secs: seconds().toFixed(1), size: pixels(), fps: fpsLabel() })}
               </Text>
-              <If when={format() === 'mp4'}>
+              <If when={format() === 'mp4' && enc().sound !== 'none'}>
                 <Text class={note}>{WEB ? tr('export.codec_web') : tr('export.codec_desktop')}</Text>
               </If>
               <Text class={note}>{tr('export.snapshot_note')}</Text>
