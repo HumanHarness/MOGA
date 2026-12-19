@@ -11,7 +11,9 @@
 //! Everything a conversion depends on is in its [`Processor::fingerprint`]: the config's bytes, every file it
 //! uses, and the two spaces, so a cache keyed by it never serves a frame from a LUT that has since changed.
 
+mod builtin;
 mod config;
+mod fixed;
 mod input;
 mod luts;
 mod ops;
@@ -674,6 +676,26 @@ impl Config {
                     self.between(a, b, depth + 1, out)?;
                 }
             }
+            Transform::Builtin {
+                style,
+                inverse: inv,
+            } => {
+                let children = builtin::transforms(style).ok_or_else(|| {
+                    ops::unsupported(
+                        "a BuiltinTransform",
+                        &format!("has style {style:?}, which MOGA does not have"),
+                    )
+                })?;
+                let group = Transform::Group {
+                    children,
+                    inverse: *inv,
+                };
+                self.build(&group, inverse, depth + 1, out)?;
+            }
+            Transform::Fixed {
+                function,
+                inverse: inv,
+            } => out.push(Op::fixed(*function, inverse != *inv)),
             Transform::Unsupported { tag, why } => return Err(ops::unsupported(tag, why)),
         }
         Ok(())

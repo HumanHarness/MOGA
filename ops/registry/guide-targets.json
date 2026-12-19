@@ -16087,6 +16087,12 @@
       "file": "studio/features/timeline-units.tsx"
     },
     {
+      "id": "timeline-wave-**",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-wave.tsx"
+    },
+    {
       "id": "timeline-words-*",
       "panel": "timeline",
       "kind": "Text",
