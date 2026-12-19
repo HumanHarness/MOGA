@@ -44,8 +44,14 @@ const MF_VIDEO_PRIMARIES_DISPLAY_P3: i32 = 13;
 const TICKS: u64 = 10_000_000;
 const AUDIO_RATE: u32 = 48_000;
 const AUDIO_CHANNELS: u32 = 2;
-/// AAC at 192 kbps, as the ffmpeg path writes it (bytes a second)
-const AAC_BYTES: u32 = 24_000;
+/// What Media Foundation's AAC encoder takes as MF_MT_AUDIO_AVG_BYTES_PER_SECOND: 96, 128, 160 and 192 kbps.
+const AAC_BYTES: [u32; 4] = [12_000, 16_000, 20_000, 24_000];
+
+/// The rate of those nearest `kbps`, in bytes a second.
+fn aac_bytes(kbps: u32) -> u32 {
+    let want = kbps.saturating_mul(125);
+    *AAC_BYTES.iter().min_by_key(|b| b.abs_diff(want)).unwrap()
+}
 
 /// The encoder's quality (0 to 100) for an x264 CRF: the one whose VMAF equals libx264's at that CRF. Fitted on
 /// BEAR-PC (RTX 3090, NVIDIA's H.264 MFT) over engine/fixture/source/film.tsx and a film of cuts, each against its own
@@ -235,7 +241,7 @@ impl MediaFoundation {
             };
             let encoder = encoder_of(&writer, stream)?;
             let sound = match &s.sound {
-                Some(file) => Some(Sound::open(&writer, file)?),
+                Some(file) => Some(Sound::open(&writer, file, s.audio_kbps)?),
                 None => None,
             };
             writer.BeginWriting().map_err(mf("starting the file"))?;
@@ -338,8 +344,9 @@ fn string(attrs: &IMFAttributes, key: &GUID) -> Option<String> {
 }
 
 impl Sound {
-    /// The sound's first audio track as 16-bit PCM, 48 kHz stereo, and an AAC stream for it in `writer`.
-    fn open(writer: &IMFSinkWriter, file: &Path) -> Result<Self, String> {
+    /// The sound's first audio track as 16-bit PCM, 48 kHz stereo (the AAC encoder takes no other), and an AAC stream
+    /// for it in `writer` at about `kbps`.
+    fn open(writer: &IMFSinkWriter, file: &Path, kbps: u32) -> Result<Self, String> {
         let first = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
         unsafe {
             let path = crate::media::windows::plain(file);
@@ -367,7 +374,7 @@ impl Sound {
                 t.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
                 t.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, AUDIO_RATE)?;
                 t.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, AUDIO_CHANNELS)?;
-                t.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, AAC_BYTES)?;
+                t.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, aac_bytes(kbps))?;
                 t.SetUINT32(&MF_MT_AAC_PAYLOAD_TYPE, 0)
             })?;
             let stream = writer.AddStream(&aac).map_err(mf("the sound's stream"))?;
