@@ -422,6 +422,7 @@ test/tsx-new.test.ts
 test/tsx-nodes.test.ts
 test/tsx-notes.test.ts
 test/tsx-open.test.ts
+test/tsx-ops-entries.test.ts
 test/tsx-ops-monkey.test.ts
 test/tsx-paste.test.ts
 test/tsx-project-rules.test.ts

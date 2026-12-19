@@ -86,6 +86,9 @@ export function forgetMemos(dir: string): void {
   for (const c of CACHES) for (const [k, e] of c) if ([...e.files.keys()].some((f) => path.resolve(f).startsWith(inside))) c.delete(k);
 }
 
+/** How many values are kept now, over every cache: what a project closed must not leave behind (tests count it). */
+export const memoEntries = (): number => CACHES.reduce((n, c) => n + c.size, 0);
+
 /** Forget every kept value (tests that rewrite a file within the same instant). */
 export function clearMemos(): void {
   for (const c of CACHES) c.clear();
