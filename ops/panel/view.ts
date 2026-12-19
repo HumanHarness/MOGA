@@ -10,14 +10,17 @@ import { MANIFEST_FILE, readManifest, type ExtensionManifest } from '../../core/
 import type { PanelNotice } from '../../core/panel-rpc.ts';
 import type { ViewLoad, ViewReply, ViewShown } from '../../core/view-rpc.ts';
 import type { Context } from '../context.ts';
-import { openLease } from '../extension-access.ts';
+import { holds, openLease } from '../extension-access.ts';
 import type { Lease } from '../extension-lease.ts';
 import { dataDir, filesHash, installedFiles, installExtension, projectKey, readFolder, standing } from '../extensions.ts';
 import { runAsExtension } from '../operation.ts';
 import { buildView } from './build.ts';
+import { answer, type Asked } from './fetch.ts';
 import { followFolder, onPanelChanged } from './live.ts';
 
 /** The most one view's code may keep in memory, and how long one call into it may take. */
+/** What @moga/extension's `fetch` asks for: no operation, so no extension names it among them. */
+const FETCH = 'fetch';
 const MEMORY_MB = 128;
 const CALL_MS = 100;
 
@@ -121,12 +124,11 @@ class View {
     const entry = manifest.contributes.views.find((v) => v.id === this.view);
     if (manifest.id !== this.extension || !entry) throw new Error(`${this.extension} has no view "${this.view}"`);
     const code = await buildView(files, entry.entry);
-    const { network } = manifest.grants;
     const load: ViewLoad = {
       n: ++this.#n,
       app: 'app.moga.extension.' + this.extension.replace(/^@/, '').replace('/', '.'),
       code,
-      capabilities: { host: ['moga'], ...(network.length ? { network: { hosts: network } } : {}) },
+      capabilities: { host: ['moga'] },
       dataDir: dataDir(this.extension),
       memoryMb: MEMORY_MB,
       callMs: CALL_MS,
@@ -226,6 +228,11 @@ class View {
   async call(ctx: Context, n: number, operation: string, input: unknown): Promise<{ value: unknown }> {
     await this.#turn;
     if (this.#stopped || this.#runs?.load.n !== n) throw new Error('This version of the view no longer runs.');
-    return { value: await runAsExtension(this.#lease, operation, input ?? {}, ctx) };
+    const lease = this.#lease;
+    if (operation !== FETCH) return { value: await runAsExtension(lease, operation, input ?? {}, ctx) };
+    holds(lease);
+    const value = await answer(lease.hosts, (input ?? {}) as Asked, ctx.signal ? AbortSignal.any([ctx.signal, lease.signal]) : lease.signal);
+    holds(lease);
+    return { value };
   }
 }

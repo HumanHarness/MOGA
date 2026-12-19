@@ -32,7 +32,7 @@ alone. A file someone else changed during the gesture is left as they made it.
 ## What a view is
 
 `contributes.views` names a `.tsx` file whose default export is an [NSH](https://github.com/HumanHarness/nsh) component. It
-imports `nsh` (views, text, `Canvas`, `Shader`, signals, `Storage`, `fetch`), `nsh/base` (the ready-made controls) and
+imports `nsh` (views, text, `Canvas`, `Shader`, signals, `Storage`), `nsh/base` (the ready-made controls) and
 `@moga/extension` ([core/view-sdk.ts](../../core/view-sdk.ts)):
 
 ```tsx
@@ -54,7 +54,10 @@ export default function Tilt() {
 - `call(operation, input)` runs an operation that `grants.operations` names. Unlike a panel, a view may write any attribute
   of any element in the project's compositions. Each call is one edit with its own undo.
 - `grants.network` lists the hosts it may reach: `["api.example.com", "*.example.com", "localhost"]`. The person sees them as
-  they accept the extension. Without the list it reaches none.
+  they accept the extension. Without the list it reaches none. `fetch(url, { method, headers, body })` of `@moga/extension`
+  asks one, and answers `status`, `text()`, `json()` and, for a picture, `dataUrl()`. MOGA sends the request, so NSH's own
+  `fetch` reaches nothing. A redirect is answered, not followed. MOGA's own server refuses an extension, also on
+  `localhost`.
 - The Studio's colours are there as classes (`bg-primary`, `text-foreground`).
 
 It runs inside the Studio in a QuickJS of its own, with 128 MB of memory and 100 ms for each event, and no access to files or

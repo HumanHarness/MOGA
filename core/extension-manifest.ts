@@ -46,6 +46,13 @@ const RANGE = new RegExp(`^>=(${PLAIN}) <(${PLAIN})$`);
 const LATER = ['operations', 'components', 'nodes', 'skills'];
 const HOST = /^(?:\*\.)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/;
 
+/** Whether an http or https address is on one of these hosts. */
+export function reachesHost(hosts: readonly string[], url: string): boolean {
+  const to = URL.canParse(url) ? new URL(url) : null;
+  if (!to || !/^https?:$/.test(to.protocol) || to.username || to.password) return false;
+  return hosts.some((h) => (h.startsWith('*.') ? to.hostname.endsWith(h.slice(1)) : to.hostname === h));
+}
+
 const bad = (why: string) => new Error(`${MANIFEST_FILE}: ${why}`);
 type Fields = Record<string, unknown>;
 
