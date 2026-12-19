@@ -4340,6 +4340,9 @@ const TEXT: &[Spec] = &[
     // its glyphs outlined (CSS -webkit-text-stroke); color="transparent" leaves them hollow
     paint("stroke"),
     p("strokeWidth", Type::Number, true, Some((0.0, 1e3))),
+    // the outline behind all its words, so only the half outside them shows and thin strokes keep their colour (CSS
+    // paint-order: stroke): a caption's edge
+    p("strokeBehind", Type::Bool, false, None),
     // a unit shown as another character: `unitGlyph` k ≥ 0 shows glyphs[k] in its place (a decode's scramble), -1 its
     // own character, -2 nothing
     p("glyphs", Type::String, false, None),
@@ -13834,6 +13837,7 @@ impl Node {
                 } else {
                     *kw0
                 },
+                stroke_behind: self.bool("strokeBehind"),
                 glyphs: None,
                 mark_line: None,
                 unit_origin_y: None,
@@ -13892,6 +13896,7 @@ impl Node {
             tabular: self.bool("tabular"),
             stroke: self.color("stroke", t),
             stroke_width: self.num("strokeWidth", t, 1.0).max(0.0),
+            stroke_behind: self.bool("strokeBehind"),
             glyphs: self.str("glyphs").filter(|g| !g.is_empty()),
             mark_line: self
                 .prop("markLine")
