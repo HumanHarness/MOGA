@@ -168,4 +168,55 @@ mod tests {
         end_with_returns(&mut module);
         assert!(ends_in_zero(function(&module, "curve_formula")));
     }
+    /// Random bodies of nested `if`s, `switch`es and `return`s, every path returning as WGSL requires: each
+    /// stays valid with its returns added, ends in a return FXC sees, and is left alone when it already did.
+    #[test]
+    fn random_bodies_all_end_in_a_return_fxc_sees() {
+        let mut seed = 0x2262_u64;
+        let mut next = move |n: u64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) % n
+        };
+        // a block whose every path returns
+        fn body(depth: u32, next: &mut dyn FnMut(u64) -> u64, out: &mut String) {
+            let pick = if depth == 0 { 0 } else { next(4) };
+            match pick {
+                0 => out.push_str(&format!("return {}.0;", next(9))),
+                1 => {
+                    out.push_str("if i > 1u { ");
+                    body(depth - 1, next, out);
+                    out.push_str(" } else { ");
+                    body(depth - 1, next, out);
+                    out.push_str(" }");
+                }
+                2 => {
+                    out.push_str("switch i { case 0u: { ");
+                    body(depth - 1, next, out);
+                    out.push_str(" } default: { ");
+                    body(depth - 1, next, out);
+                    out.push_str(" } }");
+                }
+                _ => {
+                    out.push_str("if i == 2u { return 2.0; } { ");
+                    body(depth - 1, next, out);
+                    out.push_str(" }");
+                }
+            }
+        }
+        for case in 0..500 {
+            let mut text = String::from("fn f(i: u32) -> f32 { ");
+            body(1 + (case % 4), &mut next, &mut text);
+            text.push_str(" }");
+            let mut module = naga::front::wgsl::parse_str(&text).unwrap();
+            let before = function(&module, "f").body.len();
+            let already = returns(&function(&module, "f").body);
+            end_with_returns(&mut module);
+            checked(&module);
+            let f = function(&module, "f");
+            assert!(returns(&f.body), "{text}");
+            assert_eq!(f.body.len(), before + usize::from(!already), "{text}");
+        }
+    }
 }
