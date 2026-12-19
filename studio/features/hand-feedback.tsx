@@ -149,24 +149,12 @@ export function Batch(props: { start?: 'kept' | 'handed'; done?: () => void; tes
               on its hint */}
           <If when={chatOn()}>
             <View tooltip={<Hint>{tr('feedback.chat_hint')}</Hint>}>
-              <Button
-                label={tr('feedback.to_chat')}
-                icon="agent-spark"
-                variant="tonal"
-                onPress={() => hand('chat')}
-                testID="batch-to-chat"
-              />
+              <Button label={tr('feedback.to_chat')} icon="agent-spark" variant="tonal" onPress={() => hand('chat')} testID="batch-to-chat" />
             </View>
           </If>
           {/* Agents outside MOGA, the one waiting or else the inbox */}
           <View tooltip={<Hint>{waiting() ? tr('feedback.to_mcp_hint', { who: waiter() }) : tr('feedback.to_inbox_hint')}</Hint>} testID="batch-leave-hint">
-            <Button
-              label={tr('feedback.outside')}
-              icon="plug"
-              variant="filled"
-              onPress={() => hand('agents')}
-              testID="batch-send-all"
-            />
+            <Button label={tr('feedback.outside')} icon="plug" variant="filled" onPress={() => hand('agents')} testID="batch-send-all" />
           </View>
         </View>
       </If>
