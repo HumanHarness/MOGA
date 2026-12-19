@@ -43,7 +43,9 @@
 \* "keep" (the code now, storage-loss.ts look): a start one is taken, a
 \* repair one merged onto. NoOverwrite counts edits from the start, until
 \* storage is emptied (then from there on, as with a generation).
-\* Not modelled: refused writes and the first start (StorageLoss.tla).
+\* Not modelled: refused writes (StorageLoss.tla; a write-back's generation
+\* storage refused stays owed, storage-loss.ts due, test/web-local-copy) and
+\* the first start.
 EXTENDS Integers
 CONSTANT Code, Tells, Restart, NoGen
 Tabs == {"a", "b"}
@@ -98,7 +100,7 @@ Mirror(t) ==
                    ELSE disk[f]
          d2 == [f \in Files |-> IF f \in go THEN val(f) ELSE disk[f]]
          \* a write-back's generation, or a first one (start) once storage has
-         \* room (store.ts flush)
+         \* room (storage-loss.ts due)
          first == none /\ ~stale /\ sent = 0 /\ touched[t] # {}
          fresh == (stale /\ (sent = 0 \/ (over /\ Restart = "renew"))) \/ first
      IN /\ disk' = d2

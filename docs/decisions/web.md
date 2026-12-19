@@ -231,7 +231,8 @@ emptied. Told of a `repair:` generation, it writes its memory back as a tab with
 written that file back), so it writes back the projects only it holds. Told of a `start:` generation, it takes it: the
 first tab to write one once storage has room writes a `start:` generation too, with nothing emptied, and taken for a
 fresh start, the other tab's older copies would win over that tab's edits (`StorageTabsFull`; the code before in
-`StorageTabsFullRestart`). A project only in storage then (not opened in this tab) is lost and said, as maybe still open in another tab of
+`StorageTabsFullRestart`). A write-back's new generation that storage refuses stays owed: the next mirror writes a new
+one again rather than taking a `start:` generation it finds there. A project only in storage then (not opened in this tab) is lost and said, as maybe still open in another tab of
 this site, which writes it back (this tab cannot know which; the notice says so, and the project leaves the list of
 lost ones if one does). A media file whose bytes the tab read from storage is read again where another tab wrote it
 back, left in the cloud where its live-synced project's room has its very bytes (as the storage budget leaves one), and

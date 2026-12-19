@@ -46,6 +46,10 @@ export class Sentinel {
     this.fresh = fresh;
   }
 
+  /** A new generation this tab is to write (its write-back's), which storage refused: the next mirror writes one again,
+   * never taking a start: generation there (which would leave the tabs with nothing agreed to merge from). */
+  private owed = false;
+
   /** Another tab told it wrote a new generation (store.ts hear): the next look reads it even with none of its own. */
   told() {
     this.heard = true;
@@ -86,12 +90,34 @@ export class Sentinel {
     const now = await text(root, SENTINEL);
     if (now && !(why === 'repair' && now.startsWith('start:') && now !== this.gen)) {
       this.gen = now;
+      this.owed = false;
       return false;
     }
     const gen = `${why}:${this.fresh()}`;
-    await write(new TextEncoder().encode(gen));
+    try {
+      await write(new TextEncoder().encode(gen));
+    } catch (err) {
+      this.lost(why);
+      throw err;
+    }
     this.gen = gen;
+    this.owed = false;
     return true;
+  }
+
+  /** The generation `why` wrote did not reach storage (refused, or the browser cannot write there): this tab has none,
+   * and a write-back's stays owed. */
+  lost(why: 'start' | 'repair') {
+    this.gen = null;
+    if (why === 'repair') this.owed = true;
+  }
+
+  /** After a mirror that found `seen` and wrote files (`wrote`): the generation to write (keep), or null for none. A
+   * write-back writes a new one, and so does a mirror after one whose generation storage refused; a tab with none
+   * writes its first once a write of its lands. */
+  due(seen: Seen, wrote: boolean): 'start' | 'repair' | null {
+    if (seen !== 'kept' || this.owed) return 'repair';
+    return !this.gen && wrote ? 'start' : null;
   }
 }
 

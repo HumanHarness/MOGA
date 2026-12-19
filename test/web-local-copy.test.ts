@@ -345,14 +345,42 @@ test('two tabs with no generation: the first to write one once storage has room 
   const a = tab();
   const b = tab();
   // a mirrors an edit, and with room again writes the first generation and tells
+  assert.equal(a.due('kept', true), 'start');
   assert.equal(await a.keep(root, 'start', writer(root)), true);
   assert.ok(a.gen?.startsWith('start:'));
   // b is told: nothing was emptied, so it takes a's generation rather than write its whole memory over a's edit
   b.told();
   assert.equal(await b.look(root, ['project/moga.json']), 'kept');
   assert.equal(b.gen, a.gen);
+  assert.equal(b.due('kept', false), null, 'nothing to write back');
   // so a never sees a write-back to merge its edit onto (which, with nothing agreed, would keep b's older copy)
   assert.equal(await a.look(root, ['project/moga.json']), 'kept');
+});
+
+test('a write-back whose new generation storage refused writes a new one at the next mirror, never taking the fresh start', async () => {
+  let { top, root } = await folder();
+  const a = tab();
+  await a.keep(root, 'start', writer(root));
+  top.empty();
+  root = (await top.getDirectoryHandle('moga', { create: true })) as unknown as FileSystemDirectoryHandle;
+  const c = tab();
+  await c.keep(root, 'start', writer(root));
+  assert.equal(await a.look(root), 'restarted');
+  assert.equal(a.due('restarted', true), 'repair');
+  const refuse = async () => {
+    throw new DOMException('the origin would exceed its storage quota', 'QuotaExceededError');
+  };
+  await assert.rejects(a.keep(root, 'repair', refuse));
+  assert.equal(a.gen, null);
+  // the next mirror: its files are written; the generation it owes is still a new one of its own
+  assert.equal(await a.look(root), 'kept');
+  assert.equal(a.due('kept', true), 'repair');
+  assert.equal(await a.keep(root, 'repair', writer(root)), true);
+  assert.match(String(a.gen), /^repair:/);
+  assert.notEqual(a.gen, c.gen);
+  assert.equal(a.due('kept', true), null, 'written: owed no more');
+  // the tab that started afresh merges onto it
+  assert.equal(await c.look(root), 'repaired');
 });
 
 test('projects lost under the open tab may be open in another tab: said as such, and taken back when one writes them', () => {

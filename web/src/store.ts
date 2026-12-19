@@ -274,10 +274,10 @@ async function readStart(root: FileSystemDirectoryHandle, kept: string | null | 
 async function keepSentinel(root: FileSystemDirectoryHandle, why: 'start' | 'repair') {
   try {
     const wrote = await sentinel.keep(root, why, (data) => writeOpfs(root, SENTINEL, data));
-    if (writerBroken) sentinel.gen = null;
+    if (writerBroken) sentinel.lost(why);
     else if (wrote) tell([`${ROOT}/${SENTINEL}`]);
   } catch {
-    sentinel.gen = null;
+    // keep let go of the generation (storage-loss.ts lost)
   }
 }
 /** What this tab knows storage holds, for a look at storage before the mirror's own file was ever written: the start
@@ -478,7 +478,7 @@ async function mirror(): Promise<void> {
   // the next mirror does not take it for emptied again
   const seen = await sentinel.look(root, known());
   if (seen !== 'kept') paths = order([...new Set([...paths, ...(await emptiedUnder(root, seen))])]);
-  if (!paths.length && seen === 'kept') return;
+  if (!paths.length && !sentinel.due(seen, false)) return;
   const told: string[] = [];
   const mergedHere = new Map<string, Take>();
   for (const p of paths) {
@@ -541,7 +541,8 @@ async function mirror(): Promise<void> {
       }
     }
   }
-  if (seen !== 'kept' || (!sentinel.gen && told.length)) await keepSentinel(root, seen === 'kept' ? 'start' : 'repair');
+  const why = sentinel.due(seen, told.length > 0);
+  if (why) await keepSentinel(root, why);
   tell(told);
   local.mirrored(told);
   if (mergedHere.size) void intoMemory(mergedHere);
