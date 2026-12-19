@@ -184,7 +184,7 @@ function Turn(props: { label: string; value: number; min: number; max: number; s
 }
 /** Looks the element up each time another is picked, or the Studio says where it is again. */
 function Follow(props: { path: string | null; element: string | null }) {
-  void find(props.path, props.element);
+  void Promise.resolve().then(() => find(props.path, props.element));
   return <View class="absolute" />;
 }
 

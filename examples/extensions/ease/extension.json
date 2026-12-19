@@ -1,0 +1,10 @@
+{
+  "manifest": 1,
+  "id": "@local/ease",
+  "version": "1.0.0",
+  "title": "Ease",
+  "moga": ">=0.3.0 <1.0.0",
+  "sdk": 1,
+  "contributes": { "views": [{ "id": "ease", "title": "Ease", "entry": "view.tsx" }] },
+  "grants": { "operations": ["read_tsx", "set_tsx_attrs"] }
+}

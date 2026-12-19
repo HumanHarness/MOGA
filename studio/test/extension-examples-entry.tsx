@@ -20,6 +20,12 @@ keymap.bind(
       open('extension:@local/handheld/handheld');
     },
     f8: () => open('extension:@local/aurora/aurora'),
+    f10: step('eased'),
+    f11: step('one'),
+    f5: () => {
+      pickTsx({ kind: 'layer', layer: 'words' });
+      open('extension:@local/ease/ease');
+    },
     f9: () => pickTsx({ kind: 'layer', layer: 'aurora' }),
   },
   { when: 'always' },

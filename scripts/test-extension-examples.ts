@@ -22,12 +22,13 @@ const film = path.join(dir, 'compositions/gust.tsx');
 const original = `export default (
   <Composition id="gust" width={960} height={540} fps={30} duration={4} background="#101018">
     <Camera id="lens" x={480} y={270} roll={0} />
-    <Text id="words" x={480} y={400} text="Northern lights" size={64} color="#ffffff" />
+    <Text id="words" x={480} y={[{ at: 0, value: 420 }, { at: 1, value: 360, ease: "out" }, { at: 3, value: 400 }]} text="Northern lights" size={64} color="#ffffff" />
   </Composition>
 );
 `;
 const read = () => fs.readFileSync(film, 'utf8');
 const lens = () => /<Camera[^>]*>/.exec(read())![0];
+const words = () => /<Text[^>]*>/.exec(read())![0];
 const steps: Record<string, () => void> = {
   swayed: () => {
     for (const attr of ['x', 'y', 'roll']) assert.match(lens(), new RegExp(`\\b${attr}=\\{\\[`), `${attr} is keyframes`);
@@ -38,12 +39,22 @@ const steps: Record<string, () => void> = {
     assert.match(read(), /uLow="#ff5fd2"/, 'the selected one is adjusted');
     fs.writeFileSync(film, original);
   },
+  eased: () => {
+    assert.match(words(), /value: 360, ease: \[0\.34, 1\.56, 0\.64, 1\]/, 'the ready curve is on the first segment');
+    assert.match(words(), /value: 400, ease: \[0\.34, 1\.56, 0\.64, 1\]/, 'and on the second');
+  },
+  one: () => {
+    assert.match(words(), /value: 360, ease: \[0\.34, 1\.56, 0\.64, 1\]/, 'the first segment keeps its curve');
+    assert.match(words(), /value: 400, ease: \[/);
+    assert.doesNotMatch(words(), /value: 400, ease: \[0\.34, 1\.56/, 'the second has the dragged one');
+    fs.writeFileSync(film, original);
+  },
 };
 
 try {
   fs.writeFileSync(film, original);
   fs.mkdirSync(path.join(REPO, 'out/studio-nsh'), { recursive: true });
-  for (const name of ['handheld', 'aurora']) {
+  for (const name of ['handheld', 'aurora', 'ease']) {
     const folder = path.join(REPO, 'examples/extensions', name);
     const { id, grants } = readManifest(fs.readFileSync(path.join(folder, MANIFEST_FILE), 'utf8'));
     await registry.run('install_extension', { path: folder }, ctx);
@@ -75,7 +86,7 @@ try {
     const theme = Object.keys(steps);
     assert.deepEqual(done, [...theme, ...theme], 'every step of both themes was asked for and passed');
     assert.equal(status, 0);
-    console.log('The camera swayed and stood still again, the aurora was added and adjusted, in both themes.');
+    console.log('The camera swayed and stood still again, the aurora was added and adjusted, curves went onto keyframes, in both themes.');
   } finally {
     server.closeAllConnections();
     server.close();
