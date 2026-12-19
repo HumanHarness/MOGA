@@ -500,8 +500,11 @@ impl Painter {
         }
     }
 
-    /// Paints for `gpu`: a steady element whose layer it keeps is not painted ([`gpu::Renderer::kept_layers`]).
+    /// Paints for `gpu`: a steady element whose layer it keeps is not painted ([`gpu::Renderer::kept_layers`]), and
+    /// steady elements sampled on this thread from now on keep their items in its ledger.
     pub fn draws_with(&mut self, gpu: &gpu::Renderer) {
+        // steady elements are sampled on this thread, into the renderer's ledger
+        format::set_steady_account(Some(gpu.steady_room()));
         let kept = gpu.kept_layers();
         if self
             .kept_layers

@@ -10,6 +10,7 @@
 //! Which elements are steady is decided from the document alone, never from what is cached, so a frame drawn from
 //! kept layers and the same frame drawn afresh (an export) are the same pixels.
 
+use std::any::Any;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -19,14 +20,29 @@ use crate::scene::Item;
 /// Raise when what a steady key covers changes.
 const VERSION: &str = "moga-steady-1";
 
-/// Steady elements' items kept at most; past it the oldest go (a composition edited for a long session keeps adding
-/// keys of versions no longer drawn).
-const KEEP: usize = 1024;
+/// Where the items kept take their memory from. The format crate sizes nothing itself: the engine hands the thread that
+/// samples an account over its memory ledger before each frame it paints (`engine/src/layer_cache.rs`); a thread
+/// without one keeps nothing and samples every steady element each time it is drawn.
+pub trait Account: Send + Sync {
+    /// Room for `bytes` more, held while what this returns lives; None when there is none.
+    fn take(&self, bytes: u64) -> Option<Box<dyn Any + Send>>;
+    /// Whether what is held is past what the account lets it hold, so the oldest must go.
+    fn over(&self) -> bool;
+}
 
-/// The items of each steady element sampled so far, by key, with when each was last handed out; and the clock.
-type Sampled = (u64, HashMap<u128, (Arc<[Item]>, u64)>);
+/// Sets the account this thread keeps steady elements' items in; None keeps none.
+pub fn set_account(account: Option<Arc<dyn Account>>) {
+    ACCOUNT.with(|a| *a.borrow_mut() = account);
+}
+
+/// The items of a steady element kept, when it was last handed out and the room it holds.
+type Kept = (Arc<[Item]>, u64, Box<dyn Any + Send>);
+
+/// The items of each steady element sampled so far, by key; and the clock.
+type Sampled = (u64, HashMap<u128, Kept>);
 
 thread_local! {
+    static ACCOUNT: std::cell::RefCell<Option<Arc<dyn Account>>> = const { std::cell::RefCell::new(None) };
     static SAMPLED: std::cell::RefCell<Sampled> = Default::default();
     /// while a composition's own elements are drawn: what every frame of it shares, in each steady key
     static FRAME: std::cell::Cell<Option<u128>> = const { std::cell::Cell::new(None) };
@@ -118,7 +134,7 @@ pub(super) fn found(key: u128) -> Option<Item> {
     SAMPLED.with(|s| {
         let (clock, kept) = &mut *s.borrow_mut();
         *clock += 1;
-        kept.get_mut(&key).map(|(items, last)| {
+        kept.get_mut(&key).map(|(items, last, _)| {
             *last = *clock;
             Item::Steady {
                 key,
@@ -128,21 +144,58 @@ pub(super) fn found(key: u128) -> Option<Item> {
     })
 }
 
-/// The steady element of `key`, sampled now as `items`: kept to be handed out again.
+/// The steady element of `key`, sampled now as `items`: kept to be handed out again when the account has room, the
+/// longest unused going first to make it.
 pub(super) fn keep(key: u128, items: Vec<Item>) -> Item {
     let items: Arc<[Item]> = items.into();
-    SAMPLED.with(|s| {
-        let (clock, kept) = &mut *s.borrow_mut();
-        if kept.len() >= KEEP {
-            // the half handed out longest ago
-            let mut last: Vec<u64> = kept.values().map(|(_, l)| *l).collect();
-            last.sort_unstable();
-            let cut = last[last.len() / 2];
-            kept.retain(|_, (_, l)| *l > cut);
-        }
-        kept.insert(key, (items.clone(), *clock));
-    });
+    let account = ACCOUNT.with(|a| a.borrow().clone());
+    if let Some(account) = account {
+        let bytes = held(&items);
+        SAMPLED.with(|s| {
+            let (clock, kept) = &mut *s.borrow_mut();
+            let mut room = account.take(bytes);
+            while room.is_none() && !kept.is_empty() {
+                drop_oldest(kept);
+                room = account.take(bytes);
+            }
+            if let Some(room) = room {
+                kept.insert(key, (items.clone(), *clock, room));
+            }
+            // the ledger fills from elsewhere too (layers, frames): give back while past it
+            while account.over() && !kept.is_empty() {
+                drop_oldest(kept);
+            }
+        });
+    }
     Item::Steady { key, items }
+}
+
+fn drop_oldest(kept: &mut HashMap<u128, Kept>) {
+    if let Some(&key) = kept
+        .iter()
+        .min_by_key(|(_, (_, last, _))| *last)
+        .map(|(k, _)| k)
+    {
+        kept.remove(&key);
+    }
+}
+
+/// About the memory `items` hold: their size as serialized, which follows what they hold on the heap (paths' points,
+/// text, colour stops) as well as the items themselves, at a cost paid only when an element is first sampled.
+fn held(items: &[Item]) -> u64 {
+    struct Count(u64);
+    impl std::io::Write for Count {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0 += buf.len() as u64;
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut count = Count(0);
+    let _ = serde_json::to_writer(&mut count, items);
+    count.0 + std::mem::size_of_val(items) as u64
 }
 
 /// Lets go of every steady element's items (a test that counts samples; a host that wants the memory back).
@@ -308,7 +361,38 @@ mod tests {
         }
     }
 
+    thread_local! {
+        /// this test thread's room for kept items (None: no end) and what they hold of it
+        static ROOM: std::cell::Cell<(Option<u64>, u64)> = const { std::cell::Cell::new((None, 0)) };
+    }
+
+    /// An account with each test thread's own room, so tests that run at once do not share it.
+    struct Room;
+
+    struct Held(u64);
+
+    impl Drop for Held {
+        fn drop(&mut self) {
+            ROOM.with(|r| r.set((r.get().0, r.get().1 - self.0)));
+        }
+    }
+
+    impl super::Account for Room {
+        fn take(&self, bytes: u64) -> Option<Box<dyn std::any::Any + Send>> {
+            let (limit, held) = ROOM.with(|r| r.get());
+            if limit.is_some_and(|l| held + bytes > l) {
+                return None;
+            }
+            ROOM.with(|r| r.set((limit, held + bytes)));
+            Some(Box::new(Held(bytes)))
+        }
+        fn over(&self) -> bool {
+            ROOM.with(|r| r.get().0.is_some_and(|l| r.get().1 > l))
+        }
+    }
+
     fn comp(body: &str) -> Comp {
+        super::set_account(Some(Arc::new(Room)));
         let src = format!(
             r###"export default (
   <Composition id="c" width={{320}} height={{180}} fps={{30}} duration={{2}} background="#ffffff">
@@ -443,5 +527,44 @@ mod tests {
             steady(&c.frame_shown_lay(0.0, &[], &["two"], &mut lay).items).len(),
             1
         );
+    }
+
+    #[test]
+    fn items_are_kept_only_in_the_room_the_account_gives() {
+        super::forget();
+        let c = comp(STILL);
+        let mut lay = Flat(0);
+        let a = c.frame_lay(0.0, &mut lay);
+        let held = ROOM.with(|r| r.get().1);
+        assert!(held > 0);
+        // no room for it: sampled again each frame, the same items, and nothing held
+        super::forget();
+        ROOM.with(|r| r.set((Some(held - 1), 0)));
+        let b = c.frame_lay(0.0, &mut lay);
+        let again = c.frame_lay(1.0, &mut lay);
+        assert!(!Arc::ptr_eq(
+            &steady(&b.items)[0].1,
+            &steady(&again.items)[0].1
+        ));
+        assert_eq!(flat(&a.items), flat(&b.items));
+        assert_eq!(ROOM.with(|r| r.get().1), 0);
+        // room for one: a second element's items push out the first's
+        ROOM.with(|r| r.set((Some(held), 0)));
+        let one = c.frame_lay(0.0, &mut lay);
+        let still = c.frame_lay(1.0, &mut lay);
+        assert!(Arc::ptr_eq(
+            &steady(&one.items)[0].1,
+            &steady(&still.items)[0].1
+        ));
+        let other = comp(&STILL.replace("#6750a4", "#100000"));
+        other.frame_lay(0.0, &mut lay);
+        assert!(ROOM.with(|r| r.get().1) <= held);
+        let after = c.frame_lay(0.0, &mut lay);
+        assert!(!Arc::ptr_eq(
+            &steady(&one.items)[0].1,
+            &steady(&after.items)[0].1
+        ));
+        ROOM.with(|r| r.set((None, 0)));
+        super::forget();
     }
 }

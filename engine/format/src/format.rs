@@ -597,6 +597,7 @@ mod steady;
 mod text_marks;
 mod viewpoint;
 pub use steady::forget as forget_steady;
+pub use steady::{Account as SteadyAccount, set_account as set_steady_account};
 pub use viewpoint::{CameraPoses, Pose, Poses, Viewpoint};
 
 impl Compiler<'_, '_> {

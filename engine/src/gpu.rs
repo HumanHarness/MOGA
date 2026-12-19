@@ -703,6 +703,11 @@ impl Renderer {
         self.layer_cache.keys.clone()
     }
 
+    /// The room steady elements' sampled items take in this renderer's ledger.
+    pub(crate) fn steady_room(&self) -> std::sync::Arc<crate::layer_cache::SteadyRoom> {
+        self.layer_cache.steady.clone()
+    }
+
     /// How the layer cache has done since the renderer was made.
     pub fn layer_stats(&self) -> crate::layer_cache::LayerStats {
         self.layer_cache.stats

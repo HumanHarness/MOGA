@@ -15,7 +15,8 @@
 //!
 //! What the layers keep is charged to the memory ledger as [`Class::Layers`], below the frame cache: past the budget
 //! they give back first, least recently drawn first, and a layer that finds no room is drawn like any other and not
-//! kept.
+//! kept. Steady elements' sampled items are kept in the same class ([`SteadyRoom`]), so the format crate sizes nothing
+//! itself.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -116,12 +117,15 @@ pub(crate) struct Layers {
     kept: HashMap<u128, Kept>,
     pub keys: Arc<KeptKeys>,
     ledger: Arc<Ledger>,
+    /// the room steady elements' items take, handed to the thread that samples by [`crate::Painter::draws_with`]
+    pub steady: Arc<SteadyRoom>,
     pub stats: LayerStats,
 }
 
 impl Layers {
     pub fn new(ledger: Arc<Ledger>) -> Self {
         Self {
+            steady: Arc::new(SteadyRoom(ledger.clone())),
             kept: HashMap::new(),
             keys: Arc::default(),
             ledger,
@@ -131,6 +135,7 @@ impl Layers {
 
     pub fn set_ledger(&mut self, ledger: Arc<Ledger>) {
         self.clear();
+        self.steady = Arc::new(SteadyRoom(ledger.clone()));
         self.ledger = ledger;
     }
 
@@ -231,6 +236,21 @@ fn bytes(size: [u32; 2]) -> u64 {
 fn limit(ledger: &Ledger) -> u64 {
     let budget = ledger.budget();
     budget - budget / crate::frame_cache::HEADROOM
+}
+
+/// The room steady elements' sampled items take in the ledger: the layers' class and limit, so the items give way as
+/// the layers do and never take what the frame cache leaves.
+pub(crate) struct SteadyRoom(Arc<Ledger>);
+
+impl crate::format::SteadyAccount for SteadyRoom {
+    fn take(&self, bytes: u64) -> Option<Box<dyn std::any::Any + Send>> {
+        (self.0.used() + bytes <= limit(&self.0))
+            .then(|| Box::new(self.0.charge(Class::Layers, bytes)) as _)
+    }
+
+    fn over(&self) -> bool {
+        self.0.used() > limit(&self.0)
+    }
 }
 
 // the GPU tests need a native device
