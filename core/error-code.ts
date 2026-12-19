@@ -38,6 +38,8 @@ export const ERROR_CODES = {
   'ask/given_up': [],
   'ask/home_read': [],
   'ask/offline': [],
+  'colour/breaks_delivery': ['display', 'view'],
+  'colour/view_not_display': ['display', 'view'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

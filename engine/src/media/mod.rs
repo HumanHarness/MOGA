@@ -45,6 +45,7 @@ mod craft;
     not(target_os = "android")
 ))]
 pub mod ffmpeg;
+mod inputs;
 #[cfg(all(
     feature = "libav",
     not(target_arch = "wasm32"),
@@ -422,6 +423,19 @@ pub struct Timing {
     pub times: Vec<f64>,
     /// When the last frame ends.
     pub end: f64,
+}
+
+impl Timing {
+    /// Frames a second, on average over the clip (30 when it cannot say).
+    pub fn rate(&self) -> f64 {
+        let n = self.times.len() as f64;
+        let span = self.end - self.times.first().copied().unwrap_or(0.0);
+        if n > 0.0 && span > 0.0 {
+            n / span
+        } else {
+            30.0
+        }
+    }
 }
 
 /// One open video clip, decoded by a platform's own decoder.
@@ -894,6 +908,19 @@ struct Clip {
     drawn: u64,
     /// in a real-time preview, the frame it came into view at while none from there is back yet
     entering: Option<usize>,
+    /// the frame it showed at its last draw, and since when it has shown it ([`Steadiness`])
+    showing: Option<(usize, crate::clock::Instant)>,
+}
+
+/// How steadily the clips drawn moved, for a bench (`moga-play`): the longest a clip in view held one picture, and how
+/// far each clip moved from one picture to the next, in its source frames. A preview that keeps up moves 1 at a
+/// time; one dropping frames evenly moves by a steady 2 or 3; one holding a picture until its decoder catches up
+/// holds long and then moves far.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Steadiness {
+    pub longest_hold_ms: f64,
+    /// moves of 1, 2, 3, 4 to 7, and 8 or more source frames (a move back, a jump, is not counted)
+    pub moves: [u64; 5],
 }
 
 /// Where `src` is: an absolute path that exists as it is, anything else under `root` (the project's folder).
@@ -913,7 +940,8 @@ fn path_in(root: &Path, src: &str) -> PathBuf {
 struct ProjectColours {
     /// when the table was written, as read; None when there is none
     modified: Option<std::time::SystemTime>,
-    by_path: HashMap<PathBuf, crate::colour::Source>,
+    /// a colour interpretation's id, or `ocio:` and a space of the project's config ([`inputs::Inputs::resolve`])
+    by_path: HashMap<PathBuf, String>,
 }
 
 impl ProjectColours {
@@ -929,20 +957,22 @@ impl ProjectColours {
                 .map_err(|e| eprintln!("moga-gpu: {}: {e}", file.display()))
         });
         if let Some(Ok(table)) = table {
-            for (id, e) in table {
-                let Some(colour) = e.colour.as_deref() else {
-                    continue;
-                };
-                match crate::colour::Source::interpret(colour) {
-                    Some(c) => {
-                        by_path.insert(path_in(root, &e.path), c);
-                    }
-                    None => eprintln!("moga-gpu: media {id}: no colour interpretation {colour}"),
+            for (_, e) in table {
+                if let Some(colour) = e.colour {
+                    by_path.insert(path_in(root, &e.path), colour);
                 }
             }
         }
         Self { modified, by_path }
     }
+}
+
+/// What a host said a file was recorded in.
+#[derive(Clone, Debug, PartialEq)]
+enum Said {
+    Source(crate::colour::Source),
+    /// a colour interpretation's id, or `ocio:` and a config's space, resolved through [`inputs::Inputs`]
+    Id(String),
 }
 
 /// The pictures and clips a project's frames draw, opened once and kept, with a backend to decode them.
@@ -959,8 +989,10 @@ pub struct Media {
     requested: HashMap<Stream, (u64, crate::clock::Instant)>,
     retiring: Vec<std::thread::JoinHandle<()>>,
     pictures: HashMap<String, Result<Arc<Picture>, Error>>,
-    /// colour interpretations the host said ([`Media::interpret`]), by the file's path
-    interpretations: HashMap<PathBuf, crate::colour::Source>,
+    /// colour interpretations the host said ([`Media::interpret`], [`Media::interpret_id`]), by the file's path
+    interpretations: HashMap<PathBuf, Said>,
+    /// the project's colour configuration, for files read in one of its spaces
+    inputs: inputs::Inputs,
     /// The reference preview alone may bypass the project interpretation while a press lasts.
     original: Option<PathBuf>,
     /// the project's own, from its media table ([`ProjectColours`]); None until first read
@@ -984,6 +1016,8 @@ pub struct Media {
     entering: (usize, usize),
     /// how the clips drawn in the draw being drawn kept to the clock ([`Media::timeliness`])
     timely: Timeliness,
+    /// counted only for a bench that asks ([`Media::measure_steadiness`])
+    steady: Option<Steadiness>,
     arrivals: Arc<ahead::Arrivals>,
 }
 
@@ -1030,6 +1064,7 @@ impl Media {
             frame: 0,
             pictures: HashMap::new(),
             interpretations: HashMap::new(),
+            inputs: inputs::Inputs::default(),
             original: None,
             project_colours: None,
             given: HashMap::new(),
@@ -1041,6 +1076,7 @@ impl Media {
             real_time: false,
             entering: (0, 0),
             timely: Timeliness::default(),
+            steady: None,
             arrivals: Arc::default(),
         }
     }
@@ -1088,8 +1124,19 @@ impl Media {
     /// by its tags again: its clips and picture open again with it, and frames the host decodes take it. The host says
     /// it for each file the project interprets, by any src that names the file (`media/x.mov`, `/media/x.mov`).
     pub fn interpret(&mut self, src: &str, colour: Option<crate::colour::Source>) {
+        self.said(src, colour.map(Said::Source));
+    }
+
+    /// [`Media::interpret`] by what the project writes (`library/media.json` `colour`): a colour interpretation's
+    /// id, or `ocio:` and a space of the project's colour configuration ([`Media::set_colour_config`]). An id that
+    /// names nothing draws the file by its tags.
+    pub fn interpret_id(&mut self, src: &str, id: Option<&str>) {
+        self.said(src, id.map(|i| Said::Id(i.to_owned())));
+    }
+
+    fn said(&mut self, src: &str, colour: Option<Said>) {
         let path = self.path(src);
-        let before = match colour {
+        let before = match colour.clone() {
             Some(c) => self.interpretations.insert(path.clone(), c),
             None => self.interpretations.remove(&path),
         };
@@ -1097,6 +1144,40 @@ impl Media {
             return;
         }
         self.forget_source(path);
+    }
+
+    /// The colour configuration files are read through when they name one of its spaces (`ocio:<space>`), with the
+    /// working space its conversions end in; None for MOGA's built-in colour management. For an engine that reads no
+    /// files (the web's): a native one reads the config its project's moga.json names. Every picture and clip is
+    /// opened again.
+    pub fn set_colour_config(&mut self, config: Option<(moga_format::ocio::Config, String)>) {
+        self.inputs.set(config);
+        self.forget_all();
+    }
+
+    /// What a layer said to be recorded in `id` (its `logPreset`) is drawn from, resolved as a file's own is.
+    pub(crate) fn resolve_colour(&mut self, id: &str) -> Option<crate::colour::Source> {
+        self.read_project_colours(false);
+        self.inputs.resolve(id)
+    }
+
+    /// The config's conversion from the working space into `space` (without `ocio:`), for a layer's colour space
+    /// transform ([`inputs::Inputs::target`]).
+    pub(crate) fn cst_target(&mut self, space: &str) -> Option<Arc<moga_format::ocio::Program>> {
+        self.read_project_colours(false);
+        self.inputs.target(space)
+    }
+
+    /// The config's input a picture's [`crate::colour::InputRef::program`] names.
+    pub(crate) fn input(&self, program: u64) -> Option<&Arc<moga_format::ocio::Input>> {
+        self.inputs.get(program)
+    }
+
+    fn forget_all(&mut self) {
+        self.clips.clear();
+        self.opening.clear();
+        self.pictures.clear();
+        self.given.clear();
     }
 
     pub(crate) fn preview_original(&mut self, src: &str, held: bool) {
@@ -1124,7 +1205,7 @@ impl Media {
     }
 
     /// `picture` in `src`'s colour interpretation, if it has one.
-    fn interpreted(&self, src: &str, mut picture: Picture) -> Picture {
+    fn interpreted(&mut self, src: &str, mut picture: Picture) -> Picture {
         if let Some(c) = self.colour_of(src) {
             picture.tags = Some(picture.colour);
             picture.colour = c;
@@ -1134,15 +1215,17 @@ impl Media {
 
     /// `src`'s colour interpretation: the one the host said ([`Media::interpret`]), else the project's
     /// ([`ProjectColours`]).
-    fn colour_of(&self, src: &str) -> Option<crate::colour::Source> {
+    fn colour_of(&mut self, src: &str) -> Option<crate::colour::Source> {
         let path = self.path(src);
         if self.original.as_ref() == Some(&path) {
             return None;
         }
-        self.interpretations.get(&path).copied().or_else(|| {
-            let colours = self.project_colours.as_ref()?;
-            colours.by_path.get(&path).copied()
-        })
+        let id = match self.interpretations.get(&path) {
+            Some(Said::Source(c)) => return Some(*c),
+            Some(Said::Id(id)) => id.clone(),
+            None => self.project_colours.as_ref()?.by_path.get(&path)?.clone(),
+        };
+        self.inputs.resolve(&id)
     }
 
     /// [`Media::colour_of`], with the project's media table read if it has not been yet.
@@ -1157,6 +1240,11 @@ impl Media {
     fn read_project_colours(&mut self, again: bool) {
         if self.backend.fed() || (self.project_colours.is_some() && !again) {
             return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.inputs.read(&self.root.clone()) && self.project_colours.is_some() {
+            // the config changed: every file naming one of its spaces reads again
+            self.forget_all();
         }
         let file = self.root.join("library").join("media.json");
         let modified = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
@@ -1231,6 +1319,7 @@ impl Media {
             key,
             Ok(Clip {
                 entering: None,
+                showing: None,
                 drawn: self.frame,
                 decoder: Source::Fed(Fed {
                     timing,
@@ -1461,7 +1550,7 @@ impl Media {
     fn stream_colour(&mut self, key: &Stream) -> Option<crate::colour::Source> {
         match key.reading.as_deref() {
             None => self.colour_for(&key.src),
-            Some(id) => crate::colour::Source::interpret(id),
+            Some(id) => self.inputs.resolve(id),
         }
     }
 
@@ -1566,6 +1655,7 @@ impl Media {
                             plans: HashMap::new(),
                             last: None,
                             entering: None,
+                            showing: None,
                         });
                     self.clips.insert(key.clone(), got);
                 }
@@ -1786,6 +1876,7 @@ impl Media {
                 plans: HashMap::new(),
                 last: None,
                 entering: None,
+                showing: None,
             });
             self.clips.insert(key.clone(), got);
         }
@@ -1806,6 +1897,45 @@ impl Media {
     /// How the clips drawn since [`Media::next_frame`] kept to the clock.
     pub fn timeliness(&self) -> Timeliness {
         self.timely
+    }
+
+    /// Counts how steadily the clips drawn from now on move ([`Media::steadiness`]).
+    pub fn measure_steadiness(&mut self) {
+        self.steady.get_or_insert_default();
+    }
+
+    /// How steadily the clips drawn moved since [`Media::measure_steadiness`].
+    pub fn steadiness(&self) -> Option<Steadiness> {
+        self.steady
+    }
+
+    /// Counts what clip `key` shows now in [`Steadiness`].
+    fn note_steadiness(&mut self, key: &Stream) {
+        let (Some(steady), Some(Ok(clip))) = (&mut self.steady, self.clips.get_mut(key)) else {
+            return;
+        };
+        let Some((index, _)) = clip.last else {
+            return;
+        };
+        let now = crate::clock::Instant::now();
+        match clip.showing {
+            Some((i, since)) if i == index => {
+                let ms = now.duration_since(since).as_secs_f64() * 1000.0;
+                steady.longest_hold_ms = steady.longest_hold_ms.max(ms);
+            }
+            Some((i, _)) if index > i => {
+                let bucket = match index - i {
+                    1 => 0,
+                    2 => 1,
+                    3 => 2,
+                    4..=7 => 3,
+                    _ => 4,
+                };
+                steady.moves[bucket] += 1;
+                clip.showing = Some((index, now));
+            }
+            _ => clip.showing = Some((index, now)),
+        }
     }
 
     /// After a paused draw, ask for one more draw when a reader makes progress
@@ -1839,7 +1969,11 @@ impl Media {
         if !self.frames.contains_key(src) {
             key.reading = reading.map(str::to_owned);
         }
+        let measured = self.steady.is_some().then(|| key.clone());
         let got = self.still_drawn(key, k, fps);
+        if let Some(key) = measured {
+            self.note_steadiness(&key);
+        }
         match &got {
             Ok((_, true)) => self.timely.exact += 1,
             Ok((_, false)) => self.timely.behind += 1,
@@ -1904,6 +2038,7 @@ impl Media {
                             plans: HashMap::new(),
                             last: None,
                             entering: None,
+                            showing: None,
                         });
                     self.clips.insert(key.clone(), got);
                 }
@@ -2650,6 +2785,76 @@ mod tests {
         reach(&mut m, 179);
     }
 
+    /// A clip whose decoder cannot keep up falls behind and catches up now and then: once it has timed a catch-up,
+    /// it lands about where the clock is when it gets there, not where the clock was when it left.
+    #[test]
+    fn a_lagging_clip_catches_up_to_where_the_clock_will_be() {
+        use std::time::{Duration, Instant};
+        // 30 ms a frame against the clock's 17 (60 frames a second); a seek (any frame but the next) 300 ms more
+        struct Slow;
+        struct SlowClip(Timing, Option<usize>);
+        impl Backend for Slow {
+            fn name(&self) -> &'static str {
+                "slow"
+            }
+            fn turns(&self) -> Arc<ahead::Turns> {
+                ahead::Turns::new(1)
+            }
+            fn open_clip(
+                &self,
+                _: &Path,
+                _: Option<crate::colour::Source>,
+            ) -> Result<Box<dyn Decoder>, Error> {
+                Ok(Box::new(SlowClip(at(60.0, 3000), None)))
+            }
+        }
+        impl Decoder for SlowClip {
+            fn timing(&self) -> &Timing {
+                &self.0
+            }
+            fn frame(&mut self, i: usize) -> Result<Picture, Error> {
+                let seek = self.1.is_none_or(|j| i != j + 1);
+                std::thread::sleep(Duration::from_millis(if seek { 330 } else { 30 }));
+                self.1 = Some(i);
+                Ok(Picture::new(
+                    1,
+                    1,
+                    Layout::Rgba8,
+                    (i as u32).to_le_bytes().to_vec(),
+                    0,
+                ))
+            }
+        }
+        let mut m = Media::new(Box::new(Slow), "/").pace(Pace::Live);
+        m.set_real_time(true);
+        let start = Instant::now();
+        let (mut last, mut landed) = (0usize, Vec::new());
+        while start.elapsed() < Duration::from_secs(8) {
+            m.next_frame();
+            let k = (start.elapsed().as_secs_f64() * 60.0) as i64;
+            if let Ok(p) = m.still("c.mp4", k, 60.0) {
+                let shown = u32::from_le_bytes(p.pixels[..4].try_into().unwrap()) as usize;
+                // a catch-up landed: how far behind the clock it is
+                if shown >= last + 8 {
+                    landed.push(k - shown as i64);
+                }
+                last = shown;
+            }
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        // the first catch-ups have nothing timed yet and land a seek behind (about 20 frames); the last two land
+        // within a few frames of the clock
+        assert!(
+            landed.len() >= 3,
+            "caught up {} times: {landed:?}",
+            landed.len()
+        );
+        assert!(
+            landed.iter().rev().take(2).all(|&lag| lag.abs() <= 5),
+            "behind the clock as each landed: {landed:?}"
+        );
+    }
+
     #[test]
     fn a_preview_never_waits_on_a_seek() {
         let (mut m, _) = counted(400, 80, Pace::Live);
@@ -2693,6 +2898,37 @@ mod tests {
         // and plays on from there
         m.next_frame();
         assert!(shown(&mut m, 201, 30.0) >= 200);
+    }
+
+    /// A play going round to the start finds the clip's opening cued and shows it, then plays on from there: the
+    /// reader asks for the frames after the opening, not for those after where the last round ended.
+    #[test]
+    fn a_clip_played_round_to_its_start_plays_on_past_its_opening() {
+        let (mut m, _) = counted(400, 2, Pace::Live);
+        m.set_real_time(true);
+        let reach = |m: &mut Media, k: i64| {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while m.still("c.mp4", k, 30.0).ok().map(|p| p.pixels[0]) != Some((k % 256) as u8) {
+                assert!(std::time::Instant::now() < until, "never reached {k}");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                m.next_frame();
+            }
+        };
+        // cued as a player cues its playhead: the opening is kept for the next round
+        m.preroll("c.mp4", 0, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        m.preroll("c.mp4", 0, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        for k in (0..20).chain(370..400) {
+            m.next_frame();
+            reach(&mut m, k);
+        }
+        // the round's end: the play starts again
+        m.restart();
+        for k in 0..30 {
+            m.next_frame();
+            reach(&mut m, k);
+        }
     }
 
     #[test]

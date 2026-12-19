@@ -82,7 +82,27 @@ pub struct Source {
     /// say. What its tone mapping into SDR starts from ([`Source::peak`]).
     #[serde(default)]
     pub peak: u16,
+    /// Read in one of the project's colour configuration's spaces instead of by its tags or a camera interpretation
+    /// (docs/decisions/colour.md#input-space): set by the engine's own lookup ([`crate::media::Media`]), never by a
+    /// request's JSON.
+    #[serde(skip)]
+    pub input: Option<InputRef>,
 }
+
+/// A file read in a colour configuration's space: the program the shaders run on it (its
+/// [`moga_format::ocio::Program::key`], which [`crate::Prims::inputs`] carries to the renderer) and how its values are
+/// read ([`moga_format::ocio::Input`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct InputRef {
+    pub program: u64,
+    /// a camera's encoding: read as its code values over 1023 and rolled off in an SDR output, as a Log
+    /// interpretation is
+    pub camera: bool,
+}
+
+/// What names a colour configuration's space where a colour interpretation's id goes (`library/media.json` `colour`,
+/// `logPreset`, the protocol's `interpret`): `ocio:` and the space's name. A built-in id never has a colon.
+pub const CONFIG_SPACE: &str = "ocio:";
 
 impl Source {
     /// sRGB / BT.709 SDR: what an untagged picture or clip is taken to be, drawn exactly as before colour management.
@@ -90,6 +110,7 @@ impl Source {
         primaries: Primaries::Bt709,
         transfer: Transfer::Srgb,
         peak: 0,
+        input: None,
     };
 
     /// From ffprobe's `color_primaries` and `color_transfer` (ffmpeg's names). Unknown or missing tags are sRGB /
@@ -110,6 +131,7 @@ impl Source {
             primaries,
             transfer,
             peak: 0,
+            input: None,
         }
     }
 
@@ -150,9 +172,10 @@ impl Source {
         matches!(self.transfer, Transfer::Pq | Transfer::Hlg)
     }
 
-    /// Whether it is camera Log footage: scene light, highlights far past SDR white.
+    /// Whether it is camera Log footage: scene light, highlights far past SDR white, its video read as the camera's
+    /// code values. A built-in curve, or a configuration's camera space ([`InputRef::camera`]).
     pub fn is_log(self) -> bool {
-        self.transfer.is_log()
+        self.transfer.is_log() || self.input.is_some_and(|i| i.camera)
     }
 
     /// A colour interpretation's transfer and primaries, by its id ([`camera::INTERPRETATIONS`]).
@@ -161,6 +184,7 @@ impl Source {
             primaries: i.primaries,
             transfer: i.transfer,
             peak: 0,
+            input: None,
         })
     }
 
@@ -238,6 +262,7 @@ impl Source {
             primaries,
             transfer: curves[0],
             peak: 0,
+            input: None,
         })
     }
 }
@@ -646,19 +671,15 @@ impl Working {
     }
 }
 
-/// SDR reference white in cd/m² (BT.2408): working 1.0, PQ 58 %, HLG 75 %.
-pub const REFERENCE_WHITE: f64 = 203.0;
+// Light shared with what bakes stills without a GPU (moga-format's compiler Wasm, `moga_format::light`)
+pub use moga_format::light::{LOG_PEAK, REFERENCE_WHITE, pq_eotf, pq_inverse_eotf, tone_map};
+
 /// The display HLG is shown on: its nominal peak, cd/m², and the system gamma that goes with it (BT.2100).
 pub const HLG_PEAK: f64 = 1000.0;
 pub const HLG_GAMMA: f64 = 1.2;
 /// The peak HDR footage that does not say its own (Source::peak) is taken to reach when it is tone mapped into SDR,
 /// cd/m²: HDR10's usual mastering display (the one MOGA's own PQ films say they were mastered on) and HLG's display.
 pub const HDR_PEAK: f64 = 1000.0;
-/// The peak camera Log footage is taken to reach when it is tone mapped into SDR, cd/m² (FilmCraft takes the same):
-/// past the brightest 0.1 % of every real Log clip measured (180 to 1900), under most curves' top codes. The makers' own
-/// SDR renders of the same frames pull it both ways (docs/decisions/colour.md, camera Log).
-pub const LOG_PEAK: f64 = 4000.0;
-
 pub type Mat3 = [[f64; 3]; 3];
 
 pub fn mul(a: Mat3, b: Mat3) -> Mat3 {
@@ -719,24 +740,6 @@ pub fn srgb_encode(l: f64) -> f64 {
     v.copysign(l)
 }
 
-const PQ_M1: f64 = 2610.0 / 16384.0;
-const PQ_M2: f64 = 2523.0 / 4096.0 * 128.0;
-const PQ_C1: f64 = 3424.0 / 4096.0;
-const PQ_C2: f64 = 2413.0 / 4096.0 * 32.0;
-const PQ_C3: f64 = 2392.0 / 4096.0 * 32.0;
-
-/// PQ signal (0–1) to cd/m².
-pub fn pq_eotf(v: f64) -> f64 {
-    let p = v.max(0.0).powf(1.0 / PQ_M2);
-    10000.0 * ((p - PQ_C1).max(0.0) / (PQ_C2 - PQ_C3 * p)).powf(1.0 / PQ_M1)
-}
-
-/// cd/m² to PQ signal.
-pub fn pq_inverse_eotf(nits: f64) -> f64 {
-    let y = (nits / 10000.0).clamp(0.0, 1.0).powf(PQ_M1);
-    ((PQ_C1 + PQ_C2 * y) / (1.0 + PQ_C3 * y)).powf(PQ_M2)
-}
-
 const HLG_A: f64 = 0.178_832_77;
 const HLG_B: f64 = 1.0 - 4.0 * HLG_A;
 const HLG_C: f64 = 0.559_910_729_529_388_9; // 0.5 − a·ln(4a)
@@ -784,34 +787,6 @@ fn light(rgb: [f64; 3], transfer: Transfer) -> [f64; 3] {
         // reflectance
         _ => rgb.map(|v| camera::decode(v, transfer)),
     }
-}
-
-/// HDR footage's display light (its own primaries, 1.0 at reference white) brought within an SDR output's range:
-/// BT.2390's EETF (BT.2408 annex 5), a Hermite roll-off in PQ from the footage's `peak` (cd/m², Source::peak) down to
-/// reference white, applied to the brightest channel with the others scaled by as much, so a colour keeps its hue and
-/// no channel clips first. Below the knee (`1.5 · maxLum − 0.5` in PQ: 88 cd/m² from 1000) nothing changes; footage
-/// that peaks at reference white (an SDR film written as PQ) is not changed at all. The shaders' `tone_map` is the
-/// same.
-pub fn tone_map(l: [f64; 3], peak: f64) -> [f64; 3] {
-    let m = l[0].max(l[1]).max(l[2]) * REFERENCE_WHITE;
-    if m <= 0.0 {
-        return l;
-    }
-    let top = pq_inverse_eotf(peak);
-    let e1 = pq_inverse_eotf(m.min(peak)) / top;
-    let max_lum = pq_inverse_eotf(REFERENCE_WHITE) / top;
-    let ks = 1.5 * max_lum - 0.5;
-    let e2 = if e1 <= ks {
-        e1
-    } else {
-        let t = (e1 - ks) / (1.0 - ks);
-        let (t2, t3) = (t * t, t * t * t);
-        (2.0 * t3 - 3.0 * t2 + 1.0) * ks
-            + (t3 - 2.0 * t2 + t) * (1.0 - ks)
-            + (-2.0 * t3 + 3.0 * t2) * max_lum
-    };
-    let k = pq_eotf(e2 * top) / m;
-    l.map(|v| v * k)
 }
 
 /// An encoded RGB value in `source` to the working space as a frame in `out` draws it: HDR and camera Log footage in an
@@ -876,6 +851,19 @@ pub fn wgsl() -> String {
         }
     }
     s += "    default: { return mat3x3<f32>(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0)); }\n  }\n}\n";
+    // any gamut by its id to BT.709's linear light and back: a colour space transform's ends (a camera's gamut, or
+    // BT.2020, Apple Log's)
+    for (name, to) in [("gamut_to_bt709", true), ("bt709_to_gamut", false)] {
+        s += &format!("fn {name}(id: u32) -> mat3x3<f32> {{\n  switch id {{\n");
+        for p in Primaries::ALL {
+            if p.id() >= 1.0 {
+                let m = wgsl_mat("M", if to { p.to_working() } else { p.from_working() });
+                let m = m.trim_start_matches("const M = ").trim_end_matches(";\n");
+                s += &format!("    case {}u: {{ return {m}; }}\n", p.id() as u32);
+            }
+        }
+        s += "    default: { return mat3x3<f32>(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0)); }\n  }\n}\n";
+    }
     s += &camera::wgsl();
     s += &format!(
         "const REFERENCE_WHITE: f32 = {REFERENCE_WHITE:.1};\nconst HLG_PEAK: f32 = {HLG_PEAK:.1};\nconst HLG_GAMMA: f32 = {HLG_GAMMA:.2};\nconst HDR_PEAK: f32 = {HDR_PEAK:.1};\nconst LOG_PEAK: f32 = {LOG_PEAK:.1};\n"
@@ -945,6 +933,7 @@ mod tests {
                 primaries: Primaries::DisplayP3,
                 transfer: Transfer::Srgb,
                 peak: 0,
+                input: None,
             },
         );
         assert!(w[0] > 1.0 && w[1] < 0.0 && w[2] < 0.0, "{w:?}");
@@ -975,6 +964,7 @@ mod tests {
                 primaries: Primaries::Bt2020,
                 transfer: Transfer::Hlg,
                 peak: 0,
+                input: None,
             },
         );
         assert!(back.iter().all(|c| close(*c, 1.0, 1e-6)), "{back:?}");
@@ -987,6 +977,7 @@ mod tests {
                 primaries: out.primaries(),
                 transfer: out.transfer(),
                 peak: 0,
+                input: None,
             };
             for w in [[0.2, 0.5, 0.9], [0.05, 0.02, 0.01], [0.9, 0.8, 0.1]] {
                 let back = to_working(from_working(w, out), s);
@@ -1065,6 +1056,7 @@ mod tests {
             primaries: Primaries::Bt2020,
             transfer: Transfer::Pq,
             peak: 0,
+            input: None,
         };
         let hdr = [pq_inverse_eotf(1000.0); 3];
         assert!(close(to_working_in(hdr, pq, Output::Srgb)[0], 1.0, 1e-6));
@@ -1152,6 +1144,7 @@ mod icc_tests {
             primaries: Primaries::DisplayP3,
             transfer: Transfer::Srgb,
             peak: 0,
+            input: None,
         };
         assert_eq!(read("DisplayP3.icc"), Some(p3));
         assert_eq!(read("DisplayP3-v2.icc"), Some(p3));

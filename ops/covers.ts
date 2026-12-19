@@ -56,12 +56,15 @@ export async function covers(
   theme: string | undefined,
   draw: (dir: string, frames: number[], width?: CoverWidth) => Promise<Still[]>,
   width?: CoverWidth,
+  /** the fingerprint of the display and view it is drawn through (ops/colour-views.ts), if any */
+  view?: string,
 ): Promise<Still[]> {
   const key = keyerOf(project, tg, theme);
   const dir = coversDir(outDir);
   const store = coverStore(dir, outDir, project.dir);
   // older covers could contain another composition's pixels after two renderers shared a scratch file: cover-v2
-  const names = frames.map((frame) => fingerprint(['cover-v2', tg.lang ?? '', key(frame)]));
+  // a view is part of the name, so a cover drawn through one is never shown for another (or for none)
+  const names = frames.map((frame) => fingerprint(['cover-v2', tg.lang ?? '', key(frame), ...(view ? ['view', view] : [])]));
   const whole = (name: string) => `${name}.png`;
   const sized = (name: string) => `${name}@${width}.webp`;
   const wanted = (name: string) => (width ? sized(name) : whole(name));

@@ -4,11 +4,15 @@
 mod batch;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod batch_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod input_tests;
 mod observe;
 mod programs;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod programs_tests;
 mod targets;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod view_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod working_tests;
 pub use observe::Observation;
@@ -66,6 +70,9 @@ struct BoxData {
     uv_t: [f32; 4],
     dest: [f32; 4],
     original: [f32; 4],
+    /// a picture's colour space transform: its source's transfer and primaries ids, its target's (0 0: the working
+    /// space); its strength is `original.w`
+    cst: [f32; 4],
 }
 
 #[repr(C)]
@@ -363,6 +370,11 @@ pub struct Renderer {
     group: Option<wgpu::BindGroup>,
     /// OpenColorIO conversions' programs, bound with the frame (`programs`)
     programs: programs::Programs,
+    /// where the display view's program starts (docs/decisions/colour.md#views): run once on the finished frame by
+    /// the present pass in place of the output transform, so what leaves is that display's code values
+    view: Option<u32>,
+    /// the RGBA16F target `draw_working` presents a frame through the view into, kept between frames of a size
+    viewed: Option<wgpu::Texture>,
     /// `<Shader>`s' pipelines by their WGSL, and the layout of the uniform block each reads
     shader_pipes: HashMap<u64, wgpu::RenderPipeline>,
     shader_group: wgpu::BindGroupLayout,
@@ -392,6 +404,20 @@ impl Renderer {
     /// with (`ocio.wgsl` `ocio_run`): added the first time it is asked for, then kept for the renderer's life.
     pub fn colour_program(&mut self, program: &crate::ocio::Program) -> u32 {
         self.programs.start(&self.device, &self.queue, program)
+    }
+
+    /// The display view frames leave through (docs/decisions/colour.md#views), or None for the output transform of
+    /// section 2. `program` converts the working space to the display's code values (moga-format
+    /// `Config::view_processor`); the present pass runs it once on the finished frame, straight colour, alpha kept,
+    /// and writes the codes as they are, and [`Renderer::draw_working`] hands the encoder those codes.
+    pub fn set_view(&mut self, program: Option<&crate::ocio::Program>) {
+        self.view = program.map(|p| self.colour_program(p));
+    }
+
+    /// True when frames leave as a display view's code values rather than through [`Renderer::output`]'s transform:
+    /// an encoder takes them as they are (`encode::Convert::new` `encoded`).
+    pub fn delivers_codes(&self) -> bool {
+        self.view.is_some()
     }
 
     /// A renderer whose frames go out in `output`, the format of a window's surface (Bgra8Unorm on most), rather than
@@ -650,6 +676,8 @@ impl Renderer {
             buffers: Default::default(),
             group: None,
             programs,
+            view: None,
+            viewed: None,
             shader_pipes: HashMap::new(),
             shader_group,
             shader_vs,
@@ -713,7 +741,22 @@ impl Renderer {
 
     /// Submits the frame without presenting it. The handle shares the renderer's linear, premultiplied
     /// texture. Submit its conversion before drawing the next frame into the same texture.
+    /// With a display view (`set_view`), the frame is presented through it into an RGBA16F texture of its own first,
+    /// which is handed over instead: the view's code values, premultiplied.
     pub fn draw_working(&mut self, prims: &Prims) -> wgpu::Texture {
+        if self.view.is_some() {
+            let (w, h) = (prims.width, prims.height);
+            let fits = self
+                .viewed
+                .as_ref()
+                .is_some_and(|t| t.width() == w && t.height() == h);
+            if !fits {
+                self.viewed = Some(self.texture(w, h, wgpu::TextureFormat::Rgba16Float));
+            }
+            let t = self.viewed.clone().unwrap();
+            self.draw_into(prims, Some(&t.create_view(&Default::default())));
+            return t;
+        }
         self.draw_into(prims, None);
         self.stack[&Target::frame(prims.width, prims.height).slot]
             .view
@@ -728,6 +771,28 @@ impl Renderer {
         let (w, h) = (prims.width, prims.height);
         let full = [0.0, 0.0, w as f32, h as f32];
         let (mut boxes, mut paths, mut layers) = (vec![], vec![], vec![]);
+        // the colour configuration's inputs its pictures are read through: where each program starts in
+        // `colour_programs` (kept once, so a program drawn every frame is uploaded the first time only)
+        // and the conversions its colour space transforms end in, found the same way
+        let inputs: Vec<(u64, u32)> = prims
+            .inputs
+            .iter()
+            .map(|i| &i.program)
+            .chain(prims.cst_targets.iter().map(|p| &**p))
+            .map(|p| (p.key(), self.programs.start(&self.device, &self.queue, p)))
+            .collect();
+        // a picture's colour as picture_fs reads it (uv_t.zw, original.xy): its transfer and primaries
+        // (colour::Source::ids), or for one read in a config's space, minus one less its program's start and whether it
+        // is a camera's (pictures.wgsl). A program the frame does not carry draws the picture by its tags.
+        let ids = |c: crate::colour::Source, tags: crate::colour::Source| -> [f32; 2] {
+            match c.input {
+                Some(k) => match inputs.iter().find(|(key, _)| *key == k.program) {
+                    Some((_, start)) => [-(*start as f32) - 1.0, f32::from(u8::from(k.camera))],
+                    None => tags.ids(),
+                },
+                None => c.ids(),
+            }
+        };
         // the frame's colour tables go after its path segments, in the same buffer (a stage has only four storage
         // buffers everywhere), one after another (rgb, red fastest); each starts where its entries do
         let mut table = std::borrow::Cow::Borrowed(prims.segments.as_slice());
@@ -888,6 +953,7 @@ impl Renderer {
                         uv_t: ranges,
                         dest: [0.0; 4],
                         original: [0.0; 4],
+                        cst: [0.0; 4],
                     });
                 }
                 Op::Picture(b) => {
@@ -911,11 +977,12 @@ impl Renderer {
                     } else {
                         prims.pictures[b.picture as usize].id
                     };
-                    let mut original = [0., 0., 1., 0.];
+                    let mut original = [0., 0., 1., b.cst.map_or(0., |c| c.strength)];
                     let raw = if let Some(log) = &b.log {
                         let p = &prims.pictures[log.original as usize];
-                        let [tf, gamut] = p.tags.unwrap_or(p.colour).ids();
-                        original = [tf, gamut, log.strength, 0.];
+                        let own = p.tags.unwrap_or(p.colour);
+                        let [tf, gamut] = ids(own, crate::colour::Source::SRGB);
+                        original = [tf, gamut, log.strength, original[3]];
                         p.id
                     } else {
                         id
@@ -957,15 +1024,23 @@ impl Renderer {
                             {
                                 crate::colour::Source::SRGB.ids()
                             } else {
-                                b.log
-                                    .as_ref()
-                                    .map_or(prims.pictures[b.picture as usize].colour, |l| l.source)
-                                    .ids()
+                                let p = &prims.pictures[b.picture as usize];
+                                let tags = p.tags.unwrap_or(crate::colour::Source::SRGB);
+                                ids(b.log.as_ref().map_or(p.colour, |l| l.source), tags)
                             };
                             [b.uv[4], b.uv[5], tf, prim]
                         },
                         dest: b.dest,
                         original,
+                        // a configuration's target: minus one less its program's start (pictures.wgsl layer_cst);
+                        // the painter only sends one the frame carries
+                        cst: b.cst.map_or([0.; 4], |c| {
+                            let target = c
+                                .target_program
+                                .and_then(|k| inputs.iter().find(|(key, _)| *key == k))
+                                .map_or(c.target, |(_, start)| [-(*start as f32) - 1.0, 0.0]);
+                            [c.source[0], c.source[1], target[0], target[1]]
+                        }),
                     });
                 }
                 Op::Path(p) => {
@@ -2611,6 +2686,7 @@ mod tests {
             ground,
             ops: vec![Op::Picture(PicturePrim {
                 log: None,
+                cst: None,
                 paint: None,
                 stroke_paint: None,
                 transform: Affine::scale(scale),
@@ -2630,7 +2706,7 @@ mod tests {
         read_square(r, &prims, size)
     }
 
-    fn read_square(r: &mut Renderer, prims: &Prims, size: u32) -> Vec<u8> {
+    pub(super) fn read_square(r: &mut Renderer, prims: &Prims, size: u32) -> Vec<u8> {
         let target = r.target(size, size);
         r.draw_target(prims, &target.create_view(&Default::default()));
         let row = size * 4;
@@ -2724,6 +2800,287 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A placement's colour space transform (colour.md, "A colour space transform on a layer"): into a camera's codes
+    /// and shown as display values, mixed in linear light, decoding a file's own codes once, round trip around a grade's
+    /// LUT, every use of one picture its own, drawn the same whichever way the playhead goes.
+    #[test]
+    fn layer_cst_converts_each_placement_of_one_picture_on_its_own() {
+        use crate::colour::{
+            Output, Source, camera, from_working, mul_vec, srgb_decode, srgb_encode, to_working_in,
+        };
+        let src = r#"export default (
+          <Composition id="film" width={128} height={64} fps={24} duration={4}>
+            <Image id="a" x={8} y={32} w={16} h={64} src="clip.png" />
+            <Image id="b" x={24} y={32} w={16} h={64} src="clip.png" cstTarget="logc3-awg3" />
+            <Image id="c" x={40} y={32} w={16} h={64} src="clip.png" cstTarget="logc3-awg3" cstStrength={[{at:0,value:0},{at:2,value:100,ease:"linear"}]} />
+            <Image id="d" x={56} y={32} w={16} h={64} src="clip.png" cstSource="slog3-sgamut3cine" />
+            <Image id="e" x={72} y={32} w={16} h={64} src="clip.png" cstTarget="logc3-awg3" cstEnabled={false} />
+            <Image id="f" x={88} y={32} w={16} h={64} src="clip.png" cstSource="logc3-awg3" cstTarget="logc3-awg3" />
+            <Group id="g">
+              <Image id="h" x={104} y={32} w={16} h={64} src="clip.png" cstTarget="logc3-awg3" />
+              <Grade id="look" lut="logc3.cube" />
+            </Group>
+          </Composition>);"#;
+        let out = crate::format::compile(src);
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let sony = Source::interpret("slog3-sgamut3cine").unwrap();
+        let arri = Source::interpret("logc3-awg3").unwrap();
+        let encode = |lin: [f64; 3], s: Source| {
+            mul_vec(s.primaries.from_working(), lin).map(|v| camera::encode(v, s.transfer))
+        };
+        let decode = |codes: [f64; 3], s: Source| {
+            mul_vec(
+                s.primaries.to_working(),
+                codes.map(|c| camera::decode(c, s.transfer)),
+            )
+        };
+        // a LUT that takes LogC3 codes back to display values: the grade a LogC3 look would be
+        let n = 33;
+        let mut cube = format!("LUT_3D_SIZE {n}\n");
+        for b in 0..n {
+            for g in 0..n {
+                for r in 0..n {
+                    let at = |i: usize| i as f64 / (n - 1) as f64;
+                    let lin = decode([at(r), at(g), at(b)], arri);
+                    let d = lin.map(|v| srgb_encode(v.clamp(0., 1.)));
+                    cube += &format!("{} {} {}\n", d[0], d[1], d[2]);
+                }
+            }
+        }
+        let mut painter = crate::Painter::new(false);
+        let mut media = crate::media::Media::new(crate::media::native(), ".");
+        media.interpret("clip.png", Some(sony));
+        media.insert_lut("logc3.cube", &cube);
+        media.insert(
+            "clip.png",
+            -1,
+            crate::media::Picture::new(
+                1,
+                1,
+                crate::media::Layout::Rgba8,
+                vec![112, 96, 104, 255],
+                0,
+            ),
+        );
+        painter.media = Some(media);
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let mut renderer = Renderer::new(device, queue);
+        let rgb = [112., 96., 104.].map(|v| v / 255.);
+        let decoded = to_working_in(rgb, sony, Output::Srgb);
+        let flat = encode(decoded, arri).map(srgb_decode);
+        let shown = |w: [f64; 3]| from_working(w, Output::Srgb);
+        for t in [1., 2., 0., 1.5] {
+            let frame = comp.frame_lay(t, &mut painter);
+            let (prims, _) = painter.paint(&frame);
+            assert_eq!(prims.pictures.len(), 1, "one picture for every use");
+            let drawn = read_wide(&mut renderer, &prims, 128, 64);
+            let mix = |a: [f64; 3], b: [f64; 3], s: f64| {
+                std::array::from_fn(|i| a[i] + (b[i] - a[i]) * s)
+            };
+            for (x, want, within) in [
+                (8, shown(decoded), 2.),
+                (24, shown(flat), 2.),
+                (40, shown(mix(decoded, flat, t / 2.)), 2.),
+                (56, shown(decoded), 2.),
+                (72, shown(decoded), 2.),
+                (88, rgb, 2.),
+                (104, shown(decoded), 3.),
+            ] {
+                for i in 0..3 {
+                    let got = drawn[(32 * 128 + x) * 4 + i] as f64;
+                    assert!(
+                        (got - want[i] * 255.).abs() < within,
+                        "time {t}, x {x}: got {got}, expected {}",
+                        want[i] * 255.
+                    );
+                }
+            }
+        }
+    }
+
+    /// The shaders' camera encoding (colour/camera.rs wgsl, `camera_encode`) is the CPU's `encode` for every camera
+    /// space a transform can target, through its gamut: dark, mid and bright colours, and one past white.
+    #[test]
+    fn a_cst_target_encodes_every_camera_space_as_the_cpu_does() {
+        use crate::colour::{Source, camera, mul_vec, srgb_decode};
+        let ids = crate::format::CST_SPACES[1..].to_vec();
+        let width = 8 * ids.len() as u32;
+        let layers: String = ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| {
+                format!(
+                    r#"<Image id="i{i}" x={{{}}} y={{8}} w={{8}} h={{16}} src="p.png" cstTarget="{id}" />"#,
+                    i * 8 + 4
+                )
+            })
+            .collect();
+        let src = format!(
+            r#"export default (<Composition id="film" width={{{width}}} height={{16}} fps={{24}} duration={{1}}>{layers}</Composition>);"#
+        );
+        let out = crate::format::compile(&src);
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let mut renderer = Renderer::new(device, queue);
+        for colour in [
+            [20u8, 24, 30],
+            [112, 96, 104],
+            [200, 180, 160],
+            [255, 250, 240],
+        ] {
+            let mut painter = crate::Painter::new(false);
+            let mut media = crate::media::Media::new(crate::media::native(), ".");
+            let [r, g, b] = colour;
+            media.insert(
+                "p.png",
+                -1,
+                crate::media::Picture::new(
+                    1,
+                    1,
+                    crate::media::Layout::Rgba8,
+                    vec![r, g, b, 255],
+                    0,
+                ),
+            );
+            painter.media = Some(media);
+            let frame = comp.frame_lay(0., &mut painter);
+            let (prims, _) = painter.paint(&frame);
+            let drawn = read_wide(&mut renderer, &prims, width, 16);
+            let lin = colour.map(|v| srgb_decode(v as f64 / 255.));
+            for (i, id) in ids.iter().enumerate() {
+                let s = Source::interpret(id).unwrap();
+                let want =
+                    mul_vec(s.primaries.from_working(), lin).map(|v| camera::encode(v, s.transfer));
+                for c in 0..3 {
+                    let got = drawn[(8 * width as usize + i * 8 + 4) * 4 + c] as f64;
+                    let want = (want[c].clamp(0., 1.) * 255.).round();
+                    assert!(
+                        (got - want).abs() <= 1.5,
+                        "{id} {colour:?} channel {c}: got {got}, expected {want}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// A clip whose file is interpreted as LogC4: a transform from LogC4 has the Log node decode it as LogC4 from the
+    /// decoder's own planes, so the clip is decoded once; LogC4 to LogC4 gives its codes back.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_camera_cst_source_decodes_a_clip_once() {
+        use crate::colour::{Output, Source, camera, from_working, mul_vec};
+        let dir = std::env::temp_dir().join(format!("moga-layer-cst-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let status = std::process::Command::new("ffmpeg")
+            .args([
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=0x404040:size=64x64:rate=24:duration=1",
+                "-pix_fmt",
+                "yuv444p",
+                "-color_range",
+                "pc",
+            ])
+            .arg(dir.join("clip.mp4"))
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let mut painter = crate::Painter::new(false);
+        let mut media =
+            crate::media::Media::new(Box::new(crate::media::ffmpeg::Ffmpeg::default()), &dir);
+        let arri = Source::interpret("logc4-awg4").unwrap();
+        media.interpret("clip.mp4", Some(arri));
+        painter.media = Some(media);
+        let out = crate::format::compile(
+            r#"export default (
+          <Composition id="film" width={64} height={64} fps={24} duration={1}>
+            <Video id="a" src="clip.mp4" x={8} y={32} w={16} h={64}/>
+            <Video id="b" src="clip.mp4" x={24} y={32} w={16} h={64} cstSource="logc4-awg4"/>
+            <Video id="c" src="clip.mp4" x={40} y={32} w={16} h={64} cstSource="logc4-awg4" cstTarget="logc4-awg4"/>
+            <Video id="d" src="clip.mp4" x={56} y={32} w={16} h={64} logEnabled={false}/>
+          </Composition>);"#,
+        );
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let frame = out.comp.unwrap().frame_lay(0., &mut painter);
+        let (prims, _) = painter.paint(&frame);
+        assert!(prims.missing.is_empty(), "{:?}", prims.missing);
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let pixels = read_square(&mut Renderer::new(device, queue), &prims, 64);
+        // each placement's red averaged over a 12 × 48 block: an 8-bit target is dithered, a level either way per pixel
+        let [a, b, c, d] = [8, 24, 40, 56].map(|x0| {
+            let mut sum = 0.;
+            for y in 8..56 {
+                for x in x0 - 6..x0 + 6 {
+                    sum += pixels[(y * 64 + x) * 4] as f64;
+                }
+            }
+            sum / (48. * 12.)
+        });
+        // the original, and the transform's identity, show the file's dark grey as it is
+        assert!(
+            (d - 64.).abs() < 10. && (c - d).abs() < 2.,
+            "{a} {b} {c} {d}"
+        );
+        // decoded once, by the transform, as the CPU decodes code 128 (no second decode of linear light)
+        // Decoded once, by the transform: the same light the Log node gives this shadow (its highlight roll-off leaves
+        // shadows alone), not that light decoded again as if it were codes. How the decoded light compares with the
+        // CPU's curve is the picture test's (layer_cst_converts_each_placement_of_one_picture_on_its_own): here the
+        // codes reach the shader through the decoder's planes, which an 8-bit display value only approximates.
+        let twice = from_working(
+            mul_vec(
+                arri.primaries.to_working(),
+                [b / 255.; 3].map(|v| camera::decode(v, arri.transfer)),
+            ),
+            Output::Srgb,
+        )[0] * 255.;
+        assert!((a - b).abs() < 3. && (a - d).abs() > 20., "{a} {b} {d}");
+        assert!((b - twice).abs() > 20., "{b} {twice}");
+        drop(painter);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn read_wide(r: &mut Renderer, prims: &Prims, w: u32, h: u32) -> Vec<u8> {
+        let target = r.target(w, h);
+        r.draw_target(prims, &target.create_view(&Default::default()));
+        let row = w * 4;
+        let padded = row.div_ceil(256) * 256;
+        let buffer = r.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: (padded * h) as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut enc = r.device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: None,
+                },
+            },
+            target.size(),
+        );
+        r.queue.submit([enc.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        r.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let data = buffer.slice(..).get_mapped_range().unwrap();
+        (0..h as usize)
+            .flat_map(|y| data[y * padded as usize..][..row as usize].to_vec())
+            .collect()
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -2820,6 +3177,7 @@ mod tests {
             primaries: crate::colour::Primaries::Bt2020,
             transfer: crate::colour::Transfer::Hlg,
             peak: 0,
+            input: None,
         };
         let pictures = [(layout, packed), (crate::media::Layout::Rgba16, rgba)].map(|(l, px)| {
             let mut p = crate::media::Picture::new(w as u32, h as u32, l, px, 0);
@@ -3374,6 +3732,7 @@ mod tests {
                 .map(|i| {
                     Op::Picture(PicturePrim {
                         log: None,
+                        cst: None,
                         paint: None,
                         stroke_paint: None,
                         transform: Affine::translate((16.0 * i as f64, 0.0)) * Affine::scale(0.125),

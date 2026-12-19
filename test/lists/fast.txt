@@ -58,6 +58,7 @@ test/collaboration-move.test.ts
 test/collaboration-races.test.ts
 test/collaboration-schedule.test.ts
 test/colour-config.test.ts
+test/colour-views.test.ts
 test/component-lint.test.ts
 test/component-upgrades.test.ts
 test/components.test.ts
@@ -187,6 +188,7 @@ test/inbox.test.ts
 test/industrial-ui.test.ts
 test/inertia.test.ts
 test/infra-cost.test.ts
+test/input-space-sync.test.ts
 test/isolate.test.ts
 test/key-pick.test.ts
 test/key-shape.test.ts
@@ -194,6 +196,7 @@ test/keyframe-sync.test.ts
 test/kinetic-type.test.ts
 test/labels.test.ts
 test/launch.test.ts
+test/layer-cst.test.ts
 test/layer-log.test.ts
 test/layer-package.test.ts
 test/ledger.test.ts
@@ -233,12 +236,14 @@ test/market-preview.test.ts
 test/market-rpc.test.ts
 test/mcp.test.ts
 test/media-colour.test.ts
+test/media-input-space.test.ts
 test/media-later.test.ts
 test/media-machine.test.ts
 test/media-packages.test.ts
 test/media-state.test.ts
 test/memo.test.ts
 test/memory-lease.test.ts
+test/memory-ledger.test.ts
 test/memory.test.ts
 test/migrate.test.ts
 test/missing-media.test.ts

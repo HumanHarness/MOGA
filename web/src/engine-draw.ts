@@ -16,8 +16,8 @@ import { ENCODE_DEFAULTS } from '../../ops/encode.ts';
 import { sourceFiles } from '../../ops/engine-preview.ts';
 import type { Target } from '../../ops/project.ts';
 import { tsxTarget } from '../../ops/tsx-target.ts';
-import { colourChanges, workingChange } from '../../runtime/engine-colours.ts';
-import { projectWorking } from '../../ops/project-working.ts';
+import { colourChanges, configChange, workingChange } from '../../runtime/engine-colours.ts';
+import { projectColourBundle, projectWorking } from '../../ops/project-working.ts';
 import { mediabunnyFrom } from '../../runtime/engine-media.ts';
 import { exportFilm } from '../../runtime/engine-export.ts';
 import { serveEngine, type DrawPages, type EngineServer, type Meta, type PlayEvent, type ProjectFiles } from '../../runtime/engine-serve.ts';
@@ -168,6 +168,9 @@ async function loaded(project: string, rel: string): Promise<{ e: EngineServer; 
   const chars = new Set<number>();
   for (const text of Object.values(src.files)) for (const ch of text) chars.add(ch.codePointAt(0)!);
   await addFonts(e, project, chars);
+  // the config before the files that name its spaces (ocio:<space>), which the engine resolves through it
+  const config = configChange(e, await projectColourBundle(project));
+  if (config) await e.ask(config.req, config.bytes);
   for (const req of colourChanges(e, colourTable(project))) await e.ask(req);
   const working = workingChange(e, projectWorking(project));
   if (working) await e.ask(working);
@@ -300,18 +303,23 @@ export function engineVideo(project: string, rel: string, o: VideoItem['options'
   });
 }
 
+/** The web version draws MOGA's own output only so far: a display and view is drawn by the desktop's engine. */
+const WEB_NO_VIEW = "the web version writes MOGA's own output: a display and view is drawn by the desktop app, or ask for view none";
+
 /** The tab's renderer, with a TSX composition's stills and videos drawn by the engine. */
 export class EngineRenderer extends Renderer {
   override stills(
     target: Target,
     frames: number[],
-    o: { theme?: Theme; outDir: string; scale?: number; width?: number; transparent?: boolean },
+    o: { theme?: Theme; outDir: string; scale?: number; width?: number; transparent?: boolean; view?: unknown },
   ): Promise<Still[]> {
+    if (o.view) return Promise.reject(new Error(WEB_NO_VIEW));
     const rel = tsxTarget(this.project.dir, target);
     return rel ? engineStills(this.project.dir, rel, frames, o) : super.stills(target, frames, o);
   }
   override videosE(items: VideoItem[], onFrame?: Progress): (signal?: AbortSignal) => Promise<VideoResult[]> {
     const dir = this.project.dir;
+    if (items.some((it) => it.options.view)) return () => Promise.reject(new Error(WEB_NO_VIEW));
     if (!items.some(({ target }) => tsxTarget(dir, target))) return super.videosE(items, onFrame);
     return async (signal) => {
       const total = items.reduce((n, it) => n + it.options.range.toFrame - it.options.range.fromFrame, 0);

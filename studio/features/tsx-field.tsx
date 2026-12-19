@@ -1,5 +1,5 @@
 import { t as tr } from 'nsh/i18n';
-import { interpretation } from '../../core/colour-interpretations.ts';
+import { CONFIG_SPACE, configSpaceOf, interpretation } from '../../core/colour-interpretations.ts';
 import { Picker } from '../ui/select';
 import { choices } from '../../core/tsx-inputs.ts';
 import { Text, View, signal, untracked } from 'nsh';
@@ -8,7 +8,7 @@ import type { propertyControl } from './tsx-keys';
 import { setParam, filtered, focusParam, params, shown, type Param } from './params';
 import { tsxState } from './tsx-open';
 import { findLayer } from './tsx-pick';
-import { mediaColour } from './media-colour';
+import { inputSpaces, mediaColour, targetSpaces } from './media-colour';
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 import { keyAt, sourceOf, valueAt, valueOf, type Value } from '../../core/tsx-values.ts';
 import { holdTsx, setTsx, tsxDraft, type TsxValueAt } from './held-tsx';
@@ -56,9 +56,29 @@ function logTitle(node: string, value: string) {
     const preset = file && file.kind === 'text' ? mediaColour(file.text) : undefined;
     return tr('attr.log_inherit') + (preset ? ' · ' + preset.name : '');
   }
+  const space = configSpaceOf(value);
+  if (space !== undefined) return `${space} · ${tr('library.log_config')}`;
   const preset = interpretation(value);
   return preset ? preset.maker + ' · ' + preset.name : value;
 }
+
+/** A colour space transform's end: the working space, a camera's Log codes, or a space of the project's configuration. */
+function spaceTitle(value: string) {
+  if (value === 'working') return tr('attr.cst_working');
+  if (value.startsWith('ocio:')) return value.slice(5);
+  const preset = interpretation(value);
+  return preset ? preset.maker + ' · ' + preset.name : value;
+}
+const SPACE_ATTRS = ['logPreset', 'cstSource', 'cstTarget'];
+// a space of the project's configuration (`ocio:<name>`) is listed beside the built-in ones while a layer names it
+const withCurrent = (list: string[], now: string) => (now && !list.includes(now) ? [...list, now] : list);
+/** A layer's logPreset choices: inherit and the built-in interpretations, then the project's colour configuration's
+ * spaces, and what it names now if none of them is it (a space the config no longer has). */
+const logChoices = (now: string) => withCurrent([...choices.logPreset!, ...inputSpaces().map((n) => CONFIG_SPACE + n)], now);
+/** A colour space transform's ends, the built-in ones then the configuration's: a source is read in (an input
+ * space), a target converted into and back (a space usable both ways). */
+const cstChoices = (name: string, now: string) =>
+  withCurrent([...choices[name]!, ...(name === 'cstTarget' ? targetSpaces() : inputSpaces()).map((n) => CONFIG_SPACE + n)], now);
 
 export function Field(props: {
   engineValue: (node: string, name: string) => unknown;
@@ -154,13 +174,23 @@ export function Field(props: {
         testID={`${props.id}-switch`}
       />
     );
-  if ((props.param?.type === 'choice' || (name === 'logPreset' && v.kind === 'text')) && choices[name])
+  if ((props.param?.type === 'choice' || (SPACE_ATTRS.includes(name) && v.kind === 'text')) && choices[name])
     return (
       <Picker
         label={name}
         size="sm"
         testID={props.id + '-choice'}
-        items={choices[name]!.map((value) => ({ title: name === 'logPreset' ? logTitle(props.at.node, value) : value, value }))}
+        wide={name === 'cstSource' || name === 'cstTarget'}
+        items={(name === 'logPreset'
+          ? logChoices
+          : name === 'cstSource' || name === 'cstTarget'
+            ? (now: string) => cstChoices(name, now)
+            : (now: string) => withCurrent(choices[name]!, now))(!props.param && v.kind === 'text' ? v.text : String(read())).map((value) => ({
+          title: name === 'logPreset' ? logTitle(props.at.node, value) : SPACE_ATTRS.includes(name) ? spaceTitle(value) : value,
+          // the button names the curve and gamut alone, the menu its maker too
+          short: name === 'cstSource' || name === 'cstTarget' ? (interpretation(value)?.name ?? undefined) : undefined,
+          value,
+        }))}
         value={!props.param && v.kind === 'text' ? v.text : String(read())}
         onChange={(t) => (keyed ? write(t) : props.source(sourceOf({ kind: 'text', text: t })))}
       />

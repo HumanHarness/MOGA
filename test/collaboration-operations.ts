@@ -6,7 +6,7 @@ import { registry } from '../ops/registry.ts';
 
 export const sampleHash = createHash('sha256').update('{}').digest('hex');
 export const outputs = {
-  'moga.json': 'rename_project project_settings set_cover e2ee_project link_codebase unlink_codebase cloud_pull',
+  'moga.json': 'rename_project project_settings set_cover e2ee_project link_codebase unlink_codebase cloud_pull set_delivery_view',
   'tokens.json brand.tokens.json': 'put_token delete_token import_tokens',
   'components/card/component.tsx components/card/schema.json components/card/badge.png components/card.tsx packages/@moga/card/card.tsx packages/@moga/card/card.png':
     'import_package hub_import import_item update_original',
@@ -60,7 +60,7 @@ export const other = {
     'pack_folder pack_layer pack_component pack_project_package pack_media export_logs pin cut_still render export_frame export_html create_proxy proxy_demand jobs cancel export_project pack_project export_feedback export_item',
   'Device and Studio': [
     'set_orchestration downloads link e2ee_setup e2ee_unlock set_provider add_model remove_model remove_provider set_memory',
-    'record_activity set_analytics set_feedback_text set_price proxy_settings open_project index_folder reveal move_project forget_project delete_project project_cover show_in_studio',
+    'record_activity set_analytics set_feedback_text set_price proxy_settings set_monitor_view open_project index_folder reveal move_project forget_project delete_project project_cover show_in_studio',
   ].join(' '),
 };
 
@@ -81,8 +81,8 @@ export const remaining = {
   Review:
     'list_feedback_tags list_notes feedback_state features list_features cases distill check_lint_rule recall_feedback trail list_examples get_example check_examples',
   'Media, files and staging': [
-    'read_picture media_credits list_references list_media find_media source_uses media_state colour_hint upload_part missing_references missing_media',
-    'list_codebases list_sites read_document reference_frame transcript inspect_colour_config convert_colour project_colour',
+    'read_picture media_credits list_references list_media find_media source_uses media_state colour_hint media_look upload_part missing_references missing_media',
+    'list_codebases list_sites read_document reference_frame transcript inspect_colour_config convert_colour project_colour colour_views',
   ].join(' '),
   'Project and library': [
     'info list_assets get_asset list_compositions get_composition list_fonts list_tokens layer_dependencies folder_bundle package_tags list_packages',

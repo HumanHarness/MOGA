@@ -103,6 +103,24 @@ const PROBES: [[f64; 3]; 8] = [
 /// below any curve (sRGB's differs by 0.08 at 0.18) and above a matrix chain's rounding.
 const LINEAR_TOLERANCE: f64 = 2e-5;
 
+/// The 3×3 matrix a conversion is, when it is one: its result on the axes, checked on [`PROBES`] within
+/// [`LINEAR_TOLERANCE`] and with nothing added at black. None for a curve, a LUT or an offset.
+pub(crate) fn matrix(p: &super::Processor) -> Option<Mat3> {
+    let at = |v: [f64; 3]| p.apply_rgb(v.map(|c| c as f32)).map(f64::from);
+    let cols = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(at);
+    let origin = at([0.0; 3]);
+    let m: Mat3 = std::array::from_fn(|i| std::array::from_fn(|j| cols[j][i] - origin[i]));
+    let straight = origin.iter().all(|o| o.abs() <= LINEAR_TOLERANCE)
+        && PROBES.iter().all(|&v| {
+            let (got, want) = (at(v), mul_vec(&m, v));
+            let size = v.iter().fold(1.0_f64, |a, c| a.max(c.abs()));
+            got.iter()
+                .zip(want)
+                .all(|(g, w)| (g - w).abs() <= LINEAR_TOLERANCE * size)
+        });
+    straight.then_some(m)
+}
+
 impl Config {
     /// The space that anchors the config's scene reference: its `aces_interchange` role.
     fn anchor(&self) -> Result<&Space, Error> {
@@ -146,24 +164,12 @@ impl Config {
         let p = self
             .processor(&anchor.name, &s.name)
             .map_err(|e| e.in_space(&s.name))?;
-        let at = |v: [f64; 3]| p.apply_rgb(v.map(|c| c as f32)).map(f64::from);
-        let cols = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(at);
-        let origin = at([0.0; 3]);
-        let m: Mat3 = std::array::from_fn(|i| std::array::from_fn(|j| cols[j][i] - origin[i]));
-        let straight = origin.iter().all(|o| o.abs() <= LINEAR_TOLERANCE)
-            && PROBES.iter().all(|&v| {
-                let (got, want) = (at(v), mul_vec(&m, v));
-                let size = v.iter().fold(1.0_f64, |a, c| a.max(c.abs()));
-                got.iter()
-                    .zip(want)
-                    .all(|(g, w)| (g - w).abs() <= LINEAR_TOLERANCE * size)
-            });
-        if !straight {
+        let Some(m) = matrix(&p) else {
             return not(
                 "it is not linear light (its conversion is not a matrix from the scene reference): the engine \
                  blends in linear light, so choose a scene-linear space such as ACEScg",
             );
-        }
+        };
         if det(&m).abs() < 1e-9 {
             return not("its matrix from the scene reference cannot be inverted");
         }

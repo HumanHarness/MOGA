@@ -152,7 +152,13 @@ the stills will show while one is drawn and encoded, and waits for the one it dr
 reader and held picture for each video element and file. It shows the newest decoded picture due, then asks for
 the next distinct frames from there. Only consecutive reads contribute to the decode time estimate. Under overload
 a reader can rejoin the clock after a run of 48 source frames, the native decoders' sequential window. This keeps
-a slow seek from causing a longer one on the next draw. A stationary playhead lets the reader reach its exact frame.
+a slow seek from causing a longer one on the next draw. It rejoins where the clock will be once the decoder is back:
+the reader times each catch-up until its frame comes back and leads the next by the lower quartile of the last 8
+(`Reader::catch_up_lead`), as landing early freezes the picture and landing a little late only plays on behind.
+Rejoining where the clock was left a track still about 25 frames behind after each 0.9 s hold (16 tracks of 4K on
+BEAR-PC); once timed, catch-ups land a median 0–5 frames behind, and big jumps fell by about 15 % (#2092). `moga-play`
+reports how steadily clips moved (`steadiness`: the longest a clip held one picture, and how far it moved per new
+picture). A stationary playhead lets the reader reach its exact frame.
 Reading across a loop must leave the current reader moving forward until the playhead wraps. At that boundary
 the player drops its held pictures and reuses the cued opening frames within its read-ahead budget. For live playback the FFmpeg process seeks to a keyframe at or before the
 requested picture and trims in presentation order. Seeking straight to a B-frame before an open GOP can return
