@@ -1,6 +1,6 @@
 // A track's picked clip opens its keyframe rows (issue 2163, docs/decisions/timeline.md §7.4), on the web target: closed,
-// a keyed clip shows small diamonds along its foot; picked, its track's chevron opens its values under the track, with
-// the same headers as a layer's; the title on the other track picked too opens its own; a box drawn across both
+// a keyed clip shows its keyframe count at its bottom right, which opens its keyframed values; picked, its track's chevron opens its values under the track, with
+// the same headers as a layer's; the title on the other track picked too opens its keyed values from its own chip; a box drawn across both
 // tracks' rows picks the keyframes of both clips, which are copied and pasted at the playhead, and their curves open
 // under the lanes. A layer on a track opens its nodes' values as groups under its own. Pictures land in out/studio-nsh/timeline-track-keys-*.png.
 // Against `moga serve --project <a copy of examples/tobs with engine/fixture/source/tracks.tsx as compositions/tracks.tsx>`
@@ -31,13 +31,21 @@ for (const colorScheme of ['light', 'dark'] as const)
     if (app.shows('id:error-notice-close')) await app.press('id:error-notice-close');
 
     if (app.shows('id:error-notice-close')) await app.press('id:error-notice-close');
-    // closed: the keyed clips show their keyframes along their foot; nothing picked, no chevron on a track
-    await app.waitFor('id:timeline-clip-key-main/shot-a-1', { timeout: 5000 });
-    expect(app.shows('id:timeline-clip-key-titles/title-0')).toBe(true);
-    expect(app.shows('id:timeline-clip-key-main/shot-b-0')).toBe(false);
+    // closed: each keyed clip shows its keyframe count at its bottom right; nothing picked, no chevron on a track
+    await app.waitFor('id:timeline-clip-keys-main/shot-a', { timeout: 5000 });
+    expect(app.shows('id:timeline-clip-keys-titles/title')).toBe(true);
+    expect(app.shows('id:timeline-clip-keys-main/shot-b')).toBe(false);
     expect(app.shows('id:timeline-open-main')).toBe(false);
     await app.wait(400);
     await app.screenshot(out(`timeline-track-keys-closed-${colorScheme}`));
+    // a clip's own chip picks it and opens its keyframed values under its track; pressed again, they close
+    await app.press('id:timeline-clip-keys-main/shot-a');
+    await app.waitFor('id:timeline-key-main/shot-a-scale-1', { timeout: 10000 });
+    expect(app.shows('id:timeline-key-head-main/shot-a-x')).toBe(false);
+    await app.wait(400);
+    await app.screenshot(out(`timeline-track-keys-chip-${colorScheme}`));
+    await app.press('id:timeline-clip-keys-main/shot-a');
+    await app.waitUntil(() => !app.shows('id:timeline-key-main/shot-a-scale-1'), { timeout: 5000 });
 
     // picked, its track gets the chevron and the keyframe chip, with the clip's name; the chevron opens its values
     await app.drag('id:timeline-clip-main/shot-a', { x: 0, y: 0 });
@@ -47,8 +55,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:timeline-open-main');
     await app.waitFor('id:timeline-key-head-main/shot-a-scale', { timeout: 10000 });
     await app.waitFor('id:timeline-key-main/shot-a-scale-1', { timeout: 5000 });
-    // open, the foot's marks give way to the rows
-    expect(app.shows('id:timeline-clip-key-main/shot-a-0')).toBe(false);
     // a value's diamond writes a keyframe on the clip, at the playhead
     const ruler = app.layout('id:timeline-ruler')!;
     await app.drag('id:timeline-ruler', { x: -ruler.width * 0.35 });
@@ -64,7 +70,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     const titles = app.layout('id:timeline-row-titles')!;
     await app.drag('id:timeline-row-main', { x: -lane.width * 0.25, y: titles.y - lane.y });
     await app.waitFor('id:timeline-open-titles', { timeout: 3000 });
-    await app.press('id:timeline-keys-titles');
+    // the title's own keyframe chip opens its keyed values
+    await app.press('id:timeline-clip-keys-titles/title');
     await app.waitFor('id:timeline-key-titles/title-opacity-1', { timeout: 10000 });
 
     // a box across both tracks' rows picks the keyframes of both clips: the pick toolbar carries them
