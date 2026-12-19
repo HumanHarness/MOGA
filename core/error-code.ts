@@ -19,6 +19,8 @@ export const ERROR_CODES = {
   'account/signed_out': [],
   'hub/offline': [],
   'cloud/full': [],
+  'sync/access_ended': [],
+  'sync/upgrade': [],
   'bake/changed': [],
   'bake/compile': [],
   'bake/window': ['element'],

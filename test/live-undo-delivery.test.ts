@@ -2,8 +2,10 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { formatFile } from '../core/sync-patch.ts';
+import { formatFile, type Applied, type Change } from '../core/sync-patch.ts';
+import { Dropped } from '../ops/live-dropped.ts';
 import { head } from '../ops/history.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { member, edit, ready, until, file } from './collaboration-member.ts';
@@ -54,6 +56,11 @@ for (const kind of ['undo', 'redo'])
     const answer = room.applied.at(-1)!;
     assert.deepEqual(answer.changes, []);
     assert.equal(answer.dropped, 1);
+    assert.deepEqual(answer.skipped, [0], 'the room names the reversal it skipped');
+    // A says the reversal did not take, by file and element, and not as an edit with no place left (#2051)
+    assert.deepEqual(a.sync.status().undoSkipped, [{ file, at: 'layer/bar', rev: base + 3 }]);
+    assert.equal(a.sync.status().dropped, undefined);
+    assert.equal(a.sync.status().aside, undefined);
     assert.equal(head(a.ctx.project)?.synced, true);
     assert.deepEqual(await a.run('undo_state'), { undo: null, redo: null });
     await check(original, 0);
@@ -81,6 +88,9 @@ test('an unacknowledged undo retains its original revision across a restart and 
     answer.changes.map((c) => c.path.at(-1)),
     ['y'],
   );
+  // the undo sent again after the restart: its skipped field is said as such, not as an edit with no place (#2051)
+  assert.deepEqual(a.sync.status().undoSkipped, [{ file, at: 'layer/bar', rev: 4 }]);
+  assert.equal(a.sync.status().dropped, undefined);
   await a.run('redo');
   await ready(room, members, 5);
   assert.deepEqual(
@@ -137,6 +147,84 @@ test('without a complete log the room skips only the reversal, even when the cur
   assert.equal(room.applied.at(-1)?.dropped, 1);
 });
 
+test('the room names, by index, the reversal fields it skipped, and not its ordinary edits or those it applied (#2051)', async () => {
+  const room = memoryRoom('u1');
+  const who = { id: 'u1', admin: false };
+  const file = 'assets/card.json';
+  await room.core.receive('a', who, { t: 'hello' });
+  await room.core.receive('a', who, { t: 'change', seq: 1, changes: [{ file, path: [], value: { x: 100, y: 200, z: 1 } }] });
+  await room.core.receive('b', who, { t: 'change', seq: 1, changes: [{ file, path: ['y'], value: 400 }] });
+  await room.core.receive('a', who, {
+    t: 'change',
+    seq: 2,
+    undo: { rev: 1, indexes: [0, 1] },
+    changes: [
+      { file, path: ['x'], value: 0 },
+      { file, path: ['y'], value: 0 },
+      { file, path: ['z'], value: 2 },
+    ],
+  });
+  assert.deepEqual(room.saved.files[file], { x: 0, y: 400, z: 2 });
+  assert.equal(room.applied.at(-1)?.dropped, 1);
+  assert.deepEqual(room.applied.at(-1)?.skipped, [1]);
+  await room.core.receive('a', who, { t: 'change', seq: 3, changes: [{ file, path: ['x'], value: 5 }] });
+  assert.equal(room.applied.at(-1)?.skipped, undefined, 'nothing skipped: nothing said');
+});
+
+test('an undo edited again here before the room answered that it skipped it is not said as one that did not take (#2051)', async (t) => {
+  const { a, b, members, room, check } = await pair(t);
+  await edit(a, 100);
+  await ready(room, members, 2);
+  a.hold(true);
+  await a.run('undo');
+  await until(members, () => a.up.length === 1);
+  await edit(b, 400);
+  await ready(room, [b], 3);
+  await until(members, () => a.down.length === 1);
+  // the person sets the same place again while the undo waits for its answer: the newer edit is what they meant
+  await edit(a, 7);
+  a.hold(false);
+  await ready(room, members, 5);
+  assert.deepEqual(room.applied.at(-2)?.skipped, [0], 'the room skipped the undo');
+  assert.equal(a.sync.status().undoSkipped, undefined);
+  assert.equal(a.sync.status().dropped, undefined);
+  await check(7, 0);
+});
+
+test('one answer with a skipped undo and an edit with no place counts only the edit as dropped (#2051)', async (t) => {
+  const room = memoryRoom('u1');
+  const who = { id: 'u1', admin: false };
+  const json = 'assets/card.json';
+  await room.core.receive('a', who, { t: 'hello' });
+  await room.core.receive('a', who, { t: 'change', seq: 1, changes: [{ file: json, path: [], value: { x: 100, y: 200, w: { v: 1 } } }] });
+  await room.core.receive('b', who, {
+    t: 'change',
+    seq: 1,
+    changes: [
+      { file: json, path: ['x'], value: 400 },
+      { file: json, path: ['w'], del: true },
+    ],
+  });
+  const sent: Change[] = [
+    { file: json, path: ['x'], value: 0 },
+    { file: json, path: ['w', 'v'], value: 2 },
+  ];
+  await room.core.receive('a', who, { t: 'change', seq: 2, undo: { rev: 1, indexes: [0] }, changes: sent });
+  const answer = room.applied.at(-1)!;
+  assert.equal(answer.dropped, 2);
+  assert.deepEqual(answer.skipped, [0]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-dropped-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const mixed = new Dropped(() => dir);
+  mixed.answered(answer, [sent[0]!]);
+  assert.deepEqual(mixed.status(), { dropped: 1, undoSkipped: [{ file: json, at: '/x', rev: answer.rev }] });
+  // a room from before names no skipped reversal: everything it could not apply is counted, as it was
+  const old = new Dropped(() => dir);
+  const { skipped: _, ...before } = answer;
+  old.answered(before as Applied, []);
+  assert.deepEqual(old.status(), { dropped: 2 });
+});
+
 for (const partial of [false, true])
   test('a peer setting the same value as an undo owns it after restart' + (partial ? ' and the other field still redoes' : ''), async (t) => {
     const { a, b, members, room, check } = await pair(t);
@@ -187,6 +275,9 @@ for (const peer of [true, false])
     a.hold(false);
     await ready(room, members, 4);
     assert.equal(room.joins.at(-1), 'state');
+    // the answer lost, the full state names what the room skipped: said as an undo that did not take (#2051)
+    assert.deepEqual(a.sync.status().undoSkipped, peer ? [{ file, at: 'layer/bar', rev: 4 }] : undefined);
+    assert.equal(a.sync.status().dropped, undefined);
     await a.run('redo');
     await ready(room, members, 5);
     await check(peer ? 0 : 100, 200);

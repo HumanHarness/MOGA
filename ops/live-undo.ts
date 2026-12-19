@@ -47,12 +47,24 @@ export class LiveUndo {
   // can tell us which reversal fields it skipped. A newer local edit still takes precedence.
   restore(rev: number, flight: Flight | undefined, m: Extract<FromRoom, { t: 'state' }>) {
     this.collect(rev);
-    const lost =
-      flight && flight.seq === m.last
-        ? (m.skipped ?? []).map((i) => flight.changes[i]).filter((c) => c && this.pending.some(({ patch }) => matches(patch, c)))
-        : [];
+    const lost = flight && flight.seq === m.last ? this.skippedOf(flight.changes, m.skipped) : [];
     this.observe(rev, flight?.changes);
     return lost;
+  }
+
+  // A change heard from the room: this copy's answered one (sent as overlaid here, flight as sent, which the answer's
+  // `skipped` indexes name) or another copy's (sent empty). The reversals it skipped are returned by the same rule as
+  // restore's, so both paths say the same undo did not take, or both leave it unsaid.
+  heard(rev: number, sent: Change[], flight: Change[] = [], skipped?: number[]) {
+    this.collect(rev);
+    const lost = this.skippedOf(flight, skipped);
+    return { reversed: this.observe(rev, sent), lost };
+  }
+
+  // The reversals among `changes` (by the room's indexes) still this copy's latest at their place: one the person has
+  // since set again here no longer stands for what they want, so it is not said as an undo that did not take.
+  private skippedOf(changes: Change[], skipped: number[] = []) {
+    return skipped.map((i) => changes[i]).filter((c): c is Change => !!c && this.pending.some(({ patch }) => matches(patch, c)));
   }
 
   private collect(rev: number) {

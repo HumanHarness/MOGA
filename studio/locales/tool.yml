@@ -2412,6 +2412,16 @@ tool.media_state:
   de: 'Medienstatus'
   fr: 'État des médias'
   pt: 'Status da mídia'
+tool.sync_state:
+  en: 'Sync status'
+  zh: '同步状态'
+  zh-Hant: '同步狀態'
+  ja: '同期の状態'
+  ko: '동기화 상태'
+  es: 'Estado de la sincronización'
+  de: 'Synchronisierungsstatus'
+  fr: 'État de la synchronisation'
+  pt: 'Status da sincronização'
 tool.upload_part:
   en: 'Upload file part'
   zh: '上传文件分块'

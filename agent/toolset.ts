@@ -78,6 +78,7 @@ export const AREAS: [string, string[]][] = [
   ['Animation', ['bake_control', 'control_bake_target', 'save_preset']],
   ['Inspect', ['timeline', 'element_params', 'read_document']],
   ['Media', ['import_file', 'fetch_media', 'relink_media', 'media_state', 'describe', 'transcribe', 'transcript']],
+  ['Sync', ['sync_state']],
   ['Feedback', ['note', 'trail', 'inbox']],
   ['Versions', ['history', 'link']],
   ['Output', ['render', 'export_frame']],
