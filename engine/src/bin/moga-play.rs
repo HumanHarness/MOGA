@@ -331,9 +331,8 @@ impl App {
             frame.items.push(moga_gpu::scene::Item::Pop);
             frame.width = r.config.width as f64;
             frame.height = r.config.height as f64;
-            let key = self.cache.as_ref().and_then(|_| {
-                moga_gpu::frame_cache::content_key(&frame, "", &self.painter.working)
-            });
+            // playing: kept by place alone, nothing hashed (FrameCache::place_key)
+            let key = self.cache.as_ref().map(|c| c.place_key(place));
             (Some(frame), key)
         };
         let cached = by_place

@@ -9,7 +9,8 @@
 //!   number whenever an edit could change what it draws ([`FrameCache::new_edit`]).
 //! - its content ([`content_key`]): everything the frame draws, the engine's version and the host's stamp for the
 //!   project's files. A frame that does not change (a hold) keeps its key and is kept once; after an edit, a frame it
-//!   did not change is found again by its content.
+//!   did not change is found again by its content. Hashing a heavy frame can take longer than drawing it, so a host
+//!   playing keeps frames under their place alone ([`FrameCache::place_key`]) and hashes content only paused.
 //!
 //! Only a frame drawn whole is kept: every clip at its own frame, every picture there, every page at its time
 //! ([`FrameCache::draw`]).
@@ -145,6 +146,18 @@ impl FrameCache {
         }
         self.places.remove(&place);
         false
+    }
+
+    /// A key for a frame by its place alone, for a host that cannot spare the time to hash what it draws (playing):
+    /// found again at the same place until the next edit, never by its content. Hashing a frame of 56,320 stars took
+    /// 65 ms against 33 ms to sample it and 46 ms to draw it (BEAR-PC), so the first round of a heavy composition
+    /// played at less than half its rate with the content key.
+    pub fn place_key(&self, place: u64) -> u128 {
+        let mut h = xxhash_rust::xxh3::Xxh3Default::new();
+        h.update(b"place\0");
+        h.update(&place.to_le_bytes());
+        h.update(&self.edit.to_le_bytes());
+        h.digest128()
     }
 
     /// Whether a frame is kept under `key`.

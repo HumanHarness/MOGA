@@ -226,8 +226,10 @@ else (a load, a tune, solo and hide), which forgets places. Else it is found by 
 laid out, serialized straight into XXH3-128 with numbers as their bits, the engine's version, the working space and the
 server's stamp for the project's files, `/api/baked-stamp`, fetched with each load; a different stamp lets every frame
 go). Hashing a frame through its `Debug` text, as the web bake's `frame_key` does, took 155 ms on 56,320 stars against
-30 ms to sample it on BEAR-PC, and made such a composition 3.5 times slower with the cache on. A hold keeps its
-content key, so it is kept once; after an edit a frame it did not change is found again by its content. A frame found
+30 ms to sample it on BEAR-PC, and made such a composition 3.5 times slower with the cache on; serialized it still
+took 65 ms there, against 46 ms to draw the whole frame, so playing keeps frames under their place alone
+(`place_key`) and only a paused frame is hashed for its content. A hold keeps its content key, so it is kept once;
+after an edit a frame it did not change is found again by its content. A frame found
 is copied into the view, texel for texel; one not found is painted into a texture of the view's size and format,
 copied into the view, and kept only when it was drawn whole (`painted_whole`: nothing missing, every clip at its own
 frame; every page at its time). Kept frames live on the GPU (no read back, so a hit costs one full-view copy) and are
@@ -236,9 +238,11 @@ holds as room and take it before the cache gives it back, which took a full cach
 budget the cache gives back, least recently shown first (`give_way`, each frame). Once full it keeps what it has
 rather than let a new frame push out an older one: a looping play longer than the cache otherwise let each frame go
 just before it came round again, and on 4K, where 1 GiB holds about 31 frames, the second round found none. Frames
-last shown before the latest edit, or of another view size, make room for new ones. A coming cut's frames past the
-first wait for room like any other frame read ahead: 16 readers each pinning four 4K frames as a looping play came
-round took the ledger 50–90 % past its budget with the cache on. Kept frames are counted in the same ledger as decoded
+last shown before the latest edit, or of another view size, make room for new ones. Each reader sets one frame's room
+aside in the ledger once it knows a frame's size (`Ledger::set_aside`): the frame it waits on first goes there, and
+every other frame, a coming cut's included, waits for room beside every reader's. Letting each reader take that
+frame, and a cut's pinned frames, past a full budget instead took 16 readers of 4K 4–30 % past it, more the slower
+they decoded, and 50–90 % with the cache on as a looping play came round. Kept frames are counted in the same ledger as decoded
 frames although a discrete GPU holds them in its own memory, until the GPU has a ledger of its own (#2104). Exports
 never make one. A full cache helps only the stretch it holds; longer stretches need the disk tier under
 `out/baked/engine/` (#2095).

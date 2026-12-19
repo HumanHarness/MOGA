@@ -1211,7 +1211,12 @@ impl GpuRenderer for Stage {
             drawn.items.push(Item::Pop);
             drawn.width = w;
             drawn.height = h;
-            let key = content_key(&drawn, &self.stamp, &session.painter.working);
+            // playing, a frame is kept by its place alone: hashing a heavy frame can take longer than drawing it
+            let key = if self.playback.playing() {
+                Some(cache.place_key(place))
+            } else {
+                content_key(&drawn, &self.stamp, &session.painter.working)
+            };
             if key.is_some_and(|key| cache.show(gpu, key, Some(place), frame.target())) {
                 None
             } else {

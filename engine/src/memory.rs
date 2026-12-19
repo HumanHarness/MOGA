@@ -45,6 +45,8 @@ pub struct Ledger {
     /// bytes held by each class, by [`Class`] as an index
     by_class: [AtomicU64; CLASSES],
     peak: AtomicU64,
+    /// room set aside for one frame of each reader playing ([`Ledger::set_aside`])
+    aside: AtomicU64,
 }
 
 impl Default for Ledger {
@@ -60,6 +62,7 @@ impl Ledger {
             used: AtomicU64::new(0),
             by_class: Default::default(),
             peak: AtomicU64::new(0),
+            aside: AtomicU64::new(0),
         }
     }
 
@@ -118,6 +121,24 @@ impl Ledger {
         self.used().saturating_sub(below) + bytes <= self.budget()
     }
 
+    /// Sets `bytes` of the budget aside for as long as the guard lives: room every reader playing keeps for the one
+    /// frame it always asks for, whatever else holds the budget. What others ask for beyond that one frame fits in
+    /// the rest ([`Ledger::room_beside`]). Letting each reader take its one frame past a full budget instead took 16
+    /// readers of 4K 4–30 % past it, more the slower they decoded (BEAR-PC).
+    pub fn set_aside(self: &Arc<Self>, bytes: u64) -> Aside {
+        self.aside.fetch_add(bytes, Ordering::Relaxed);
+        Aside {
+            ledger: self.clone(),
+            bytes,
+        }
+    }
+
+    /// Whether `bytes` more of `class`, beyond the one frame each reader has set aside, fit: [`Ledger::room_for`]
+    /// in what the set-aside room leaves.
+    pub fn room_beside(&self, class: Class, bytes: u64) -> bool {
+        self.room_for(class, bytes + self.aside.load(Ordering::Relaxed))
+    }
+
     /// Counts `bytes` of `class` held until the charge is dropped.
     pub fn charge(self: &Arc<Self>, class: Class, bytes: u64) -> Charge {
         self.by_class[class as usize].fetch_add(bytes, Ordering::Relaxed);
@@ -128,6 +149,19 @@ impl Ledger {
             class,
             bytes,
         }
+    }
+}
+
+/// Room set aside in a [`Ledger`] while this lives ([`Ledger::set_aside`]).
+#[derive(Debug)]
+pub struct Aside {
+    ledger: Arc<Ledger>,
+    bytes: u64,
+}
+
+impl Drop for Aside {
+    fn drop(&mut self) {
+        self.ledger.aside.fetch_sub(self.bytes, Ordering::Relaxed);
     }
 }
 

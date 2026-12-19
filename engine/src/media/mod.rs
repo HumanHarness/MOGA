@@ -2848,7 +2848,7 @@ mod tests {
     }
 
     /// Clips whose decoders cannot keep up, all asking at once: the room each asks for is held as it asks, so they
-    /// never each count on the same room. Past the budget by at most the one frame each waits on.
+    /// never each count on the same room; the one frame each waits on fits in the room it set aside.
     #[test]
     fn readers_behind_at_once_stay_within_the_ledger() {
         let (m, _) = counted(400, 15, Pace::Live);
@@ -2867,7 +2867,7 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        let most = ledger.budget() + clips.len() as u64 * 4;
+        let most = ledger.budget();
         assert!(ledger.peak() <= most, "peak {} past {most}", ledger.peak());
         drop(m);
         assert_eq!(ledger.used(), 0);
