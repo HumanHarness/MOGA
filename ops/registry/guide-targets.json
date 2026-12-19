@@ -697,6 +697,20 @@
       "controls": ["settings-lang", "settings-engine", "settings-notify", "settings-zoom", "settings-guide"]
     },
     {
+      "id": "shortcuts",
+      "panel": null,
+      "en": {
+        "title": "Shortcuts",
+        "what": "Change any shortcut, separately for track compositions, layer compositions and the node graph, or take the keys of DaVinci Resolve, Premiere Pro or After Effects."
+      },
+      "zh": {
+        "title": "快捷键",
+        "what": "改任意快捷键，轨道合成、图层合成和节点图各自一套，或者直接用达芬奇、Premiere、After Effects 的键位预设。"
+      },
+      "controls": ["keys-search", "keys-preset-*", "keys-reset-*", "key-reset-*", "key-taken-*"],
+      "keywords": ["快捷键预设", "键位", "keyboard", "hotkeys", "达芬奇", "DaVinci", "PR", "AE"]
+    },
+    {
       "id": "projects",
       "panel": null,
       "en": {
@@ -5948,6 +5962,30 @@
       "file": "studio/features/settings.tsx"
     },
     {
+      "id": "key-reset-*",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "IconButton",
+      "label": {
+        "en": "Reset %{action} to default",
+        "zh": "%{action} 恢复默认"
+      },
+      "file": "studio/features/settings.tsx",
+      "features": ["shortcuts"]
+    },
+    {
+      "id": "key-taken-*",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Text",
+      "label": {
+        "en": "In %{scope} this key does “%{action}”.",
+        "zh": "在%{scope}里，这个键用于「%{action}」。"
+      },
+      "file": "studio/features/settings.tsx",
+      "features": ["shortcuts"]
+    },
+    {
       "id": "key-value",
       "panel": null,
       "panels": ["market", "preview", "timeline"],
@@ -5982,6 +6020,38 @@
         "zh": "恢复原来的值"
       },
       "file": "studio/features/key-popover.tsx"
+    },
+    {
+      "id": "keys-preset-*",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Segmented",
+      "file": "studio/features/settings.tsx",
+      "features": ["shortcuts"]
+    },
+    {
+      "id": "keys-reset-*",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Button",
+      "label": {
+        "en": "Reset to preset",
+        "zh": "恢复为预设"
+      },
+      "file": "studio/features/settings.tsx",
+      "features": ["shortcuts"]
+    },
+    {
+      "id": "keys-search",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "TextField",
+      "label": {
+        "en": "Search shortcuts",
+        "zh": "搜索快捷键"
+      },
+      "file": "studio/features/settings.tsx",
+      "features": ["shortcuts"]
     },
     {
       "id": "kind-*",
@@ -9996,6 +10066,13 @@
         "en": "Back",
         "zh": "上一步"
       },
+      "file": "studio/features/setup.tsx"
+    },
+    {
+      "id": "setup-editor",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Segmented",
       "file": "studio/features/setup.tsx"
     },
     {

@@ -289,6 +289,15 @@ features:
     en: { title: 'Settings', what: 'Language, the default agent, notifications, the zoom of the interface, the onboarding again.' }
     zh: { title: '设置', what: '语言、默认 Agent、系统通知、界面缩放，重新看新手引导。' }
     controls: [settings-lang, settings-engine, settings-notify, settings-zoom, settings-guide]
+  - id: shortcuts
+    en:
+      {
+        title: 'Shortcuts',
+        what: 'Change any shortcut, separately for track compositions, layer compositions and the node graph, or take the keys of DaVinci Resolve, Premiere Pro or After Effects.',
+      }
+    zh: { title: '快捷键', what: '改任意快捷键，轨道合成、图层合成和节点图各自一套，或者直接用达芬奇、Premiere、After Effects 的键位预设。' }
+    controls: [keys-search, keys-preset-*, keys-reset-*, key-reset-*, key-taken-*]
+    keywords: [快捷键预设, 键位, keyboard, hotkeys, 达芬奇, DaVinci, PR, AE]
   - id: projects
     en: { title: 'Projects', what: 'Open a project folder or a .moga package, or go back to a recent project.' }
     zh: { title: '工程', what: '打开工程文件夹或 .moga 工程包，回到最近的工程。' }
