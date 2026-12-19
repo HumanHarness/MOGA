@@ -3,7 +3,8 @@
 // they are counted (SyncStatus.dropped), and before the room's project is written over them each file they were made
 // in is copied as it is here to .moga/dropped/<rev>/ (never synced), said in SyncStatus.aside. Without this, an edit
 // made outside MOGA (an editor, git) while offline was gone for good, in no version of the history, and the count alone
-// did not say what or where.
+// did not say what or where. What is there is said again after a restart (read from the folder), and stays until the
+// person removes it: it may be the only copy of an edit, so MOGA never deletes it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { applyAll, same, type Change, type Files } from '../core/sync-patch.ts';
@@ -24,7 +25,8 @@ function short(made: Change[], left: Change[]): string[] {
 export class Dropped {
   /** How many edits made here could not be applied. */
   n = 0;
-  readonly aside: Aside[] = [];
+  /** read from .moga/dropped/ when first needed, so a copy started again still says what an earlier run kept */
+  private kept: Aside[] | null = null;
   /** the copy's folder (asked when needed: the copy sets it after its fields) */
   private dir: () => string;
   constructor(dir: () => string) {
@@ -33,7 +35,8 @@ export class Dropped {
 
   /** What SyncStatus says of them. */
   status(): { dropped?: number; aside?: Aside[] } {
-    return { ...(this.n ? { dropped: this.n } : {}), ...(this.aside.length ? { aside: this.aside.map((a) => ({ ...a, files: [...a.files] })) } : {}) };
+    const aside = this.aside();
+    return { ...(this.n ? { dropped: this.n } : {}), ...(aside.length ? { aside: aside.map((a) => ({ ...a, files: [...a.files] })) } : {}) };
   }
 
   /** Applies this copy's edits (mine) to the files about to be written here (next); those that have no place there are
@@ -91,8 +94,34 @@ export class Dropped {
     }
     if (!kept.length) return;
     const dir = rel.split(path.sep).join('/');
-    const was = this.aside.find((a) => a.dir === dir);
+    const aside = this.aside();
+    const was = aside.find((a) => a.dir === dir);
     if (was) was.files = [...new Set([...was.files, ...kept])];
-    else this.aside.push({ rev, dir, files: kept });
+    else aside.push({ rev, dir, files: kept });
+  }
+
+  private aside(): Aside[] {
+    return (this.kept ??= scan(this.dir()));
+  }
+}
+
+/** What earlier runs kept aside in the copy's folder: each .moga/dropped/<rev>/ and the files under it. */
+function scan(dir: string): Aside[] {
+  const root = path.join(dir, '.moga', 'dropped');
+  const files = (rel: string): string[] =>
+    fs.readdirSync(path.join(root, rel), { withFileTypes: true }).flatMap((e) => {
+      const f = `${rel}/${e.name}`;
+      return e.isDirectory() ? files(f) : e.isFile() ? [f.slice(f.indexOf('/') + 1)] : [];
+    });
+  try {
+    return fs
+      .readdirSync(root, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && /^\d+$/.test(e.name))
+      .map((e) => ({ rev: Number(e.name), dir: `.moga/dropped/${e.name}`, files: files(e.name).sort() }))
+      .filter((a) => a.files.length)
+      .sort((a, b) => a.rev - b.rev);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw e;
   }
 }

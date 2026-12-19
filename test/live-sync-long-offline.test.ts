@@ -189,7 +189,16 @@ for (const mode of ['paused', 'restarted'] as const) {
     assert.equal(readF(r.one, G), undefined);
     assert.equal(r.two.status().dropped, 1);
     assert.equal(aside(r.two, G)?.scenes[0]!.layers[0]!.props.x, 70, 'the edit is kept aside, findable');
-    r.done();
+    // started again, it still says where (read from .moga/dropped/), until the person removes the folder
+    r.two.stop();
+    const later = r.b.run();
+    assert.deepEqual(later.status().aside, r.two.status().aside);
+    fs.rmSync(path.join(later.dir, '.moga', 'dropped'), { recursive: true });
+    later.stop();
+    const cleared = r.b.run();
+    assert.equal(cleared.status().aside, undefined, 'removed by the person: no longer said');
+    cleared.stop();
+    r.one.stop();
   });
 
   test(`${mode}: a layer deleted offline that was edited meanwhile`, async () => {
