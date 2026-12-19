@@ -556,13 +556,23 @@
       "panel": "chat",
       "en": {
         "title": "Write comments in the panel",
-        "what": "Leave a comment on what is picked or on screen, @ elements and assets in it, see the ones not sent yet, and hand them to the agent."
+        "what": "Leave a comment on what is picked or on screen and @ elements and assets in it. The ones not handed over fold at the foot: send one alone, delete it, or press it to reword it, then hand them all to the agent."
       },
       "zh": {
         "title": "在面板里写批注",
-        "what": "对选中的或画面上的内容留批注，用 @ 点名元素和素材，查看还没发送的，再交给 Agent。"
+        "what": "对选中的或画面上的内容留批注，用 @ 点名元素和素材。还没交出去的折叠在底部：可以单独发送、删除，点一下重新编辑，再一起交给 Agent。"
       },
-      "controls": ["feedback-draft", "feedback-at", "feedback-keep", "feedback-hand", "kept-drop-*"],
+      "controls": [
+        "feedback-draft",
+        "feedback-at",
+        "feedback-keep",
+        "feedback-hand",
+        "feedback-kept-toggle",
+        "feedback-edit-cancel",
+        "kept-row-*",
+        "kept-send-*",
+        "kept-drop-*"
+      ],
       "keywords": ["批注", "留言", "发送"]
     },
     {
@@ -10180,6 +10190,23 @@
       "features": ["feedback-write"]
     },
     {
+      "id": "feedback-edit-cancel",
+      "panel": "chat",
+      "kind": "IconButton",
+      "label": {
+        "en": "Stop editing",
+        "zh": "不改了"
+      },
+      "file": "studio/features/feedback-composer.tsx",
+      "features": ["feedback-write"]
+    },
+    {
+      "id": "feedback-editing",
+      "panel": "chat",
+      "kind": "View",
+      "file": "studio/features/feedback-composer.tsx"
+    },
+    {
       "id": "feedback-filter",
       "panel": "chat",
       "kind": "Segmented",
@@ -10197,10 +10224,6 @@
       "id": "feedback-keep",
       "panel": "chat",
       "kind": "IconButton",
-      "label": {
-        "en": "Add comment",
-        "zh": "留批注"
-      },
       "file": "studio/features/feedback-composer.tsx",
       "features": ["feedback-write"]
     },
@@ -10209,6 +10232,13 @@
       "panel": "chat",
       "kind": "View",
       "file": "studio/features/feedback-composer.tsx"
+    },
+    {
+      "id": "feedback-kept-toggle",
+      "panel": "chat",
+      "kind": "Press",
+      "file": "studio/features/feedback-composer.tsx",
+      "features": ["feedback-write"]
     },
     {
       "id": "feedback-list",
@@ -10247,6 +10277,24 @@
         "en": "Delete this note",
         "zh": "删除这条批注"
       },
+      "file": "studio/features/feedback-composer.tsx",
+      "features": ["feedback-write"]
+    },
+    {
+      "id": "kept-row-*",
+      "panel": "chat",
+      "kind": "IconButton",
+      "label": {
+        "en": "Delete this note",
+        "zh": "删除这条批注"
+      },
+      "file": "studio/features/feedback-composer.tsx",
+      "features": ["feedback-write"]
+    },
+    {
+      "id": "kept-send-*",
+      "panel": "chat",
+      "kind": "IconButton",
       "file": "studio/features/feedback-composer.tsx",
       "features": ["feedback-write"]
     },

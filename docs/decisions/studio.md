@@ -686,7 +686,7 @@ person working with an agent outside MOGA (Claude Code, Codex over MCP) still ha
 the same thing, saying what to change to an agent, so they are one panel (`chat`, `studio/features/agent-pane.tsx`) whose
 mode is which agent the person works with (`studio/features/agent-mode.ts`, kept on this computer):
 
-- **Built-in agent**: the conversation, with 批注 a tab beside it (对话 | 批注 n). Its rail switch and header are 对话,
+- **Built-in agent**: the conversation, with 批注 beside it, switched in the panel's header (对话 | 批注 n). Its rail switch and header are 对话,
   a sparkle in a bubble (`chat-spark`).
 - **Outside agent (MCP)**: 批注 alone, with a line over it saying whether one waits in `wait_feedback` now (a plug,
   green while one waits) or what is handed waits in its inbox. Its switch and header are 批注, a pin on a frame
@@ -698,13 +698,17 @@ the built-in agent, the panel asks once whether to show 批注 alone; it never s
 
 批注 has words of its own at its foot (`studio/features/feedback-composer.tsx`): what is written there is kept as one note
 for the batch, about what is picked, else what the preview shows at the playhead, as the toolbar's 批注 keeps it
-(`keepNote` in `studio/features/feedback.ts`); @ names elements, compositions and 素材 as the toolbar's words do. Over
-them, the notes kept and not handed yet, each taken back with its ✕; beside them, the one button that hands them to the
-mode's agent. A note's thread (replies, the agent's fixes) stays in its card, opened from its row.
+(`keepNote` in `studio/features/feedback.ts`); @ names elements, compositions and 素材 as the toolbar's words do. Its send
+key only keeps a note, never hands anything over: 批注 is said to the agent asynchronously, gathered first. Over them,
+folded until opened, the notes kept and not handed yet, drawn as the rows of the list above (which leaves them out until
+they are handed): each handed alone or deleted, and pressed, its words come back into the composer to be reworded in
+place (`edit_held_note`, the person's alone: no agent has seen it, so nothing is rewritten under one). Beside them, the
+one button that hands them to the mode's agent, with what is still typed kept first. A note's thread (replies, the agent's fixes) stays in its card, opened from its row.
 
 A saved layout or rail that had the 批注 panel keeps the Agent panel where it was (`RETIRED` in `studio/panels.tsx`); a
 rail that kept 批注 and took the conversation off starts in the outside agent's mode.
 
 Enforced by: `studio/test/feedback-panel.test.tsx`, `feedback-panel-settle.test.tsx` and `feedback-settle.test.tsx`
 (through `openFeedback` in `studio/test/place.ts`), `studio/test/hand-feedback.test.tsx` (the batch sent to the
-conversation).
+conversation), `studio/test/feedback-composer.test.tsx` (kept, folded, reworded, sent alone, deleted, handed with what is
+typed), `test/wait-feedback.test.ts` (a held note reworded, a handed one not).

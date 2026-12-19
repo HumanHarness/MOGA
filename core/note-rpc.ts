@@ -55,6 +55,15 @@ export const noteInputs = {
       to: { type: 'string', enum: ['agents', 'chat'], description: 'agents (default): every agent; chat: the built-in agent only, in its chat' },
     },
   },
+  edit_held_note: {
+    type: 'object',
+    required: ['id', 'text'],
+    properties: {
+      id: { type: 'string', description: 'The held note' },
+      text: { type: 'string', minLength: 1, description: 'Its words now' },
+      mentions: { type: 'array', items: { type: 'string' }, description: 'What its words point at now (as add_note mentions)' },
+    },
+  },
   list_notes: {
     type: 'object',
     properties: {

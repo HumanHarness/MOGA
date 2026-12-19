@@ -66,6 +66,12 @@ export async function handFeedback(to: To, ids?: string[]) {
   void look(w);
   return r.handed;
 }
+/** Rewords a kept note in place (no agent has seen it): its words, and what they @-mention. */
+export async function editKept(id: string, text: string, mentions: string[]) {
+  const w = here();
+  await rpc('edit_held_note', { id, text, mentions }, w);
+  await w.run(refresh);
+}
 export async function dropKept(id: string) {
   const w = here();
   await rpc('remove_example', { id }, w);

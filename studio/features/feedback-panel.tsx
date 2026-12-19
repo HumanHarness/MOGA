@@ -38,7 +38,12 @@ const namesOf = (it: Item) => {
   const x = it.note ?? it.example;
   return x?.layers?.length ? x.layers : x?.layer ? [x.layer] : [];
 };
-const all = scopedComputed(() => items({ lapsed: true }).map((it) => ({ ...it, names: namesOf(it) })));
+// a note kept for the batch is listed at the foot, with the composer (feedback-composer.tsx), until it is handed
+const all = scopedComputed(() =>
+  items({ lapsed: true })
+    .filter((it) => !it.note?.held)
+    .map((it) => ({ ...it, names: namesOf(it) })),
+);
 /** What still waits: the open feedback, on the panel's switch and its 批注 tab. */
 export const openCount = () => all().filter((it) => inFilter(it, 'open')).length;
 

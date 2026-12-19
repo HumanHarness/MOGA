@@ -1,6 +1,6 @@
 // The Agent panel: one switch on the rail for working with an agent, the built-in one or one outside MOGA over MCP
-// (docs/decisions/studio.md#agent-panel). With the built-in agent it is the conversation, and the feedback a tab beside
-// it (对话 | 批注 n); with an outside agent it is the feedback alone, since such an agent never uses the chat and reads
+// (docs/decisions/studio.md#agent-panel). With the built-in agent it is the conversation, and the feedback beside it,
+// switched in its header (对话 | 批注 n); with an outside agent it is the feedback alone, since such an agent never uses the chat and reads
 // only what is handed to it. Its rail switch and header take the mode's icon and name (对话, a sparkle in a bubble;
 // 批注, a pin on a frame); the header's agent menu switches the mode (a sparkle for the built-in agent, a plug for MCP).
 import { Text, View } from 'nsh';
@@ -19,10 +19,21 @@ import { waiter, waiting } from './hand-feedback';
 export const agentTitle = () => tr(builtIn() ? 'panel.chat' : 'panel.feedback');
 export const agentIcon = () => (builtIn() ? ('chat-spark' as const) : ('feedback-pin' as const));
 
-/** The header's end: the agent menu, then (on the conversation) following the agent's work. */
+/** The header's end: with the built-in agent the switch between the conversation and the feedback, the agent menu, then (on the conversation) following the agent's work. */
 export function AgentActions() {
   return (
     <View class="flex-row items-center gap-(--space-1)">
+      <If when={builtIn()}>
+        <Segmented
+          value={agentView()}
+          items={[
+            { value: 'chat', label: tr('panel.chat') },
+            { value: 'feedback', label: openCount() ? tr('agent_panel.feedback_n', { n: openCount() }) : tr('panel.feedback') },
+          ]}
+          onChange={(v) => agentView.set(v)}
+          testID="agent-view"
+        />
+      </If>
       <Picker
         icon={builtIn() ? 'agent-spark' : 'plug'}
         label={tr('agent_panel.mode')}
@@ -73,19 +84,6 @@ function SwitchOffer() {
 export function AgentPane() {
   return (
     <View class="flex-1" testID="agent-pane">
-      <If when={builtIn()}>
-        <View class="px-(--space-3) pt-(--space-2)">
-          <Segmented
-            value={agentView()}
-            items={[
-              { value: 'chat', label: tr('panel.chat') },
-              { value: 'feedback', label: openCount() ? tr('agent_panel.feedback_n', { n: openCount() }) : tr('panel.feedback') },
-            ]}
-            onChange={(v) => agentView.set(v)}
-            testID="agent-view"
-          />
-        </View>
-      </If>
       <SwitchOffer />
       <If when={shownView() === 'chat'} else={<FeedbackPane />}>
         <ChatPane />

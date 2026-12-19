@@ -243,10 +243,14 @@ features:
     en:
       {
         title: 'Write comments in the panel',
-        what: 'Leave a comment on what is picked or on screen, @ elements and assets in it, see the ones not sent yet, and hand them to the agent.',
+        what: 'Leave a comment on what is picked or on screen and @ elements and assets in it. The ones not handed over fold at the foot: send one alone, delete it, or press it to reword it, then hand them all to the agent.',
       }
-    zh: { title: '在面板里写批注', what: '对选中的或画面上的内容留批注，用 @ 点名元素和素材，查看还没发送的，再交给 Agent。' }
-    controls: [feedback-draft, feedback-at, feedback-keep, feedback-hand, kept-drop-*]
+    zh:
+      {
+        title: '在面板里写批注',
+        what: '对选中的或画面上的内容留批注，用 @ 点名元素和素材。还没交出去的折叠在底部：可以单独发送、删除，点一下重新编辑，再一起交给 Agent。',
+      }
+    controls: [feedback-draft, feedback-at, feedback-keep, feedback-hand, feedback-kept-toggle, feedback-edit-cancel, kept-row-*, kept-send-*, kept-drop-*]
     keywords: [批注, 留言, 发送]
 
   - id: rail
