@@ -18,7 +18,9 @@ use serde_json::json;
 
 /// How long the page server may take over the pages of one ask (ms): playing, about a frame's time, as the web's
 /// engine page asks; resting, long enough for a page that is still loading to give its frame.
+// sched: exempt a time the page server is given to draw, as the engine page gives it, not a resource held here
 const PLAYING_BUDGET: u64 = 12;
+// sched: exempt the same, resting
 const RESTING_BUDGET: u64 = 120;
 
 /// How many times a still frame asks again for pages that have not given its frame yet (a page still loading): then
@@ -65,6 +67,8 @@ impl Pages {
     pub(crate) fn new(waker: Option<GpuWaker>) -> Option<Self> {
         let (asks, asked) = channel::<(String, Vec<Wanted>, u64)>();
         let (answer, answers) = channel();
+        // sched: exempt one thread that only waits on the page server's answers (its drawing is that process's, one
+        // ask at a time), as the loader thread waits on the server's sources
         std::thread::Builder::new()
             .name("moga-stage pages".into())
             .spawn(move || {
