@@ -16108,6 +16108,12 @@
       "file": "studio/features/timeline-header.tsx"
     },
     {
+      "id": "timeline-meter-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-track-meter.tsx"
+    },
+    {
       "id": "timeline-name-*",
       "panel": "timeline",
       "kind": "Press",

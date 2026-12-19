@@ -2601,6 +2601,16 @@ timeline.track_volume:
   de: 'Spurlautstärke'
   fr: 'Volume de la piste'
   pt: 'Volume da faixa'
+timeline.track_meter:
+  en: 'Track level'
+  zh: '轨道电平'
+  zh-Hant: '軌道電平'
+  ja: 'トラックのレベル'
+  ko: '트랙 레벨'
+  es: 'Nivel de la pista'
+  de: 'Spurpegel'
+  fr: 'Niveau de la piste'
+  pt: 'Nível da faixa'
 timeline.track_volume_reset:
   en: 'Back to 0 dB'
   zh: '恢复到 0 dB'
