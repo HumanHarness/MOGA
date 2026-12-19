@@ -16,6 +16,7 @@ import { projectInfo, bindingOf, type OwnCard } from '../ops/cloud.ts';
 import { saveSession } from '../ops/hub-session.ts';
 import { seedPerson, seedSession } from '../hub/people.ts';
 import { addSink, type Entry } from '../core/log.ts';
+import { adopt, type LiveSync } from '../ops/live-sync.ts';
 import { tmpProject } from './helpers.ts';
 
 const homes = { laptop: '', desktop: '', fresh: '', other: '' };
@@ -171,7 +172,7 @@ test('no recovery material: a device with neither key nor recovery key never ope
 
 test('a public link of a sealed project is refused, named by the open folder or by its own cloud id', async () => {
   await assert.rejects(run(laptop, 'cloud_share'), /end-to-end encrypted/);
-  await assert.rejects(run(laptop, 'cloud_share', { id: cloud }), /end-to-end encrypted \(as the folder here that live-syncs with it says\)/);
+  await assert.rejects(run(laptop, 'cloud_share', { id: cloud }), /end-to-end encrypted \(as a folder here bound to it says\)/);
 });
 
 test('named by its cloud id from another folder, a sealed project is refused too, and one nothing here can read is not shared', async () => {
@@ -188,11 +189,25 @@ test('named by its cloud id from another folder, a sealed project is refused too
   await assert.rejects(run(plain, 'cloud_share', { id }), /cannot tell whether/);
 });
 
-test('named by its cloud id, a folder here that live-syncs with it says more than an older cloud save', async () => {
-  // turned off here (the room has it so), the newest save still sealed: the folder is the newer word
+test('named by its cloud id, a folder here joined with its room now says more than an older cloud save', async () => {
+  // turned off here, where the copy is joined with its room (so the room has it so); the newest save still sealed
+  await run(laptop, 'e2ee_project', { on: false });
+  const forget = adopt(laptop, { status: () => ({ state: 'live' }) } as unknown as LiveSync);
+  try {
+    const link = await run(laptop, 'cloud_share', { id: cloud });
+    assert.match(link.url, /\/s\/sh_/);
+    await run(laptop, 'cloud_unshare', { id: cloud });
+  } finally {
+    forget();
+    await run(laptop, 'e2ee_project', { on: true });
+  }
+});
+
+test('named by its cloud id, a folder bound to it but not syncing now never says less than its newest save', async () => {
+  // a folder not opened since the project was sealed elsewhere: its moga.json is older than the save's
   await run(laptop, 'e2ee_project', { on: false });
   try {
-    await run(laptop, 'cloud_share', { id: cloud }).catch((e: Error) => assert.doesNotMatch(e.message, /end-to-end encrypted/));
+    await assert.rejects(run(laptop, 'cloud_share', { id: cloud }), /end-to-end encrypted \(as its newest cloud save says\)/);
   } finally {
     await run(laptop, 'e2ee_project', { on: true });
   }

@@ -735,6 +735,13 @@ export function restoreInto(dir: string, sync: LiveSync, id?: string | string[])
   return { files: [...changed] };
 }
 
+/** Whether a copy of this project is joined with its room here now, editing (not a view, whose moga.json stays its own;
+ * not paused or signed in as another account): its moga.json is the room's. */
+export function joinedHere(dir: string): boolean {
+  const r = running.get(dir) ?? running.get(path.resolve(dir));
+  return !!r && !r.paused && !r.switched && !viewOf(dir) && r.sync.status().state === 'live';
+}
+
 /** Whether a project is live-synced: every cloud project is (auto sync leaves it alone). */
 export const isLive = (dir: string) => !!roomOf(dir);
 

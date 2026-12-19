@@ -30,7 +30,7 @@ import { keepLegacy, skipLegacyWrite } from './sync-source-kinds.ts';
 import { TsxFiles } from './live-tsx.ts';
 import type { Cached } from './cloud.ts';
 import { hubStatus } from './hub.ts';
-import { FetchStamps, holds, inCloud, KeyWait, livePointer, sameBytes } from './live-sealed.ts';
+import { FetchStamps, holds, inCloud, KeyWait, livePointer, sameOnDisk } from './live-sealed.ts';
 import { dropLater } from './media-later.ts';
 import { namesWithCopies } from './media-ids.ts';
 import { flightOf, move, stateOf, unsureOf, type Link } from './live-link.ts';
@@ -665,7 +665,7 @@ export class LiveSync {
   /** Gets a file's bytes the room points at, outside the lock (it may take minutes), and puts them in place whole once
    * they are here and still the ones the room points at; then the change is recorded. */
   private fetch(f: string, want: Bytes, from: Origin | undefined | null, over?: unknown): Promise<void> {
-    const key = `${f}\0${want.$bytes.sha256}`;
+    const key = `${f}\0${want.$bytes.chunks.join()}`; // the same bytes sealed or plain are another fetch
     this.arriving.begin(this.dir, this.fetching, f, want, over);
     this.emit();
     const going = this.active.get(key);
@@ -686,6 +686,7 @@ export class LiveSync {
         this.queue(async () => {
           await this.lock(() => {
             for (const f of this.arriving.ended(this.dir, this.fetching, this.received, this.hashes)) this.dirty.add(f); // the person's bytes stay
+            if (this.dirty.size) this.schedule(); // and go as any change here
             if (!same(this.fetching.get(f), want) || !same(this.shadow?.[f], want)) return;
             const p = liveFile(this.dir, f);
             if (!p) return;
@@ -757,7 +758,7 @@ export class LiveSync {
     this.writing = true;
     try {
       for (const f of files) {
-        if (!this.carries(f) || same(have[f], want[f]) || sameBytes(have[f], want[f]) || skipLegacyWrite(f, want[f], have[f])) continue;
+        if (!this.carries(f) || same(have[f], want[f]) || sameOnDisk(this.dir, f, have, want, this.fetching) || skipLegacyWrite(f, want[f], have[f])) continue;
         if (branchHash(f)) {
           if (this.branches.write(this.dir, f, want[f])) wrote.push(f);
           continue;

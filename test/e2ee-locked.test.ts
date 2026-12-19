@@ -15,10 +15,10 @@ import type { Env } from '../hub/worker.ts';
 import { joinedAs, RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
 import { keepRoomBytes } from '../hub/space.ts';
 import { seedPerson, seedSession } from '../hub/people.ts';
-import { isBytes, type Applied, type Change, type Files } from '../core/sync-patch.ts';
+import { isBytes, type Applied, type Bytes, type Change, type Files } from '../core/sync-patch.ts';
 import type { Agreed } from '../ops/live-options.ts';
 import { LiveSync, hubMedia, type Socket } from '../ops/live-sync.ts';
-import { KeyWait } from '../ops/live-sealed.ts';
+import { FetchStamps, KeyWait } from '../ops/live-sealed.ts';
 import { entryAt, setUpload } from '../ops/media-ids.ts';
 import { mediaStateOf } from '../ops/media-state.ts';
 import { addSink, type Entry } from '../core/log.ts';
@@ -480,6 +480,42 @@ test('the files waiting for the key stay listed while a send names others', () =
   } finally {
     unlock();
   }
+});
+
+/** A file on its way over bytes `was` (FetchStamps.begin), as a fetch here begins it. */
+function onWay(was: Buffer) {
+  const dir = project({ 'media/f.bin': was });
+  const fetching = new Map<string, Bytes>();
+  const stamps = new FetchStamps();
+  const want = { $bytes: { size: 1, sha256: `sha256-${'1'.repeat(64)}`, chunks: [] } };
+  stamps.begin(dir, fetching, 'media/f.bin', want, { $bytes: { size: was.length, sha256: sha(was), chunks: [] } });
+  return { dir, fetching, stamps, abs: path.join(dir, 'media/f.bin') };
+}
+
+test('a file on its way that cannot be read when looked at is changed here: its fetch ends, nothing throws', () => {
+  const { dir, fetching, stamps, abs } = onWay(crypto.randomBytes(1000));
+  // in its place now something that cannot be read as a file (EISDIR; EBUSY, EACCES and a removal meanwhile alike)
+  fs.rmSync(abs);
+  fs.mkdirSync(abs);
+  // before, the read's error came out of the look: a timer's look stopped the app, a fetch's never finished
+  assert.deepEqual(stamps.ended(dir, fetching, new Map(), {}), ['media/f.bin']);
+  assert.equal(fetching.size, 0);
+});
+
+test('a file on its way replaced by other bytes of the same size and time is changed here, whatever the hash cache says', () => {
+  const was = crypto.randomBytes(1000);
+  const { dir, fetching, stamps, abs } = onWay(was);
+  const t = new Date('2026-01-01T00:00:00Z');
+  fs.utimesSync(abs, t, t);
+  const st = fs.statSync(abs);
+  const cache = { 'media/f.bin': { size: st.size, mtimeMs: st.mtimeMs, sha256: sha(was), chunks: [] } };
+  stamps.ended(dir, fetching, new Map(), cache); // its new time: the same bytes, still on its way
+  assert.equal(fetching.size, 1);
+  // a tool writes another file and moves it into place, keeping the time: only the inode says it is another file
+  fs.writeFileSync(abs + '.tmp', crypto.randomBytes(1000));
+  fs.utimesSync(abs + '.tmp', t, t);
+  fs.renameSync(abs + '.tmp', abs);
+  assert.deepEqual(stamps.ended(dir, fetching, new Map(), cache), ['media/f.bin']);
 });
 
 test('a file moved while locked keeps its bytes in the room under its new name', async () => {

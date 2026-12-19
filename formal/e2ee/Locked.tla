@@ -21,6 +21,9 @@
 \*   TRUE   the code: it looks (looked()), so a write since is kept on top.
 \*   FALSE  before: it measured only the other files' stamps, so the file still read as what was on its way, and a
 \*          removal by the other device meanwhile removed the person's bytes.
+\* Not modelled: a version is its bytes, so the same bytes named by other chunks (encryption turned on or off: sealed
+\* against plain, writeLocal's sameOnDisk) and a lazy copy's file left in the cloud (away) are outside this model;
+\* test/e2ee-live.test.ts checks that only bytes on disk, never a pointer on its way or away, count as those bytes.
 EXTENDS Naturals
 
 CONSTANTS Fixed, EditEnds, StateLooks, MaxV

@@ -70,6 +70,14 @@ export function holds(dir: string, rel: string, cache: Record<string, Cached>, w
  * and nothing is fetched for them. */
 export const sameBytes = (a: unknown, b: unknown) => isBytes(a) && isBytes(b) && a.$bytes.size === b.$bytes.size && a.$bytes.sha256 === b.$bytes.sha256;
 
+/** Whether the file on disk at rel is already the bytes `want` names in other chunks (sameBytes), `have` being what
+ * reading it answered. Never for a file on its way (`fetching`), nor one not on disk (left in the cloud, still to come),
+ * whose pointer is the room's earlier one: encryption turned on or off names the same bytes by other chunks, and keeping
+ * that pointer would fetch chunks the room no longer names (sealed ones without the key, again and again) or never
+ * put the file in place. */
+export const sameOnDisk = (dir: string, rel: string, have: Files, want: Files, fetching: Map<string, Bytes>) =>
+  !fetching.has(rel) && sameBytes(have[rel], want[rel]) && fs.existsSync(path.join(dir, rel));
+
 /** Whether the room already names these very bytes (size, sha256 and chunks) at some path: they are in the cloud whole
  * (a room never names bytes the cloud lacks), so nothing goes up for them. */
 export const namedByRoom = (room: Files, v: Bytes) =>
@@ -157,7 +165,7 @@ export class FetchStamps {
       const now = stampOf(dir, f);
       // absent: not here by design (still to come, or left in the cloud), never a removal here
       if (now === was || now === '-') continue;
-      if (sha && plainSha(path.join(dir, f), f, cache) === sha) {
+      if (sha && plainSha(path.join(dir, f), f, cache, was.split(':')[2] === now.split(':')[2]) === sha) {
         this.at.set(f, `${now} ${sha}`); // touched: the same bytes, looked at by their new stamp from now on
         continue;
       }
@@ -178,19 +186,26 @@ const stampOf = (dir: string, rel: string) => {
   const st = fs.statSync(path.join(dir, rel), { throwIfNoEntry: false });
   return st ? `${st.size}:${st.mtimeMs}:${st.ino}` : '-';
 };
-/** A file's plain sha256 (needs no key): the cache's when it has the file as it is, else read here (the cache is left
- * as it is: an entry there may be sealed). */
-function plainSha(abs: string, rel: string, cache: Record<string, Cached>): string {
-  const st = fs.statSync(abs);
-  const c = cache[rel];
-  if (c && c.size === st.size && c.mtimeMs === st.mtimeMs) return c.sha256;
-  const whole = crypto.createHash('sha256');
-  const fd = fs.openSync(abs, 'r');
+/** A file's plain sha256 (needs no key): the cache's when it has the file as it is and the file is the one it was (`same`
+ * inode: a file moved into place keeping the size and time is another), else read here (the cache is left as it is: an
+ * entry there may be sealed). Undefined when it cannot be read (busy, not allowed, a folder, gone meanwhile): bytes
+ * written over a fetch are then taken as changed, as any write is, and a look never throws for it (a timer's look
+ * would stop the app, a fetch's would never finish). */
+function plainSha(abs: string, rel: string, cache: Record<string, Cached>, same: boolean): string | undefined {
   try {
-    const b = Buffer.alloc(1 << 22);
-    for (let n; (n = fs.readSync(fd, b, 0, b.length, null)) > 0;) whole.update(b.subarray(0, n));
-  } finally {
-    fs.closeSync(fd);
+    const st = fs.statSync(abs);
+    const c = cache[rel];
+    if (same && c && c.size === st.size && c.mtimeMs === st.mtimeMs) return c.sha256;
+    const whole = crypto.createHash('sha256');
+    const fd = fs.openSync(abs, 'r');
+    try {
+      const b = Buffer.alloc(1 << 22);
+      for (let n; (n = fs.readSync(fd, b, 0, b.length, null)) > 0;) whole.update(b.subarray(0, n));
+    } finally {
+      fs.closeSync(fd);
+    }
+    return 'sha256-' + whole.digest('hex');
+  } catch {
+    return undefined;
   }
-  return 'sha256-' + whole.digest('hex');
 }
