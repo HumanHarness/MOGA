@@ -114,7 +114,7 @@
       }
     },
     {
-      "files": ["studio/**"],
+      "files": ["studio/**", "examples/extensions/*/view.tsx"],
       "globals": {
         "If": "readonly",
         "Each": "readonly"

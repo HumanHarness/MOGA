@@ -4,7 +4,8 @@ Extensions are an experiment: turn them on in Settings → General. What an auth
 
 An extension is a folder with an `extension.json` and the TSX of its panels and views. A **panel** describes controls and
 MOGA draws them. A **view** draws itself, with anything NSH has (macOS so far). `wind` steers particles with one hand and writes
-two keyframe tracks. `place` moves a layer to one of nine places and writes two numbers.
+two keyframe tracks. `place` moves a layer to one of nine places and writes two numbers. `handheld` is a view that makes a
+camera or a layer sway as if a person held it, as ordinary keyframes. `aurora` is a view that adds a render node.
 
 ## What a panel is
 
@@ -53,6 +54,7 @@ export default function Tilt() {
   reads it follows it.
 - `call(operation, input)` runs an operation that `grants.operations` names. Unlike a panel, a view may write any attribute
   of any element in the project's compositions. Each call is one edit with its own undo.
+- With `edit_tsx` and `write_tsx_nodes` a view also adds, moves and deletes elements and nodes. A panel may not ask for them.
 - `grants.network` lists the hosts it may reach: `["api.example.com", "*.example.com", "localhost"]`. The person sees them as
   they accept the extension. Without the list it reaches none.
 - The Studio's colours are there as classes (`bg-primary`, `text-foreground`).
@@ -60,6 +62,13 @@ export default function Tilt() {
 It runs inside the Studio in a QuickJS of its own, with 128 MB of memory and 100 ms for each event, and no access to files or
 programs. Code that loops is cut and goes on at the next event; code that fills its memory is stopped, and the Studio offers
 to open it again.
+
+To add a **render node**, add a `<Shader>` whose GLSL is in its `frag`, as `aurora/node.ts` does. Each `uniform` is an attribute
+the person can keyframe. The engine draws it on the stage and in every export, and the composition needs nothing of the
+extension afterwards. Take time from `uT`, so a frame always draws alike.
+
+The controls of `nsh/base` come without a look: give a `Slider` its `trackClass`, `indicatorClass`, `rangeClass` and
+`thumbClass`.
 
 Best practice: keep what must last in `Storage` (signals start over when the code is saved), split long work over several
 events, draw on a change and not on a timer, and stop timers with `cleanup`.

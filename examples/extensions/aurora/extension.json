@@ -1,0 +1,10 @@
+{
+  "manifest": 1,
+  "id": "@local/aurora",
+  "version": "1.0.0",
+  "title": "Aurora",
+  "moga": ">=0.3.0 <1.0.0",
+  "sdk": 1,
+  "contributes": { "views": [{ "id": "aurora", "title": "Aurora", "entry": "view.tsx" }] },
+  "grants": { "operations": ["read_tsx", "set_tsx_attrs", "edit_tsx"] }
+}
