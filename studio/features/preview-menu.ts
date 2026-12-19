@@ -70,7 +70,7 @@ export function previewMenu(): MenuEntries {
     return [
       {
         label: tr('menu.preview.comment_frame'),
-        icon: 'message-square-plus',
+        icon: 'feedback-pin',
         shortcut: keysFor('comment'),
         onSelect: commentOnPreviewed,
         testID: 'menu-comment',
@@ -89,7 +89,7 @@ export function previewMenu(): MenuEntries {
   const one = picks.length === 1 ? picks[0]! : null;
   const tracks = pickedTracks().length > 0;
   return [
-    { label: tr('menu.preview.comment'), icon: 'message-square-plus', shortcut: keysFor('comment'), onSelect: sayAboutIt, testID: 'menu-comment' },
+    { label: tr('menu.preview.comment'), icon: 'feedback-pin', shortcut: keysFor('comment'), onSelect: sayAboutIt, testID: 'menu-comment' },
     { label: tr('menu.preview.quote'), icon: 'quote', shortcut: keysFor('cite'), onSelect: () => quoteSelection(selection()), testID: 'menu-quote' },
     { type: 'separator' },
     one &&

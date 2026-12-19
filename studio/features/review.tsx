@@ -308,7 +308,7 @@ export function ForFeedback(props: { u: Unit; from: string; to: string }) {
         <>
           <Chip
             size="sm"
-            icon={f.status === 'resolved' ? 'check' : 'message-square'}
+            icon={f.status === 'resolved' ? 'check' : 'feedback-pin'}
             tone={f.status === 'resolved' ? 'good' : 'raised'}
             label={tr(f.status === 'resolved' ? 'review.for_feedback_done' : 'review.for_feedback', { text: clip(f.text) })}
             onPress={() => showFeedback(f)}

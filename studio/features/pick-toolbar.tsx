@@ -74,15 +74,7 @@ export function PickToolbar() {
           </If>
           <CropToggle />
           <AdjustToggle size={SIZE} />
-          <Button
-            label={tr('pick.comment')}
-            icon="message-square-plus"
-            size={SIZE}
-            variant="tonal"
-            shortcut="C"
-            onPress={() => sayAboutIt()}
-            testID="pick-comment"
-          />
+          <Button label={tr('pick.comment')} icon="feedback-pin" size={SIZE} variant="tonal" shortcut="C" onPress={() => sayAboutIt()} testID="pick-comment" />
           <IconButton icon="quote" label={`${tr('pick.quote')} (⇧C)`} size={SIZE} onPress={() => quoteSelection(selection())} testID="pick-quote" />
           <IconButton icon="x" label={`${tr('shortcut.clear')} (Esc)`} size={SIZE} onPress={() => selection.set(null)} testID="pick-close" />
         </View>

@@ -104,7 +104,7 @@ export function feedbackOptions(): Option[] {
       file: { name: tl?.composition ?? '', icon: compositionIcon(tl?.composition), time: span(n.t, n.to) },
       search: `${tl?.composition ?? ''}@${+n.t.toFixed(2)}s ${n.layer ?? ''} 批注`,
       group: tr('chat.g.feedback'),
-      icon: 'message-square',
+      icon: 'feedback-pin',
       ref: { kind: 'note', id: n.id, composition: tl?.composition ?? undefined, label: n.text.slice(0, 18) },
     });
   // feedback reads as where it sits (like a file path) then what was said, so a big library stays findable

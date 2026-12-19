@@ -148,7 +148,7 @@ onScope(() => {
     get title() {
       return tr('panel.feedback');
     },
-    icon: 'sticky-note',
+    icon: 'feedback-pin',
     place: 'side',
     order: 15,
     render: () => <FeedbackPane />,
