@@ -5,6 +5,7 @@ import type { Context } from '../context.ts';
 import { disableExtension, enableExtension, installExtension, listExtensions, uninstallExtension } from '../extensions.ts';
 import * as history from '../history.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
+import { PANEL_OPERATIONS } from './panels.ts';
 
 function personOnly(ctx: Context) {
   if (ctx.surface === 'mcp' || ctx.by) throw new Error('only the person can install an extension or say what it may do');
@@ -65,4 +66,5 @@ export const EXTENSION_OPERATIONS: Operation[] = [
       return r;
     },
   }),
+  ...PANEL_OPERATIONS,
 ];

@@ -68,6 +68,9 @@ const PERSON_ONLY = new Set([
   'enable_extension',
   'disable_extension',
   'uninstall_extension',
+  'open_panel',
+  'panel_event',
+  'close_panel',
 ]);
 
 type Schema = { properties?: Record<string, Record<string, unknown>> } & Record<string, unknown>;

@@ -15,7 +15,7 @@ import { runAsExtension, runInside, runOperation, runRpcOperation } from '../ops
 import { closeProject, home, idOf } from '../ops/projects.ts';
 import { registry } from '../ops/registry.ts';
 import { AGENT_OPS, OUTSIDE_OPS } from '../agent/toolset.ts';
-import { asks, extension, FILE, manifest, move, project, source } from './extensions-fixture.ts';
+import { asks, bound, extension, FILE, manifest, move, project, source } from './extensions-fixture.ts';
 import { REPO } from './helpers.ts';
 
 const ID = '@local/wind';
@@ -129,7 +129,7 @@ test('two projects: a permitted read, a denied write, and neither project reache
   const reader = '@local/reader';
   await install(b, extension({ id: reader }));
   await enable(b, READ, reader);
-  const [inA, inB] = [openLease(ID, a.project.dir), openLease(reader, b.project.dir)];
+  const [inA, inB] = [bound(ID, a.project.dir), openLease(reader, b.project.dir)];
   const got = (await runAsExtension(inB, 'read_tsx', { path: FILE }, b)) as { text: string };
   assert.equal(got.text, source(b));
   const before = [source(a), source(b)];
@@ -146,7 +146,7 @@ test('every surface and every nested call is held to the grant; a person is not'
   const ctx = project();
   await install(ctx, extension());
   await enable(ctx, READ);
-  const lease = openLease(ID, ctx.project.dir);
+  const lease = bound(ID, ctx.project.dir);
   const before = source(ctx);
   for (const surface of ['cli', 'http', 'mcp', undefined] as const)
     await assert.rejects(runAsExtension(lease, 'set_tsx_attrs', move(5), { ...ctx, surface }), code('extension/denied'));
@@ -181,7 +181,7 @@ test('an object that says it is a lease is not one', async () => {
   const ctx = project();
   await install(ctx, extension());
   await enable(ctx, READ);
-  const lease = openLease(ID, ctx.project.dir);
+  const lease = bound(ID, ctx.project.dir);
   const copy = { ...lease, signal: new AbortController().signal } as unknown as Lease;
   await assert.rejects(runAsExtension(copy, 'read_tsx', { path: FILE }, ctx), code('extension/denied'));
   const made = new Lease(ID, lease.project, lease.hash, lease.grant, ['set_tsx_attrs']);
@@ -192,7 +192,7 @@ test('a permitted operation takes only the input an extension may give, inside t
   const ctx = project();
   await install(ctx, extension(asks(...WRITE)));
   await enable(ctx, WRITE);
-  const lease = openLease(ID, ctx.project.dir);
+  const lease = bound(ID, ctx.project.dir);
   const outside = path.join(project().project.dir, FILE);
   for (const file of ['../x.tsx', 'compositions/../../x.tsx', outside, 'moga.json', './compositions/wind.tsx', 'compositions\\wind.tsx'])
     await assert.rejects(runAsExtension(lease, 'read_tsx', { path: file }, ctx), code('extension/denied'), file);
@@ -207,7 +207,7 @@ test('a refusal leaves one line with no input, changes no file, and is not logge
   const ctx = project();
   await install(ctx, extension());
   await enable(ctx, READ);
-  const lease = openLease(ID, ctx.project.dir);
+  const lease = bound(ID, ctx.project.dir);
   const files = () => fs.readdirSync(ctx.project.dir, { recursive: true }).sort();
   const before = files();
   clearLog();
@@ -235,14 +235,14 @@ test('an update: the same list goes on, another waits with the old version worki
   const dir = extension();
   await install(ctx, dir);
   await enable(ctx, READ);
-  const first = openLease(ID, ctx.project.dir);
+  const first = bound(ID, ctx.project.dir);
 
   // saved again while working on it: the grant holds, what the old code asks no longer counts
   await install(ctx, extension({}, dir, 'export default 1;\n'));
   assert.equal((await state(ctx))?.state, 'on');
   assert.ok(first.signal.aborted);
   await assert.rejects(runAsExtension(first, 'read_tsx', { path: FILE }, ctx), code('extension/stale'));
-  const second = openLease(ID, ctx.project.dir);
+  const second = bound(ID, ctx.project.dir);
 
   await install(ctx, extension({ version: '1.1.0', ...asks(...WRITE) }, dir));
   const waiting = await state(ctx);
@@ -254,7 +254,7 @@ test('an update: the same list goes on, another waits with the old version worki
 
   assert.equal((await enable(ctx, WRITE)).state, 'on');
   await assert.rejects(runAsExtension(second, 'read_tsx', { path: FILE }, ctx), code('extension/stale'));
-  const third = openLease(ID, ctx.project.dir);
+  const third = bound(ID, ctx.project.dir);
   await runAsExtension(third, 'set_tsx_attrs', move(5), ctx);
 
   await install(ctx, extension({ version: '2.0.0', moga: '>=90.0.0 <91.0.0', ...asks(...WRITE) }, dir));
@@ -281,7 +281,7 @@ test('access ends with disabling, uninstalling, closing the panel and closing th
   for (const [name, end] of ends) {
     await install(ctx, dir);
     await enable(ctx, WRITE);
-    const lease = openLease(ID, ctx.project.dir);
+    const lease = bound(ID, ctx.project.dir);
     await runAsExtension(lease, 'set_tsx_attrs', move(7), ctx);
     const before = source(ctx);
     await end(lease);
@@ -305,7 +305,7 @@ test('a read that outlives its access is not answered, and one waiting for the p
   const ctx = project();
   await install(ctx, extension(asks(...WRITE)));
   await enable(ctx, WRITE);
-  const lease = openLease(ID, ctx.project.dir);
+  const lease = bound(ID, ctx.project.dir);
   const before = source(ctx);
   const read = registry.operations.find((o) => o.name === 'read_tsx')!;
   const run = read.run;
@@ -324,7 +324,7 @@ test('a read that outlives its access is not answered, and one waiting for the p
   await enable(ctx, WRITE);
   const free = deferred();
   const busy = history.exclusive(ctx.project, () => free.promise);
-  const writing = runAsExtension(openLease(ID, ctx.project.dir), 'set_tsx_attrs', move(9), ctx);
+  const writing = runAsExtension(bound(ID, ctx.project.dir), 'set_tsx_attrs', move(9), ctx);
   const refused = assert.rejects(writing, code('extension/stale'));
   await new Promise((ok) => setTimeout(ok, 20));
   const disabling = disable(ctx);
@@ -342,7 +342,7 @@ test('disabling answers only once a write already let through has landed', async
   const [begun, held] = [deferred(), deferred()];
   try {
     write.run = async (c, i) => (begun.resolve(), await held.promise, run(c, i));
-    const writing = runAsExtension(openLease(ID, ctx.project.dir), 'set_tsx_attrs', move(9), ctx);
+    const writing = runAsExtension(bound(ID, ctx.project.dir), 'set_tsx_attrs', move(9), ctx);
     await begun.promise;
     const disabled = disable(ctx).then(() => source(ctx));
     setTimeout(held.resolve, 30);

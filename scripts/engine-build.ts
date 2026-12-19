@@ -71,13 +71,14 @@ const KEEP = [
 ];
 
 /** The CLI bundled with its packages but KEEP, for Node to load as one file; the converter (engine/convert.ts) and the
- * process a transcription runs in (ops/speech/process.ts) the same way beside it, as dist/convert.js and
- * dist/transcribe.js. */
+ * process a transcription runs in (ops/speech/process.ts) and an extension's panel (ops/panel/process.ts) the same way beside it, as
+ * dist/convert.js, dist/transcribe.js and dist/panel-guest.js. */
 async function bundleCli(outfile: string) {
   for (const [entry, out] of [
     ['cli/moga.ts', outfile],
     ['engine/convert.ts', path.join(path.dirname(outfile), 'convert.js')],
     ['ops/speech/process.ts', path.join(path.dirname(outfile), 'transcribe.js')],
+    ['ops/panel/process.ts', path.join(path.dirname(outfile), 'panel-guest.js')],
   ])
     await bundle(path.join(ROOT, entry), out);
 }

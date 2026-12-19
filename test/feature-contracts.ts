@@ -286,7 +286,7 @@ export const reviewed = {
     ].join(' '),
   },
   participants: { person: 'presence presence_set' },
-  consent: { person: 'extensions install_extension enable_extension disable_extension uninstall_extension' },
+  consent: { person: 'extensions install_extension enable_extension disable_extension uninstall_extension open_panel panel_event close_panel' },
 } satisfies Record<keyof typeof contracts, Access>;
 
 // Pre-existing operations outside the shared-write workflows. A new feature belongs in reviewed above.

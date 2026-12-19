@@ -18,6 +18,7 @@
 //   GET  /files/*                                 → the project's out/ folder
 //   GET  /library/examples/<id>.png | .mp4 | -strip.png → the frame, clip and strip an example was judged on; <id>.webp, <id>-end.webp a note's kept frames
 //   GET  /*                                       → studio-web/ (the Studio, packaged for the browser: pnpm studio:web)
+import type { PanelShown } from '../core/panel-rpc.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { RequestListener, ServerResponse } from 'node:http';
@@ -47,6 +48,8 @@ import { heard, remoteWrites } from '../ops/live-sync.ts';
 import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
 import { bakedFramePath, bakedStamp, keptFrames, putBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
+import { followExtensions } from '../ops/extensions.ts';
+import { closePanels, onPanelChanged, panelsHear } from '../ops/panel/host.ts';
 import { errorCode } from '../core/error-code.ts';
 
 export { listen };
@@ -357,6 +360,7 @@ export function createHandler(
           clearTimeout(timer);
           timer = setTimeout(() => {
             for (const file of pending) res.write(`data: ${JSON.stringify({ file })}\n\n`);
+            panelsHear(project.dir, pending);
             pending.clear();
           }, 60);
         };
@@ -409,6 +413,12 @@ export function createHandler(
           if (dir === mine) res.write(`data: ${JSON.stringify({ file })}\n\n`);
         };
         heard.add(onHeard);
+        // and an extension's panel that changed by itself: its code saved, its access ended (ops/panel/host.ts)
+        const onPanel = (dir: string, panel: PanelShown) => {
+          if (path.resolve(dir) === mine) res.write(`data: ${JSON.stringify({ panel })}\n\n`);
+        };
+        onPanelChanged.add(onPanel);
+        const unfollow = followExtensions(() => res.write(`data: ${JSON.stringify({ extensions: true })}\n\n`));
         const ends = streams.get(mine) ?? streams.set(mine, new Set()).get(mine)!;
         if (!ends.size) watchPresenceRequests(mine, true);
         const end = () => {
@@ -421,6 +431,10 @@ export function createHandler(
           downloadEvents.off('download', onDownload);
           presenceEvents.off('presence', onPresence);
           heard.delete(onHeard);
+          onPanelChanged.delete(onPanel);
+          unfollow();
+          // no Studio came back to the project: the panels it had open stop
+          if (!ends.size) setTimeout(() => ends.size || closePanels(project.dir), 15_000).unref();
           res.end();
         };
         ends.add(end);
