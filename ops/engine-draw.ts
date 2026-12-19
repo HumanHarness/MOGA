@@ -2,22 +2,22 @@
 // (docs/decisions/gpu-engine.md, 1.0 item 1): the renderer of render.ts with its stills and videos of a TSX composition
 // taken by the engine; any other target draws through Chromium as before. The engine draws the file as it is: no
 // theme. A video's sound is the composition's `<Audio>` elements as the engine places them (moga_format::sounds,
-// in `--summary`), mixed by the render's mixer (ops/sound-mix.ts) under the picture. Frames come out at the
-// composition's own size; a scale below 1 shrinks the video afterwards with ffmpeg. Stills are drawn by the project's
-// engine kept running (ops/engine-session.ts), but for a composition with `<Html>` layers, drawn here.
+// in `--summary`), mixed by the engine's mixer (ops/sound-mix.ts mixFilm) and encoded by the same encoder and muxer as
+// the picture. A scale below 1 draws the frames at that size (`--size`): one draw and one encode, with no ffmpeg pass
+// after. Stills are drawn by the project's engine kept running (ops/engine-session.ts), but for a composition with
+// `<Html>` layers, drawn here.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { Effect } from 'effect';
+import { holdCores, shareOf } from './cores.ts';
 import { ENCODE_DEFAULTS } from './encode.ts';
 import { engineCommand, engineEncodeArgs, hasPages } from './engine-render.ts';
 import { projectWorking } from './project-working.ts';
-import { holdCores, shareOf } from './cores.ts';
-import { ffmpeg } from './ffmpeg.ts';
 import { heardFor, type PlacedSound } from '../core/sound-track.ts';
 import { soundReport, type SoundMaster } from '../core/sound-track.ts';
 import { RATE, conformSound } from './sound-conform.ts';
-import { hasSound, mixSounds } from './sound-mix.ts';
+import { hasSound, mixFilm } from './sound-mix.ts';
 import type { Target } from './project.ts';
 import { RenderError, Renderer, type EngineView, type Still, type StillOptions, type Theme, type VideoOptions, type VideoResult } from './render.ts';
 import { componentPixels } from './engine-page.ts';
@@ -164,11 +164,28 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
   if (codec !== 'h264' && codec !== 'h265') throw new Error(`the engine writes H.264 or H.265: ${codec} is not one of them yet`);
   if (path.extname(o.out).toLowerCase() !== '.mp4') throw new Error('the engine writes MP4: name out <name>.mp4');
   if (o.alpha || o.crop) throw new Error('transparency and crops are not drawn by the engine yet');
+  // Drawn at the film's size, not drawn whole and resized after: one draw, one encode (moga-gpu --size). Even sides,
+  // as 4:2:0 wants.
   const scale = o.scale ?? 1;
+  const size =
+    scale === 1
+      ? { w: f.width, h: f.height }
+      : { w: Math.max(2, Math.round((f.width * scale) / 2) * 2), h: Math.max(2, Math.round((f.height * scale) / 2) * 2) };
   // written beside its name and moved there once whole, as render.ts does
   const partial = path.join(path.dirname(o.out), `.${path.basename(o.out, '.mp4')}.${process.pid}.engine.mp4`);
   const total = range.toFrame - range.fromFrame;
+  const kbps = e.audio ?? d.audio;
   fs.mkdirSync(path.dirname(o.out), { recursive: true });
+  // The sound is mixed first and handed to the same encoder and muxer as the picture (moga-gpu --sound): AAC by
+  // AVAssetWriter, Media Foundation's sink writer or ffmpeg, cut at the film's last frame. No pass after the encode.
+  const sounds = await heardFor(f.sounds, async (s) => {
+    const file = path.resolve(dir, s.src.replace(/^\//, ''));
+    if (!fs.existsSync(file)) throw new Error(`sound ${s.src} not found`);
+    // a video's own sound: its file may have none
+    if (s.video && !hasSound(file)) return 0;
+    return (await conformSound(dir, file)).frames / RATE;
+  });
+  const mix = sounds.length ? await mixFilm(dir, sounds, range.fromFrame / f.fps, total / f.fps, kbps, f.master) : undefined;
   // a software encoder runs on the export's share of the cores, not libx264's 1.5 a core (ops/cores.ts)
   const cores = holdCores(shareOf());
   try {
@@ -188,6 +205,8 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
         'auto',
         '--threads',
         String(cores.n),
+        ...(scale === 1 ? [] : ['--size', `${size.w}x${size.h}`]),
+        ...(mix ? ['--sound', mix.file, '--audio-bitrate', String(kbps)] : []),
         ...engineEncodeArgs(e, o.fast),
         ...workingArgs(dir),
         ...viewArgs(o.view),
@@ -199,48 +218,7 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
     const m = /: (\d+) frames of \S+ with (.+?) in /.exec(r.out);
     if (r.code || !m) throw new Error(`moga-gpu could not encode: ${lastLine(r)}`);
     if (Number(m[1]) !== total) throw new Error(`moga-gpu wrote ${m[1]} frames, not ${total}`);
-    let size = { w: f.width, h: f.height };
-    if (scale !== 1) {
-      // even sides, as 4:2:0 wants
-      size = { w: Math.max(2, Math.round((f.width * scale) / 2) * 2), h: Math.max(2, Math.round((f.height * scale) / 2) * 2) };
-      const small = partial.replace(/\.mp4$/, '.small.mp4');
-      const s = await new Promise<number | null>((resolve) =>
-        spawn(
-          ffmpeg(),
-          [
-            '-y',
-            '-v',
-            'error',
-            '-i',
-            partial,
-            '-vf',
-            `scale=${size.w}:${size.h}`,
-            '-c:v',
-            codec === 'h265' ? 'libx265' : 'libx264',
-            '-threads',
-            String(cores.n),
-            '-crf',
-            String(e.crf ?? d.crf),
-            small,
-          ],
-          {
-            stdio: 'ignore',
-          },
-        ).on('close', resolve),
-      );
-      if (s) throw new Error(`ffmpeg could not scale the video (${s})`);
-      fs.renameSync(small, partial);
-    }
-    const sounds = await heardFor(f.sounds, async (s) => {
-      const file = path.resolve(dir, s.src.replace(/^\//, ''));
-      if (!fs.existsSync(file)) throw new Error(`sound ${s.src} not found`);
-      // a video's own sound: its file may have none
-      if (s.video && !hasSound(file)) return 0;
-      return (await conformSound(dir, file)).frames / RATE;
-    });
-    const sound = soundReport(
-      sounds.length ? await mixSounds(dir, partial, sounds, range.fromFrame / f.fps, total / f.fps, e.audio ?? d.audio, f.master) : undefined,
-    );
+    const sound = soundReport(mix?.mixed);
     fs.renameSync(partial, o.out);
     o.onFrame?.(total, total);
     return {
@@ -257,8 +235,8 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
     };
   } finally {
     cores.release();
+    mix?.dispose();
     fs.rmSync(partial, { force: true });
-    fs.rmSync(partial.replace(/\.mp4$/, '.small.mp4'), { force: true });
   }
 }
 

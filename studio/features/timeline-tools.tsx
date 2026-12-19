@@ -28,12 +28,13 @@ export const timelineTool = scoped<Tool>('select');
 /** The tool a gesture on a clip uses: the one on, on a track composition. */
 export const toolNow = (): Tool => (rows()?.layout === 'tracks' ? timelineTool() : 'select');
 
-const TOOLS: { id: Tool; icon: IconName; label: string; action: string }[] = [
+/** `rare`: shown only while it is on (its key turned it on), so the header keeps to the common tools. */
+const TOOLS: { id: Tool; icon: IconName; label: string; action: string; rare?: boolean }[] = [
   { id: 'select', icon: 'mouse-pointer-2', label: 'timeline.tool_select', action: 'tool-select' },
   { id: 'blade', icon: 'scissors', label: 'timeline.tool_blade', action: 'tool-blade' },
   { id: 'ripple', icon: 'unfold-horizontal', label: 'timeline.tool_ripple', action: 'tool-ripple' },
-  { id: 'slip', icon: 'move-horizontal', label: 'timeline.tool_slip', action: 'tool-slip' },
-  { id: 'pick', icon: 'chevrons-right', label: 'timeline.tool_pick', action: 'tool-pick' },
+  { id: 'slip', icon: 'move-horizontal', label: 'timeline.tool_slip', action: 'tool-slip', rare: true },
+  { id: 'pick', icon: 'chevrons-right', label: 'timeline.tool_pick', action: 'tool-pick', rare: true },
 ];
 
 /** The pointer over a clip says the tool (ui/cursors.ts): Blade and Pick forward a press at a point, Slip a sideways
@@ -75,17 +76,20 @@ export function separatePicked(w = here()): boolean {
   return true;
 }
 
-/** Its name, and its keys when it has some here. */
-const named = (label: string, action: string) => (keyLabel(action) ? `${label} · ${keyLabel(action)}` : label);
+/** What it does, then its keys here (a tool's switch to it), or where to set some. */
+const hinted = (label: string, action: string, tool: boolean) => {
+  const keys = keyLabel(action) || tr('timeline.key_unset', { where: `${tr('rail.settings')} › ${tr('settings.section.keys')}` });
+  return `${label}\n${tool ? tr('timeline.tool_key', { keys }) : tr('timeline.action_key', { keys })}`;
+};
 
 function Tools() {
   return (
     <View class="flex-row items-center gap-(--space-1)" testID="timeline-tools">
-      {TOOLS.map((t) => (
+      {TOOLS.filter((t) => !t.rare || timelineTool() === t.id).map((t) => (
         <IconButton
           icon={t.icon}
           label={tr(t.label as 'timeline.tool_select')}
-          hint={named(tr(t.label as 'timeline.tool_select'), t.action)}
+          hint={hinted(tr(t.label as 'timeline.tool_select'), t.action, true)}
           size="sm"
           selected={timelineTool() === t.id}
           onPress={() => timelineTool.set(t.id)}
@@ -106,7 +110,6 @@ const ACTIONS: { icon: IconName; label: string; action: string; run: () => unkno
     run: () => closePickedGap() || deletePicked({ ripple: true }),
   },
   { id: 'insert-gap', icon: 'between-horizontal-start', label: 'shortcut.insert_gap', action: 'insert-gap', run: () => insertGap() },
-  { id: 'separate', icon: 'audio-lines', label: 'timeline.clip_separate_audio', action: 'separate-audio', run: () => separatePicked() },
 ];
 
 function Actions() {
@@ -116,7 +119,7 @@ function Actions() {
         <IconButton
           icon={a.icon}
           label={tr(a.label as 'shortcut.split')}
-          hint={named(tr(a.label as 'shortcut.split'), a.action)}
+          hint={hinted(tr(a.label as 'shortcut.split'), a.action, false)}
           size="sm"
           onPress={() => void a.run()}
           testID={`timeline-action-${a.id}`}
