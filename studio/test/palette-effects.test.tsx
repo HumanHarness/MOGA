@@ -75,6 +75,19 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('escape');
     await app.waitUntil(() => !app.shows('id:palette'), { timeout: 3000 });
 
+    // a press that slips a few points is no drag: the palette stays, nothing is added. Here the drag lifts before any
+    // destination has answered, so this guards the outcome only; the native run on the Mac mini (2026-12-20) is where a
+    // slip landed on the layer behind the card, and what CARRIED_PT in palette-effects.ts answers
+    await app.press('id:rail-search');
+    await app.type('id:palette-input', '金色');
+    await app.waitFor('id:palette-row-effect:glow-gold', { timeout: 5000 });
+    await app.drag('id:palette-row-effect:glow-gold', { x: 7, y: 3 });
+    await app.wait(400);
+    expect(app.shows('id:palette-row-effect:glow-gold')).toBe(true);
+    expect(app.texts().some((t: string) => t.includes('加上「金色光晕」') || t.includes('没有能加效果'))).toBe(false);
+    await app.keyboard.press('escape');
+    await app.waitUntil(() => !app.shows('id:palette'), { timeout: 3000 });
+
     // a picture effect let go on a picture's row says why nothing was added
     await app.press('id:rail-search');
     await app.type('id:palette-input', '金色');

@@ -217,13 +217,17 @@ function Found(props: {
 }) {
   const box = signal<{ y: number; h: number } | null>(null);
   const hovered = signal(false);
-  const shown = signal(false);
-  // once on screen its picture is drawn, ahead of other background work while the card is there: a person waits on it
+  // once on screen its picture is drawn, ahead of other background work while the card is there: a person waits on it.
+  // A latch, not a signal an effect writes: once true it reads nothing more, and no run sets off another
+  let seen = false;
+  const shown = computed(() => {
+    if (seen) return true;
+    const b = box();
+    return (seen = !!b && props.near(b.y, b.h));
+  });
   let release = () => {};
   effect(() => {
-    const b = box();
-    if (shown() || !b || !props.near(b.y, b.h)) return;
-    shown.set(true);
+    if (!shown()) return;
     const k = untracked(() => soonKeyOf(props.item().entry));
     if (k) release = wantSoon(k);
   });

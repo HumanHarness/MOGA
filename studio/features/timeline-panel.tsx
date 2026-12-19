@@ -203,7 +203,10 @@ function TimelinePane() {
                 // library items carried over the lanes show where a new track would go; files from the computer drop here
                 {...laneDropProps(rowAt)}
                 // an effect card from the palette goes on the layer whose lane it is let go on (palette-effects.ts)
-                {...effectDropAt((_x, y) => rowAt(y).row)}
+                {...effectDropAt(
+                  (_x, y) => rowAt(y).row,
+                  () => untracked(laneDrop)?.ref,
+                )}
                 testID="timeline-lanes-window"
               >
                 <View class="relative" style={{ width: width(), marginLeft: -scrollPx() }} testID="timeline-lanes">

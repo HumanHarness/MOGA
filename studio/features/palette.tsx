@@ -37,6 +37,7 @@ import {
   applyEffect,
   effectCatchAll,
   effectDrag,
+  effectPressed,
   effectDragging,
   effectEntries,
   effectFor,
@@ -721,7 +722,9 @@ export function Palette() {
             checkKey={picking() && onCards() ? 'space' : undefined}
             menu={menuAt}
             // an effect's card is dragged onto a layer's row in the tab column to add it there
-            hold={(e) => (e.effect && !picking() ? { dragValue: effectDrag(e.effect), dragPreview: <DragChip e={e} /> } : undefined)}
+            hold={(e) =>
+              e.effect && !picking() ? { dragValue: effectDrag(e.effect), dragPreview: <DragChip e={e} />, onTouchStart: effectPressed } : undefined
+            }
             onColumns={columns.set}
             refs={refs}
             empty={items().length === 0 && query().trim() ? tr('palette.empty', { q: query().trim() }) : undefined}

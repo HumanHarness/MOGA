@@ -6,6 +6,7 @@
 // says how many were added and which were not. Each add is the node search's (graph-search.tsx addKind): the effect
 // goes at the end of the chain before Output; with one layer its row opens in the tab column, its values under it.
 // The sound effects' cards (palette-sounds.ts) sit under the same chip and go on sound clips the same way.
+import type { ViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { EFFECT_PRESETS, presetFits } from '../../core/effect-presets.ts';
 import { tell } from '../store';
@@ -185,9 +186,27 @@ function carried(w: Win, takes: (d: EffectDrag) => boolean) {
   };
 }
 
-/** A card let go: the drag is over, and the palette closes before the effect is written. */
-function dropped(w: Win, effect: string, target: string | null, show?: Show) {
+/** Where the card was pressed, in the window's points (the drag's start is a few points on: nsh's slop). */
+let pressedAt: { x: number; y: number } | null = null;
+/** A card pressed: where, to tell a press that slipped from a drag (palette.tsx puts it on each card). */
+export const effectPressed = (e: { pageX: number; pageY: number }) => void (pressedAt = { x: e.pageX, y: e.pageY });
+/** How far from where it was pressed a card must be let go to count as carried, in points: a press that slips a few
+ * points starts a drag (nsh drags after 4), and with the palette stepped aside it would land on what is behind the
+ * card (the Mac mini run, 2026-12-20, put an effect on a layer under the palette 6 times in 8). */
+const CARRIED_PT = 16;
+
+/** Where in the window a destination was let go on: its place, measured, plus the point in it. */
+async function pageOf(ref: ViewRef | undefined, e: { x: number; y: number }) {
+  const m = await ref?.measure().catch(() => null);
+  return m ? { x: m.pagePosition.x + e.x, y: m.pagePosition.y + e.y } : null;
+}
+
+/** A card let go: the drag is over, and the palette closes before the effect is written; let go near where it was
+ * pressed, it was a press that slipped, and the palette is back with nothing added. */
+function dropped(w: Win, effect: string, target: string | null, show?: Show, at?: { x: number; y: number } | null) {
   over = 0;
+  const from = pressedAt;
+  if (at && from && Math.hypot(at.x - from.x, at.y - from.y) < CARRIED_PT) return void w.run(() => effectDragging.set(false));
   w.run(() => {
     effectDragging.set(false);
     closing().fn();
@@ -213,23 +232,31 @@ export function effectCatchAll() {
  * does elsewhere, rather than the palette coming back with nothing said. */
 export function effectDrop(layer: TsxEl, show: Show) {
   const w = here();
+  let ref: ViewRef | undefined;
   return {
     ...carried(w, () => true),
-    onDrop: (e: { value: unknown }) => isEffectDrag(e.value) && dropped(w, e.value.effect, layer.id, show),
+    ref: (r: ViewRef) => (ref = r),
+    onDrop: (e: { value: unknown; x: number; y: number }) => {
+      const v = e.value;
+      if (isEffectDrag(v)) void pageOf(ref, e).then((at) => dropped(w, v.effect, layer.id, show, at));
+    },
     class: 'rounded-(--radius-sm) data-drag-over:bg-primary/20',
   };
 }
 
 /** A place where what a card goes on is found from where it is let go (the timeline's lanes, the preview's frame):
  * `at` names the element there, or null; one that cannot take it is skipped with the usual notice. */
-export function effectDropAt(at: (x: number, y: number) => Promise<string | null> | string | null) {
+/** `view`: the destination's own view, when it keeps its ref itself (else it is taken here). */
+export function effectDropAt(at: (x: number, y: number) => Promise<string | null> | string | null, view?: () => ViewRef | undefined) {
   const w = here();
+  let ref: ViewRef | undefined;
   return {
     ...carried(w, () => true),
+    ...(view ? {} : { ref: (r: ViewRef) => (ref = r) }),
     onDrop: (e: { value: unknown; x: number; y: number }) => {
       const v = e.value;
       if (!isEffectDrag(v)) return;
-      void Promise.resolve(at(e.x, e.y)).then((target) => dropped(w, v.effect, target));
+      void Promise.all([at(e.x, e.y), pageOf(view ? view() : ref, e)]).then(([target, page]) => dropped(w, v.effect, target, undefined, page));
     },
   };
 }
