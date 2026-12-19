@@ -225,3 +225,40 @@ fn a_frame_is_the_same_in_any_order_and_beside_another_of_its_kind() {
         assert!(draw(&mut gpu, &comp, times[i]) == cold[i], "{}", times[i]);
     }
 }
+
+#[test]
+fn a_film_drawn_smaller_looks_the_same() {
+    let comp = film(
+        r##"background="#000""##,
+        "",
+        SQUARE,
+        r#"<Bloom id="b" in={ref("draw")} radius={48} intensity={2} />"#,
+        "b",
+    );
+    let mut gpu = renderer();
+    let mut luma = |size: Option<(u32, u32)>| {
+        let (w, _, bytes) = pollster::block_on(protocol::planes(
+            &mut Painter::new(false),
+            &mut gpu,
+            &mut None,
+            &comp.frame(0.0),
+            size,
+        ))
+        .unwrap();
+        (w as usize, bytes)
+    };
+    let (w, whole) = luma(None);
+    let (h, half) = luma(Some((100, 100)));
+    assert_eq!((w, h), (200, 100));
+    // through the middle, off the square's own edge (80 to 120), where half the pixels cannot hold it. A step at a
+    // quarter of half the size has pixels 8 px of the film wide, so the light's thin end is a little wider
+    let worst = (10..38)
+        .chain(62..90)
+        .map(|x| {
+            let full = (whole[100 * w + 2 * x] as i32 + whole[100 * w + 2 * x + 1] as i32) / 2;
+            (full - half[50 * h + x] as i32).abs()
+        })
+        .max()
+        .unwrap();
+    assert!(worst <= 5, "{worst}");
+}
