@@ -127,6 +127,7 @@ test/export-rpc.test.ts
 test/extension-access.test.ts
 test/extension-panel-schedule.test.ts
 test/extension-panel.test.ts
+test/extension-view.test.ts
 test/extensions.test.ts
 test/feature-review.test.ts
 test/feedback-carry.test.ts

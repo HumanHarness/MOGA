@@ -17,23 +17,28 @@ import { inContent } from '../ui/zoom';
 import { PadHandle } from './control-surface';
 import { held } from './held-param';
 import { heldInputs } from './held-tool';
+import { ExtensionView } from './extension-view';
+import { extensionsKnown, extensionsOn } from './extensions-on';
 import { eventQueue } from './panel-events';
+import { picked } from './tsx-pick';
 import { viewOnlyNow } from './read-only';
 import { tsxOpen } from './tsx-open';
-import type { TsxPick } from './tsx-pick';
 import { tsxPick } from './tsx-picked';
 
 type Values = NonNullable<PanelReply['preview']>;
 const PREFIX = 'extension:';
 const hint = 'text-muted-foreground text-(length:--type-body-small) leading-(--type-body-small-line)';
 
-/** The rail has a switch for each panel of each extension that is on here, and for no other. */
+/** The rail has a switch for each panel and view of each extension that is on here, and for no other. */
 export async function loadExtensionPanels() {
   const w = here();
-  const list = await rpc('extensions', {}, w).catch(() => null);
+  await extensionsKnown;
+  const list = extensionsOn() ? await rpc('extensions', {}, w).catch(() => null) : { extensions: [] };
   if (!list) return;
   w.run(() => {
-    const on = list.extensions.filter((e) => e.state === 'on' || e.state === 'waiting').flatMap((e) => e.panels.map((p) => ({ extension: e.id, ...p })));
+    const on = list.extensions
+      .filter((e) => e.state === 'on' || e.state === 'waiting')
+      .flatMap((e) => [...e.panels.map((p) => ({ extension: e.id, ...p, draws: false })), ...e.views.map((p) => ({ extension: e.id, ...p, draws: true }))]);
     const ids = new Set(on.map((p) => PREFIX + p.extension + '/' + p.id));
     for (const p of panels())
       if (p.id.startsWith(PREFIX) && !ids.has(p.id)) {
@@ -43,7 +48,14 @@ export async function loadExtensionPanels() {
     for (const p of on) {
       const id = PREFIX + p.extension + '/' + p.id;
       if (panels().find((x) => x.id === id)?.title === p.title) continue;
-      registerPanel({ id, title: p.title, icon: 'puzzle', place: 'side', order: 51, render: () => <ExtensionPanel extension={p.extension} panel={p.id} /> });
+      registerPanel({
+        id,
+        title: p.title,
+        icon: 'puzzle',
+        place: 'side',
+        order: 51,
+        render: () => (p.draws ? <ExtensionView extension={p.extension} view={p.id} /> : <ExtensionPanel extension={p.extension} panel={p.id} />),
+      });
     }
   });
 }
@@ -51,9 +63,6 @@ export async function loadExtensionPanels() {
 /** A panel that changed by itself, as the server says it (live.ts): its code was saved, or its access ended. */
 const heard = scoped<Record<string, PanelShown>>({});
 export const heardPanel = (p: PanelShown) => heard.set({ ...heard(), [p.session]: p });
-
-/** The element picked, as a composition's edits name it. */
-const picked = (p: TsxPick) => (p.kind === 'layer' ? p.layer : p.kind === 'node' ? `${p.layer}/${p.node}` : null);
 
 function ExtensionPanel(props: { extension: string; panel: string }) {
   const w = here();

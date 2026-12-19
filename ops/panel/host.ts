@@ -6,7 +6,6 @@
 // One event at a time: each waits for the one before. A gesture is ready → holding → writing → ready, and every way out but
 // commit (cancel, another selection, the end of the lease, code that failed) leaves no edit (formal/extension/Panel.tla).
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import { errorCode } from '../../core/error-code.ts';
 import { readManifest, MANIFEST_FILE } from '../../core/extension-manifest.ts';
 import { log } from '../../core/log.ts';
@@ -26,6 +25,7 @@ import { compileTsx } from '../tsx-compile.ts';
 import { prepareTsxAttrs } from '../tsx-nodes.ts';
 import { buildPanel } from './build.ts';
 import { Guest, GuestError } from './guest.ts';
+import { followFolder, onPanelChanged } from './live.ts';
 import { forgetTake, hasTake, keepTake, keptTake, type TakeAt } from './takes.ts';
 
 type State = PanelShown['state'];
@@ -41,11 +41,6 @@ const table = machine('extension panel', PANEL);
 
 /** Gestures in a row the code may fail before it is stopped. */
 const STRIKES = 3;
-/** A save is several writes: the folder is read once they are over. */
-const SAVE_MS = 120;
-
-/** Heard when a panel changed by itself (a saved file, access taken away), for the Studios on that project. */
-export const onPanelChanged = new Set<(dir: string, shown: PanelShown) => void>();
 
 const open = new Map<string, Panel>();
 export const openPanels = () => [...open.values()];
@@ -96,8 +91,7 @@ class Panel {
   #preview: Record<string, number> | null = null;
   #wrote = false;
   #turn: Promise<unknown> = Promise.resolve();
-  #watch: fs.FSWatcher | undefined;
-  #saving: NodeJS.Timeout | undefined;
+  #unfollow = () => {};
   /** A version of the code that loaded, waiting for the gesture to end. */
   #next: { hash: string; guest: Guest; answer: PanelAnswer } | null = null;
 
@@ -133,7 +127,7 @@ class Panel {
   }
   #tell() {
     this.#seq++;
-    for (const f of onPanelChanged) f(this.dir, this.shown());
+    for (const f of onPanelChanged) f(this.dir, { panel: this.shown() });
   }
   #go(to: State) {
     table.move(this.#state, to, this.extension);
@@ -248,17 +242,7 @@ class Panel {
    * over once it loaded and described itself. Nothing is installed that did not. */
   #follow() {
     const source = standing(this.extension, this.#project)?.installed.source;
-    if (!source || !fs.existsSync(source)) return;
-    this.#watch = fs.watch(source, { recursive: true }, () => {
-      clearTimeout(this.#saving);
-      this.#saving = setTimeout(() => void this.#inTurn(() => this.#saved(source)), SAVE_MS);
-    });
-    this.#watch.on('error', () => this.#unfollow());
-  }
-  #unfollow() {
-    clearTimeout(this.#saving);
-    this.#watch?.close();
-    this.#watch = undefined;
+    this.#unfollow = followFolder(source, (from) => void this.#inTurn(() => this.#saved(from)));
   }
   async #saved(source: string) {
     if (this.#state === 'stopped') return;

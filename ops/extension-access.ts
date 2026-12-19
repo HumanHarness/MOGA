@@ -34,7 +34,7 @@ export function openLease(id: string, dir: string): Lease {
   const s = standing(id, project);
   if (s?.why) throw refusal(id, undefined, 'extension/incompatible');
   if (!s?.grant || !s.runs) throw refusal(id, undefined, 'extension/denied', 'The extension is not enabled in this project.');
-  const lease = new Lease(id, project, s.runs.hash, s.grant.id, s.grant.operations);
+  const lease = new Lease(id, project, s.runs.hash, s.grant.id, s.grant.operations, s.grant.network);
   open.add(lease);
   lease.signal.addEventListener('abort', () => open.delete(lease), { once: true });
   return lease;
@@ -48,6 +48,12 @@ const carried: Store | undefined = (() => {
   const m = (globalThis as { process?: { getBuiltinModule?(m: string): any } }).process?.getBuiltinModule?.('node:async_hooks');
   return m?.AsyncLocalStorage ? new m.AsyncLocalStorage() : undefined;
 })();
+
+/** Refuses a lease that no longer holds: for what an extension asks that is no operation (ops/panel/fetch.ts). */
+export function holds(lease: Lease) {
+  const no = ended(lease);
+  if (no) throw refusal(lease.extension, undefined, no);
+}
 
 /** Whether this call is an extension's. */
 export const forExtension = (ctx: Context): boolean => ctx.extension !== undefined || carried?.getStore() !== undefined;
@@ -63,8 +69,9 @@ const INPUT: Record<Grantable, readonly string[]> = {
   set_tsx_attrs: ['path', 'sets', 'expected'],
 };
 type Sets = { path?: unknown; sets?: unknown };
-/** Whether an edit stays on the attributes the person bound, and writes only numbers there. */
+/** Whether a panel's edit stays on the attributes the person bound, and writes only numbers there. */
 function bound({ path: rel, sets }: Sets, { reach }: Lease): boolean {
+  if (reach === 'compositions') return typeof rel === 'string';
   if (!reach || rel !== reach.path || !Array.isArray(sets)) return false;
   return sets.every((x: { element?: unknown; attr?: unknown; value?: unknown } | null) => {
     if (x?.element !== reach.element || typeof x.attr !== 'string' || !reach.attrs.includes(x.attr) || typeof x.value !== 'string') return false;
@@ -106,7 +113,7 @@ function why(lease: Lease, ctx: Context, op: string | undefined, input: unknown)
 
 const SAYS = {
   'extension/denied': (op: string) =>
-    `The extension may not do this (${op}). It may ask for ${GRANTABLE.join(', ')}, each within its project, and edits only to the numbers the person bound.`,
+    `The extension may not do this (${op}). It may ask for ${GRANTABLE.join(', ')}, each within its project, and a panel edits only the numbers the person bound.`,
   'extension/stale': () => 'The extension was turned off, updated or its project closed. Open it again.',
   'extension/incompatible': () => 'The extension does not work with this version of MOGA.',
 } satisfies Partial<Record<ErrorCode, (op: string) => string>>;

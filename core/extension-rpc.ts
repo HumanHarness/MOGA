@@ -9,11 +9,14 @@ export type ExtensionState = {
   /** The folder it was installed from. */
   source: string;
   panels: { id: string; title: string }[];
+  views: { id: string; title: string }[];
   /** The operations the installed version asks for. */
   asks: Grantable[];
+  /** The sites the installed version asks to reach. */
+  hosts: string[];
   state: 'off' | 'on' | 'waiting' | 'incompatible';
-  /** What the person accepted for this project, and the version that runs with it. */
-  granted?: { operations: Grantable[]; version: string };
+  /** What the person accepted, for every project but those it is off in, and the version that runs with it. */
+  granted?: { operations: Grantable[]; hosts: string[]; version: string };
   /** incompatible: what it needs. */
   why?: string;
 };
@@ -43,8 +46,17 @@ export const extensionInputs = {
         items: { type: 'string', enum: GRANTABLE },
         description: 'The operations the person read and accepts. They must be the ones the installed version asks for.',
       },
+      hosts: {
+        type: 'array',
+        items: { type: 'string', maxLength: 80 },
+        description: 'The sites the person read and lets it reach, when it asks for any. They must be the ones the installed version asks for.',
+      },
     },
   },
-  disable_extension: { type: 'object', required: ['id'], properties: { id } },
+  disable_extension: {
+    type: 'object',
+    required: ['id'],
+    properties: { id, everywhere: { type: 'boolean', description: 'In every project, and what was accepted is forgotten. Left out: in this project only' } },
+  },
   uninstall_extension: { type: 'object', required: ['id'], properties: { id } },
 } as const;

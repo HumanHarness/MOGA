@@ -11,7 +11,8 @@ import { findElement } from '../core/tsx-attr.ts';
 import { valueAt, valueOf, type Stop } from '../core/tsx-values.ts';
 import { runOperation, runRpcOperation } from '../ops/operation.ts';
 import { guests } from '../ops/panel/guest.ts';
-import { onPanelChanged, openPanels, panelsHear } from '../ops/panel/host.ts';
+import { openPanels, panelsHear } from '../ops/panel/host.ts';
+import { onPanelChanged } from '../ops/panel/live.ts';
 import { home } from '../ops/projects.ts';
 import '../ops/registry.ts';
 import { compileTsx } from '../ops/tsx-compile.ts';
@@ -46,6 +47,8 @@ async function wind(code = WIND) {
   const read = () => fs.readFileSync(path.join(ctx.project.dir, GUST), 'utf8');
   return { ctx, folder, shown, event, bind, read };
 }
+/** Most a saved file may take to be tried: a second on a quiet machine, over four while the whole check runs. */
+const SLOW_MS = 30_000;
 async function until(ok: () => boolean, ms: number) {
   for (const end = Date.now() + ms; !ok();) {
     assert.ok(Date.now() < end, `not within ${ms} ms: ${ok}`);
@@ -283,21 +286,21 @@ test('a saved file takes over between gestures with the selection kept, and a br
   const w = await wind();
   await w.bind();
   const heard: PanelShown[] = [];
-  const hear = (_: string, s: PanelShown) => void heard.push(s);
+  const hear = (_: string, s: object) => void ('panel' in s && heard.push(s.panel as PanelShown));
   onPanelChanged.add(hear);
   const save = (code: string) => fs.writeFileSync(path.join(w.folder, 'panel.tsx'), code);
   try {
     save('export default definePanel(() => <Pad');
-    await until(() => heard.at(-1)?.notice?.code === 'broken', 10_000);
+    await until(() => heard.at(-1)?.notice?.code === 'broken', SLOW_MS);
     assert.match(heard.at(-1)!.notice!.detail!, /^panel\.tsx:1:/);
     const { control } = await drag(w, three.slice(0, 10));
     // a good one saved while the hand is down waits for it
     save(WIND.replace('label="Wind"', 'label="Storm"'));
-    await until(() => guests.size === 2, 10_000);
+    await until(() => guests.size === 2, SLOW_MS);
     const held = await w.event({ kind: 'input', control, samples: [three[10]!] });
     assert.deepEqual([held.shown.state, (padOf(held.shown) as { label?: string }).label], ['holding', 'Wind']);
     assert.equal((await w.event({ kind: 'end', control })).wrote, true);
-    await until(() => !!heard.at(-1)?.view && (padOf(heard.at(-1)!) as { label?: string }).label === 'Storm', 10_000);
+    await until(() => !!heard.at(-1)?.view && (padOf(heard.at(-1)!) as { label?: string }).label === 'Storm', SLOW_MS);
     const now = heard.at(-1)!;
     assert.deepEqual([now.session, now.bound?.element, now.bound?.ready, now.notice], [w.shown.session, 'snowfall/snow/gust', true, null]);
     assert.equal(guests.size, 1, 'the old code is gone: each event is heard once');
@@ -315,7 +318,7 @@ test('a save that asks for other operations waits, and the accepted version goes
   const w = await wind();
   await w.bind();
   extension({ version: '2.0.0', grants: { operations: ['read_tsx'] } }, w.folder, WIND);
-  await until(() => openPanels()[0]!.shown().notice?.code === 'waiting', 10_000);
+  await until(() => openPanels()[0]!.shown().notice?.code === 'waiting', SLOW_MS);
   assert.equal(openPanels()[0]!.shown().version, '1.0.0');
   const { control } = await drag(w, three.slice(0, 10));
   assert.equal((await w.event({ kind: 'end', control })).wrote, true);

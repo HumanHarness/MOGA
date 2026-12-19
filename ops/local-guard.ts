@@ -6,6 +6,8 @@
 //   - a native caller (the desktop Studio, moga-gpu, the CLI, scripts: no Origin, no cross-site fetch metadata), a
 //     page served by this computer (an Origin on a loopback host, the browser Studio included) is the person's own
 //     and reaches everything;
+//   - what an extension's view asks for is refused: MOGA sends it (ops/panel/fetch.ts), so it would pass as native, and
+//     the view has its own grants (ops/extension-access.ts);
 //   - anything else (another site, or a frame of no origin, "null") reaches only what a stage page reads to draw a
 //     frame (the preview's sandboxed frame on the browser Studio, a code layer's frame): never an operation, the event
 //     stream, out/ or the Studio itself.
@@ -13,6 +15,9 @@
 // so neither can be left out by a page to pass as a native caller. The MCP route keeps its own stricter rule
 // (server/http.ts: no Origin at all).
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
+
+/** On each request an extension's view makes. */
+export const FROM_EXTENSION = 'x-moga-extension';
 
 const LOOPBACK_HOST = /^(?:127\.\d{1,3}\.\d{1,3}\.\d{1,3}|localhost|\[::1\])(?::\d{1,5})?$/i;
 const LOOPBACK_ORIGIN = /^https?:\/\/(?:127\.\d{1,3}\.\d{1,3}\.\d{1,3}|localhost|\[::1\])(?::\d{1,5})?$/i;
@@ -61,6 +66,7 @@ export function callerOf(req: IncomingMessage): Caller {
 
 /** Whether a request may be answered, and the CORS headers it is answered with. */
 export function admit(req: IncomingMessage): { ok: true; headers: Record<string, string> } | { ok: false; why: string } {
+  if (FROM_EXTENSION in req.headers) return { ok: false, why: 'Not available to extensions' };
   const caller = callerOf(req);
   if (caller === 'refused') return { ok: false, why: 'MOGA answers on 127.0.0.1 and localhost only' };
   const origin = req.headers.origin;

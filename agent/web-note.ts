@@ -70,6 +70,10 @@ const PERSON_ONLY = new Set([
   'open_panel',
   'panel_event',
   'close_panel',
+  'open_view',
+  'view_event',
+  'view_call',
+  'close_view',
 ]);
 
 type Schema = { properties?: Record<string, Record<string, unknown>> } & Record<string, unknown>;

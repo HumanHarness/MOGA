@@ -19,7 +19,6 @@
 //   GET  /files/*                                 → the project's out/ folder
 //   GET  /library/examples/<id>.png | .mp4 | -strip.png → the frame, clip and strip an example was judged on; <id>.webp, <id>-end.webp a note's kept frames
 //   GET  /*                                       → studio-web/ (the Studio, packaged for the browser: pnpm studio:web)
-import type { PanelShown } from '../core/panel-rpc.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { RequestListener, ServerResponse } from 'node:http';
@@ -51,7 +50,9 @@ import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
 import { bakedFramePath, bakedStamp, keptFrames, putBakedFrame, usedBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
 import { followExtensions } from '../ops/extensions.ts';
-import { closePanels, onPanelChanged, panelsHear } from '../ops/panel/host.ts';
+import { closePanels, panelsHear } from '../ops/panel/host.ts';
+import { onPanelChanged } from '../ops/panel/live.ts';
+import { closeViews } from '../ops/panel/view.ts';
 import { errorCode } from '../core/error-code.ts';
 import { halfCopy } from '../ops/rel.ts';
 
@@ -489,9 +490,9 @@ export function createHandler(
           if (dir === mine) res.write(`data: ${JSON.stringify({ file })}\n\n`);
         };
         heard.add(onHeard);
-        // and an extension's panel that changed by itself: its code saved, its access ended (ops/panel/host.ts)
-        const onPanel = (dir: string, panel: PanelShown) => {
-          if (path.resolve(dir) === mine) res.write(`data: ${JSON.stringify({ panel })}\n\n`);
+        // and an extension's panel or view that changed by itself: its code saved, its access ended (ops/panel/live.ts)
+        const onPanel = (dir: string, change: object) => {
+          if (path.resolve(dir) === mine) res.write(`data: ${JSON.stringify(change)}\n\n`);
         };
         onPanelChanged.add(onPanel);
         const unfollow = followExtensions(() => res.write(`data: ${JSON.stringify({ extensions: true })}\n\n`));
@@ -511,7 +512,7 @@ export function createHandler(
           onPanelChanged.delete(onPanel);
           unfollow();
           // no Studio came back to the project: the panels it had open stop
-          if (!ends.size) setTimeout(() => ends.size || closePanels(project.dir), 15_000).unref();
+          if (!ends.size) setTimeout(() => ends.size || (closePanels(project.dir), closeViews(project.dir)), 15_000).unref();
           res.end();
         };
         ends.add(end);

@@ -549,3 +549,23 @@ toolpad.notice_waiting:
   de: Ein Update verlangt andere Operationen. Die akzeptierte Version läuft weiter.
   fr: Une mise à jour demande d’autres opérations. La version acceptée continue.
   pt: Uma atualização pede outras operações. A versão aceita continua.
+toolpad.view_no_start:
+  en: 'It did not draw anything in 5 seconds.'
+  zh: '5 秒内没有画出任何内容。'
+  zh-Hant: '5 秒內沒有畫出任何內容。'
+  ja: '5 秒以内に何も表示されませんでした。'
+  ko: '5초 안에 아무것도 그리지 못했습니다.'
+  es: 'No dibujó nada en 5 segundos.'
+  de: 'Es hat in 5 Sekunden nichts gezeichnet.'
+  fr: 'Rien ne s’est affiché en 5 secondes.'
+  pt: 'Não desenhou nada em 5 segundos.'
+toolpad.view_mac_only:
+  en: 'This extension draws its own panel, which works only on a Mac so far.'
+  zh: '这个插件自己绘制面板，目前只支持 Mac。'
+  zh-Hant: '這個外掛自行繪製面板，目前只支援 Mac。'
+  ja: 'この拡張機能は独自のパネルを描画します。現在は Mac のみ対応しています。'
+  ko: '이 확장 프로그램은 패널을 직접 그리며, 현재 Mac에서만 작동합니다.'
+  es: 'Esta extensión dibuja su propio panel, algo que por ahora solo funciona en Mac.'
+  de: 'Diese Erweiterung zeichnet ihr Panel selbst. Das geht bisher nur auf dem Mac.'
+  fr: 'Cette extension dessine son propre panneau, ce qui ne marche pour l’instant que sur Mac.'
+  pt: 'Esta extensão desenha o próprio painel, o que por enquanto só funciona no Mac.'

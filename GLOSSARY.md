@@ -670,8 +670,11 @@ The file that says what an extension is, which MOGA versions it works with, what
 _Avoid_: plugin.json, package manifest (that describes a package's files)
 
 **Grant** (授权):
-What a person lets one extension do in one project. It is kept on their computer and ends when the extension is disabled or removed ([proposal](docs/decisions/tool-panels.md#extensions)).
+What a person lets one extension do, accepted once for every project. The extension can be turned off in one of them. It is kept on their computer and ends when it is taken back or the extension is removed ([proposal](docs/decisions/tool-panels.md#extensions)).
 _Avoid_: permission (for the stored answer), scope, capability
+
+**Extension view** (扩展视图):
+A part of the Studio an extension draws itself, in a sandbox of its own. A tool panel is drawn by MOGA from the controls it describes.
 
 **Control console** (控制台):
 A set of controls recorded together on one playback clock. Each output parameter has its own keyframe track and can be recorded again independently.

@@ -39,6 +39,8 @@ import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
 import { ChangelogRow } from './changelog';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { AppIconPick, appIconSupported } from './app-icon';
+import { loadExtensionPanels } from './extension-panel';
+import { extensionsOn, setExtensionsOn } from './extensions-on';
 import { enginePreview, setEnginePreview, supportsNativePreview } from './preview-quality';
 import { ProviderSettings } from './providers';
 import { UsagePage } from './usage';
@@ -468,6 +470,17 @@ export function Page(props: { id: Section }) {
           {WEB || supportsNativePreview ? null : (
             <Row title={tr('settings.engine_preview')} body={tr('settings.engine_preview_body')}>
               <Switch checked={enginePreview()} onChange={setEnginePreview} label={tr('settings.engine_preview')} testID="settings-engine-preview" />
+            </Row>
+          )}
+          {/* extensions (docs/decisions/tool-panels.md): an experiment, off until it is turned on here */}
+          {WEB ? null : (
+            <Row title={tr('settings.extensions')} body={tr('settings.extensions_body')}>
+              <Switch
+                checked={extensionsOn()}
+                onChange={(on) => (setExtensionsOn(on), void loadExtensionPanels())}
+                label={tr('settings.extensions')}
+                testID="settings-extensions"
+              />
             </Row>
           )}
           {/* the memory MOGA's drawing may take (desktop: the web version can only go by what the browser says it has) */}

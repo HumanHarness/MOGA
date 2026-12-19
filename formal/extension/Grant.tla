@@ -1,5 +1,7 @@
 ---------------------------- MODULE Grant ----------------------------
-(* #1407. One extension in one project (ops/extension-access.ts). The
+(* #1407. One extension in one project (ops/extension-access.ts). What
+   the person accepted holds in every project, so "granted" here is that
+   it is accepted and not off in this one, and gen counts both. The
    person enables and disables it while one of its writes waits for the
    project's lock. Disabling stands for every end of access: an update,
    an uninstall, another project shown. Each enabling makes a new grant,
