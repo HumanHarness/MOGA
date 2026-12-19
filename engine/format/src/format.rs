@@ -10991,6 +10991,7 @@ impl Comp {
             ground: self.background.as_deref().map(shown),
             blend_space: self.blend_space.unwrap_or_default(),
             lang: None,
+            codes: false,
             items,
         }
     }

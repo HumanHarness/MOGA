@@ -80,6 +80,8 @@ pub struct Prims {
     pub blend_space: scene::BlendSpace,
     /// the working space it is drawn in (the painter's, [`Painter::working`])
     pub working: colour::Working,
+    /// the display view it leaves through (the painter's, [`Painter::view`])
+    pub view: Option<Arc<ocio::Program>>,
     pub ops: Vec<Op>,
     /// Every path's and glyph's line segments, in frame pixels: x0, y0, x1, y1.
     pub segments: Vec<[f32; 4]>,
@@ -413,6 +415,10 @@ pub struct Painter {
     /// The project's working space (`colour::Working`), which every frame it paints is drawn in: BT.709's unless
     /// the host says otherwise (`working` in the protocol).
     pub working: colour::Working,
+    /// The display view every frame it paints leaves through (docs/decisions/colour.md#views): the working space to
+    /// a display's code values, run once on the finished frame in place of the output transform. None: the output
+    /// transform (`view` in the protocol, `--view` of moga-gpu).
+    pub view: Option<Arc<ocio::Program>>,
 }
 
 impl format::Lay for Painter {
@@ -448,6 +454,7 @@ impl Painter {
             no_glyph: String::new(),
             unsupported_glyphs: vec![],
             working: colour::Working::BT709,
+            view: None,
         }
     }
 
@@ -692,6 +699,7 @@ impl Painter {
             blend_space: frame.blend_space,
             ground: frame.ground.as_deref().and_then(color).unwrap_or([0.0; 4]),
             working: self.working,
+            view: if frame.codes { None } else { self.view.clone() },
             ops: Vec::with_capacity(self.room.0.max(frame.items.len())),
             segments: Vec::with_capacity(self.room.1),
             ..Default::default()

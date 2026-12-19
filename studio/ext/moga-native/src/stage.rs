@@ -102,8 +102,18 @@ struct Source {
     /// absent or null on the built-in path
     #[serde(default)]
     working: Option<[[f64; 3]; 3]>,
+    /// this computer's monitor view, the display and view of the project's colour configuration the preview draws
+    /// through (ops/colour-views.ts previewView); absent or null for MOGA's own output
+    #[serde(default, rename = "monitorView")]
+    monitor_view: Option<DisplayView>,
     skipped: Option<String>,
     error: Option<String>,
+}
+
+#[derive(serde::Deserialize, Clone)]
+struct DisplayView {
+    display: String,
+    view: String,
 }
 
 /// A source compiled, with the faces it may use and the folder its clips are opened from: what the loader thread
@@ -116,6 +126,7 @@ struct Compiled {
     pickable: JsonValue,
     sounds: Vec<moga_gpu::mix::Sound>,
     working: moga_gpu::colour::Working,
+    view: Option<DisplayView>,
 }
 
 /// A source drawn: the engine's session holding it, with its faces and clips.
@@ -153,6 +164,17 @@ impl Compiled {
         }
         moga_gpu::fonts::add_used(&mut session.painter, &self.faces, &self.comp.chars())?;
         session.painter.working = self.working;
+        if let Some(v) = &self.view {
+            // found in the config the project's moga.json names (the session's media reads it); a view it lacks draws
+            // MOGA's own output, and the Studio's view chip says the view is lost
+            let ask = Request::View {
+                display: Some(v.display.clone()),
+                view: Some(v.view.clone()),
+            };
+            if let Err(e) = session.answer(ask, None) {
+                log::warn!("display view {} / {}: {e}", v.display, v.view);
+            }
+        }
         let rate = RateIn {
             num: self.comp.rate.num,
             den: self.comp.rate.den,
@@ -489,6 +511,7 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
             pickable: got.pickable.unwrap_or_else(|| json!({})),
             sounds,
             working,
+            view: got.monitor_view,
         },
         base,
     ))

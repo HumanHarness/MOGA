@@ -1155,6 +1155,13 @@ impl Media {
         self.forget_all();
     }
 
+    /// The colour configuration the engine reads through now, and the working space its conversions end in (natively
+    /// read again from moga.json when that changed).
+    pub fn colour_config(&mut self) -> Option<(&Arc<moga_format::ocio::Config>, &str)> {
+        self.read_project_colours(true);
+        self.inputs.config()
+    }
+
     /// What a layer said to be recorded in `id` (its `logPreset`) is drawn from, resolved as a file's own is.
     pub(crate) fn resolve_colour(&mut self, id: &str) -> Option<crate::colour::Source> {
         self.read_project_colours(false);

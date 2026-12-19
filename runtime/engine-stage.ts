@@ -14,7 +14,7 @@ import { onFrame, picks, type Box, type Outline } from './region.ts';
 import { nearestOver } from '../core/near.ts';
 import { pickAnswer, type Under } from '../core/pick-under.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
-import { colourChanges, configChange, workingChange, type ColourBundle } from './engine-colours.ts';
+import { colourChanges, configChange, viewChange, workingChange, type ColourBundle } from './engine-colours.ts';
 import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
 
 type Pick = { scene: string; layer: string };
@@ -244,6 +244,7 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
     colours?: Record<string, string>;
     working?: number[][] | null;
     colourConfig?: ColourBundle | null;
+    monitorView?: { display: string; view: string } | null;
   };
   if (!gen()) return false;
   if (!got.entry || !got.files) throw new Error(got.skipped ?? got.error ?? 'no engine source');
@@ -258,6 +259,14 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
   for (const req of colourChanges(e, got.colours ?? {})) await e.ask(req);
   const working = workingChange(e, got.working ?? null);
   if (working) await e.ask(working);
+  // this computer's monitor view, found in the config just told
+  const view = viewChange(e, got.monitorView ?? null);
+  if (view)
+    await e.ask(view).catch((err: unknown) => {
+      // a view the engine cannot find draws MOGA's own output; the Studio's view chip says the view is lost
+      viewChange(e, null);
+      console.warn('moga: display view', err);
+    });
   const editable = await compile(e, got.entry, got.files);
   if (!gen()) return false;
   untuned = s.tune ? null : { entry: got.entry, files: got.files, editable };

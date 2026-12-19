@@ -406,16 +406,17 @@ impl Renderer {
         self.programs.start(&self.device, &self.queue, program)
     }
 
-    /// The display view frames leave through (docs/decisions/colour.md#views), or None for the output transform of
-    /// section 2. `program` converts the working space to the display's code values (moga-format
-    /// `Config::view_processor`); the present pass runs it once on the finished frame, straight colour, alpha kept,
-    /// and writes the codes as they are, and [`Renderer::draw_working`] hands the encoder those codes.
-    pub fn set_view(&mut self, program: Option<&crate::ocio::Program>) {
-        self.view = program.map(|p| self.colour_program(p));
+    /// The display view a frame leaves through (docs/decisions/colour.md#views; [`Prims::view`], the painter's), or
+    /// None for the output transform of section 2. Its program converts the working space to the display's code
+    /// values (moga-format `Config::view_processor`); the present pass runs it once on the finished frame, straight
+    /// colour, alpha kept, and writes the codes as they are, and [`Renderer::draw_working`] hands the encoder those
+    /// codes. A program is uploaded the first time only.
+    fn view_for(&mut self, prims: &Prims) {
+        self.view = prims.view.as_deref().map(|p| self.colour_program(p));
     }
 
-    /// True when frames leave as a display view's code values rather than through [`Renderer::output`]'s transform:
-    /// an encoder takes them as they are (`encode::Convert::new` `encoded`).
+    /// True when the last frame drawn left as a display view's code values rather than through [`Renderer::output`]'s
+    /// transform: an encoder takes them as they are (`encode::Convert::new` `encoded`).
     pub fn delivers_codes(&self) -> bool {
         self.view.is_some()
     }
@@ -741,9 +742,10 @@ impl Renderer {
 
     /// Submits the frame without presenting it. The handle shares the renderer's linear, premultiplied
     /// texture. Submit its conversion before drawing the next frame into the same texture.
-    /// With a display view (`set_view`), the frame is presented through it into an RGBA16F texture of its own first,
+    /// With a display view ([`Prims::view`]), the frame is presented through it into an RGBA16F texture of its own first,
     /// which is handed over instead: the view's code values, premultiplied.
     pub fn draw_working(&mut self, prims: &Prims) -> wgpu::Texture {
+        self.view_for(prims);
         if self.view.is_some() {
             let (w, h) = (prims.width, prims.height);
             let fits = self
@@ -765,6 +767,7 @@ impl Renderer {
     }
 
     fn draw_into(&mut self, prims: &Prims, view: Option<&wgpu::TextureView>) {
+        self.view_for(prims);
         if let Some(view) = view {
             self.present_for(view.texture().format());
         }
