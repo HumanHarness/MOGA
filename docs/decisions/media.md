@@ -289,6 +289,25 @@ they decoded, and 50–90 % with the cache on as a looping play came round. Kept
 frames although a discrete GPU holds them in its own memory, until the GPU has a ledger of its own (#2104). Exports
 never make one.
 
+<a id="layer-cache"></a>
+**Parts of a frame that do not change (#2228).** The frame cache keeps whole frames, so the first play of a
+frame paid for every element in it, and one moving dot made the rest of the frame drawn again each frame. A
+top-level element that reads no time (a _steady element_, `Node::steady`) is now sampled once per document and
+view (`format::steady`, keyed by its own definition, the composition's size, rate and look and the faces the
+painter has loaded) and handed to the painter as one `Item::Steady`. The renderer draws it into a layer of its
+own and keeps that texture (`layer_cache::Layers`), keyed by the steady key, its matrix, the view's size and
+format and the server's stamp for the project's files; the next frame lays the kept texture down where it would
+have drawn the subtree. Steadiness is decided from the document alone (a kind allow-list, no parameter that
+reads `t`, no blend mode, no parent that moves, nothing naming another element), never from what a frame
+happened to show, so exports draw the same isolated layers and a kept layer gives bytes identical to drawing it
+again. Isolating a group into its own `Rgba16Float` layer rounds once more than drawing it straight into the
+frame: at most 1/255 on a few hundred pixels against the old output. Only elements worth a layer are steady
+(children, text, repeats, or a blur, glow or shadow); a lone rectangle costs more as a layer than drawn.
+An edit changes the edited element's key only, so the rest stay kept; solo and hide keep or drop an element
+whole. A layer whose picture has not arrived is drawn but not kept. Kept layers are charged to the ledger as
+`Class::Layers`, below the frame cache's `Later` class: the frame cache counts them as room it may take, and
+layers find no room past what the frame cache leaves.
+
 **Whole frames kept on disk (#2095).** Every frame the cache keeps is also written as MOG2 (`frame_cache::disk`,
 `FrameCache::keep_on_disk`), named by its key in the cache, the server's stamp for the project's files and the view's
 size and format, so a clip or picture replaced under its name names new frames and an old one is never shown; the
