@@ -34,17 +34,6 @@ const LAYOUT = JSON.stringify({
 });
 
 const sent = (app: App, op: string) => app.requests().filter((r) => r.url.includes(`/api/ops/${op}`)).length;
-const centre = (app: App, sel: string) => {
-  const l = app.layout(sel)!;
-  return { x: l.x + l.width / 2, y: l.y + l.height / 2 };
-};
-
-/** Drags the glow's header so its middle lands on the middle of `wire`. */
-async function dropOn(app: App, wire: string) {
-  const h = centre(app, 'id:graph-node-title-glow');
-  const w = centre(app, `id:${wire}`);
-  await app.drag('id:graph-node-title-glow', { x: w.x - h.x, y: w.y - h.y });
-}
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`a node picked in the graph takes a 批注 about it (${colorScheme})`, async () => {
