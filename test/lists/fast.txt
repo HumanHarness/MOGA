@@ -239,6 +239,7 @@ test/live-sync.test.ts
 test/live-undo-delivery.test.ts
 test/live-undo.test.ts
 test/live-unheard.test.ts
+test/live-unread.test.ts
 test/live-view.test.ts
 test/locales.test.ts
 test/log-hint.test.ts

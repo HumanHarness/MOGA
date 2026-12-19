@@ -146,7 +146,8 @@ export class KeyWait {
 export class FetchStamps {
   private readonly at: Map<string, string>;
   /** Files on their way with a new stamp that cannot be read now (ops/live-unread.ts): neither written over nor the same
-   * yet, so their fetch stays and what arrives is not put over them until they can be read. */
+   * yet, so their fetch stays and what arrives is not put over them until they can be read (live-unread.ts Arrived). A
+   * folder in a file's place is no such file: it was written over. */
   readonly unsure = new Set<string>();
   constructor(kept?: Record<string, string>) {
     this.at = new Map(Object.entries(kept ?? {}));
@@ -169,7 +170,9 @@ export class FetchStamps {
       this.unsure.delete(f);
       // absent: not here by design (still to come, or left in the cloud), never a removal here
       if (now === was || now === '-') continue;
-      const is = sha ? plainSha(path.join(dir, f), f, cache, was.split(':')[2] === now.split(':')[2]) : null;
+      // a folder put in its place: the file was removed here and the folder's files are new (live-unread.ts gone)
+      const folder = fs.statSync(path.join(dir, f), { throwIfNoEntry: false })?.isDirectory();
+      const is = sha && !folder ? plainSha(path.join(dir, f), f, cache, was.split(':')[2] === now.split(':')[2]) : null;
       // there and not readable now (another app may be writing it): looked at again by its old stamp until it can be
       if (is === undefined) {
         this.unsure.add(f);

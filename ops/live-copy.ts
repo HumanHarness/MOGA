@@ -45,7 +45,7 @@ import { LiveBranches, SnapshotJoin, liveFile, livePaths, pickFiles } from './li
 import { checkedPath, publish } from './branch-migrate.ts';
 import { FileStamps } from './live-stamps.ts';
 import { Dropped } from './live-dropped.ts';
-import { Unread } from './live-unread.ts';
+import { Arrived, Unread } from './live-unread.ts';
 
 export type { Agreed, CopyRecord, LiveSyncOptions, MediaMover, Socket, SyncState, SyncStatus } from './live-options.ts';
 
@@ -91,6 +91,7 @@ export class LiveSync {
   private hashes: Record<string, Cached> = {};
   /** Media changed here that wait for the project's key (live-sealed.ts). */ private readonly key = new KeyWait((rel) => void this.o.media?.held?.(rel));
   /** What each file on its way was on disk when its fetch began (live-sealed.ts). */ private arriving = new FetchStamps();
+  /** Bytes that arrived for a file that cannot be read now (live-unread.ts). */ private readonly arrived = new Arrived(() => this.dir);
   /** Files here that cannot be read now (live-unread.ts). */ private readonly unread = new Unread(this.dirty, () => !this.stopped && this.schedule());
   private uploading: SyncStatus['uploading'];
   private incoming: Record<string, { done: number; total: number; name?: string }> = {};
@@ -175,6 +176,7 @@ export class LiveSync {
     this.stopped = true;
     this.stamps.stop();
     this.key.stop();
+    this.arrived.clear();
     this.watch.clear();
     this.turns.stop();
     const s = this.socket;
@@ -665,35 +667,33 @@ export class LiveSync {
   private fetch(f: string, want: Bytes, from: Origin | undefined | null, over?: unknown): Promise<void> {
     const key = `${f}\0${want.$bytes.chunks.join()}`; // the same bytes sealed or plain are another fetch
     this.arriving.begin(this.dir, this.fetching, f, want, over);
+    this.arrived.sweep(this.fetching); // bytes kept for what this fetch takes over from
     this.emit();
     const going = this.active.get(key);
     if (going) return going;
-    const later = (ms: number) => setTimeout(() => !this.stopped && same(this.fetching.get(f), want) && this.fetch(f, want, from), ms).unref?.();
+    const again = () => (this.arrived.sweep(this.fetching), !this.stopped && same(this.fetching.get(f), want) && this.fetch(f, want, from));
+    const later = (ms: number) => setTimeout(again, ms).unref?.();
     const job = (async () => {
-      let bytes: Uint8Array;
-      try {
-        bytes = await this.o.media!.fetch(f, want.$bytes, (done) => {
-          this.received.set(f, done);
-          this.emit();
-        });
-      } catch {
-        // tried again in a while (a cut download resumes at the next chunk); meanwhile it stays on its way
-        later(10_000);
-        return;
-      }
+      // none: kept from a try before (Arrived), not fetched again; null: tried again soon (a cut download resumes)
+      const progress = (done: number) => (this.received.set(f, done), this.emit());
+      const bytes = this.arrived.has(f, want) ? undefined : await this.o.media!.fetch(f, want.$bytes, progress).catch(() => null);
+      if (bytes === null) return void later(10_000);
       await new Promise<void>((done) =>
         this.queue(async () => {
           await this.lock(() => {
             for (const f of this.arriving.ended(this.dir, this.fetching, this.received, this.hashes)) this.dirty.add(f); // the person's bytes stay
             if (this.dirty.size) this.schedule(); // and go as any change here
+            this.arrived.sweep(this.fetching);
             if (!same(this.fetching.get(f), want) || !same(this.shadow?.[f], want)) return;
-            if (this.arriving.unsure.has(f)) return void later(Unread.RETRY); // unreadable now (being written?): nothing put over it
+            // unreadable now (being written?): nothing put over it; only this step is tried again, with the bytes kept
+            if (this.arriving.unsure.has(f)) return void later(this.arrived.keep(f, want, bytes));
             const p = liveFile(this.dir, f);
             if (!p) return;
             fs.mkdirSync(path.dirname(p), { recursive: true });
             this.writing = true;
             try {
-              publish(p, bytes);
+              if (bytes) publish(p, bytes);
+              else if (!this.arrived.put(f, want, p, publish)) return void later(0); // the kept bytes went: fetched again
               // a file brought on demand changes nothing in the project: no commit
               if (from !== null) this.o.commit?.(from);
             } finally {

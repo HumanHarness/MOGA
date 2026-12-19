@@ -20,6 +20,7 @@ import type { Agreed } from '../ops/live-options.ts';
 import { LiveSync, hubMedia, type Socket } from '../ops/live-sync.ts';
 import { FetchStamps, KeyWait } from '../ops/live-sealed.ts';
 import { Unread } from '../ops/live-unread.ts';
+import { busy } from './live-room.ts';
 import { entryAt, setUpload } from '../ops/media-ids.ts';
 import { mediaStateOf } from '../ops/media-state.ts';
 import { addSink, type Entry } from '../core/log.ts';
@@ -494,26 +495,6 @@ function onWay(was: Buffer) {
   return { dir, fetching, stamps, abs: path.join(dir, 'media/f.bin') };
 }
 
-/** Makes reading `abs` fail as a file another app holds exclusively does (EBUSY; EACCES and EPERM alike) while
- * writing it stays possible; answers what lets it be read again. */
-function busy(abs: string) {
-  const { openSync, readFileSync } = fs;
-  const reads = (p: unknown, flag: unknown) => typeof p === 'string' && path.resolve(p) === abs && (flag === undefined || flag === 'r');
-  const no = () => Object.assign(new Error(`EBUSY: resource busy or locked, open '${abs}'`), { code: 'EBUSY' });
-  fs.openSync = ((p: fs.PathLike, flag?: fs.OpenMode, mode?: fs.Mode) => {
-    if (reads(p, flag)) throw no();
-    return openSync(p, flag ?? 'r', mode);
-  }) as typeof fs.openSync;
-  fs.readFileSync = ((p: fs.PathOrFileDescriptor, o?: unknown) => {
-    if (reads(p, (o as { flag?: string } | undefined)?.flag)) throw no();
-    return readFileSync(p, o as never);
-  }) as typeof fs.readFileSync;
-  return () => {
-    fs.openSync = openSync;
-    fs.readFileSync = readFileSync;
-  };
-}
-
 test('a file on its way that cannot be read when looked at stays on its way until it can be, and nothing throws', () => {
   const { dir, fetching, stamps, abs } = onWay(crypto.randomBytes(1000));
   // another app writes a new version and holds it while it does: the stamp changed, the bytes cannot be read
@@ -524,18 +505,21 @@ test('a file on its way that cannot be read when looked at stays on its way unti
     assert.deepEqual(stamps.ended(dir, fetching, new Map(), {}), []);
     assert.equal(fetching.size, 1, 'still on its way');
     assert.ok(stamps.unsure.has('media/f.bin'), 'not put in place over it while it cannot be read');
-    // something in its place that is no file is no answer either
-    fs.rmSync(abs);
-    fs.mkdirSync(abs);
-    assert.deepEqual(stamps.ended(dir, fetching, new Map(), {}), []);
-    fs.rmSync(abs, { recursive: true });
-    fs.writeFileSync(abs, crypto.randomBytes(1300));
   } finally {
     free();
   }
   // readable again, other bytes: written here, the fetch ends
   assert.deepEqual(stamps.ended(dir, fetching, new Map(), {}), ['media/f.bin']);
   assert.equal(stamps.unsure.size, 0);
+});
+
+test('a folder put in place of a file on its way ends the fetch: the file was removed here, not held', () => {
+  const { dir, fetching, stamps, abs } = onWay(crypto.randomBytes(1000));
+  fs.rmSync(abs);
+  fs.mkdirSync(abs);
+  assert.deepEqual(stamps.ended(dir, fetching, new Map(), {}), ['media/f.bin']);
+  assert.equal(stamps.unsure.size, 0);
+  assert.equal(fetching.size, 0);
 });
 
 test('a file here that cannot be read is never sent as removed, and goes as a change once it can be read', async () => {
