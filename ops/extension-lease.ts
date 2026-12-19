@@ -1,6 +1,7 @@
 import type { Grantable } from '../core/extension-manifest.ts';
 
-/** The attributes the person bound to a panel's parameters: all its edits may reach. */
+/** The attributes the person bound to a panel's parameters: all its edits may reach. A view binds none: its edits may
+ * reach every element of the project's compositions. */
 export type Reach = { path: string; element: string; attrs: readonly string[] };
 
 /** An extension at work in one project, as one version of it was enabled. Made by openLease
@@ -14,7 +15,7 @@ export class Lease {
   readonly operations: readonly Grantable[];
   /** What its set_tsx_attrs may write now; null while the person has bound nothing. Asked again under the project's lock,
    * so binding something else stops an edit still on its way. */
-  reach: Reach | null = null;
+  reach: Reach | 'compositions' | null = null;
   readonly #over = new AbortController();
   constructor(extension: string, project: string, hash: string, grant: string, operations: readonly Grantable[]) {
     this.extension = extension;

@@ -15,7 +15,14 @@ export const MOGA_VERSION = '0.3.0';
 export const SDK = 1;
 export const MANIFEST_FILE = 'extension.json';
 
-type PanelEntry = { id: string; title: string; entry: string };
+type Entry = { id: string; title: string; entry: string };
+/** What it asks to do: the person accepts all of it or none. */
+export type Grants = {
+  operations: Grantable[];
+  /** The sites its views may reach: a host, or "*.example.com" for every host under one. */
+  network: string[];
+};
+export const sameGrants = (a: Grants, b: Grants) => JSON.stringify([a.operations, a.network]) === JSON.stringify([b.operations, b.network]);
 export type ExtensionManifest = {
   manifest: 1;
   id: string;
@@ -24,8 +31,9 @@ export type ExtensionManifest = {
   /** The MOGA versions it works with: ">=1.0.0 <2.0.0". */
   moga: string;
   sdk: number;
-  contributes: { panels: PanelEntry[] };
-  grants: { operations: Grantable[] };
+  /** `panels` are described and drawn with the Studio's controls; `views` draw themselves. */
+  contributes: { panels: Entry[]; views: Entry[] };
+  grants: Grants;
 };
 
 const ID = /^@[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*$/;
@@ -36,13 +44,14 @@ const VERSION = new RegExp(`^${PLAIN}(?:-[0-9A-Za-z.-]{1,64})?$`);
 const RANGE = new RegExp(`^>=(${PLAIN}) <(${PLAIN})$`);
 /** Named by the format, with nothing in MOGA that takes them yet. */
 const LATER = ['operations', 'components', 'nodes', 'skills'];
+const HOST = /^(?:\*\.)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/;
 
 const bad = (why: string) => new Error(`${MANIFEST_FILE}: ${why}`);
 type Fields = Record<string, unknown>;
 
-function object(v: unknown, where: string, keys: readonly string[]): Fields {
+function object(v: unknown, where: string, keys: readonly string[], may: readonly string[] = []): Fields {
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw bad(`${where} must be an object`);
-  const unknown = Object.keys(v).find((k) => !keys.includes(k));
+  const unknown = Object.keys(v).find((k) => !keys.includes(k) && !may.includes(k));
   if (unknown !== undefined) throw bad(`${where} has an unknown field "${unknown.slice(0, 40)}"`);
   const missing = keys.find((k) => !Object.hasOwn(v, k));
   if (missing) throw bad(`${where} needs "${missing}"`);
@@ -79,26 +88,37 @@ export function readManifest(source: string): ExtensionManifest {
 
   if (m.contributes && typeof m.contributes === 'object') {
     const later = LATER.find((k) => k in (m.contributes as object));
-    if (later) throw bad(`contributes.${later} is not supported yet: this MOGA takes panels`);
+    if (later) throw bad(`contributes.${later} is not supported yet: this MOGA takes panels and views`);
   }
   const taken = new Set<string>();
-  const panels = list(object(m.contributes, 'contributes', ['panels']).panels, 'contributes.panels', 16).map((v, k) => {
-    const where = `contributes.panels[${k}]`;
-    const p = object(v, where, ['id', 'title', 'entry']);
-    const id = text(p.id, `${where}.id`, LOCAL_ID, 'lowercase letters, digits and dashes');
-    if (taken.has(id)) throw bad(`two panels are named "${id}"`);
-    taken.add(id);
-    if (typeof p.entry !== 'string' || !p.entry.endsWith('.tsx') || !insidePath(p.entry))
-      throw bad(`${where}.entry must be a .tsx file inside the extension's folder`);
-    return { id, title: title(p.title, `${where}.title`), entry: p.entry };
-  });
-  if (!panels.length) throw bad('contributes.panels is empty: the extension adds nothing');
+  const adds = object(m.contributes, 'contributes', [], ['panels', 'views']);
+  const entry =
+    (kind: 'panels' | 'views') =>
+    (v: unknown, k: number): Entry => {
+      const where = `contributes.${kind}[${k}]`;
+      const p = object(v, where, ['id', 'title', 'entry']);
+      const id = text(p.id, `${where}.id`, LOCAL_ID, 'lowercase letters, digits and dashes');
+      if (taken.has(id)) throw bad(`two panels or views are named "${id}"`);
+      taken.add(id);
+      if (typeof p.entry !== 'string' || !p.entry.endsWith('.tsx') || !insidePath(p.entry))
+        throw bad(`${where}.entry must be a .tsx file inside the extension's folder`);
+      return { id, title: title(p.title, `${where}.title`), entry: p.entry };
+    };
+  const panels = list(adds.panels ?? [], 'contributes.panels', 16).map(entry('panels'));
+  const views = list(adds.views ?? [], 'contributes.views', 16).map(entry('views'));
+  if (!panels.length && !views.length) throw bad('contributes has no panels and no views: the extension adds nothing');
 
-  const operations = list(object(m.grants, 'grants', ['operations']).operations, 'grants.operations', GRANTABLE.length).map((name) => {
+  const asks = object(m.grants, 'grants', ['operations'], ['network']);
+  const operations = list(asks.operations, 'grants.operations', GRANTABLE.length).map((name) => {
     if (!isGrantable(name)) throw bad(`grants.operations names one no extension may have. It may ask for ${GRANTABLE.join(', ')}`);
     return name;
   });
   if (new Set(operations).size !== operations.length) throw bad('grants.operations names one twice');
+  const network = list(asks.network ?? [], 'grants.network', 32).map((v, k) =>
+    text(v, `grants.network[${k}]`, HOST, 'a host such as "api.example.com" or "*.example.com"'),
+  );
+  if (new Set(network).size !== network.length) throw bad('grants.network names one twice');
+  if (network.length && !views.length) throw bad('grants.network is for views: a panel reaches no network');
 
   return {
     manifest: 1,
@@ -107,9 +127,9 @@ export function readManifest(source: string): ExtensionManifest {
     title: title(m.title, 'title'),
     moga: m.moga as string,
     sdk: m.sdk as number,
-    contributes: { panels },
+    contributes: { panels, views },
     // sorted: two lists that ask for the same are equal
-    grants: { operations: operations.sort() },
+    grants: { operations: operations.sort(), network: network.sort() },
   };
 }
 

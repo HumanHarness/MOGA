@@ -437,6 +437,9 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/panel-binding.ts`
   - `core/panel-take.ts`
   - `core/panel-rpc.ts`
+  - `core/view-rpc.ts`
+  - `core/view-sdk.ts`
+  - `core/view-start.ts`
   - `ops/panel/`
   - `ops/extensions.ts`
   - `ops/extension-access.ts`

@@ -1,4 +1,4 @@
-// #1407: an extension's manifest, where it is kept, and what the person lets it do in each project. The calls run through
+// #1407: an extension's manifest, where it is kept, and what the person lets it do. The calls run through
 // the real registry, as the Studio, the CLI, HTTP and MCP run them.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -21,6 +21,7 @@ import { REPO } from './helpers.ts';
 const ID = '@local/wind';
 const READ = ['performance_keys', 'read_tsx'] as const;
 const WRITE = ['performance_keys', 'read_tsx', 'set_tsx_attrs'] as const;
+const VIEWS = { contributes: { views: [{ id: 'wind', title: 'Wind', entry: 'panel.tsx' }] } };
 const install = (ctx: Context, path: string) => runRpcOperation('install_extension', { path }, ctx);
 const enable = (ctx: Context, operations: readonly (typeof WRITE)[number][], id = ID) =>
   runRpcOperation('enable_extension', { id, operations: [...operations] }, ctx);
@@ -54,11 +55,16 @@ test('a malformed manifest is refused whole, saying which field', () => {
     [{ moga: '>=2.0.0 <1.0.0' }, /names no version/],
     [{ sdk: '1' }, /sdk must be/],
     [{ main: 'x.js' }, /unknown field "main"/],
-    [{ contributes: {} }, /needs "panels"/],
-    [{ contributes: { panels: [] } }, /adds nothing/],
+    [{ contributes: {} }, /adds nothing/],
+    [{ contributes: { panels: [], views: [] } }, /adds nothing/],
     [{ contributes: { panels: [], operations: [] } }, /operations is not supported yet/],
     [{ grants: {} }, /needs "operations"/],
-    [{ grants: { operations: [], network: ['*'] } }, /unknown field "network"/],
+    [{ grants: { operations: [], files: ['*'] } }, /unknown field "files"/],
+    ...['*', 'https://example.com', 'example.com/x', '*.*', 'a b', ''].map(
+      (h) => [{ ...VIEWS, grants: { operations: [], network: [h] } }, /network\[0\] must be a host/] as const,
+    ),
+    [{ ...VIEWS, grants: { operations: [], network: ['a.com', 'a.com'] } }, /twice/],
+    [{ grants: { operations: [], network: ['a.com'] } }, /for views/],
     [asks('render'), /no extension may have/],
     [asks('constructor'), /no extension may have/],
     [asks('read_tsx', 'read_tsx'), /twice/],
@@ -66,7 +72,10 @@ test('a malformed manifest is refused whole, saying which field', () => {
     assert.throws(() => readManifest(manifest(change)), says, JSON.stringify(change));
   for (const text of ['', '{', 'null', '[]', '1']) assert.throws(() => readManifest(text), /extension\.json/);
   const panel = { id: 'wind', title: 'Wind', entry: 'panel.tsx' };
-  assert.throws(() => readManifest(manifest({ contributes: { panels: [panel, panel] } })), /two panels are named "wind"/);
+  assert.throws(() => readManifest(manifest({ contributes: { panels: [panel, panel] } })), /two panels or views are named "wind"/);
+  assert.throws(() => readManifest(manifest({ contributes: { panels: [panel], views: [panel] } })), /two panels or views are named "wind"/);
+  const asked = readManifest(manifest({ ...VIEWS, grants: { operations: [], network: ['*.b.com', 'localhost', 'a.com'] } }));
+  assert.deepEqual(asked.grants.network, ['*.b.com', 'a.com', 'localhost']);
   for (const entry of ['../panel.tsx', '/panel.tsx', 'a//b.tsx', 'C:\\panel.tsx', '.hidden.tsx', 'node_modules/a.tsx', 'panel.js'])
     assert.throws(() => readManifest(manifest({ contributes: { panels: [{ ...panel, entry }] } })), /entry must be/, entry);
 });
@@ -119,12 +128,56 @@ test('installing and opening a project enable nothing, and only the person decid
   }
 });
 
+test('accepted once for every project, off in one, and taken back in all', async () => {
+  const [a, b] = [project(), project()];
+  await install(a, extension(asks(...WRITE)));
+  await enable(a, WRITE);
+  assert.equal((await state(b))?.state, 'on');
+  const [inA, inB] = [bound(ID, a.project.dir), bound(ID, b.project.dir)];
+
+  await disable(b);
+  assert.deepEqual([(await state(a))?.state, (await state(b))?.state], ['on', 'off']);
+  assert.ok(inB.signal.aborted);
+  await assert.rejects(runAsExtension(inB, 'set_tsx_attrs', move(8), b), code('extension/stale'));
+  assert.throws(() => openLease(ID, b.project.dir), code('extension/denied'));
+  await runAsExtension(inA, 'set_tsx_attrs', move(8), a);
+  // an update the grant covers does not turn it on where it is off, and closing the project does not either
+  await install(a, extension(asks(...WRITE), (await state(a))!.source, 'export default 2;\n'));
+  closeProject(idOf(b.project.dir), b.project.dir);
+  assert.equal((await state(b))?.state, 'off');
+  // a file that cannot be read is off
+  const grants = path.join(home(), 'extensions', 'grants');
+  const off = fs.readdirSync(grants, { recursive: true, encoding: 'utf8' }).find((f) => f.endsWith('.json') && !f.endsWith('all.json'))!;
+  fs.writeFileSync(path.join(grants, off), '{');
+  assert.equal((await state(b))?.state, 'off');
+
+  // on again: the lease from before counts no more
+  await enable(b, WRITE);
+  await assert.rejects(runAsExtension(inB, 'set_tsx_attrs', move(8), b), code('extension/stale'));
+  const again = [bound(ID, a.project.dir), bound(ID, b.project.dir)];
+  await runRpcOperation('disable_extension', { id: ID, everywhere: true }, a);
+  assert.deepEqual([(await state(a))?.state, (await state(b))?.state], ['off', 'off']);
+  assert.ok(again.every((l) => l.signal.aborted));
+});
+
+test('the sites it asks for are accepted with the operations, and others wait', async () => {
+  const ctx = project();
+  const net = (...network: string[]) => ({ ...VIEWS, grants: { operations: [...READ], network } });
+  const dir = extension(net('a.com'));
+  assert.deepEqual((await install(ctx, dir)).hosts, ['a.com']);
+  const accept = (...hosts: string[]) => runRpcOperation('enable_extension', { id: ID, operations: [...READ], hosts }, ctx);
+  await assert.rejects(accept(), /to reach a\.com: accept exactly those/);
+  await assert.rejects(accept('a.com', 'b.com'), /accept exactly those/);
+  assert.equal((await accept('a.com')).state, 'on');
+  await install(ctx, extension(net('a.com', 'b.com'), dir));
+  const waiting = await state(ctx);
+  assert.deepEqual([waiting?.state, waiting?.granted?.hosts, waiting?.hosts], ['waiting', ['a.com'], ['a.com', 'b.com']]);
+});
+
 test('two projects: a permitted read, a denied write, and neither project reaches the other', async () => {
   const [a, b] = [project(), project()];
   await install(a, extension(asks(...WRITE)));
   await enable(a, WRITE);
-  assert.equal((await state(b))?.state, 'off');
-  assert.throws(() => openLease(ID, b.project.dir), code('extension/denied'));
 
   const reader = '@local/reader';
   await install(b, extension({ id: reader }));
@@ -246,7 +299,7 @@ test('an update: the same list goes on, another waits with the old version worki
 
   await install(ctx, extension({ version: '1.1.0', ...asks(...WRITE) }, dir));
   const waiting = await state(ctx);
-  assert.deepEqual([waiting?.state, waiting?.version, waiting?.granted], ['waiting', '1.1.0', { operations: [...READ], version: '1.0.0' }]);
+  assert.deepEqual([waiting?.state, waiting?.version, waiting?.granted], ['waiting', '1.1.0', { operations: [...READ], hosts: [], version: '1.0.0' }]);
   await runAsExtension(second, 'read_tsx', { path: FILE }, ctx);
   await assert.rejects(runAsExtension(second, 'set_tsx_attrs', move(5), ctx), code('extension/denied'));
   assert.ok(fs.existsSync(path.join(home(), 'extensions', 'files', second.hash, 'panel.tsx')));

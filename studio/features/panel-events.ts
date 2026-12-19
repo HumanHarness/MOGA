@@ -1,6 +1,7 @@
 // What the Studio sends an extension's panel (ops/panel/host.ts): one event at a time, in order. While one is on its way
 // the pointer's samples gather in the next, so a slow answer loses no sample and never queues up frames. Kept free of the
 // UI (test/panel-events.test.ts).
+import type { TsxPick } from './tsx-pick';
 import type { PanelEvent } from '../../core/panel-rpc.ts';
 
 type Input = Extract<PanelEvent, { kind: 'input' }>;
@@ -40,3 +41,6 @@ export function eventQueue(send: (e: PanelEvent) => Promise<unknown>) {
     },
   };
 }
+
+/** The element picked, as a composition's edits name it. */
+export const picked = (p: TsxPick) => (p.kind === 'layer' ? p.layer : p.kind === 'node' ? `${p.layer}/${p.node}` : null);

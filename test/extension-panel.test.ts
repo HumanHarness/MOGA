@@ -11,7 +11,8 @@ import { findElement } from '../core/tsx-attr.ts';
 import { valueAt, valueOf, type Stop } from '../core/tsx-values.ts';
 import { runOperation, runRpcOperation } from '../ops/operation.ts';
 import { guests } from '../ops/panel/guest.ts';
-import { onPanelChanged, openPanels, panelsHear } from '../ops/panel/host.ts';
+import { openPanels, panelsHear } from '../ops/panel/host.ts';
+import { onPanelChanged } from '../ops/panel/live.ts';
 import { home } from '../ops/projects.ts';
 import '../ops/registry.ts';
 import { compileTsx } from '../ops/tsx-compile.ts';
@@ -283,7 +284,7 @@ test('a saved file takes over between gestures with the selection kept, and a br
   const w = await wind();
   await w.bind();
   const heard: PanelShown[] = [];
-  const hear = (_: string, s: PanelShown) => void heard.push(s);
+  const hear = (_: string, s: object) => void ('panel' in s && heard.push(s.panel as PanelShown));
   onPanelChanged.add(hear);
   const save = (code: string) => fs.writeFileSync(path.join(w.folder, 'panel.tsx'), code);
   try {

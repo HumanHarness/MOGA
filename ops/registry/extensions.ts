@@ -34,20 +34,20 @@ export const EXTENSION_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR6.4',
     description:
-      'Let an installed extension run the operations it asks for, in this project only. operations repeats the list the person read, and is refused when the installed version asks for another. Kept on this computer: never synced, and never in a package.',
+      'Let an installed extension run the operations it asks for and reach the sites it names, in every project but those it was turned off in, and turn it on in this one. operations and hosts repeat the lists the person read, and are refused when the installed version asks for others. Kept on this computer: never synced, and never in a package.',
     positional: ['id'],
-    run: (ctx, i) => (personOnly(ctx), enableExtension(i.id, i.operations, ctx.project.dir)),
+    run: (ctx, i) => (personOnly(ctx), enableExtension(i.id, i.operations, i.hosts ?? [], ctx.project.dir)),
   }),
   rpcOperation('disable_extension', {
     writes: true,
     idempotent: true,
     fr: 'FR6.4',
     description:
-      'Take back what an extension may do in this project. What it is doing is refused from now on, and once this answers no edit of its can land. Edits it already made stay, each with its undo.',
+      'Turn an extension off in this project, or with everywhere take back what it may do in all of them. What it is doing is refused from now on, and once this answers no edit of its can land. Edits it already made stay, each with its undo.',
     positional: ['id'],
     run: async (ctx, i) => {
       personOnly(ctx);
-      const r = disableExtension(i.id, ctx.project.dir);
+      const r = disableExtension(i.id, i.everywhere ?? false, ctx.project.dir);
       await landed(ctx);
       return r;
     },

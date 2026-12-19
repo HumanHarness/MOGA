@@ -63,8 +63,9 @@ const INPUT: Record<Grantable, readonly string[]> = {
   set_tsx_attrs: ['path', 'sets', 'expected'],
 };
 type Sets = { path?: unknown; sets?: unknown };
-/** Whether an edit stays on the attributes the person bound, and writes only numbers there. */
+/** Whether a panel's edit stays on the attributes the person bound, and writes only numbers there. */
 function bound({ path: rel, sets }: Sets, { reach }: Lease): boolean {
+  if (reach === 'compositions') return typeof rel === 'string';
   if (!reach || rel !== reach.path || !Array.isArray(sets)) return false;
   return sets.every((x: { element?: unknown; attr?: unknown; value?: unknown } | null) => {
     if (x?.element !== reach.element || typeof x.attr !== 'string' || !reach.attrs.includes(x.attr) || typeof x.value !== 'string') return false;
@@ -106,7 +107,7 @@ function why(lease: Lease, ctx: Context, op: string | undefined, input: unknown)
 
 const SAYS = {
   'extension/denied': (op: string) =>
-    `The extension may not do this (${op}). It may ask for ${GRANTABLE.join(', ')}, each within its project, and edits only to the numbers the person bound.`,
+    `The extension may not do this (${op}). It may ask for ${GRANTABLE.join(', ')}, each within its project, and a panel edits only the numbers the person bound.`,
   'extension/stale': () => 'The extension was turned off, updated or its project closed. Open it again.',
   'extension/incompatible': () => 'The extension does not work with this version of MOGA.',
 } satisfies Partial<Record<ErrorCode, (op: string) => string>>;

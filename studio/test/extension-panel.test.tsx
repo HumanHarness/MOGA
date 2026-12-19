@@ -13,7 +13,13 @@ for (const colorScheme of ['dark', 'light'] as const)
         height: 920,
         colorScheme,
         network: 'live',
-        storage: { 'moga.server': SERVER, 'moga.ask-analytics': 'off', 'moga.settings': JSON.stringify({ ui: 'zh-CN' }), 'moga.launcher': 'off' },
+        storage: {
+          'moga.server': SERVER,
+          'moga.ask-analytics': 'off',
+          'moga.settings': JSON.stringify({ ui: 'zh-CN' }),
+          'moga.launcher': 'off',
+          'moga.extensions': 'true',
+        },
       });
       const screenshot = (name: string) => app.screenshot('../out/studio-nsh/wind-' + colorScheme + '-' + name + '.png');
       const KEYS = { undo: 'f1', unchanged: 'f2', written: 'f3', break: 'f4', fix: 'f5', reset: 'f10' };

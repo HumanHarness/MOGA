@@ -3,7 +3,9 @@
 // something with the show_in_studio operation; the Studio redraws, or goes there. It also tells how a download for the
 // project is going (a package imported from the online library), which the card being imported shows.
 import { PANEL_FILE } from '../../core/tool-panel.ts';
+import type { ViewShown } from '../../core/view-rpc.ts';
 import { heardPanel, loadExtensionPanels } from './extension-panel';
+import { heardView } from './extension-view';
 import { loadToolPanel } from './tool-panel';
 import type { PanelShown } from '../../core/panel-rpc.ts';
 import { effect } from 'nsh';
@@ -238,6 +240,7 @@ export function followProject() {
                 presence?: Participant[];
                 job?: Job;
                 panel?: PanelShown;
+                view?: ViewShown;
                 extensions?: true;
               };
               if (e.job) {
@@ -246,6 +249,10 @@ export function followProject() {
               }
               if (e.panel) {
                 w.run(() => heardPanel(e.panel!));
+                continue;
+              }
+              if (e.view) {
+                w.run(() => heardView(e.view!));
                 continue;
               }
               if (e.extensions) {

@@ -1,6 +1,9 @@
-# Extensions with a panel
+# Extensions
 
-An extension is a folder with an `extension.json` and the TSX of its panels. `wind` steers particles with one hand and writes
+Extensions are an experiment: turn them on in Settings → General. What an author writes today may need a change later.
+
+An extension is a folder with an `extension.json` and the TSX of its panels and views. A **panel** describes controls and
+MOGA draws them. A **view** draws itself, with anything NSH has (macOS so far). `wind` steers particles with one hand and writes
 two keyframe tracks. `place` moves a layer to one of nine places and writes two numbers.
 
 ## What a panel is
@@ -26,6 +29,47 @@ Each open panel runs in its own process with no access to files, the network or 
 4 ms for each event. It reaches only numbers on the attributes the person chose. An expression or a linked value is left
 alone. A file someone else changed during the gesture is left as they made it.
 
+## What a view is
+
+`contributes.views` names a `.tsx` file whose default export is an [NSH](https://github.com/HumanHarness/nsh) component. It
+imports `nsh` (views, text, `Canvas`, `Shader`, signals, `Storage`, `fetch`), `nsh/base` (the ready-made controls) and
+`@moga/extension` ([core/view-sdk.ts](../../core/view-sdk.ts)):
+
+```tsx
+import { Text, View } from 'nsh';
+import { call, moga } from '@moga/extension';
+
+export default function Tilt() {
+  const set = () => call('set_tsx_attrs', { path: moga().path, sets: [{ element: moga().element, attr: 'rotate', value: '{8}' }] });
+  return (
+    <View class="bg-primary rounded-lg p-3" onPress={set}>
+      <Text class="text-primary-foreground">Tilt {moga().element ?? 'nothing'}</Text>
+    </View>
+  );
+}
+```
+
+- `moga()` is where the person is: the composition, the selected element, the playhead and the theme. A component that
+  reads it follows it.
+- `call(operation, input)` runs an operation that `grants.operations` names. Unlike a panel, a view may write any attribute
+  of any element in the project's compositions. Each call is one edit with its own undo.
+- `grants.network` lists the hosts it may reach: `["api.example.com", "*.example.com", "localhost"]`. The person sees them as
+  they accept the extension. Without the list it reaches none.
+- The Studio's colours are there as classes (`bg-primary`, `text-foreground`).
+
+It runs inside the Studio in a QuickJS of its own, with 128 MB of memory and 100 ms for each event, and no access to files or
+programs. Code that loops is cut and goes on at the next event; code that fills its memory is stopped, and the Studio offers
+to open it again.
+
+Best practice: keep what must last in `Storage` (signals start over when the code is saved), split long work over several
+events, draw on a change and not on a timer, and stop timers with `cleanup`.
+
+## Accepting one
+
+The person accepts the operations and hosts once, for every project, and can turn the extension off in one project
+(`disable_extension`) or take everything back (`everywhere`). An update that asks for more waits, and the version they
+accepted goes on.
+
 ## Trying one
 
 ```sh
@@ -34,4 +78,4 @@ moga enable-extension @local/wind --input '{"operations":["read_tsx","performanc
 ```
 
 Open the project in the Studio, select an `<Emitter>` and press Wind in the rail. Save `panel.tsx` while it is open: the new
-version takes over after the gesture in hand. If it does not load, the last good one goes on.
+version takes over after the gesture in hand, or once a view has drawn itself. If it does not load, the last good one goes on.
