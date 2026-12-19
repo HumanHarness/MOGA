@@ -448,24 +448,13 @@ if (!REPLAY && ONLY === null)
     const before = await held();
     let worst = noWorst();
     for (let k = 1; k <= extra; k++) worst = merge(worst, await walkOrShrink(1000 + k));
-    let now = await held();
+    const now = await held();
     console.log(`leak walks (${extra} seeds, 1001–${1000 + extra}): ${describe(worst)}`);
     console.log(`held before: ${JSON.stringify(before)}\nheld after:  ${JSON.stringify(now)}`);
     console.log(
       `heap ${(now.heapMB - before.heapMB).toFixed(2)} MB, in use ${(now.nativeMB - before.nativeMB).toFixed(1)} MB, external ${(now.externalMB - before.externalMB).toFixed(2)} MB`,
     );
-    // RSS also moves by lumps the allocator keeps or gives back (+292 MB after these walks, then −113 MB after the same
-    // ones again), which say nothing of one stretch. So when it alone is over, the same walks are walked up to twice more
-    // and the whole growth is held to the cap for each stretch: lumps even out, what a walk leaks adds up.
-    const caps = (n: number): Limits => ({ heapMB: LIMITS.heapMB * n, rssMB: LIMITS.rssMB * n, externalMB: LIMITS.externalMB * n });
-    for (let n = 1; kept(before, now, caps(n)).length;) {
-      assert.deepEqual(kept(before, now, { ...caps(n), rssMB: Infinity }), [], `after ${n * extra} walks`);
-      assert.ok(n < 3, `${kept(before, now, caps(n)).join('; ')} after ${n * extra} walks`);
-      for (let k = 1; k <= extra; k++) await walkOrShrink(1000 + k);
-      now = await held();
-      n++;
-      console.log(`walked again: RSS ${(now.rssMB - before.rssMB).toFixed(1)} MB after ${n * extra} walks`);
-    }
+    assert.deepEqual(kept(before, now, LIMITS), [], `after ${extra} walks`);
   });
 
 // The check fails when a walk keeps what it made: a project never closed (its renderer's queue and its kept values), a
