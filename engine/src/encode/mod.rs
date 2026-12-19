@@ -15,7 +15,7 @@
 //!   differ.
 //! - `ffmpeg` on Linux: the same pipe to ffmpeg's NVENC or VA-API encoder ([`ffmpeg::Ffmpeg::hardware`]).
 //! - `windows`: Media Foundation's sink writer (H.264, HEVC) through the GPU's hardware MFT (NVENC, Quick Sync, AMF),
-//!   fed planes read back to memory for now.
+//!   fed D3D11 textures on the GPU (`d3d11`), or planes read back to memory where wgpu cannot share them.
 //! - next: MediaCodec on Android.
 
 use std::path::{Path, PathBuf};
@@ -25,6 +25,8 @@ use crate::colour::Output;
 
 #[cfg(target_vendor = "apple")]
 pub mod apple;
+#[cfg(windows)]
+pub mod d3d11;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod faststart;
 #[cfg(not(target_arch = "wasm32"))]

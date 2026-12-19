@@ -25,7 +25,7 @@ const where = {
 } as const;
 
 /** What a message @-mentions (chat_send, prompt_preview). */
-const REFS = {
+export const REFS = {
   type: 'array',
   items: {
     type: 'object',
@@ -43,7 +43,7 @@ const REFS = {
   },
 } as const;
 /** What a message quotes (chat_send, prompt_preview). */
-const QUOTES = {
+export const QUOTES = {
   type: 'array',
   items: {
     type: 'object',
@@ -58,6 +58,7 @@ const QUOTES = {
       to: timeFields.t,
       region: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } } },
       layers: { type: 'array', items: { type: 'string' } },
+      nodes: { type: 'array', items: { type: 'string' }, description: 'Nodes of those layers it is about, each layer/node' },
       track: { type: 'string' },
       keys: {
         type: 'array',

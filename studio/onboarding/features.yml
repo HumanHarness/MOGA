@@ -269,9 +269,9 @@ features:
     en:
       {
         title: 'Editing tools',
-        what: 'Pick a tool for the track timeline (select, blade, ripple, slip, pick forward), and split, ripple delete, insert a gap or separate audio in one click.',
+        what: 'Pick a tool for the track timeline (select, blade, ripple trim), and split, ripple delete or insert a gap in one click.',
       }
-    zh: { title: '剪辑工具', what: '为轨道时间线选择工具（选择、刀片、波纹、滑移、向前全选），一键分割、波纹删除、插入空隙或分离音频。' }
+    zh: { title: '剪辑工具', what: '为轨道时间线选择工具（选择、刀片、波纹修剪），一键分割、波纹删除或插入空隙。' }
     controls: [timeline-tool-*, timeline-action-*]
     keywords: [blade, 刀片, ripple, 波纹, slip, 滑移]
   - id: timeline-keys
@@ -282,9 +282,9 @@ features:
     keywords: [动画, 缓动, ease]
   - id: timeline-layers
     panel: timeline
-    en: { title: 'Layers and tracks', what: 'Search the layers, rename them, add one.' }
-    zh: { title: '图层和轨道', what: '搜索图层、重命名、新建。' }
-    controls: [timeline-search, timeline-name-*, timeline-rename-*, timeline-add]
+    en: { title: 'Layers and tracks', what: "Search the layers, rename them, add one; set a tall track's volume in decibels, dragged or typed." }
+    zh: { title: '图层和轨道', what: '搜索图层、重命名、新建；在调高的轨道上拖动或输入分贝数，调整整条轨道的音量。' }
+    controls: [timeline-search, timeline-name-*, timeline-rename-*, timeline-add, timeline-volume-*]
   - id: timeline-time
     panel: timeline
     en: { title: 'Move through time', what: 'Drag on the ruler to scrub, with snapping.' }

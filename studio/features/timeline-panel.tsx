@@ -50,9 +50,10 @@ import type { LaneSlot } from './key-pick';
 import { TimeRuler } from './timeline-ruler';
 import { WorkAreaBand } from './timeline-range';
 import { drawnBox, laneBoxGesture } from './timeline-lane-box';
-import { keyedElements, opened, rows, type RowEdit } from './timeline-rows';
+import { keyedElements, opened, pickedClip, rows, type RowEdit } from './timeline-rows';
 import { ClipKeyChip, LANE, PickedClipName } from './timeline-clip-keys';
 import { laneHeight, TrackFoot } from './timeline-track-height';
+import { hasFader, TrackFader } from './timeline-track-volume';
 import { Grip } from './timeline-grip';
 import { pickedTrack, pickTrack } from './timeline-track-pick';
 import { panelMoments, snapLine } from './timeline-snapping';
@@ -337,6 +338,8 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
     );
   };
   const blank = <View class="h-8 w-8" />;
+  // a track tall enough for a second line shows its fader there
+  const fader = () => track && hasFader(r);
   const nameClass = 'text-(length:--type-label-large) leading-(--type-label-large-line) text-foreground';
   const startRename = () => {
     newName.set(track ? (r.name ?? '') : nameOf(r));
@@ -378,111 +381,117 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
     <RightMenu items={menu}>
       <View class="justify-center" style={{ height: laneHeight(r), paddingTop: ROW_GAP / 2, paddingBottom: ROW_GAP / 2 }} testID={`timeline-head-row-${r.id}`}>
         <View
-          class={`flex-1 flex-row items-center gap-(--space-1) rounded-(--radius-sm) ${r.layer?.off || r.off ? 'opacity-60' : ''} ${picked() ? (track ? 'bg-secondary-container' : look().fill) : track ? 'hover:bg-surface-container-high' : look().hover}`}
+          class={`flex-1 justify-center rounded-(--radius-sm) ${r.layer?.off || r.off ? 'opacity-60' : ''} ${picked() ? (track ? 'bg-secondary-container' : look().fill) : track ? 'hover:bg-surface-container-high' : look().hover}`}
         >
-          {states}
-          {/* a composition in TSX: a step in for each element it is in (timeline-tree.ts); a group layer's members one step */}
-          <View style={{ width: r.tsx ? (r.depth ?? 0) * TREE_STEP : r.layer?.group ? TREE_STEP : 0 }} />
-          {/* a track's opens its picked clip's values */}
-          <If when={!!keyRowOf(r)} else={<View class="h-6 w-6" />}>
-            <IconButton
-              icon={opened()[r.id] === 'all' ? 'chevron-down' : 'chevron-right'}
-              label={opened()[r.id] === 'all' ? tr('timeline.close_values') : tr('timeline.open_values')}
-              size="sm"
-              onPress={() => toggleOpen(r.id, 'all', w, keyedElements(r, selection()))}
-              testID={`timeline-open-${r.id}`}
-            />
-          </If>
-          {/* a track has no type icon (it holds anything): its number, as its clips are counted from the bottom */}
-          <If when={track}>
-            <View
-              class="h-5 min-w-6 items-center justify-center rounded-(--radius-xs) bg-secondary-container px-(--space-1)"
-              testID={`timeline-track-number-${r.id}`}
-            >
-              <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-semibold text-on-secondary-container">{r.label}</Text>
-            </View>
-          </If>
-          <If when={!track}>
-            <Press
-              class="h-7 w-7 items-center justify-center rounded-(--radius-sm) hover:bg-surface-container-high"
-              onPress={() => labelling.set(labelling() === r.id ? null : r.id)}
-              accessibilityLabel={tr('timeline.pick_label')}
-              testID={`timeline-type-${r.id}`}
-            >
-              <Icon name={iconOfRow(r)} size={16} tone={look().ink} />
-            </Press>
-          </If>
-          <If
-            when={labelling() === r.id}
-            else={
-              <If
-                when={renaming() === r.id}
-                else={
-                  <Press
-                    class="flex-1 flex-row"
-                    onPress={(e?: { clickCount?: number }) => {
-                      // a track's name pressed once picks the track (§7.1)
-                      if (track) pickTrack(r.id);
-                      if ((e?.clickCount ?? 1) > 0 && (secondPress(`timeline-name:${r.id}`) || (e?.clickCount ?? 0) >= 2)) startRename();
-                    }}
-                    testID={`timeline-name-${r.id}`}
-                  >
-                    <MiddleText
-                      text={track ? (r.name ?? tr('timeline.track_untitled')) : nameOf(r)}
-                      class={
-                        track && !r.name
-                          ? nameClass.replace('text-foreground', 'text-muted-foreground')
-                          : picked()
-                            ? nameClass.replace('text-foreground', look().on)
-                            : nameClass
-                      }
-                    />
-                  </Press>
-                }
+          <View class={`flex-row items-center gap-(--space-1) ${fader() ? 'h-8' : 'flex-1'}`}>
+            {states}
+            {/* a composition in TSX: a step in for each element it is in (timeline-tree.ts); a group layer's members one step */}
+            <View style={{ width: r.tsx ? (r.depth ?? 0) * TREE_STEP : r.layer?.group ? TREE_STEP : 0 }} />
+            {/* a track's opens its picked clip's values */}
+            <If when={!!keyRowOf(r)} else={<View class="h-6 w-6" />}>
+              <IconButton
+                icon={opened()[r.id] === 'all' ? 'chevron-down' : 'chevron-right'}
+                label={opened()[r.id] === 'all' ? tr('timeline.close_values') : tr('timeline.open_values')}
+                size="sm"
+                onPress={() => toggleOpen(r.id, 'all', w, keyedElements(r, selection()))}
+                testID={`timeline-open-${r.id}`}
+              />
+            </If>
+            {/* a track has no type icon (it holds anything): its number, as its clips are counted from the bottom */}
+            <If when={track}>
+              <View
+                class="h-5 min-w-6 items-center justify-center rounded-(--radius-xs) bg-secondary-container px-(--space-1)"
+                testID={`timeline-track-number-${r.id}`}
               >
-                <View class="flex-1">
-                  <TextField
-                    value={newName()}
-                    onChange={newName.set}
-                    onSubmit={rename}
-                    onEscape={() => renaming.set(null)}
-                    onBlur={() => undefined}
-                    autoFocus
-                    selectTextOnFocus
-                    label={tr('timeline.rename')}
-                    testID={`timeline-rename-${r.id}`}
-                  />
-                </View>
-              </If>
-            }
-          >
-            <View class="flex-1 flex-row items-center gap-(--space-1)" testID={`timeline-labels-${r.id}`}>
-              {LABELS.map((l) => (
-                <Press
-                  class={`items-center justify-center rounded-(--radius-full) ${LOOK[l].solid}`}
-                  style={{ width: DOT, height: DOT }}
-                  onPress={() => pick(l)}
-                  accessibilityLabel={tr(`timeline.label_${l}`)}
-                  testID={`timeline-label-${l}-${r.id}`}
+                <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-semibold text-on-secondary-container">{r.label}</Text>
+              </View>
+            </If>
+            <If when={!track}>
+              <Press
+                class="h-7 w-7 items-center justify-center rounded-(--radius-sm) hover:bg-surface-container-high"
+                onPress={() => labelling.set(labelling() === r.id ? null : r.id)}
+                accessibilityLabel={tr('timeline.pick_label')}
+                testID={`timeline-type-${r.id}`}
+              >
+                <Icon name={iconOfRow(r)} size={16} tone={look().ink} />
+              </Press>
+            </If>
+            <If
+              when={labelling() === r.id}
+              else={
+                <If
+                  when={renaming() === r.id}
+                  else={
+                    <Press
+                      class="flex-1 flex-row"
+                      onPress={(e?: { clickCount?: number }) => {
+                        // a track's name pressed once picks the track (§7.1)
+                        if (track) pickTrack(r.id);
+                        if ((e?.clickCount ?? 1) > 0 && (secondPress(`timeline-name:${r.id}`) || (e?.clickCount ?? 0) >= 2)) startRename();
+                      }}
+                      testID={`timeline-name-${r.id}`}
+                    >
+                      <MiddleText
+                        text={track ? (r.name ?? tr('timeline.track_untitled')) : nameOf(r)}
+                        class={
+                          track && !r.name
+                            ? nameClass.replace('text-foreground', 'text-muted-foreground')
+                            : picked()
+                              ? nameClass.replace('text-foreground', look().on)
+                              : nameClass
+                        }
+                      />
+                    </Press>
+                  }
                 >
-                  <If when={labelOfRow(r) === l}>
-                    <Icon name="check" size={10} tone="background" />
-                  </If>
-                </Press>
-              ))}
-              <IconButton icon="rotate-ccw" label={tr('timeline.label_reset')} size="sm" onPress={() => pick(null)} testID={`timeline-label-reset-${r.id}`} />
-            </View>
-          </If>
-          <If when={track}>
-            <PickedClipName row={r} />
-          </If>
-          <If when={labelling() !== r.id}>
-            <KeyChip row={r} />
-          </If>
-          {/* a TSX row's property switches, right-aligned: its 3D switch, motion blur and parent; a group is a folder of
+                  <View class="flex-1">
+                    <TextField
+                      value={newName()}
+                      onChange={newName.set}
+                      onSubmit={rename}
+                      onEscape={() => renaming.set(null)}
+                      onBlur={() => undefined}
+                      autoFocus
+                      selectTextOnFocus
+                      label={tr('timeline.rename')}
+                      testID={`timeline-rename-${r.id}`}
+                    />
+                  </View>
+                </If>
+              }
+            >
+              <View class="flex-1 flex-row items-center gap-(--space-1)" testID={`timeline-labels-${r.id}`}>
+                {LABELS.map((l) => (
+                  <Press
+                    class={`items-center justify-center rounded-(--radius-full) ${LOOK[l].solid}`}
+                    style={{ width: DOT, height: DOT }}
+                    onPress={() => pick(l)}
+                    accessibilityLabel={tr(`timeline.label_${l}`)}
+                    testID={`timeline-label-${l}-${r.id}`}
+                  >
+                    <If when={labelOfRow(r) === l}>
+                      <Icon name="check" size={10} tone="background" />
+                    </If>
+                  </Press>
+                ))}
+                <IconButton icon="rotate-ccw" label={tr('timeline.label_reset')} size="sm" onPress={() => pick(null)} testID={`timeline-label-reset-${r.id}`} />
+              </View>
+            </If>
+            <If when={track}>
+              <PickedClipName row={r} />
+            </If>
+            <If when={labelling() !== r.id}>
+              <KeyChip row={r} />
+            </If>
+            {/* a TSX row's property switches, right-aligned: its 3D switch, motion blur and parent; a group is a folder of
               rows and has none (docs/decisions/tsx-expressions.md#layers-and-nodes) */}
-          <If when={!!r.tsx && !isFolder(r) && labelling() !== r.id}>
-            <DepthSwitches row={r} />
+            <If when={!!r.tsx && !isFolder(r) && labelling() !== r.id}>
+              <DepthSwitches row={r} />
+            </If>
+          </View>
+          {/* a tall track's fader, under its switches */}
+          <If when={fader()}>
+            <TrackFader row={r} />
           </If>
         </View>
         <TrackFoot row={r} />
@@ -694,7 +703,7 @@ function Clip(props: {
     moving = false;
     snapLine.set(null);
   };
-  const picked = () => selection()?.layer === c.element;
+  const picked = () => pickedClip(selection()?.layer, props.row, c.element);
   const look = () => props.look;
   // dimmed: an agent's change lights others, a search on a track composition misses it (§7.8), or it is hidden alone
   const dimmed = () => (lit()?.elements.size && !lit()!.elements.has(c.element)) || missed(c) || c.off;

@@ -55,6 +55,7 @@ export const other = {
   'Market and packages': 'open_pack hub_publish hub_yank hub_request_public hub_creator hub_review hub_trust',
   'Account plans': 'hub_plan hub_checkout hub_cancel_plan hub_test_checkout hub_test_change hub_test_cancel',
   'Services and diagnostics': 'share_feedback beta_redeem beta_apply beta_invites beta_sign_out save_curve_preset delete_curve_preset doctor track',
+  'Extensions on this computer': 'install_extension enable_extension disable_extension uninstall_extension',
   'Other projects': 'new_project duplicate_project',
   'Exports and jobs':
     'pack_folder pack_layer pack_component pack_project_package pack_media export_logs pin cut_still clip_stills render export_frame export_sound export_html create_proxy proxy_demand waveform jobs cancel export_project pack_project export_feedback export_item',
@@ -91,7 +92,8 @@ export const remaining = {
     'control_bake_target expression_bake_target tool_console_target tool_panel tool_gesture_target browse list_templates get_template list_skills list_strings camera_rig studio_map',
   ].join(' '),
   'Inspect and render': 'lint motion elements_at still look profile sheet preview compare measure_loudness list_sound_effects',
-  'Device and settings': 'list_engines list_providers memory usage activity logs analytics list_prices list_projects working_projects indexed_folders',
+  'Device and settings':
+    'list_engines list_providers memory usage activity logs analytics list_prices list_projects working_projects indexed_folders extensions',
 };
 
 // Relayed tags have the same meaning in both directions, although the payloads can differ.

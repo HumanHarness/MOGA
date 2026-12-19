@@ -29,6 +29,16 @@ export const isTrackTree = (tree: TsxTree): boolean => {
   return v.kind === 'text' && v.text === 'tracks';
 };
 
+/** Refuses a camera, a null or an adjustment (`what`) in a track composition: those are a layer composition's tools,
+ * and a track composition is for cutting, in fixed 2D (docs/decisions/timeline.md, two kinds of composition; the
+ * compiler says `track/compositing` of one already there). */
+export function layerOnly(tree: TsxTree, what: string) {
+  if (isTrackTree(tree))
+    throw new Error(
+      `${what} is for a layer composition: a track composition is for cutting, in fixed 2D. Make a layer composition with it and nest that on a track`,
+    );
+}
+
 /** A switch as written: `{true}` or `{false}`, undefined when left out or written another way. */
 export function switchOf(el: TsxEl, name: string): boolean | undefined {
   const src = el.attrs[name];

@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { home } from '../ops/projects.ts';
-import { forgetOthers, others, othersMiB, STALE_MS } from '../ops/memory-ledger.ts';
+import { countedMiB, forgetOthers, others, othersMiB, STALE_MS } from '../ops/memory-ledger.ts';
 import { holdPages, poolState } from '../ops/memory-lease.ts';
 
 const BUDGET = 1.5 + 2; // a 2 GiB pool: 1.5 GiB stays with the Studio
@@ -53,4 +53,16 @@ test("another process's holding shrinks this process's pool, and a gone or stale
   const a = holdPages('page', 5, BUDGET);
   assert.equal(a.n, 5);
   a.release();
+});
+
+test("the Studio's window counts only past what every pool keeps for it, and nobody's later holding counts", () => {
+  const at = Date.now();
+  const h = (what: string, mib: number, later?: number) => ({ pid: 1, mib, what, at, ...(later === undefined ? {} : { later }) });
+  // 1.5 GiB stays with the window: a preview holding 1 GiB takes nothing more from a pool, one holding 2.5 GiB 1 GiB
+  assert.equal(countedMiB([h('window', 1024)]), 0);
+  assert.equal(countedMiB([h('window', 2560)]), 1024);
+  // its frame cache filling for later (1 GiB of it) gives way to a job: only the rest counts
+  assert.equal(countedMiB([h('window', 2560, 1024)]), 0);
+  // another Node process counts whole, less what it holds for later
+  assert.equal(countedMiB([h('node', 500), h('node', 300, 100), h('window', 2048)]), 500 + 200 + 512);
 });

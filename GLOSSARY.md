@@ -22,7 +22,7 @@ A video with its own size, frame rate, length and elements, written as one TSX f
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
 
 **Nesting elements** (预合成):
-Moving elements of a composition into a new composition and putting a composition element that shows it in their place, so every frame draws as before and the animation, made once, can be nested elsewhere (`nest_elements`). After Effects calls it Pre-compose.
+Moving elements of a composition into a new composition and putting a composition element that shows it in their place, so every frame draws as before and the animation, made once, can be nested elsewhere (`nest_elements`). After Effects calls it Pre-compose. In a track composition the same operation nests clips (嵌套为轨道合成): the picked clips, from one track or several, move into a new track composition on tracks of their own track's id, and one clip of it takes their place, as Resolve's compound clip and Premiere's nest.
 _Avoid_: precomp (the result is a composition), grouping
 
 **Composition instance**:
@@ -441,6 +441,10 @@ _Avoid_: magnetic timeline, primary storyline
 The two kinds of composition the timeline shows ([decision](docs/decisions/timeline.md#kinds)): a layer composition (the default) has one row per element in element order, as After Effects; a track composition (`timeline: "tracks"`) puts elements on numbered tracks, as Premiere and CapCut.
 _Avoid_: AE mode, NLE mode
 
+**Clip** (片段):
+One item on a track of a track composition: a video, picture, sound, text or nested composition placed on a numbered track for a stretch of time. It is what a layer is in a layer composition, called by the word the timeline shows it as; search, @ and the Studio say 片段 for it there and 图层 elsewhere, and 图层/片段 where both can come up.
+_Avoid_: element (the TSX word, nodes included), 素材 (imported media), segment
+
 **Layer row** (图层行):
 The row a layer has to itself in a layer composition's timeline. Folding its layer group hides the row while the layer keeps its place in the composition.
 _Avoid_: track, clip
@@ -668,6 +672,14 @@ _Avoid_: priority number, QoS (the system's own setting)
 
 **Extension** (扩展):
 A contribution that gives a person or agent another way to work in MOGA, such as a control or a skill.
+
+**Extension manifest** (扩展清单):
+The file that says what an extension is, which MOGA versions it works with, what it contributes and which grants it asks for ([proposal](docs/decisions/tool-panels.md#extensions)).
+_Avoid_: plugin.json, package manifest (that describes a package's files)
+
+**Grant** (授权):
+What a person lets one extension do in one project. It is kept on their computer and ends when the extension is disabled or removed ([proposal](docs/decisions/tool-panels.md#extensions)).
+_Avoid_: permission (for the stored answer), scope, capability
 
 **Control console** (控制台):
 A set of controls recorded together on one playback clock. Each output parameter has its own keyframe track and can be recorded again independently.

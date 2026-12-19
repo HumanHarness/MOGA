@@ -6,6 +6,9 @@ import type { Action } from './key-presets';
 import { insertGap, nudgePicked, pickForward, pickUnder, rippleTrimToPlayhead } from './features/timeline-quick';
 import { pasteInsert } from './features/timeline-paste';
 import { separatePicked, timelineTool } from './features/timeline-tools';
+import { nestClips, nestable } from './features/precompose';
+import { picksOf } from './features/feedback';
+import { selection } from './store';
 
 const action = (id: string, label: keyof Translations, run: () => void, more: Partial<Action> = {}): Action => ({
   id,
@@ -35,4 +38,9 @@ export const TRACK_ACTIONS: Action[] = [
   action('tool-ripple', 'timeline.tool_ripple', () => timelineTool.set('ripple')),
   action('tool-slip', 'timeline.tool_slip', () => timelineTool.set('slip')),
   action('tool-pick', 'timeline.tool_pick', () => timelineTool.set('pick')),
+  // the picked clips nested as a track composition, as the clip menu's 嵌套为轨道合成 does
+  action('nest-clips', 'shortcut.nest_clips', () => {
+    const first = picksOf(selection())[0]?.layer;
+    if (first) void nestClips(nestable(first));
+  }),
 ];

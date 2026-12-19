@@ -12,7 +12,7 @@ import { project } from './tsx-cut-project.ts';
 import { BIN, FACTOR, levelsFrom, pyramidBytes, pyramidOf, RATE, readPyramid, summary, TILE } from '../ops/peaks.ts';
 import { ensurePeaks, forgetPeaks, keptPyramid, peaksFolder } from '../ops/waveform.ts';
 import { decodePeaks } from '../ops/media-meta.ts';
-import { gainAt, levelFor } from '../studio/features/timeline-wave-math.ts';
+import { gainAt, levelFor, meterOf, trackLevel } from '../studio/features/timeline-wave-math.ts';
 
 /** `seconds` of a sine at `amp` (0…1), silent between `quiet` seconds, as 16-bit samples at RATE, in stretches of 1000. */
 function* tone(seconds: number, amp: number, quiet: [number, number][] = []): Generator<Int16Array> {
@@ -142,4 +142,40 @@ test('waveform: working, then the levels and a tile of peaks; timeline rows say 
   assert.deepEqual(clips.say.wave, { src: 'media/talk.mp4', offset: 0, speed: 1 });
   assert.equal(clips.talk.muted, true, "a clip's own sound turned off is marked on its clip");
   assert.equal(clips.t1.wave, undefined);
+});
+
+test("a track's meter reads its clips' peaks at the playhead, at their volume and the track's (#2234)", () => {
+  const wave = (src: string, volume?: number) => ({ src, offset: 0, speed: 1, ...(volume === undefined ? {} : { volume }) });
+  const clip = (src: string, start: number, end: number, more: { volume?: number; muted?: boolean } = {}) => ({
+    element: src,
+    type: 'audio',
+    start,
+    end,
+    ...(more.muted ? { muted: true } : {}),
+    wave: wave(src, more.volume),
+  });
+  const peaks: Record<string, number> = { a: 0.5, b: 0.5, quiet: 0 };
+  const asked: [string, number, number][] = [];
+  const peak = (w: { src: string }, t: number, span: number) => (asked.push([w.src, t, span]), peaks[w.src] ?? null);
+  // one clip, at its own volume and the track's
+  assert.equal(trackLevel([clip('a', 1, 3, { volume: 0.5 })], 2, 0.1, 2, peak), 0.5);
+  assert.deepEqual(asked.at(-1), ['a', 1, 0.1]);
+  // outside every clip, or a muted one: silent, and nothing read
+  const n = asked.length;
+  assert.equal(trackLevel([clip('a', 1, 3)], 0.5, 0.1, 1, peak), 0);
+  assert.equal(trackLevel([clip('a', 1, 3, { muted: true })], 2, 0.1, 1, peak), 0);
+  assert.equal(asked.length, n);
+  // two clips at once add as uncorrelated sounds: +3 dB, not +6
+  assert.ok(Math.abs(trackLevel([clip('a', 0, 3), clip('b', 0, 3)], 2, 0.1, 1, peak)! - Math.SQRT1_2) < 1e-9);
+  // a clip's first moment looks back no further than its start
+  trackLevel([clip('a', 1, 3)], 1.02, 0.1, 1, peak);
+  assert.ok(Math.abs(asked.at(-1)![2] - 0.02) < 1e-9);
+  // peaks not read yet: no reading
+  assert.equal(trackLevel([clip('unread', 0, 3)], 1, 0.1, 1, peak), null);
+  // on the meter: −60 dBFS and quieter empty, full scale full, −6 dBFS nine tenths along, past full scale held full
+  assert.equal(meterOf(0), 0);
+  assert.equal(meterOf(10 ** (-70 / 20)), 0);
+  assert.equal(meterOf(1), 1);
+  assert.ok(Math.abs(meterOf(10 ** (-6 / 20)) - 0.9) < 1e-9);
+  assert.equal(meterOf(2), 1);
 });

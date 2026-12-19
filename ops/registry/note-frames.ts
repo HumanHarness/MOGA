@@ -12,7 +12,7 @@ import { stillOf } from '../media-read.ts';
 import { encodeWebpLossless } from '../webp.ts';
 import type { Context } from '../context.ts';
 import { Library, type Example } from '../library.ts';
-import { operation } from '../operation.ts';
+import { runInside } from '../operation.ts';
 import { relPath } from '../rel.ts';
 import { keeping } from './background.ts';
 
@@ -29,7 +29,7 @@ export function keepNoteFrames(ctx: Context, e: Example) {
   const ts = e.to !== undefined && e.from !== undefined ? [e.from, e.to] : [e.t ?? 0];
   keeping(`keeping the frame of note ${e.id}`, async () => {
     // the still operation draws a composition as the preview does, TSX included, on the desktop and in the tab
-    const got = (await operation('still').run(ctx, { composition: e.composition, t: ts }, undefined)) as { file: string }[];
+    const got = (await runInside(ctx, 'still', { composition: e.composition, t: ts })) as { file: string }[];
     const lib = new Library(ctx.project);
     const outs = await Promise.all(
       got.map(async (f, k) => {
