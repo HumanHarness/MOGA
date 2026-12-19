@@ -28,6 +28,9 @@ const all = process.argv.includes('--all');
 const files = all ? null : changedFiles();
 const scenes = files ? reached(files) : PROJECTS;
 const render = reaches(files, SKIP.render);
+// moga-gpu as the engine-asking tests find it (ops/engine-render.ts engineBinary, without MOGA_GPU)
+const built = fs.existsSync(path.join(REPO, 'engine/target/release', process.platform === 'win32' ? 'moga-gpu.exe' : 'moga-gpu'));
+const fastRuns = reaches(files, SKIP.test);
 const parallel = parallelChecks(os.availableParallelism(), Math.min(os.totalmem(), process.constrainedMemory() || Infinity));
 const groups = testGroups(testFiles('fast'), testFiles('render'), parallel);
 const MIN = 60_000;
@@ -59,7 +62,7 @@ type Step = { lane?: CheckLane; name: string; cmd: string[]; run: boolean; why?:
 function suite(name: string, tests: Suite, run: boolean, why: string, minutes: number): Step[] {
   return groups[tests].length ? [{ name, lane: tests, cmd: [], tests, run, why, limit: minutes * MIN }] : [];
 }
-const fastChecks = [reaches(files, SKIP.test), 'only docs, Markdown at the top, hooks or workflows changed', 10] as const;
+const fastChecks = [fastRuns, 'only docs, Markdown at the top, hooks or workflows changed', 10] as const;
 const renderChecks = [render, 'no change reaches the render tests', 15] as const;
 const steps: Step[] = [
   // the TSX format's Wasm the tests and types read (engine/format/dist), built again when engine/format changed since: a hash when not
@@ -67,20 +70,22 @@ const steps: Step[] = [
   { name: 'format', cmd: ['pnpm', 'fmt:check'], run: true, limit: 5 * MIN },
   { name: 'lint', cmd: ['pnpm', 'lint'], run: true, limit: 5 * MIN },
   { name: 'types', cmd: ['pnpm', 'typecheck'], run: true, limit: 5 * MIN },
+  // A TSX composition is drawn only by moga-gpu (#1497), and MCP converts the project it opens to TSX, so what renders
+  // needs it built from this checkout: missing, the render tests fail with ENOENT; older than engine/, they test a
+  // stale engine. Cargo builds only what changed, so an engine already up to date costs a second (#1714). The fast
+  // tests that ask the engine (axis handles, orbit under the cursor, viewpoints) run when one is built and skip when
+  // none is: one built here is brought up to date before them, or a change that reaches no render test tests it stale.
+  {
+    name: 'engine',
+    cmd: ['cargo', 'build', '--release', '--bin', 'moga-gpu', '--manifest-path', 'engine/Cargo.toml'],
+    run: render || scenes.length > 0 || (built && fastRuns),
+    why: 'nothing renders, and no moga-gpu built here for the fast tests',
+    limit: 20 * MIN,
+  },
   ...suite('tests', 'fast', ...fastChecks),
   ...suite('key walk', 'walk', ...fastChecks),
   // a first download of Chromium on a slow network takes a while
   { name: 'doctor', cmd: ['node', 'cli/moga.ts', 'doctor', '--fix'], run: render || scenes.length > 0, why: 'nothing renders', limit: 15 * MIN },
-  // A TSX composition is drawn only by moga-gpu (#1497), and MCP converts the project it opens to TSX, so what renders
-  // needs it built from this checkout: missing, the render tests fail with ENOENT; older than engine/, they test a
-  // stale engine. Cargo builds only what changed, so an engine already up to date costs a second (#1714).
-  {
-    name: 'engine',
-    cmd: ['cargo', 'build', '--release', '--bin', 'moga-gpu', '--manifest-path', 'engine/Cargo.toml'],
-    run: render || scenes.length > 0,
-    why: 'nothing renders',
-    limit: 20 * MIN,
-  },
   ...suite('render tests', 'render', ...renderChecks),
   ...suite('pixel tests', 'pixels', ...renderChecks),
   // Start scenes as the key walk frees a worker. Bound concurrent browsers
