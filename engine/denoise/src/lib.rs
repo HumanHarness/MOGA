@@ -8,6 +8,9 @@
 use std::path::Path;
 
 use deep_filter_rt::tract::{DfParams, DfTract, RuntimeParams};
+
+#[cfg(target_arch = "wasm32")]
+mod web;
 use ndarray::Array2;
 
 /// The rate and channels every sound is conformed to before it is mixed (ops/sound-conform.ts).
@@ -41,7 +44,8 @@ pub enum Weights<'a> {
     Folder(&'a Path),
     /// its files' bytes, where there is no folder to read (the browser's build)
     Bytes(&'a ModelFiles),
-    /// for tests: the shipped program reads a folder
+    /// for tests: the shipped program reads a folder, and so carries none of it (8 MB of weights)
+    #[cfg(test)]
     BuiltIn,
 }
 
@@ -133,6 +137,7 @@ impl Denoiser {
                         f.df_dec.clone(),
                     )
                     .map_err(|e| format!("DeepFilterNet3's files: {e:#}"))?,
+                    #[cfg(test)]
                     Weights::BuiltIn => DfParams::default(),
                 };
                 let mut rp = RuntimeParams::default_with_ch(lanes);
@@ -305,6 +310,104 @@ impl Block {
 
     fn keep(&mut self, out: &mut Vec<f32>) {
         keep(&self.got, &mut self.drop, out);
+    }
+}
+
+/// Block `k` of a sound of `total` frames taken out as its input comes, what comes out sorted by where it goes: its own
+/// frames past the [`SEAM`] it starts with, in order, to be written from [`Placed::start`] on; its first frames and those
+/// it runs past its end kept for the seams ([`Seam`]), which [`fade`] joins once the blocks on both sides are done. So
+/// a block is written as it is worked out, wherever the file is (a desktop's disk, a browser's storage), and never held.
+pub struct Placed {
+    block: Block,
+    /// the sample of the file its own output after the seam starts at
+    start: usize,
+    sorted: Sorted,
+    out: Vec<f32>,
+}
+
+/// Where a block's output goes, as it comes.
+struct Sorted {
+    /// samples of its own, and how many of them are its first seam
+    own: usize,
+    head_len: usize,
+    /// samples come out so far
+    at: usize,
+    head: Vec<f32>,
+    past: Vec<f32>,
+}
+
+impl Sorted {
+    fn sort(&mut self, mut rest: &[f32], own: &mut Vec<f32>) {
+        let take = rest.len().min(self.head_len.saturating_sub(self.at));
+        self.head.extend_from_slice(&rest[..take]);
+        (self.at, rest) = (self.at + take, &rest[take..]);
+        let mine = rest.len().min(self.own.saturating_sub(self.at));
+        own.extend_from_slice(&rest[..mine]);
+        (self.at, rest) = (self.at + mine, &rest[mine..]);
+        self.past.extend_from_slice(rest);
+        self.at += rest.len();
+    }
+}
+
+/// A block's seams: its first frames (none for the first block), then the ones it ran past its end.
+pub struct Seam {
+    pub head: Vec<f32>,
+    pub past: Vec<f32>,
+}
+
+impl Placed {
+    /// `same`: both channels of its input are the same throughout ([`same_channels`]).
+    pub fn new(
+        model: Model,
+        reduce: f64,
+        weights: Weights,
+        k: usize,
+        total: usize,
+        same: bool,
+    ) -> Result<Placed, String> {
+        let own = block_frames(k, total) * CHANNELS;
+        let head_len = if k == 0 {
+            0
+        } else {
+            (SEAM * CHANNELS).min(own)
+        };
+        Ok(Placed {
+            block: Block::new(model, reduce, weights, k, same)?,
+            start: k * BLOCK * CHANNELS + head_len,
+            sorted: Sorted {
+                own,
+                head_len,
+                at: 0,
+                head: vec![],
+                past: vec![],
+            },
+            out: vec![],
+        })
+    }
+
+    /// The sample of the file (interleaved, from its start) the first of its own output goes to.
+    pub fn start(&self) -> usize {
+        self.start
+    }
+
+    /// Its input from where [`block_input`] says, a stretch at a time; what of its own came out is added to `own`.
+    pub fn push(&mut self, pcm: &[f32], own: &mut Vec<f32>) -> Result<(), String> {
+        self.out.clear();
+        self.block.push(pcm, &mut self.out)?;
+        self.sorted.sort(&self.out, own);
+        Ok(())
+    }
+
+    /// The rest of its own output added to `own`, and its seams.
+    pub fn finish(self, own: &mut Vec<f32>) -> Result<Seam, String> {
+        let (mut out, mut sorted) = (self.out, self.sorted);
+        out.clear();
+        self.block.finish(&mut out)?;
+        sorted.sort(&out, own);
+        Ok(Seam {
+            head: sorted.head,
+            past: sorted.past,
+        })
     }
 }
 

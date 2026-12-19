@@ -248,5 +248,13 @@ lto = true
 codegen-units = 1
 panic = "abort"
 
+# the denoiser's Wasm for the browser (scripts/denoise-wasm.ts): fast over small, as it runs a network for minutes;
+# whole-program so the model runtime's unused operators fall away
+[profile.denoise-wasm]
+inherits = "release"
+lto = true
+codegen-units = 1
+panic = "abort"
+
 [profile.release]
 debug = false

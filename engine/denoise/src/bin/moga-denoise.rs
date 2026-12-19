@@ -15,8 +15,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use moga_denoise::{
-    Block, CHANNELS, Model, RATE, SEAM, Weights, block_frames, block_input, blocks, fade,
-    same_channels,
+    CHANNELS, Model, Placed, RATE, Seam, Weights, block_input, blocks, fade, same_channels,
 };
 
 fn main() -> ExitCode {
@@ -152,42 +151,27 @@ fn block(
         Ok(())
     })
     .map_err(|e| format!("{input}: {e}"))?;
-    let mut b = Block::new(model, reduce, weights, k, same)?;
-    let own = block_frames(k, total) * CHANNELS;
-    let head_len = if k == 0 {
-        0
-    } else {
-        (SEAM * CHANNELS).min(own)
-    };
-    // where in the block what comes out next goes: its first frames and those past its end are kept aside
-    let (mut at, mut head, mut past, mut out) = (0usize, vec![], vec![], vec![]);
-    let mut place = |out: &mut Vec<f32>| -> Result<(), String> {
-        let mut rest = &out[..];
-        let take = rest.len().min(head_len.saturating_sub(at));
-        head.extend_from_slice(&rest[..take]);
-        (at, rest) = (at + take, &rest[take..]);
-        let mine = rest.len().min(own.saturating_sub(at));
-        if mine > 0 {
+    let mut b = Placed::new(model, reduce, weights, k, total, same)?;
+    // its own frames, written in order from where they start as they come out
+    let (mut at, mut own) = (b.start(), vec![]);
+    let mut put = |own: &mut Vec<f32>| -> Result<(), String> {
+        if !own.is_empty() {
             let mut f = file.lock().unwrap();
-            f.seek(SeekFrom::Start(
-                ((k * moga_denoise::BLOCK) * FRAME + at * 4) as u64,
-            ))
-            .and_then(|_| write(&mut *f, &rest[..mine]))
-            .map_err(|e| e.to_string())?;
+            f.seek(SeekFrom::Start((at * 4) as u64))
+                .and_then(|_| write(&mut *f, own))
+                .map_err(|e| e.to_string())?;
+            at += own.len();
+            own.clear();
         }
-        (at, rest) = (at + mine, &rest[mine..]);
-        past.extend_from_slice(rest);
-        at += rest.len();
-        out.clear();
         Ok(())
     };
     each_second(&mut src, from, to, |pcm| {
-        b.push(pcm, &mut out)?;
-        place(&mut out)
+        b.push(pcm, &mut own)?;
+        put(&mut own)
     })
     .map_err(|e| format!("{input}: {e}"))?;
-    b.finish(&mut out)?;
-    place(&mut out)?;
+    let Seam { head, past } = b.finish(&mut own)?;
+    put(&mut own)?;
     // written whole, then named: a seam file there means the block is done
     let seam = seams.join(k.to_string());
     let tmp = seams.join(format!("{k}.tmp"));

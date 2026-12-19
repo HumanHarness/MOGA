@@ -2365,6 +2365,7 @@ dependencies = [
  "moga-cpu",
  "ndarray",
  "nnnoiseless",
+ "wasm-bindgen",
 ]
 
 [[package]]

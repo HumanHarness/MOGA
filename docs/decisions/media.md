@@ -541,8 +541,7 @@ mixed. Everything that mixes the sound reads those samples: a render and the lou
 format refuses it elsewhere. `reduce` (dB) limits how far anything is lowered, keeping that share of the input, which
 sounds less processed than taking all of it. DeepFilterNet3's ONNX files (8 MB, pinned by size and sha256) are
 fetched the first time it runs, from MOGA's copy of upstream's bytes on download.trymoga.app, into `<home>/denoise/`;
-RNNoise is built into the program. The browser tab has no server to run a model, so it plays such a sound as recorded
-for now.
+RNNoise is built into the program. The web version runs the same Rust in the tab (below).
 
 **A long file is never held whole, and runs on the cores it is lent.** The program reads and writes a second at a
 time, so it holds its model and a few seconds of sound whatever the file's length. It takes the file out in blocks of
@@ -573,6 +572,20 @@ comes to need a sound a preview's job is working on waits on that job, which fro
 program runs below the Studio in priority, its threads lowered as the engine's decoders are (engine/cpu, shared by
 both), and is given two threads, what a job of that queue is counted for, until #2103 sizes it from the device's
 share.
+
+**The web version takes it out in the tab, the same way (web/src/denoise-job.ts).** The tab decodes a sound itself
+(web/src/sound-decode.ts, WebCodecs through mediabunny, as the speech model reads it) a stretch at a time into browser
+storage, never whole in memory (an hour is 1.4 GB), and its stage server answers `/sound` from there as the desktop's
+does. The denoiser's Wasm build (engine/denoise/pkg, `node scripts/engine-wasm.ts denoise`, its matrix kernels in Wasm
+SIMD) runs in a worker of its own, so MOGA's worker, which answers the Studio and the stage, is never held while a
+network works; MOGA's worker reads the conformed sound a second at a time, hands it over, and writes what comes back in
+place in browser storage, block by block as the program does, and lets the worker go a minute after its last run. A
+tab has no processes or proxies to share the computer with, so there are no accounts: one sound at a time, in the
+order asked. The samples are moga-denoise's to float rounding (below −90 dB, test/web-denoise.test.ts), the preview
+plays the sound as recorded until they are done, and the tab's export mixes them as the desktop's does. The Wasm is
+fetched the first time a sound is taken out (4.6 MB compressed), and DeepFilterNet3's files are kept in the browser's
+cache (`moga-denoise`). On this container, in Node's V8 on one thread, a 10-minute stereo recording took 110 s with
+DeepFilterNet3 (2.5× the program's one pass, a second's work at most 0.26 s) and 7.5 s with RNNoise.
 
 <a id="ducking"></a>
 
