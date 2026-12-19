@@ -1465,6 +1465,8 @@ impl GpuRenderer for Stage {
             if key.is_some_and(|key| cache.show(gpu, key, Some(place), frame.target())) {
                 None
             } else {
+                session.painter.draws_with(gpu);
+                session.painter.set_stamp(&self.stamp);
                 let (prims, _) = session.painter.paint(&drawn);
                 // a frame with no key is drawn and not kept, nor one with <Html> pages: they come later, from the page
                 // server, which keeps their frames itself
@@ -1594,6 +1596,8 @@ impl GpuRenderer for Stage {
                     rate: *rate,
                 }) {
                     lay_out(&mut drawn, (width, height), placed);
+                    session.painter.draws_with(gpu);
+                    session.painter.set_stamp(&self.stamp);
                     let (prims, _) = session.painter.paint(&drawn);
                     let whole = painted_whole(&session.painter, &prims);
                     // a frame with <Html> pages is never kept (above), so none is filled: drawing one would ask its
