@@ -230,22 +230,34 @@ test("a temporary file a killed write left beside a project file is not history'
   const dir = tmpProject();
   const p = createContext(dir).project;
   const at = (f: string) => path.join(dir, f);
-  // writeFileAtomic's `<file>.<pid>.<random>.tmp` and history's own `<hash>.<pid>-<hex>.tmp`
-  const old = ['components/card/index.ts.4194311.k3j9x.tmp', 'assets/cardLabel.json.4194311.a1b2.tmp', `history/objects/${'a'.repeat(64)}.4194311-0a0b0c.tmp`];
-  const fresh = 'components/card/index.ts.4194312.zz9.tmp';
+  const dead = 2 ** 22 + 7;
+  // writeFileAtomic's and history's store's `<file>.moga-<pid>-<random>.tmp`, and the store's from before `<hash>.<pid>-<hex>.tmp`
+  const old = [
+    `components/card/index.ts.moga-${dead}-k3j9x.tmp`,
+    `assets/cardLabel.json.moga-${dead}-a1b2.tmp`,
+    `history/objects/${'a'.repeat(64)}.${dead}-0a0b0c.tmp`,
+  ];
+  const fresh = `components/card/index.ts.moga-${dead}-zz9.tmp`;
+  // a process still running here may keep one longer (a file it replaced, kept aside until its commit lands)
+  const kept = `assets/ctaButton.json.moga-${process.pid}-a1b2.tmp`;
+  // a person's own files that only look like one: never touched
+  const theirs = ['assets/x.2024.take1.tmp', `assets/clip.json.${dead}.a1b2.tmp`, `assets/${'a'.repeat(64)}.${dead}-0a0b0c.tmp`];
   const minuteAgo = new Date(Date.now() - 2 * 60_000);
-  for (const f of [...old, fresh]) {
+  for (const f of [...old, fresh, kept, ...theirs]) {
     fs.mkdirSync(path.dirname(at(f)), { recursive: true });
     fs.writeFileSync(at(f), '{"half":');
   }
-  for (const f of old) fs.utimesSync(at(f), minuteAgo, minuteAgo);
+  for (const f of [...old, kept, ...theirs]) fs.utimesSync(at(f), minuteAgo, minuteAgo);
   assert.equal(syncKind(fresh)?.when, 'local', 'sync never sends a temporary file');
-  assert.equal(syncKind('assets/cardLabel.json.4194311.a1b2.tmp')?.when, 'local');
+  assert.equal(syncKind(`assets/cardLabel.json.moga-${dead}-a1b2.tmp`)?.when, 'local');
+  assert.notEqual(syncKind('assets/x.2024.take1.tmp')?.when, 'local', "a person's file syncs");
   assert.ok(!history.tracked(p).includes(fresh), 'history never records a temporary file');
   // the first change in a process on the project sweeps them
   await history.exclusive(p, () => undefined);
   for (const f of old) assert.equal(fs.existsSync(at(f)), false, `${f} is swept`);
   assert.ok(fs.existsSync(at(fresh)), 'one being written now is left to its writer');
+  assert.ok(fs.existsSync(at(kept)), "a running process's is left to it");
+  for (const f of theirs) assert.ok(fs.existsSync(at(f)), `${f} is left alone`);
 });
 
 /** writeFileSync of a temporary file beside `name` fails once with a full disk, as writeFileAtomic meets it. */

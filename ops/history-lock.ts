@@ -41,7 +41,7 @@ export function ownerOf(lock: string): Owner | null {
   }
 }
 /** Whether a process on this computer is still running; unknown (the browser has no processes) counts as running. */
-function running(pid: number): boolean {
+export function running(pid: number): boolean {
   if (typeof process.kill !== 'function' || !pid) return true;
   try {
     process.kill(pid, 0);

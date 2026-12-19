@@ -2,7 +2,8 @@
 // belongs in its store, and the temporary files a killed write leaves beside them (#2046).
 import fs from 'node:fs';
 import path from 'node:path';
-import { ATOMIC_TEMP } from '../core/atomic-temp.ts';
+import { ATOMIC_TEMP, OLD_STORE_TEMP, tempPid } from '../core/atomic-temp.ts';
+import { running } from './history-lock.ts';
 import { isTsxPath } from '../core/tsx-tree.ts';
 import type { Project } from './project.ts';
 
@@ -98,12 +99,14 @@ export function keeps(p: Project, f: string): boolean {
 /** The projects this process has swept already. */
 const swept = new Set<string>();
 /** Removes, once per process and project, the bodies killed writes left beside the project's files and in history's
- * store (ATOMIC_TEMP), a minute old or more: a write in progress renames its own within milliseconds. Under the lock,
- * and not where only this computer's tools live. */
+ * store (ATOMIC_TEMP; the store's older name only there), a minute old or more and of a process not running here: a
+ * write in progress renames its own within milliseconds, and an operation still running keeps a file it replaced
+ * aside until its commit lands (ops/history.ts around). Under the lock, and not where only this computer's tools live. */
 export function sweepTemps(projectDir: string) {
   if (swept.has(projectDir)) return;
   swept.add(projectDir);
   const old = Date.now() - 60_000;
+  const store = path.join(projectDir, 'history', 'objects');
   const walk = (d: string) => {
     let list: fs.Dirent[];
     try {
@@ -115,7 +118,7 @@ export function sweepTemps(projectDir: string) {
       const abs = path.join(d, e.name);
       if (e.isDirectory()) {
         if (e.name !== 'node_modules' && e.name !== '.git' && !(d === projectDir && e.name === 'out')) walk(abs);
-      } else if (e.isFile() && ATOMIC_TEMP.test(e.name))
+      } else if (e.isFile() && (ATOMIC_TEMP.test(e.name) ? !running(tempPid(e.name)) : d === store && OLD_STORE_TEMP.test(e.name)))
         try {
           if (fs.statSync(abs).mtimeMs < old) fs.rmSync(abs, { force: true });
         } catch {

@@ -15,6 +15,10 @@ export const atomicWrites = new Set<(file: string) => void>();
  * (#2046). What it throws stops the write, and the file is not touched. */
 export const beforeReplace = new AsyncLocalStorage<(file: string, data: string | Buffer) => void>();
 
+/** Where a body is written beside its file before it replaces it: MOGA's marker and this process's pid
+ * (core/atomic-temp.ts), so a killed write's is known and swept, and nothing else is. */
+export const tempBeside = (file: string) => `${file}.moga-${process.pid}-${Math.random().toString(36).slice(2, 10)}.tmp`;
+
 export function writeFileAtomic(file: string, data: string | Buffer, options: { mode?: number } = {}) {
   write(file, data, options);
   // a listener's timers and callbacks are not part of the change that wrote: a write they make after it ended is not
@@ -24,7 +28,7 @@ export function writeFileAtomic(file: string, data: string | Buffer, options: { 
   });
 }
 function write(file: string, data: string | Buffer, options: { mode?: number }) {
-  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+  const tmp = tempBeside(file);
   try {
     fs.writeFileSync(tmp, data, options);
     beforeReplace.getStore()?.(file, data);

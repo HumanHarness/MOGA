@@ -30,7 +30,7 @@ import {
 } from '../core/sync-patch.ts';
 import { isTree, isTsxPath } from '../core/tsx-tree.ts';
 import { signalWrite } from './write-signal.ts';
-import { beforeReplace, writeFileAtomic } from './write-atomic.ts';
+import { beforeReplace, tempBeside, writeFileAtomic } from './write-atomic.ts';
 import { flushFiles, foldersAbove, syncFolder, writeDurable } from './history-flush.ts';
 import { keeps, pagePath, sweepTemps, tracked } from './history-files.ts';
 import { breakIfLeft, lockTiming, newOwner, ownerOf } from './history-lock.ts';
@@ -62,7 +62,7 @@ export function commitPatches(dir: string, change: Change): Patch[] {
 function putObject(p: Pick<Project, 'dir'>, h: string, b: Buffer): boolean {
   const f = objFile(p, h);
   if (fs.statSync(f, { throwIfNoEntry: false })?.size === b.length) return false;
-  const tmp = `${f}.${process.pid}-${crypto.randomBytes(3).toString('hex')}.tmp`;
+  const tmp = tempBeside(f);
   try {
     writeDurable(tmp, b);
     fs.renameSync(tmp, f);
