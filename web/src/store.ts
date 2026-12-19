@@ -16,6 +16,7 @@ import { Local } from './local-copy.ts';
 import { removedFolders, SENTINEL, Sentinel, standIns, startAlone, writtenIn, type Seen } from './storage-loss.ts';
 import { liveEvict } from '../../ops/live-sync.ts';
 import { closeProject, idOf } from '../../ops/projects.ts';
+import { dirFor, removeOpfs, walk } from './opfs-dir.ts';
 
 /** What the tab keeps: the project and the MOGA home (MOGA_HOME: projects, provider settings, the library index). */
 export const ROOT = '/moga';
@@ -67,12 +68,6 @@ export function loadLibrary(): Promise<void> {
 async function opfs(): Promise<FileSystemDirectoryHandle> {
   const root = await navigator.storage.getDirectory();
   return root.getDirectoryHandle(OPFS_DIR, { create: true });
-}
-async function dirFor(root: FileSystemDirectoryHandle, rel: string, create: boolean) {
-  let d = root;
-  const parts = rel.split('/');
-  for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p, { create });
-  return { dir: d, name: parts.at(-1)! };
 }
 // How this browser writes to OPFS. createWritable where it exists (Chromium, Firefox, Safari 26+); Safari before 26
 // (iOS 18 and earlier) has getFileHandle but no createWritable, so the write goes to a worker with a sync access handle
@@ -147,18 +142,6 @@ export async function keepThrough(abs: string, text: string): Promise<void> {
     if (!canCreateWritable && writerBroken) throw new Error('this browser cannot write to OPFS');
     remember(abs, data);
   });
-}
-async function removeOpfs(root: FileSystemDirectoryHandle, rel: string) {
-  try {
-    const { dir, name } = await dirFor(root, rel, false);
-    await dir.removeEntry(name, { recursive: true });
-  } catch {}
-}
-async function* walk(d: FileSystemDirectoryHandle, prefix = ''): AsyncGenerator<[string, File, FileSystemFileHandle]> {
-  for await (const [name, h] of d as unknown as AsyncIterable<[string, FileSystemHandle]>) {
-    if (h.kind === 'directory') yield* walk(h as FileSystemDirectoryHandle, `${prefix}${name}/`);
-    else yield [`${prefix}${name}`, await (h as FileSystemFileHandle).getFile(), h as FileSystemFileHandle];
-  }
 }
 
 /** A media file this size or larger stays in browser storage and is read through its handle (node/handles.ts), where
