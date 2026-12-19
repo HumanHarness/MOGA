@@ -142,7 +142,10 @@ export async function applyEffect(id: string, targets: string[] = effectTargets(
 // nsh tells a drag's source nothing when it starts or ends, but it asks every destination whether it takes the value
 // as the drag starts (`canDrop`), and tells the one under the hand when the hand comes and goes (`onDragEnter`,
 // `onDragLeave`, also when the drag ends there). The palette's backdrop fills the window and takes any card, so while a
-// card is carried the hand is always over some destination: when none has it for a moment, the drag is over.
+// card is carried the hand is always over some destination: an ask or an enter hides the palette, and an ask or a
+// leave looks again a little later and shows it when no destination has the hand. The ask's look covers a card let go
+// before any destination answered, when nsh sends nothing at all; a look that comes before the first enter shows the
+// palette for a moment, and the enter hides it again. Model-checked in formal/effect-drag (EffectDrag.tla).
 type EffectDrag = { effect: string };
 const isEffectDrag = (v: unknown): v is EffectDrag => typeof v === 'object' && v !== null && typeof (v as EffectDrag).effect === 'string';
 /** What a card is dragged with. */
@@ -151,8 +154,8 @@ export const effectDrag = (id: string): EffectDrag => ({ effect: id });
 export const effectDragging = scoped(false);
 /** How many destinations have the hand now (an enter and the leave before it can come in either order). */
 let over = 0;
-/** How long no destination has the hand before the drag counts as over: the leave of one and the enter of the next come
- * in the same turn, so a little is plenty. */
+/** How long after an ask or a leave the palette looks again: the leave of one destination and the enter of the next come
+ * together, and the first enter a frame or two after the asks, so a little is plenty. */
 const ENDED_MS = 80;
 /** The palette's close, which a drop calls before it writes (palette.tsx sets it). */
 const closing = scoped<() => void>(() => {});
@@ -163,16 +166,21 @@ export const onEffectShown = (show: Show) => showing.set(show);
 
 /** What every destination of a carried card listens to: the drag seen starting, the hand coming and going. */
 function carried(w: Win, takes: (d: EffectDrag) => boolean) {
+  const look = () => setTimeout(() => over || w.run(() => effectDragging.set(false)), ENDED_MS);
   return {
     canDrop: (v: unknown) => {
       if (!isEffectDrag(v)) return false;
       w.run(() => effectDragging.set(true));
+      look();
       return takes(v);
     },
-    onDragEnter: () => void over++,
+    onDragEnter: () => {
+      over++;
+      w.run(() => effectDragging.set(true));
+    },
     onDragLeave: () => {
       over = Math.max(0, over - 1);
-      setTimeout(() => over || w.run(() => effectDragging.set(false)), ENDED_MS);
+      look();
     },
   };
 }

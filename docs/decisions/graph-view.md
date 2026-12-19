@@ -147,11 +147,17 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   written as the node search writes it (`addKind`), at the end of the chain before Output; with one layer its row opens,
   so its values open under the layer. Each card shows what its effect does: one sample picture drawn by the engine
   (`scripts/effect-previews.ts`), its left half as it is and its right half with the effect, drawn again whenever a
-  preset's values change (the test fails until it is). With nothing picked, a card is dragged onto a layer, or a layer
-  pressed, in the row of layers under the cards; the palette is a modal sheet and a drag stays in the root view it
-  started in (nsh `core/drag.rs`), so the tab column's rows take a dropped effect only from outside the sheet. Enforced
-  by: `studio/features/palette-effects.ts`, `studio/features/palette-effect-targets.tsx`; `test/effect-presets.test.ts`;
-  `studio/test/palette-effects.test.tsx`.
+  preset's values change (the test fails until it is). A card is also dragged (2026-12-20): the palette steps aside as
+  the drag starts and the card goes on the layer it is let go on, its row in the tab column, its lane in the timeline or
+  what is drawn under the hand in the preview (the innermost element there that takes it); let go over nothing, or
+  Escape, and the palette is back. For that the palette is a layer of the window (an `Overlay`), not a dialog: a drag
+  stays in the root view it started in (nsh `core/drag.rs`) and a dialog is a root view of its own. nsh tells a source
+  nothing when a drag starts or ends, so the start is read from the destinations' `canDrop` and the end from the hand
+  leaving every destination, the palette's backdrop being one that fills the window (model-checked:
+  `formal/effect-drag`). A layer pressed in the row under the cards takes the highlighted one. Enforced by:
+  `studio/features/palette-effects.ts`, `studio/features/palette-effect-targets.tsx`,
+  `studio/features/preview-effect-drop.ts`; `test/effect-presets.test.ts`; `studio/test/palette-effects.test.tsx`;
+  `formal/effect-drag`.
 - A layer of 200 nodes (TB15's monkey, 2026-12-14). A layer's graph is made once per change and shared by every reader,
   and every node's state comes from one pass (`statesOf`), not a scan per node. Boxes and wire labels more than a view
   away are not made, like a map that loads only the tiles near the screen: 200 boxes were about 6,900 elements, now
