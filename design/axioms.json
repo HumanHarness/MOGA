@@ -184,6 +184,7 @@
         "core/tsx-attr.ts",
         "core/tsx-edits.ts",
         "core/tsx-values.ts",
+        "core/camera-focus.ts",
         "core/tsx-inputs.ts",
         "core/number-precision.ts",
         "core/tsx-dependencies.ts",

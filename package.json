@@ -51,6 +51,7 @@
     "verify:layer-depth": "node formal/layer-depth/check.mjs",
     "verify:camera": "node formal/camera/check.mjs",
     "verify:camera-tools": "node formal/camera-tools/check.mjs",
+    "verify:camera-focus": "node formal/camera-focus/check.mjs",
     "verify:tsx": "node formal/tsx/check.mjs",
     "verify:bake-cache": "node formal/bake-cache/check.mjs",
     "verify:frame-plan": "node formal/frame-plan/check.mjs",
