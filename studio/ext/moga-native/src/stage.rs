@@ -763,6 +763,11 @@ pub struct Stage {
     tunes: u64,
     /// the values tuned set in the composition drawn, in place (`Comp::tune`), with what each replaced
     here: Option<Here>,
+    /// the tune set here (`here`) came after the load on its way was asked: that load's source does not carry it, so it
+    /// is set again in what the load draws. One set before was carried by the load's own URL when still held, or was
+    /// let go (written, or undone) by the time it was asked, and setting it again would draw a value the source no
+    /// longer has on top of the one it has (a fit's scale over its written scaleX, an undo never shown)
+    here_after_load: bool,
     /// what is drawn was compiled with values tuned in its source (a load that carried them, or a tune the loader
     /// compiled): a tune is set in place only on a source compiled as written, where taking it off gives the source back
     compiled_tuned: bool,
@@ -910,6 +915,7 @@ impl Stage {
                             // values tuned here since the load was asked: set again in what it drew, which a tune
                             // that cannot be set there leaves to the loader's next answer
                             if let Some(h) = self.here.take()
+                                && std::mem::take(&mut self.here_after_load)
                                 && let Some(comp) = loaded.session.comp.as_mut()
                                 && let Some(tuned) = tune_in_place(comp, &h.over)
                             {
@@ -1020,6 +1026,7 @@ impl Stage {
             over: over.clone(),
             tuned,
         });
+        self.here_after_load = true;
         true
     }
 
@@ -1167,6 +1174,7 @@ impl GpuRenderer for Stage {
                         url: url.to_owned(),
                         tuned,
                     });
+                    self.here_after_load = false;
                     self.source = Some(load.to_owned());
                 }
                 Some(_) => {}
