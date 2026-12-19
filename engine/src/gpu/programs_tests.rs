@@ -135,14 +135,17 @@ fn renderer() -> Renderer {
     Renderer::new(device, queue)
 }
 
-/// How far apart two results are: relative to the value, absolute below 1.
+/// How far apart two results are: relative to the colour's largest channel, absolute below 1. A matrix mixes the
+/// channels, so a channel that is the difference of two large ones (a Log code far past white decoded, then
+/// turned into another gamut) carries their rounding: its error is relative to them, not to itself.
 fn off(a: [f32; 3], b: [f32; 3]) -> f32 {
+    let scale = a.iter().fold(1.0f32, |m, v| m.max(v.abs()));
     (0..3)
         .map(|i| {
             if a[i] == b[i] {
                 0.0
             } else {
-                (a[i] - b[i]).abs() / a[i].abs().max(1.0)
+                (a[i] - b[i]).abs() / scale
             }
         })
         .fold(0.0, f32::max)
@@ -213,6 +216,79 @@ fn every_conversion_of_the_fixture_lands_on_the_gpu_where_it_does_on_the_cpu() {
         worst.0,
         worst.1
     );
+}
+
+/// Every built-in transform MOGA has (moga-format's builtin.rs, held to OpenColorIO in engine/fixture/ocio/
+/// builtins.json), forward and inverse, with the built-in curves and fixed functions only they use.
+fn builtin_programs() -> Vec<(String, Program)> {
+    let r: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixture/ocio/builtins.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let mut out = vec![];
+    for row in r["styles"].as_array().unwrap() {
+        let (style, direction) = (
+            row["style"].as_str().unwrap(),
+            row["direction"].as_str().unwrap(),
+        );
+        let config = Config::load(&Bundle {
+            config: format!(
+                "ocio_profile_version: 2.6\nroles:\n  aces_interchange: a\ncolorspaces:\n  - !<ColorSpace>\n    name: a\n  - !<ColorSpace>\n    name: b\n    from_scene_reference: !<BuiltinTransform> {{style: {style}}}\n"
+            ),
+            ..Bundle::default()
+        })
+        .unwrap();
+        let (from, to) = if direction == "forward" {
+            ("a", "b")
+        } else {
+            ("b", "a")
+        };
+        out.push((
+            format!("{style} ({direction})"),
+            config.processor(from, to).unwrap().program(),
+        ));
+    }
+    out
+}
+
+#[test]
+fn every_built_in_transform_lands_on_the_gpu_where_it_does_on_the_cpu() {
+    let mut gpu = renderer();
+    // the sweep, and codes and light across what each curve reads, past its ends too
+    let mut colours = sweep();
+    for v in [
+        -70000.0, -1.0, 0.0001, 0.03, 0.25, 0.6, 0.97, 1.4, 4.0, 300.0, 70000.0,
+    ] {
+        colours.push([v, v * 0.5, v * 0.25]);
+    }
+    let mut asked = vec![];
+    let mut want = vec![];
+    for (name, p) in &builtin_programs() {
+        let start = gpu.colour_program(p);
+        for c in &colours {
+            asked.push((*c, start));
+            want.push((name.clone(), *c, p.apply_rgb(*c)));
+        }
+    }
+    let got = run(&mut gpu, &asked);
+    let mut worst = (0.0f32, String::new());
+    for ((name, c, cpu), gpu) in want.iter().zip(&got) {
+        if cpu.iter().any(|v| !v.is_finite() || v.abs() > 1e30) {
+            continue;
+        }
+        let d = off(*cpu, *gpu);
+        assert!(
+            d <= TOLERANCE,
+            "{name} of {c:?}: CPU {cpu:?}, GPU {gpu:?} ({d:e})"
+        );
+        if d > worst.0 {
+            worst = (d, name.clone());
+        }
+    }
+    eprintln!("{} colours, worst {:e} ({})", got.len(), worst.0, worst.1);
 }
 
 #[test]
