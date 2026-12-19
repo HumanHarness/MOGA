@@ -203,6 +203,43 @@ test("a whole value the person set over the run's edit is kept aside, not writte
   }
 });
 
+// The person's last word on a held whole value is to delete the file: there is no version of theirs to keep aside.
+test("a held whole value the person then deleted has no person's version", async () => {
+  const history = await import('../ops/history.ts');
+  const { personsEdits } = await import('../ops/live-fence.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-fence-'));
+  try {
+    const p = { dir, config: {} } as Parameters<typeof history.record>[0];
+    const put = (f: string, v: string) => fs.writeFileSync(path.join(dir, f), v);
+    put('moga.json', '{ "name": "fence" }\n');
+    put('TASTE.md', 'base\n');
+    history.record(p, { author: { kind: 'person' }, op: 'start', message: 'start' });
+    await new Promise((r) => setTimeout(r, 5));
+    const run = { chat: 'cd', message: 'ask-d', since: new Date().toISOString() };
+    fs.mkdirSync(path.join(dir, 'chats'));
+    put(
+      'chats/cd.json',
+      JSON.stringify({
+        id: 'cd',
+        messages: [
+          { id: 'ask-d', role: 'user' },
+          { id: 'r1', role: 'agent' },
+        ],
+      }),
+    );
+    put('TASTE.md', 'base\nrun\n');
+    history.record(p, { author: { kind: 'agent', surface: 'mcp', by: { chat: 'cd', message: 'r1' } }, op: 'files', message: 'the run' });
+    put('TASTE.md', 'base\nrun\nperson\n');
+    history.record(p, { author: { kind: 'person', surface: 'studio' }, op: 'edit', message: 'the person' });
+    assert.ok(personsEdits({ dir }, run, ['TASTE.md']).whole.has('TASTE.md'), 'held: the whole value is kept aside');
+    fs.rmSync(path.join(dir, 'TASTE.md'));
+    history.record(p, { author: { kind: 'person', surface: 'studio' }, op: 'edit', message: 'the person deletes it' });
+    assert.equal(personsEdits({ dir }, run, ['TASTE.md']).whole.has('TASTE.md'), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // A person's version kept aside whose object is gone from the history (pruned, never copied) leaves the file kept aside
 // with no person's copy, and a fence that fails anyway still settles: the run's turn of work never waits forever.
 test("a fenced run whose person's version is missing is still set aside, and setting it aside always settles", async () => {

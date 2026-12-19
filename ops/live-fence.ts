@@ -200,7 +200,8 @@ export function theirEdits(project: { dir: string }, run: Run, files: string[]):
  * written back over the room's version when the run is set aside (LiveSyncOptions.persons). A whole value (a text or
  * media file, a list without ids, anything set at once) set over a place the run had already changed holds the run's
  * edit: that edit, and any later one of the person's in the same place, is left out, and the file's version after the
- * person's last commit to it is answered in whole, to keep aside. A field set over the run's is the person's alone. */
+ * person's last commit to it is answered in whole, to keep aside (none when that commit deleted it). A field set over
+ * the run's is the person's alone. */
 export function personsEdits(project: { dir: string }, run: Run, files: string[]): Persons {
   const own = runsOwn(project.dir, run);
   const edits = new Map<string, Patch[]>();
@@ -226,7 +227,11 @@ export function personsEdits(project: { dir: string }, run: Run, files: string[]
         if (over) held.push(p);
         else edits.set(f, [...(edits.get(f) ?? []), p]);
       }
-      if (held.some((h) => h.file === f) && change.after) whole.set(f, history.objectFile(project, change.after));
+      // the person's last version of it, or none when their last commit deleted it
+      if (held.some((h) => h.file === f)) {
+        if (change.after) whole.set(f, history.objectFile(project, change.after));
+        else whole.delete(f);
+      }
     }
   }
   return { edits, whole };
