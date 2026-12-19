@@ -1161,6 +1161,13 @@ impl Media {
         self.inputs.resolve(id)
     }
 
+    /// The config's conversion from the working space into `space` (without `ocio:`), for a layer's colour space
+    /// transform ([`inputs::Inputs::target`]).
+    pub(crate) fn cst_target(&mut self, space: &str) -> Option<Arc<moga_format::ocio::Program>> {
+        self.read_project_colours(false);
+        self.inputs.target(space)
+    }
+
     /// The config's input a picture's [`crate::colour::InputRef::program`] names.
     pub(crate) fn input(&self, program: u64) -> Option<&Arc<moga_format::ocio::Input>> {
         self.inputs.get(program)
