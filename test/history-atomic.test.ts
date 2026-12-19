@@ -392,6 +392,46 @@ test('a commit naming a file in new folders flushes each folder up to the projec
     assert.ok(flushed.includes(path.join(dir, d)), `${d} flushed: ${flushed.map((f) => path.relative(dir, f)).join(', ')}`);
 });
 
+test('a file an operation wrote that another writer rewrote in place with the same bytes is flushed at the commit', async () => {
+  // writeFileAtomic flushed the body as its temporary file, so the commit flushes only its folder. In an unlocked turn
+  // another writer that does not flush (an agent's Edit tool, an editor saving in place) may put the same bytes back
+  // in place: the hash still matches, but a power cut can leave that file empty while the commit names it
+  const dir = tmpProject();
+  const p = createContext(dir).project;
+  history.checkpoint(p);
+  const open = fs.openSync;
+  const sync = fs.fsyncSync;
+  const names = new Map<number, string>();
+  const flushed: string[] = [];
+  fs.openSync = ((f: fs.PathLike, ...rest: unknown[]) => {
+    const fd = (open as (...a: unknown[]) => number)(f, ...rest);
+    names.set(fd, String(f));
+    return fd;
+  }) as typeof fs.openSync;
+  fs.fsyncSync = ((fd: number) => (flushed.push(names.get(fd)!), sync(fd))) as typeof fs.fsyncSync;
+  const body = (f: string) => JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), label: 'turn' }, null, 2) + '\n';
+  const kept = path.join(dir, 'assets', 'cardLabel.json');
+  const rewritten = path.join(dir, 'assets', 'ctaButton.json');
+  const bodies = { kept: body(kept), rewritten: body(rewritten) };
+  try {
+    await history.around(p, who('chat_send'), async () => {
+      writeFileAtomic(kept, bodies.kept);
+      writeFileAtomic(rewritten, bodies.rewritten);
+      // past the file system's clock tick, so the rewrite has its own mtime
+      await new Promise((ok) => setTimeout(ok, 50));
+      fs.writeFileSync(rewritten, bodies.rewritten);
+    });
+  } finally {
+    fs.openSync = open;
+    fs.fsyncSync = sync;
+  }
+  const c = history.commits(p).at(-1)!;
+  assert.deepEqual(c.changes.map((ch) => ch.path).sort(), ['assets/cardLabel.json', 'assets/ctaButton.json']);
+  assert.ok(flushed.includes(rewritten), `the file rewritten in place is flushed: ${flushed.map((f) => path.relative(dir, f)).join(', ')}`);
+  assert.ok(!flushed.includes(kept), 'the file still as it was flushed before its rename is not flushed again');
+  assert.ok(flushed.includes(path.dirname(kept)), 'its folder is');
+});
+
 /** Windows refusing every rename over a file another process holds open (EPERM), as an editor or a scanner does. */
 function refuseRenames() {
   const rename = fs.renameSync;

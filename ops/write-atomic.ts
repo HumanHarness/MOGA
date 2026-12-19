@@ -10,10 +10,15 @@ import fs from 'node:fs';
  * it here (ops/live-sync.ts writes, server/http.ts). */
 export const atomicWrites = new Set<(file: string) => void>();
 
-/** Called with a file's new body once it is whole beside the file and before it replaces it: a change that history
- * records keeps the body in its store first (ops/history.ts around), so a full disk there leaves the file as it was
- * (#2046). What it throws stops the write, and the file is not touched. */
-export const beforeReplace = new AsyncLocalStorage<(file: string, data: string | Buffer) => void>();
+/** The file a body was flushed as, read from its temporary file at that fsync: the rename keeps all three, so a file
+ * whose lstat still has them is that flushed file, and one rewritten in place since (an editor saving, an agent's Edit
+ * tool) has another mtime though it holds the same bytes. */
+export type Landed = { ino: number; size: number; mtimeMs: number };
+
+/** Called with a file's new body once it is whole and flushed beside the file and before it replaces it, with the file
+ * it was flushed as: a change that history records keeps the body in its store first (ops/history.ts around), so a
+ * full disk there leaves the file as it was (#2046). What it throws stops the write, and the file is not touched. */
+export const beforeReplace = new AsyncLocalStorage<(file: string, data: string | Buffer, landed: Landed) => void>();
 
 /** Where a body is written beside its file before it replaces it: MOGA's marker and this process's pid
  * (core/atomic-temp.ts), so a killed write's is known and swept, and nothing else is. */
@@ -37,12 +42,15 @@ function write(file: string, data: string | Buffer, options: { mode?: number }) 
       // before its commit can leave the file empty with no commit naming it (formal/sync/CrashWrite.tla TempSync).
       // Opened for writing, as Windows flushes only through a handle that may write
       const fd = fs.openSync(tmp, 'r+');
+      let landed: Landed;
       try {
         fs.fsyncSync(fd);
+        const { ino, size, mtimeMs } = fs.fstatSync(fd);
+        landed = { ino, size, mtimeMs };
       } finally {
         fs.closeSync(fd);
       }
-      keep(file, data);
+      keep(file, data, landed);
     }
     // a refusal that lasts stops an operation with the file as it was (around puts back what it wrote before); a file
     // of the MOGA home is then written in place, and put back as it was when that write fails

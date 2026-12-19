@@ -30,7 +30,7 @@ import {
 } from '../core/sync-patch.ts';
 import { isTree, isTsxPath } from '../core/tsx-tree.ts';
 import { signalWrite } from './write-signal.ts';
-import { beforeReplace, tempBeside, writeFileAtomic } from './write-atomic.ts';
+import { beforeReplace, tempBeside, writeFileAtomic, type Landed } from './write-atomic.ts';
 import { flushFiles, foldersAbove, syncFolder, writeDurable } from './history-flush.ts';
 import { keeps, pagePath, sweepTemps, tracked } from './history-files.ts';
 import { dropAside, putAsideBack, setAside, type Before } from './history-aside.ts';
@@ -177,10 +177,19 @@ export function record(
   for (const [h, b] of bodies) putObject(p, h, b);
   // the files and the bodies this commit names are on the disk before it is (the bodies may have been stored before
   // the operation replaced its files, around: their folder is flushed here, once)
-  // a file added may be in folders made for it: each up to the project's is flushed too. A file holding a body this
-  // operation wrote was flushed as its temporary file before the rename (ops/write-atomic.ts): only the folder that
-  // names it is, as a second fsync of the same bytes costs a FlushFileBuffers on Windows for nothing
-  const durable = (ch: Change) => !!ch.after && !!wrote?.get(ch.path)?.bodies.has(ch.after);
+  // a file added may be in folders made for it: each up to the project's is flushed too. A file that is still the one
+  // this operation flushed as its temporary file before the rename (ops/write-atomic.ts) is not flushed again, only
+  // the folder that names it, as a second fsync of the same bytes costs a FlushFileBuffers on Windows for nothing. The
+  // body's hash alone does not say so: another writer that does not flush (an agent's Edit tool, an editor saving in
+  // place) may have written the same bytes over it in an unlocked turn, which a power cut can leave empty. Its inode,
+  // size and mtime must be the flushed file's too (a rewrite within the file system's clock tick of the rename, a few
+  // milliseconds on Linux, keeps the mtime and is not seen)
+  const durable = (ch: Change) => {
+    const flushed = ch.after ? wrote?.get(ch.path)?.landed.filter((l) => l.hash === ch.after) : undefined;
+    if (!flushed?.length) return false;
+    const st = fs.lstatSync(path.join(p.dir, ch.path), { throwIfNoEntry: false });
+    return !!st && flushed.some((l) => l.ino === st.ino && l.size === st.size && l.mtimeMs === st.mtimeMs);
+  };
   flushFiles(
     p.dir,
     changes.filter((ch) => !durable(ch)).map((ch) => ch.path),
@@ -331,9 +340,9 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
   }
 }
 
-/** A file an operation wrote through writeFileAtomic: what the disk held before its first write, and the hash of each
- * body it wrote there (each one on the disk before its rename, ops/write-atomic.ts). */
-type Wrote = { before: Before; bodies: Set<string> };
+/** A file an operation wrote through writeFileAtomic: what the disk held before its first write, the hash of each
+ * body it wrote there, and the file each was flushed as before its rename (ops/write-atomic.ts). */
+type Wrote = { before: Before; bodies: Set<string>; landed: (Landed & { hash: string })[] };
 
 /**
  * Wraps one operation that changes the project: an edit made outside MOGA since the last commit is recorded first (as
@@ -356,7 +365,7 @@ export async function around<T>(
   let unkept = false;
   const wrote = new Map<string, Wrote>();
   const stored = new Set<string>();
-  const keep = (file: string, data: string | Buffer) => {
+  const keep = (file: string, data: string | Buffer, landed: Landed) => {
     const rel = path.relative(p.dir, file).split(path.sep).join('/');
     if (rel.startsWith('../') || path.isAbsolute(rel) || !keeps(p, rel)) return;
     const b = typeof data === 'string' ? Buffer.from(data) : data;
@@ -374,9 +383,12 @@ export async function around<T>(
     // every body it may leave there: noted before the rename, which can still be refused (Windows) and leave an
     // earlier write of this operation on the disk, which a failure must put back as well
     const w = wrote.get(rel);
-    if (w) w.bodies.add(h);
+    if (w) {
+      w.bodies.add(h);
+      w.landed.push({ ...landed, hash: h });
+    }
     // what it replaces is kept aside until the commit lands: putting it back is then a rename (history-aside.ts)
-    else wrote.set(rel, { before: setAside(file), bodies: new Set([h]) });
+    else wrote.set(rel, { before: setAside(file), bodies: new Set([h]), landed: [{ ...landed, hash: h }] });
   };
   // under the lock nothing of MOGA's wrote beside it, and what changed outside MOGA was recorded first: every change
   // since base is this operation's. An operation that runs without the lock (a conversation's whole turn) shares the
