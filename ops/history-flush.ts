@@ -40,6 +40,15 @@ export function flushFiles(dir: string, files: string[], folders: Iterable<strin
   }
   for (const d of dirs) syncFolder(d);
 }
+/** The folders above a project file (relative to dir), up to the project's own: a file added may have made any of
+ * them, and each names the next, so a power cut keeps the file only once all are flushed. */
+export function foldersAbove(dir: string, file: string): string[] {
+  const out: string[] = [];
+  for (let d = path.dirname(file); ; d = path.dirname(d)) {
+    out.push(path.join(dir, d));
+    if (d === '.' || d === '/' || d === '') return out;
+  }
+}
 /** fsync of a folder, which makes a rename or a removal in it last. Windows (and the browser's in-memory files) cannot
  * open a folder to flush it (EISDIR, EPERM): there NTFS journals the rename itself, and there is no disk to flush. */
 export function syncFolder(dir: string) {

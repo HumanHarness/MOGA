@@ -330,3 +330,30 @@ test('a commit cut short by a full disk is cut off again', () => {
   }
   assert.equal(fs.readFileSync(log, 'utf8'), was);
 });
+
+test('a commit naming a file in new folders flushes each folder up to the project before it', () => {
+  const dir = tmpProject();
+  const p = createContext(dir).project;
+  history.checkpoint(p);
+  const file = path.join(dir, 'components', 'fresh', 'parts', 'a.ts');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'export const a = 1;\n');
+  const open = fs.openSync;
+  const sync = fs.fsyncSync;
+  const names = new Map<number, string>();
+  const flushed: string[] = [];
+  fs.openSync = ((f: fs.PathLike, ...rest: unknown[]) => {
+    const fd = (open as (...a: unknown[]) => number)(f, ...rest);
+    names.set(fd, String(f));
+    return fd;
+  }) as typeof fs.openSync;
+  fs.fsyncSync = ((fd: number) => (flushed.push(names.get(fd)!), sync(fd))) as typeof fs.fsyncSync;
+  try {
+    assert.ok(history.record(p, { author: { kind: 'person' }, op: 'test', message: 'new folders' }));
+  } finally {
+    fs.openSync = open;
+    fs.fsyncSync = sync;
+  }
+  for (const d of ['components/fresh/parts', 'components/fresh', 'components', '.'])
+    assert.ok(flushed.includes(path.join(dir, d)), `${d} flushed: ${flushed.map((f) => path.relative(dir, f)).join(', ')}`);
+});

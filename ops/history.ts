@@ -31,7 +31,7 @@ import {
 import { isTree, isTsxPath } from '../core/tsx-tree.ts';
 import { signalWrite } from './write-signal.ts';
 import { beforeReplace, writeFileAtomic } from './write-atomic.ts';
-import { flushFiles, syncFolder, writeDurable } from './history-flush.ts';
+import { flushFiles, foldersAbove, syncFolder, writeDurable } from './history-flush.ts';
 import { keeps, pagePath, sweepTemps, tracked } from './history-files.ts';
 import { breakIfLeft, lockTiming, newOwner, ownerOf } from './history-lock.ts';
 export { lockTiming } from './history-lock.ts';
@@ -173,10 +173,11 @@ export function record(
   for (const [h, b] of bodies) putObject(p, h, b);
   // the files and the bodies this commit names are on the disk before it is (the bodies may have been stored before
   // the operation replaced its files, around: their folder is flushed here, once)
+  // a file added may be in folders made for it: each up to the project's is flushed too
   flushFiles(
     p.dir,
     changes.map((ch) => ch.path),
-    [path.join(dirOf(p), 'objects')],
+    [path.join(dirOf(p), 'objects'), ...changes.filter((ch) => !ch.before).flatMap((ch) => foldersAbove(p.dir, ch.path))],
   );
   return write(p, { id: newId(), parent: last?.id ?? null, at: new Date().toISOString(), ...c, changes, tree });
 }
