@@ -209,6 +209,24 @@ project's `media/`, and a cloud project's bytes arrive through sync. The tab ask
 first project is made and shows `storage.estimate()` beside the space used, since a browser may clear an origin that is
 not persisted.
 
+**When storage refuses or loses the project** (_changed 2026-12-19_, #2046). The tab keeps its projects in memory and
+mirrors them, so a change can be only in the tab; the Studio says which of three states a project is in: only in this
+tab (未保存到本机 on the rail, above any word about the cloud; `cloud_sync_status` `local`, `web/src/local-copy.ts`),
+saved here but not uploaded (离线, whose line says it uploads once back online), or in the cloud (已同步). A first start
+with no room for the tab's folder in OPFS (or no OPFS) starts in memory and writes nothing that visit, rather than not
+starting, and never writes a fresh project over one it could not read. A write OPFS refuses is said at once (full
+storage) or once parked (any other error). While a change is pending, refused, or made in a tab in memory, the page asks
+before the tab closes (`web/src/leave-guard.ts`). OPFS emptied under the open tab (the mirror's own file `.moga-kept`
+gone) is written again whole from memory at the next mirror with something to write, or when the tab comes back to the
+foreground; a project only in storage then (not opened this visit) is lost, and said. Emptied between visits, the next
+start says which projects went and which the cloud still has, from the page's mark of the stored projects in
+localStorage (`moga.kept`, which Chromium's eviction of a site's storage leaves); it starts on a fresh project as on a
+first visit, never on a folder without `moga.json`. Checked in `formal/opfs/StorageLoss.tla` (`StorageLoss.cfg`; the
+code before in `StorageSilent`, `StorageNoStart`, `StorageEvict`, `StorageQuiet`), by `test/web-local-copy.test.ts`
+against a fake OPFS with a quota, and in Chromium with a real quota by `test/web-storage-full.test.ts`. Not covered:
+Safari (by hand), a media file whose bytes were read from storage when storage is emptied under the tab (not written
+again), and which of two tabs' edits of one value wins when one tab's write was refused and lands later.
+
 The engine worker reads what it draws straight from OPFS through its own synchronous handles, opened read-only
 (`createSyncAccessHandle({ mode: 'read-only' })`, so several workers and the kernel's mirror can hold one file), a range
 at a time; the kernel only tells it which files. This is the web side of the files seam (section 9).

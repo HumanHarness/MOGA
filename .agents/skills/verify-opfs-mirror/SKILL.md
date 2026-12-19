@@ -58,7 +58,17 @@ Assumed and not modeled:
 - `removeEntry(…, { recursive: true })` removes a folder whole or not at all.
 - The model only requires a gone folder to be removed before the paths in it. The code also removes every gone path before it writes, which is a stricter order.
 - Projects other than the starter, and the lazy read of a project's files (`ensureProject`), which reads the same files that boot would.
-- Storage exhaustion is checked separately by `formal/opfs/TabRecovery.tla` in the same runner.
+- Storage exhaustion is checked separately by `formal/opfs/TabRecovery.tla` and `formal/opfs/StorageLoss.tla` in the same runner.
+
+## Full or emptied storage
+
+`StorageLoss.tla` models one tab whose storage may be full at the first start, refuse a write, or be emptied under the
+tab, and the tab closing at any point. `StorageLoss.cfg` is the code (`web/src/local-copy.ts`, `web/src/leave-guard.ts`,
+`store.ts` boot and mirror): the tab always starts, a refused write is said (`SaysUnsaved`), what is not in storage is
+in memory and tried again (`Recoverable`), and no close loses a change silently (`NoSilentLoss`: the page asked first, or
+storage holds nothing and the next start says what went). `StorageSilent`, `StorageNoStart`, `StorageEvict` and
+`StorageQuiet` are the code before (ec45ce24c) and must each fail. `test/web-local-copy.test.ts` checks the pieces against
+a fake OPFS with a quota; `test/web-storage-full.test.ts` the real tab in Chromium.
 
 ## A full disk and an account change
 

@@ -33,17 +33,20 @@ check(here, 'OpfsMirror', EXPECT, [
     },
   },
   {
-    // #2046 draft: storage that refuses writes, is emptied under an open tab, or is full at the first start
+    // #2046: storage that refuses writes, is emptied under an open tab or between visits, or is full at the first start
     module: 'StorageLoss',
     expect: {
-      // the plan: say what is not stored, warn before closing, write again what storage lost, start in memory
+      // the code (web/src/local-copy.ts): start in memory, say what is not stored, ask before closing, write again what
+      // storage lost, say at the next start what it cleared
       StorageLoss: 'pass',
-      // today: a tab closed with an edit not yet (or never) stored loses it and nothing said so
+      // before (ec45ce24c): a tab closed with an edit not yet (or never) stored loses it and nothing said so
       StorageSilent: 'NoSilentLoss violated',
-      // today: no room for the tab's folder at the first start, and the tab does not start
+      // before: no room for the tab's folder at the first start, and the tab does not start
       StorageNoStart: 'AlwaysStarts violated',
-      // today: storage emptied under the open tab is written again only file by file, as files change
+      // before: storage emptied under the open tab is written again only file by file, as files change
       StorageEvict: 'Recoverable violated',
+      // before: a write storage refused went to the console only
+      StorageQuiet: 'SaysUnsaved violated',
     },
   },
 ]);

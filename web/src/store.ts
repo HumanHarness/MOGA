@@ -3,7 +3,7 @@
 // reload and where the service worker (sw.ts) serves media/ to the stage. First visit: an empty project; the sample is
 // opened from the Marketplace like any project there (its components' builds come with the page: web/vite.config.ts).
 import { Buffer } from 'buffer';
-import fs, { touched, vol } from './node/fs.ts';
+import fs, { touched, vol, written } from './node/fs.ts';
 import { backCold, backed, backWith, type ByteSource, type ColdSource } from './node/handles.ts';
 import { budgetSoon } from './budget.ts';
 import { REPO } from '../../ops/project.ts';
@@ -12,6 +12,7 @@ import { addPrebuilt } from '../../ops/components.ts';
 import { log } from '../../core/log.ts';
 import { exclusiveDir } from '../../ops/history.ts';
 import { agreed, alone, hear, merge, merges, ownOnly, remember, tell } from './tabs.ts';
+import { Local, SENTINEL } from './local-copy.ts';
 
 /** What the tab keeps: the project and the MOGA home (MOGA_HOME: projects, provider settings, the library index). */
 export const ROOT = '/moga';
@@ -20,6 +21,16 @@ export const HOME = `${ROOT}/home`;
 const OPFS_DIR = 'moga';
 /** The end of a file's name while the worker writes it beside the file it replaces (opfs-writer.ts). */
 const TMP = '.moga-tmp';
+/** What of the tab's projects is only in the tab (local-copy.ts): told of each write storage takes or refuses. */
+export const local = new Local();
+// a write in the tab's folder waits for the mirror until it is stored
+written.add((p) => p.startsWith(ROOT + '/') && local.writing(true));
+const waiting = () => [...touched].some((p) => p.startsWith(ROOT + '/'));
+/** The mirror's own file is in storage (written at the start, or by the first mirror with room): only then does its
+ * absence mean the browser emptied storage under the tab. */
+let sentinel = false;
+/** Look for an emptied storage at the next mirror even with nothing to write: the tab came back to the foreground. */
+let look = false;
 
 // What the operations read from the MOGA repo: the M3 Expressive and video tokens, the style packages,
 // the agent's skills, put where ops/project.ts looks for them (REPO, from the module's own URL).
@@ -127,7 +138,7 @@ export async function keepThrough(abs: string, text: string): Promise<void> {
   const data = new TextEncoder().encode(text);
   fs.writeFileSync(abs, data);
   await alone(async () => {
-    if (!canCreateWritable && writerBroken) throw new Error('this browser cannot write to OPFS');
+    if (local.memory || (!canCreateWritable && writerBroken)) throw new Error('this browser cannot write to OPFS');
     const root = await opfs();
     await writeOpfs(root, abs.slice(ROOT.length + 1), data);
     if (!canCreateWritable && writerBroken) throw new Error('this browser cannot write to OPFS');
@@ -199,12 +210,24 @@ function put(abs: string, data: string | Uint8Array) {
   fs.writeFileSync(abs, typeof data === 'string' ? data : Buffer.from(data));
 }
 
-/** Loads the repo files and the project into memory: from OPFS when this browser has one, else the sample. */
-export async function boot(): Promise<{ fresh: boolean }> {
+/** Loads the repo files and the project into memory: from OPFS when this browser has one, else an empty project.
+ * `kept`: the page's mark of the projects storage held at the last visit (leave-guard.ts), to say what went since. */
+export async function boot(kept?: string | null): Promise<{ fresh: boolean }> {
   // a chunk of its own (about 200 KB, cached with the page's other hashed files)
   addPrebuilt((await import('virtual:moga-prebuilt')).default);
   for (const [k, text] of Object.entries(repoText)) put(`${REPO.replace(/\/$/, '')}/${k.replace(/^(\.\.\/)+/, '')}`, text);
-  const root = await opfs();
+  // no room for the tab's folder (a first start with storage full), or no OPFS at all: the tab starts in memory and
+  // says nothing is stored, rather than not starting (formal/opfs/StorageLoss.tla, StartInMemory). It writes nothing to
+  // storage this visit, so it never puts a fresh project over one it could not read.
+  const root = await local.open(() => navigator.storage.getDirectory(), OPFS_DIR);
+  if (!root) {
+    log('warn', 'web.storage.memory', { data: { why: local.memory } });
+    await seed(null);
+    touched.clear();
+    local.writing(false);
+    local.started();
+    return { fresh: true };
+  }
   let any = false;
   // the start project's moga.json, read now: a folder with files but without it (its write never finished, or it went
   // while the project's other files stayed) is still the start project, given a moga.json again, never a start that
@@ -219,6 +242,10 @@ export async function boot(): Promise<{ fresh: boolean }> {
       await removeOpfs(root, rel);
       continue;
     }
+    if (rel === SENTINEL) {
+      sentinel = true;
+      continue;
+    }
     const folder = projectFolder(rel);
     if (folder && rel !== `${folder}/moga.json`) {
       if (rel.startsWith('project/')) any = true;
@@ -231,11 +258,28 @@ export async function boot(): Promise<{ fresh: boolean }> {
     }
   }
   touched.clear();
+  // storage holds no project while the last visit's mark says it held some: the browser cleared it since (its storage
+  // reclaimed, site data removed). Said once in the Studio, with the ones the cloud still has (moga.ts marks)
+  const lost = local.lostAtStart(kept, any || unloaded.size > 0);
+  if (lost.length) log('warn', 'web.storage.cleared', { data: { projects: lost.length, cloud: lost.filter((p) => p.room).length } });
   if (!meta) {
     if (any) log('warn', 'web.project.no-meta', { data: { dir: 'project' } });
     await seed(root);
   }
+  if (!sentinel) await keepSentinel(root);
+  local.writing(false);
+  local.started();
   return { fresh: !any };
+}
+
+/** Writes the mirror's own file at the top of the tab's folder; with no room, the next mirror tries again. */
+async function keepSentinel(root: FileSystemDirectoryHandle) {
+  try {
+    await writeOpfs(root, SENTINEL, new Uint8Array());
+    sentinel = !writerBroken;
+  } catch {
+    sentinel = false;
+  }
 }
 
 /** Puts one OPFS file into memory; false when it is a write that never finished. */
@@ -313,10 +357,12 @@ async function loadFolder(abs: string) {
 }
 
 /** A first visit's project: an empty one, named in the language Studio shows. The sample is not copied in: the start
- * screen opens it from the Marketplace (@moga/sample, @moga/sample-en) as any project there. */
-async function seed(root: FileSystemDirectoryHandle) {
+ * screen opens it from the Marketplace (@moga/sample, @moga/sample-en) as any project there. With no storage (null),
+ * in memory only. */
+async function seed(root: FileSystemDirectoryHandle | null) {
   const name = language().startsWith('zh') ? '我的工程' : 'My project';
   put(`${PROJECT}/moga.json`, JSON.stringify({ name }, null, 2) + '\n');
+  if (!root) return;
   for (const f of listFiles(PROJECT)) {
     const data = fs.readFileSync(f) as Uint8Array;
     try {
@@ -363,7 +409,8 @@ const parked = new Set<string>();
 /** A return to the foreground gives failed writes a fresh, bounded retry budget. Read
  * the current contents, so a new edit or deletion while full wins over the old one. */
 export function resumeMirror() {
-  if (!parked.size) return;
+  // and whether the browser emptied storage while the tab was away (StorageLoss.tla, Probe)
+  look = true;
   for (const p of parked) touched.add(p);
   parked.clear();
   void flush();
@@ -401,18 +448,20 @@ async function mirrorSession(root: FileSystemDirectoryHandle, abs: string) {
 
 function flushOnce(): Promise<void> {
   // one tab's mirror at a time, so another tab's never lands in the middle of this one's (tabs.ts)
-  return alone(mirror);
+  return alone(mirror).finally(() => local.writing(waiting()));
 }
 async function mirror(): Promise<void> {
+  // a tab that started in memory stores nothing this visit (boot)
+  if (local.memory) return void touched.clear();
   // what is gone first, a folder before what was in it (it goes whole), then what is written: in the order they were
   // touched, a project's moga.json could go before its folder, and a tab ended between the two left a folder with
   // files but no moga.json (formal/opfs/OpfsMirror.tla, DirFirst)
   const gone = (p: string) => !fs.existsSync(p);
-  const paths = [...touched]
-    .filter((p) => p.startsWith(ROOT + '/'))
-    .sort((a, b) => (gone(a) === gone(b) ? (gone(a) ? a.length - b.length : 0) : gone(a) ? -1 : 1));
+  const order = (ps: string[]) => ps.sort((a, b) => (gone(a) === gone(b) ? (gone(a) ? a.length - b.length : 0) : gone(a) ? -1 : 1));
+  let paths = order([...touched].filter((p) => p.startsWith(ROOT + '/')));
   for (const p of paths) touched.delete(p);
-  if (!paths.length) return;
+  if (!paths.length && !look) return;
+  look = false;
   let root: FileSystemDirectoryHandle;
   try {
     root = await opfs();
@@ -420,6 +469,13 @@ async function mirror(): Promise<void> {
     for (const p of paths) failed(p, err);
     return;
   }
+  // the browser emptied storage under the open tab: the whole of memory is written again, not only what changed
+  // (StorageLoss.tla, Mirror); then the mirror's own file, so the next mirror does not take it for emptied again
+  if (sentinel && (await local.emptied(root))) {
+    sentinel = false;
+    paths = order([...new Set([...paths, ...emptiedUnder()])]);
+  }
+  if (!paths.length) return;
   const told: string[] = [];
   const mergedHere = new Map<string, Take>();
   for (const p of paths) {
@@ -428,6 +484,7 @@ async function mirror(): Promise<void> {
       try {
         if (await mirrorSession(root, p)) told.push(p);
         failures.delete(p);
+        local.stored(p);
       } catch (err) {
         failed(p, err);
       }
@@ -436,6 +493,7 @@ async function mirror(): Promise<void> {
     const files = !fs.existsSync(p) ? null : fs.statSync(p).isDirectory() ? listFiles(p) : [p];
     if (!files) {
       await removeOpfs(root, p.slice(ROOT.length + 1));
+      local.stored(p);
       remember(p, null);
       failures.delete(p);
       told.push(p);
@@ -473,14 +531,38 @@ async function mirror(): Promise<void> {
         remember(f, mergedHere.has(f) ? new TextEncoder().encode(mergedHere.get(f)!.expect!) : data);
         parked.delete(f);
         failures.delete(f);
+        local.stored(f);
         told.push(f);
       } catch (err) {
         failed(f, err);
       }
     }
   }
+  if (!sentinel && told.length) await keepSentinel(root);
   tell(told);
+  local.mirrored(told);
   if (mergedHere.size) void intoMemory(mergedHere);
+}
+
+/** Storage was emptied under the tab: every file memory holds, to write again. A project whose files were still only
+ * in storage (never opened this visit) went with it, and is said as lost; so is a media file whose bytes were read
+ * from storage (node/handles.ts), which memory never held. */
+function emptiedUnder(): string[] {
+  const gone = [...unloaded.keys()];
+  log('warn', 'web.storage.emptied', { data: { unopened: gone.length } });
+  local.lose(gone.map((d) => local.describe?.(d) ?? { name: d.slice(d.lastIndexOf('/') + 1) }));
+  // not written again as a folder with only its moga.json, which would open as an empty project: gone here too
+  // (the start project keeps its moga.json in memory: the tab works in it, now empty)
+  for (const d of gone) {
+    unloaded.delete(d);
+    if (d !== PROJECT) fs.rmSync(d, { recursive: true, force: true });
+  }
+  // a baked second is a cache, made again when the preview needs it
+  const inStorage = new Set(backed());
+  const again = listFiles(ROOT).filter((f) => !inStorage.has(f) && !BAKED.test(f));
+  // storage agrees on nothing now: a file absent there is not another tab's removal (a sign-out, tabs.ts), only lost
+  for (const f of again) remember(f, null);
+  return again;
 }
 
 // for checks (test/web-opfs-media.test.ts): the files read from storage now
@@ -560,6 +642,8 @@ async function intoMemory(want: Map<string, Take>) {
 
 // another tab wrote files to storage: taken into memory where this tab has not changed them since it last read them
 hear((paths) => {
+  // a tab in memory has no storage to read another tab's writes from
+  if (local.memory) return;
   void alone(async () => {
     const root = await opfs();
     const want = new Map<string, Take>();
@@ -592,6 +676,9 @@ hear((paths) => {
 
 function failed(p: string, err: unknown) {
   const n = (failures.get(p) ?? 0) + 1;
+  // only in this tab now (the Studio's 未保存到本机): at once for a full storage; another error once it is parked, as a
+  // handle another tab held for a moment is not worth saying
+  if ((err as Error)?.name === 'QuotaExceededError' || n >= TRIES) local.refuse(p, err);
   if (n >= TRIES) {
     failures.delete(p);
     parked.add(p);
