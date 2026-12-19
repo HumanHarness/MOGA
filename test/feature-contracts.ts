@@ -296,7 +296,7 @@ export const reviewed = {
 // The access checks also cover this finite list. It cannot exempt a project writer.
 export const prior = {
   person: [
-    'pin export_html export_item downloads market_preview curve_presets list_branches lookup',
+    'pin export_html export_sound export_item downloads market_preview curve_presets list_branches lookup',
     'list_feedback_tags features cases distill check_lint_rule media_credits source_uses missing_media taste',
     'tool_panel motion profile compare cut_still proxy_demand waveform export_project pack_project open_project',
     'chat_context wait_assignments list_assignments read_assignment pending_changes upload_part list_fonts',

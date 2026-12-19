@@ -10,6 +10,7 @@ import { TextField } from '../ui/field';
 import { Picker } from '../ui/select';
 import { Switch } from '../ui/switch';
 import { Segmented } from '../ui/tabs';
+import { AUDIO_CODECS_OF, type AudioCodec } from '../../core/sound-formats.ts';
 
 export const quality = scoped<'final' | 'draft'>('final');
 
@@ -25,17 +26,25 @@ export const pickFormat = (f: Format) => {
   format.set(f);
   // MP4 has no alpha channel to keep transparency in
   if (f === 'mp4') transparent.set(false);
-  setEnc({ codec: f === 'mp4' && enc().codec === 'h265' ? 'h265' : FORMAT_CODEC[f] });
+  const codec = f === 'mp4' && enc().codec === 'h265' ? 'h265' : FORMAT_CODEC[f];
+  // each file carries its own sound: a WebM's is Opus, an MP4's AAC
+  const sound = AUDIO_CODECS_OF[codec].includes(enc().sound) ? enc().sound : AUDIO_CODECS_OF[codec][0]!;
+  setEnc({ codec, sound, audio: nearest(KBPS[sound] ?? [], enc().audio) });
 };
 export const pickTransparent = (on: boolean) => {
   transparent.set(on);
   if (on && format() === 'mp4') pickFormat('webm');
 };
-type Enc = { codec: Codec; rate: 'crf' | 'bitrate'; crf: number; mbps: number; preset: Preset; keyframe: number; audio: number };
+type Enc = { codec: Codec; rate: 'crf' | 'bitrate'; crf: number; mbps: number; preset: Preset; keyframe: number; sound: AudioCodec; audio: number };
 const DEFAULTS: Record<'final' | 'draft', Enc> = {
-  final: { codec: 'h264', rate: 'crf', crf: 18, mbps: 8, preset: 'veryfast', keyframe: 2, audio: 192 },
-  draft: { codec: 'h264', rate: 'crf', crf: 26, mbps: 3, preset: 'ultrafast', keyframe: 2, audio: 128 },
+  final: { codec: 'h264', rate: 'crf', crf: 18, mbps: 8, preset: 'veryfast', keyframe: 2, sound: 'aac', audio: 192 },
+  draft: { codec: 'h264', rate: 'crf', crf: 26, mbps: 3, preset: 'ultrafast', keyframe: 2, sound: 'aac', audio: 128 },
 };
+/** The bitrates offered for each lossy sound codec (kbps): AAC's usual steps, and Opus's, which sounds as good lower. */
+const KBPS: Partial<Record<AudioCodec, number[]>> = { aac: [96, 128, 160, 192, 256, 320], opus: [64, 96, 128, 160, 192, 256] };
+/** The step in `steps` nearest `kbps`. */
+const nearest = (steps: number[], kbps: number) => steps.reduce((a, b) => (Math.abs(b - kbps) < Math.abs(a - kbps) ? b : a), steps[0] ?? kbps);
+const SOUND_NAME: Record<AudioCodec, string> = { aac: 'AAC', opus: 'Opus', pcm: 'PCM', none: '' };
 export const enc = scoped<Enc>({ ...DEFAULTS.final });
 export const advanced = scoped(false);
 /** Text fields of the advanced settings, as typed (a number is read from them when it is one). */
@@ -43,7 +52,9 @@ const typed = scoped({ crf: '18', mbps: '8', keyframe: '2' });
 const setEnc = (p: Partial<Enc>) => enc.update((e) => ({ ...e, ...p }));
 export const pickQuality = (q: 'final' | 'draft') => {
   quality.set(q);
-  enc.set({ ...DEFAULTS[q], codec: format() === 'mp4' ? DEFAULTS[q].codec : FORMAT_CODEC[format()] });
+  const codec = format() === 'mp4' ? DEFAULTS[q].codec : FORMAT_CODEC[format()];
+  const sound = AUDIO_CODECS_OF[codec][0]!;
+  enc.set({ ...DEFAULTS[q], codec, sound, audio: nearest(KBPS[sound] ?? [], DEFAULTS[q].audio) });
   typed.set({ crf: String(DEFAULTS[q].crf), mbps: String(DEFAULTS[q].mbps), keyframe: String(DEFAULTS[q].keyframe) });
 };
 const numberIn = (t: string, lo: number, hi: number) => {
@@ -61,9 +72,18 @@ export const encodeInput = () => {
     ...(e.codec === 'prores' ? {} : e.rate === 'crf' ? { crf: e.crf } : { bitrate: Math.round(e.mbps * 1000) }),
     preset: e.preset,
     keyframe: e.keyframe,
-    audio: e.audio,
+    audioCodec: e.sound,
+    // PCM has no bitrate, and no sound none
+    ...(KBPS[e.sound] ? { audio: e.audio } : {}),
   };
 };
+/** The sound in a few words: 音频 AAC 192 kbps, PCM 24 位, 无声音. */
+const soundWords = (e: Enc) =>
+  e.sound === 'none'
+    ? tr('export.audio_none')
+    : e.sound === 'pcm'
+      ? tr('export.audio_pcm')
+      : tr('export.audio_codec_kbps', { codec: SOUND_NAME[e.sound], kbps: e.audio });
 const codecName = (c: Codec) =>
   c === 'h265' ? 'H.265' : c === 'vp9' ? 'WebM · VP9' : c === 'prores' ? (transparent() ? 'ProRes 4444' : 'ProRes 422 HQ') : 'H.264';
 /** The encoding in a line: H.264 · CRF 18 · veryfast · 关键帧 2 秒 · 声音 192 kbps. */
@@ -74,7 +94,7 @@ export const encLine = (e: Enc) =>
     ...(e.codec === 'prores' ? [] : [e.rate === 'crf' ? `CRF ${e.crf}` : `${e.mbps} Mbps`]),
     ...(WEB || e.codec === 'prores' ? [] : [e.preset]),
     ...(e.codec === 'prores' ? [] : [tr('export.keyframe_every', { secs: e.keyframe })]),
-    tr('export.audio_kbps', { kbps: e.audio }),
+    soundWords(e),
   ].join(' · ');
 
 /** The file a video is written as, and whether it keeps transparency (which MP4 cannot). */
@@ -184,14 +204,29 @@ export function Advanced(props: { label: string; note: string }) {
         </View>
       </If>
       <View class="gap-(--space-2)">
-        <Text class={props.label}>{tr('export.audio')}</Text>
+        <Text class={props.label}>{tr('export.audio_codec')}</Text>
         <Segmented
-          value={String(enc().audio)}
-          onChange={(a) => setEnc({ audio: Number(a) })}
-          items={['96', '128', '192', '320'].map((a) => ({ value: a, label: `${a} kbps` }))}
-          testID="export-audio"
+          value={enc().sound}
+          onChange={(a) => setEnc({ sound: a, audio: nearest(KBPS[a] ?? [], enc().audio) })}
+          items={AUDIO_CODECS_OF[enc().codec].map((a) => ({
+            value: a,
+            label: a === 'none' ? tr('export.audio_off') : a === 'pcm' ? 'PCM 24-bit' : SOUND_NAME[a],
+          }))}
+          testID="export-audio-codec"
         />
+        <Text class={props.note}>{tr(`export.audio_${enc().sound}_note`)}</Text>
       </View>
+      <If when={KBPS[enc().sound]}>
+        <View class="gap-(--space-2)">
+          <Text class={props.label}>{tr('export.audio')}</Text>
+          <Segmented
+            value={String(enc().audio)}
+            onChange={(a) => setEnc({ audio: Number(a) })}
+            items={(KBPS[enc().sound] ?? []).map((a) => ({ value: String(a), label: String(a) }))}
+            testID="export-audio"
+          />
+        </View>
+      </If>
       <If when={WEB}>
         <Text class={props.note}>{tr('export.web_rate_note')}</Text>
       </If>

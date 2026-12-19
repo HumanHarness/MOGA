@@ -11,7 +11,7 @@ import { SourceButton } from './source-button';
 import { layerFocus } from './layer-focus';
 import { PanelHeader } from '../ui/panel';
 import { PREVIEW } from '../panels';
-import { ExportButton, ExportProgress } from './export';
+import { ExportButton, ExportProgress } from './export-menu';
 import { PreviewQuality, PreviewMotion, PreviewRatio } from './preview-quality-menu';
 import { hasMonitorView, MonitorView } from './monitor-view';
 import { CompareScope, comparing } from './compare';
