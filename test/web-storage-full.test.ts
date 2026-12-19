@@ -1,0 +1,373 @@
+// The web version when browser storage runs out, is cleared, or the tab ends before its mirror (#2046). The project
+// lives in memory and is mirrored to OPFS after each operation and every second (web/src/store.ts); a write that fails
+// (QuotaExceededError) is tried again, parked after TRIES and tried again on resume or the next change. Chromium's
+// own quota is set per origin over CDP (Storage.overrideQuotaForOrigin), so every write in the tab and its workers
+// meets a real QuotaExceededError; site data is cleared with Storage.clearDataForOrigin. What each case finds is a
+// fact about today's code; the cases marked todo state what #2046 wants and fail today. Builds the tab like
+// web-tabs.test.ts (MOGA_WEB_DIST reuses one). Safari is not covered here: its steps are in the #2046 report.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { build, preview } from 'vite';
+import type { Browser, BrowserContext, CDPSession, Page } from 'playwright';
+import { launchChromium } from './web-chromium.ts';
+
+const repo = path.resolve(import.meta.dirname, '..');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-web-full-'));
+const real = process.env.MOGA_WEB_DIST;
+const dist = real ? path.resolve(real) : path.join(tmp, 'dist');
+if (!real) {
+  const app = path.join(tmp, 'studio', 'stand-in');
+  fs.mkdirSync(app, { recursive: true });
+  fs.writeFileSync(
+    path.join(app, 'index.html'),
+    '<!doctype html><html lang="en"><head><title>stand-in</title></head><body><script type="module" src="nsh-start.0123456789abcdef.js"></script></body></html>',
+  );
+  fs.writeFileSync(path.join(app, 'nsh-start.0123456789abcdef.js'), '');
+  process.env.MOGA_WEB_STUDIO = path.join(tmp, 'studio');
+  await build({ configFile: path.join(repo, 'web/vite.config.ts'), logLevel: 'error', build: { outDir: dist } });
+}
+const server = await preview({
+  configFile: path.join(repo, 'web/vite.config.ts'),
+  logLevel: 'error',
+  build: { outDir: dist },
+  preview: { port: 0, host: '127.0.0.1' },
+});
+const base = server.resolvedUrls!.local[0]!;
+const origin = new URL(base).origin;
+const browser: Browser = await launchChromium();
+after(async () => {
+  await browser.close();
+  await server.close();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+const started = (page: Page, timeout = 60_000) => page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout });
+const op = (page: Page, name: string, input: object) =>
+  page.evaluate(
+    async ([n, i]) => (await fetch(`/api/ops/${n}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(i) })).json(),
+    [name, input] as const,
+  ) as Promise<{ ok: boolean; result: any; error?: string }>;
+const TABS = 'compositions/tabs.tsx';
+const SOURCE = `export default (
+  <Composition id="tabs" width={1920} height={1080} fps={30} duration={2}>
+    <Text id="one" text="" />
+    <Text id="two" text="" />
+  </Composition>
+);
+`;
+const say = (page: Page, element: string, text: string) => op(page, 'set_tsx_attr', { path: TABS, element, attr: 'text', value: JSON.stringify(text) });
+const source = async (page: Page) => (await op(page, 'read_tsx', { path: TABS })).result?.text as string | undefined;
+/** The composition as browser storage has it, read under the mirror's lock; null when it is not there. */
+const stored = (page: Page, rel = `project/${TABS}`) =>
+  page.evaluate(
+    (rel) =>
+      navigator.locks.request('moga-opfs', async () => {
+        try {
+          let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('moga');
+          const parts = rel.split('/');
+          for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p);
+          return await (await (await dir.getFileHandle(parts.at(-1)!)).getFile()).text();
+        } catch {
+          return null;
+        }
+      }),
+    rel,
+  );
+/** What browser storage holds for the tab, path by path. */
+const storedPaths = (page: Page) =>
+  page.evaluate(() =>
+    navigator.locks.request('moga-opfs', async () => {
+      const out: string[] = [];
+      const walk = async (d: FileSystemDirectoryHandle, at: string) => {
+        for await (const [name, h] of d as unknown as AsyncIterable<[string, FileSystemHandle]>)
+          if (h.kind === 'directory') await walk(h as FileSystemDirectoryHandle, `${at}${name}/`);
+          else out.push(`${at}${name}`);
+      };
+      await walk(await navigator.storage.getDirectory(), '');
+      return out.sort();
+    }),
+  );
+const usage = (page: Page) => page.evaluate(async () => (await navigator.storage.estimate()).usage ?? 0);
+const quota = (cdp: CDPSession, bytes: number | undefined) =>
+  cdp.send('Storage.overrideQuotaForOrigin', bytes === undefined ? { origin } : { origin, quotaSize: bytes });
+/** Waits until cond holds, polling. */
+async function until(cond: () => Promise<boolean>, ms = 10_000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await cond()) return true;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return false;
+}
+/** A tab in a context of its own, its console kept. */
+async function tab(context?: BrowserContext) {
+  const ctx = context ?? (await browser.newContext());
+  const page = await ctx.newPage();
+  const cdp = await ctx.newCDPSession(page);
+  const said: string[] = [];
+  page.on('console', (m) => said.push(m.text()));
+  page.on('worker', (w) => w.on('console', (m) => said.push(m.text())));
+  return { ctx, page, cdp, said };
+}
+
+test('first start with no room in storage: today the tab does not start', { timeout: 120_000 }, async (t) => {
+  const { ctx, page, cdp } = await tab();
+  t.after(() => ctx.close());
+  await quota(cdp, 1);
+  await page.goto(base);
+  // the start screen says why, and offers a reload that meets the same quota
+  await page.waitForFunction(() => document.body.innerText.includes('MOGA could not start'), null, { timeout: 30_000 });
+  assert.match(await page.evaluate(() => document.body.innerText), /exceed its storage quota/);
+  assert.equal(await page.evaluate(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true), false);
+});
+
+test(
+  'first start with no room in storage: the tab starts in memory and says the project is not kept',
+  { timeout: 120_000, todo: '#2046: boot() lets opfs() (getDirectoryHandle create) throw QuotaExceededError, so start fails' },
+  async (t) => {
+    const { ctx, page, cdp } = await tab();
+    t.after(() => ctx.close());
+    await quota(cdp, 1);
+    await page.goto(base);
+    await started(page, 20_000);
+    assert.ok((await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE })).ok);
+    // the wanted state: something the Studio reads to say 未保存到本机
+    const status = await op(page, 'live_sync_status', {});
+    assert.ok(status.result && 'local' in status.result, `no local storage state in ${JSON.stringify(status.result)}`);
+  },
+);
+
+test(
+  'a little room in storage at the first start: the tab starts, edits answer ok, and a reload loses them without a word',
+  { timeout: 120_000 },
+  async (t) => {
+    const { ctx, page, cdp, said } = await tab();
+    t.after(() => ctx.close());
+    // room for the empty project the tab seeds, not for a composition
+    await quota(cdp, 2_000);
+    await page.goto(base);
+    await started(page);
+    const made = await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE });
+    assert.ok(made.ok, made.error);
+    assert.ok((await say(page, 'one', 'never stored')).ok);
+    assert.match((await source(page))!, /never stored/);
+    await page.waitForTimeout(4000);
+    assert.doesNotMatch((await stored(page)) ?? '', /never stored/, 'not in storage');
+    assert.ok(
+      said.some((s) => s.includes('could not save')),
+      'only the console says so',
+    );
+    await page.reload();
+    await started(page);
+    assert.doesNotMatch((await source(page)) ?? '', /never stored/, 'gone after a reload');
+  },
+);
+
+test('storage fills during work: the edit stays in memory, is lost on reload, and lands once there is room again', { timeout: 120_000 }, async (t) => {
+  const { ctx, page, cdp, said } = await tab();
+  t.after(() => ctx.close());
+  await page.goto(base);
+  await started(page);
+  assert.ok((await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE })).ok);
+  assert.ok(await until(async () => (await stored(page))?.includes('id="one"') ?? false), 'the composition is stored');
+  // room for nothing more
+  await quota(cdp, await usage(page));
+  assert.ok((await say(page, 'one', 'while full')).ok, 'the edit answers ok');
+  await page.waitForTimeout(5000);
+  assert.doesNotMatch((await stored(page)) ?? '', /while full/, 'not in storage');
+  assert.ok(said.some((s) => s.includes('could not save')));
+  // room again, and the tab comes back to the foreground: the parked write lands
+  await quota(cdp, undefined);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  assert.ok(await until(async () => (await stored(page))?.includes('while full') ?? false), 'stored after resume');
+  // and full again, then the tab reloads before there is room: that edit is gone
+  await quota(cdp, await usage(page));
+  assert.ok((await say(page, 'two', 'lost on reload')).ok);
+  await page.waitForTimeout(2000);
+  await page.reload();
+  await started(page);
+  const after = (await source(page)) ?? '';
+  assert.match(after, /while full/);
+  assert.doesNotMatch(after, /lost on reload/);
+});
+
+test(
+  'a tab with edits storage refused warns before it is closed or reloaded',
+  { timeout: 120_000, todo: '#2046: no beforeunload guard while a mirror write is parked or pending' },
+  async (t) => {
+    const { ctx, page, cdp } = await tab();
+    t.after(() => ctx.close());
+    await page.goto(base);
+    await started(page);
+    assert.ok((await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE })).ok);
+    assert.ok(await until(async () => (await stored(page)) !== null));
+    await quota(cdp, await usage(page));
+    assert.ok((await say(page, 'one', 'unsaved')).ok);
+    await page.waitForTimeout(4000);
+    let asked = false;
+    page.on('dialog', (d) => {
+      asked = d.type() === 'beforeunload';
+      void d.dismiss();
+    });
+    await page.close({ runBeforeUnload: true });
+    await new Promise((r) => setTimeout(r, 1000));
+    assert.ok(asked);
+  },
+);
+
+test('closing the tab right after an edit: how often the edit is in storage on reopening', { timeout: 180_000 }, async (t) => {
+  const ctx = await browser.newContext();
+  t.after(() => ctx.close());
+  let page = await ctx.newPage();
+  await page.goto(base);
+  await started(page);
+  assert.ok((await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE })).ok);
+  assert.ok(await until(async () => (await stored(page)) !== null));
+  const lost: string[] = [];
+  const N = 6;
+  for (let i = 0; i < N; i++) {
+    const v = `close-${i}`;
+    assert.ok((await say(page, 'one', v)).ok);
+    // closed at once: the operation's answer comes before its mirror is done
+    await page.close();
+    page = await ctx.newPage();
+    await page.goto(base);
+    await started(page);
+    if (!((await source(page)) ?? '').includes(v)) lost.push(v);
+  }
+  t.diagnostic(`lost ${lost.length} of ${N} edits closed at once: ${lost.join(', ')}`);
+  // how long after an edit answers it is in storage
+  const waits: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    const v = `timed-${i}`;
+    assert.ok((await say(page, 'one', v)).ok);
+    const t0 = Date.now();
+    await until(async () => (await stored(page))?.includes(v) ?? false, 10_000);
+    waits.push(Date.now() - t0);
+  }
+  t.diagnostic(`an answered edit reached storage after ${waits.join(', ')} ms`);
+  // the answer to an edit does not wait for storage: some may be lost, the project is never broken
+  assert.match((await source(page)) ?? '', /<Text id="one"/);
+});
+
+test('site data cleared (all of it) while the tab is open: the tab can no longer run operations', { timeout: 120_000 }, async (t) => {
+  const { ctx, page, cdp } = await tab();
+  t.after(() => ctx.close());
+  await page.goto(base);
+  await started(page);
+  assert.ok((await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE })).ok);
+  await cdp.send('Storage.clearDataForOrigin', { origin, storageTypes: 'all' });
+  // the service worker that answers /api/ops is gone with the rest
+  const r = await page.evaluate(async () => {
+    const res = await fetch('/api/ops/read_tsx', { method: 'POST', body: JSON.stringify({ path: 'compositions/tabs.tsx' }) });
+    return { status: res.status, type: res.headers.get('content-type') };
+  });
+  t.diagnostic(`an operation after the clear: ${JSON.stringify(r)}`);
+  assert.notEqual(r.type?.includes('json'), true);
+  await page.reload();
+  await started(page);
+  assert.equal((await op(page, 'read_tsx', { path: TABS })).ok, false, 'the project is gone; a fresh one starts');
+});
+
+test('browser storage (OPFS) evicted while the tab is open: the next mirror stores only what changed since', { timeout: 120_000 }, async (t) => {
+  const { ctx, page, cdp } = await tab();
+  t.after(() => ctx.close());
+  await page.goto(base);
+  await started(page);
+  assert.ok((await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE })).ok);
+  assert.ok((await op(page, 'put_composition', { name: 'other', tsx: SOURCE.replace('id="tabs"', 'id="other"') })).ok);
+  assert.ok(await until(async () => (await stored(page, 'project/compositions/other.tsx')) !== null));
+  await cdp.send('Storage.clearDataForOrigin', { origin, storageTypes: 'file_systems' });
+  assert.deepEqual(
+    (await storedPaths(page)).filter((p) => p.startsWith('moga/project/')),
+    [],
+    'storage is empty',
+  );
+  // the tab still has the whole project in memory, and one more edit is made
+  assert.ok((await say(page, 'one', 'after clear')).ok);
+  await page.waitForTimeout(3000);
+  const kept = (await storedPaths(page)).filter((p) => p.startsWith('moga/project/'));
+  t.diagnostic(`stored after the clear: ${kept.join(', ')}`);
+  assert.ok(!kept.includes('moga/project/compositions/other.tsx'), 'the untouched composition is not written again');
+  await page.reload();
+  await started(page);
+  assert.equal((await op(page, 'read_tsx', { path: 'compositions/other.tsx' })).ok, false, 'after a reload the untouched composition is gone');
+});
+
+test(
+  'browser storage evicted while the tab is open: the tab writes the whole project again',
+  { timeout: 120_000, todo: '#2046: the mirror writes only touched paths; nothing notices storage was emptied under it' },
+  async (t) => {
+    const { ctx, page, cdp } = await tab();
+    t.after(() => ctx.close());
+    await page.goto(base);
+    await started(page);
+    assert.ok((await op(page, 'put_composition', { name: 'other', tsx: SOURCE.replace('id="tabs"', 'id="other"') })).ok);
+    assert.ok(await until(async () => (await stored(page, 'project/compositions/other.tsx')) !== null));
+    await cdp.send('Storage.clearDataForOrigin', { origin, storageTypes: 'file_systems' });
+    assert.ok((await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE })).ok);
+    assert.ok(await until(async () => (await stored(page, 'project/compositions/other.tsx')) !== null, 5000));
+  },
+);
+
+test('two tabs, one refused by storage: both edits of different texts stay; of the same text, the write stored last wins', { timeout: 180_000 }, async (t) => {
+  const ctx = await browser.newContext();
+  t.after(() => ctx.close());
+  const a = await ctx.newPage();
+  const cdp = await ctx.newCDPSession(a);
+  await a.goto(base);
+  await started(a);
+  assert.ok((await op(a, 'put_composition', { name: 'tabs', tsx: SOURCE })).ok);
+  assert.ok(await until(async () => (await stored(a)) !== null));
+  const b = await ctx.newPage();
+  await b.goto(base);
+  await started(b);
+  assert.ok(await until(async () => !!(await source(b))));
+  // a's edit is refused by storage; b's later edits of the same text and of another are stored once there is room
+  await quota(cdp, await usage(a));
+  assert.ok((await say(a, 'one', 'from a, earlier')).ok);
+  await a.waitForTimeout(4000);
+  await quota(cdp, undefined);
+  assert.ok((await say(b, 'one', 'from b, later')).ok);
+  assert.ok((await say(b, 'two', 'from b')).ok);
+  assert.ok(await until(async () => (await stored(b))?.includes('from b, later') ?? false));
+  // a comes back to the foreground with its parked write
+  await a.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await a.waitForTimeout(4000);
+  const final = (await stored(a)) ?? '';
+  t.diagnostic(`storage after a resumed: ${final.replace(/\s+/g, ' ')}`);
+  assert.match(final, /id="two" text="from b"/, "b's other edit stays");
+  // the same text edited in both: the tab whose write lands last wins (the mirror's merge takes this tab's value over
+  // storage's), so a's earlier edit, stored after b's, replaces b's later one (#2046: a product decision, not a crash)
+  const one = /id="one" text="([^"]*)"/.exec(final)?.[1];
+  t.diagnostic(`the text both edited ends as: ${one}`);
+  assert.ok(one === 'from a, earlier' || one === 'from b, later');
+});
+
+test('a tab frozen in the background right after an edit: the mirror, in the engine worker, still stores it', { timeout: 120_000 }, async (t) => {
+  const { ctx, page, cdp } = await tab();
+  t.after(() => ctx.close());
+  await page.goto(base);
+  await started(page);
+  assert.ok((await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE })).ok);
+  assert.ok(await until(async () => (await stored(page)) !== null));
+  // a second tab of the same origin reads storage while this one is frozen
+  const reader = await ctx.newPage();
+  await reader.goto(base);
+  await started(reader);
+  // hold the mirror's lock so the edit is still unstored when the tab is frozen, as a busy mirror is
+  const lock = await reader.evaluateHandle(
+    () => new Promise<() => void>((ready) => void navigator.locks.request('moga-opfs', () => new Promise<void>((release) => ready(release)))),
+  );
+  assert.ok((await say(page, 'one', 'frozen')).ok);
+  await cdp.send('Page.setWebLifecycleState', { state: 'frozen' });
+  await lock.evaluate((release) => release());
+  await reader.waitForTimeout(3000);
+  // Chromium freezes the page's tasks, not the engine worker the mirror runs in (web/src/engine-worker.ts)
+  assert.match((await stored(reader)) ?? '', /text="frozen"/, 'stored while the page is frozen');
+  await cdp.send('Page.setWebLifecycleState', { state: 'active' });
+  assert.match((await source(page)) ?? '', /text="frozen"/);
+});
