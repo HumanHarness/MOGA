@@ -1,6 +1,7 @@
 // ops/render.ts in the browser (DP9): stills come from the stage page in the tab instead of headless Chromium, and
 // videos from the exporter (export.ts: WebCodecs and Web Audio, no ffmpeg). Where the desktop's programs are Effects, here a
 // program is a task that runs when given an abort signal, so `render` runs in the foreground or as a job the same way.
+import type { Look } from '../../ops/input-look.ts';
 import { EventEmitter } from 'events';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -144,7 +145,7 @@ export class Renderer extends EventEmitter {
   mediaStill(
     file: string,
     out: string,
-    o: { colour?: string; t?: number; region?: { x: number; y: number; w: number; h: number }; crop?: boolean } = {},
+    o: { look?: Look; t?: number; region?: { x: number; y: number; w: number; h: number }; crop?: boolean } = {},
   ): Promise<string> {
     return mediaStill(file, out, o);
   }

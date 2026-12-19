@@ -4,6 +4,8 @@
 mod batch;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod batch_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod input_tests;
 mod observe;
 mod programs;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -769,6 +771,28 @@ impl Renderer {
         let (w, h) = (prims.width, prims.height);
         let full = [0.0, 0.0, w as f32, h as f32];
         let (mut boxes, mut paths, mut layers) = (vec![], vec![], vec![]);
+        // the colour configuration's inputs its pictures are read through: where each program starts in
+        // `colour_programs` (kept once, so a program drawn every frame is uploaded the first time only)
+        let inputs: Vec<(u64, u32)> = prims
+            .inputs
+            .iter()
+            .map(|i| {
+                let start = self.programs.start(&self.device, &self.queue, &i.program);
+                (i.program.key(), start)
+            })
+            .collect();
+        // a picture's colour as picture_fs reads it (uv_t.zw, original.xy): its transfer and primaries
+        // (colour::Source::ids), or for one read in a config's space, minus one less its program's start and whether it
+        // is a camera's (pictures.wgsl). A program the frame does not carry draws the picture by its tags.
+        let ids = |c: crate::colour::Source, tags: crate::colour::Source| -> [f32; 2] {
+            match c.input {
+                Some(k) => match inputs.iter().find(|(key, _)| *key == k.program) {
+                    Some((_, start)) => [-(*start as f32) - 1.0, f32::from(u8::from(k.camera))],
+                    None => tags.ids(),
+                },
+                None => c.ids(),
+            }
+        };
         // the frame's colour tables go after its path segments, in the same buffer (a stage has only four storage
         // buffers everywhere), one after another (rgb, red fastest); each starts where its entries do
         let mut table = std::borrow::Cow::Borrowed(prims.segments.as_slice());
@@ -956,7 +980,8 @@ impl Renderer {
                     let mut original = [0., 0., 1., b.cst.map_or(0., |c| c.strength)];
                     let raw = if let Some(log) = &b.log {
                         let p = &prims.pictures[log.original as usize];
-                        let [tf, gamut] = p.tags.unwrap_or(p.colour).ids();
+                        let own = p.tags.unwrap_or(p.colour);
+                        let [tf, gamut] = ids(own, crate::colour::Source::SRGB);
                         original = [tf, gamut, log.strength, original[3]];
                         p.id
                     } else {
@@ -999,10 +1024,9 @@ impl Renderer {
                             {
                                 crate::colour::Source::SRGB.ids()
                             } else {
-                                b.log
-                                    .as_ref()
-                                    .map_or(prims.pictures[b.picture as usize].colour, |l| l.source)
-                                    .ids()
+                                let p = &prims.pictures[b.picture as usize];
+                                let tags = p.tags.unwrap_or(crate::colour::Source::SRGB);
+                                ids(b.log.as_ref().map_or(p.colour, |l| l.source), tags)
                             };
                             [b.uv[4], b.uv[5], tf, prim]
                         },
@@ -2676,7 +2700,7 @@ mod tests {
         read_square(r, &prims, size)
     }
 
-    fn read_square(r: &mut Renderer, prims: &Prims, size: u32) -> Vec<u8> {
+    pub(super) fn read_square(r: &mut Renderer, prims: &Prims, size: u32) -> Vec<u8> {
         let target = r.target(size, size);
         r.draw_target(prims, &target.create_view(&Default::default()));
         let row = size * 4;
@@ -3147,6 +3171,7 @@ mod tests {
             primaries: crate::colour::Primaries::Bt2020,
             transfer: crate::colour::Transfer::Hlg,
             peak: 0,
+            input: None,
         };
         let pictures = [(layout, packed), (crate::media::Layout::Rgba16, rgba)].map(|(l, px)| {
             let mut p = crate::media::Picture::new(w as u32, h as u32, l, px, 0);
