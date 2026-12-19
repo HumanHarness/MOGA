@@ -88,6 +88,7 @@ function onlyOn(s: MediaState): string {
   if (s.only?.why === 'over-quota')
     return s.only.need ? tr('preview.media_only_full_need', { from, need: size(s.only.need) }) : tr('preview.media_only_full', { from });
   if (s.only?.why === 'paused') return tr('preview.media_only_paused', { from });
+  if (s.only?.why === 'locked') return tr('preview.media_only_locked', { from });
   return tr('preview.media_only_kept', { from });
 }
 

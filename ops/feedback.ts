@@ -7,7 +7,7 @@ import * as history from './history.ts';
 import type { Project } from './project.ts';
 import type { Note, Who } from '../core/types.ts';
 import { feedbackShape, ownClockStart, type Look } from '../core/feedback-targets.ts';
-export { keysTags, type Keys } from '../core/feedback-targets.ts';
+export { keysTags, nodePaths, nodesAttr, type Keys } from '../core/feedback-targets.ts';
 import { placeFeedback, type ElementNow, type World } from '../core/feedback-place.ts';
 import { elementParams } from '../core/params.ts';
 import fs from 'node:fs';

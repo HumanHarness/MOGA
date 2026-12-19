@@ -12,11 +12,11 @@ import { TextField } from '../ui/field';
 import { Dot } from '../ui/surface';
 import { Icon } from '../ui/icon';
 import { rpc, type Message, type Question, type Quote } from '../api';
+import { openComposition } from './open-composition';
 import {
   agentModels,
   chat,
   composition,
-  openComposition,
   playhead,
   playing,
   selection,

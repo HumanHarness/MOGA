@@ -11,7 +11,7 @@ import { parseTsx } from './tsx-parse.ts';
 import { loadFormat } from './format-load.ts';
 import { compileTsxSources } from './tsx-compile.ts';
 import { componentSource } from './registry/component-source.ts';
-import { NAME, VERSION, fileName, readAny, MAX_BYTES, MAX_FILES, SOURCE_COMPONENT } from './package-format.ts';
+import { NAME, VERSION, fileName, readAny, MAX_BYTES, MAX_FILES, MAX_MEDIA_BYTES, MAX_MEDIA_FILE, MEDIA_TYPES, SOURCE_COMPONENT } from './package-format.ts';
 import { packSource, type SourceMeta } from './source-packages.ts';
 import { createContext, type Context } from './context.ts';
 import { initProject } from './projects.ts';
@@ -110,7 +110,10 @@ function selection(tree: TsxTree, id: string) {
   return { top, meta, start, preview, layers: layers.filter((l) => selected.has(l.id)).map((l) => l.id) };
 }
 
-function checkedPath(dir: string, rel: string) {
+/** A video or sound a layer draws or plays: a file of the project's media. */
+const isMedia = (rel: string) => /^media\/[a-zA-Z0-9_@. /-]+$/.test(rel) && MEDIA_TYPES.includes(rel.slice(rel.lastIndexOf('.') + 1).toLowerCase());
+
+function checkedPath(dir: string, rel: string, media = false) {
   if (
     !/^(components|compositions|packages|media)\//.test(rel) ||
     rel.split('/').some((p) => !p || p.startsWith('.') || p === 'node_modules') ||
@@ -123,7 +126,7 @@ function checkedPath(dir: string, rel: string) {
     if (!fs.existsSync(file) || fs.lstatSync(file).isSymbolicLink()) throw new Error('Missing or linked dependency: ' + rel);
   }
   const stat = fs.statSync(file);
-  if (!stat.isFile() || stat.size > MAX_BYTES) throw new Error('Invalid dependency: ' + rel);
+  if (!stat.isFile() || stat.size > (media ? MAX_MEDIA_FILE : MAX_BYTES)) throw new Error('Invalid dependency: ' + rel);
   return file;
 }
 
@@ -157,7 +160,8 @@ async function prepare(dir: string, pick: PickLayer, name?: string) {
   const scoped = name ?? '@local/' + tag;
   if (!scoped.startsWith('@') || !NAME.test(scoped)) throw new Error('Expected @scope/name');
   const seen = new Set<string>();
-  let size = 0;
+  let size = 0,
+    media = 0;
   function collect(file: string, tree: TsxTree, out: string) {
     if (seen.has(file)) return;
     active.add(file);
@@ -171,13 +175,16 @@ async function prepare(dir: string, pick: PickLayer, name?: string) {
         if (src === undefined) continue;
         const value = valueOf(src);
         const asset = value.kind === 'text' ? value.text.replace(/^\//, '') : '';
-        if (!/^(?:media|packages)\/[a-zA-Z0-9_@. /-]+\.(?:png|jpg|jpeg|webp|avif|gif|cube)$/i.test(asset))
+        if (!/^(?:media|packages)\/[a-zA-Z0-9_@. /-]+\.(?:png|jpg|jpeg|webp|avif|gif|cube)$/i.test(asset) && !isMedia(asset))
           throw new Error('External resource ' + file + ' / ' + n.id + '.' + key + ' requires a project package');
-        const dest = 'deps/' + asset;
+        // Video and sound go under media/, which the Hub keeps apart in pieces (splitMedia), within a bundle's media limits.
+        const dest = isMedia(asset) ? asset : 'deps/' + asset;
         if (!assets.has(asset)) {
-          const source = checkedPath(dir, asset);
-          size += fs.statSync(source).size;
-          if (size > MAX_BYTES || assets.size + seen.size >= MAX_FILES) throw new Error('Layer exceeds the source package limits');
+          const source = checkedPath(dir, asset, isMedia(asset));
+          const bytes = fs.statSync(source).size;
+          if (isMedia(asset)) media += bytes;
+          else size += bytes;
+          if (size > MAX_BYTES || media > MAX_MEDIA_BYTES || assets.size + seen.size >= MAX_FILES) throw new Error('Layer exceeds the source package limits');
           resources.set(dest, fs.readFileSync(source));
           assets.add(asset);
         }
@@ -213,7 +220,7 @@ async function prepare(dir: string, pick: PickLayer, name?: string) {
   if (errors.length || !check.composition) throw new Error('Cannot export ' + pick.element + ': ' + errors.map((d) => d.message).join('; '));
   const hash = crypto.createHash('sha256');
   // A publisher chooses the package name after review. Only the generated resource prefix changes.
-  for (const [file, text] of files) hash.update(JSON.stringify([file, text.replaceAll('packages/' + scoped + '/deps/', 'packages/@local/' + tag + '/deps/')]));
+  for (const [file, text] of files) hash.update(JSON.stringify([file, text.replaceAll('packages/' + scoped + '/', 'packages/@local/' + tag + '/')]));
   for (const [file, bytes] of resources) hash.update(JSON.stringify([file, crypto.createHash('sha256').update(bytes).digest('hex')]));
   const revision = hash.digest('hex');
   return { top, meta, files, resources, plan: { tag, start, ...preview, layers, dependencies: [...seen].slice(1).concat([...assets]), revision } };

@@ -43,9 +43,25 @@ export function street(L: (zh: string, english: string) => string) {
   };
 }
 
+// `voice`, a track composition with a talking-head video that plays its own sound (a tone with two pauses) and music
+// under it at a lower volume: both clips draw their waveform (studio/test/timeline-clip-wave.test.tsx).
+export function voice(L: (zh: string, english: string) => string) {
+  return {
+    version: 2,
+    timeline: 'tracks',
+    meta: { title: L('配音', 'Voice'), width: 1920, height: 1080, fps: 30, duration: 6, background: '{md.sys.color.surface}' },
+    tracks: [{ id: 'a1' }, { id: 'v1' }],
+    elements: [
+      { id: 'talk', type: 'video', track: 'v1', start: 0, end: 6, props: { src: 'media/talk.mp4', in: 0, x: 960, y: 540, w: 1920, h: 1080 } },
+      { id: 'music', type: 'audio', track: 'a1', start: 0, end: 6, props: { src: 'media/music.mp3', in: 0, volume: 0.6 } },
+    ],
+  };
+}
+
 // `mix`, a track composition with one of each kind a clip shows under its name: a video's stills, an image's picture,
-// a text's words, a shape and a sound (studio/test/timeline-clip-face.test.tsx).
-export function mix(L: (zh: string, english: string) => string) {
+// a text's words, a shape and a sound (studio/test/timeline-clip-face.test.tsx). `media` holds the srcs the picture and
+// the sound were imported as.
+export function mix(L: (zh: string, english: string) => string, media: { coffee: string; music: string }) {
   const full = { x: 960, y: 540, w: 1920, h: 1080 };
   return {
     version: 2,
@@ -53,9 +69,9 @@ export function mix(L: (zh: string, english: string) => string) {
     meta: { title: L('混剪', 'Mix'), width: 1920, height: 1080, fps: 30, duration: 6, background: '{md.sys.color.surface}' },
     tracks: [{ id: 'v1' }, { id: 'v2' }, { id: 'v3' }, { id: 'v4' }, { id: 'v5' }],
     elements: [
-      { id: 'music', type: 'audio', track: 'v1', start: 0, end: 6, props: { src: 'media:music' } },
+      { id: 'music', type: 'audio', track: 'v1', start: 0, end: 6, props: { src: media.music } },
       { id: 'street', type: 'video', track: 'v2', start: 0, end: 4, props: { src: 'media:street', in: 0, ...full } },
-      { id: 'coffee', type: 'image', track: 'v3', start: 1, end: 5, props: { src: 'media:coffee', ...full } },
+      { id: 'coffee', type: 'image', track: 'v3', start: 1, end: 5, props: { src: media.coffee, ...full } },
       {
         id: 'title',
         type: 'text',

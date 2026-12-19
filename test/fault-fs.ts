@@ -3,7 +3,7 @@
 // is in MOGA_FAULT, JSON:
 //   { call, match, nth?, when?, action, keep?, readOnly?, every? }
 //   call:   writeFileSync | appendFileSync | renameSync | writeSync | fsyncSync | fdatasyncSync | rmSync
-//   match:  a regular expression on the path (for writeSync/fsyncSync/fdatasyncSync, the path the descriptor was opened on)
+//   match:  a regular expression on the path, written with / on every system (for writeSync/fsyncSync/fdatasyncSync, the path the descriptor was opened on)
 //   nth:    the nth matching call (1 first)
 //   when:   'before' (default) or 'after' the real call
 //   action: 'kill' (SIGKILL, nothing more runs) | 'ENOSPC' | 'EIO' | 'EPERM'
@@ -12,9 +12,10 @@
 //   every:  every matching call fails, not only the nth (a rule of the system, not one failing write)
 //   keep:   for writeFileSync/appendFileSync/writeSync before the fault: the share of the bytes that reach the file
 //           first (0..1), as a write cut short by a full disk or a kill leaves them
-// Every call it sees is appended to MOGA_FAULT_TRACE when set, so a test can show the order of the writes.
+// Every call it sees is appended to MOGA_FAULT_TRACE when set, its path with / too, so a test can show the order of the writes.
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
+import path from 'node:path';
 
 type Fault = {
   call: string;
@@ -82,7 +83,7 @@ function wrap(call: keyof typeof real, pathOf: (args: unknown[]) => string | und
   const f = real[call] as (...a: unknown[]) => unknown;
   (fs as unknown as Record<string, unknown>)[call] = function (this: unknown, ...args: unknown[]) {
     if (tracing) return f.apply(this, args);
-    const p = pathOf(args) ?? '';
+    const p = (pathOf(args) ?? '').replaceAll(path.sep, '/');
     const hit =
       fault &&
       fault.call === call &&

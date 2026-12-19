@@ -26,7 +26,7 @@ type Part = SharePart;
 type Key = Parameters<typeof tr>[0];
 const ICON: Record<Part | 'work', IconName> = {
   work: 'layers',
-  chats: 'message-square',
+  chats: 'chat-spark',
   history: 'rotate-ccw-clock',
   documents: 'file-text',
   feedback: 'thumbs-up',

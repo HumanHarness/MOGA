@@ -8,6 +8,8 @@
 // converter reads from the file. The stage types about 14 characters a second with a person's uneven rhythm; here
 // they land evenly, 14 a second, and the caret is the text's own (its colour, not primary). Its shadow is black at the
 // opacity that darkens in linear light as the stage's sRGB blend does. A transparent page is not drawn yet.
+// prettier-ignore
+export const meta = {"preview":{"duration":8}};
 export const params = {
   src: { type: 'string', default: '', group: 'Page' },
   srcW: { type: 'number', default: 1, min: 1, group: 'Page' },

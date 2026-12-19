@@ -34,13 +34,19 @@ export function pickedOn(r: TimelineRow, s: Picked): RowClip | undefined {
 /** The element a row's keyframe rows are of: a layer's own, a track's picked clip's (none when nothing on it is). */
 export const keyedOf = (r: TimelineRow, s: Picked): string | undefined => (r.layer ? r.id : pickedOn(r, s)?.element);
 
+/** The elements a row's keyframe rows are of: a layer's own; a track's picked clip and the nodes written inside it. */
+export function keyedElements(r: TimelineRow, s: Picked): string[] {
+  if (r.layer) return [r.id];
+  const c = pickedOn(r, s);
+  return c ? [c.element, ...(c.nodes ?? []).map((n) => n.id)] : [];
+}
+
 /** The elements the open rows show keyframe rows of, with `s` picked. */
 function openElements(s: Picked): string[] {
   const all = rows()?.rows ?? [];
   return Object.keys(opened()).flatMap((id) => {
     const r = all.find((x) => x.id === id);
-    const e = r ? keyedOf(r, s) : id;
-    return e ? [e] : [];
+    return r ? keyedElements(r, s) : [id];
   });
 }
 
