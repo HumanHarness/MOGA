@@ -6,6 +6,9 @@
 //!
 //! The renderer asks [`enable`] once for its device: a Vulkan or D3D12 device on the decoders' own GPU (the same
 //! adapter LUID) lets clips share their frames.
+//!
+//! An export goes the other way (`crate::encode::d3d11`): the planes it converts a frame into are textures of the same
+//! D3D11 device, opened here for writing ([`import_texture`]), and handed to Media Foundation's encoder where they lie.
 
 use crate::media::windows::{Plane, Shared, allow_sharing, decoder_luid};
 use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
@@ -13,12 +16,18 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8_UNORM;
 
 /// Whether `device` can open the decoders' shared frames; if so, clips start handing them over.
 pub fn enable(device: &wgpu::Device) -> bool {
-    let ours = vulkan_luid(device).or_else(|| dx12_luid(device));
-    let can = ours.is_some() && ours == decoder_luid();
+    let can = on_decoders_gpu(device);
     if can {
         allow_sharing();
     }
     can
+}
+
+/// Whether `device` is a Vulkan device with `VK_KHR_external_memory_win32` or a D3D12 device on the GPU of the
+/// decoders' D3D11 device: whether it can open that device's shared textures.
+pub fn on_decoders_gpu(device: &wgpu::Device) -> bool {
+    let ours = vulkan_luid(device).or_else(|| dx12_luid(device));
+    ours.is_some() && ours == decoder_luid()
 }
 
 fn vulkan_luid(device: &wgpu::Device) -> Option<i64> {
@@ -60,29 +69,76 @@ fn plane(device: &wgpu::Device, plane: &Plane) -> Option<wgpu::Texture> {
     } else {
         wgpu::TextureFormat::Rg8Unorm
     };
+    // SAFETY: the handle is the texture's own, kept open by `shared`; the texture opened is described exactly as the
+    // decoders' device made it (its format and size, one level, sampled only)
+    unsafe {
+        import_texture(
+            device,
+            plane.handle,
+            format,
+            (plane.width, plane.height),
+            wgpu::TextureUsages::TEXTURE_BINDING,
+            "moga-gpu decoded plane",
+        )
+    }
+}
+
+/// A D3D11 texture shared through the NT handle `handle`, opened as a texture of `device` (one on the decoders' GPU,
+/// [`on_decoders_gpu`]) for `usage`: sampling ([`wgpu::TextureUsages::TEXTURE_BINDING`]), storage writes or drawing
+/// into. None when the driver refuses it.
+///
+/// # Safety
+/// `handle` is open, and its texture is `format` at `size`, one level, made with the binds `usage` needs.
+pub unsafe fn import_texture(
+    device: &wgpu::Device,
+    handle: windows::Win32::Foundation::HANDLE,
+    format: wgpu::TextureFormat,
+    (width, height): (u32, u32),
+    usage: wgpu::TextureUsages,
+    label: &'static str,
+) -> Option<wgpu::Texture> {
     let size = wgpu::Extent3d {
-        width: plane.width,
-        height: plane.height,
+        width,
+        height,
         depth_or_array_layers: 1,
     };
     let desc = wgpu::TextureDescriptor {
-        label: Some("moga-gpu decoded plane"),
+        label: Some(label),
         size,
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+        usage,
         view_formats: &[],
         texture_binding_view_dimension: None,
     };
-    // SAFETY: the handle is the texture's own, kept open by `shared`; the texture opened is described exactly as the
-    // decoders' device made it (its format and size, one level, sampled only)
+    let mut uses = wgpu::TextureUses::empty();
+    for (usage, use_) in [
+        (
+            wgpu::TextureUsages::TEXTURE_BINDING,
+            wgpu::TextureUses::RESOURCE,
+        ),
+        (
+            wgpu::TextureUsages::STORAGE_BINDING,
+            wgpu::TextureUses::STORAGE_WRITE_ONLY,
+        ),
+        (
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+            wgpu::TextureUses::COLOR_TARGET,
+        ),
+        (wgpu::TextureUsages::COPY_SRC, wgpu::TextureUses::COPY_SRC),
+    ] {
+        if desc.usage.contains(usage) {
+            uses |= use_;
+        }
+    }
+    // SAFETY: the caller's: `handle` is open and its texture is described exactly by `desc`
     unsafe {
         if let Some(hal) = device.as_hal::<wgpu::hal::api::Vulkan>() {
             let raw = hal
                 .texture_from_shared_handle(
-                    plane.handle,
+                    handle,
                     ash::vk::ExternalMemoryHandleTypeFlags::D3D11_TEXTURE,
                     &wgpu::hal::TextureDescriptor {
                         label: desc.label,
@@ -91,7 +147,7 @@ fn plane(device: &wgpu::Device, plane: &Plane) -> Option<wgpu::Texture> {
                         sample_count: 1,
                         dimension: desc.dimension,
                         format,
-                        usage: wgpu::TextureUses::RESOURCE,
+                        usage: uses,
                         memory_flags: wgpu::hal::MemoryFlags::empty(),
                         texture_binding_view_dimension: None,
                         view_formats: Vec::new(),
@@ -99,7 +155,7 @@ fn plane(device: &wgpu::Device, plane: &Plane) -> Option<wgpu::Texture> {
                 )
                 .ok()?;
             drop(hal);
-            // the decoder's frame: its contents are the picture (`cleared`), its state unknown to wgpu
+            // the other device's texture: its contents are its own (`cleared`), its state unknown to wgpu
             return Some(device.create_texture_from_hal::<wgpu::hal::api::Vulkan>(
                 raw,
                 &desc,
@@ -110,7 +166,7 @@ fn plane(device: &wgpu::Device, plane: &Plane) -> Option<wgpu::Texture> {
         if let Some(hal) = device.as_hal::<wgpu::hal::api::Dx12>() {
             let d3d = hal.raw_device();
             let mut resource: Option<ID3D12Resource> = None;
-            d3d.OpenSharedHandle(plane.handle, &mut resource).ok()?;
+            d3d.OpenSharedHandle(handle, &mut resource).ok()?;
             let raw = wgpu::hal::dx12::Device::texture_from_raw(
                 resource?,
                 format,
