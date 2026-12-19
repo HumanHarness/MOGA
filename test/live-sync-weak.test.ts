@@ -1,4 +1,4 @@
-// Ten copies of one project, two per account, over a weak network (#2047, test/live-weak-session.ts): delays that
+// Ten copies of one project, five per account (two accounts), over a weak network (#2047, test/live-weak-session.ts): delays that
 // reorder what copies hear, duplicated changes, cut links and lost answers, copies offline for a while, a room restart.
 // Every copy ends with the room's project, and a cold join gets it too. A failure prints its replay line; more seeds:
 //   WEAK_SEEDS=20 node --import ./test/home.ts --test test/live-sync-weak.test.ts
