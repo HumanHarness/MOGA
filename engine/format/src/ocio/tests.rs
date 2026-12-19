@@ -826,8 +826,9 @@ fn built_in_transforms_match_opencolorio_both_ways() {
 
 #[test]
 fn a_built_in_style_moga_lacks_is_reported_with_its_name() {
-    let c = builtin_config("ACES-OUTPUT - ACES2065-1_to_CIE-XYZ-D65 - SDR-100nit-REC709_2.0");
+    // an ACES 1 output transform
+    let c = builtin_config("ACES-OUTPUT - ACES2065-1_to_CIE-XYZ-D65 - SDR-VIDEO_1.0");
     let e = c.processor("a", "b").unwrap_err();
     assert_eq!(e.code, ErrorCode::Unsupported);
-    assert!(e.message.contains("SDR-100nit-REC709_2.0"), "{}", e.message);
+    assert!(e.message.contains("SDR-VIDEO_1.0"), "{}", e.message);
 }

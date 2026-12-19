@@ -18,8 +18,14 @@
       "time-zoom-in": "plus",
       "time-zoom-out": "minus",
       "time-zoom-fit": "shift+z",
-      "delete": { "mac": "backspace", "other": "delete" },
-      "ripple-delete": { "mac": "shift+backspace", "other": "backspace" },
+      "delete": {
+        "mac": "backspace",
+        "other": "delete"
+      },
+      "ripple-delete": {
+        "mac": "shift+backspace",
+        "other": "backspace"
+      },
       "split": "mod+b",
       "trim-head": "shift+[",
       "trim-tail": "shift+]",
@@ -28,7 +34,24 @@
       "layer-up": null,
       "layer-down": null,
       "group": null,
-      "ungroup": null
+      "ungroup": null,
+      "pick-forward": "alt+y",
+      "pick-under": null,
+      "nudge-left": ",",
+      "nudge-right": ".",
+      "nudge-left-10": "shift+,",
+      "nudge-right-10": "shift+.",
+      "pick-forward-track": "y",
+      "insert-gap": null,
+      "ripple-trim-head": "mod+shift+[",
+      "ripple-trim-tail": "mod+shift+]",
+      "paste-insert": "mod+shift+v",
+      "separate-audio": null,
+      "tool-select": "a",
+      "tool-blade": "b",
+      "tool-ripple": "t",
+      "tool-slip": null,
+      "tool-pick": null
     }
   }
 }

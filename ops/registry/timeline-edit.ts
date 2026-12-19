@@ -9,7 +9,7 @@ import { rpcOperation, type Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import { isTrackComposition, newTrackFor, trackIssues, onLockedTrack, trackLocked } from '../../core/tracks.ts';
 import { playsOf, sourceOf, type TimedElement, type TimelineRow } from '../../core/timeline-edit-rpc.ts';
-import { animMarks, keyCount } from './anim-keys.ts';
+import { keyCount } from './anim-keys.ts';
 import type { Doc, Layer, Time } from '../../core/types.ts';
 import { coded } from '../../core/error-code.ts';
 
@@ -173,7 +173,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
         const shows = el.props?.composition;
         return {
           element: el.id,
-          ...(tracks && el.anim?.length ? { keys: keyCount(el, fr) ?? undefined, marks: animMarks(el, fr, fps) } : {}),
+          ...(tracks && el.anim?.length ? { keys: keyCount(el, fr) ?? undefined } : {}),
           ...(el.name ? { name: el.name } : {}),
           type: el.type ?? (el.use ? 'asset' : 'shape'),
           ...(el.label ? { label: el.label } : {}),

@@ -17,6 +17,7 @@ import { AddButton } from './timeline-add';
 import { CutButtons } from './timeline-depth';
 import { rows } from './timeline-rows';
 import { columnShown } from './timeline-columns';
+import { toolGroups } from './timeline-tools';
 
 /** What the search field holds: rows whose name has it show. */
 export const query = scoped('');
@@ -101,6 +102,7 @@ export const timelineHeader: HeaderGroup[] = [
     ),
   },
   { priority: 1, when: () => !!rows()?.rows.some((r) => r.tsx?.filming), render: () => <CutButtons /> },
+  ...toolGroups,
   { priority: 5, words: true, render: () => <AddButton /> },
 ];
 
