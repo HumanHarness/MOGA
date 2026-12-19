@@ -29,6 +29,7 @@
       "modules": [
         "core/core.ts",
         "core/rate.ts",
+        "core/clip-stills.ts",
         "core/compiled-layers.ts",
         "core/layer-switches.ts",
         "core/placement.ts",
@@ -413,6 +414,7 @@
         "ops/page-frames.ts",
         "ops/cache-store.ts",
         "ops/covers.ts",
+        "ops/clip-stills.ts",
         "ops/engine-session.ts",
         "ops/parts.ts",
         "ops/engine-page.ts",
@@ -696,6 +698,7 @@
         "ops/live-copy.ts",
         "ops/live-asks.ts",
         "ops/live-fence.ts",
+        "ops/live-dropped.ts",
         "ops/ask-words.ts",
         "ops/live-tsx.ts",
         "ops/tsx-parse.ts",

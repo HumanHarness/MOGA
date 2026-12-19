@@ -15836,6 +15836,18 @@
       "file": "studio/features/timeline-source.tsx"
     },
     {
+      "id": "timeline-still-*",
+      "panel": "timeline",
+      "kind": "Image",
+      "file": "studio/features/timeline-stills.tsx"
+    },
+    {
+      "id": "timeline-stills-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-stills.tsx"
+    },
+    {
       "id": "timeline-switches-*",
       "panel": "timeline",
       "kind": "View",

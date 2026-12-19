@@ -32,7 +32,7 @@ _Accepted for what exists; the rest is §4._
 | Account  | Module                       | Lends                                                                                                           |
 | -------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `memory` | `ops/memory-lease.ts`        | memory of one Node process: render pages, web bake stages, proxy jobs, transcription (`ops/memory.ts` sizes it) |
-| `jobs`   | `ops/proxy-jobs.ts`          | a place in the heavy-job queue: proxies, transcription (`holdPlace`), ranked by what playback needs             |
+| `jobs`   | `ops/proxy-jobs.ts`          | a place in the heavy-job queue: proxies, transcription, timeline stills (`holdPlace`), ranked by playback       |
 | `disk`   | `ops/disk-budget.ts`         | each cache's share of the disk                                                                                  |
 | `turns`  | `engine/src/media/ahead.rs`  | a turn to decode a frame, most pressing first (`Turns`), as many as the computer has cores                      |
 | `places` | `engine/src/media/places.rs` | a clip's place on the hardware decoder, from video memory and the decoder's busy share                          |
@@ -77,7 +77,7 @@ A project's caches keep within one total, 15 % of the disk, 8–80 GiB (`MOGA_CA
 share (`ops/disk-budget.ts`). Each sweep counts what its cache holds (`noteHeld`), and each cache's budget is its own
 share or what the total leaves once the caches kept before it take theirs (`within`), never under 256 MiB. The order
 (`KEEP_ORDER`) keeps what is dearest to make again and what playback reads: footage stills and proxies, the preview's
-baked frames, pages' frames (`ahead`), then the frames renders painted and the covers (`later`), which give back first.
+baked frames, pages' frames (`ahead`), then the frames renders painted, the covers and the timeline's stills (`later`), which give back first.
 The engine is handed its pages' budget from there on the command line (`pageCacheArgs`); `PAGE_BUDGET` in `moga-gpu`
 is only the default for a run by hand. What a cache holds is counted in the process that swept it; another process's
 sweep counts its own, and each counts again from the disk as it sweeps.

@@ -78,11 +78,11 @@ import { KeyRowHeads, KeyRowLanes } from './timeline-key-rows';
 import { TREE_STEP } from './timeline-tree';
 import { SourceSpans } from './timeline-source';
 import { HoldSpans } from './timeline-hold';
+import { ClipName, ClipStills } from './timeline-stills';
 import { lit } from './feedback-lit';
 import { TimelineFoot } from './timeline-foot';
 import { columnShown } from './timeline-columns';
 import { lanesRoom, pps, scrollPx, scrollTimeBy, shownLength, timeLength, timeWheel, viewFrom, zoomBy } from './timeline-view';
-import { layerName } from './labels';
 import { errorWords } from './error-words';
 
 export const TIMELINE = 'timeline';
@@ -699,17 +699,11 @@ function Clip(props: {
       onResponderTerminate={terminate}
       testID={`timeline-clip-${c.element}`}
     >
+      {/* a video's stills along it, behind its icon and name; flat colour until they come (timeline-stills.tsx) */}
+      <ClipStills clip={c} x={props.x} start={start} end={end} />
       {/* a clip that starts left of the shown stretch keeps its icon and name at the lanes' left edge (timeline-view.ts) */}
       <View style={{ width: Math.max(0, Math.min(scrollPx() - props.x(start()), props.x(end()) - props.x(start()) - LABEL_KEEP)) }} />
-      <If when={props.icon}>
-        <View class="pr-(--space-1)">
-          <Icon name={props.icon!} size={12} tone={picked() ? 'background' : look().onTone} />
-        </View>
-      </If>
-      <MiddleText
-        text={c.name ?? layerName(c.element)}
-        class={`text-(length:--type-label-small) leading-(--type-label-small-line) ${picked() ? 'font-semibold text-background' : look().on}`}
-      />
+      <ClipName clip={c} icon={props.icon} look={look()} picked={picked()} />
       <CameraShade clip={c} filming={props.filming} x={props.x} />
       <HoldSpans clip={c} x={props.x} look={look()} picked={picked()} />
       <If when={props.folder}>{(f) => <FolderStripes folder={f()} x={props.x} from={c.start} />}</If>

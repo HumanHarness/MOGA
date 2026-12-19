@@ -120,6 +120,17 @@ const MULTI_FILE = {
   MultiWitness: 'NoLostAnswer violated', // A peer write, lost reply, replay and fresh join all ran.
 };
 
+// #2048. A copy away for long: its link paused and started again, or its process ended; the room's log and its record
+// of the copy let go meanwhile.
+const LONG_AWAY = {
+  LongAway: 'pass',
+  LongAwayPause: 'NoSilentLoss violated', // Before: a paused link took its stamps again on start, missing its edits.
+  LongAwayForgot: 'NoReplay violated', // Before: a forgotten copy heard 0 applied and sent a landed change again.
+  LongAwayGuess: 'NoReplay violated', // Sending it again when the room's value is the agreed one: a write set it back.
+  LongAwayLost: 'NoReplay violated', // Before: after a lost forgot answer the room kept 0 applied, and said so again.
+  LongAwayWitness: 'NoAside violated', // Reachability: the room forgot the copy and it kept its change aside.
+};
+
 // #2046. One file changed by one operation, stopped by a process exit, a full disk or a power cut, then synced.
 const CRASH_WRITE = {
   CrashWrite: 'pass', // The code: body stored first and flushed before the rename, file and folder flushed, put back by a rename on failure, sync holds what is not whole.
@@ -135,6 +146,7 @@ const CRASH_WRITE = {
 
 const models = [
   { module: 'Room', expect: EXPECT },
+  { module: 'LongAway', expect: LONG_AWAY },
   { module: 'MultiFile', expect: MULTI_FILE },
   { module: 'CrashWrite', expect: CRASH_WRITE },
   { module: 'Undo', expect: UNDO },
@@ -168,7 +180,8 @@ const [group] = args;
 const selected = models
   .map(({ module, expect }) => ({
     module,
-    expect: Object.fromEntries(Object.entries(expect).filter(([cfg]) => group === undefined || groupOf(cfg) === group)),
+    // a group, or one model's configs by its module's name (node formal/sync/check.mjs LongAway)
+    expect: Object.fromEntries(Object.entries(expect).filter(([cfg]) => group === undefined || group === module || groupOf(cfg) === group)),
   }))
   .filter(({ expect }) => Object.keys(expect).length);
 if (args.length > 1 || !selected.length) throw new Error('Unknown sync check group: ' + args.join(' '));
