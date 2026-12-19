@@ -78,6 +78,7 @@ import { TREE_STEP } from './timeline-tree';
 import { SourceSpans } from './timeline-source';
 import { HoldSpans } from './timeline-hold';
 import { ClipName, ClipStills } from './timeline-stills';
+import { ClipBody, faceOf } from './timeline-clip-face';
 import { lit } from './feedback-lit';
 import { TimelineFoot } from './timeline-foot';
 import { columnShown } from './timeline-columns';
@@ -531,6 +532,7 @@ function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => nu
             per={props.per}
             trackAt={(dy) => props.trackAt(props.row.id, dy)}
             row={props.row.id}
+            lane={props.row.layer ? undefined : laneHeight(props.row)}
           />
         ))}
         {/* a track's clips' keyframes, closed: small diamonds along each one's foot */}
@@ -569,6 +571,8 @@ function Clip(props: {
   trackAt: (dy: number) => Pick<MoveTo, 'track' | 'dy' | 'newTrack' | 'line'>;
   /** The row (track) it is on. */
   row: string;
+  /** On a track: its lane's height (px), for its title strip and what shows under it (timeline-clip-face.tsx). */
+  lane?: number;
 }) {
   const c = props.clip;
   const w = here();
@@ -691,9 +695,34 @@ function Clip(props: {
   const look = () => props.look;
   // dimmed: an agent's change lights others, a search on a track composition misses it (§7.8), or it is hidden alone
   const dimmed = () => (lit()?.elements.size && !lit()!.elements.has(c.element)) || missed(c) || c.off;
+  // on a track: a strip of its colour along its top with its name, and its stills, picture or words under it
+  const face = () => (props.lane === undefined ? null : faceOf(props.lane));
+  const fill = () => (picked() ? look().solid : pointed() === c.element || lit()?.elements.has(c.element) ? look().fill : look().fillSoft);
+  const name = () => (
+    <>
+      {/* a clip that starts left of the shown stretch keeps its icon and name at the lanes' left edge (timeline-view.ts) */}
+      <View style={{ width: Math.max(0, Math.min(scrollPx() - props.x(start()), props.x(end()) - props.x(start()) - LABEL_KEEP)) }} />
+      <ClipName clip={c} icon={props.icon} look={look()} picked={picked()} />
+      {/* its own sound turned off (set_layers muted): a crossed speaker at its right end */}
+      <If when={c.muted}>
+        <View class="pl-(--space-1)" accessibilityLabel={tr('timeline.clip_muted')} testID={`timeline-clip-muted-${c.element}`}>
+          <Icon name="volume-x" size={12} tone={picked() ? 'background' : look().onTone} />
+        </View>
+      </If>
+      {/* while slipped: how far its source moved, in seconds */}
+      <If when={slipped() !== null}>
+        <Text
+          class={`pl-(--space-1) text-(length:--type-label-small) leading-(--type-label-small-line) font-medium tabular-nums ${look().on}`}
+          testID={`timeline-slip-${c.element}`}
+        >
+          {tr('timeline.slip_by', { by: `${slipped()! > 0 ? '+' : ''}${slipped()!.toFixed(2)}` })}
+        </Text>
+      </If>
+    </>
+  );
   return (
     <View
-      class={`absolute flex-row items-center overflow-hidden rounded-(--radius-xs) px-(--space-2) ${picked() ? look().solid : pointed() === c.element || lit()?.elements.has(c.element) ? look().fill : look().fillSoft} ${dimmed() ? 'opacity-40' : ''}`}
+      class={`absolute overflow-hidden rounded-(--radius-xs) ${face() ? `flex-col ${look().fillSoft}` : `flex-row items-center px-(--space-2) ${fill()}`} ${dimmed() ? 'opacity-40' : ''}`}
       style={{
         top: ROW_GAP / 2,
         bottom: ROW_GAP / 2,
@@ -710,29 +739,32 @@ function Clip(props: {
       onResponderTerminate={terminate}
       testID={`timeline-clip-${c.element}`}
     >
-      {/* a video's stills along it, behind its icon and name; flat colour until they come (timeline-stills.tsx) */}
-      <ClipStills clip={c} x={props.x} start={start} end={end} />
-      {/* a clip that starts left of the shown stretch keeps its icon and name at the lanes' left edge (timeline-view.ts) */}
-      <View style={{ width: Math.max(0, Math.min(scrollPx() - props.x(start()), props.x(end()) - props.x(start()) - LABEL_KEEP)) }} />
-      <ClipName clip={c} icon={props.icon} look={look()} picked={picked()} />
+      <If
+        when={face()}
+        else={
+          <>
+            {/* a video's stills along it, behind its icon and name; flat colour until they come (timeline-stills.tsx) */}
+            <ClipStills clip={c} x={props.x} start={start} end={end} />
+            {name()}
+          </>
+        }
+      >
+        {(f) => (
+          <>
+            <View class={`flex-row items-center px-(--space-2) ${fill()}`} style={{ height: f().head }} testID={`timeline-clip-head-${c.element}`}>
+              {name()}
+            </View>
+            <If when={f().body > 0}>
+              <View class="relative flex-1 overflow-hidden" testID={`timeline-clip-body-${c.element}`}>
+                <ClipBody clip={c} x={props.x} start={start} end={end} height={f().body} look={look()} picked={picked()} />
+              </View>
+            </If>
+          </>
+        )}
+      </If>
       <CameraShade clip={c} filming={props.filming} x={props.x} />
       <HoldSpans clip={c} x={props.x} look={look()} picked={picked()} />
       <If when={props.folder}>{(f) => <FolderStripes folder={f()} x={props.x} from={c.start} />}</If>
-      {/* its own sound turned off (set_layers muted): a crossed speaker at its right end */}
-      <If when={c.muted}>
-        <View class="pl-(--space-1)" accessibilityLabel={tr('timeline.clip_muted')} testID={`timeline-clip-muted-${c.element}`}>
-          <Icon name="volume-x" size={12} tone={look().onTone} />
-        </View>
-      </If>
-      {/* while slipped: how far its source moved, in seconds */}
-      <If when={slipped() !== null}>
-        <Text
-          class={`pl-(--space-1) text-(length:--type-label-small) leading-(--type-label-small-line) font-medium tabular-nums ${look().on}`}
-          testID={`timeline-slip-${c.element}`}
-        >
-          {tr('timeline.slip_by', { by: `${slipped()! > 0 ? '+' : ''}${slipped()!.toFixed(2)}` })}
-        </Text>
-      </If>
       {/* a composition nested inline trims only at its tail (trim_elements) */}
       <If when={!props.locked}>
         <If when={!props.inline}>

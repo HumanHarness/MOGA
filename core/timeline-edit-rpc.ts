@@ -505,6 +505,10 @@ export type RowClip = {
    * keyframe rows it opens under its track. */
   tsx?: TimelineRow['tsx'];
   src?: string;
+  /** A track composition's image clip: its file, a project path, drawn along it under its name. */
+  picture?: string;
+  /** A track composition's text clip: its words (a literal value only), drawn under its name. */
+  text?: string;
   element: string;
   name?: string;
   type: string;

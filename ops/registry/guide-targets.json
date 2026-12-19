@@ -15564,6 +15564,18 @@
       "file": "studio/features/timeline-panel.tsx"
     },
     {
+      "id": "timeline-clip-body-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-panel.tsx"
+    },
+    {
+      "id": "timeline-clip-head-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-panel.tsx"
+    },
+    {
       "id": "timeline-clip-key-*-*",
       "panel": "timeline",
       "kind": "View",
@@ -15869,6 +15881,12 @@
       "file": "studio/features/timeline-depth.tsx"
     },
     {
+      "id": "timeline-picture-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-clip-face.tsx"
+    },
+    {
       "id": "timeline-playhead",
       "panel": "timeline",
       "kind": "View",
@@ -16067,6 +16085,12 @@
       "panel": "timeline",
       "kind": "View",
       "file": "studio/features/timeline-units.tsx"
+    },
+    {
+      "id": "timeline-words-*",
+      "panel": "timeline",
+      "kind": "Text",
+      "file": "studio/features/timeline-clip-face.tsx"
     },
     {
       "id": "timeline-work-area",

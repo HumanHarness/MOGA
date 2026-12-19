@@ -524,6 +524,12 @@ seconds; a vertical line shows where.
   ([own sound](#own-sound)), faded when muted; **sound:** its waveform, worked out once on import;
   **composition:** its name and a still of its first frame; **text:** its words. Too narrow: its colour and name only.
   Stills and waveforms come in the background, flat colour until then.
+- **A track's clip: title strip (_decided 2026-12-19 from the [clip style prototypes](https://claude.ai/artifact/UAGLaDgthESjGyXcKLVatx): A_).**
+  On a track composition a clip has a 16 px strip of its colour along its top with its kind's icon, its name and its
+  small marks (muted, slipped), and under the strip what it shows, at the height left: a video's stills, an image's
+  picture repeated along it (16:9 tiles), a text's words (a literal `text` only) in its colour; a sound's waveform goes
+  there too. A clip too low for a body (the small track height: under 10 px left) is all strip. A layer row's clip
+  keeps its flat bar with the stills behind its name.
 - **Layer compositions (After Effects).** A composition or video element shows its whole source: the part it plays in
   solid colour, the rest before and after in the same colour translucent, and its edges drag out into it. Past the end
   of what it shows (a nested composition shorter than the element) the bar is clear with hatching: nothing is drawn
