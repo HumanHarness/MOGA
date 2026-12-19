@@ -28,8 +28,8 @@ const CARD_W = 320;
 const CARD_H = 380;
 
 /** The search open: in which layer, where it was opened (the content's points; null at the top), the output a wire was
- * let go from, and the node picked (what a kind that takes others takes). */
-export type FindOpen = { layer: string; at: XY | null; from: string | null; taking: string | null };
+ * let go from, and the boxes picked (what a kind that takes others takes). */
+export type FindOpen = { layer: string; at: XY | null; from: string | null; taking: string[] };
 export const nodeFind = scoped<FindOpen | null>(null);
 const query = scoped('');
 const chips = scoped<FindChip[]>([]);
@@ -73,20 +73,39 @@ async function choose(layer: TsxEl, ctl: ViewCtl, o: FindOpen, f: Found) {
   fitView(ctl, layerGraph(layer, placesFor(tsxState().places, layer.id)), [f.node]);
 }
 
-/** What an effect is and does in the Studio's language (发光：让亮处向外晕开), shown under its row and searched. */
-const EFFECT_WORDS: Record<string, () => string> = {
-  Blur: () => tr('graph.effect_Blur'),
-  Glow: () => tr('graph.effect_Glow'),
-  Shadow: () => tr('graph.effect_Shadow'),
-  Grade: () => tr('graph.effect_Grade'),
+/** What each kind is and does in the Studio's language (发光：让画面向外晕开光), shown under its row and searched, so a
+ * person who does not know the node's English name still finds it. */
+const KIND_WORDS: Record<string, () => string> = {
+  Rect: () => tr('graph.kind_Rect'),
+  Ellipse: () => tr('graph.kind_Ellipse'),
+  Star: () => tr('graph.kind_Star'),
+  Polygon: () => tr('graph.kind_Polygon'),
+  Path: () => tr('graph.kind_Path'),
+  Text: () => tr('graph.kind_Text'),
+  Union: () => tr('graph.kind_Union'),
+  Subtract: () => tr('graph.kind_Subtract'),
+  Intersect: () => tr('graph.kind_Intersect'),
+  Xor: () => tr('graph.kind_Xor'),
+  Morph: () => tr('graph.kind_Morph'),
+  Outline: () => tr('graph.kind_Outline'),
+  Trim: () => tr('graph.kind_Trim'),
+  Repeat: () => tr('graph.kind_Repeat'),
+  Row: () => tr('graph.kind_Row'),
+  Column: () => tr('graph.kind_Column'),
+  Emitter: () => tr('graph.kind_Emitter'),
+  Solver: () => tr('graph.kind_Solver'),
+  Blur: () => tr('graph.kind_Blur'),
+  Glow: () => tr('graph.kind_Glow'),
+  Shadow: () => tr('graph.kind_Shadow'),
+  Grade: () => tr('graph.kind_Grade'),
 };
-const named = (f: Found) => (f.kind === 'new' && EFFECT_WORDS[f.tag] ? [EFFECT_WORDS[f.tag]!()] : []);
+const named = (f: Found) => (f.kind === 'new' && KIND_WORDS[f.tag] ? [KIND_WORDS[f.tag]!()] : []);
 
 function rowWords(f: Found) {
   if (f.kind === 'new')
     return {
       title: tr('graph.find_add', { kind: f.tag }),
-      detail: f.why ?? (f.inputs.length ? tr('graph.find_taking', { node: f.inputs.join(', ') }) : (EFFECT_WORDS[f.tag]?.() ?? '')),
+      detail: f.why ?? (f.inputs.length ? tr('graph.find_taking', { node: f.inputs.join(', ') }) : (KIND_WORDS[f.tag]?.() ?? '')),
     };
   if (f.kind === 'wire') return { title: tr('graph.find_wire', { node: f.node, port: f.port }), detail: f.tag };
   return { title: tr('graph.find_go', { node: f.node }), detail: f.tag };

@@ -79,6 +79,12 @@ export const STARTS: Record<string, Record<string, string>> = {
   Repeat: { count: '{3}', gap: '{40}' },
   Row: { gap: '{16}' },
   Column: { gap: '{16}' },
+  Path: { d: '"M -80 0 C -40 -60 40 60 80 0"', stroke: '"{md.sys.color.primary}"', strokeWidth: '{6}' },
+  Morph: { progress: '{0.5}', fill: '"{md.sys.color.primary-container}"' },
+  Outline: { fill: '"{md.sys.color.primary}"' },
+  Trim: { end: '{0.6}', stroke: '"{md.sys.color.primary}"', strokeWidth: '{6}' },
+  Emitter: { rate: '{20}', speed: '{120}', life: '{2}' },
+  Solver: { gravity: '{200}' },
   // effects start where a change shows at once and can be tuned down
   Blur: { radius: '{8}' },
   Glow: { radius: '{16}', opacity: '{0.6}' },

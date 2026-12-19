@@ -13,8 +13,30 @@ import { outType, type Box, type PortType } from './graph-model.ts';
 /** The effects a new node can be (nodes.md, node catalogue): each takes one picture and is written into the chain from
  * Draw to Output by the core (addNode). `Displace` is left out: it also takes a map, a second picture only a wire gives. */
 export const FIND_EFFECTS = ['Blur', 'Glow', 'Shadow', 'Grade'];
-/** The kinds a new node can be, in the order listed: shapes and text, then what takes others, then the effects. */
-export const FIND_KINDS = ['Rect', 'Ellipse', 'Star', 'Polygon', 'Text', 'Union', 'Subtract', 'Intersect', 'Xor', 'Repeat', 'Row', 'Column', ...FIND_EFFECTS];
+/** The kinds a new node can be, in the order listed: shapes and text, what works on paths, copies and layouts,
+ * particles, then the effects. `Units` and `Instances` are left out: each also names a second node in `of` (the text it
+ * splits, what it draws at each particle), which only a wire gives. */
+export const FIND_KINDS = [
+  'Rect',
+  'Ellipse',
+  'Star',
+  'Polygon',
+  'Path',
+  'Text',
+  'Union',
+  'Subtract',
+  'Intersect',
+  'Xor',
+  'Morph',
+  'Outline',
+  'Trim',
+  'Repeat',
+  'Row',
+  'Column',
+  'Emitter',
+  'Solver',
+  ...FIND_EFFECTS,
+];
 const isFindEffect = (tag: string) => FIND_EFFECTS.includes(tag);
 
 /** A row: a new node of a kind (taking `inputs`; `why` when it cannot be added now), an input of a node in the graph
@@ -28,8 +50,9 @@ export type Found =
 export type FindChip = PortType | 'new' | 'here';
 export const FIND_TYPES: PortType[] = ['Path', 'Vector', 'Pixel', 'Points'];
 
-/** Where the search was opened from: a wire let go from `from`'s output, or (`from` null) the node picked, `taking`. */
-export type FindFrom = { from: string | null; taking: string | null };
+/** Where the search was opened from: a wire let go from `from`'s output, or (`from` null) the boxes picked, `taking`
+ * (a Subtract or a Morph takes two of them). */
+export type FindFrom = { from: string | null; taking: string[] };
 
 /** Every row for the layer's graph, before words and chips. */
 export function findRows(layer: TsxEl, boxes: Box[], at: FindFrom): Found[] {
@@ -39,7 +62,8 @@ export function findRows(layer: TsxEl, boxes: Box[], at: FindFrom): Found[] {
     const id = newId(tag, ids);
     const attrs = STARTS[tag] ?? {};
     // an effect picked from elsewhere goes after the picture picked (Draw or an effect), else at the end of the chain
-    const inputs = at.from ? [at.from] : at.taking && (takesIn(tag) || (isFindEffect(tag) && pictureOf(layer, at.taking))) ? [at.taking] : [];
+    const last = at.taking[at.taking.length - 1];
+    const inputs = at.from ? [at.from] : takesIn(tag) ? at.taking : isFindEffect(tag) && last && pictureOf(layer, last) ? [last] : [];
     const w = addNode(layer, { id, tag, attrs }, inputs);
     // a Grade is an effect, and gives a picture, once it takes one
     const gives = isFindEffect(tag) ? 'Pixel' : outType({ id, tag, attrs, children: [] });

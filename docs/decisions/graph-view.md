@@ -124,7 +124,11 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   already there. It replaces the add row. The effects a person adds most (`Blur`, `Glow`, `Shadow`, `Grade`) are listed
   too, each with a line saying what it does (发光：让画面向外晕开光), found by those words as well as by its kind: the core writes
   one into the chain between Draw and Output, after the picture picked (Draw or an effect) or at the chain's end, and what
-  took that picture takes it instead. `Displace` is left out until the search can ask for its map.
+  took that picture takes it instead. `Displace` is left out until the search can ask for its map. Every kind listed
+  carries such a line (路径、变形、修剪、发射器…), and a kind that takes several (a Subtract, a Morph) takes the boxes
+  picked, so two shapes box-selected become one Subtract in one step. `Units` and `Instances` are left out: each names a
+  second node in `of`, which only a wire gives. A particle node added is never put in Draw's list: only an `Instances`
+  draws particles.
 - A layer of 200 nodes (TB15's monkey, 2026-12-14). A layer's graph is made once per change and shared by every reader,
   and every node's state comes from one pass (`statesOf`), not a scan per node. Boxes and wire labels more than a view
   away are not made, like a map that loads only the tiles near the screen: 200 boxes were about 6,900 elements, now
