@@ -57,6 +57,17 @@ test('notes a person holds reach no agent until they hand the batch over, then a
   assert.deepEqual(got.notes.map((x: any) => x.id).sort(), [a.id, b.id].sort());
 });
 
+test('a held note is reworded in place until it is handed, then keeps its words', async () => {
+  const a = await run(person, 'add_note', { composition: 'teaser', t: 1, text: '标题慢', held: true });
+  await run(person, 'edit_held_note', { id: a.id, text: '标题出来得太慢', mentions: ['composition:teaser'] });
+  const now = (await run(person, 'list_notes', { composition: 'teaser' })).find((n: any) => n.id === a.id);
+  assert.equal(now.text, '标题出来得太慢');
+  assert.deepEqual(now.mentions, ['composition:teaser']);
+  assert.equal(now.held, true);
+  await run(person, 'hand_feedback', { composition: 'teaser', ids: [a.id] });
+  await assert.rejects(run(person, 'edit_held_note', { id: a.id, text: '改不了' }), /not a held note/);
+});
+
 test('the Studio sees an agent waiting, sends one note on its own, and sees when an agent read what it handed', async () => {
   await run(agent, 'inbox', { all: true });
   const a = await run(person, 'add_note', { composition: 'teaser', t: 1, text: '只发这条', held: true });

@@ -391,6 +391,9 @@ which say who works rather than what the person does here.
 - Above it, a field takes a note with nothing picked: about what the tab shows at the playhead, naming what it is about
   by @, a skill by / and a look by a reference picture, as the selection toolbar's words do
   ([below](#note-skill)). It waits in the batch like any note.
+- A note still kept is reworded from the batch: its pencil puts its words back in that field, which says so over them
+  and saves them in place (`edit_held_note`, the person's alone: no agent has seen the note). A note handed or deleted
+  from the batch leaves the field empty again; a handed note keeps its words and is followed up instead.
 - The header's controls look and act as the preview header's: small icon buttons, standard while off and tonal while on
   or open; the agent mode is a menu under its button, each choice with a line on what it means.
 - The rail's figure counts what waits for the person: open feedback, fixes waiting for their look among it.
@@ -401,14 +404,16 @@ which say who works rather than what the person does here.
 working with it mostly talks) or with an agent outside MOGA over MCP or the CLI (批注 alone, its batch handed to the
 agent waiting in `wait_feedback`). The first run asks, and the header's menu changes it at any time. It is the person's
 own way of working, so it is kept per person and per project, never in the project: two people on one cloud project
-each keep theirs, and every piece of feedback still says who handed it and to which agent.
+each keep theirs, and every piece of feedback still says who handed it and to which agent. The first time an agent outside MOGA
+waits in `wait_feedback` while the person works with the built-in agent, the panel asks once on this device whether to
+show 批注 alone (`moga.mcp-switch-asked`); it never switches without asking.
 
 The panel keeps the conversation's id (`chat`), so layouts, the rail's order and what a person took off the rail carry
 over. 批注's own place in a saved layout goes, as any retired panel's does; nothing else of the old panel is read
 (1.0 keeps compatibility only in the project and user-data migration).
 
 Enforced by: `studio/features/feedback-hub.tsx` (the panel, its header), `Detail` in `studio/features/feedback-panel.tsx` (a piece as a thread), `NoteActions` in `studio/features/note-detail.tsx`, `studio/features/hub-view.ts` (the side
-last turned to; quoting into the composer brings the conversation forward), `agentMode` and `hubShown` in
+last turned to; quoting into the composer brings the conversation forward), `agentMode`, `hubShown` and `switchAsked` in
 `studio/features/agent-access.tsx` (the choice per person and project, and the side it leaves showing), `Batch` in `studio/features/hand-feedback.tsx`, `RETIRED` in `studio/panels.tsx`. `studio/test/feedback-hub.test.tsx`, `studio/test/feedback-panel.test.tsx`.
 Each person's choice is kept on the device for now; following it across their devices waits for account settings.
 
