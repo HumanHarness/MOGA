@@ -37,7 +37,7 @@ export function saidMenu(it: Item): MenuEntries {
   const mine = !e?.gone && !!id;
   const comp = timeline()?.composition;
   return [
-    { label: tr('menu.said.open'), icon: 'message-square', onSelect: () => openSaid(it), testID: `said-open-${it.key}` },
+    { label: tr('menu.said.open'), icon: 'feedback-pin', onSelect: () => openSaid(it), testID: `said-open-${it.key}` },
     { label: tr('menu.said.go'), icon: 'clock', onSelect: () => seek(it.t), testID: `said-go-${it.key}` },
     it.note && {
       label: it.note.unread ? tr('menu.said.read') : tr('menu.said.unread'),

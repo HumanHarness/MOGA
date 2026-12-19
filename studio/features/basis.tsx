@@ -15,7 +15,7 @@ import { t as tr } from 'nsh/i18n';
 export const BASIS_ICON: Record<Basis['kind'], IconName> = {
   rule: 'shield-check',
   taste: 'palette',
-  feedback: 'message-square',
+  feedback: 'feedback-pin',
   commit: 'rotate-ccw-clock',
   composition: DEFAULT_ICON,
   asset: 'shapes',
@@ -137,7 +137,7 @@ export function BasisRow(props: {
               <View class="flex-row justify-end">
                 <Button
                   label={shown()!.kind === 'feedback' ? tr('basis.show_feedback') : tr('basis.compare_commit')}
-                  icon={shown()!.kind === 'feedback' ? 'message-square' : 'git-compare'}
+                  icon={shown()!.kind === 'feedback' ? 'feedback-pin' : 'git-compare'}
                   variant="text"
                   size="sm"
                   onPress={() => goTo(shown()!)}

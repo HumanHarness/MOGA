@@ -109,7 +109,7 @@ onScope(() => {
     get title() {
       return tr('panel.chat');
     },
-    icon: 'message-square',
+    icon: 'chat-spark',
     place: 'side',
     order: 10,
     render: () => <ChatPane />,

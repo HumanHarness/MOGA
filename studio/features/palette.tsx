@@ -619,7 +619,7 @@ export function Palette() {
         {(picking() ? PICK_CHIPS : CHIPS).map((k) => (
           <Chip
             label={k === 'element' ? tr('palette.element') : k === 'feedback' ? tr('chat.g.feedback') : KIND_TITLE(k)}
-            icon={k === 'element' ? 'box' : k === 'feedback' ? 'message-square' : KIND_ICON[k]}
+            icon={k === 'element' ? 'box' : k === 'feedback' ? 'feedback-pin' : KIND_ICON[k]}
             ink={k === 'feedback' ? undefined : chipInk(k)}
             count={k !== 'element' && k !== 'feedback' && countOf(counts(), k) ? String(countOf(counts(), k)) : undefined}
             selected={kinds().includes(k)}

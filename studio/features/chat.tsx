@@ -740,7 +740,7 @@ export function ChatPane() {
                 onLayout={bind((e) => emptyHeight.set(e.bounds.size.height))}
                 testID="chat-empty"
               >
-                <Empty icon="message-square" title={tr('chat.empty')} body={tr('chat.empty_body')} />
+                <Empty icon="chat-spark" title={tr('chat.empty')} body={tr('chat.empty_body')} />
                 {/* only once a model can answer: until then the composer asks for one, and nothing else competes with it */}
                 <If when={modelReady()}>
                   <Starters />
