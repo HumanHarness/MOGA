@@ -202,6 +202,7 @@ test/layer-cst.test.ts
 test/layer-log.test.ts
 test/layer-package.test.ts
 test/ledger.test.ts
+test/let-go.test.ts
 test/library-sort.test.ts
 test/library.test.ts
 test/limits.test.ts
@@ -268,6 +269,7 @@ test/number-precision.test.ts
 test/operation-words.test.ts
 test/ops-motion.test.ts
 test/ops.test.ts
+test/orbit-under-cursor.test.ts
 test/orchestrate.test.ts
 test/org-life.test.ts
 test/org-rpc.test.ts

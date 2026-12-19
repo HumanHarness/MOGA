@@ -151,7 +151,8 @@ function placed(text: string, from: string, dir: string, packs: Set<string>, pag
       // "Converted by …. Do not edit" no longer holds: this is the composition now
       .replace(/^\s*\/\/ Converted by engine\/convert\.ts .*\n/m, '')
       .replace(/"((?:[^"\\\n]|\\.)*)"/g, (whole, s: string) => {
-        if (!s || s.startsWith('{') || /^[a-z]+:/i.test(s)) return whole;
+        // a URL is as it is; one letter and a colon is a Windows drive, a file on another one than the project's
+        if (!s || s.startsWith('{') || /^[a-z]{2,}:/i.test(s)) return whole;
         const abs = path.resolve(from, s);
         if (inside(LIBRARY, abs)) {
           const [pack, ...rest] = posix(path.relative(LIBRARY, abs)).split('/');

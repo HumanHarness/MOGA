@@ -1,6 +1,6 @@
 // Model-checks formal/frame-gesture/FrameGesture.tla with TLC (formal/tlc.mjs): who has the preview's frame and how
 // each gesture ends (studio/features/frame-gesture.ts, frame-owner.ts, camera-tool.tsx, preview.tsx, transform-box.tsx,
-// text-edit.tsx, preview-stage.ts, store.ts), once with the code's protections and once with each turned off.
+// text-edit.tsx, preview-stage.ts, store.ts; the orbit's point under the press, #1768), once with the code's protections and once with each turned off.
 import { fileURLToPath } from 'node:url';
 import { check } from '../tlc.mjs';
 
@@ -30,4 +30,7 @@ check(fileURLToPath(new URL('.', import.meta.url)), 'FrameGesture', {
   NoOwnPick: 'NoStaleDouble',
   // a drag let go before its rig came moves whichever camera films when the write lands
   NoNamedCamera: 'WriteIsOwn',
+  // #1768: an orbit's point answered after its drag ended (or out of order) is taken by the drag on now, which turns
+  // about the point another press asked for
+  NoOwnAbout: 'AboutIsOwn',
 });

@@ -21,6 +21,10 @@
 //                                                            drag began on: path [[x, y], …] as drawn from there), and where each is; with
 //                                                            `to`, every layer in it on any frame from t to to (no boxes),
 //                                                            the stage left on the frame it showed
+//   → { type: "point", x, y, t?, seq }                     ← { type: "point", seq, point: null }: the engine's stages say
+//                                                            where the scene under the point stands in the filming
+//                                                            camera's space (core/pick-under.ts pointUnder); this one has
+//                                                            no camera space
 //   → { type: "pick", x, y, hover?, seq? }                  ← { type: "pick", hover, seq?, scene, layers: [{ layer, box }] }
 //                                                              every layer under the point, topmost first
 //   → { type: "follow", picks: [{ scene, layer }] }        ← { type: "boxes", t, boxes: [{ scene, layer, box, frame? }] } now and
@@ -501,6 +505,7 @@ async function handle(m: Msg) {
     seekVideo();
     return;
   }
+  if (m.type === 'point') return reply({ type: 'point', seq: m.seq, point: null });
   // what is under a point or a region is read off the latest frame
   if (drawing && (m.type === 'pick' || m.type === 'hit' || m.type === 'near' || m.type === 'drawn')) draw();
   if (!video && ['pick', 'hit', 'near', 'drawn', 'follow'].includes(m.type)) window.MOGA?.inspectFrame();
