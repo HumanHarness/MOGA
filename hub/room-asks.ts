@@ -7,6 +7,7 @@
 // silent holder, or the lease runs out with its holder away) the ask's outcome is unknown, and only a person's confirm
 // runs it again. A lease under which nothing was done (no change landed, no tool was checked) ends as waiting.
 import type { Ask, AskState, FromRoom, Landed, Lease, LeaseWhy, Origin, ToRoom } from '../core/sync-patch.ts';
+import { ACCESS_ENDED } from '../ops/sync-kinds.ts';
 import type { Who } from './base.ts';
 import type { RoomAccess } from './room-access.ts';
 
@@ -285,7 +286,7 @@ export class RoomAsks {
         }
         if (!accepted) {
           await this.forget(ask.id);
-          return back({ t: 'error', error: 'this project is not yours' });
+          return back(ACCESS_ENDED);
         }
       }
       return [{ to: 'all', msg: this.told(queued, online(ask.home.id)) }];

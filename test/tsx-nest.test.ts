@@ -189,3 +189,35 @@ test('nest_elements on a track composition adds a track above the picked ones wh
   const lint = (await registry.run('lint', { composition: 'cut' }, ctx)) as Lint;
   assert.equal(lint.errors, 0, JSON.stringify(lint.issues));
 });
+
+test('a track named to nest_elements stands for all its clips, and its own name is free for the composition', async () => {
+  const dir = tmpProject();
+  const file = (name: string) => path.join(dir, 'compositions', `${name}.tsx`);
+  fs.mkdirSync(path.dirname(file('x')), { recursive: true });
+  const text = (id: string, start: number) => `      <Text id="${id}" text="${id}" x={640} y={600} size={40} start={${start}} duration={1} />\n`;
+  const film = `export default (
+  <Composition id="film" timeline="tracks" width={1280} height={720} fps={30} duration={8}>
+    <Track id="captions" volume={0.5}>
+${text('one', 1)}${text('two', 2)}${text('three', 5)}    </Track>
+    <Track id="empty" />
+  </Composition>
+);
+`;
+  fs.writeFileSync(file('film'), film);
+  const ctx = createContext(dir);
+  const nest = (track: string) =>
+    registry.run('nest_elements', { composition: 'film', elements: [track], name: 'captions' }, ctx) as Promise<Record<string, unknown>>;
+  await assert.rejects(nest('empty'), /nothing on it to nest/);
+  assert.equal(fs.readFileSync(file('film'), 'utf8'), film);
+  const r = await nest('captions');
+  assert.deepEqual([r.moved, r.start, r.end, r.track], [['one', 'two', 'three'], 1, 6, 'captions']);
+  assert.match(fs.readFileSync(file('captions'), 'utf8'), /<Track id="captions" volume=\{0\.5\}>/);
+  for (const name of ['film', 'captions']) {
+    const l = (await registry.run('lint', { composition: name }, ctx)) as Lint;
+    assert.deepEqual(
+      l.issues.filter((x) => x.severity === 'error'),
+      [],
+      name,
+    );
+  }
+});

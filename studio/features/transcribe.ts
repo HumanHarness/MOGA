@@ -20,7 +20,14 @@ export type TranscribeJob = Job & { input: { media: string; src: string; lang?: 
 const isTranscription = (j: Job): j is TranscribeJob => j.kind === 'transcribe' && typeof (j.input as { src?: unknown } | null)?.src === 'string';
 
 /** Each project's own jobs, the latest for each file. `batch` counts what was finished since nothing was going on. */
-const project = scopedComputed(() => ({ base: base(), jobs: signal<TranscribeJob[]>([]), gone: new Set<string>(), snapshot: 0, batch: 0 }));
+const project = scopedComputed(() => ({
+  base: base(),
+  jobs: signal<TranscribeJob[]>([]),
+  gone: new Set<string>(),
+  snapshot: 0,
+  batch: 0,
+  waits: new Map<string, (done: boolean) => void>(),
+}));
 export const nameOf = (j: TranscribeJob) => j.input.src.split('/').pop()!;
 /** Those going on, then those that failed and wait for a retry or to be put away. */
 export const transcriptions = () => {
@@ -42,6 +49,10 @@ export function heardTranscription(job: Job) {
   if (p.gone.has(job.id)) return;
   const was = p.jobs().find((j) => j.id === job.id);
   p.jobs.set(merge(p.jobs(), job));
+  if (ended(job)) {
+    p.waits.get(job.id)?.(job.status === 'done');
+    p.waits.delete(job.id);
+  }
   if (job.status !== 'done' || (was && ended(was))) return;
   p.batch++;
   // its file is marked in the library, and once the last one is in the person is told, wherever they are by then
@@ -92,6 +103,23 @@ export async function transcribeMedia(files: string[], o: { replace?: boolean } 
     if (!started) return void (files.length && tell(tr('transcribe.already')));
     if (!isOpen('assets')) tell(tr('transcribe.started', { n: started }), { label: tr('common.go_see'), run: () => openSide('assets') });
   });
+}
+
+/** Whether every file is written down, once the jobs of those that were not have ended; `waiting` is called when there
+ * are any. False when one failed or was stopped. */
+export async function written(files: string[], waiting: () => void): Promise<boolean> {
+  const w = here();
+  const p = project();
+  const going: Promise<boolean>[] = [];
+  for (const media of files) {
+    const got = await rpc('transcribe', { media, background: true }, w);
+    if (!('status' in got)) continue;
+    going.push(new Promise((done) => p.waits.set(got.id, done)));
+    // the stream may have told its end before this answer came
+    w.run(() => heardTranscription(p.jobs().find((j) => j.id === got.id) ?? got));
+  }
+  if (going.length) w.run(waiting);
+  return (await Promise.all(going)).every(Boolean);
 }
 
 export function stopTranscription(job: TranscribeJob) {
