@@ -25,7 +25,7 @@ import { runScript } from '../script.ts';
 import { fitParam } from './fit-param.ts';
 import { anchorValue } from '../../core/placement.ts';
 import { paramLayerOf } from '../../core/compiled-layers.ts';
-import { operation, rpcOperation, type In, type Operation } from '../operation.ts';
+import { rpcOperation, runInside, type In, type Operation } from '../operation.ts';
 import { TIMELINE_EDIT_OPERATIONS } from './timeline-edit.ts';
 import { TIMELINE_TRACK_OPERATIONS } from './timeline-tracks-edit.ts';
 import { TIMELINE_GROUP_OPERATIONS } from './timeline-group.ts';
@@ -163,7 +163,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
         const c = ctx.project.compiled({ composition: i.composition });
         const first = c.groups.flatMap((g) => g.layers).find((l) => l.id === ids[0]);
         const t = i.t ?? (first ? +((first.start + first.end) / 2).toFixed(3) : 0);
-        const seen = (await operation('elements_at').run(ctx, { composition: i.composition, t })) as {
+        const seen = (await runInside(ctx, 'elements_at', { composition: i.composition, t })) as {
           elements: { element: string; box: { x: number; y: number; w: number; h: number } }[];
         };
         // an entry is an element or a list that moves as one (a card and its label): its box is their joint box

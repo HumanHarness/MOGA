@@ -539,6 +539,11 @@
         "core/tool-sources.ts",
         "core/tool-console.ts",
         "core/settings-rpc.ts",
+        "core/extension-manifest.ts",
+        "core/extension-rpc.ts",
+        "ops/extensions.ts",
+        "ops/extension-access.ts",
+        "ops/extension-lease.ts",
         "core/note-rpc.ts",
         "core/example-rpc.ts",
         "core/change-rpc.ts",
@@ -568,6 +573,11 @@
           "id": "FR6.3",
           "fr": "Let people and agents create controls whose edits stay within the chosen project, selection and permission.",
           "dp": "DP6.3 Tool panels: an isolated evaluator returns only a validated control description. The host owns input and checks the panel revision and selection before a single edit."
+        },
+        {
+          "id": "FR6.4",
+          "fr": "Let a person choose what each extension may do in each project, and take it back at any time.",
+          "dp": "DP6.4 Extension access: a manifest asks for operations from a short list and the person's answer is kept per extension and project on this computer. The registry checks it before a call does anything, again under the project lock before a write, and for every operation that call runs."
         },
         {
           "id": "FR6.1",

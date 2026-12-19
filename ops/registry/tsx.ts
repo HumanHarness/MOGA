@@ -34,9 +34,10 @@ function convertText(dir: string, rel: string, element: string, to: TextConversi
 
 import { graphChange } from '../tsx-graph.ts';
 import { dependencies } from '../../core/tsx-dependencies.ts';
+import { fingerprint } from '../../core/bake-key.ts';
 function inspect(dir: string, file: string) {
   const result = readTsx(dir, file);
-  return { ...result, dependencies: dependencies(result.tree) };
+  return { ...result, dependencies: dependencies(result.tree), fingerprint: fingerprint(result.text) };
 }
 export const TSX_OPERATIONS: Operation[] = [
   CONVERT_PROJECT,
@@ -46,7 +47,7 @@ export const TSX_OPERATIONS: Operation[] = [
     name: 'read_tsx',
     fr: 'FR4',
     description:
-      "A composition written in TSX (compositions/<name>.tsx) as its tree: each element by id with its tag, its attributes as source text and its children; a <Layer>'s children are its nodes, wired by in/of/map refs. Includes dependencies (exact paths, attributes and ambiguous references), imported definitions, which lines write each element (lines) and where the graph view draws its nodes (places, from compositions/<name>.graph.json; null when it has none). With no path, the project's TSX compositions by path. Read-only.",
+      "A composition written in TSX (compositions/<name>.tsx) as its tree: each element by id with its tag, its attributes as source text and its children; a <Layer>'s children are its nodes, wired by in/of/map refs. Includes dependencies (exact paths, attributes and ambiguous references), imported definitions, which lines write each element (lines) and where the graph view draws its nodes (places, from compositions/<name>.graph.json; null when it has none) and fingerprint, which set_tsx_attrs and apply_take take as expected. With no path, the project's TSX compositions by path. Read-only.",
     input: { type: 'object', properties: { path: { type: 'string', description: 'compositions/<name>.tsx' } } },
     positional: ['path'],
     run: (ctx, i) => (i.path ? inspect(ctx.project.dir, i.path) : { compositions: tsxCompositions(ctx.project.dir) }),
@@ -117,12 +118,17 @@ export const TSX_OPERATIONS: Operation[] = [
     name: 'set_tsx_attrs',
     fr: 'FR4',
     description:
-      "Several attributes of a composition written in TSX, of one element or several, set or taken away in one write: what the parameter panel writes when several layers are picked and one shared value is moved. Each item is as set_tsx_attr takes it, applied in order; one refused refuses them all with its why, and the file is left as it was. Answers the file's new tree and text, like read_tsx.",
+      "Several attributes of a composition written in TSX, of one element or several, set or taken away in one write: what the parameter panel writes when several layers are picked and one shared value is moved. Each item is as set_tsx_attr takes it, applied in order; one refused refuses them all with its why, and the file is left as it was. With expected, refused as well when the file is no longer the one that was read. Answers the file's new tree and text, like read_tsx.",
     mutates: true,
     input: {
       type: 'object',
       required: ['path', 'sets'],
       properties: {
+        expected: {
+          type: 'string',
+          pattern: '^[a-f0-9]{16}$',
+          description: 'The fingerprint read_tsx gave for the file these values were worked out from. A file changed since aborts the edit.',
+        },
         path: { type: 'string', description: 'compositions/<name>.tsx' },
         sets: {
           type: 'array',
@@ -141,7 +147,7 @@ export const TSX_OPERATIONS: Operation[] = [
       },
     },
     positional: ['path'],
-    run: (ctx, i) => writeTsxAttrs(ctx.project.dir, i.path, i.sets as { element: string; attr: string; value: string | null }[]),
+    run: (ctx, i) => writeTsxAttrs(ctx.project.dir, i.path, i.sets as { element: string; attr: string; value: string | null }[], i.expected),
   },
   {
     name: 'edit_tsx',

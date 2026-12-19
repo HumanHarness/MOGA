@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { MOGA_VERSION } from '../core/extension-manifest.ts';
 import { compareVersions, releasesSince, whatsNew, type Release } from '../studio/changelog.ts';
 
 const read = (p: string) => JSON.parse(fs.readFileSync(new URL(p, import.meta.url), 'utf8'));
@@ -33,6 +34,7 @@ test('a first launch shows nothing; someone from before versions were kept sees 
 
 test('the running version has its changelog entry, newest first', () => {
   assert.equal(log.versions[0]?.version, app.version, 'add the version to studio/changelog.json before raising studio/nsh.json');
+  assert.equal(MOGA_VERSION, app.version, 'raise MOGA_VERSION in core/extension-manifest.ts: an extension says which versions it works with');
   for (let i = 1; i < log.versions.length; i++) assert.equal(compareVersions(log.versions[i - 1]!.version, log.versions[i]!.version), 1);
   for (const v of log.versions) {
     assert.match(v.date, /^\d{4}-\d{2}-\d{2}$/);
