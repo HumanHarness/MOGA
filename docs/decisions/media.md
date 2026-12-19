@@ -257,6 +257,15 @@ frames although a discrete GPU holds them in its own memory, until the GPU has a
 never make one. A full cache helps only the stretch it holds; longer stretches need the disk tier under
 `out/baked/engine/` (#2095).
 
+Two models check this design with TLC. `formal/play-clock` plays a film exact and in real time against a clock, with
+edits and undos between draws: a frame shown from the cache is the frame as it would draw now, a draw is kept under the
+key it started with, and an exact play never skips a frame, which it did when a frame shown from the cache was
+forgotten as the frame drawn last (fixed in 88b2bddc). `formal/play-ledger` starts and stops readers, asks for frames
+ahead, shows them and admits whole frames to the cache: what the readers and the last draws hold never goes past the
+budget, and whatever the cache holds past it it gives back. The overshoot measured on 16 tracks of 4K (2–5 %) is
+therefore not in what the model counts; what the ledger does not yet count (the cache's spare textures, pages) and
+frames whose size changes while a reader plays are where to look.
+
 ## 4. Export: the engine draws, the platform's hardware encoder writes
 
 <a id="export"></a>
