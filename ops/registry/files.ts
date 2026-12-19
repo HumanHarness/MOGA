@@ -8,10 +8,10 @@ import path from 'node:path';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { findMedia, listMedia } from '../references.ts';
 import { colourAt, idOf, MEDIA_REF, pathOf, setColour, withColour } from '../media-ids.ts';
-import { CONFIG_SPACE, configSpaceOf } from '../input-look.ts';
 import { inputSpace } from '../project-colour.ts';
+import { lookOf } from '../input-look.ts';
 import { mediaTypeOf } from '../media-meta.ts';
-import { interpretation, INTERPRETATION_IDS, INTERPRETATIONS } from '../../core/colour-interpretations.ts';
+import { CONFIG_SPACE, configSpaceOf, interpretation, INTERPRETATION_IDS, INTERPRETATIONS } from '../../core/colour-interpretations.ts';
 import { looksLog, measure } from '../../core/log-hint.ts';
 import { cameraMaker } from '../camera-metadata.ts';
 import { codesOf } from '../media-read.ts';
@@ -96,6 +96,20 @@ export const FILE_OPERATIONS: Operation[] = [
       const colour = colourAt(ctx.project.dir, at);
       const candidates = [...INTERPRETATIONS].sort((a, b) => Number(b.maker === maker) - Number(a.maker === maker)).map((x) => x.id);
       return { media: `media:${id}`, path: at, ...looksLog(measured), measured, ...(colour ? { colour } : {}), ...(maker ? { maker } : {}), candidates };
+    },
+  }),
+  rpcOperation('media_look', {
+    fr: 'FR1',
+    description:
+      "How a video or picture of the project is drawn in its colour interpretation, for a page that draws its frames itself (the web version's reference preview): key (what its stills are kept under), camera (a video is read as code values over 1023) and, for a space of the project's colour configuration, cube (a 3D LUT as .cube text from those values to linear sRGB light; a built-in interpretation's is found by its key). null when the file has none, or names a space the config no longer has. Read-only.",
+    positional: ['media'],
+    run: async (ctx, i) => {
+      const ref = String(i.media);
+      const id = MEDIA_REF.exec(ref)?.[1] ?? idOf(ctx.project.dir, ref.replace(/^media:/, ''));
+      const at = id ? pathOf(ctx.project.dir, id) : undefined;
+      if (!id || !at) throw new Error(`${ref} is not a file of this project (search kind media or reference lists them)`);
+      const look = await lookOf(ctx.project.dir, colourAt(ctx.project.dir, at));
+      return look ? { key: look.key, camera: look.camera, ...(look.cube ? { cube: look.cube } : {}) } : null;
     },
   }),
   ...COLOUR_CONFIG_OPERATIONS,

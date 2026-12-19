@@ -10,6 +10,9 @@ export type Device = { id: string; name: string };
 
 const home = () => process.env.MOGA_HOME || path.join(os.homedir(), '.moga');
 let known: Device | null = null;
+/** Whether known is kept in the MOGA home: false while it could not be saved (a full disk, a read-only home), when
+ * each process makes its own. */
+let lasting = false;
 
 /** A browser tab, not Node: Node 21 and later have a navigator too, whose userAgent is "Node.js/22". */
 const inBrowser = () => {
@@ -51,17 +54,28 @@ export function thisDevice(): Device {
     // a computer named as a browser by Node's own navigator ("Browser · macOS") gets its own name, under the same id
     if (d.id && d.name && !inBrowser() && d.name.startsWith('Browser · ')) {
       known = { id: d.id, name: nameHere() };
+      lasting = true;
       fs.writeFileSync(file, JSON.stringify(known, null, 2) + '\n');
       return known;
     }
-    if (d.id && d.name) return (known = d);
+    if (d.id && d.name) {
+      lasting = true;
+      return (known = d);
+    }
   } catch {}
   const d = { id: crypto.randomUUID(), name: nameHere() };
   try {
     fs.mkdirSync(home(), { recursive: true });
     fs.writeFileSync(file, JSON.stringify(d, null, 2) + '\n');
+    lasting = true;
   } catch {}
   return (known = d);
+}
+/** This device's id where the MOGA home keeps it, so every process here has the same; empty where it could not be
+ * saved and this process made one of its own. */
+export function lastingId(): string {
+  const d = thisDevice();
+  return lasting ? d.id : '';
 }
 
 /** A hash of what this machine or browser is (not secret, not stable across a new computer or browser): the computer's

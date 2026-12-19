@@ -1,4 +1,4 @@
-import type { Under } from '../../core/pick-under.ts';
+import type { Point3, Under } from '../../core/pick-under.ts';
 import type { Box as Region } from '../../runtime/region.ts';
 
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
@@ -8,7 +8,16 @@ export type Near = { element: string; scene: string; box: Region; gap: number; t
 /** A stage's `pick` (core/pick-under.ts `PickAnswer`): every element under the point, top first, with its box; what the
  * engine's stages say is drawn there and what holds each picked element (the DOM stage answers `layers` only). */
 export type Picked = { scene: string; layers: { layer: string; box: Region }[]; under?: Under[]; within?: Record<string, string[]> };
-export type GeometryReply = Partial<Hit> & { type: string; seq?: number; near?: Near[]; drawn?: Near[]; picked?: Picked; values?: Record<string, unknown> };
+export type GeometryReply = Partial<Hit> & {
+  type: string;
+  seq?: number;
+  near?: Near[];
+  drawn?: Near[];
+  picked?: Picked;
+  values?: Record<string, unknown>;
+  /** a `point`'s: the scene under it in the filming camera's space (core/pick-under.ts `pointUnder`) */
+  point?: Point3 | null;
+};
 
 // The Studio measures hit regions, nearby elements and drawn boxes one at a time on each stage.
 // A timeout frees the next query; the old reply can still arrive. Reset retires the page's
@@ -28,7 +37,7 @@ export function geometryQueries<T extends { type: string; seq?: number }>() {
           pending = undefined;
           resolve(result);
         };
-        const timer = setTimeout(() => finish(null), type === 'pick' ? 1500 : 3000);
+        const timer = setTimeout(() => finish(null), type === 'pick' || type === 'point' ? 1500 : 3000);
         const seq = ++sequence;
         pending = { type, seq, finish };
         try {

@@ -10,11 +10,12 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { Effect, Fiber } from 'effect';
 import { PNG } from 'pngjs';
-import { REPO, tmpProject } from './helpers.ts';
+import { tmpProject } from './helpers.ts';
 import { sessionStills } from '../ops/engine-session.ts';
 import { engineStills } from '../ops/engine-draw.ts';
+import { engineBinary } from '../ops/engine-render.ts';
 
-const real = process.env.MOGA_GPU ?? path.join(REPO, 'engine/target/release/moga-gpu');
+const real = engineBinary();
 const skip = !fs.existsSync(real) && 'moga-gpu is not built';
 
 const film = `export default (
@@ -34,9 +35,17 @@ function project(source = film) {
 }
 const out = () => fs.mkdtempSync(path.join(os.tmpdir(), 'session-'));
 const read = (file: string) => PNG.sync.read(fs.readFileSync(file));
+/** Every process of this computer, a line each: its pid and its command line. */
+const processes = () =>
+  process.platform === 'win32'
+    ? execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }'], {
+        encoding: 'utf8',
+        windowsHide: true,
+      })
+    : execFileSync('ps', ['-eo', 'pid=,args='], { encoding: 'utf8' });
 /** The pids of the moga-gpu --serve processes started for `dir`. */
 const serving = (dir: string) =>
-  execFileSync('ps', ['-eo', 'pid=,args='], { encoding: 'utf8' })
+  processes()
     .split('\n')
     .filter((l) => l.includes('--serve') && l.includes(`--media ${path.resolve(dir)}`))
     .map((l) => Number(l.trim().split(/\s+/)[0]));
@@ -89,6 +98,8 @@ test('a still stopped part way leaves the next one its own answers, and an ended
   assert.equal(read(s!.file).width, 160, 'the answer read is the one asked');
 
   for (const pid of serving(dir)) process.kill(pid, 'SIGKILL');
+  // gone, and this process told so: Windows takes longer over it than 100 ms
+  for (const until = Date.now() + 20_000; serving(dir).length && Date.now() < until;) await new Promise((r) => setTimeout(r, 50));
   await new Promise((r) => setTimeout(r, 100));
   const [t] = (await Effect.runPromise(sessionStills(dir, 'compositions/film.tsx', [30], { outDir: out() })))!;
   assert.equal(read(t!.file).width, 320);

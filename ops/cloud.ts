@@ -153,7 +153,7 @@ const needAccount = (what: string) => {
 /** What an upload leaves out, by path relative to the project. */
 export function leftOut(rel: string, folder = false): boolean {
   const s = rel.split('/');
-  if (s[0] === 'out' || s.includes('.build') || rel === 'history/written' || rel === 'library/waiting.json') return true;
+  if (s[0] === 'out' || s[0] === '.moga' || s.includes('.build') || rel === 'history/written' || rel === 'library/waiting.json') return true;
   if (!folder && (rel.endsWith('.partial') || rel.endsWith('.moga-tmp') || (s[0] === 'chats' && !rel.endsWith('.json')))) return true;
   if (s[0] === 'fonts' || s[0] === 'pages' || s[0] === 'styles')
     return folder ? s.some((part) => part.startsWith('.') || part === 'node_modules') : !projectSource(rel);

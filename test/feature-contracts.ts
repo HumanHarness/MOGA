@@ -47,6 +47,16 @@ export const contracts = {
     model: 'formal/tsx/Tsx',
     monkey: 'tsx-sync-monkey',
   },
+  frame: {
+    ...room,
+    keep: 'The composition, the moment and the camera its own drag read, and a field open on the frame until it closes.',
+    overwrite: 'One gesture has the frame. A late answer or a write coming back never replaces a newer gesture. A stale transform base is refused.',
+    undo: 'One gesture is one change. Escape, the responder taken away or a read-only copy let go without writing.',
+    recovery: 'Another tab writes what was drawn into the composition it began on. Undo takes it back.',
+    journey: 'depth-space',
+    model: 'formal/frame-gesture/FrameGesture',
+    monkey: 'frame-gesture',
+  },
   refactor: {
     ...room,
     keep: 'An independent attribute edit on a surviving, explicitly relocated subtree.',
@@ -119,12 +129,13 @@ export const contracts = {
     ...room,
     keep: 'Distinct requests, turns and their chat identity.',
     overwrite: 'A late reply must not restart a cancelled turn.',
-    retry: 'Use the same request id. Check prior tool results before reissuing work after a crash.',
-    offline: 'Keep chat edits on their copy. Verify the home device before handing a request back.',
+    retry: 'Use the same request id as the message id. A lease lost after a tool ran or a change landed leaves the outcome unknown until a person confirms it.',
+    offline: 'Keep chat edits on their copy. Hand back only an untaken request; a taken one finishes on its home or becomes unknown.',
+    permission: 'Recheck the asker membership and edit seat, the home seat and the lease before the run and each tool. Fence results under a lease that ended.',
     undo: 'An edit may be reversed locally. That does not cancel the running agent.',
-    recovery: 'Inspect the conversation and its commits before resuming interrupted work.',
+    recovery: 'Inspect the conversation and the commits under the lease, then confirm it (chat_send confirm) or give it up (stop_chat).',
     journey: 'agent-conversation',
-    model: 'formal/agent/Handoff',
+    model: 'formal/agent/Takeover',
     monkey: 'live-agent-monkey',
   },
   save: {
@@ -230,16 +241,18 @@ export const reviewed = {
     ].join(' '),
     both: 'fetch_media relink_media import_file',
   },
+  // a gesture on the preview's frame writes one of these when the hand lets go (#1801); an agent moves the camera too
+  frame: { both: 'move_camera', person: 'transform_elements' },
   // an agent edits the composition's file (issue #1856): the element-by-element edits are the person's, in the Studio
   refactor: { both: 'convert_text', person: 'convert_path edit_tsx move_element' },
   structure: {
-    both: 'nest_elements move_camera look_at split_element slip_elements separate_audio bake_control cut',
+    both: 'nest_elements look_at split_element slip_elements separate_audio bake_control cut',
     person: [
       'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps separate_compositions',
       'put_composition new_composition set_format set_label add_adjustment add_sound add_camera add_null',
       'link_value set_parent set_speed freeze_frame trim_elements move_elements delete_elements set_layers',
       'set_track add_track move_track delete_track group_elements ungroup_elements set_group paste_elements',
-      'add_elements transform_elements delete_composition apply_preset apply_tool_console',
+      'add_elements delete_composition apply_preset apply_tool_console',
       'apply_tool_gesture place_nodes nest_composition use_template bake_expression expression_bake_target',
     ].join(' '),
   },
@@ -296,7 +309,7 @@ export const reviewed = {
 // The access checks also cover this finite list. It cannot exempt a project writer.
 export const prior = {
   person: [
-    'pin export_html export_item downloads show_in_studio market_preview curve_presets list_branches lookup',
+    'pin export_html export_item downloads market_preview curve_presets list_branches lookup',
     'list_feedback_tags features cases distill check_lint_rule media_credits source_uses missing_media taste',
     'tool_panel motion profile compare cut_still proxy_demand export_project pack_project open_project',
     'chat_context wait_assignments list_assignments read_assignment pending_changes upload_part list_fonts',
@@ -319,11 +332,11 @@ export const prior = {
     'reference_frame list_assets get_asset list_compositions get_composition list_tokens folder_bundle',
     'package_tags list_packages list_styles list_motion used_in read_item read_tsx list_presets',
     'performance_keys tool_console_target tool_gesture_target browse list_templates get_template elements_at',
-    'still sheet preview inspect_colour_config convert_colour project_colour colour_views set_monitor_view',
+    'still sheet preview inspect_colour_config convert_colour project_colour colour_views set_monitor_view media_look',
   ].join(' '),
   both: [
     'render link history trail media_state read_document element_params timeline search find_silence',
-    'control_bake_target camera_rig lint export_frame look',
+    'control_bake_target camera_rig lint export_frame look show_in_studio studio_map',
   ].join(' '),
   external: 'new_project jobs cancel info list_projects',
 } satisfies Access;
