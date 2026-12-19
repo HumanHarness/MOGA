@@ -462,6 +462,14 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/settings-rpc.ts`
   - `core/extension-manifest.ts`
   - `core/extension-rpc.ts`
+  - `core/panel-sdk.ts`
+  - `core/panel-jsx.ts`
+  - `core/panel-guest.ts`
+  - `core/panel-view.ts`
+  - `core/panel-binding.ts`
+  - `core/panel-take.ts`
+  - `core/panel-rpc.ts`
+  - `ops/panel/`
   - `ops/extensions.ts`
   - `ops/extension-access.ts`
   - `ops/extension-lease.ts`
@@ -491,6 +499,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
     DP6.3 Tool panels: an isolated evaluator returns only a validated control description. The host owns input and checks the panel revision and selection before a single edit.
   - **FR6.4** Let a person choose what each extension may do in each project, and take it back at any time.
     DP6.4 Extension access: a manifest asks for operations from a short list and the person's answer is kept per extension and project on this computer. The registry checks it before a call does anything, again under the project lock before a write, and for every operation that call runs.
+  - **FR6.5** Let an extension draw a control and turn a person's gesture into motion, without its code reaching the computer, the project or MOGA's own process.
+    DP6.5 Panel runtime: each open panel runs in its own process with no rights, inside an interpreter with a memory and time limit. It answers a description and numbers. The host checks them, keeps the recorded take, and writes one edit on the attributes the person bound.
   - **FR6.1** Let an agent find what bears on a change, read only what matters, and show a person what each change was based on.
     DP6.1 References: one address for each thing an agent can read (a rule, the taste, a piece of feedback, an earlier change, an asset…), found in brief (a title and one line) by search and opened in full by lookup; the ones a change followed are named on it, kept with its commit and shown beside its review.
   - **FR6.2** Let several people or agents change the same project independently from one recorded starting point and revisit any earlier result.

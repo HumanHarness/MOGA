@@ -512,6 +512,20 @@
       "keywords": ["OCIO", "色彩", "显示器"]
     },
     {
+      "id": "extension-panel",
+      "panel": null,
+      "en": {
+        "title": "Extension panels",
+        "what": "Experimental, and shown only where extensions are turned on: an installed extension's own panel. Put the last recorded gesture on other values, clear the recording, or open a panel again after it stopped."
+      },
+      "zh": {
+        "title": "扩展面板",
+        "what": "实验功能，开启扩展后才会出现：已安装扩展自带的面板。可以把上次录制的手势换到别的数值上、清除录制，或在面板停止后重新打开。"
+      },
+      "controls": ["extension-remap", "extension-forget", "extension-reopen"],
+      "keywords": ["插件", "plugin", "extension"]
+    },
+    {
       "id": "graph-edit",
       "panel": "graph",
       "en": {
@@ -4683,6 +4697,51 @@
         "zh": "导出"
       },
       "file": "studio/features/export.tsx"
+    },
+    {
+      "id": "extension-forget",
+      "panel": null,
+      "kind": "Button",
+      "label": {
+        "en": "Clear take",
+        "zh": "清除录制"
+      },
+      "file": "studio/features/extension-panel.tsx",
+      "features": ["extension-panel"]
+    },
+    {
+      "id": "extension-panel",
+      "panel": null,
+      "kind": "View",
+      "file": "studio/features/extension-panel.tsx"
+    },
+    {
+      "id": "extension-parameters",
+      "panel": null,
+      "kind": "View",
+      "file": "studio/features/extension-panel.tsx"
+    },
+    {
+      "id": "extension-remap",
+      "panel": null,
+      "kind": "Button",
+      "label": {
+        "en": "Map last take again",
+        "zh": "重新映射上次录制"
+      },
+      "file": "studio/features/extension-panel.tsx",
+      "features": ["extension-panel"]
+    },
+    {
+      "id": "extension-reopen",
+      "panel": null,
+      "kind": "Button",
+      "label": {
+        "en": "Open again",
+        "zh": "重新打开"
+      },
+      "file": "studio/features/extension-panel.tsx",
+      "features": ["extension-panel"]
     },
     {
       "id": "feedback-closed",
