@@ -67,6 +67,11 @@ takes (`industrialLists`).
 - `footage/`: `footage-shot`, its six shots as the stage's GLSL in `<Shader>`s. Their hashes are `fract(sin(x) * k)`
   of large x, which GPUs round differently, so leaf-shadows, water-caustics and bokeh-night scatter their leaves,
   ripples and lights elsewhere than the stage's WebGL does (glass-blobs, chrome-rings and paper-light match).
+- `transitions/`: `wipe-panels`, `light-sweep`, `whip-blur`, `tile-dissolve`, `shape-reveal`, `ink-reveal`. The stage's
+  backdrop filters are `<Grade>`s holding the shape they grade, in a group that does not clip (a clipped group is drawn
+  on its own, so a grade inside it sees nothing behind). `shape-reveal` and `ink-reveal` are written by their
+  `generate/` scripts (the shapes' outlines from the stage's `radiusAt`; the drops as uniform arrays). Motion blur is the
+  engine's 180° shutter, since `motionBlur` takes a fixed number.
 - The stage CSS of these packs sets `font-variant-numeric: tabular-nums`, so their texts are `tabular`; the stage
   measures text for layout on a canvas, without letter spacing or tabular figures, and the ports measure hidden copies
   set the same way.

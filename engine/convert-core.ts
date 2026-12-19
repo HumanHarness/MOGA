@@ -1952,6 +1952,8 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     'list-reveal': { start: 'delay' },
     'chapter-card': { start: 'delay' },
     'arrow-note': { start: 'delay' },
+    'tile-dissolve': { x: 'fromX', y: 'fromY' },
+    'shape-reveal': { x: 'fromX', y: 'fromY' },
     'marker-text': { start: 'delay' },
     'step-flow': { start: 'delay' },
     'ring-stat': { start: 'delay', value: 'amount' },
