@@ -85,6 +85,17 @@ export const timelineEditInputs = {
       ...editFields,
       by: { type: 'integer', description: 'Frames to move them by, signed: later (+) or earlier (-); their keyframes go with them' },
       track: { type: 'string', description: 'Track compositions only: the track they go to (its id)' },
+      new_track: {
+        type: 'integer',
+        minimum: 0,
+        description:
+          "Track compositions only, instead of track: a new empty track at that place, counted from the bottom as add_track's at (0 under every track, the number of tracks on top), added in the same change and taking them",
+      },
+      ripple: {
+        type: 'boolean',
+        description:
+          'Track compositions (TSX), one element moved onto another track: what came after it on the track it leaves, and on the tracks that sync, moves earlier by its length, closing the gap it leaves (the magnetic main track)',
+      },
       row: {
         type: 'string',
         description: 'Layer compositions, one element: the element whose row it goes into (drawn above it when moved up, below it when moved down)',
@@ -274,6 +285,12 @@ export const timelineEditInputs = {
       track: {
         type: 'string',
         description: 'Track compositions: the track they go on (default the top unlocked one); up to a free one when it is taken, unless overwrite or insert',
+      },
+      new_track: {
+        type: 'integer',
+        minimum: 0,
+        description:
+          "Track compositions, instead of track: they go on a new track added at that place in the same change, counted from the bottom as add_track's at; with layout stack, one new track each, the first lowest",
       },
       overwrite: {
         type: 'boolean',
@@ -571,7 +588,7 @@ export type TimelineEditResults = {
   close_gaps: { moved: TimedElement[] };
   split_element: { elements: TimedElement[]; added: string };
   delete_elements: { elements: string[]; moved?: TimedElement[] };
-  move_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };
+  move_elements: { elements: TimedElement[]; tracks?: string[]; removed?: string[]; moved?: TimedElement[] };
   move_keyframes: { keys: number };
   paste_keyframes: { keys: number };
   delete_keyframes: { keys: number };

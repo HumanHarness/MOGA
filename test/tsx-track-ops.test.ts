@@ -293,6 +293,84 @@ test('add_elements lands on a track: up to a free one, or inserting', async () =
   p.kept();
 });
 
+test('a clip moved onto a new track: the track added at that place and the move, one change and one undo (issue 2166)', async () => {
+  const p = project();
+  const before = p.read();
+  const out = (await p.run('move_elements', { elements: ['t1'], by: 0, new_track: 1 })) as { tracks: string[] };
+  assert.equal(out.tracks.length, 1);
+  const id = out.tracks[0]!;
+  // between main and titles, counted from the bottom
+  assert.deepEqual(
+    lanes(parseTsx(p.read())).map((l) => l.id),
+    ['main', id, 'titles', 'music', 'voice'],
+  );
+  assert.deepEqual(p.where().t1, [id, 5, 7]);
+  // titles is left empty and kept
+  assert.deepEqual(p.order('titles'), []);
+  p.kept();
+  await p.run('undo', {});
+  assert.equal(p.read(), before);
+  // on top of every track
+  await p.run('move_elements', { elements: ['vo'], by: 30, new_track: 4 });
+  assert.equal(lanes(parseTsx(p.read())).at(-1)!.clips[0]!.id, 'vo');
+  assert.deepEqual(p.where().vo.slice(1), [7, 9]);
+  await p.refused('move_elements', { elements: ['a'], by: 0, new_track: 1, track: 'titles' }, /one of them/);
+  await p.refused('move_elements', { elements: ['a'], by: 0, new_track: 9 }, /not a place/);
+});
+
+test('a clip moved off the main track with ripple closes the gap it leaves there and on the tracks that sync (issue 2166)', async () => {
+  const p = project();
+  await p.run('move_elements', { elements: ['b'], by: 0, new_track: 1, ripple: true });
+  const w = p.where();
+  // b (4 to 8) left main: c comes back 4 s; vo starts inside b's stretch and stays, and titles (sync off) does not move
+  assert.deepEqual(
+    [w.a, w.c, w.vo, w.t1],
+    [
+      ['main', 0, 4],
+      ['main', 4, 6],
+      ['voice', 6, 8],
+      ['titles', 5, 7],
+    ],
+  );
+  assert.deepEqual(w.b.slice(1), [4, 8]);
+  p.kept();
+  // a ripple on a move within its own track changes nothing more
+  await p.run('move_elements', { elements: ['c'], by: 30, ripple: true });
+  assert.deepEqual(p.where().c, ['main', 5, 7]);
+});
+
+test('add_elements onto a new track, and with stack one new track each (issue 2166)', async () => {
+  const p = project();
+  const one = (await p.run('add_elements', { items: [{ kind: 'shape' }, { kind: 'text' }], start: 1, end: 2, new_track: 0 })) as {
+    elements: { element: string }[];
+    tracks: string[];
+  };
+  assert.equal(one.tracks.length, 1);
+  assert.equal(lanes(parseTsx(p.read()))[0]!.id, one.tracks[0]);
+  assert.deepEqual(
+    one.elements.map((e) => p.where()[e.element]),
+    [
+      [one.tracks[0], 1, 2],
+      [one.tracks[0], 2, 3],
+    ],
+  );
+  const many = (await p.run('add_elements', { items: [{ kind: 'shape' }, { kind: 'text' }], start: 1, end: 2, layout: 'stack', new_track: 2 })) as {
+    elements: { element: string }[];
+    tracks: string[];
+  };
+  assert.equal(many.tracks.length, 2);
+  const ids = lanes(parseTsx(p.read())).map((l) => l.id);
+  assert.deepEqual(ids.slice(2, 4), many.tracks);
+  assert.deepEqual(
+    many.elements.map((e) => p.where()[e.element]),
+    [
+      [many.tracks[0], 1, 2],
+      [many.tracks[1], 1, 2],
+    ],
+  );
+  p.kept();
+});
+
 test('paste_elements onto a track: refused over another, up to a free track, or inserting', async () => {
   const p = project();
   await p.refused('paste_elements', { elements: ['c'], at: 0 }, /would overlap/);

@@ -390,6 +390,7 @@ test/timeline-edit.test.ts
 test/timeline-group.test.ts
 test/timeline-land.test.ts
 test/timeline-move.test.ts
+test/timeline-new-track.test.ts
 test/timeline-paste.test.ts
 test/timeline-slip.test.ts
 test/timeline-snap.test.ts
