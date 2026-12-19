@@ -1,7 +1,7 @@
 // The rail's cloud and its panel while the room has not confirmed this copy's changes (#2051), light and dark, 简体中文,
 // from a set status (no server): a change sent with no answer yet (待确认), files saved here and not sent (待上传),
 // offline with both, and media waiting for an encrypted project's key (待解锁). Never 已同步 until the room has every change. And the room's refusal, worded with the next step,
-// with the files it left here named.
+// with the files it left here named, and 重新连接 with when it comes back by itself.
 // nsh test --target web test/cloud-waiting-shots.test.tsx
 import { expect, open, test } from 'nsh/test';
 
@@ -43,6 +43,9 @@ for (const [name, liveSync] of Object.entries(states) as [keyof typeof states, o
       if (name === 'locked') expect(app.shows('text:等待加密密钥')).toBe(true);
       // the room's refusal in the person's language, with what to do next, never its English
       if (name === 'access') expect(app.texts().some((t) => t.includes('not yours'))).toBe(false);
+      // turned away for access: it asks again by itself, and 重新连接 asks now (#2042, a member added back)
+      expect(app.shows('id:cloud-reconnect')).toBe(name === 'access' || name === 'refused');
+      if (name === 'access' || name === 'refused') expect(app.texts().some((t) => t.includes('10 分钟内会自动恢复同步'))).toBe(true);
     }, 60000);
 
 // An undo the room skipped, since another device had changed the value since (#2051): said as such, naming the element

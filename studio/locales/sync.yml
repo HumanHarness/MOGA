@@ -20,6 +20,16 @@ sync.reconnect:
   fr: 'Reconnecter'
   de: 'Neu verbinden'
   pt: 'Reconectar'
+sync.access_again:
+  en: 'Added back? Sync starts again by itself within 10 minutes, or reconnect now.'
+  zh: '已被重新加入？10 分钟内会自动恢复同步，也可以现在重新连接。'
+  zh-Hant: '已被重新加入？10 分鐘內會自動恢復同步，也可以現在重新連線。'
+  ja: '再び追加されましたか？10 分以内に自動で同期が再開します。今すぐ再接続することもできます。'
+  ko: '다시 추가되었나요? 10분 안에 자동으로 동기화가 다시 시작되며, 지금 다시 연결할 수도 있습니다.'
+  es: '¿Te volvieron a añadir? La sincronización se reanuda sola en menos de 10 minutos, o reconecta ahora.'
+  fr: 'Ajouté à nouveau ? La synchronisation reprend d’elle-même en moins de 10 minutes, ou reconnectez-vous maintenant.'
+  de: 'Wieder hinzugefügt? Die Synchronisierung startet innerhalb von 10 Minuten von selbst, oder verbinde jetzt neu.'
+  pt: 'Foi adicionado de novo? A sincronização volta sozinha em até 10 minutos, ou reconecte agora.'
 sync.paused_body:
   en: 'Offline for a while, so MOGA stopped trying. Your changes are kept here; reconnect to sync them.'
   zh: '离线时间较长，已停止自动重连。改动都保存在这里，重新连接后会同步。'
