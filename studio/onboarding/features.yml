@@ -53,6 +53,15 @@ features:
     en: { title: "Answer the agent's questions", what: 'When the agent asks or needs permission, answer, allow, refuse or let it decide.' }
     zh: { title: '回答 Agent 的提问', what: 'Agent 提问或请求许可时，在这里回答、允许、拒绝，或者让它自己决定。' }
     controls: [question-answer, ask-send, ask-skip, ask-allow, ask-deny]
+  - id: chat-unconfirmed
+    panel: chat
+    en:
+      {
+        title: 'A message nobody could confirm',
+        what: 'When the computer running a message stopped partway, read what it changed, then run it again or give it up.',
+      }
+    zh: { title: '没能确认的消息', what: '执行消息的电脑中途停了时，先看它改了什么，再选择重新执行或放弃。' }
+    controls: [ask-confirm, ask-abandon]
   - id: chat-changes
     panel: chat
     en: { title: 'What a reply changed', what: "See a reply's changes before and after on the film, take a message back, quote one into the composer." }
@@ -188,6 +197,12 @@ features:
     en: { title: 'Follow the agent', what: 'Let the preview follow what the agent works on.' }
     zh: { title: '跟随 Agent', what: '让预览跟着 Agent 正在改的地方走。' }
     controls: [follow-toggle]
+  - id: preview-monitor-view
+    panel: preview
+    en: { title: 'Monitor view', what: "Choose which display and view of the project's colour configuration this computer's preview shows." }
+    zh: { title: '监看视图', what: '选择这台电脑的预览用工程色彩配置里的哪个显示设备和视图。' }
+    controls: [preview-view-pick, preview-view-lost]
+    keywords: [OCIO, 色彩, 显示器]
 
   - id: graph-edit
     panel: graph
@@ -282,3 +297,21 @@ features:
     en: { title: 'Project settings', what: "The project's name and description." }
     zh: { title: '工程设置', what: '工程的名字和简介。' }
     controls: [project-settings, project-settings-name]
+  - id: project-colour
+    en:
+      {
+        title: 'Colour management',
+        what: "In project settings, use MOGA's own colour management or an OpenColorIO config, its working space, and the view deliveries go through.",
+      }
+    zh: { title: '色彩管理', what: '在工程设置里选择 MOGA 自带的色彩管理或 OpenColorIO 配置、工作色彩空间，以及交付用的视图。' }
+    controls:
+      [
+        project-colour-mode,
+        project-colour-choose,
+        project-colour-path,
+        project-colour-use,
+        project-colour-reset,
+        project-colour-working,
+        project-colour-delivery,
+      ]
+    keywords: [OCIO, ACES, 色彩空间, 交付视图]
