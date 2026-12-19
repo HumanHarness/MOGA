@@ -2245,6 +2245,7 @@ impl Painter {
                 warp: None,
                 filter: None,
                 displace: [0.0; 2],
+                cached: None,
             });
         }
         for line in layout.lines() {
@@ -3532,7 +3533,8 @@ mod outline_tests {
             prims
                 .ops
                 .iter()
-                .filter(|o| matches!(o, Op::Push { .. }))
+                // the layer a steady text is kept in (#2228) is not one the outline asks for
+                .filter(|o| matches!(o, Op::Push { cached: None, .. }))
                 .count(),
         )
     }

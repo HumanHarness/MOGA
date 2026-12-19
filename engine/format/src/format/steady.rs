@@ -564,7 +564,7 @@ mod tests {
             &steady(&one.items)[0].1,
             &steady(&after.items)[0].1
         ));
-        ROOM.with(|r| r.set((None, 0)));
         super::forget();
+        ROOM.with(|r| r.set((None, 0)));
     }
 }
