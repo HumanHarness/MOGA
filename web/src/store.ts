@@ -13,7 +13,7 @@ import { log } from '../../core/log.ts';
 import { exclusiveDir } from '../../ops/history.ts';
 import { agreed, alone, hear, merge, merges, ownOnly, remember, tell } from './tabs.ts';
 import { Local } from './local-copy.ts';
-import { removedFolders, SENTINEL, Sentinel, standIns, type Seen } from './storage-loss.ts';
+import { removedFolders, SENTINEL, Sentinel, standIns, startAlone, type Seen } from './storage-loss.ts';
 import { liveEvict } from '../../ops/live-sync.ts';
 import { closeProject, idOf } from '../../ops/projects.ts';
 
@@ -230,6 +230,16 @@ export async function boot(kept?: string | null): Promise<{ fresh: boolean }> {
     local.writing(false);
     return { fresh: true };
   }
+  // read, and the generation written, alone among the origin's tabs, as each mirror is (storage-loss.ts startAlone)
+  const any = await startAlone(alone, sentinel, () => readStart(root, kept), () => keepSentinel(root, 'start'));
+  local.writing(false);
+  // the start is done once moga.ts start has made its own writes (local.started)
+  return { fresh: !any };
+}
+
+/** Reads the tab's folder at the start: the generation, each project's moga.json, the MOGA home; whether storage holds
+ * the start project. */
+async function readStart(root: FileSystemDirectoryHandle, kept: string | null | undefined): Promise<boolean> {
   let any = false;
   // the start project's moga.json, read now: a folder with files but without it (its write never finished, or it went
   // while the project's other files stayed) is still the start project, given a moga.json again, never a start that
@@ -268,10 +278,7 @@ export async function boot(kept?: string | null): Promise<{ fresh: boolean }> {
     if (any) log('warn', 'web.project.no-meta', { data: { dir: 'project' } });
     await seed(root);
   }
-  if (!sentinel.gen) await keepSentinel(root, 'start');
-  local.writing(false);
-  // the start is done once moga.ts start has made its own writes (local.started)
-  return { fresh: !any };
+  return any;
 }
 
 /** Makes sure the mirror's own file holds a generation this tab knows; a new one is told to the other tabs, which

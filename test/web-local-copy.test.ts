@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Local } from '../web/src/local-copy.ts';
-import { removedFolders, SENTINEL, Sentinel, standIns } from '../web/src/storage-loss.ts';
+import { removedFolders, SENTINEL, Sentinel, standIns, startAlone } from '../web/src/storage-loss.ts';
 import { KEPT_KEY, leaveGuard } from '../web/src/leave-guard.ts';
 
 /** A fake OPFS folder: folders and files by name, every entry and byte counted against one quota. */
@@ -255,6 +255,41 @@ test('a tab that writes its memory over another tab’s fresh start writes a new
   // and so does the tab that started afresh: its empty start was written over
   assert.equal(await c.look(root), 'repaired');
   assert.equal(await a.look(root), 'kept');
+});
+
+test('two tabs starting at once on storage with no generation take one, as the start reads and writes it alone', async () => {
+  /** One tab's start: reads the generation storage holds, then writes one when there is none. */
+  const start = (root: FileSystemDirectoryHandle, lock: <T>(fn: () => Promise<T>) => Promise<T>) => {
+    const s = tab();
+    const read = async () => {
+      const f = (root as unknown as FakeDir).entries.get(SENTINEL) as FakeFile | undefined;
+      await new Promise((r) => setTimeout(r, 1));
+      s.gen = f ? new TextDecoder().decode(f.bytes) || null : null;
+    };
+    // a write takes a while, as storage's does
+    const slow = async (data: Uint8Array) => {
+      await new Promise((r) => setTimeout(r, 1));
+      await writer(root)(data);
+    };
+    return startAlone(lock, s, read, async () => void (await s.keep(root, 'start', slow))).then(() => s);
+  };
+  // without the origin's lock both read none and write two generations: each takes the other's for storage emptied
+  const loose = (await folder()).root;
+  const [x, y] = await Promise.all([start(loose, (fn) => fn()), start(loose, (fn) => fn())]);
+  assert.notEqual(x.gen, y.gen, 'the race the lock is for');
+  // the origin's lock (navigator.locks in tabs.ts alone): one at a time
+  let queue: Promise<unknown> = Promise.resolve();
+  const alone = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = queue.then(fn);
+    queue = run.catch(() => {});
+    return run;
+  };
+  const root = (await folder()).root;
+  const [a, b] = await Promise.all([start(root, alone), start(root, alone)]);
+  assert.ok(a.gen);
+  assert.equal(a.gen, b.gen);
+  assert.equal(await a.look(root), 'kept');
+  assert.equal(await b.look(root), 'kept');
 });
 
 test('storage full at the start (no generation written): a file storage held, gone, is an emptied storage', async () => {
