@@ -143,6 +143,227 @@ fn cdl_sat(p: vec3<f32>, saturation: f32) -> vec3<f32> {
   return luma + saturation * (p - luma);
 }
 
+// a curve's constant i, from the texel `k` its constants start at
+fn curve_k(k: u32, i: u32) -> f32 {
+  return program_at(k + i / 4u)[i % 4u];
+}
+
+// `std::min(a, b)`: `a` when `b` is NaN
+fn ocio_min1(a: f32, b: f32) -> f32 {
+  return select(a, b, b < a);
+}
+
+fn ocio_max1(a: f32, b: f32) -> f32 {
+  return select(a, b, a < b);
+}
+
+// |m| with the sign bit of s, as copysign(m, s)
+fn copysign1(m: f32, s: f32) -> f32 {
+  return select(abs(m), -abs(m), (bitcast<u32>(s) & 0x80000000u) != 0u);
+}
+
+fn pow10(y: f32) -> f32 {
+  return exp2(y * 3.321928094887362);
+}
+
+fn log10_(x: f32) -> f32 {
+  return log2(x) * 0.3010299956639812;
+}
+
+// a built-in curve's formula (engine/format/src/ocio/fixed.rs Curve::formula), its constants from texel k
+fn curve_formula(curve: u32, inverse_in: bool, v: f32, k: u32) -> f32 {
+  var id = curve;
+  var inverse = inverse_in;
+  // PQ's and HLG's decoding tables are their encoding formulas read the other way
+  if (id == 1u || id == 3u) {
+    id = id - 1u;
+    inverse = !inverse;
+  }
+  switch id {
+    case 0u: {
+      let m1 = curve_k(k, 0u);
+      let m2 = curve_k(k, 1u);
+      let c1 = curve_k(k, 2u);
+      let c2 = curve_k(k, 3u);
+      let c3 = curve_k(k, 4u);
+      if (!inverse) {
+        let y = ocio_pow(vec3(abs(v) * 0.01), vec3(m1)).x;
+        return copysign1(ocio_pow(vec3(ocio_max1(0.0, (c1 + c2 * y) / (1.0 + c3 * y))), vec3(m2)).x, v);
+      }
+      let x = ocio_pow(vec3(abs(v)), vec3(1.0 / m2)).x;
+      // past what PQ decodes the quotient is negative: 0 here, NaN on the CPU, and the table holds 0 for either
+      let q = ocio_max1(0.0, x - c1) / (c2 - c3 * x);
+      return copysign1(ocio_pow(vec3(q), vec3(1.0 / m1)).x * 100.0, v);
+    }
+    case 2u: {
+      let a = curve_k(k, 0u);
+      let b = curve_k(k, 1u);
+      let c = curve_k(k, 2u);
+      let brk = curve_k(k, 3u);
+      let e = abs(v);
+      if (!inverse) {
+        return copysign1(select(a * log(e - b) + c, sqrt(e), e < brk), v);
+      }
+      return copysign1(select(b + exp((e - c) / a), e * e, e < 0.5), v);
+    }
+    case 4u: {
+      let brk = curve_k(k, 0u);
+      let s = curve_k(k, 1u);
+      let lin = curve_k(k, 2u);
+      if (!inverse) {
+        let x = ocio_clamp1(v, 0.0, 1.0);
+        return select((pow10((x - brk) / s) - 1.0) / lin, -(pow10((brk - x) / s) - 1.0) / lin, x < brk) * 0.9;
+      }
+      let y = v / 0.9;
+      return ocio_clamp1(select(brk + s * log10_(lin * y + 1.0), brk - s * log10_(1.0 - lin * y), y < 0.0), 0.0, 1.0);
+    }
+    case 5u: {
+      let lo = curve_k(k, 0u);
+      let hi = curve_k(k, 1u);
+      let toe = curve_k(k, 2u);
+      let s = curve_k(k, 3u);
+      let lin = curve_k(k, 4u);
+      let off = curve_k(k, 5u);
+      let slope = curve_k(k, 6u);
+      let shoulder = curve_k(k, 7u);
+      if (!inverse) {
+        let x = ocio_clamp1(v, 0.0, 1.0);
+        var out = (pow10((x - shoulder) / s) - 1.0) / lin;
+        if (x < lo) {
+          out = -(pow10((toe - x) / s) - 1.0) / lin;
+        } else if (x <= hi) {
+          out = (x - off) / slope;
+        }
+        return out * 0.9;
+      }
+      let y = v / 0.9;
+      var x = shoulder + s * log10_(lin * y + 1.0);
+      if (y < (lo - off) / slope) {
+        x = toe - s * log10_(1.0 - lin * y);
+      } else if (y <= (hi - off) / slope) {
+        x = y * slope + off;
+      }
+      return ocio_clamp1(x, 0.0, 1.0);
+    }
+    case 6u: {
+      let r0 = curve_k(k, 0u);
+      let rt = curve_k(k, 1u);
+      let c = curve_k(k, 2u);
+      let beta = curve_k(k, 3u);
+      let gamma = curve_k(k, 4u);
+      let delta = curve_k(k, 5u);
+      if (!inverse) {
+        let pt = c * (rt - r0) * (rt - r0);
+        if (v >= pt) {
+          return exp2((v - delta) / gamma) - beta;
+        }
+        return select(r0, sqrt(v / c) + r0, v >= 0.0);
+      }
+      if (v >= rt) {
+        return gamma * log2(v + beta) + delta;
+      }
+      return select(0.0, c * (v - r0) * (v - r0), v >= r0);
+    }
+    case 7u: {
+      let lo = curve_k(k, 0u);
+      let hi = curve_k(k, 1u);
+      if (!inverse) {
+        let x = ocio_clamp1(v, 0.0, 1.0) * (hi - lo) + lo;
+        let e = exp2(x * 17.52 - 9.72);
+        return select(e, (e - exp2(-16.0)) * 2.0, x < (9.72 - 15.0) / 17.52);
+      }
+      let x = select((log2(v) + 9.72) / 17.52, (log2(v * 0.5 + exp2(-16.0)) + 9.72) / 17.52, v < exp2(-15.0));
+      return ocio_clamp1((x - lo) / (hi - lo), 0.0, 1.0);
+    }
+    default: {
+      // ADX: 11 (in, out) pairs, then the reference, the top and the bottom
+      let reference = curve_k(k, 22u);
+      let top = curve_k(k, 23u);
+      let bottom = curve_k(k, 24u);
+      let i_of = select(0u, 1u, inverse);
+      let o_of = 1u - i_of;
+      let first = curve_k(k, i_of);
+      let slope = (curve_k(k, 3u) - curve_k(k, 1u)) / (curve_k(k, 2u) - curve_k(k, 0u));
+      if (!inverse) {
+        if (v < first) {
+          return ocio_max1(bottom, curve_k(k, 1u) - slope * (curve_k(k, 0u) - v));
+        }
+        if (v > curve_k(k, 20u)) {
+          return ocio_min1(top, (100.0 / 55.0) * v - reference);
+        }
+      } else {
+        if (v < first) {
+          return curve_k(k, 0u) - (curve_k(k, 1u) - ocio_max1(bottom, v)) / slope;
+        }
+        if (v > curve_k(k, 21u)) {
+          return (ocio_min1(top, v) + reference) * (55.0 / 100.0);
+        }
+      }
+      // the segment v falls in: the last pair whose side is not above v, at most the one before the end
+      var i = 0u;
+      for (var j = 1u; j < 10u; j++) {
+        if (curve_k(k, 2u * j + i_of) <= v) {
+          i = j;
+        }
+      }
+      let a_in = curve_k(k, 2u * i + i_of);
+      let b_in = curve_k(k, 2u * i + 2u + i_of);
+      let t = (v - a_in) / (b_in - a_in);
+      return curve_k(k, 2u * i + o_of) * (1.0 - t) + curve_k(k, 2u * i + 2u + o_of) * t;
+    }
+  }
+}
+
+const HALF_MAX: f32 = 65504.0;
+const F32_MAX: f32 = 0x1.fffffep+127f;
+
+// a built-in curve per channel (fixed.rs Curve::apply): its ends at texel `body`, its constants after them
+fn ocio_curve(c: vec3<f32>, flags: u32, body: u32) -> vec3<f32> {
+  let id = flags / 2u;
+  let inverse = (flags & 1u) != 0u;
+  let ends = program_at(body);
+  let k = body + 1u;
+  // OpenColorIO's tables of PQ, HLG, Apple Log and ADX: one entry a half float
+  let half = id <= 3u || id == 6u || id == 8u;
+  var out: vec3<f32>;
+  for (var ch = 0u; ch < 3u; ch++) {
+    var v = c[ch];
+    if (!half) {
+      out[ch] = curve_formula(id, inverse, v, k);
+    } else if (inverse) {
+      v = ocio_min1(ocio_max1(ends.x, v), ends.y);
+      out[ch] = ocio_min1(ocio_max1(-HALF_MAX, curve_formula(id, true, v, k)), HALF_MAX);
+    } else {
+      v = select(v, 0.0, v != v);
+      let r = curve_formula(id, false, ocio_min1(ocio_max1(-HALF_MAX, v), HALF_MAX), k);
+      out[ch] = select(ocio_min1(ocio_max1(-F32_MAX, r), F32_MAX), 0.0, r != r);
+    }
+  }
+  return out;
+}
+
+// the ACES 1.3 reference gamut compression's one channel (fixed.rs GamutComp13::channel)
+fn gamut_comp_13(val: f32, ach: f32, thr: f32, scale: f32, power: f32, inverse: bool) -> f32 {
+  if (ach == 0.0) {
+    return 0.0;
+  }
+  let dist = (ach - val) / abs(ach);
+  if (dist < thr) {
+    return val;
+  }
+  let nd = (dist - thr) / scale;
+  let p = pow(nd, power);
+  var compressed: f32;
+  if (!inverse) {
+    compressed = thr + scale * nd / pow(1.0 + p, 1.0 / power);
+  } else if (dist >= thr + scale) {
+    compressed = dist;
+  } else {
+    compressed = thr + scale * pow(-(p / (p - 1.0)), 1.0 / power);
+  }
+  return ach - compressed * abs(ach);
+}
+
 // rgb through the program that starts at texel `start`
 fn ocio_run(rgb: vec3<f32>, start: u32) -> vec3<f32> {
   var c = rgb;
@@ -258,6 +479,24 @@ fn ocio_run(rgb: vec3<f32>, start: u32) -> vec3<f32> {
       }
       case 9u: {
         c = lut3d(c, body, u32(h.z), flags == 1u);
+      }
+      case 10u: {
+        c = ocio_curve(c, flags, body);
+      }
+      case 11u: {
+        let thr = program_at(body).xyz;
+        let scale = program_at(body + 1u).xyz;
+        let ach = ocio_max1(c.r, ocio_max1(c.g, c.b));
+        let inverse = flags == 1u;
+        c = vec3(
+          gamut_comp_13(c.r, ach, thr.x, scale.x, h.z, inverse),
+          gamut_comp_13(c.g, ach, thr.y, scale.y, h.z, inverse),
+          gamut_comp_13(c.b, ach, thr.z, scale.z, h.z, inverse),
+        );
+      }
+      case 12u: {
+        let y = abs(0.2627 * c.r + 0.6780 * c.g + 0.0593 * c.b);
+        c = c * pow(ocio_max1(program_at(body).x, y), h.z);
       }
       default: {}
     }
