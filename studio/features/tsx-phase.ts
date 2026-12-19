@@ -71,13 +71,17 @@ export type TsxState = {
   refused: string | null;
   /** The number of the last request sent. */
   asked: number;
+  /** The number of the last read sent: a change heard before it was sent is in what it answers. */
+  lastRead: number;
 };
 
 export type TsxEvent =
   | { type: 'open'; path: string }
   | { type: 'close' }
-  /** The file may have changed (live sync, an agent, the history): read it again. */
-  | { type: 'reread' }
+  /** The file may have changed (live sync, an agent, the history): read it again. `after`: the number of the last
+   * request sent when the change was heard; a read sent after that (lastRead above it) answers the file with the change,
+   * so none more is owed. Without it, read again whatever was sent. */
+  | { type: 'reread'; after?: number }
   | { type: 'read'; n: number; tree: TsxTree; text: string; places?: GraphFile | null }
   | { type: 'unread'; n: number; why: string }
   | { type: 'edit'; edit: TsxEdit }
@@ -102,6 +106,7 @@ export const CLOSED: TsxState = {
   owed: false,
   refused: null,
   asked: 0,
+  lastRead: 0,
 };
 
 /** What the tab column says the file is doing. */
@@ -125,7 +130,7 @@ function send(s: TsxState): [TsxState, TsxSend[]] {
   const n = s.asked + 1;
   const [e, ...rest] = s.queue;
   if (e && s.phase === 'ready') return [{ ...s, flight: { ...e, n }, queue: rest, asked: n }, [{ type: 'write', n, path: s.path, edit: e }]];
-  if (s.owed || s.phase === 'reading') return [{ ...s, flight: { n, read: true }, owed: false, asked: n }, [{ type: 'read', n, path: s.path }]];
+  if (s.owed || s.phase === 'reading') return [{ ...s, flight: { n, read: true }, owed: false, asked: n, lastRead: n }, [{ type: 'read', n, path: s.path }]];
   return [s, []];
 }
 
@@ -134,11 +139,13 @@ export function step(s: TsxState, e: TsxEvent): [TsxState, TsxSend[]] {
     case 'open':
       if (s.path === e.path) return [s, []];
       // another file: nothing of the one before is kept but the count, so its late answer is dropped
-      return send({ ...CLOSED, path: e.path, phase: 'reading', asked: s.asked });
+      return send({ ...CLOSED, path: e.path, phase: 'reading', asked: s.asked, lastRead: s.lastRead });
     case 'close':
-      return [{ ...CLOSED, asked: s.asked }, []];
+      return [{ ...CLOSED, asked: s.asked, lastRead: s.lastRead }, []];
     case 'reread':
       if (!s.path) return [s, []];
+      // a read sent since the change was heard has it already (a file just opened is read once, not twice)
+      if (e.after !== undefined && s.lastRead > e.after) return [s, []];
       return send({ ...s, owed: true });
     case 'read':
     case 'unread': {
