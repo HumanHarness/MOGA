@@ -24,6 +24,8 @@ import { fpsOf } from './tsx-timeline.ts';
 import { windowOf } from '../../core/tsx-time.ts';
 import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 import type { Context } from '../context.ts';
+import type { CameraPlan } from '../../core/parent-space.ts';
+import type { FocusRead } from './tsx-camera-focus.ts';
 import type { Operation } from '../operation.ts';
 import { tsxProps, tsxCameras } from '../tsx-compile.ts';
 import { layerRef } from '../../core/tsx-values.ts';
@@ -34,12 +36,14 @@ import { checked } from './tsx-ops.ts';
 import { setAt } from './tsx-transform.ts';
 import { S } from './inputs.ts';
 import { refused } from '../../core/error-code.ts';
+import { camerasAt, FOCUS_INPUT, focusReads, setFocus } from './tsx-camera-focus.ts';
+import type { FocusTo } from '../../core/camera-focus.ts';
 
 const tidy = (n: number) => +n.toFixed(4);
 type Found = { tree: TsxTree; el: TsxEl; path: string[]; siblings: TsxEl[] };
 
 /** The camera named, or the one filming the composition at `at`: the last whose time holds it. */
-async function cameraOf(ctx: Context, rel: string, tree: TsxTree, name: string | undefined, at: number): Promise<Found> {
+export async function cameraOf(ctx: Context, rel: string, tree: TsxTree, name: string | undefined, at: number): Promise<Found> {
   if (name !== undefined) {
     const f = findElement(tree, name);
     if ('why' in f) throw refused(f);
@@ -49,7 +53,7 @@ async function cameraOf(ctx: Context, rel: string, tree: TsxTree, name: string |
     return { tree, el: f.el, path: f.path, siblings };
   }
   const root = tree.root[0]!;
-  const plan = await tsxCameras(ctx.project.dir, rel, Math.max(0, Math.round(at * fpsOf(tree))));
+  const plan = await camerasAt(ctx, rel, tree, Math.max(0, Math.round(at * fpsOf(tree))));
   const filming = root.children.find((el) => el.id === plan.active);
   if (!filming) throw new Error(`no camera films the composition at ${at} s: add one with add_camera, or name one`);
   return { tree, el: filming, path: [root.id, filming.id], siblings: root.children };
@@ -199,19 +203,29 @@ export async function cameraRig(ctx: Context, rel: string, i: { composition: str
     };
   }
   const { rig, position } = await rigOf(ctx, rel, f, at);
-  return { camera: f.path.slice(1).join('/'), id: f.el.id, position, ...rig };
+  return { camera: f.path.slice(1).join('/'), id: f.el.id, position, ...rig, ...(await focusAt(ctx, rel, f, at)) };
+}
+
+/** A root camera's focus at `at` (camera_rig's `focus`), as the cuts read it. */
+async function focusAt(ctx: Context, rel: string, f: Found, at: number) {
+  if (f.path.length !== 2) return {};
+  const plan = await camerasAt(ctx, rel, f.tree, Math.round(at * fpsOf(f.tree)));
+  const focus = focusReads(f.tree, plan).find((x) => x.camera === f.el.id);
+  return focus ? { focus } : {};
 }
 
 /** Which Camera films at `at`, the cuts and gaps, and each camera's local and world pose (one camera: even while
  * another films). */
 async function cameraCuts(ctx: Context, rel: string, id: string | undefined, at: number) {
   const tree = readTsx(ctx.project.dir, rel).tree;
-  const plan = await tsxCameras(ctx.project.dir, rel, Math.round(at * fpsOf(tree)));
+  const plan: CameraPlan & { focus?: FocusRead[] } = await camerasAt(ctx, rel, tree, Math.round(at * fpsOf(tree)));
   const root = tree.root[0]!;
+  plan.focus = focusReads(tree, plan);
   if (id) {
     const chosen = plan.cameras.find((c) => c.id === id || root.id + '/' + c.id === id);
     if (!chosen) throw new Error(`No Camera "${id}". Choose ${plan.cameras.map((c) => c.id).join(', ') || 'one after adding a <Camera> to the file'}.`);
     plan.cameras = [chosen];
+    plan.focus = plan.focus.filter((x) => x.camera === chosen.id);
   }
   for (const c of plan.cameras) {
     const parent = layerRef(root.children.find((x) => x.id === c.id)?.attrs.parent);
@@ -231,7 +245,7 @@ export const CAMERA_MOVE_OPERATIONS: Operation[] = [
     name: 'camera_rig',
     fr: 'FR1',
     description:
-      'Where a camera stands at a moment, as move_camera works it out: its pose in its container (eye [x, y, z], rotateY, rotateX, target or null), the layers it follows nearest first (each x, y, z, rotateX, rotateY, rotate, scale, scaleZ), local angles, its roll as the frame shows it and its lens (px); position is true when it writes its eye as position. For orient=path the pose follows the path. Edit its position or offsets in TSX before using manual moves.',
+      'Where a camera stands at a moment, as move_camera works it out: its pose in its container (eye [x, y, z], rotateY, rotateX, target or null), the layers it follows nearest first (each x, y, z, rotateX, rotateY, rotate, scale, scaleZ), local angles, its roll as the frame shows it and its lens (px); position is true when it writes its eye as position. For orient=path the pose follows the path. Edit its position or offsets in TSX before using manual moves. focus: the layer it follows (on, null for a distance), px (the distance in focus along its own view axis, as the engine draws it), how the distance is written, what is parked, and notes on what keeps the focus from showing (aperture 0, not filming).',
     mutates: false,
     input: {
       type: 'object',
@@ -241,7 +255,7 @@ export const CAMERA_MOVE_OPERATIONS: Operation[] = [
         cuts: {
           type: 'boolean',
           description:
-            "Instead: which camera films at `at` (active), the cuts and gaps with their [start, end) frames, and each camera's local and world pose (world.forward); with camera, that one even while another films",
+            "Instead: which camera films at `at` (active), the cuts and gaps with their [start, end) frames, each camera's local and world pose (world.forward), and focus per camera; with camera, that one even while another films",
         },
       },
     },
@@ -251,14 +265,14 @@ export const CAMERA_MOVE_OPERATIONS: Operation[] = [
   {
     name: 'move_camera',
     checkInput(i) {
-      const moves = [i.orbit, i.pan, i.dolly].filter((m) => m !== undefined).length;
-      if (moves !== 1) throw new Error('give one of orbit, pan or dolly');
+      const moves = [i.orbit, i.pan, i.dolly, i.focus].filter((m) => m !== undefined).length;
+      if (moves !== 1) throw new Error('give one of orbit, pan, dolly or focus');
       if (i.about && !i.orbit) throw new Error('about is the point an orbit turns about: give it with orbit');
       if (i.about && i.about.length !== 3) throw new Error('about is a point [x, y, z]');
     },
     fr: 'FR1',
     description:
-      "Move a camera as After Effects' camera tools do, in one change: orbit {x, y} turns it by degrees (x right, y up) about a point and keeps looking at it as it did, the point `about` [x, y, z] (default: on its view axis, `lens` ahead, the plane drawn at life size), or its target when it has one; pan {x, y} moves it right and down by px as the frame shows them (its own axes, rolled), its target with it; dolly moves it forward along where it looks by px (back when below 0), short of its target. Its eye is worked out through the layers it follows and written in its own space (x, y, z, or position when written so); rotateX and rotateY change for a one-node orbit. A value with keyframes gets one at `at`, one without changes where it rests. A position or target with keyframes or an expression is refused. Answers its new eye, turn and target.",
+      "Move a camera as After Effects' camera tools do, in one change: orbit {x, y} turns it by degrees (x right, y up) about a point and keeps looking at it as it did, the point `about` [x, y, z] (default: on its view axis, `lens` ahead, the plane drawn at life size), or its target when it has one; pan {x, y} moves it right and down by px as the frame shows them (its own axes, rolled), its target with it; dolly moves it forward along where it looks by px (back when below 0), short of its target. Its eye is worked out through the layers it follows and written in its own space (x, y, z, or position when written so); rotateX and rotateY change for a one-node orbit. A value with keyframes gets one at `at`, one without changes where it rests. A position or target with keyframes or an expression is refused. Answers its new eye, turn and target. focus instead changes only where it is sharp: a layer id follows it, null goes back to a distance with nothing lost, a number sets the distance.",
     mutates: true,
     input: {
       type: 'object',
@@ -285,11 +299,18 @@ export const CAMERA_MOVE_OPERATIONS: Operation[] = [
           description: 'Px along its own right and down',
         },
         dolly: { type: 'number', description: 'Px forward along where it looks (back when below 0)' },
+        focus: FOCUS_INPUT,
       },
     },
     positional: ['composition'],
     run: (ctx, i) => {
       const rel = fileOf(ctx, i.composition as string);
+      if (i.focus !== undefined)
+        return checked(ctx, rel, async () => {
+          const at = (i.at as number | undefined) ?? 0;
+          const f = await cameraOf(ctx, rel, readTsx(ctx.project.dir, rel).tree, i.camera as string | undefined, at);
+          return setFocus(ctx, rel, f, i.focus as FocusTo, at);
+        });
       return checked(ctx, rel, () => moveCamera(ctx, rel, i as Move));
     },
   },

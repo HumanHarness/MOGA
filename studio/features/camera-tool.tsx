@@ -10,7 +10,10 @@
 // press keeps the preview's menu). The camera's rig is read once per drag
 // (camera_rig); while the drag is held the stage draws the camera moved (tuned, not written), and letting go writes one
 // move_camera, one undo, through the held-value state machine as the transform box does (held-camera.ts). The
-// geometry is core/camera-moves.ts, the same the operation uses, so what is drawn is what is written.
+// geometry is core/camera-moves.ts, the same the operation uses, so what is drawn is what is written. With a viewpoint
+// on (#1769, viewpoint.ts), the same drags move the viewpoint instead (core/viewpoint.ts moveView: an orbit about the
+// point under the press, a pan, a dolly or, in a front, left or top view, a zoom), drawn at once and written nowhere:
+// the camera is not read and move_camera is never called; Escape puts the viewpoint back as pressed.
 import { untracked, type MouseEvent, type WheelEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { dollyBy, type Move } from '../../core/camera-moves.ts';
@@ -31,6 +34,8 @@ import { cancelCamera, dropCamera, holdCamera, type CameraDrag, type Rigged } fr
 import { rows } from './timeline-rows';
 import { errorWords } from './error-words';
 import { frameOwner, inThisWindow } from './frame-owner';
+import { cancelViewDrag, moveViewDrag, viewDragOf } from './viewpoint';
+import type { ViewMove } from '../../core/viewpoint.ts';
 
 export { cameraTool, type CameraToolName } from './preview-pick';
 const TOOLS: CameraToolName[] = ['select', 'orbit', 'pan', 'dolly'];
@@ -117,8 +122,21 @@ function moveOf(d: CameraDrag, r: Rigged, [x, y]: [number, number]): Move {
   return { dolly: dollyBy(r, ((dx - dy) / d.width) * DOLLY_PER_FRAME) };
 }
 
+/** A viewpoint's move by the drag to `to`: as the camera's, but in the viewpoint's own terms. */
+function viewMoveOf(d: CameraDrag, [x, y]: [number, number]): ViewMove {
+  const [dx, dy] = [x - d.from[0], y - d.from[1]];
+  if (d.tool === 'orbit') return { orbit: { x: -dx * TURN_PER_POINT, y: -dy * TURN_PER_POINT }, about: d.about === 'asking' ? null : d.about };
+  if (d.tool === 'pan') return { pan: { x: -dx / d.k, y: -dy / d.k } };
+  return { dolly: ((dx - dy) / d.width) * DOLLY_PER_FRAME };
+}
+
 /** The drag drawn as it stands, once the rig is read. */
 function draw(d: CameraDrag) {
+  if (d.view) {
+    // a viewpoint moves at once, about the point under the press once the stage has said it
+    if (d.to && d.about !== 'asking') moveViewDrag(d.view, viewMoveOf(d, d.to));
+    return;
+  }
   // an orbit waits for its point too, so it never turns about one point and then jumps to another
   if (!d.rig || !d.to || d.about === 'asking' || d.rig.orient === 'path') return;
   d.move = moveOf(d, d.rig, d.to);
@@ -148,6 +166,22 @@ function begin(tool: CameraDrag['tool'], by: Hand, from: [number, number], k: nu
   hand = by;
   owns = n;
   const w = here();
+  const view = viewDragOf();
+  if (view) d.view = view;
+  if (orbits) {
+    // the scene under the press, asked once (#1768): its answer is this drag's, and draws only while this drag has the
+    // frame, so one that comes late or after another's never turns another drag (formal/frame-gesture AboutIsOwn)
+    const asked = pointAt(from[0] / k, from[1] / k, at).catch(() => null);
+    abouts.set(d, asked);
+    void asked.then((p) =>
+      w.run(() => {
+        d.about = p;
+        if (drag === d && frameOwner().mine(n)) draw(d);
+      }),
+    );
+  }
+  // a viewpoint's drag reads no camera (formal/frame-gesture/Viewpoint.tla NavNeverWrites)
+  if (view) return d;
   const rig = op<Rigged>('camera_rig', { composition: name, at }, w);
   rigs.set(d, rig);
   rig.then(
@@ -163,18 +197,6 @@ function begin(tool: CameraDrag['tool'], by: Hand, from: [number, number], k: nu
         tell(errorWords(err));
       }),
   );
-  if (orbits) {
-    // the scene under the press, asked once (#1768): its answer is this drag's, and draws only while this drag has the
-    // frame, so one that comes late or after another's never turns another drag (formal/frame-gesture AboutIsOwn)
-    const asked = pointAt(from[0] / k, from[1] / k, at).catch(() => null);
-    abouts.set(d, asked);
-    void asked.then((p) =>
-      w.run(() => {
-        d.about = p;
-        if (drag === d && frameOwner().mine(n)) draw(d);
-      }),
-    );
-  }
   return d;
 }
 
@@ -271,6 +293,8 @@ export function cameraRelease(): boolean {
   const d = drag;
   if (!d) return false;
   over();
+  // a viewpoint stays where the drag left it: nothing to write
+  if (d.view) return true;
   if (d.move) void dropCamera();
   // let go before the rig was read: nothing was drawn, and the camera filming then is moved as the drag said
   else if (d.to) {
@@ -296,6 +320,7 @@ export function cameraCancel() {
   const d = drag;
   if (!d) return;
   over();
+  if (d.view) return cancelViewDrag(d.view);
   if (d.move) cancelCamera();
 }
 
