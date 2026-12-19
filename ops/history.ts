@@ -422,12 +422,7 @@ const readOrNull = (file: string): Buffer | null => {
  * undone. A file still holding this operation's body that another wrote over in between cannot be
  * told apart and goes back too. When the disk refuses, the error the operation answers says so: those files stay
  * changed, and the next change records them as made outside MOGA (undo takes them back). */
-function putBack(
-  p: Project,
-  base: { tree: Record<string, string>; bodies: Map<string, Buffer> } | null,
-  wrote: Map<string, Wrote>,
-  cause: unknown,
-) {
+function putBack(p: Project, base: { tree: Record<string, string>; bodies: Map<string, Buffer> } | null, wrote: Map<string, Wrote>, cause: unknown) {
   const mine = (f: string) => {
     const w = wrote.get(f);
     if (!w) return true;
