@@ -25,7 +25,7 @@ export const ORG_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      'One of your organizations: its name, owner, state, how it pays (billing: subscription or prepaid, seats, period_end), seats and how many are taken, used and quota, members (name, email, role) and open invitations.',
+      'One of your organizations: its name, owner, state, how it pays (billing: subscription or prepaid, seats, period_end), seats and how many are taken, used and quota, members (name, email, role) and open invitations (invitations_complete false: only the newest were read, and taken counts those).',
     positional: ['id'],
     run: (_ctx, i) => orgs.org(i.id),
   }),

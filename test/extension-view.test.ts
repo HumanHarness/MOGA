@@ -19,7 +19,8 @@ import { home } from '../ops/projects.ts';
 import { compileTsxSources } from '../ops/tsx-compile.ts';
 import { curveOf, eased, segments, stops } from '../examples/extensions/ease/curves.ts';
 import { registry } from '../ops/registry.ts';
-import { FROM_EXTENSION, listen } from '../ops/stage-server.ts';
+import { FROM_EXTENSION } from '../ops/local-guard.ts';
+import { listen } from '../ops/stage-server.ts';
 import { createHandler } from '../server/http.ts';
 import { closer, keys, read as readKeys, source as asSource, sway } from '../examples/extensions/handheld/shake.ts';
 import * as comfy from '../examples/extensions/comfyui/server.ts';
@@ -114,7 +115,7 @@ test('a view reaches the hosts accepted through MOGA, and not MOGA’s own serve
 
   const own = `http://127.0.0.1:${(studio.address() as AddressInfo).port}`;
   const anyone = await fetch(`${own}/api/ops/read_tsx`, { method: 'POST', body: JSON.stringify({ path: FILE }) });
-  assert.equal(anyone.status, 200, 'the server asks nobody who they are');
+  assert.equal(anyone.status, 200, 'a native client runs any operation');
   assert.equal((await ask({ url: `${own}/api/ops/read_tsx`, method: 'POST', body: JSON.stringify({ path: FILE }) })).status, 403);
 
   for (const url of [

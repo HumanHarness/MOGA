@@ -1,5 +1,5 @@
 // ops/engine-draw.ts in the tab (docs/decisions/web.md, section 10, row 13): a TSX composition's stills and videos
-// drawn by MOGA's own engine, its Wasm build (engine/pkg, shipped in the site by web/vite.config.ts enginePkg), in the
+// drawn by MOGA's own engine, its Wasm build (engine/pkg, shipped in the site by web/vite.config.ts wasmPkg), in the
 // kernel worker over WebGPU, as the desktop draws them with moga-gpu. Stills are the engine's pixels; a video is the
 // engine's planes encoded by WebCodecs (runtime/engine-export.ts exportFilm). Anything else draws through the stage as
 // before (render.ts). The engine reads the project's files where this thread has them (its file system, a long video
@@ -25,8 +25,10 @@ import { drawsPages, type PagesDrawn } from '../../runtime/engine-pages.ts';
 import { baseOf } from './stage-doc.ts';
 import { hasPage, page } from './page-link.ts';
 import { CANNOT_DRAW_PAGES, drawPagesHere, pagesDoneHere } from './pages-host.ts';
-import { heardFor, type PlacedSound } from '../../core/sound-track.ts';
+import { heardFor, soundReport, type PlacedSound, type SoundMaster } from '../../core/sound-track.ts';
 import { fileSource, floatSamplesOf, inputOf } from './media-read.ts';
+import { denoiseOf } from '../../ops/denoise.ts';
+import { soundSamples } from './denoise-job.ts';
 import { probe } from './media.ts';
 import { Renderer, type Progress, type Still, type Theme, type VideoResult } from './render.ts';
 
@@ -254,15 +256,26 @@ export function engineVideo(project: string, rel: string, o: VideoItem['options'
     const range = o.range;
     const size = sized(meta.width, meta.height, o.scale ?? 1);
     // each sound's file decoded once, at the mixer's 48 kHz stereo, and heard until it ends
-    const track = (await e.ask({ op: 'sounds' })).answer as { sounds: PlacedSound[] };
+    const track = (await e.ask({ op: 'sounds' })).answer as { sounds: PlacedSound[]; master?: SoundMaster };
     const decoded = new Map<string, Float32Array>();
-    const sounds = await heardFor(track.sounds, async ({ src, video }) => {
+    // a sound whose first effect is a <Denoise> is mixed from its samples with the noise taken out (denoise-job.ts),
+    // as the desktop's export mixes it, under a name of their own beside the file's
+    const placed = track.sounds.map((s) => {
+      const d = denoiseOf(s.effects);
+      return d ? { ...s, src: `${s.src}#denoise=${d.model}:${d.reduce}` } : s;
+    });
+    const sounds = await heardFor(placed, async ({ src, video, effects }) => {
       let pcm = decoded.get(src);
       if (!pcm) {
-        if (!fs.existsSync(fileOf(src))) throw new Error(`sound ${src} not found`);
+        const file = fileOf(src.replace(/#denoise=.*$/, ''));
+        if (!fs.existsSync(file)) throw new Error(`sound ${src} not found`);
         // a video's own sound: its file may have none
-        if (video && !(await inputOf(fileOf(src)).getPrimaryAudioTrack())) return 0;
-        pcm = await floatSamplesOf(fileOf(src), { rate: 48_000, channels: 2 });
+        if (video && !(await inputOf(file).getPrimaryAudioTrack())) return 0;
+        if (denoiseOf(effects)) {
+          const c = await soundSamples(dir, file, effects);
+          const b = fs.readFileSync(c.file) as Uint8Array;
+          pcm = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+        } else pcm = await floatSamplesOf(file, { rate: 48_000, channels: 2 });
         decoded.set(src, pcm);
       }
       return pcm.length / 2 / 48_000;
@@ -276,6 +289,7 @@ export function engineVideo(project: string, rel: string, o: VideoItem['options'
       keyframe: e0.keyframe ?? d.keyframe,
       size,
       sounds,
+      master: track.master,
       decodeSound: async (src) => decoded.get(src) ?? null,
       audioBitrate: (e0.audio ?? d.audio) * 1000,
       signal,
@@ -299,6 +313,7 @@ export function engineVideo(project: string, rel: string, o: VideoItem['options'
       rendered: film.frames,
       cached: 0,
       seconds: +((performance.now() - t0) / 1000).toFixed(1),
+      ...(film.sound && { sound: soundReport(film.sound) }),
     };
   });
 }

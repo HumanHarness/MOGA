@@ -117,6 +117,7 @@ pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
                 Param::Fixed(Value::BoxShadow(_)) => "boxShadow",
                 Param::Fixed(Value::Dash(_)) => "dash",
                 Param::Fixed(Value::Attractor { .. }) => "attractor",
+                Param::Fixed(Value::Spring { .. }) => "spring",
                 Param::Fixed(Value::Taper(_)) => "taper",
                 Param::Fixed(Value::Marks(_)) => "marks",
                 Param::Fixed(Value::Pixels(_)) => "pixels",

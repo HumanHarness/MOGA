@@ -559,7 +559,7 @@ export class Chats {
         // a layer the person pointed at, as it is now, so it can be changed straight away
         const of = (r.composition ?? composition)!;
         const tsx = tsxWhere(this.project, of);
-        if (tsx) return tsxElementRef(tsx, r.id, tag, of) ?? `<${tag} kind="element" composition="${of}" id="${esc(r.id)}" gone="true"/>`;
+        if (tsx) return tsxElementRef(tsx, r.id, tag, of, undefined, r) ?? `<${tag} kind="element" composition="${of}" id="${esc(r.id)}" gone="true"/>`;
         const [block] = this.layerBlocks(this.project.get('compositions', of), [r.id]);
         if (block) return `<${tag} kind="element" composition="${of}">\n  ${block}\n</${tag}>`;
       }

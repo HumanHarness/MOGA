@@ -23,6 +23,8 @@ const orgs = new Map<string, { id: string; name: string }>();
 const memberships: { id: string; user_id: string; organization_id: string; status: string }[] = [];
 const invitations: { id: string; email: string; organization_id: string; state: string }[] = [];
 let n = 0;
+/** An id as WorkOS's sort: padded, so a later one sorts after (om_000010 after om_000009, as ULIDs do). */
+const nextId = (p: string) => `${p}_${String(++n).padStart(6, '0')}`;
 const workos = http.createServer(async (req, res) => {
   let body = '';
   for await (const c of req) body += c;
@@ -31,7 +33,7 @@ const workos = http.createServer(async (req, res) => {
   const send = (v: unknown, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(v));
   if (req.headers.authorization !== 'Bearer sk_test') return send({ message: 'unauthorized' }, 401);
   if (u.pathname === '/organizations' && req.method === 'POST') {
-    const o = { id: `org_${++n}`, name: b.name };
+    const o = { id: nextId('org'), name: b.name };
     orgs.set(o.id, o);
     return send(o, 201);
   }
@@ -44,7 +46,7 @@ const workos = http.createServer(async (req, res) => {
     return res.writeHead(202, { 'content-type': 'text/plain' }).end('Accepted');
   }
   if (u.pathname === '/user_management/organization_memberships' && req.method === 'POST') {
-    const m = { id: `om_${++n}`, user_id: b.user_id, organization_id: b.organization_id, status: 'active' };
+    const m = { id: nextId('om'), user_id: b.user_id, organization_id: b.organization_id, status: 'active' };
     memberships.push(m);
     return send(m, 201);
   }
@@ -58,12 +60,17 @@ const workos = http.createServer(async (req, res) => {
     return res.writeHead(202, { 'content-type': 'text/plain' }).end('Accepted');
   }
   if (u.pathname === '/user_management/invitations' && req.method === 'POST') {
-    const i = { id: `inv_${++n}`, email: b.email, organization_id: b.organization_id, state: 'pending' };
+    const i = { id: nextId('inv'), email: b.email, organization_id: b.organization_id, state: 'pending' };
     invitations.push(i);
     return send(i, 201);
   }
   if (u.pathname === '/user_management/invitations')
     return send({ data: invitations.filter((i) => i.organization_id === u.searchParams.get('organization_id')) });
+  const inv = /^\/user_management\/invitations\/(inv_\w+)$/.exec(u.pathname);
+  if (inv && req.method === 'GET') {
+    const i = invitations.find((x) => x.id === inv[1]);
+    return i ? send(i) : send({ message: 'Invitation not found' }, 404);
+  }
   const revoke = /^\/user_management\/invitations\/(inv_\w+)\/revoke$/.exec(u.pathname);
   if (revoke)
     return send(
@@ -113,7 +120,7 @@ const moga = (path: string, body: unknown) =>
 function accept(email: string, user: string) {
   const i = invitations.find((x) => x.email === email && x.state === 'pending')!;
   i.state = 'accepted';
-  memberships.push({ id: `om_${++n}`, user_id: user, organization_id: i.organization_id, status: 'active' });
+  memberships.push({ id: nextId('om'), user_id: user, organization_id: i.organization_id, status: 'active' });
 }
 
 /** A one-file save of `bytes` into project `id`, as a cloud save sends it. */

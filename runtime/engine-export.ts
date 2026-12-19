@@ -7,6 +7,7 @@
 // (`decodeSound`, handed in with `sound`), and encoded as AAC (Opus where the browser has no AAC) beside the picture.
 import { load } from './engine-media.ts';
 import type { Answered, Ask, Rate } from './engine-serve.ts';
+import { ceilingAt, type Loudness, type Mixed, type SoundMaster } from '../core/sound-track.ts';
 
 export type FilmExport = {
   /** the film's frame rate, as `meta` answers it */
@@ -24,6 +25,8 @@ export type FilmExport = {
   keyframe?: number;
   /** the film's sounds (core/types.ts `Sound`, compiled meta.sounds), mixed under it; none: a silent film */
   sounds?: FilmSound[];
+  /** what the composition does to its sounds' mix as a whole (its gain and true-peak limiter, docs/decisions/media.md#loudness) */
+  master?: SoundMaster;
   /** a sound's file decoded to stereo 32-bit floats at 48 kHz, interleaved (null: no sound track, as a video's may lack) */
   decodeSound?: (src: string) => Promise<Float32Array | null>;
   /** the film's size when not the composition's (a render's scale): each frame's planes resized to it, even sides */
@@ -56,6 +59,8 @@ export type FilmExported = {
   codec: string;
   rate: string;
   seconds: number;
+  /** the sound's loudness after the master, when it has sound */
+  sound?: Mixed;
 };
 
 /** BT.709 SDR, limited range: what the planes hold and the film is tagged with, as the desktop tags it. */
@@ -126,10 +131,13 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
   output.addVideoTrack(source, { frameRate: o.rate.num / o.rate.den });
   const step = o.rate.den / o.rate.num;
   // the sound: each file decoded here and handed to the engine once, then mixed over the frames exported
-  const mixed = o.sounds?.length ? await mixSound(ask, o.sounds, o.decodeSound, o.from * step, total * step) : null;
+  const audioBitrate = o.audioBitrate ?? 192_000;
+  // lossy sound at a low rate peaks higher once decoded: the master's ceiling comes down a dB (ops/encode.ts ceilingAt)
+  const master = o.master?.truePeak === undefined ? o.master : { ...o.master, truePeak: ceilingAt(o.master.truePeak, audioBitrate / 1000) };
+  const heard = o.sounds?.length ? await mixSound(ask, o.sounds, o.decodeSound, o.from * step, total * step, master) : null;
+  const mixed = heard?.pcm ?? null;
   // AAC as the desktop writes it; Opus (in the MP4) where the browser has no AAC encoder, as Chromium without its
   // proprietary codecs
-  const audioBitrate = o.audioBitrate ?? 192_000;
   const audioCodec = mixed ? await getFirstEncodableAudioCodec(['aac', 'opus'], { numberOfChannels: 2, sampleRate: 48_000, bitrate: audioBitrate }) : null;
   if (mixed && !audioCodec) throw new Error('this browser can encode neither AAC nor Opus: export from the desktop app');
   const audio = mixed && audioCodec ? new AudioSampleSource({ codec: audioCodec, bitrate: audioBitrate }) : null;
@@ -172,6 +180,7 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
     codec,
     rate,
     seconds: (performance.now() - began) / 1000,
+    ...(heard?.loudness && { sound: { loudness: heard.loudness, limited: heard.limited ?? 0 } }),
   };
 }
 
@@ -232,23 +241,28 @@ function resizePlane(src: Uint8Array, sw: number, sh: number, channels: number, 
     }
 }
 
-/** The engine's mix of `sounds` over the film's seconds [from, from + len), stereo floats at 48 kHz, interleaved; null
- * when nothing plays there. */
+/** The engine's mix of `sounds` over the film's seconds [from, from + len), through `master`: stereo floats at 48 kHz,
+ * interleaved, with its loudness; null when nothing plays there. */
 export async function mixSound(
   ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>,
   sounds: FilmSound[],
   decode: FilmExport['decodeSound'],
   from: number,
   len: number,
-): Promise<Float32Array | null> {
+  master: SoundMaster = {},
+): Promise<{ pcm: Float32Array; loudness?: Loudness; limited?: number } | null> {
   if (!decode) throw new Error('a film with sound needs decodeSound');
   for (const src of new Set(sounds.map((s) => s.src))) {
     const samples = await decode(src);
     await ask({ op: 'sound', src }, samples ? new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength) : new Uint8Array());
   }
-  const a = await ask({ op: 'mix', sounds, from, len });
-  const answer = a.answer as { frames: number; error?: string };
+  const a = await ask({ op: 'mix', sounds, from, len, master, measure: true });
+  const answer = a.answer as { frames: number; error?: string; loudness?: Loudness; limited?: number };
   if (answer.error) throw new Error(answer.error);
   if (!answer.frames || !a.bytes) return null;
-  return new Float32Array(a.bytes.buffer.slice(a.bytes.byteOffset, a.bytes.byteOffset + a.bytes.byteLength));
+  return {
+    pcm: new Float32Array(a.bytes.buffer.slice(a.bytes.byteOffset, a.bytes.byteOffset + a.bytes.byteLength)),
+    loudness: answer.loudness,
+    limited: answer.limited,
+  };
 }
