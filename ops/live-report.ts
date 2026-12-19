@@ -2,7 +2,7 @@
 // with no answer from the room yet, so no one reads it as synced while either is true (formal/sync/Status.tla). And
 // the room's refusal as a code the Studio words with a next step (core/error-code.ts), its English kept for the log.
 import type { ErrorCode } from '../core/error-code.ts';
-import { readOnly, same, type Bytes, type Change, type Files, type FromRoom } from '../core/sync-patch.ts';
+import { readOnly, same, type Bytes, type Files, type FromRoom } from '../core/sync-patch.ts';
 import { hubStatus } from './hub.ts';
 import { unsureOf, type Link } from './live-link.ts';
 import type { SyncStatus } from './live-options.ts';
@@ -17,7 +17,7 @@ export type Waiting = { pending?: string[]; unconfirmed?: string[] };
 /** What waits, from the link and the files changed here. wrote: the files a write here was seen in since they were last
  * sent (an operation said so, or their stamps moved), so a restart's measuring every file against the room's does not
  * count as a change. */
-export function waiting(link: Link, dirty: ReadonlySet<string>, wrote: ReadonlySet<string>, held: readonly string[]): Waiting {
+export function waiting(link: Link, dirty: ReadonlySet<string>, wrote: Seen, held: readonly string[]): Waiting {
   const unsure = link.s === 'catching' ? undefined : unsureOf(link);
   const unconfirmed = new Set(unsure?.changes.map((c) => c.file));
   const uploading = link.s === 'uploading' ? link.flight.changes.map((c) => c.file) : [];
@@ -35,23 +35,24 @@ export function waiting(link: Link, dirty: ReadonlySet<string>, wrote: ReadonlyS
  * files on disk, read as a send reads them (under the project's lock). unread: whether a file could not be read then
  * (live-unread.ts): it reads as the room has it, but what it holds is not known, so it waits too until it can be read
  * (then a send agrees on it if it is the same). formal/sync/Status.tla Restart. */
-export function unmeasured(
-  shadow: Files,
-  dirty: ReadonlySet<string>,
-  wrote: ReadonlySet<string>,
-  read: (files: string[]) => Files,
-  unread: (f: string) => boolean,
-): string[] {
+export function unmeasured(shadow: Files, dirty: ReadonlySet<string>, wrote: Seen, read: (files: string[]) => Files, unread: (f: string) => boolean): string[] {
   const files = [...dirty].filter((f) => !wrote.has(f));
   if (!files.length) return [];
   const local = read(files);
   return files.filter((f) => unread(f) || !same(shadow[f], local[f]));
 }
 
+/** The files a write here was seen in. */
+type Seen = { has(f: string): boolean };
+
 /** Of a copy's files changed here (its dirty set, shared with it), the ones a write was seen in since they were last
- * sent: what `waiting` says is pending. */
+ * sent: what `waiting` says is pending. Each write is numbered, so a send clears only the writes it read: one seen
+ * between reading a change (under the lock) and sending it (after it is kept and its media uploaded) is not on the
+ * wire and stays pending (formal/sync/Status.tla Read, Send). */
 export class Writes {
-  private readonly wrote = new Set<string>();
+  /** each file's last write seen, by number */
+  private readonly wrote = new Map<string, number>();
+  private n = 0;
   private readonly dirty: Set<string>;
   constructor(dirty: Set<string>) {
     this.dirty = dirty;
@@ -60,14 +61,18 @@ export class Writes {
   touch = (files: Iterable<string>) => {
     for (const f of files) {
       this.dirty.add(f);
-      this.wrote.add(f);
+      this.wrote.set(f, ++this.n);
     }
   };
   /** The same as the room's again: no longer changed, nor waiting. */
   agree = (f: string) => void (this.dirty.delete(f), this.wrote.delete(f));
-  /** Sent: waiting again only once written again. */
-  sent(changes: readonly Change[]) {
-    for (const c of changes) this.wrote.delete(c.file);
+  /** These files are read for a change: what `sent` is given once it goes. */
+  read(files: Iterable<string>): ReadonlyMap<string, number> {
+    return new Map([...files].flatMap((f) => (this.wrote.has(f) ? [[f, this.wrote.get(f)!] as const] : [])));
+  }
+  /** Sent as they were read: waiting again only once written again (a write since the read still waits). */
+  sent(read: ReadonlyMap<string, number>) {
+    for (const [f, n] of read) if (this.wrote.get(f) === n) this.wrote.delete(f);
   }
   /** The files changed here not yet measured that differ from the room's (or cannot be read now) are writes (`unmeasured`). */
   measure(shadow: Files, read: (files: string[]) => Files, unread: { has(f: string): boolean }) {

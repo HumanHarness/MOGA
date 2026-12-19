@@ -149,6 +149,7 @@ const STATUS = {
   Status: 'pass', // The code: unconfirmed and pending are said before synced.
   StatusBefore: 'Honest violated', // Before: the rail said synced whenever the link was live with no media moving.
   StatusRestartBefore: 'Honest violated', // Before: after a restart nothing measured counted as written, so an edit made before it was not said.
+  StatusReadBefore: 'Honest violated', // Before: a send cleared every write seen up to it, so an edit between its read and the send was not said.
 };
 
 const models = [

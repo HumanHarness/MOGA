@@ -576,6 +576,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/tsx-presets.ts`
   - `ops/live-link.ts`
   - `ops/live-report.ts`
+  - `ops/live-upload.ts`
   - `ops/live-answer.ts`
   - `ops/live-files.ts`
   - `ops/live-sealed.ts`

@@ -11,7 +11,7 @@ import { keepView, needsProjectFiles, syncedBytes, syncedNow } from './sync-kind
 import { keepLegacy, skipLegacyWrite } from './sync-source-kinds.ts';
 import { TsxFiles } from './live-tsx.ts';
 import type { Cached } from './cloud.ts';
-import { FetchStamps, holds, inCloud, KeyWait, livePointer, sameOnDisk } from './live-sealed.ts';
+import { FetchStamps, holds, KeyWait, livePointer, sameOnDisk } from './live-sealed.ts';
 import { dropLater } from './media-later.ts';
 import { namesWithCopies } from './media-ids.ts';
 import { flightOf, move, stateOf, unsureOf, type Link } from './live-link.ts';
@@ -23,7 +23,8 @@ import { overlap, Overs } from './live-over.ts';
 import { ANSWER_MS, AnswerWatch, helloWait } from './live-answer.ts';
 import { branchHash } from '../core/branch-file.ts';
 import { LiveBranches, SnapshotJoin, liveFile, livePaths, pickFiles } from './live-files.ts';
-import { checkedPath, publish } from './branch-migrate.ts';
+import { publish } from './branch-migrate.ts';
+import { uploadChanges } from './live-upload.ts';
 import { FileStamps } from './live-stamps.ts';
 import { Dropped } from './live-dropped.ts';
 import { moving, refused, roomErrorCode, spaceFull, Writes } from './live-report.ts';
@@ -286,14 +287,15 @@ export class LiveSync {
     if (theirs?.size) ready = ready.filter((f) => theirs.has(f));
     else if (this.asks.fencing()) return;
     if (!ready.length) return;
-    const out = await this.lock(() => {
+    const { seen, ...out } = await this.lock(() => {
       const local = this.read(ready);
       const all = this.key.hold(this.dir, diffFiles(shadow, local, ready, { keys: this.keys }), ready, shadow, () => !this.stopped && this.schedule());
       for (const f of ready) if (same(shadow[f], local[f]) && !this.unread.held(f)) this.writes.agree(f);
       this.undo.observe(this.rev);
       const { changes, from: current } = this.kept.batch(all, this.o, this.snapshot.pending, run === undefined ? undefined : ready, shadow);
       const from = current?.commits.length ? current : (retryMove(shadow, changes, retry)?.from ?? current);
-      return { changes, from, undo: this.undo.guard(changes, ready, all), tsx: tsxIntent(shadow, this.rev, changes, from) };
+      const seen = this.writes.read(changes.map((c) => c.file)); // the writes this change carries (live-report.ts)
+      return { changes, from, undo: this.undo.guard(changes, ready, all), tsx: tsxIntent(shadow, this.rev, changes, from), seen };
     });
     if (!out.changes.length || this.link.s !== 'idle') return;
     const refactor = !out.undo && out.tsx?.into !== undefined ? { rev: out.tsx.rev, into: out.tsx.into, from: out.from } : undefined;
@@ -307,7 +309,7 @@ export class LiveSync {
       const s = this.socket!;
       const still = () => this.link === sending && this.socket === s;
       this.watch.arm(this.o.answerMs ?? ANSWER_MS, still, () => this.lost(s, true));
-      this.writes.sent(out.changes); // pending again only once written again
+      this.writes.sent(seen); // pending again only once written again, a write since the read included
       const over = this.overs.take(out.changes, this.shadow!);
       const seed = this.base && !Object.keys(this.shadow!).length ? { seed: true as const } : {};
       this.send({ t: 'change', seq: flight.seq, ...out, ...seed, over: over.length ? over : undefined, settle: this.overs.settle(), lease: flight.lease });
@@ -316,27 +318,22 @@ export class LiveSync {
     // a file's bytes go up to the Hub first, so no copy ever hears of a file it cannot fetch
     const up: Link = { s: 'uploading', flight };
     this.link = move(this.link, up);
-    for (const c of out.changes) {
-      if (!('value' in c) || !isBytes(c.value) || !this.o.media || (await inCloud(shadow, c.file, c.value, this.o.media))) continue; // a moved file's
-      const f = c.value.$bytes;
-      try {
-        await this.o.media.upload(checkedPath(this.dir, ...c.file.split('/')), c.file, f, (done, total) => {
-          this.uploading = { file: c.file, done, total };
-          this.send({ t: 'progress', file: c.file, done, total, ...(this.o.device ? { name: this.o.device.name } : {}) });
-          this.emit();
-        });
-        this.full = undefined;
-      } catch (e) {
-        // not sent: the file stays changed here and goes again later (a cut upload resumes at the next chunk)
-        if (spaceFull(e)) this.full = c.file;
-        this.uploading = undefined;
-        if ((this.link as Link) === up) this.link = move(this.link, { s: 'idle' });
+    const failed = await uploadChanges(this.dir, out.changes, shadow, this.o.media!, {
+      progress: (file, done, total) => {
+        this.uploading = { file, done, total };
+        this.send({ t: 'progress', file, done, total, ...(this.o.device ? { name: this.o.device.name } : {}) });
         this.emit();
-        setTimeout(() => !this.stopped && this.schedule(), 30_000);
-        return;
-      } finally {
-        this.uploading = undefined;
-      }
+      },
+      done: () => (this.full = undefined),
+    });
+    this.uploading = undefined;
+    if (failed) {
+      // not sent: the file stays changed here and goes again later (a cut upload resumes at the next chunk)
+      if (spaceFull(failed.error)) this.full = failed.file;
+      if ((this.link as Link) === up) this.link = move(this.link, { s: 'idle' });
+      this.emit();
+      setTimeout(() => !this.stopped && this.schedule(), 30_000);
+      return;
     }
     // the socket dropped meanwhile: never sent, so nothing is unsure; the change is still on disk and measured again
     if ((this.link as Link) === up) send();
