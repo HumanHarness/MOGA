@@ -3,6 +3,7 @@
 // timer, a listener, a renderer's queue, a frame still being kept, memory) fails the check. All of it is this Node
 // process's own: the operations run in it (ops/registry.ts), and nothing a step does runs elsewhere, but for the
 // engine processes a still starts, which end with the renderer each walk closes (counted as handles until then).
+import { execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import v8 from 'node:v8';
@@ -118,7 +119,8 @@ export function countTimers() {
  * drawing memory pool). */
 export type Held = {
   heapMB: number;
-  rssMB: number;
+  /** Memory in use outside the heap's own count: see `inUse`. */
+  nativeMB: number;
   externalMB: number;
   handles: Record<string, number>;
   timers: number;
@@ -136,6 +138,23 @@ export function collect() {
   gc();
 }
 
+const SIZES: Record<string, number> = { '': 1 / MB, K: 1 / 1024, M: 1, G: 1024 };
+const size = (s: string) => Number.parseFloat(s) * SIZES[/[KMG]?$/.exec(s)![0]]!;
+/** What this process uses, in MB. On a Mac, the bytes malloc has handed out and the pages V8 and Wasm wrote to (region
+ * tag 16), as vmmap counts them, whether they are in RAM or were compressed. RSS there also counts what malloc keeps
+ * after a free and leaves out what was compressed, so it moves by hundreds of MB with nothing kept. Elsewhere, RSS. */
+export function inUse(): number {
+  if (process.platform !== 'darwin') return process.memoryUsage().rss / MB;
+  const said = execFileSync('/usr/bin/vmmap', ['-summary', String(process.pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 });
+  // REGION TYPE  VIRTUAL RESIDENT DIRTY SWAPPED …   and   MALLOC ZONE  VIRTUAL RESIDENT DIRTY SWAPPED COUNT ALLOCATED …
+  const v8 = /^App-Specific Tag 16 +\S+ +\S+ +(\S+) +(\S+)/m.exec(said);
+  const zones = said.slice(said.lastIndexOf('\nMALLOC ZONE '));
+  const malloc = /^TOTAL +\S+ +\S+ +\S+ +\S+ +\S+ +(\S+)/m.exec(zones) ?? /^\S+_0x\S+ +\S+ +\S+ +\S+ +\S+ +\S+ +(\S+)/m.exec(zones);
+  const used = v8 && malloc ? size(v8[1]!) + size(v8[2]!) + size(malloc[1]!) : Number.NaN;
+  if (!(used > 0)) throw new Error('vmmap says it in another way than this reads: see inUse in test/tsx-ops/resources.ts');
+  return used;
+}
+
 export async function held(): Promise<Held> {
   // let what closed (a child's pipes, a socket) finish closing first
   await new Promise((r) => setImmediate(r));
@@ -148,7 +167,7 @@ export async function held(): Promise<Held> {
   for (const e of process.eventNames()) listeners[String(e)] = process.listenerCount(e);
   return {
     heapMB: mem.heapUsed / MB,
-    rssMB: mem.rss / MB,
+    nativeMB: inUse(),
     externalMB: (mem.external + mem.arrayBuffers) / MB,
     handles,
     timers: live.size,
@@ -160,7 +179,7 @@ export async function held(): Promise<Held> {
 
 /** How much more a set of walks may hold after they end than before them. The memory caps are fixed numbers: see
  * test/tsx-ops-monkey.test.ts for how they were measured. Counts must come back to where they were. */
-export type Limits = { heapMB: number; rssMB: number; externalMB: number };
+export type Limits = { heapMB: number; nativeMB: number; externalMB: number };
 
 /** What `after` holds beyond `before` past the limits, one line each; none when nothing is kept. */
 export function kept(before: Held, after: Held, limits: Limits): string[] {
@@ -169,7 +188,7 @@ export function kept(before: Held, after: Held, limits: Limits): string[] {
     if (b - a > cap) out.push(`${name} grew ${(b - a).toFixed(1)} MB (cap ${cap} MB): ${a.toFixed(1)} → ${b.toFixed(1)}`);
   };
   grew('heap', before.heapMB, after.heapMB, limits.heapMB);
-  grew('RSS', before.rssMB, after.rssMB, limits.rssMB);
+  grew('memory in use', before.nativeMB, after.nativeMB, limits.nativeMB);
   grew('external and array buffers', before.externalMB, after.externalMB, limits.externalMB);
   const more = (name: string, a: Record<string, number>, b: Record<string, number>) => {
     for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if ((b[k] ?? 0) > (a[k] ?? 0)) out.push(`${name} ${k}: ${a[k] ?? 0} → ${b[k]}`);
