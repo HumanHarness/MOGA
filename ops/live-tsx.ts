@@ -29,6 +29,8 @@ import {
 import { isTree, isTsxPath, printTree, type TsxTree } from '../core/tsx-tree.ts';
 import './tsx-parse.ts'; // reads compositions' TSX into trees here (core/sync-patch.ts parseFile)
 
+/** TypeScript's and JavaScript's project settings: named .json, written as JSON with comments. */
+const JSONC = /(^|\/)[jt]sconfig(\.[^/]+)?\.json$/;
 /** Why a file is held: it does not parse, or it is empty where it was not. */
 export type HeldWhy = 'parse' | 'empty';
 
@@ -67,15 +69,24 @@ export class TsxFiles {
    * left with no bytes where sync knew some. */
   private broken(f: string, v: unknown, text: string, known: unknown): HeldWhy | null {
     if (isTsxPath(f)) return !isTree(v) ? 'parse' : text.trim() ? null : 'empty';
-    // a JSON document's value is its own text only when it does not parse (a JSON string parses to its contents)
-    if (jsonDocument(f) && v === text) return text ? 'parse' : 'empty';
+    // a JSON document's value is its own text only when it does not parse (a JSON string parses to its contents). One
+    // the room has only ever had as text (written by hand with comments), or TypeScript's settings, which allow
+    // comments and trailing commas (JSONC), is text, as any other file
+    if (jsonDocument(f) && v === text && !JSONC.test(f) && (known === undefined || typeof known !== 'string')) return text ? 'parse' : 'empty';
     return text === '' && typeof known === 'string' && known !== '' ? 'empty' : null;
   }
 
   /** A synced file read from disk (abs) into out, unless there is nothing of it to sync; a TSX file written another way
    * is written again in its canonical bytes. room: the room's value as this copy has it. */
   load(out: Files, f: string, abs: string, room: unknown): void {
-    const text = fs.readFileSync(abs, 'utf8');
+    let text: string;
+    try {
+      text = fs.readFileSync(abs, 'utf8');
+    } catch (e) {
+      // removed here: a held file deleted on purpose is let go, and its removal syncs as any other
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') this.release(f);
+      throw e;
+    }
     const r = this.read(f, parseFile(f, text), text, room);
     if (r.canonical !== undefined) fs.writeFileSync(abs, r.canonical);
     if (r.value !== undefined) out[f] = r.value;
@@ -155,13 +166,18 @@ export class TsxFiles {
     if (!held) return true;
     if (want === undefined) {
       // removed by another copy: the typing goes with it, as an edit of a removed element does (it stays in history)
-      this.from.delete(f);
-      this.moves.delete(f);
-      this.why.delete(f);
-      this.last.delete(f);
+      this.release(f);
       return true;
     }
     return false;
+  }
+
+  /** Lets a held file go, with the edit it held. */
+  private release(f: string): void {
+    this.from.delete(f);
+    this.moves.delete(f);
+    this.why.delete(f);
+    this.last.delete(f);
   }
 
   /** Elements this copy added that went in under another id (ops/live-copy.ts measure): kept for each held file. */

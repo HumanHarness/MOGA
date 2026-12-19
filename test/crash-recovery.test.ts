@@ -341,6 +341,23 @@ test("a JSON file cut in half on one device is held: not sent over the others' w
   }
 });
 
+test("a component's tsconfig.json with comments (JSONC) syncs as its text and is never held as a broken file", { timeout: 60_000 }, async () => {
+  const TS = 'components/card/tsconfig.json';
+  const jsonc = '{\n  // the card\'s own settings\n  "compilerOptions": { "strict": true, },\n}\n';
+  const { one, two } = await pair({ [TS]: jsonc, 'components/card/component.tsx': 'export default () => null;\n' });
+  try {
+    assert.equal(fs.readFileSync(path.join(two.dir, TS), 'utf8'), jsonc, 'it reached the other copy');
+    assert.equal(one.status().held, undefined);
+    cut(one, TS, jsonc.replace('true', 'false'));
+    await settle();
+    assert.equal(one.status().held, undefined);
+    assert.equal(fs.readFileSync(path.join(two.dir, TS), 'utf8'), jsonc.replace('true', 'false'), 'an edit syncs');
+  } finally {
+    one.stop();
+    two.stop();
+  }
+});
+
 test("a TSX composition left empty by a power cut does not empty the others' copy", { timeout: 60_000 }, async () => {
   const { one, two } = await pair({ [C]: SOURCE, 'compositions/main.json': comp });
   assert.ok(has(fs.readFileSync(path.join(two.dir, C), 'utf8'), 'a'), 'the composition reached the other copy');
@@ -371,6 +388,7 @@ test('a text file left with no bytes where it had some is held, and an empty one
     one.noteWrite(path.join(one.dir, 'TASTE.md'));
     await settle();
     assert.equal(fs.existsSync(path.join(two.dir, 'TASTE.md')), false);
+    assert.equal(one.status().held, undefined, 'deleting it lets it go');
   } finally {
     one.stop();
     two.stop();
