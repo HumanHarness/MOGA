@@ -28,13 +28,18 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:hub-switch-offer', { timeout: 10000 });
     await app.wait(300);
     await app.screenshot(out(`feedback-offer-${colorScheme}`));
-    console.log('hub at', JSON.stringify(app.layout('id:feedback-hub')));
     await app.press('id:hub-switch-no');
     await app.waitUntil(() => !app.shows('id:hub-switch-offer'), { timeout: 3000 });
     expect(app.shows('id:chat-pane')).toBe(true);
 
     await app.press('id:hub-feedback');
     await app.waitFor('id:feedback-say', { timeout: 5000 });
+    // a batch an earlier run left is handed over first
+    if (app.texts().some((x) => x.startsWith('交给 Agent · '))) {
+      await app.press('id:feedback-batch');
+      await app.press('id:batch-send-all');
+      await app.waitUntil(() => !app.texts().some((x) => x.startsWith('交给 Agent · ')), { timeout: 5000 });
+    }
     const words = (i: number) => `第 ${i} 条 ${colorScheme} ${RUN}`;
     for (const i of [1, 2]) {
       await app.type('id:feedback-say-input', words(i));
@@ -68,4 +73,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:batch-send-all');
     await app.waitUntil(() => !app.shows('id:feedback-say-editing'), { timeout: 5000 });
     expect(app.value('id:feedback-say-input')).toBe('');
+    // and the batch is handed, so the next run starts with none kept
+    await app.waitUntil(() => !app.texts().some((x) => x.startsWith('交给 Agent · ')), { timeout: 5000 });
   }, 90000);
