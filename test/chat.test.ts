@@ -714,3 +714,39 @@ test('a conversation file cut short (a crash mid-save) leaves the others listed,
     [],
   );
 });
+
+test("another device's ask keeps its id: sent again it runs no second turn, and a refusing gate stops the turn at its tool", async () => {
+  const { ENGINES } = await import('../agent/engines.ts');
+  const { turnGates } = await import('../ops/live-sync.ts');
+  const real = ENGINES.claude;
+  const realGate = turnGates.of;
+  let turns = 0;
+  let refused: string | null = null;
+  ENGINES.claude = {
+    ...real,
+    available: () => ({ ok: true, detail: 'stub' }),
+    async turn(i, on) {
+      turns++;
+      // as the engines do before each tool (engines.ts PreToolUse, api-chat.ts)
+      refused = (await i.gate?.('note')) ?? null;
+      if (refused) throw new Error(refused);
+      on({ kind: 'text', text: 'ok' });
+      return { text: 'ok', tools: [] };
+    },
+  };
+  try {
+    const chat = await run('new_chat', { engine: 'claude' });
+    const first = await run('chat_send', { chat: chat.id, text: 'once', message: 'ask-1' });
+    assert.equal(ctxRef.chats.get(chat.id).messages[0].id, 'ask-1');
+    const again = await run('chat_send', { chat: chat.id, text: 'once', message: 'ask-1' });
+    assert.equal(turns, 1, 'the conversation had the message: no second turn');
+    assert.equal(again.reply.id, first.reply.id);
+    turnGates.of = () => async () => 'stopped: the person who sent this request may no longer edit this project';
+    await run('chat_send', { chat: chat.id, text: 'twice', message: 'ask-2' });
+    assert.match(String(refused), /may no longer edit/);
+    assert.equal(ctxRef.chats.get(chat.id).messages.at(-1).status, 'error');
+  } finally {
+    ENGINES.claude = real;
+    turnGates.of = realGate;
+  }
+});

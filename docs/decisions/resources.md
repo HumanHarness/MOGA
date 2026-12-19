@@ -37,6 +37,7 @@ _Accepted for what exists; the rest is §4._
 | `turns`  | `engine/src/media/ahead.rs`  | a turn to decode a frame, most pressing first (`Turns`), as many as the computer has cores                      |
 | `places` | `engine/src/media/places.rs` | a clip's place on the hardware decoder, from video memory and the decoder's busy share                          |
 | `cores`  | `engine/src/media/cpu.rs`    | threads below the drawing thread and kept off efficiency cores, and the decoding pool                           |
+| `ledger` | `engine/src/memory.rs`       | memory the engine's preview holds to play, by class, within the preview's share (#2091)                         |
 
 ## 3. The lint
 

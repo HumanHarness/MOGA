@@ -437,7 +437,7 @@ test("while a turn runs, the other copies show it: the person's message and the 
   write(one, 'chats/c1.json', at(2, '改好了'));
   await new Promise((r) => setTimeout(r, 1200));
   await settle();
-  const shown = two.show(read(two.dir, 'chats/c1.json'));
+  const shown = two.asks.show(read(two.dir, 'chats/c1.json'));
   assert.deepEqual(
     shown.messages.map((m: { id: string }) => m.id),
     ['u0', 'a0', 'u1', 'a1'],
@@ -527,7 +527,7 @@ test("a message to a chat from another device runs on the chat's home device, on
   browser.ask('c1', mac, { text: 'one' });
   browser.ask('c1', mac, { text: 'two' });
   await settle();
-  const shown = browser.show(c);
+  const shown = browser.asks.show(c);
   assert.deepEqual(
     shown.messages.map((m: { role: string; later?: string }) => [m.role, m.later]),
     [
@@ -548,7 +548,7 @@ test("a message to a chat from another device runs on the chat's home device, on
     read(browser.dir, 'chats/c1.json').messages.map((m: { text: string }) => m.text),
     ['one', 're: one', 'two', 're: two'],
   );
-  assert.equal(browser.show(read(browser.dir, 'chats/c1.json')).messages.length, 4, 'nothing waits any more');
+  assert.equal(browser.asks.show(read(browser.dir, 'chats/c1.json')).messages.length, 4, 'nothing waits any more');
   home.stop();
   browser.stop();
 });
@@ -565,7 +565,7 @@ test('with the home device offline, the person goes on here: what waited is take
   await settle();
   browser.ask('c9', mac, { text: 'make it blue' });
   await settle();
-  assert.deepEqual(browser.takeBack('c9'), ['make it blue']);
+  assert.deepEqual(browser.asks.takeBack('c9'), ['make it blue']);
   await settle();
   // the Mac comes back later: nothing is left for it to run
   const ran: string[] = [];
@@ -578,7 +578,7 @@ test('with the home device offline, the person goes on here: what waited is take
   }).start();
   await settle();
   assert.deepEqual(ran, []);
-  assert.equal(browser.show({ id: 'c9', messages: [] }).messages.length, 0);
+  assert.equal(browser.asks.show({ id: 'c9', messages: [] }).messages.length, 0);
   home.stop();
   browser.stop();
 });

@@ -119,12 +119,13 @@ export const contracts = {
     ...room,
     keep: 'Distinct requests, turns and their chat identity.',
     overwrite: 'A late reply must not restart a cancelled turn.',
-    retry: 'Use the same request id. Check prior tool results before reissuing work after a crash.',
-    offline: 'Keep chat edits on their copy. Verify the home device before handing a request back.',
+    retry: 'Use the same request id as the message id. A lease lost after a tool ran or a change landed leaves the outcome unknown until a person confirms it.',
+    offline: 'Keep chat edits on their copy. Hand back only an untaken request; a taken one finishes on its home or becomes unknown.',
+    permission: 'Recheck the asker membership and edit seat, the home seat and the lease before the run and each tool. Fence results under a lease that ended.',
     undo: 'An edit may be reversed locally. That does not cancel the running agent.',
-    recovery: 'Inspect the conversation and its commits before resuming interrupted work.',
+    recovery: 'Inspect the conversation and the commits under the lease, then confirm it (chat_send confirm) or give it up (stop_chat).',
     journey: 'agent-conversation',
-    model: 'formal/agent/Handoff',
+    model: 'formal/agent/Takeover',
     monkey: 'live-agent-monkey',
   },
   save: {
@@ -279,7 +280,7 @@ export const reviewed = {
 // The access checks also cover this finite list. It cannot exempt a project writer.
 export const prior = {
   person: [
-    'pin export_html export_item downloads show_in_studio market_preview curve_presets list_branches lookup',
+    'pin export_html export_item downloads market_preview curve_presets list_branches lookup',
     'list_feedback_tags features cases distill check_lint_rule media_credits source_uses missing_media taste',
     'tool_panel motion profile compare cut_still proxy_demand export_project pack_project open_project',
     'chat_context wait_assignments list_assignments read_assignment pending_changes upload_part list_fonts',
@@ -306,7 +307,7 @@ export const prior = {
   ].join(' '),
   both: [
     'render link history trail media_state read_document element_params timeline search find_silence',
-    'control_bake_target camera_rig lint export_frame look',
+    'control_bake_target camera_rig lint export_frame look show_in_studio studio_map',
   ].join(' '),
   external: 'new_project jobs cancel info list_projects',
 } satisfies Access;

@@ -49,7 +49,24 @@ export const commitsAfter = (p: Pick<Project, 'dir'>, id: string | null): Commit
   const i = id ? list.findIndex((c) => c.id === id) : -1;
   return list.slice(i + 1);
 };
+/** For each file, the commit that made it as it is on disk now: null when it changed since its last commit (or no
+ * commit among the last `back` touched it). Live sync asks it to tell a person's own edits from an agent's turn's. */
+export function madeBy(p: Pick<Project, 'dir'>, files: string[], back = 200): Map<string, Commit | null> {
+  const list = log(p).list.slice(-back).reverse();
+  return new Map(
+    files.map((f) => {
+      const abs = path.join(p.dir, f);
+      const now = fs.existsSync(abs) ? hash(fs.readFileSync(abs)) : null;
+      const c = list.find((x) => x.changes.some((y) => y.path === f));
+      return [f, c && c.changes.find((y) => y.path === f)!.after === now ? c : null];
+    }),
+  );
+}
+/** The last commits, oldest first. */
+export const latest = (p: Pick<Project, 'dir'>, back = 200): Commit[] => log(p).list.slice(-back);
 const objFile = (p: Pick<Project, 'dir'>, h: string) => path.join(dirOf(p), 'objects', h);
+/** Where a file's body under this hash is kept (a commit's Change before or after). */
+export const objectFile = objFile;
 // The actual writes of one step in live sync's terms, before any later step in the same send.
 export function commitPatches(dir: string, change: Change): Patch[] {
   const read = (hash: string | null) => (hash ? parseFile(change.path, fs.readFileSync(objFile({ dir }, hash), 'utf8')) : undefined);
