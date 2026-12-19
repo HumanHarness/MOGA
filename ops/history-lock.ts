@@ -68,7 +68,11 @@ export function breakIfLeft(lock: string) {
     const gone = here && idle > 2 * lockTiming.beatMs && owner!.pid !== process.pid && !running(owner!.pid);
     if (!gone && idle <= lockTiming.staleMs) return;
     // another machine id is another computer whatever its host name (two Macs of one name on a shared folder): a MOGA
-    // home that could not save its id names none (machineId), so its locks are judged by host and pid above
+    // home that could not save its id names none (machineId), so its locks are judged by host and pid above. The id is
+    // the MOGA home's, so a lock left by another MOGA home on this same computer (another OS user, MOGA_HOME set, a
+    // home made anew) is judged as another computer's too: once its process is gone it waits hardMs after its last
+    // beat, not staleMs. That is the price: by host name and pid it cannot be told from another computer of this name,
+    // whose stalled change would lose its lock after staleMs
     const elsewhere = owner?.machine ? !here : !!owner?.host && owner.host !== hostName();
     if (!gone && idle <= lockTiming.hardMs && owner && (elsewhere || (owner.pid !== process.pid && running(owner.pid)))) return;
     const aside = `${lock}.left-${crypto.randomBytes(4).toString('hex')}`;
