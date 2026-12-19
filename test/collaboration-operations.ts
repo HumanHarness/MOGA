@@ -17,7 +17,7 @@ export const outputs = {
     'delete_keyframes ease_keyframes set_track add_track move_track delete_track close_gaps insert_gap group_elements ungroup_elements set_group paste_elements slip_elements',
     'separate_audio add_elements transform_elements delete_composition write_tsx_nodes set_tsx_attr set_tsx_attrs edit_tsx convert_text convert_path apply_preset apply_take',
     'apply_tool_console apply_tool_gesture bake_control bake_expression edit_change review_change restore undo redo revert adopt_branch use_template',
-    'add_camera add_null link_value set_parent move_camera look_at set_speed freeze_frame cut normalize_loudness add_sound_effect add_voice_preset duck_music',
+    'add_camera add_null link_value set_parent move_camera look_at set_speed freeze_frame cut add_captions normalize_loudness add_sound_effect add_voice_preset duck_music',
   ].join(' '),
   'compositions/main.graph.json': 'place_nodes',
   'pages/card.html pages/card/style.css pages/card/data.json pages/card/icon.png': 'add_code convert_project',
@@ -69,7 +69,7 @@ export const other = {
 // Check names explicitly rather than treating every new read as local by default.
 export const remaining = {
   'Live participants': 'presence presence_set',
-  'Current connection': 'cloud_sync_status live_sync_status e2ee_status',
+  'Current connection': 'cloud_sync_status live_sync_status sync_state e2ee_status',
   'Cloud projects, spaces and links': 'cloud_projects hub_orgs hub_org cloud_share_info cloud_renders cloud_render_link',
   'Account and session': 'hub_sign_in hub_sign_in_check hub_sign_out hub_me hub_profile hub_users hub_billing_portal hub_test_portal',
   Marketplace: [
@@ -135,6 +135,8 @@ const errors = {
   read: 'Write refused. See Access and System.ReaderNoEffect.',
   deleted: 'Project gone. See Delete and System.Delete.',
   retry: 'Storage failed. Reconnect to resolve the pending write. See Room.TakeFail and HearRetry.',
+  access: 'Access ended or was never held: the copy stops and keeps its files. See Access and access/InFlight.',
+  upgrade: 'The client cannot read every file the room has: it stops until updated. See sync/Save client support.',
 } satisfies Record<NonNullable<Extract<FromRoom, { t: 'error' }>['code']>, string>;
 
 function table(label: string, rows: Record<string, string>) {
