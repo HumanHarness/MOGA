@@ -29,6 +29,7 @@ import { putCompositionFiles } from './separate-compositions.ts';
 import { projectSchemas, stageComponents } from './components.ts';
 import { lookedIn, mediaIds, mediaTable, mediaTableFile, resolveMedia } from './media-ids.ts';
 import type { Asset, Compiled, Components, Doc, Layer, Note, TokenTree } from '../core/types.ts';
+import { sortedKeys } from '../core/json-tables.ts';
 
 export { MG };
 export const REPO = path.resolve(import.meta.dirname, '..');
@@ -405,7 +406,7 @@ export class Project {
     return fs.existsSync(f) ? readJSON(f) : {};
   }
   putMessages(lang: string, m: Messages): void {
-    writeJSON(this.localeFile(lang), Object.fromEntries(Object.entries(m).sort(([a], [b]) => a.localeCompare(b))));
+    writeJSON(this.localeFile(lang), sortedKeys(m));
   }
   // The doc in a language; the source language (or none) returns it unchanged.
   localize(doc: Doc, lang?: string): Doc {
