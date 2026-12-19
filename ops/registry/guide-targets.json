@@ -13942,6 +13942,18 @@
       "file": "studio/features/history-popover.tsx"
     },
     {
+      "id": "axis-readout",
+      "panel": "preview",
+      "kind": "View",
+      "file": "studio/features/axis-gizmo.tsx"
+    },
+    {
+      "id": "axis-space",
+      "panel": "preview",
+      "kind": "Segmented",
+      "file": "studio/features/axis-space.tsx"
+    },
+    {
       "id": "branch-pick",
       "panel": "preview",
       "kind": "Button",

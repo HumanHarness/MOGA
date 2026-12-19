@@ -1,10 +1,11 @@
 // `moga-gpu --serve` on a project, asked in the engine protocol (engine/src/protocol.rs) as the preview's stage asks
-// it: a composition loaded as it is on disk, and what is drawn under a frame point (`hit`). For the tests and
+// it: a composition loaded as it is on disk, what is drawn under a frame point (`hit`) and where elements are (`boxes`). For the tests and
 // acceptance scripts that check what the stage answers (test/orbit-under-cursor.test.ts, scripts/test-kiko.ts --depth).
 // Needs moga-gpu built (cd engine && cargo build --release --bin moga-gpu, or MOGA_GPU).
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import type { Under } from '../core/pick-under.ts';
+import type { PreviewBox } from '../core/preview-boxes.ts';
 import { sourceFiles } from '../ops/engine-preview.ts';
 import { engineBinary } from '../ops/engine-render.ts';
 
@@ -34,7 +35,7 @@ export function serveEngine(dir: string) {
   };
   const ask = <T>(req: object) =>
     new Promise<T>((ok, fail) => {
-      waiting.push((a) => (a.error ? fail(new Error(String(a.error))) : ok(a as T)));
+      waiting.push((a) => (a?.error ? fail(new Error(String(a.error))) : ok(a as T)));
       p.stdin.write(Buffer.concat([...frame(Buffer.from(JSON.stringify(req))), ...frame(Buffer.alloc(0))]));
     });
   let rate: { num: number; den: number } = { num: 30, den: 1 };
@@ -47,6 +48,8 @@ export function serveEngine(dir: string) {
     },
     /** What is drawn under a frame point at `t`, as the preview's stage asks it. */
     hit: (t: number, [x, y]: [number, number]) => ask<Under[]>({ op: 'hit', at: { frame: Math.round((t * rate.num) / rate.den), rate }, x, y }),
+    /** Where the elements named are drawn at `t` (core/preview-boxes.ts PreviewBox, with `depth` for one in depth). */
+    boxes: (t: number, ids: string[]) => ask<PreviewBox[]>({ op: 'boxes', at: { frame: Math.round((t * rate.num) / rate.den), rate }, ids }),
     close: () => p.stdin.end(),
   };
 }
