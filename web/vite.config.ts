@@ -41,6 +41,19 @@ function stagePage(): Plugin {
   return { name: 'moga-stage-page', buildStart: write };
 }
 
+// The engine's stage page is runtime/engine-stage.html with paths from web/: the web Studio's preview (#2236).
+function engineStagePage(): Plugin {
+  const write = () => {
+    const src = fs.readFileSync(path.join(repo, 'runtime/engine-stage.html'), 'utf8');
+    const out = src
+      .replace('src="./engine-stage.ts"', 'src="../runtime/engine-stage.ts"')
+      .replace('<head>', '<head>\n    <!-- generated from runtime/engine-stage.html by web/vite.config.ts; do not edit -->');
+    writeFileAtomic(path.join(web, 'engine-stage.html'), out);
+  };
+  write();
+  return { name: 'moga-engine-stage-page', buildStart: write };
+}
+
 // The tab has no esbuild, so the components of the official sample projects (@moga/sample, @moga/sample-en, from
 // examples/; their @m3e packages, in TypeScript) and the Tobs teaser are built here, as the desktop builds them, and the
 // tab finds each build by what it was made from (ops/components.ts contentKey) when one is opened from the Marketplace.
@@ -539,6 +552,7 @@ export default defineConfig({
   plugins: [
     uatHubGuard(),
     stagePage(),
+    engineStagePage(),
     prebuiltComponents(),
     prebuiltDeckStage(),
     relayDev(),
@@ -587,6 +601,7 @@ export default defineConfig({
         boot: path.join(web, 'src/boot.ts'),
 
         stage: path.join(web, 'stage.html'),
+        'engine-stage': path.join(web, 'engine-stage.html'),
         engine: path.join(web, 'engine.html'),
         sw: path.join(web, 'src/sw.ts'),
       },

@@ -14,9 +14,15 @@ let hostJs: string | undefined;
 
 /** In the tab the trusted host is bundled at build time. Component code stays in its own page. */
 let references: Record<string, string> = {};
-export function useComponentHost(source: string, examples: Record<string, string>) {
+/** A module the converter imports from a project's components (the official transitions' and the icon button's own
+ * code, engine/convert-core.ts), where it cannot be imported by its file: the tab has no file URLs. Answers the build
+ * of MOGA's own copy when the project's file is that copy, else null. */
+export type BundledModule = (file: string, text: string) => Promise<unknown> | null;
+let bundled: BundledModule | undefined;
+export function useComponentHost(source: string, examples: Record<string, string>, modules?: BundledModule) {
   hostJs = source;
   references = examples;
+  bundled = modules;
 }
 
 export function exampleHash(files: Record<string, Uint8Array>) {
@@ -47,6 +53,13 @@ export function nodeHost(dir: string, repo: string, examples = references): Conv
       const r = es.buildSync({ entryPoints: [path.join(repo, 'runtime/component-host.ts')], bundle: true, format: 'esm', platform: 'browser', write: false });
       return (hostJs = r.outputFiles[0]!.text);
     },
-    importModule: (file) => import(pathToFileURL(file).href),
+    importModule: (file) => {
+      if (!bundled) return import(pathToFileURL(file).href);
+      // a module MOGA did not build is not run in the tab: its project changed it, and the converter says so
+      return (
+        bundled(file, fs.readFileSync(file, 'utf8')) ??
+        Promise.reject(new Error(`${path.basename(path.dirname(file))}/${path.basename(file)} is not MOGA's own, so it cannot be converted in the browser`))
+      );
+    },
   };
 }

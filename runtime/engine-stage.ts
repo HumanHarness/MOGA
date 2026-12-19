@@ -6,9 +6,14 @@
 // the DOM stage for it. Picking and following answer from the engine's own boxes (`boxes`, `hit`): `follow`, `pick`,
 // `hit` (a marquee or lasso), `drawn` and `near`, each in the DOM stage's words (runtime/host.ts); `solo` draws only
 // the elements named, or leaves those hidden out.
+//
+// In the web version the page is a sandboxed frame of no origin (NSH's web view), which the tab's service worker never
+// sees: every project file it reads (the source, the faces, clips and sounds) is asked of the Studio instead
+// (runtime/app-fetch.ts, answered by studio/features/stage-asks.ts `answerAsk`), and the engine runs on this page, which
+// cannot start a module worker. The site's own files (the engine's Wasm, the shipped faces) are fetched as they are.
 import type { Sound } from '../core/types.ts';
 import type { SoundMaster } from '../core/sound-track.ts';
-import { setVolume } from './sound.ts';
+import { handSoundTo, setVolume } from './sound.ts';
 import { comparisonSound } from './compare-sound.ts';
 import { engineMixer } from './engine-sound.ts';
 import { onFrame, picks, type Box, type Outline } from './region.ts';
@@ -17,6 +22,8 @@ import { pickAnswer, pointUnder, type Under } from '../core/pick-under.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
 import { colourChanges, configChange, workingChange, type ColourBundle } from './engine-colours.ts';
 import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
+import { answered, askApp, askVia } from './app-fetch.ts';
+import { served } from './footage.ts';
 
 type Pick = { scene: string; layer: string };
 type Msg = {
@@ -29,6 +36,8 @@ type Msg = {
   composition?: string;
   /** a TSX composition of the project, by path (compositions/<name>.tsx), loaded as written */
   tsx?: string;
+  /** a video of the project (or linked to it), drawn by the engine as a composition of its own */
+  reference?: string;
   version?: string;
   branch?: string;
   theme?: string;
@@ -68,6 +77,37 @@ const reply = (m: unknown) => {
 };
 
 const canvas = document.getElementById('stage') as HTMLCanvasElement;
+
+/** The project's root, where the page's ../ paths lead (the page is <root>/runtime/engine-stage.html). */
+const projectRoot = new URL('../', document.baseURI).href;
+/** The site's own files, fetched as they are even where the project is the site's root: the engine's build, the
+ * shipped faces and the Studio's scripts. */
+const SITE = /^\/(engine|assets|@[a-z]+|node_modules|runtime\/[^/]+\.ts)\b/;
+/** Whether `url` names a file of the project, which a page that cannot reach MOGA asks the Studio for. */
+const ofProject = (url: URL) => url.href.startsWith(projectRoot) && !SITE.test(url.pathname);
+
+// A page that cannot reach MOGA (the web version's sandboxed frame) asks the Studio for the project's files. Every
+// reader on this page fetches (the source and faces here, clips through mediabunny's UrlSource with ranges, sounds in
+// engine-sound.ts, pages in engine-pages.ts), so they are routed where fetch is, rather than each reader taught to ask.
+if (!served()) {
+  askVia(reply);
+  const own = globalThis.fetch.bind(globalThis);
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), document.baseURI);
+    if (!ofProject(url)) return own(input, init);
+    const range = new Headers(input instanceof Request ? input.headers : init?.headers).get('range');
+    return askApp(url.href.slice(projectRoot.length), range ? { headers: { range } } : undefined);
+  };
+  // a frame of no origin may start no sound: its sounds go to the Studio, which heard the tap on play
+  // (studio/features/stage-sound.ts), named by their paths in the project; the stage server's streams are this
+  // page's, so the Studio decodes each file whole
+  handSoundTo((m) =>
+    reply({
+      type: 'sound',
+      ...('voices' in m ? { ...m, voices: m.voices.map((v) => ({ ...v, url: v.url.replace(/^\.\.\//, ''), stream: undefined })) } : m),
+    }),
+  );
+}
 let engine: Promise<EngineClient> | null = null;
 let ready: EngineClient | null = null;
 let fontsAdded = false;
@@ -211,6 +251,7 @@ async function addFonts(e: EngineClient, sheets: string[]) {
 let shown: {
   composition: string;
   tsx?: string;
+  reference?: string;
   version?: string;
   branch?: string;
   theme?: string;
@@ -228,7 +269,11 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
   const s = shown!;
   if (s.branch !== undefined && (!s.branch || !s.tsx || !s.version || s.version === 'now')) throw new Error('branch version required');
   const q = new URLSearchParams({
-    ...(s.tsx ? { tsx: s.tsx, ...(s.theme ? { theme: s.theme } : {}) } : { composition: s.composition, ...(s.theme ? { theme: s.theme } : {}) }),
+    ...(s.reference !== undefined
+      ? { reference: s.reference }
+      : s.tsx
+        ? { tsx: s.tsx, ...(s.theme ? { theme: s.theme } : {}) }
+        : { composition: s.composition, ...(s.theme ? { theme: s.theme } : {}) }),
     ...(s.version !== undefined ? { version: s.version } : {}),
     ...(s.branch !== undefined ? { branch: s.branch } : {}),
     ...(s.tune ? { tune: JSON.stringify(s.tune) } : {}),
@@ -306,6 +351,7 @@ async function load(m: Msg) {
   shown = {
     composition: m.composition ?? '',
     tsx: m.tsx,
+    reference: m.reference,
     version: m.version,
     branch: m.branch,
     theme: m.theme,
@@ -377,6 +423,7 @@ async function tune(tuned: Tune | null) {
 }
 
 async function handle(m: Msg) {
+  if (m.type === 'fetched') return answered(m as unknown as { id: number; status: number; data?: string; headers?: Record<string, string> });
   if (m.type === 'compare-sound') return comparison.sync(m);
   if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);
   if (m.type === 'load') return load(m);

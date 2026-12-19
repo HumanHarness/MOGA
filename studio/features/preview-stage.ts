@@ -9,7 +9,7 @@ import { activeTab, asset, composition, lang, reference, mode, playhead, playing
 import { directElements, layerSpan, openGroup } from './layer-focus';
 import { previewMotion, previewScale } from './preview-quality';
 import { previewMapping } from './held-mapping';
-import { loadRevision, loadWhat, nativeStageShown, refusedByEngine, stagePage, tsxShown, unplayable } from './stage-page';
+import { asksItself, loadRevision, loadWhat, nativeStageShown, refusedByEngine, stagePage, tsxShown, unplayable } from './stage-page';
 import { drawFrame, frameReset, shown } from './frame-owed';
 import { looking, playFrom, workArea } from './feedback';
 import { drawnId, followed, followList, onBoxes, picksKey, type FollowedBox } from './stage-follow';
@@ -620,7 +620,7 @@ export function load() {
   if (reference()) {
     const ref = reference();
     const colour = mediaColour(ref);
-    if (!handsDoc()) return send({ type: 'load', reference: ref, seq });
+    if (!handsDoc() || asksItself()) return send({ type: 'load', reference: ref, seq });
     // the stage's frame cannot fetch on the web: the app hands it the video as a file, read from storage as it plays,
     // and a colour configuration's look as its table (a built-in interpretation's it finds by its id)
     return void Promise.all([referenceFiles(server, ref, own.handed), colour?.config ? rpc('media_look', { media: ref }, w) : colour?.id])
@@ -637,7 +637,7 @@ export function load() {
   const what = loadWhat();
   if (!what) return;
   const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), previewScale: previewScale(), ...l, seq };
-  if (!handsDoc()) return send(msg);
+  if (!handsDoc() || asksItself()) return send(msg);
   // on the web (a frame of no origin) and in the phone app (no service worker) the stage cannot reach MOGA: the app hands
   // it the document, and its media as files (blob: URLs in the frame, read from the browser's storage as they play, never inlined in a message)
   const q = new URLSearchParams({ ...what, ...(lang() ? { lang: lang()! } : {}), inline: 'refs' });
