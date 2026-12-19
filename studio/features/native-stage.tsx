@@ -11,6 +11,7 @@ import { cleanup, gpuView, signal, untracked, type WebViewRef } from 'nsh';
 import { nearestOver } from '../../core/near.ts';
 import { pickAnswer, pointUnder, type Under } from '../../core/pick-under.ts';
 import type { PreviewBox } from '../../core/preview-boxes.ts';
+import type { EngineViewpoint } from '../../core/viewpoint.ts';
 import { picks, type Box, type Outline } from '../../runtime/region.ts';
 import { base } from '../api';
 import { bind, here } from '../scope';
@@ -28,7 +29,10 @@ type Loaded = {
 /** core/preview-boxes.ts `PreviewBox`, as the engine answers it (engine/format/src/boxes.rs). */
 type EngineBox = PreviewBox;
 type Ask = { id: number; ask: object };
-type Answer = { id: number; answer?: unknown; error?: string };
+type Answer = { id: number; answer?: unknown; error?: string; viewpoint?: number };
+/** The Studio's viewpoint as the renderer takes it (core/viewpoint.ts `EngineViewpoint`), with its number: none, the
+ * composition's cameras film (#1769). */
+export type StageViewpoint = { n: number; view: EngineViewpoint | null };
 /** Values tuned by hand and not yet written, by element and prop (preview-stage.ts `Tuned`). */
 type Tuned = Record<string, Record<string, unknown>>;
 /** A tune as the renderer takes it: the values, and the load's source fetched with them, for a tune it cannot set in
@@ -51,20 +55,22 @@ const makeStage = () =>
       tune: Tune | null;
       volume: number | null;
       view: Placed | null;
+      viewpoint: StageViewpoint | null;
     },
     {
       loaded: Loaded;
       error: { message: string };
-      time: { t: number; boxes?: EngineBox[] };
+      time: { t: number; boxes?: EngineBox[]; viewpoint?: number };
       ended: Record<string, never>;
       shown: { request: number; t: number };
       answer: Answer;
       waiting: { waiting: boolean };
       tuned: { error?: string };
+      viewpoint: { n: number };
     }
   >('moga/stage', {
-    props: ['load', 't', 'plays', 'playing', 'request', 'follow', 'asks', 'realTime', 'tune', 'volume', 'view'],
-    events: ['loaded', 'error', 'time', 'ended', 'shown', 'answer', 'waiting', 'tuned'],
+    props: ['load', 't', 'plays', 'playing', 'request', 'follow', 'asks', 'realTime', 'tune', 'volume', 'view', 'viewpoint'],
+    events: ['loaded', 'error', 'time', 'ended', 'shown', 'answer', 'waiting', 'tuned', 'viewpoint'],
   });
 /** Made the first time it is shown: only where the native preview runs (macOS), never on the web. */
 let made: ReturnType<typeof makeStage> | null = null;
@@ -111,6 +117,8 @@ type Msg = {
   height?: number;
   viewportWidth?: number;
   viewportHeight?: number;
+  /** a `poses` message's frames (core/viewpoint.ts pathFrames) */
+  frames?: number[];
 };
 
 /** What `/api/engine-source` is asked for a load, as the engine page asks it (runtime/engine-stage.ts `source`): a
@@ -164,6 +172,8 @@ export function EngineView(props: {
   release?: (ref: WebViewRef) => void;
   onMessage: (data: string) => void;
   testID?: string;
+  /** the preview's viewpoint (viewpoint.tsx), read in the markup; the compare's and the Hub's stages have none */
+  viewpoint?: () => StageViewpoint | null;
 }) {
   const w = here();
   const load = signal<string | null>(null);
@@ -201,11 +211,12 @@ export function EngineView(props: {
 
   // requests of the renderer's protocol session, each answered once by its id
   let nextAsk = 0;
-  const waiting = new Map<number, { ok: (v: unknown) => void; fail: (e: Error) => void }>();
-  function ask<T>(req: object): Promise<T> {
+  const waiting = new Map<number, { ok: (v: Answer) => void; fail: (e: Error) => void }>();
+  /** Asked, with the viewpoint the answer was measured from (the renderer's number; 0: none). */
+  function askSeen<T>(req: object): Promise<{ answer: T; viewpoint: number }> {
     const id = ++nextAsk;
-    return new Promise<T>((ok, fail) => {
-      waiting.set(id, { ok: ok as (v: unknown) => void, fail });
+    return new Promise<{ answer: T; viewpoint: number }>((ok, fail) => {
+      waiting.set(id, { ok: (a) => ok({ answer: a.answer as T, viewpoint: a.viewpoint ?? 0 }), fail });
       // read untracked: a request asked from an effect (preview-stage's solo) must not make that effect depend on the
       // queue, or each answer would run it again and ask again
       asks.set([...untracked(asks), { id, ask: req }]);
@@ -217,8 +228,9 @@ export function EngineView(props: {
     asks.set(untracked(asks).filter((x) => x.id > a.id));
     if (!w) return;
     if (a.error !== undefined) w.fail(new Error(a.error));
-    else w.ok(a.answer);
+    else w.ok(a);
   }
+  const ask = async <T,>(req: object): Promise<T> => (await askSeen<T>(req)).answer;
 
   const rate = () => meta?.rate ?? { num: 30, den: 1 };
   const at = (seconds: number) => ({
@@ -233,13 +245,13 @@ export function EngineView(props: {
     });
   /** Where the elements named are drawn at `seconds`, in drawing order (back to front). */
   const boxesAt = async (seconds: number, ids: string[]) => (meta && ids.length ? toBoxes(await ask<EngineBox[]>({ op: 'boxes', at: at(seconds), ids })) : []);
-  const followed = async () =>
-    withScenes(
-      await boxesAt(
-        now,
-        follow.map((p) => p.layer),
-      ),
-    );
+  /** The followed elements' boxes now, said with the viewpoint they were measured from. */
+  const sayFollowed = async () => {
+    const ids = follow.map((p) => p.layer);
+    if (!meta || !ids.length) return say({ type: 'boxes', t: now, boxes: [] });
+    const got = await askSeen<EngineBox[]>({ op: 'boxes', at: at(now), ids });
+    say({ type: 'boxes', t: now, boxes: withScenes(toBoxes(got.answer)), viewpoint: got.viewpoint });
+  };
   /** Every pickable element drawn at `seconds`, with its group and box (runtime/host.ts `drawnNow`). */
   const drawnAt = async (seconds: number) =>
     (await boxesAt(seconds, Object.keys(owners()).filter(shownHere))).map(({ id, box }) => ({ element: id, scene: owners()[id]!, box }));
@@ -250,7 +262,7 @@ export function EngineView(props: {
     if (m.type === 'follow') {
       follow = Array.isArray(m.picks) ? m.picks.filter((p) => typeof p?.scene === 'string' && typeof p?.layer === 'string') : [];
       followIds.set(follow.map((p) => p.layer));
-      return say({ type: 'boxes', t: now, boxes: await followed() });
+      return sayFollowed();
     }
     if (!meta) return;
     const { width, height } = meta;
@@ -326,6 +338,9 @@ export function EngineView(props: {
         values: Object.fromEntries(wants.map(({ id, attr }, i) => [`${id}/${attr}`, got[i] ?? null])),
       });
     }
+    if (m.type === 'poses' && Array.isArray(m.frames))
+      // where each camera stands at the frames asked: their frustums and paths in a viewpoint (viewpoint.tsx)
+      return say({ type: 'poses', seq: m.seq, poses: await ask({ op: 'cameraPoses', frames: m.frames }) });
     if (m.type === 'drawn')
       return say({
         type: 'drawn',
@@ -429,6 +444,7 @@ export function EngineView(props: {
       tune={tuned()}
       volume={volume()}
       view={view()}
+      viewpoint={props.viewpoint?.() ?? null}
       onLoaded={bind(async (d: Loaded) => {
         meta = d;
         say({
@@ -446,22 +462,26 @@ export function EngineView(props: {
         // loaded again (a change written: a drag let go, an edit): the followed elements' boxes as the new source draws
         // them, so their outlines and the transform box move with them, onto the canvas around the frame too; a frame
         // drawn after it asks no answer (`frame` without `request`), so nothing else would tell
-        if (follow.length) say({ type: 'boxes', t: now, boxes: await followed() });
+        if (follow.length) await sayFollowed();
       })}
       onError={bind((d: { message: string }) => say({ type: 'error', seq, message: d.message }))}
       onShown={bind(async (d: { request: number; t: number }) => {
-        if (follow.length) say({ type: 'boxes', t: d.t, boxes: await followed() });
+        if (follow.length) await sayFollowed();
         say({ type: 'shown', ...d });
       })}
-      onTime={bind((d: { t: number; boxes?: EngineBox[] }) => {
+      onTime={bind((d: { t: number; boxes?: EngineBox[]; viewpoint?: number }) => {
         now = d.t;
-        say(d.boxes && follow.length ? { type: 'time', t: d.t, boxes: withScenes(toBoxes(d.boxes)) } : { type: 'time', t: d.t });
+        say(d.boxes && follow.length ? { type: 'time', t: d.t, boxes: withScenes(toBoxes(d.boxes)), viewpoint: d.viewpoint ?? 0 } : { type: 'time', t: d.t });
       })}
       onAnswer={bind(answered)}
       onTuned={bind(async (d: { error?: string }) => {
         if (d.error !== undefined) return say({ type: 'error', message: d.error });
         // drawn with values held and not yet written (a drag): the followed elements' outlines move with them
-        if (follow.length) say({ type: 'boxes', t: now, boxes: await followed() });
+        if (follow.length) await sayFollowed();
+      })}
+      onViewpoint={bind(async () => {
+        // drawn from another viewpoint (#1769): the followed elements' boxes as seen from it
+        if (follow.length) await sayFollowed();
       })}
       onWaiting={bind((d: { waiting: boolean }) => say({ type: 'waiting', waiting: d.waiting }))}
       onEnded={bind(() => {

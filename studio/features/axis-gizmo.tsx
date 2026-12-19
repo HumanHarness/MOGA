@@ -23,6 +23,7 @@ import { DRAG_SLOP } from './double-press';
 import { axisShown, cancelAxis, dropAxis, holdAxis, type AxisDrag, type AxisMove } from './held-axis';
 import { drawnRevision, trace } from './preview-stage';
 import { followed } from './stage-follow';
+import { viewpointN } from './viewpoint';
 import { rows } from './timeline-rows';
 import type { PreviewBox } from '../../core/preview-boxes.ts';
 
@@ -41,8 +42,9 @@ const loadOn = (n: number | undefined) => n !== undefined && drawnRevision() ===
  * stage gives those no depth); no rings where it says nothing of its turn. */
 export function gizmoOf(picked: PreviewBox[], k: number): { id: string; box: PreviewBox; arrows: Handle[]; rings: Ring[] } | null {
   const b = picked.length === 1 ? picked[0]! : null;
-  // drawn from the load on now only (the stage answers boxes after each load)
-  if (!b?.depth || !loadOn(followed()?.load)) return null;
+  // drawn from the load on now only (the stage answers boxes after each load), measured from the viewpoint on now
+  // (#1769: boxes from another are not taken, formal/frame-gesture/Viewpoint.tla AxisSeenAsShown)
+  if (!b?.depth || !loadOn(followed()?.load) || (followed()?.viewpoint ?? 0) !== viewpointN()) return null;
   const space = axisSpace();
   const axes = axesOf(b.depth, space) ?? axesOf(b.depth, 'world')!;
   return { id: b.id, box: b, arrows: handlesOf(b.depth, ARROW / k, axes), rings: ringsOf(b.depth, RING / k, space) };

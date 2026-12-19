@@ -27,6 +27,12 @@
 //!                                              sees it, the point of it there in that camera's space, [x, y, z]
 //!                                              (moga_format::boxes::hit)
 //!   { op: "values", at, wants: [{ id, attr }] } → [value or null, …], in the order asked
+//!   { op: "viewpoint", viewpoint: { eye, axes, lens } | null } → {}: the composition loaded drawn, measured and hit
+//!                                              from the Studio's viewpoint in place of its cameras, until null or the
+//!                                              next load (moga_format::format::Viewpoint, #1769)
+//!   { op: "cameraPoses", frames: [n, …] }    → { width, height, frames, active: [id | null], cameras: [{ id, poses:
+//!                                              [{ eye, axes, lens, zoom, roll }] }] }: where each camera of the
+//!                                              composition stands at each frame (its frustum and path in a viewpoint)
 //!   { op: "clip", src, times: [s, …], end }  → {}: a video clip the host decodes itself (the web's WebCodecs driver),
 //!                                              with each frame's time in presentation order (media::Media::feed)
 //!   { op: "frame", src, index, width, height, ycbcr? } + bytes → {}: frame `index` of such a clip, decoded: RGBA,
@@ -229,6 +235,12 @@ pub enum Request {
     Values {
         at: At,
         wants: Vec<Want>,
+    },
+    Viewpoint {
+        viewpoint: Option<format::Viewpoint>,
+    },
+    CameraPoses {
+        frames: Vec<i64>,
     },
     Clip {
         #[serde(default)]
@@ -860,6 +872,13 @@ impl Session {
                         .map(|w| comp.value_at(&w.id, &w.attr, t).unwrap_or(Value::Null))
                         .collect(),
                 )
+            }
+            Request::Viewpoint { viewpoint } => {
+                self.comp.as_mut().ok_or("no source loaded")?.viewpoint = viewpoint;
+                json!({})
+            }
+            Request::CameraPoses { frames } => {
+                serde_json::to_value(self.comp()?.camera_poses(&frames)).map_err(|e| e.to_string())?
             }
         }))
     }

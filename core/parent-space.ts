@@ -35,7 +35,7 @@ export type CameraPlan = {
       shutter: number;
       motionBlurOff: boolean;
     };
-    world: { eye: Vec; forward: Vec; roll: number };
+    world: { eye: Vec; forward: Vec; right: Vec; down: Vec; roll: number };
   }[];
 };
 

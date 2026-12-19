@@ -7,6 +7,7 @@
 //   GET  /api/engine-source?reference=<path>      → a reference video as a composition that draws it (ops/engine-preview.ts)
 //   POST /api/pages  { pages, budget }            → server/pages.ts (the <Html> pages an engine preview wants, drawn by CEF)
 //   GET  /api/baked-stamp                         → { stamp }: the project's files as a baked frame's key takes them
+//   POST /api/baked-stamp { files }               → { stamp }: the same, of media only the files named
 //   PUT  /baked/engine/<key>.rgba.z  body = MOG2  → kept in out/baked/engine/ (ops/engine-baked.ts); GET reads it back
 //   PUT  /baked/pages/<name>.rgba.z   body = MOG2  → an <Html> page's frame, kept in out/baked/pages/; GET reads it back
 //   GET  /api/pages-kept?names=<name>,…           → { kept: [name] }: which page frames are kept (runtime/engine-page-bake.ts)
@@ -49,6 +50,7 @@ import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
 import { bakedFramePath, bakedStamp, keptFrames, putBakedFrame, usedBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
 import { errorCode } from '../core/error-code.ts';
+import { halfCopy } from '../ops/rel.ts';
 
 export { listen };
 
@@ -326,6 +328,14 @@ export function createHandler(
           pickable: pickable(compiled),
         });
       }
+      if (u.pathname === '/api/baked-stamp' && req.method === 'POST') {
+        // the files a composition names: a file it does not name, added or changed, leaves its frames kept
+        const chunks: Buffer[] = [];
+        for await (const c of req) chunks.push(c as Buffer);
+        const asked = JSON.parse(Buffer.concat(chunks).toString() || '{}') as { files?: unknown };
+        const files = Array.isArray(asked.files) ? asked.files.filter((f): f is string => typeof f === 'string') : undefined;
+        return json(res, 200, { stamp: bakedStamp(project.dir, files) });
+      }
       if (u.pathname === '/api/baked-stamp') return json(res, 200, { stamp: bakedStamp(project.dir) });
       if (u.pathname === '/api/pages-kept')
         return json(res, 200, { kept: keptFrames(project.dir, (u.searchParams.get('names') ?? '').split(',').filter(Boolean), 'pages') });
@@ -363,7 +373,12 @@ export function createHandler(
             pending.clear();
           }, 60);
         };
-        const relevant = (f: string) => f.endsWith('.json') || (f.startsWith('compositions/') && isTsxPath(f));
+        // a clip or picture replaced under the same name from outside MOGA is told too: the Studio draws again what
+        // uses it (media-state.ts mediaHeard), with the stamp of the files it names, so frames kept of the old one
+        // go. A copy still being made (halfCopy, `.partial`) or a hidden file is not.
+        const mediaFile = (f: string) =>
+          f.startsWith('media/') && !f.endsWith('.partial') && f.split('/').every((part) => !part.startsWith('.') && !halfCopy(part));
+        const relevant = (f: string) => f.endsWith('.json') || (f.startsWith('compositions/') && isTsxPath(f)) || mediaFile(f);
         const w = fs.watch(project.dir, { recursive: true }, (_, f) => saw(f));
         // a file this process wrote beside and renamed over (ops/write-atomic.ts: an operation's JSON and TSX writes) is
         // told here as well, whatever the system's watcher reports for a rename

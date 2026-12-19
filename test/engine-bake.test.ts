@@ -132,3 +132,27 @@ test("the stamp follows the files a frame names, not the project's others", asyn
   await sleep(1100);
   assert.notEqual(bakedStamp(dir), a);
 });
+
+test('stamped for the files a composition names, a clip it does not use changes nothing, one it uses changes it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-stamp-'));
+  fs.mkdirSync(path.join(dir, 'media', 'seq'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'media', 'clip.mp4'), 'a');
+  fs.writeFileSync(path.join(dir, 'media', 'seq', '0001.png'), 'a');
+  const named = ['media/clip.mp4', 'media/seq/{n}.png'];
+  const a = bakedStamp(dir, named);
+  // another file in media, added or changed: the same stamp
+  fs.writeFileSync(path.join(dir, 'media', 'other.mp4'), 'x');
+  await sleep(1100);
+  assert.equal(bakedStamp(dir, named), a);
+  // a frame of the sequence it names, replaced
+  fs.writeFileSync(path.join(dir, 'media', 'seq', '0001.png'), 'bb');
+  await sleep(1100);
+  const b = bakedStamp(dir, named);
+  assert.notEqual(b, a);
+  // the clip it names, replaced
+  fs.writeFileSync(path.join(dir, 'media', 'clip.mp4'), 'bb');
+  await sleep(1100);
+  assert.notEqual(bakedStamp(dir, named), b);
+  // a name outside the project is not read
+  assert.equal(bakedStamp(dir, [...named, '../outside.mp4']), bakedStamp(dir, named));
+});

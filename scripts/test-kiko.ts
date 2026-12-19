@@ -1,5 +1,6 @@
 // Run from the repository root with the pinned nsh on PATH. Use --dark for dark captures.
 import { kikoCameraTurn } from './kiko-camera-agent.ts';
+import { checkFocusFile, focusSource, poses } from './kiko-focus-check.ts';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -13,7 +14,7 @@ import { compileTsx, tsxProps } from '../ops/tsx-compile.ts';
 import { createHandler, listen } from '../server/http.ts';
 import { pointUnder, type Point3 } from '../core/pick-under.ts';
 import { serveEngine } from '../test/engine-ask.ts';
-import { axisWrites, checkAxisWrites, readAxisBack } from './kiko-axis-read.ts';
+import { axisWrites, checkAxisWrites, checkViewWrites, readAxisBack } from './kiko-axis-read.ts';
 import { convertOnOpen } from '../ops/registry/convert-project.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
@@ -30,22 +31,31 @@ const agent = process.argv.includes('--agent');
 // --axis: the preview's 3D handles (arrows, then rings in world and local axes) on Kiko's depth (#2000), screenshots in
 // out/2000r
 const axis = process.argv.includes('--axis');
-const depth = axis || process.argv.includes('--depth');
-const check = axis
-  ? 'checkAxis'
-  : depth
-    ? 'checkDepth'
-    : agent
-      ? 'checkCameraAgent'
-      : orbit
-        ? 'checkOrbit'
-        : rig
-          ? 'checkControls'
-          : trace
-            ? 'checkTrace'
-            : process.argv.includes('--mapping')
-              ? 'checkMapping'
-              : 'checkKiko';
+// --views: the preview's top and free viewpoints with both cameras' frustums and paths, and the card's Z arrow dragged
+// in the top view (#1769), screenshots in out/1769
+const views = process.argv.includes('--views');
+const focus = process.argv.includes('--focus');
+const opened = axis || views;
+const depth = opened || process.argv.includes('--depth');
+const check = focus
+  ? 'checkFocus'
+  : views
+    ? 'checkViews'
+    : axis
+      ? 'checkAxis'
+      : depth
+        ? 'checkDepth'
+        : agent
+          ? 'checkCameraAgent'
+          : orbit
+            ? 'checkOrbit'
+            : rig
+              ? 'checkControls'
+              : trace
+                ? 'checkTrace'
+                : process.argv.includes('--mapping')
+                  ? 'checkMapping'
+                  : 'checkKiko';
 const mapping = process.argv.includes('--mapping');
 const theme = process.argv.includes('--dark') ? 'dark' : 'light';
 process.env.MOGA_HOME = path.join(run, 'home');
@@ -112,12 +122,13 @@ if (along) {
   );
 }
 if (depth) fs.writeFileSync(entryFile, fs.readFileSync(path.join(dir, 'compositions/depth.tsx'), 'utf8').replace('id="depth"', 'id="acceptance"'));
+if (focus) fs.writeFileSync(entryFile, focusSource(fs.readFileSync(path.join(dir, 'compositions/depth.tsx'), 'utf8')));
 if (agent) fs.copyFileSync(path.join(repo, 'engine/fixture/projects/kiko', file), entryFile);
 // --axis opens the project as `moga serve` does (opened, a project in an older format moved to today's before anything
 // else), so the reads by `moga mcp` and the Agent afterwards open it as it is: a format move made by the first of them
 // would be a migration, and undo stops at one (ops/history.ts MIGRATIONS)
-const ctx = createContext(dir, axis ? { opened: true } : undefined);
-if (axis)
+const ctx = createContext(dir, opened ? { opened: true } : undefined);
+if (opened)
   await convertOnOpen(
     ctx,
     (n, i, c) => registry.runOp(n, i, c),
@@ -127,11 +138,15 @@ if (axis)
 const cameraMoves: Record<string, unknown>[] = [];
 // and the 3D handles' transform_elements { shift } and { rotate: { x, y, z } } (#2000, --axis)
 const handles = axisWrites(ctx, file);
+// the composition as the Studio opened it, before anything it wrote (--views: a viewpoint is never in it)
+const original = fs.readFileSync(entryFile, 'utf8');
 const runOp = registry.run.bind(registry);
 registry.run = (name, input, c) => {
   if (name === 'move_camera') cameraMoves.push(input as Record<string, unknown>);
   return handles.watch(name, input, () => runOp(name, input, c)) ?? runOp(name, input, c);
 };
+// where each camera stands and looks before the Studio touches the focus
+const before = focus ? await poses(ctx) : undefined;
 // A Studio turn begins after projectForOpen has upgraded the fixture. A migration is an undo boundary.
 if (agent) await registry.run('separate_compositions', {}, ctx);
 const replyId = agent ? await kikoCameraTurn(ctx) : undefined;
@@ -200,6 +215,7 @@ if (trace) {
 }
 const out = path.join(repo, 'out/studio-nsh');
 fs.mkdirSync(out, { recursive: true });
+if (focus) fs.mkdirSync(path.join(repo, 'out/2001'), { recursive: true });
 try {
   const server = await listen(createHandler(ctx.project, { registry, ctx }));
   try {
@@ -228,6 +244,17 @@ try {
       }
       const result = await compileTsx(dir, file);
       assert(result.composition, JSON.stringify(result.diagnostics));
+      if (focus) {
+        console.log(
+          'focus sharpness',
+          JSON.stringify(await checkFocusFile(ctx, entryFile, before, path.join(repo, 'out/2001/focus-' + theme + (reopen ? '-reopen' : '-edit')))),
+        );
+        continue;
+      }
+      if (views) {
+        if (!reopen) await checkViewWrites(ctx, dir, file, entryFile, handles, cameraMoves, original);
+        continue;
+      }
       if (axis) {
         if (!reopen) {
           checkAxisWrites(handles.list);
@@ -398,27 +425,31 @@ try {
     }
     const capture = path.join(
       out,
-      axis
-        ? 'axis-kiko'
-        : depth
-          ? 'depth-kiko'
-          : agent
-            ? 'agent-kiko'
-            : along
-              ? 'path-kiko'
-              : multi
-                ? 'multi-kiko'
-                : orbit
-                  ? 'orbit-kiko'
-                  : rig
-                    ? 'controls-kiko'
-                    : trace
-                      ? fanout
-                        ? 'fanout-kiko'
-                        : 'chain-kiko'
-                      : mapping
-                        ? 'mapped-kiko'
-                        : 'kiko',
+      focus
+        ? 'focus-kiko'
+        : views
+          ? 'views-kiko'
+          : axis
+            ? 'axis-kiko'
+            : depth
+              ? 'depth-kiko'
+              : agent
+                ? 'agent-kiko'
+                : along
+                  ? 'path-kiko'
+                  : multi
+                    ? 'multi-kiko'
+                    : orbit
+                      ? 'orbit-kiko'
+                      : rig
+                        ? 'controls-kiko'
+                        : trace
+                          ? fanout
+                            ? 'fanout-kiko'
+                            : 'chain-kiko'
+                          : mapping
+                            ? 'mapped-kiko'
+                            : 'kiko',
     );
     fs.cpSync(path.join(repo, 'engine/fixture/projects/kiko'), capture, { recursive: true });
     fs.cpSync(path.join(dir, 'components'), path.join(capture, 'components'), { recursive: true });

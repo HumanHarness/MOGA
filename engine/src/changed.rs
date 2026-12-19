@@ -286,6 +286,34 @@ impl Fingerprint {
     }
 }
 
+/// The project files `comp` names for its pictures and clips (each string of its description under `media/`, as its
+/// elements and component inputs hold them): what a host stamps its kept frames with, so a file it does not name
+/// changing leaves them. None when a name is written with an escape (a `\` or a quote in it), which this does not
+/// read back: the host then stamps every file.
+pub fn files_named(comp: &Comp) -> Option<Vec<String>> {
+    let mut inputs: Vec<_> = comp.instance_inputs.iter().collect();
+    inputs.sort_by(|a, b| a.0.cmp(b.0));
+    let text = format!("{:?}{:?}", comp.nodes, inputs);
+    let mut files = Vec::new();
+    for s in strings(&text) {
+        let s = std::str::from_utf8(s).ok()?;
+        let inner = s
+            .strip_prefix('"')
+            .and_then(|s| s.strip_suffix('"'))
+            .unwrap_or(s);
+        if !inner.contains("media/") {
+            continue;
+        }
+        if inner.contains('\\') {
+            return None;
+        }
+        files.push(inner.to_owned());
+    }
+    files.sort();
+    files.dedup();
+    Some(files)
+}
+
 /// Each element's place, by its id.
 fn index(es: &[Element]) -> std::collections::HashMap<&str, usize> {
     es.iter()
@@ -456,7 +484,7 @@ fn quoted(id: &str) -> u64 {
 }
 
 /// Each quoted string in a `Debug` text, quotes included and escapes left as written.
-fn strings(text: &str) -> impl Iterator<Item = &[u8]> {
+pub(crate) fn strings(text: &str) -> impl Iterator<Item = &[u8]> {
     let b = text.as_bytes();
     let mut i = 0;
     std::iter::from_fn(move || {
@@ -646,6 +674,18 @@ mod tests {
                 before.identity()
             );
         }
+    }
+
+    /// A composition names the clips and pictures it draws, and no other file.
+    #[test]
+    fn a_composition_names_its_clips_and_pictures() {
+        let a = crate::format::compile(include_str!("../fixture/source/media.tsx"))
+            .comp
+            .unwrap();
+        let files = super::files_named(&a).unwrap();
+        assert!(files.contains(&"media/picture.png".to_owned()), "{files:?}");
+        assert!(files.contains(&"media/clip.mp4".to_owned()), "{files:?}");
+        assert!(files.iter().all(|f| f.contains("media/")), "{files:?}");
     }
 
     /// Hiding an element changes only the frames it is drawn in; a solo, every frame.

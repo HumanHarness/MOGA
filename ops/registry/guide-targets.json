@@ -15338,6 +15338,30 @@
       "file": "studio/features/preview.tsx"
     },
     {
+      "id": "viewpoint",
+      "panel": "preview",
+      "kind": "Seeing",
+      "file": "studio/features/viewpoint-view.tsx"
+    },
+    {
+      "id": "viewpoint-chip",
+      "panel": "preview",
+      "kind": "Button",
+      "file": "studio/features/viewpoint-view.tsx"
+    },
+    {
+      "id": "viewpoint-eye-**",
+      "panel": "preview",
+      "kind": "View",
+      "file": "studio/features/viewpoint-view.tsx"
+    },
+    {
+      "id": "viewpoint-overlay",
+      "panel": "preview",
+      "kind": "Canvas",
+      "file": "studio/features/viewpoint-view.tsx"
+    },
+    {
       "id": "timeline-*-*",
       "panel": "timeline",
       "kind": "Press",
