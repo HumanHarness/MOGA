@@ -9,8 +9,8 @@ import { refreshDemand, watchDemand } from './proxy-demand';
 
 type Settings = ProxyResults['proxy_settings'];
 export type ProxyJob = Job & {
-  /** A proxy never transcribes: that stage is a transcription's, which shares the queue. */
-  stage?: Exclude<Job['stage'], 'transcribing'>;
+  /** A proxy never fetches a model or transcribes: those stages are a transcription's, which shares the queue. */
+  stage?: Exclude<Job['stage'], 'fetching' | 'transcribing'>;
   input: Pick<Settings, 'size' | 'format'> & { src: string };
   result?: { width?: number; height?: number; original?: boolean };
 };

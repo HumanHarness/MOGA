@@ -191,6 +191,23 @@ export const NOTE_OPERATIONS: Operation[] = [
       });
     },
   }),
+  rpcOperation('edit_held_note', {
+    fr: 'FR7',
+    writes: true,
+    description:
+      'A person rewords a note they kept for a batch (add_note held) before handing it over: no agent has seen it, so its words and mentions change in place. A handed note keeps its words; follow it up with note id instead.',
+    run: (ctx, i) =>
+      history.exclusive(ctx.project, async () => {
+        const lib = new Library(ctx.project);
+        const e = lib.example(i.id);
+        if (!e.held) throw new Error(`${i.id} is not a held note: only a note kept for a batch is reworded`);
+        e.note = i.text;
+        if (i.mentions?.length) e.mentions = [...new Set(i.mentions)];
+        else delete e.mentions;
+        lib.save(e);
+        return { id: e.id };
+      }),
+  }),
   rpcOperation('feedback_state', {
     fr: 'FR7',
     idempotent: true,

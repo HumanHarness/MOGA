@@ -444,11 +444,20 @@ a file under `media/` would itself be listed as media). The file's hash is kept 
 and `transcribe` runs again instead of reusing it. It is a background job on both surfaces, with download, read,
 find-speech and transcribe steps.
 
+**It is work done once on a file, asked for by people and agents alike.** It is not a layer, a node or an effect: a
+person asks for it from the file's menu in the library (all that are picked, a job each) or from a clip's on the
+timeline (its whole file, once, however many clips are cut from it), and an agent calls the same operation. A file being transcribed is
+one job whoever asks, so a second ask follows it. The library shows each job: the model's download in bytes, what it is
+queued behind, how much is written down, or why it failed with a way to go on. The jobs are the server's, so one an
+agent started shows there too. A later tool of the same kind (one pass over a file, with an end, that may fail) takes
+this shape: a job of the runner, a line in the library, an entry in the file's menu.
+
 The model is SenseVoice-Small (FunAudioLLM, 2024-07-17, int8 ONNX, 239 MB) with Silero VAD v5 to find speech. On 40
 FLEURS sentences per language it heard zh 8.9 % CER, ja 8.0 %, en 6.6 % WER at about a thirtieth of real time on 4 CPU
 cores in native sherpa-onnx, ahead of Whisper small on all three and of Whisper turbo on Chinese at a tenth of its cost (#1860). Nothing
-ships in the installer, and nothing is fetched unasked: `transcribe` first answers how many megabytes the model needs
-and runs only when called again with `download: true`, which downloads the three files by size and sha256 through the one download module
+ships in the installer: the first transcription on a device fetches the model as part of its job and says so (everything
+asked for meanwhile waits for the one download), and `download: false` answers how many megabytes it needs instead. It
+fetches the three files by size and sha256 through the one download module
 (`ops/download.ts`: progress, retries, resume, cancel), from MOGA's own copy on download.trymoga.app (R2), into
 `<home>/speech/` on desktop and Cache Storage in the browser (`MOGA_SPEECH_MIRROR` points at another copy).
 

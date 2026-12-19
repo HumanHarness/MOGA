@@ -27,6 +27,7 @@ import { mediaDownloadHeard, mediaHeard } from './media-state';
 import { cloudStatusNow } from './cloud-sync';
 import { joinPresence, myPresenceId, presence, type Participant } from './presence';
 import { followProxies, heardProxy, restoreProxies } from './proxy';
+import { heardTranscription, restoreTranscriptions } from './transcribe';
 import type { Job } from '../../core/render-rpc.ts';
 import { givesUp, retryWait } from './live-retry.ts';
 import { keepMessages } from './chat-keep';
@@ -212,6 +213,7 @@ export function followProject() {
           if (!r.ok || !r.body) throw new Error(`events: ${r.status}`);
           opened = true;
           w.run(restoreProxies);
+          w.run(restoreTranscriptions);
           // what was deleted while the stream was not listening (live sync catching up as a cloud project opens on
           // the web, another device's or a cloud agent's change while it reconnected) closes its tabs and pins now
           w.run(() => void (kept().pruned = dropMissing()));
@@ -235,6 +237,7 @@ export function followProject() {
               const e = JSON.parse(data) as { file?: string; show?: Show; download?: Download; presence?: Participant[]; job?: Job };
               if (e.job) {
                 w.run(() => heardProxy(e.job!));
+                w.run(() => heardTranscription(e.job!));
                 continue;
               }
               if (e.presence) {
