@@ -24,7 +24,7 @@
 //! `{ width, height, fps, rate, duration, pickable, tracks }` (`tracks`: its videos are on tracks) once a source is drawn, `error` `{ message }` when one cannot be,
 //! `shown` `{ request, t }` once a frame is drawn for a request, `time` `{ t, boxes? }` each film frame drawn while
 //! playing (at the composition's rate, not the display's), `waiting` `{ waiting }` when exact playing starts or stops
-//! falling behind the clock for a frame not drawn in time (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, `tuned` `{}` or `{ error }` once a tune is drawn or cannot be, and `ended`.
+//! falling behind the clock for a frame not drawn in time or running slower than its rate, paced by what its frames cost (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, `tuned` `{}` or `{ error }` once a tune is drawn or cannot be, and `ended`.
 //!
 //! The engine's protocol `Session` keeps what the web's engine worker keeps (the composition, its faces and clips,
 //! solo and hide), so a request is answered here as it is there: one protocol on every platform (docs/decisions/web.md,
@@ -47,7 +47,7 @@ use moga_gpu::changed::{Fingerprint, Frames, files_named};
 use moga_gpu::format::{self, Comp};
 use moga_gpu::frame_cache::{FrameCache, Place, content_key, painted_whole};
 use moga_gpu::gpu::Renderer;
-use moga_gpu::playback::{Playback, frame_start};
+use moga_gpu::playback::{FrameCosts, PREROLL, Playback, frame_start};
 use moga_gpu::protocol::{At, RateIn, Request, Session, Step};
 use moga_gpu::scene::Item;
 use moga_gpu::time::Rate;
@@ -634,8 +634,17 @@ pub struct Stage {
     real_time: Option<bool>,
     /// exact playing fell behind the clock at the last frame drawn (`waiting`)
     behind: bool,
-    /// the `behind` last told
+    /// exact playing runs slower than the composition's rate, paced by what its frames cost (`waiting`: its sound
+    /// cannot follow)
+    slowed: bool,
+    /// the `behind || slowed` last told
     told: bool,
+    /// what showing a frame has cost lately while playing exact, drawn and from the cache: what its pace aims by
+    costs: FrameCosts,
+    /// the last film frame shown while playing exact, not yet counted in `costs`: when its render began, how long it
+    /// took, and whether the cache kept it. Its cost is counted at the next frame, when the time between the two shows
+    /// what the render alone did not (the GPU's share, the wait for the display) if that frame was behind.
+    costing: Option<(Instant, f64, bool)>,
     /// the protocol requests the Studio asked (`asks`), and the newest id answered
     asks: Vec<(u64, JsonValue)>,
     answered: u64,
@@ -997,6 +1006,7 @@ impl Stage {
             return now.t;
         }
         self.behind = now.behind;
+        self.slowed = now.slowed;
         self.heard = now.t;
         if now.ended {
             events.push(("ended", json!({})));
@@ -1129,6 +1139,7 @@ impl GpuRenderer for Stage {
     }
 
     fn render(&mut self, frame: &mut GpuFrame<'_>) {
+        let begun = Instant::now();
         let mut events: Vec<(&'static str, JsonValue)> = vec![];
         self.take_loaded(&mut events);
         if std::mem::take(&mut self.tuned_here) {
@@ -1136,13 +1147,15 @@ impl GpuRenderer for Stage {
         }
         self.answer(&mut events);
         let t = self.now(frame.time(), &mut events);
+        let exact = !self.real_time_now();
         // a machine with no output device reads no samples, and is not asked again each load
         if self.speaker.as_ref().is_some_and(Speaker::silent) {
             self.speaker = None;
             self.mute = true;
         }
         if let Some(speaker) = &self.speaker {
-            // the sound plays on from where the film is now, held while paused or while exact playing is behind
+            // the sound plays on from where the film is now, held while paused, muted while exact playing is behind or
+            // slowed
             speaker.at(
                 if self.playback.playing() {
                     self.heard
@@ -1151,7 +1164,7 @@ impl GpuRenderer for Stage {
                 },
                 Instant::now(),
                 self.playback.playing(),
-                self.behind,
+                self.behind || self.slowed,
             );
         }
         let (width, height, format) = (frame.width(), frame.height(), frame.format());
@@ -1195,14 +1208,12 @@ impl GpuRenderer for Stage {
             rate: *rate,
         };
         if self.playback.playing()
-            && let (Some(ticker), Some(started)) = (&self.ticker, self.playback.started())
+            && let Some(ticker) = &self.ticker
+            // the next film frame's start, on the view's clock at the play's pace, then on the system's
+            && let Some(next) = self
+                .playback
+                .clock_of((film + 1) as f64 * rate.den as f64 / rate.num.max(1) as f64)
         {
-            // the next film frame's start, on the view's clock, then on the system's
-            let next = Duration::from_secs_f64(
-                ((film + 1) as f64 * rate.den as f64 / rate.num.max(1) as f64
-                    - self.playback.from())
-                .max(0.0),
-            ) + started;
             ticker.at(Instant::now() + next.saturating_sub(frame.time()));
         }
         if self.playback.playing() {
@@ -1339,6 +1350,31 @@ impl GpuRenderer for Stage {
         {
             self.playback.read_ahead(&mut session.painter, comp, t);
         }
+        // exact playing paces itself by what its frames cost: those after this one, each drawn or found in the cache
+        if self.playback.playing() && exact {
+            let fps = rate.num as f64 / rate.den.max(1) as f64;
+            if let Some((at, took, kept)) = self.costing.take() {
+                let gap = begun.saturating_duration_since(at).as_secs_f64();
+                self.costs
+                    .observe(kept, if self.behind { took.max(gap) } else { took }, fps);
+            }
+            self.costing = Some((begun, begun.elapsed().as_secs_f64(), prims.is_none()));
+            let ends = session
+                .comp
+                .as_ref()
+                .map_or(0, |c| (c.duration * fps).ceil() as i64);
+            let (view, placed, seen) = ((width, height), self.placed, self.seen_n);
+            let ahead = (film + 1..=film + (fps * PREROLL).ceil() as i64)
+                .take_while(|&f| f < ends)
+                .map(|f| {
+                    self.cache
+                        .as_ref()
+                        .is_some_and(|c| c.holds_place(place_of(f, view, placed, seen)))
+                });
+            self.playback.aim_pace(self.costs.aim(ahead, fps));
+        } else {
+            self.costing = None;
+        }
         // kept for a frame shown from the cache too: exact playing holds the film to the frame after it
         self.last = self
             .playback
@@ -1351,7 +1387,7 @@ impl GpuRenderer for Stage {
             self.seen_told = self.seen_n;
             events.push(("viewpoint", json!({ "n": self.seen_n })));
         }
-        let behind = self.playback.playing() && self.behind;
+        let behind = self.playback.playing() && (self.behind || self.slowed);
         if behind != self.told {
             self.told = behind;
             events.push(("waiting", json!({ "waiting": behind })));
