@@ -9,6 +9,7 @@ import { rpcOperation, type Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import { isTrackComposition, trackIssues, onLockedTrack, trackLocked } from '../../core/tracks.ts';
 import { playsOf, sourceOf, type TimedElement, type TimelineRow } from '../../core/timeline-edit-rpc.ts';
+import { animMarks, keyCount } from './anim-keys.ts';
 import type { Doc, Layer, Time } from '../../core/types.ts';
 import { coded } from '../../core/error-code.ts';
 
@@ -45,20 +46,6 @@ export const timeOf = (frames: number, fps: number): Time => {
 };
 
 const SOURCE_KINDS = new Set(['video', 'audio', 'composition']);
-/** An element's keyframes from its anim, as the keyframe chip counts them: a value per prop, a keyframe per frame a
- * stop sits on (one segment alone is its one stop; each segment of a run ends on the next). */
-function keyCount(el: Layer, frame: (t: Time) => number): { values: number; frames: number } | null {
-  const by = new Map<string, Set<number>>();
-  for (const s of el.anim ?? []) {
-    const at = frame(s.at ?? 0);
-    const set = by.get(s.prop) ?? by.set(s.prop, new Set()).get(s.prop)!;
-    set.add(at);
-    if (s.dur !== undefined && s.from !== undefined) set.add(at + frame(s.dur));
-  }
-  let frames = 0;
-  for (const set of by.values()) frames += set.size;
-  return by.size ? { values: by.size, frames } : null;
-}
 const heard = (el: Layer): boolean => (MG.isGroup(el) ? (el.elements ?? []).some(heard) : SOURCE_KINDS.has(el.type ?? ''));
 
 /** Shows an element from `delta` frames later in its own time, as a head trim does (its caller sets where it starts):
@@ -186,7 +173,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
         const shows = el.props?.composition;
         return {
           element: el.id,
-          ...(tracks && el.anim?.length ? { keys: keyCount(el, fr) ?? undefined } : {}),
+          ...(tracks && el.anim?.length ? { keys: keyCount(el, fr) ?? undefined, marks: animMarks(el, fr, fps) } : {}),
           ...(el.name ? { name: el.name } : {}),
           type: el.type ?? (el.use ? 'asset' : 'shape'),
           ...(el.label ? { label: el.label } : {}),

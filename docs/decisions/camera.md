@@ -235,6 +235,57 @@ Decided 2026-12-19. Authoring and reading `focusOn` from the Studio, agents and 
   inactive camera edited), the seeded `test/tsx-camera-focus-monkey.test.ts`, and `node scripts/test-kiko.ts --focus`
   in the native Studio.
 
+### 4c. Following a layer with a spring (issue 627)
+
+Decided 2026-12-19. A camera's own place follows a layer, the engine working the spring out at render time, so a
+follow is never baked into dense keys (the sample promo's camera was 1,886 keys a value, which played at about 8 fps
+in the Studio and could not be edited by hand). Where it looks (target, rotation) and where it is sharp (focus, §4b)
+are separate.
+
+- **Written on the camera.** `follow={ref("carrier")}` names a layer of its container (or of a group in it, as
+  `focusOn` finds one); `followSpring={{ bounce: 0.2, duration: 0.6 }}` is the spring by feel, the same as a key's
+  `spring` (bounce 0 to below 1, duration in seconds; a spring token or `{ stiffness, damping }` too), default
+  `{ bounce: 0, duration: 0.5 }`. While it follows, the camera's own `x`, `y`, `z` (or `position`) are its **offset**
+  from the layer's centre, so the default `0, 0, lens` is the layer centred at life size, and an offset is keyed like
+  any value (a drift at rest, a lead into a turn). x, y and z all follow, so a layer that dives keeps its size.
+- **Not keyframable: the layer followed and the spring are one each per camera.** A fixed spring is a linear,
+  time-invariant filter, which is what lets any frame be worked out on its own in closed form (below); a keyed one
+  would need the whole history. Handing over from one layer to another is a `<Null>` followed by the camera whose
+  `x`, `y`, `z` are live keys from `positionOf("a")` to `positionOf("b")` (§4a), which the spring smooths, or a cut to
+  another camera. The offset keys as any value.
+- **Stateless and cheap.** The eye at time t is the step response of a mass-spring-damper (the ease's `spring`, damped on
+  the eye's own speed, so a moving layer is trailed by `2·ζ·v/ω`) driven by the layer's centre sampled once a frame
+  and joined by straight lines, solved exactly between samples (a 2×2 free response and the lag of each stretch's
+  speed). Before the camera's `start` the layer is taken as held, so the eye starts at rest on it. A frame reads a
+  window ending at it: the camera's whole life when that is short, else the time the spring's slowest mode takes to
+  fall to 1e-4 (0.73 s for the default; at most 20 s for a slow, bouncy one), started in the steady lag of the layer's
+  speed there, within a hundredth of a pixel of the whole life. Nothing is kept between frames, so a frame scrubbed
+  to, played, rendered on another worker or drawn for motion blur a shutter earlier is the same
+  (`engine/format/src/format/follow.rs`). It costs one sample of the layer per frame of the window, not one key per
+  frame of the film in the document, the timeline and the cache key.
+- **Not with `parent` or `orient`** (`camera-follow-conflict`): a parent already carries it without lag, and the
+  path a camera turns along is its own place. A layer that is placed by the cameras' depth is a loop
+  (`measure-cycle`); an unknown layer or the camera itself is refused (`unknown-ref`, `measure-cycle`).
+- **One operation, no new tool.** `move_camera { camera, at, follow }`: a layer id, or `{ on, bounce, duration,
+  offset }`, follows it; `null` stops. Following parks the place it had (a baked path's keys, an expression) whole in
+  a comment line above the camera (`{/* moga-parked follow place {…} */}`), travelling with the file through save,
+  sync and reopen, and starts centred (or at `offset`); stopping brings it back exactly, or with nothing parked writes
+  where the spring has carried it at `at`, so the frame there does not change. One write is one undo. Orbit, pan and
+  dolly on a following camera move its offset. `camera_rig` answers `follow` per camera (`cuts: true`, and in its
+  pose read): `on`, `spring`, how the offset is written and `offsetNow`, `parked`, `point` (where the spring has
+  carried the layer) and `eye`. Agents and outside MCP clients already have both (`agent/tools.json`), so tool
+  discovery stays as it was; the transitions guide follows natively instead of baking.
+- **In the Studio** the camera's 变换 group has 跟随 under its rotation mode: the layers it may follow with
+  无（自己的位置） first, 定位 and 停止跟随 beside a layer, then 弹性 and 滞后（秒）, each written once when let go, and a note
+  that its position rows are now an offset (and that its earlier place is kept).
+- **Renamed and deleted.** Renaming the layer renames it in the camera's `follow` (`core/tsx-edits.ts`); deleting it,
+  or giving the camera a parent, is refused, since the file would not compile.
+- **Checked.** `formal/camera-follow` (`pnpm verify:camera-follow`: offsets meant, no place lost, the file compiles,
+  only the camera named changes, a scrubbed frame is a played one; each guard with a configuration that breaks it),
+  the engine's tests against small steps and the ease spring, `test/camera-follow.test.ts`, the seeded
+  `test/camera-follow-monkey.test.ts`, `test/camera-follow-surfaces.test.ts` (CLI, HTTP, stdio MCP and the agent write
+  the same file) and `node scripts/test-kiko.ts --follow` in the native Studio.
+
 ### 5. In depth or flat: the 3D switch
 
 - **A layer is in depth or flat.** In depth, the active camera sees it: it is a plane in the world, placed by its

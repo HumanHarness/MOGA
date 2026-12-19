@@ -50,12 +50,13 @@ import {
   type SlipDrag,
 } from './held-timing';
 import { iconOfClip, iconOfRow, isFolder, labelOfClip, labelOfRow, lookOfRow } from './timeline-looks';
-import { KEY_ROW, KeyChip, KeyPopover, keyRowsOf, laneSlotOf, toggleOpen } from './timeline-keys';
+import { KEY_ROW, KeyChip, KeyPopover, keyRowOf, keyRowsOf, laneSlotOf, toggleOpen } from './timeline-keys';
 import type { LaneSlot } from './key-pick';
 import { TimeRuler } from './timeline-ruler';
 import { WorkAreaBand } from './timeline-range';
 import { drawnBox, laneBoxGesture } from './timeline-lane-box';
 import { opened, rows, type RowEdit } from './timeline-rows';
+import { ClipMarks, LANE, PickedClipName } from './timeline-clip-marks';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear, stopAtNeighbours } from './timeline-snap';
 import { sweptRows, type Slot } from './switch-sweep';
@@ -83,7 +84,6 @@ import { lanesRoom, pps, scrollPx, scrollTimeBy, shownLength, timeLength, timeWh
 import { errorWords } from './error-words';
 
 export const TIMELINE = 'timeline';
-const LANE = 32;
 /** How wide the grip at each end of a clip is. */
 const GRIP = 6;
 /** A label colour's dot, picked from in place of a row's name. */
@@ -390,12 +390,13 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
           {states}
           {/* a composition in TSX: a step in for each element it is in (timeline-tree.ts); a group layer's members one step */}
           <View style={{ width: r.tsx ? (r.depth ?? 0) * TREE_STEP : r.layer?.group ? TREE_STEP : 0 }} />
-          <If when={!!r.layer} else={<View class="h-6 w-6" />}>
+          {/* a track's opens its picked clip's values */}
+          <If when={!!keyRowOf(r)} else={<View class="h-6 w-6" />}>
             <IconButton
               icon={opened()[r.id] === 'all' ? 'chevron-down' : 'chevron-right'}
               label={opened()[r.id] === 'all' ? tr('timeline.close_values') : tr('timeline.open_values')}
               size="sm"
-              onPress={() => toggleOpen(r.id, 'all', w)}
+              onPress={() => toggleOpen(r.id, 'all', w, keyRowOf(r)?.id)}
               testID={`timeline-open-${r.id}`}
             />
           </If>
@@ -477,6 +478,9 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
               <IconButton icon="rotate-ccw" label={tr('timeline.label_reset')} size="sm" onPress={() => pick(null)} testID={`timeline-label-reset-${r.id}`} />
             </View>
           </If>
+          <If when={track}>
+            <PickedClipName row={r} />
+          </If>
           <If when={labelling() !== r.id}>
             <KeyChip row={r} />
           </If>
@@ -536,6 +540,12 @@ function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => nu
             row={props.row.id}
           />
         ))}
+        {/* a track's clips' keyframes, closed: small diamonds along each one's foot */}
+        <If when={!props.row.layer}>
+          {props.row.clips.map((c) => (
+            <ClipMarks clip={c} row={props.row} x={props.x} />
+          ))}
+        </If>
       </View>
     </RightMenu>
   );

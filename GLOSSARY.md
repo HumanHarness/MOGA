@@ -342,6 +342,10 @@ _Avoid_: point of interest, aim, look-at
 The layer a camera keeps in focus (`focusOn`): its distance along that camera's own view axis, every frame, as it moves; it never turns or moves the camera. A camera has a focus target or a focus distance (`focusDistance`, px), never both. While it follows a target, a distance it had (keyed or worked out too) is parked whole in the file and comes back when the target is cleared ([decision](docs/decisions/camera.md#4b-picking-a-focus-target-issue-2001)).
 _Avoid_: camera target (where it looks), focus point, link focus
 
+**Camera follow** (跟随):
+A camera's eye carried after a layer by a spring the engine works out at every frame (`follow`, `followSpring` by bounce and duration), its own place then an offset from that layer. Not where it looks (its target) and not where it is sharp (its focus); never a path baked into keys ([decision](docs/decisions/camera.md#4c-following-a-layer-with-a-spring-issue-627)).
+_Avoid_: tracking, chase cam, baked follow, parent (a parent carries without lag)
+
 **Null**:
 A layer that is never drawn: a transform for others to be parented to, and controls for others to read. The usual camera rig is a camera parented to a null that turns.
 _Avoid_: dummy, empty, controller

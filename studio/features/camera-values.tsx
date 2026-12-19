@@ -11,6 +11,7 @@ import { NumberField } from '../ui/scrub';
 import { editTsx, tsxFormat, tsxState } from './tsx-open';
 import { lensPx, optics, orientationEdit, type Facing } from './tsx-transform-3d';
 import { CameraFocus } from './camera-focus';
+import { CameraFollow } from './camera-follow';
 
 export function showSection(next: Set<string>, id: string, attr: string) {
   if (!tsxState().tree?.root[0]?.children.some((c) => c.id === id && c.tag === 'Camera')) return;
@@ -43,7 +44,7 @@ function CameraGroup(props: Values & { lens: boolean }) {
     props.names.filter(
       (n) =>
         optics.has(n) === props.lens &&
-        !['parent', 'off', 'solo', 'locked', 'motionBlurOff', 'label', 'orient', 'focusOn'].includes(n) &&
+        !['parent', 'off', 'solo', 'locked', 'motionBlurOff', 'label', 'orient', 'focusOn', 'follow', 'followSpring'].includes(n) &&
         // while it follows a layer the distance is the engine's (shown under 对焦目标); a row would read the lens and write a conflict
         !(n === 'focusDistance' && props.node.attrs.focusOn !== undefined),
     );
@@ -61,6 +62,7 @@ function CameraGroup(props: Values & { lens: boolean }) {
       <If when={expanded()}>
         <If when={!props.lens} else={<CameraFocus node={props.node} />}>
           <CameraOrientation node={props.node} />
+          <CameraFollow node={props.node} />
         </If>
         <Each of={names().map((name) => ({ name, src: props.sources[name]! }))} key={(x) => x.name + '=' + x.src}>
           {(x: () => { name: string; src: string }) => (

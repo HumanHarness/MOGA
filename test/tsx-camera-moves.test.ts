@@ -120,7 +120,7 @@ test('move_camera moves the camera filming at that moment, one change each, a ke
   await run('set_tsx_attr', { path: 'compositions/film.tsx', element: 'camera', attr: 'x', value: '{[{ at: 0, value: 600 }, { at: 4, value: 700 }]}' });
   await run('move_camera', { composition: 'film', at: 2, pan: { x: 10, y: 0 } });
   assert.match(text(), /\{at: 2, value: 658\.6603\}/);
-  await assert.rejects(run('move_camera', { composition: 'film', pan: { x: 1, y: 1 }, dolly: 3 }), /one of orbit, pan, dolly or focus/);
+  await assert.rejects(run('move_camera', { composition: 'film', pan: { x: 1, y: 1 }, dolly: 3 }), /one of orbit, pan, dolly, focus or follow/);
   for (let k = 0; k < 6; k++) await run('undo', {});
   assert.equal(text(), film);
 });

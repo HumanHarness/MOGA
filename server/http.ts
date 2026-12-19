@@ -47,7 +47,7 @@ import { onClosed, projectById } from '../ops/projects.ts';
 import { heard, remoteWrites } from '../ops/live-sync.ts';
 import { atomicWrites } from '../ops/write-atomic.ts';
 import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
-import { bakedFramePath, bakedStamp, keptFrames, putBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
+import { bakedFramePath, bakedStamp, keptFrames, putBakedFrame, usedBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
 import { errorCode } from '../core/error-code.ts';
 import { halfCopy } from '../ops/rel.ts';
@@ -234,7 +234,9 @@ export function createHandler(
           return void res.writeHead(204, { 'cache-control': 'no-store' }).end();
         }
         const f = bakedFramePath(project.dir, name, kind);
-        if (!f || !sendFile(res, f)) res.writeHead(404, { 'cache-control': 'no-store' }).end();
+        if (!f || !sendFile(res, f)) return void res.writeHead(404, { 'cache-control': 'no-store' }).end();
+        // read: among the last to go past the budget, which lets the frames used longest ago go first
+        usedBakedFrame(f);
         return;
       }
       if (serveStage(project, req, res, u)) return;

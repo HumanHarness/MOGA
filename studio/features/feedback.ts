@@ -3,7 +3,7 @@
 // follows), and what the person says about it: a comment, or good or bad.
 import { keyOf, keysInput } from './key-pick';
 import { keyPicked } from './key-picked';
-import { keyParams, rows } from './timeline-rows';
+import { keyParams, loadPicked, rows } from './timeline-rows';
 import { track } from './consent';
 import { askShare } from './feedback-share';
 import { batch, untracked } from 'nsh';
@@ -99,6 +99,7 @@ export function pickLayer(scene: string, layer: string, box?: Region) {
     picks: [{ scene, layer }],
     label: tr('pick.layer', { name: layer }),
   });
+  loadPicked(untracked(selection));
 }
 /**
  * The timeline, canvas and 打开 menu enter a nested composition. The tab column can also
@@ -163,6 +164,7 @@ export function pickMany(picks: ElementPick[], boxes: Record<string, Region> = {
     ...(all.length ? { box: { x, y, w: Math.max(...all.map((b) => b.x + b.w)) - x, h: Math.max(...all.map((b) => b.y + b.h)) - y }, boxes: kept } : {}),
     label: tr('pick.layer', { name: layers.join(tr('common.list_sep')) }),
   });
+  loadPicked(untracked(selection));
 }
 /** The elements a selection names, each in its scene: its picks, or the elements a circled region or a frame holds
  * (found in the timeline shown when the region named no scene). What the frame, the element list and the nearby chips
