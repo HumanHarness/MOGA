@@ -575,8 +575,7 @@ export function onMessage(data: string) {
     }
     playhead.set(from);
     post({ type: 'play', t: from });
-  } else if (m.type === 'hit' || m.type === 'near' || m.type === 'drawn' || m.type === 'values' || m.type === 'point')
-    st().geometry.receive(m as GeometryReply);
+  } else if (['hit', 'near', 'drawn', 'values', 'point'].includes(m.type)) st().geometry.receive(m as GeometryReply);
   else if (m.type === 'colors') colorsOf.set((m as { colors?: Record<string, string[]> }).colors ?? {});
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
