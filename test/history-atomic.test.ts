@@ -13,6 +13,7 @@ import * as history from '../ops/history.ts';
 import { atomicWrites, writeFileAtomic } from '../ops/write-atomic.ts';
 import crypto from 'node:crypto';
 import { syncKind } from '../ops/sync-kinds.ts';
+import { sweepTemps } from '../ops/history-files.ts';
 
 test('a commit log line another process is still appending is not read, and nothing fails on it', () => {
   const dir = tmpProject();
@@ -227,7 +228,7 @@ test("a write after an operation ended, from a timer its writes set (live sync's
   assert.equal(stored('{"from":"locked"}\n'), false, "the ended operation's keep heard the write under exclusiveAfter");
 });
 
-test("a temporary file a killed write left beside a project file is not history's or sync's, and is swept once a minute old", async () => {
+test("a temporary file a killed write left beside a project file is not history's or sync's, and is swept once a minute old", async (t) => {
   const dir = tmpProject();
   const p = createContext(dir).project;
   const at = (f: string) => path.join(dir, f);
@@ -249,16 +250,35 @@ test("a temporary file a killed write left beside a project file is not history'
     fs.writeFileSync(at(f), '{"half":');
   }
   for (const f of [...old, kept, ...theirs]) fs.utimesSync(at(f), minuteAgo, minuteAgo);
+  // setting a file's times sets its change time to now, which the sweep counts too: the sweep runs two minutes later,
+  // and the one being written now was written then
+  const later = Date.now() + 2 * 60_000;
+  fs.utimesSync(at(fresh), new Date(later), new Date(later));
   assert.equal(syncKind(fresh)?.when, 'local', 'sync never sends a temporary file');
   assert.equal(syncKind(`assets/cardLabel.json.moga-${dead}-a1b2.tmp`)?.when, 'local');
   assert.notEqual(syncKind('assets/x.2024.take1.tmp')?.when, 'local', "a person's file syncs");
   assert.ok(!history.tracked(p).includes(fresh), 'history never records a temporary file');
   // the first change in a process on the project sweeps them
+  t.mock.timers.enable({ apis: ['Date'], now: later });
   await history.exclusive(p, () => undefined);
+  t.mock.timers.reset();
   for (const f of old) assert.equal(fs.existsSync(at(f)), false, `${f} is swept`);
   assert.ok(fs.existsSync(at(fresh)), 'one being written now is left to its writer');
   assert.ok(fs.existsSync(at(kept)), "a running process's is left to it");
   for (const f of theirs) assert.ok(fs.existsSync(at(f)), `${f} is left alone`);
+});
+
+test("a file kept aside by a running operation of another process is not swept, though its body's time is old", () => {
+  // a hard link to the file it replaces: its modification time is that file's, maybe days old, while it was made a
+  // moment ago. The pid says nothing across containers, WSL or a shared folder: only its age keeps it
+  const dir = tmpProject();
+  const file = path.join(dir, 'assets', 'cardLabel.json');
+  const hourAgo = new Date(Date.now() - 60 * 60_000);
+  fs.utimesSync(file, hourAgo, hourAgo);
+  const aside = `${file}.moga-${2 ** 22 + 7}-k3j9x.tmp`;
+  fs.linkSync(file, aside);
+  sweepTemps(dir);
+  assert.ok(fs.existsSync(aside), 'an aside made a moment ago is left');
 });
 
 /** writeFileSync of a temporary file beside `name` fails once with a full disk, as writeFileAtomic meets it. */

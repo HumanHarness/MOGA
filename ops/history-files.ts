@@ -120,7 +120,11 @@ export function sweepTemps(projectDir: string) {
         if (e.name !== 'node_modules' && e.name !== '.git' && !(d === projectDir && e.name === 'out')) walk(abs);
       } else if (e.isFile() && (ATOMIC_TEMP.test(e.name) ? !running(tempPid(e.name)) : d === store && OLD_STORE_TEMP.test(e.name)))
         try {
-          if (fs.statSync(abs).mtimeMs < old) fs.rmSync(abs, { force: true });
+          // an aside is a hard link to the file it keeps: its modification time is that body's, maybe old, and its
+          // change time when the link was made, so its age is the later of the two (the pid alone cannot tell a
+          // process running in another container, in WSL or on another computer sharing the folder)
+          const st = fs.statSync(abs);
+          if (Math.max(st.mtimeMs, st.ctimeMs) < old) fs.rmSync(abs, { force: true });
         } catch {
           // gone meanwhile
         }
