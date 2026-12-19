@@ -3,7 +3,8 @@
 // anchor, so it stays where it is), at the moment shown. A value with keyframes gets one there; one without is set
 // where it rests. Its x and y are frame pixels unless `spaces` gives the map from its space to the frame (a camera's at
 // its depth). Or, as the preview's axis handles drag an element in depth (#2000), `shift` adds to its own x, y and z
-// where they are written. Given `base`, an element changed since that version (an undo, an agent, another device) is
+// where they are written, and `rotate: { x, y, z }`, as its rotation rings turn it, to its own rotateX, rotateY and
+// rotate. Given `base`, an element changed since that version (an undo, an agent, another device) is
 // refused before anything is written. Part of the operation registry (DP6).
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
@@ -42,7 +43,7 @@ export async function tsxTransformElements(
     move?: Point;
     scale?: number;
     stretch?: Partial<Point>;
-    rotate?: number;
+    rotate?: number | { x?: number; y?: number; z?: number };
     pivot?: Point;
     anchor?: Point;
     spaces?: Record<string, number[]>;
@@ -54,8 +55,18 @@ export async function tsxTransformElements(
   if (i.anchor || i.size) throw new Error('anchor and size are not yet for a TSX composition');
   let tree = readTsx(ctx.project.dir, rel).tree;
   if (i.base) unchangedSince(ctx, rel, tree, i.base, i.elements);
-  if (i.shift) return shiftElements(ctx, rel, tree, i.elements, i.at, i.shift, !!(i.move || i.scale !== undefined || i.stretch || i.rotate || i.pivot));
-  const turn = ((i.rotate ?? 0) * Math.PI) / 180;
+  if (i.shift) {
+    if (i.move || i.scale !== undefined || i.stretch || i.rotate !== undefined || i.pivot)
+      throw new Error('shift goes alone: move, scale, stretch, rotate and pivot are a change of their own');
+    return addOwn(ctx, rel, tree, i.elements, i.at, { x: i.shift.x, y: i.shift.y, z: i.shift.z }, 'shift');
+  }
+  if (typeof i.rotate === 'object') {
+    if (i.move || i.scale !== undefined || i.stretch || i.pivot)
+      throw new Error('rotate by x, y and z goes alone: move, scale, stretch and pivot are a change of their own');
+    return addOwn(ctx, rel, tree, i.elements, i.at, { rotateX: i.rotate.x, rotateY: i.rotate.y, rotate: i.rotate.z }, 'rotate');
+  }
+  const by = i.rotate;
+  const turn = ((by ?? 0) * Math.PI) / 180;
   const k = i.scale ?? 1;
   const [kx, ky] = [i.stretch?.x ?? 1, i.stretch?.y ?? 1];
   for (const name of i.elements) {
@@ -95,7 +106,7 @@ export async function tsxTransformElements(
     if (k !== 1) tree = setAt(tree, path, 'scale', num('scale', 1) * k, at);
     if (kx !== 1) tree = setAt(tree, path, 'scaleX', num('scaleX', 1) * kx, at);
     if (ky !== 1) tree = setAt(tree, path, 'scaleY', num('scaleY', 1) * ky, at);
-    if (i.rotate) tree = setAt(tree, path, 'rotate', num('rotate', 0) + i.rotate, at);
+    if (by) tree = setAt(tree, path, 'rotate', num('rotate', 0) + by, at);
   }
   writeTsxTree(ctx.project.dir, rel, tree);
   return { elements: i.elements };
@@ -123,35 +134,36 @@ function unchangedSince(ctx: Context, rel: string, now: TsxTree, base: string, e
   }
 }
 
-/** Each element's own x, y and z moved by `shift` at `at`: a value with keyframes gets one there, one without changes
- * where it rests; one worked out in the file (an expression, a link to another element) is refused, and nothing is
- * written. Only what moves is touched. */
-async function shiftElements(
+/** Each element's own values (x, y and z as the axis handles shift it; rotateX, rotateY and rotate as its rotation rings
+ * turn it) added to by `by` at `at`: a value with keyframes gets one there, one without changes where it rests; one
+ * worked out in the file (an expression, a link to another element) is refused, and nothing is written. Only what
+ * changes is touched. */
+async function addOwn(
   ctx: Context,
   rel: string,
   tree: TsxTree,
   elements: string[],
   at: number,
-  shift: { x?: number; y?: number; z?: number },
-  more: boolean,
+  by: Record<string, number | undefined>,
+  what: 'shift' | 'rotate',
 ) {
-  if (more) throw new Error('shift goes alone: move, scale, stretch, rotate and pivot are a change of their own');
-  const by = (['x', 'y', 'z'] as const).filter((a) => Math.abs(shift[a] ?? 0) > 1e-9);
-  if (!by.length) throw new Error('shift moves nothing: give x, y or z');
+  const attrs = Object.keys(by).filter((a) => Math.abs(by[a] ?? 0) > 1e-9);
+  if (!attrs.length) throw new Error(what === 'shift' ? 'shift moves nothing: give x, y or z' : 'rotate turns nothing: give x, y or z');
   for (const name of elements) {
     const f = findElement(tree, name);
     if ('why' in f) throw refused(f);
-    if (f.el.tag === 'Camera' || f.el.tag === 'Null') throw new Error(`"${f.el.id}" is a ${f.el.tag}: move it with its own tools`);
-    if (f.el.attrs.motionPath !== undefined) throw new Error(`"${f.el.id}" follows a path: move the path instead`);
+    if (f.el.tag === 'Camera' || f.el.tag === 'Null')
+      throw new Error(`"${f.el.id}" is a ${f.el.tag}: ${what === 'shift' ? 'move' : 'turn'} it with its own tools`);
+    if (f.el.attrs.motionPath !== undefined) throw new Error(`"${f.el.id}" follows a path: ${what === 'shift' ? 'move' : 'turn'} the path instead`);
     const w = windowOf(tree, f.path);
     if ('why' in w) throw refused(w);
     const props = await tsxProps(ctx.project.dir, rel, f.el.id, at);
     if (!props || 'diagnostics' in props) throw new Error(`${rel} does not compile, or has no element ${f.el.id}`);
     const path = f.path.join('/');
-    for (const a of by) {
+    for (const a of attrs) {
       const v = props.find((p) => p.name === a)?.value;
       const now = typeof v === 'number' ? v : 0;
-      const next = round(now + shift[a]!);
+      const next = round(now + by[a]!);
       if (next !== round(now)) tree = setAt(tree, path, a, next, at - w.start);
     }
   }

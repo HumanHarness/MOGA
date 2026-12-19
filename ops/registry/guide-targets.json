@@ -13942,10 +13942,16 @@
       "file": "studio/features/history-popover.tsx"
     },
     {
-      "id": "axis-handle-*",
+      "id": "axis-readout",
       "panel": "preview",
       "kind": "View",
-      "file": "studio/features/transform-box.tsx"
+      "file": "studio/features/axis-gizmo.tsx"
+    },
+    {
+      "id": "axis-space",
+      "panel": "preview",
+      "kind": "Segmented",
+      "file": "studio/features/axis-space.tsx"
     },
     {
       "id": "branch-pick",

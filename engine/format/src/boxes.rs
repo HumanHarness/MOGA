@@ -65,6 +65,25 @@ pub struct Depth {
     /// who sees it: "camera", the camera filming its container; "own", the 50 mm lens of a layer switched into depth
     /// where no camera films
     pub lens: &'static str,
+    /// how it is turned, for the preview's rotation rings; none where its own turn in depth is not drawn (a group with
+    /// a perspective of its own, a layer drawn facing a turned camera)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn: Option<Turn>,
+}
+
+/// How an element in depth is turned (core/axis-rings.ts, #2000): its plane as drawn is `parent · Rx · Ry · Rz` of
+/// its own rotateX, rotateY and rotate, and it turns about `about`, the point its originZ puts in front of its anchor.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Turn {
+    /// its own rotateX, rotateY and rotate (degrees)
+    pub angles: [f64; 3],
+    /// the turn of the layers it follows, as columns (unit vectors in the space it is seen in): where its own x, y and
+    /// z directions go, scale left out
+    pub parent: [[f64; 3]; 3],
+    /// the point it turns about, in that space (its anchor when originZ is 0)
+    pub about: [f64; 3],
+    /// −1 where it is drawn mirrored along its own x or y (a negative scale, its own or a parent's), else 1
+    pub mirror: [f64; 2],
 }
 
 /// What an element seen in depth noted while drawn (`format::Comp::boxes`), the makings of its [`Depth`]: `view` is to
@@ -80,6 +99,7 @@ pub struct Stand {
     pub own: [f64; 3],
     pub plane: [[f64; 3]; 2],
     pub lens: &'static str,
+    pub turn: Option<Turn>,
 }
 
 /// A 3 × 3 projective map after a 3 × 4 one, both row by row.
@@ -426,6 +446,7 @@ pub fn boxes(
                     own: s.own,
                     plane: s.plane,
                     lens: s.lens,
+                    turn: s.turn.clone(),
                 })
             });
         out.push(PreviewBox {
@@ -1416,6 +1437,58 @@ export default (
             compile(&src).comp.unwrap().boxes(0.0, &["near"], None)[0]
                 .depth
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn a_box_in_depth_says_how_it_is_turned_and_about_what() {
+        // a card following a turned null, itself turned in depth about a point 30 px behind it (originZ)
+        let rig =
+            r#"<Null id="rig" x={540} y={270} z={-40} rotateY={35} rotateX={-12} rotate={10} />"#;
+        let src = SPACE.replace(" CAM", "").replace(
+            r##"<Rect id="card" threeD x={300} y={270} z={0} w={160} h={220} rotateY={60} fill="#f80" />"##,
+            &format!(r##"{rig}<Rect id="card" threeD parent="rig" x={{-120}} y={{20}} z={{30}} w={{160}} h={{220}} rotate={{8}} rotateX={{-20}} rotateY={{60}} originZ={{-30}} scaleX={{-1}} fill="#f80" />"##),
+        );
+        let (_, d) = depth_of(&src, 0.0, "card");
+        let t = d
+            .turn
+            .clone()
+            .expect("a card in depth says how it is turned");
+        assert_eq!(t.angles, [-20., 60., 8.]);
+        assert_eq!(t.mirror, [-1., 1.]);
+        // the rig's turn: its columns are where x, y and z go, unit and square to each other
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        for i in 0..3 {
+            for j in 0..3 {
+                let want = if i == j { 1. } else { 0. };
+                assert!((dot(t.parent[i], t.parent[j]) - want).abs() < 1e-9);
+            }
+        }
+        // Rx · Ry of the card's own angles (its spin leaves z alone), then the rig's turn
+        let (sa, ca) = (-20f64).to_radians().sin_cos();
+        let (sb, cb) = 60f64.to_radians().sin_cos();
+        let own_z = [sb, -sa * cb, ca * cb];
+        let p = |v: [f64; 3]| {
+            [0, 1, 2].map(|r| t.parent[0][r] * v[0] + t.parent[1][r] * v[1] + t.parent[2][r] * v[2])
+        };
+        let normal = p(own_z);
+        // the plane it is drawn on faces that way
+        let [u, v] = d.plane;
+        let n = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        assert!(
+            (0..3).all(|i| (n[i] - normal[i]).abs() < 1e-9),
+            "{n:?} {normal:?}"
+        );
+        // and its anchor as drawn hangs 30 px from the point it turns about, along that normal
+        assert!(
+            (0..3).all(|i| (d.pivot[i] - (t.about[i] - (-30.) * normal[i])).abs() < 1e-9),
+            "{:?} {:?}",
+            d.pivot,
+            t.about
         );
     }
 }
