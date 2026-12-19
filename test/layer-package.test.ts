@@ -248,3 +248,13 @@ test("an official pack's layers each say their own length and what they are", as
   assert.deepEqual([note.kind, note.layer], ['layer', { duration: 3, fps: 30 }]);
   assert.match(note.description, /^a note and a hand-drawn arrow/);
 });
+test("a pack's layer shows its own cover on its card", async () => {
+  const { setItemCover } = await import('../ops/hub-covers.ts');
+  const ctx = project(graph);
+  const args = { ...spec, name: '@demo/covered' };
+  const sent = await run(ctx, 'hub_publish', args);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  await setItemCover(sent.hash, 'layer', 'badge', 'light', png);
+  const { items } = await run(createContext(tmpProject()), 'hub_items', { kind: 'layer', query: 'covered' });
+  assert.match(items[0].previews.light, new RegExp(`/v1/items/${sent.hash}/layer/badge/light\\.png$`));
+});

@@ -21,7 +21,7 @@
 //                                                 (ops/thumb.ts): a WebP up to 256 KB, sent after the cover; a new
 //                                                 cover drops it. Cached for good: thumbs' URLs name their content (?v=)
 import { checkMediaInfo, MEDIA_EXTENSIONS, MEDIA_FILE_TYPES, MEDIA_USES, mediaTypeOf, type MediaInfo } from '../ops/media-meta.ts';
-import { BUNDLE_KINDS, CHUNK, isMediaName, ITEM_KINDS, type PackageItem } from '../ops/package-format.ts';
+import { CHUNK, isMediaName, ITEM_KINDS, type PackageItem } from '../ops/package-format.ts';
 import { itemUrl } from './registry.ts';
 import { cors, fail, hexBytes, imageType, json, MAX_COVER, OWNER, type Env, type Who } from './base.ts';
 import { MAX_THUMB, thumbFile } from '../ops/thumb-file.ts';
@@ -177,7 +177,7 @@ export function itemPreviewPath(pathname: string): { hash: string; kind: string;
     return null;
   }
   const file = m[4] as PreviewFile;
-  if (!(BUNDLE_KINDS as readonly string[]).includes(m[2])) return null;
+  if (!(ITEM_KINDS as readonly string[]).includes(m[2])) return null;
   if (m[2] === 'media' ? !isMediaName(name) : !/^[\w.-]{1,100}$/.test(name)) return null;
   if (m[2] !== 'media' && file !== 'light.png' && file !== 'dark.png' && !file.endsWith('.webp')) return null;
   return { hash: m[1], kind: m[2], name, file };
