@@ -8,7 +8,7 @@
 // and Shift+C quotes it. The one edit is Delete (Backspace), which takes what is picked out, as its right-click menu
 // does, undone by ⌘Z.
 import { effect, keymap, signal, Storage } from 'nsh';
-import { actionsIn, normal, slot, type Scope } from './key-presets';
+import { actionsIn, normal, slot, type Action, type Scope } from './key-presets';
 import { custom, keysAt, PRESETS, presetKeysAt, same, scopesNow, scopesOfAction, shown } from './key-store';
 
 export { choosePreset, chosen, custom, keysAt, PRESETS, resetScope, shown } from './key-store';
@@ -46,6 +46,7 @@ import { cameraCuts } from './features/timeline-rows';
 import { closePickedGap, toggleMagnetic } from './features/timeline-gaps';
 import { moveLayer, moveToPlayhead, splitPicked, trimToPlayhead } from './features/timeline-split';
 import { shuttleBack, shuttleForward, shuttleStop } from './features/shuttle';
+import { TRACK_ACTIONS } from './track-actions';
 import { copyPicked, duplicatePicked, pasteElements } from './features/timeline-paste';
 import { groupPicked, ungroupPicked } from './features/timeline-group';
 import { finishPen, undoPoint } from './features/pen-tool';
@@ -60,20 +61,7 @@ import { spaceOverCurve } from './features/curve-tools';
 import { columnTabs } from './features/pins';
 import { graphHere, toggleCut } from './features/graph-tools';
 
-/** `repeat`: a held key keeps doing it (stepping), else once per press. `always`: in a text field too (Escape).
- * `over`: before the focused control's own binding of the keys (a text field's Ctrl+= and Ctrl+−). `overClicked`:
- * before the press of a button a click focused (Space plays after a click on a menu button), not one Tab focused.
- * `passThrough`: the page still gets the keys (⌘C still copies text that is selected). */
-export type Action = {
-  id: string;
-  label: string;
-  run: () => void;
-  repeat?: boolean;
-  always?: boolean;
-  over?: boolean;
-  overClicked?: boolean;
-  passThrough?: boolean;
-};
+export type { Action } from './key-presets';
 
 const fps = () => timeline()?.fps ?? 30;
 const end = () => timeline()?.duration ?? 0;
@@ -469,6 +457,7 @@ export const ACTIONS: Action[] = [
     },
     run: () => void moveToPlayhead('tail'),
   },
+  ...TRACK_ACTIONS,
   {
     id: 'split',
     get label() {

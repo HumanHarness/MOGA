@@ -1,7 +1,7 @@
 // Starting, reading, resizing, copying in and deleting compositions, assets and references, as the Studio's library and
 // format dialog do: the inputs the operation registry and the Studio's Hono client share for get_composition,
-// new_composition, put_composition, set_format, import_item, delete_composition, delete_asset and delete_reference, and
-// what each answers.
+// new_composition, put_composition, separate_compositions, set_format, import_item, delete_composition, delete_asset and
+// delete_reference, and what each answers.
 import type { TsxTree } from './tsx-tree.ts';
 import { timeFields } from './timeline-rpc.ts';
 import { TAGS_INPUT } from './library-rpc.ts';
@@ -82,6 +82,7 @@ export const compositionInputs = {
       },
     },
   },
+  separate_compositions: { type: 'object', properties: {} },
   put_composition: {
     type: 'object',
     required: ['name'],
@@ -171,6 +172,7 @@ export type CompositionResults = {
   new_composition: { name: string; meta: Doc['meta'] } | { name: string; path: string; meta: { width: number; height: number; fps: number; duration: number } };
   /** a TSX composition: its file in canonical layout and its tree */
   put_composition: Doc | { path: string; text: string; tree: TsxTree };
+  separate_compositions: { created: string[]; updated: string[] };
   set_format: { composition: string; meta: Doc['meta'] };
   import_item: ImportedItem | ImportedTaste;
   delete_composition: { deleted: string } & Dropped;

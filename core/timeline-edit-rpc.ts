@@ -410,6 +410,17 @@ export const timelineEditInputs = {
       },
     },
   },
+  insert_gap: {
+    type: 'object',
+    required: ['composition', 'at', 'length'],
+    properties: {
+      composition: editFields.composition,
+      base: editFields.base,
+      at: { ...timeFields.time, description: 'Where the gap opens, on the composition\'s clock (seconds, "80f" or "4b")' },
+      length: { ...timeFields.time, description: 'How long the gap is (seconds, "30f" or "2b"), at least a frame' },
+      track: { type: 'string', description: 'The track (id) it opens on, with every track that syncs; left out: the bottom track' },
+    },
+  },
   delete_track: {
     type: 'object',
     required: ['composition', 'track'],
@@ -504,6 +515,10 @@ export type RowClip = {
   /** A track composition in TSX: the clip's element as its layer row would carry it (TimelineRow.tsx), for the
    * keyframe rows it opens under its track. */
   tsx?: TimelineRow['tsx'];
+  /** A track composition in TSX: the nodes written inside the clip (a layer's shapes and effects, a sound's effects),
+   * in the order written, each by its path and tag and whether it has keyframes, opened as groups under the clip's own
+   * keyframe rows (docs/decisions/timeline.md#keyframe-rows). */
+  nodes?: { id: string; tag: string; keyed: boolean }[];
   src?: string;
   /** A track composition's image clip: its file, a project path, drawn along it under its name. */
   picture?: string;
@@ -529,6 +544,10 @@ export type RowClip = {
   /** A video's file under it: the second of its file shown at the clip's start and how many of them play a second
    * (its speed), for the stills drawn along it (docs/decisions/timeline.md#stills). Not when a time expression drives it. */
   plays?: { from: number; speed: number };
+  /** A sound's or a video's own sound, to draw its waveform (docs/decisions/timeline.md#clips): its file (`waveform`
+   * reads its peaks), the second of the file the clip's start plays, the speed it plays at, and its volume (a gain, 1
+   * as recorded), keyed or not, keys at seconds from the clip's start. Not when its speed or time is keyed. */
+  wave?: { src: string; offset: number; speed: number; volume?: number | { at: number; value: number }[] };
 };
 /** A nested composition's `source` (RowClip) when it starts at `at` s: where its own time 0 and its end fall. */
 export const sourceOf = (el: Layer, at: number, nested: Compiled['nested']): Pick<RowClip, 'source'> => {
@@ -632,6 +651,7 @@ export type TimelineEditResults = {
   move_track: { tracks: string[] };
   delete_track: { tracks: string[]; removed: string[] };
   close_gaps: { moved: TimedElement[] };
+  insert_gap: { moved: TimedElement[] };
   split_element: { elements: TimedElement[]; added: string };
   delete_elements: { elements: string[]; moved?: TimedElement[] };
   move_elements: { elements: TimedElement[]; tracks?: string[]; removed?: string[]; moved?: TimedElement[] };

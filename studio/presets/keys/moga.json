@@ -38,15 +38,42 @@
       "ui-zoom-reset": "mod+0",
       "new-window": "mod+shift+n",
       "settings": "mod+,",
-      "rail-1": { "web": "ctrl+shift+1", "other": "mod+1" },
-      "rail-2": { "web": "ctrl+shift+2", "other": "mod+2" },
-      "rail-3": { "web": "ctrl+shift+3", "other": "mod+3" },
-      "rail-4": { "web": "ctrl+shift+4", "other": "mod+4" },
-      "rail-5": { "web": "ctrl+shift+5", "other": "mod+5" },
-      "rail-6": { "web": "ctrl+shift+6", "other": "mod+6" },
-      "rail-7": { "web": "ctrl+shift+7", "other": "mod+7" },
-      "rail-8": { "web": "ctrl+shift+8", "other": "mod+8" },
-      "rail-9": { "web": "ctrl+shift+9", "other": "mod+9" },
+      "rail-1": {
+        "web": "ctrl+shift+1",
+        "other": "mod+1"
+      },
+      "rail-2": {
+        "web": "ctrl+shift+2",
+        "other": "mod+2"
+      },
+      "rail-3": {
+        "web": "ctrl+shift+3",
+        "other": "mod+3"
+      },
+      "rail-4": {
+        "web": "ctrl+shift+4",
+        "other": "mod+4"
+      },
+      "rail-5": {
+        "web": "ctrl+shift+5",
+        "other": "mod+5"
+      },
+      "rail-6": {
+        "web": "ctrl+shift+6",
+        "other": "mod+6"
+      },
+      "rail-7": {
+        "web": "ctrl+shift+7",
+        "other": "mod+7"
+      },
+      "rail-8": {
+        "web": "ctrl+shift+8",
+        "other": "mod+8"
+      },
+      "rail-9": {
+        "web": "ctrl+shift+9",
+        "other": "mod+9"
+      },
       "tab-1": "alt+1",
       "tab-2": "alt+2",
       "tab-3": "alt+3",
@@ -80,7 +107,18 @@
       "layer-up": "mod+]",
       "layer-down": "mod+[",
       "group": "mod+g",
-      "ungroup": "mod+shift+g"
+      "ungroup": "mod+shift+g",
+      "pick-forward": "a",
+      "pick-under": null,
+      "nudge-left": "alt+left",
+      "nudge-right": "alt+right",
+      "nudge-left-10": "alt+shift+left",
+      "nudge-right-10": "alt+shift+right",
+      "pick-forward-track": "shift+a",
+      "insert-gap": null,
+      "ripple-trim-head": "mod+shift+[",
+      "ripple-trim-tail": "mod+shift+]",
+      "paste-insert": "mod+shift+v"
     },
     "layers": {
       "prev-cut": "up",
@@ -103,7 +141,13 @@
       "layer-up": "mod+]",
       "layer-down": "mod+[",
       "group": "mod+g",
-      "ungroup": "mod+shift+g"
+      "ungroup": "mod+shift+g",
+      "pick-forward": "a",
+      "pick-under": null,
+      "nudge-left": "alt+left",
+      "nudge-right": "alt+right",
+      "nudge-left-10": "alt+shift+left",
+      "nudge-right-10": "alt+shift+right"
     },
     "graph": {
       "graph-layout": "l",

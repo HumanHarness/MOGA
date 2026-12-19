@@ -21,7 +21,7 @@ test("a held control's onChange may not write, directly, through the file's func
         "import { setParam } from './params';",
         'const set = (n: number) => setParam(n);',
         'export const A = () => <Slider onChange={set} />;',
-        "export const B = () => <NumberField onChange={(n) => void op<T>('put_token', { n })} />;",
+        "export const B = () => <NumberField onChange={(n) => void rpc('put_token', { n })} />;",
         'export const C = () => <Slider onChange={(n) => setTimeout(() => setParam(n), 400)} />;',
       ].join('\n'),
     }),
@@ -37,10 +37,10 @@ test('writing as it ends is fine, and so is a read or a parameter that shadows a
   assert.deepEqual(
     check({
       'studio/features/a.tsx': [
-        "const set = (n: number) => op('set_param', { n });",
+        "const set = (n: number) => rpc('set_param', { n });",
         'const draft = (n: number) => tune(n);',
         'export const A = () => <Slider onChange={draft} onEnd={set} />;',
-        "export const B = () => <Slider onChange={() => op('element_params', {})} />;",
+        "export const B = () => <Slider onChange={() => rpc('element_params', {})} />;",
         'const row = (set: (n: number) => void) => <NumberField onChange={(n) => set(n)} />;',
       ].join('\n'),
     }),
@@ -58,7 +58,7 @@ test("a component's own props called from a held handler are held where it is us
         'function Wrap(props: { onPick: (v: string) => void }) {',
         '  return <ColorValue onChange={(v) => props.onPick(v)} />;',
         '}',
-        "export const A = () => <Wrap onPick={(v) => op('set_param', { v })} />;",
+        "export const A = () => <Wrap onPick={(v) => rpc('set_param', { v })} />;",
       ].join('\n'),
     }),
     ['studio/features/b.tsx:5 <Wrap> onPick writes the project while it is held (set_param)'],
@@ -66,7 +66,7 @@ test("a component's own props called from a held handler are held where it is us
 });
 
 test('a held control may go through the held-value module and its adapters, which write once as the hold ends', () => {
-  const writer = "import { op } from '../api';\nexport function setParam(v: number) {\n  return op('set_param', { value: v });\n}\n";
+  const writer = "import { rpc } from '../api';\nexport function setParam(v: number) {\n  return rpc('set_param', { value: v });\n}\n";
   assert.deepEqual(
     check({
       'studio/features/params.ts': writer,

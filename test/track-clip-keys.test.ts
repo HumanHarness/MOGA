@@ -119,3 +119,47 @@ test("a JSON clip's marks are where its segments start and land", () => {
     [0.5, 1.5],
   );
 });
+
+test('a layer on a track carries its nodes in the order written, and counts their keyframes as its own', async () => {
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'film.tsx'),
+    `export default (
+  <Composition id="film" timeline="tracks" width={1280} height={720} fps={30} duration={6}>
+    <Track id="main">
+      <Layer id="card" x={640} y={360} start={2} duration={4}>
+        <Rect id="plate" w={420} h={140} fill="#6b4f8a" />
+        <Draw id="card-draw" in={[ref('plate')]} />
+        <Glow id="card-glow" in={ref('card-draw')} radius={[{ at: 0, value: 4 }, { at: 1, value: 12 }]} />
+        <Output id="card-out" in={ref('card-glow')} />
+      </Layer>
+    </Track>
+  </Composition>
+);`,
+  );
+  const ctx = createContext(dir);
+  const run = (name: string, i: Record<string, unknown>): Promise<any> => registry.run(name, { composition: 'film', ...i }, ctx);
+  const card = clipOf((await run('timeline_rows', {})) as TimelineRows, 'main/card');
+  assert.deepEqual(
+    card.nodes?.map((n) => [n.id, n.tag, n.keyed]),
+    [
+      ['main/card/plate', 'Rect', false],
+      ['main/card/card-draw', 'Draw', false],
+      ['main/card/card-glow', 'Glow', true],
+      ['main/card/card-out', 'Output', false],
+    ],
+  );
+  assert.deepEqual(card.keys, { values: 1, frames: 2 });
+  assert.deepEqual(
+    card.marks?.map((m) => m.t),
+    [0, 1],
+  );
+  // a node's values are read by its path, on its clip's clock
+  const glow = (await run('element_params', { element: 'main/card/card-glow' })) as ElementParams;
+  assert.equal(glow.start, 2);
+  assert.deepEqual(
+    glow.params.find((x) => x.name === 'radius')?.stops?.map((s) => s.t),
+    [0, 1],
+  );
+});
