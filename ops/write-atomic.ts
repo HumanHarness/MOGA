@@ -1,32 +1,47 @@
 // A small JSON file in the MOGA home (projects.json, settings.json, providers.json, …) is read by every MOGA process at
 // once: the Studio's server, the CLI, each agent's MCP server. Written in place, a reader can come in between the
 // truncate and the write and find half a file. Written beside it and renamed over it, a reader sees the old file or
-// the new one, never a part.
+// the new one, never a part. A project's own files are written the same way (ops/project.ts writeJSON, the TSX edits).
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 
 /** Who hears each file written here, by its path: a file replaced by a rename is one Linux's recursive fs.watch stops
- * reporting, so live sync, following a conversation as it is saved, hears it here (ops/live-sync.ts writes). */
+ * reporting (Node before 26), so live sync, following a conversation as it is saved, and the Studio's /api/events hear
+ * it here (ops/live-sync.ts writes, server/http.ts). */
 export const atomicWrites = new Set<(file: string) => void>();
 
-export function writeFileAtomic(file: string, data: string, options: { mode?: number } = {}) {
+/** Called with a file's new body once it is whole beside the file and before it replaces it: a change that history
+ * records keeps the body in its store first (ops/history.ts around), so a full disk there leaves the file as it was
+ * (#2046). What it throws stops the write, and the file is not touched. */
+export const beforeReplace = new AsyncLocalStorage<(file: string, data: string | Buffer) => void>();
+
+export function writeFileAtomic(file: string, data: string | Buffer, options: { mode?: number } = {}) {
   write(file, data, options);
   for (const f of atomicWrites) f(file);
 }
-function write(file: string, data: string, options: { mode?: number }) {
+function write(file: string, data: string | Buffer, options: { mode?: number }) {
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-  fs.writeFileSync(tmp, data, options);
-  // Windows refuses the rename for a moment while another process has the file open: try again, then write in place
-  for (let k = 0; ; k++) {
-    try {
-      return fs.renameSync(tmp, file);
-    } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code;
-      if ((code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') || k >= 5) {
-        fs.rmSync(tmp, { force: true });
-        if (code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') return fs.writeFileSync(file, data, options);
-        throw e;
+  try {
+    fs.writeFileSync(tmp, data, options);
+    beforeReplace.getStore()?.(file, data);
+    // Windows refuses the rename for a moment while another process has the file open: try again, then write in place
+    for (let k = 0; ; k++) {
+      try {
+        return fs.renameSync(tmp, file);
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code;
+        if (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') throw e;
+        if (k >= 5) {
+          fs.rmSync(tmp, { force: true });
+          return fs.writeFileSync(file, data, options);
+        }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 * (k + 1));
       }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 * (k + 1));
     }
+  } catch (e) {
+    // whatever failed (a full disk part way through the body, the body's keeper, the rename), nothing is left beside
+    // the file: a temporary file per failed write would fill a disk that is already full
+    fs.rmSync(tmp, { force: true });
+    throw e;
   }
 }

@@ -9,6 +9,7 @@ import { thisDevice, type Device } from './device.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { Author, Change, Commit } from '../core/history.ts';
 export type { Author, Change, Commit } from '../core/history.ts';
@@ -30,6 +31,8 @@ import {
 } from '../core/sync-patch.ts';
 import { isTree, isTsxPath } from '../core/tsx-tree.ts';
 import { signalWrite } from './write-signal.ts';
+import { beforeReplace, writeFileAtomic } from './write-atomic.ts';
+import { flushFiles, syncFolder, writeDurable } from './history-flush.ts';
 
 /** A file's JSON as it is read today: a composition written before version 2 (scenes) as elements and compositions. */
 export const current = (file: string, v: unknown): unknown => (/^compositions\/.+\.json$/.test(file) && v && typeof v === 'object' ? migrate(v) : v);
@@ -53,21 +56,18 @@ export function commitPatches(dir: string, change: Change): Patch[] {
  * renamed in, so a reader in another process (a diff, which takes no lock) never opens one half written, and a power
  * cut after the commit names it never leaves it empty. One already there is the same body, unless its size says it was
  * cut short (an older MOGA did not flush): then it is written again. */
-function putObject(p: Project, h: string, b: Buffer) {
+function putObject(p: Pick<Project, 'dir'>, h: string, b: Buffer): boolean {
   const f = objFile(p, h);
-  if (fs.statSync(f, { throwIfNoEntry: false })?.size === b.length) return;
+  if (fs.statSync(f, { throwIfNoEntry: false })?.size === b.length) return false;
   const tmp = `${f}.${process.pid}-${crypto.randomBytes(3).toString('hex')}.tmp`;
-  writeDurable(tmp, b);
-  fs.renameSync(tmp, f);
-}
-/** Writes a file and waits for the disk to have it (fsync), before anything that points at it is written. */
-function writeDurable(file: string, b: Buffer) {
-  const fd = fs.openSync(file, 'w');
   try {
-    fs.writeSync(fd, b);
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
+    writeDurable(tmp, b);
+    fs.renameSync(tmp, f);
+    return true;
+  } catch (e) {
+    // a full disk part way through: no half body is left in the store
+    fs.rmSync(tmp, { force: true });
+    throw e;
   }
 }
 
@@ -136,10 +136,10 @@ function tsxFiles(p: Project): string[] {
 }
 
 /** The project's own tokens file (moga.json "tokens"), when it lies inside the project. */
-function ownTokens(p: Project): string[] {
+function ownTokens(p: Project, there = true): string[] {
   if (!p.config.tokens) return [];
   const rel = path.relative(p.dir, path.resolve(p.dir, p.config.tokens));
-  return rel.startsWith('..') || path.isAbsolute(rel) || !fs.existsSync(path.join(p.dir, rel)) ? [] : [rel.split(path.sep).join('/')];
+  return rel.startsWith('..') || path.isAbsolute(rel) || (there && !fs.existsSync(path.join(p.dir, rel))) ? [] : [rel.split(path.sep).join('/')];
 }
 
 const hash = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
@@ -234,6 +234,13 @@ export function record(
   // a project copied without its history (an example) starts one here
   fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
   for (const [h, b] of bodies) putObject(p, h, b);
+  // the files and the bodies this commit names are on the disk before it is (the bodies may have been stored before
+  // the operation replaced its files, around: their folder is flushed here, once)
+  flushFiles(
+    p.dir,
+    changes.map((ch) => ch.path),
+    [path.join(dirOf(p), 'objects')],
+  );
   return write(p, { id: newId(), parent: last?.id ?? null, at: new Date().toISOString(), ...c, changes, tree });
 }
 const newId = () => Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
@@ -241,14 +248,29 @@ function write(p: Project, c: Commit): Commit {
   c.device ??= thisDevice();
   fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
   dropTornTail(logFile(p));
-  // appended by name (the web version mirrors to browser storage what is written through the named calls, web/src/node/fs.ts)
-  fs.appendFileSync(logFile(p), JSON.stringify(c) + '\n');
-  // and on the disk before the change is answered as done
-  const fd = fs.openSync(logFile(p), 'r+');
+  const size = fs.statSync(logFile(p), { throwIfNoEntry: false })?.size;
   try {
-    fs.fdatasyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
+    // appended by name (the web version mirrors to browser storage what is written through the named calls, web/src/node/fs.ts)
+    fs.appendFileSync(logFile(p), JSON.stringify(c) + '\n');
+    // and on the disk before the change is answered as done
+    const fd = fs.openSync(logFile(p), 'r+');
+    try {
+      fs.fdatasyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    if (size === undefined) syncFolder(dirOf(p));
+  } catch (e) {
+    // a commit answered as failed is not in the log: a part of it, or the whole line the disk could not flush, is cut
+    // off again, so the operation that answers this error leaves nothing (around puts its files back)
+    try {
+      if (size === undefined) fs.rmSync(logFile(p), { force: true });
+      else fs.truncateSync(logFile(p), size);
+    } catch {
+      // the next commit cuts a torn line itself (dropTornTail); a whole line left names bodies that were stored, and
+      // the files put back read as a change made outside MOGA
+    }
+    throw e;
   }
   return c;
 }
@@ -309,7 +331,7 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
   const dir = path.join(projectDir, 'history');
   const lock = path.join(dir, 'lock');
   fs.mkdirSync(dir, { recursive: true });
-  const me: Owner = { pid: process.pid, token: crypto.randomBytes(6).toString('hex') };
+  const me: Owner = { pid: process.pid, token: crypto.randomBytes(6).toString('hex'), host: hostName() };
   for (let k = 0; ; k++) {
     try {
       fs.mkdirSync(lock);
@@ -344,8 +366,17 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
     signalWrite(projectDir);
   }
 }
-/** Who holds a lock: its process and a token of that one hold. */
-type Owner = { pid: number; token: string };
+/** Who holds a lock: its process, the computer it runs on (a project in a shared folder is locked from several), and a
+ * token of that one hold. An older MOGA wrote no host. */
+type Owner = { pid: number; token: string; host?: string };
+/** This computer's name; empty where there is none (the browser). */
+function hostName(): string {
+  try {
+    return os.hostname();
+  } catch {
+    return '';
+  }
+}
 function ownerOf(lock: string): Owner | null {
   try {
     return JSON.parse(fs.readFileSync(path.join(lock, 'owner'), 'utf8')) as Owner;
@@ -364,17 +395,22 @@ function running(pid: number): boolean {
     return (e as NodeJS.ErrnoException).code === 'EPERM';
   }
 }
-/** Breaks a lock left behind: no beat for staleMs and its process gone, or no beat for hardMs whatever (a process that
- * stopped answering, or one of another computer's syncing the folder). A process that is still running but whose beat
- * stalled (a long synchronous step, a long GC pause) keeps its lock until hardMs. The lock is renamed aside before it
+/** Breaks a lock left behind: at once when its process, on this computer, is not running; with no beat for staleMs
+ * when it named no computer and its process is gone; or with no beat for hardMs whatever (a process that stopped
+ * answering, or one of another computer's syncing the folder, whose pid means nothing here). A process that is still
+ * running but whose beat stalled (a long synchronous step, a long GC pause) keeps its lock until hardMs. The lock is renamed aside before it
  * is removed, so of two waiters that both found it left only one breaks it, and one that lost the race finds a new
  * holder's lock and puts it back. */
 function breakIfLeft(lock: string) {
   try {
     const idle = Date.now() - fs.statSync(lock).mtimeMs;
-    if (idle <= lockTiming.staleMs) return;
     const owner = ownerOf(lock);
-    if (idle <= lockTiming.hardMs && owner && owner.pid !== process.pid && running(owner.pid)) return;
+    // a process of this computer that is no longer running holds nothing: its lock is taken at once, not after
+    // staleMs (#2046). Another computer's (a shared folder), or one that named no computer, is judged by its beat.
+    const gone = !!owner?.host && owner.host === hostName() && owner.pid !== process.pid && !running(owner.pid);
+    if (!gone && idle <= lockTiming.staleMs) return;
+    const elsewhere = !!owner?.host && owner.host !== hostName();
+    if (!gone && idle <= lockTiming.hardMs && owner && (elsewhere || (owner.pid !== process.pid && running(owner.pid)))) return;
     const aside = `${lock}.left-${crypto.randomBytes(4).toString('hex')}`;
     fs.renameSync(lock, aside);
     if (ownerOf(aside)?.token !== owner?.token) {
@@ -407,9 +443,75 @@ export async function around<T>(
     fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
     for (const [h, b] of base.bodies) putObject(p, h, b);
   } else record(p, outsideOf(c.author));
-  const out = await run();
-  record(p, c, base.tree);
+  // a body the operation writes beside a file goes to the store before it replaces the file: a full disk there stops
+  // the operation with the file as it was (ops/write-atomic.ts beforeReplace)
+  let unkept = false;
+  const keep = (file: string, data: string | Buffer) => {
+    const rel = path.relative(p.dir, file).split(path.sep).join('/');
+    if (rel.startsWith('../') || path.isAbsolute(rel) || !keeps(p, rel)) return;
+    const b = typeof data === 'string' ? Buffer.from(data) : data;
+    try {
+      fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
+      putObject(p, hash(b), b);
+    } catch (e) {
+      unkept = true;
+      throw e;
+    }
+  };
+  let out: T;
+  try {
+    out = await beforeReplace.run(keep, run);
+  } catch (e) {
+    // a body the store could not take: what the operation replaced before it goes back
+    if (unkept) putBack(p, base, e);
+    throw e;
+  }
+  try {
+    record(p, c, base.tree);
+  } catch (e) {
+    // the files are in place but their commit is not: an operation that answers an error leaves nothing changed
+    putBack(p, base, e);
+    throw e;
+  }
   return out;
+}
+
+/** Puts the project's files back as they were before an operation whose change could not be recorded (#2046): the
+ * bodies from before are in memory and in history's store. Under the project's lock, so nothing else wrote them. When
+ * the disk refuses that too, the error the operation answers says so: those files stay changed, and the next change
+ * records them as made outside MOGA (undo takes them back). */
+function putBack(p: Project, base: { tree: Record<string, string>; bodies: Map<string, Buffer> }, cause: unknown) {
+  const files = diffTrees(base.tree, treeNow(p).tree).map((ch) => ch.path);
+  try {
+    for (const f of files) {
+      const abs = path.join(p.dir, f);
+      const h = base.tree[f];
+      if (h) writeFileAtomic(abs, base.bodies.get(h) ?? fs.readFileSync(objFile(p, h)));
+      else fs.rmSync(abs, { force: true });
+    }
+    flushFiles(p.dir, files);
+  } catch (e) {
+    if (cause instanceof Error)
+      cause.message += ` (and ${files.join(', ')} could not be put back as they were: ${(e as Error).message}; undo takes the change back)`;
+  }
+}
+
+/** Whether history keeps a file at this path (relative): tracked() lists the files there are, this says of one about
+ * to be written whether its body belongs in the store. Only when a body is stored depends on it, never what a commit
+ * records. */
+function keeps(p: Project, f: string): boolean {
+  const parts = f.split('/');
+  const [top] = parts;
+  const one = parts.length === 2;
+  if (f === 'moga.json' || f === 'TASTE.md' || ownTokens(p, false).includes(f)) return true;
+  if (top === 'compositions') return (one && f.endsWith('.json')) || isTsxPath(f) || (f.endsWith('.graph.json') && f.includes('/', 'compositions/'.length));
+  if (top === 'assets' || top === 'locales') return one && f.endsWith('.json');
+  if (top === 'pages') return one && f.endsWith('.html') && pagePath(p, f);
+  if (top === 'library') return f === 'library/composition-note-addresses.json' || (parts.length === 3 && parts[1] === 'templates' && f.endsWith('.json'));
+  if (top === 'lint') return one && (f.endsWith('.ts') || f === 'lint/rules.json');
+  if (top === 'skills') return parts.length === 3 && parts[2] === 'SKILL.md';
+  if (top === 'components') return !/\/(node_modules|\.[^/]*)(\/|$)/.test(f);
+  return false;
 }
 
 /**
