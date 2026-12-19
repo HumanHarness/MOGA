@@ -295,7 +295,8 @@ pub fn painted_whole(painter: &crate::Painter, prims: &Prims) -> bool {
         })
 }
 
-#[cfg(test)]
+// the GPU tests need a native device
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
     use crate::gpu::device;
