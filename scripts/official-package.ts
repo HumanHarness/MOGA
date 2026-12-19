@@ -154,7 +154,7 @@ Object.assign(PACKS, {
     tags: ['ui', 'dashboard', 'product-demo'],
     title: 'UI motion',
     description:
-      'Interface pieces moved by M3 Expressive springs: a stat tile that springs in while its number counts up and its bar fills, a list whose rows enter one after another and whose selection moves on a spring, and a navigation pill whose indicator stretches as it travels between tabs.',
+      'Interface pieces moved by M3 Expressive springs: a stat tile that springs in while its number counts up and its bar fills, a list whose rows enter one after another and whose selection moves on a spring, a navigation pill whose indicator stretches as it travels between tabs, and M3 Expressive shapes that morph on a beat or on a keyframed step.',
   },
   m3e: {
     dir: 'packages/m3e/m3e-shape',
@@ -165,6 +165,16 @@ Object.assign(PACKS, {
     title: 'M3 Expressive shapes',
     description:
       "The 26 shapes of Material 3 Expressive as layers of their own (circle, cookie, clover, flower, heart, burst, gem, sunny and the rest), each an outline in the scheme's colour at any size, ready to morph into another with <Morph>.",
+  },
+  'm3e-ui': {
+    dir: 'packages/m3e',
+    shared: 'm3e.ts',
+    folder: 'm3e-ui',
+    name: '@moga/m3e-ui',
+    tags: ['ui', 'm3e', 'material', 'product-demo'],
+    title: 'M3 Expressive UI',
+    description:
+      'Material 3 Expressive controls as layers for product films: buttons and icon buttons in five sizes that squish when pressed and morph when toggled, chips that grow a check, a segmented list whose selected row rounds out, a text field whose label floats as the value types in, the morphing loading indicator, a morphing shape, and the Lucide icons they draw. Each plays its own short demo, and every state is a parameter to keyframe.',
   },
 } satisfies Record<string, Pack>);
 
