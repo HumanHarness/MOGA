@@ -623,10 +623,20 @@ impl Reader {
         next: impl IntoIterator<Item = usize>,
     ) -> Result<Option<(usize, Arc<Picture>)>, Error> {
         self.drain();
+        // a clip shows nothing from before where it came in, except its opening kept for a play going round: a
+        // round whose first draws came a few frames late (the drawing thread busy as the loop turned) found none of
+        // its opening in range, and 16 tracks of 4K all waited on seeks at once (200–430 frames drawn without their
+        // clips, about half the runs, BEAR-PC)
         let ready = self
             .ready
             .range(first..=index)
             .next_back()
+            .or_else(|| {
+                self.ready
+                    .range(first.saturating_sub(FORWARD)..first)
+                    .rev()
+                    .find(|(i, _)| self.opening.contains(i))
+            })
             .map(|(&i, p)| (i, p.clone()));
         if let Some((i, _)) = &ready {
             self.live = Some((index, *i));
