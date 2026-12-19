@@ -315,7 +315,7 @@ fn curve_formula(curve: u32, inverse_in: bool, v: f32, k: u32) -> f32 {
 }
 
 const HALF_MAX: f32 = 65504.0;
-const F32_MAX: f32 = 3.40282347e+38;
+const F32_MAX: f32 = 0x1.fffffep+127f;
 
 // a built-in curve per channel (fixed.rs Curve::apply): its ends at texel `body`, its constants after them
 fn ocio_curve(c: vec3<f32>, flags: u32, body: u32) -> vec3<f32> {
