@@ -13,7 +13,7 @@ import { CircularProgress, LinearProgress } from '../ui/progress';
 import { askFirst } from '../ui/ask';
 import type { MediaState, PendingMedia } from '../../core/library.ts';
 import { base, rpc } from '../api';
-import { info, launching, openTab, showLauncher, tellError } from '../store';
+import { info, launching, openTab, showLauncher, tellError, uiLocale } from '../store';
 import { bind, here, scoped, scopedComputed } from '../scope';
 import { requireSignIn } from './account';
 import { bring } from './media-state';
@@ -51,6 +51,9 @@ function moving(s: SyncStatus | null): number | null {
 }
 
 /** The word under the rail's cloud: short, as the other switches' names are. */
+/** The rail's word read as one line (it may break in two to fit the rail): Chinese, Japanese and Korean join without
+ * a space, other languages with one. */
+const spoken = (label: string) => label.replace('\n', /^(zh|ja|ko)\b/.test(uiLocale()) ? '' : ' ');
 function word(s: SyncStatus | null): { label: string; icon: IconName; bad?: boolean; warn?: boolean } {
   if (!s || !s.signedIn) return { label: tr('cloud.rail_cloud'), icon: 'cloud' };
   const l = s.liveSync;
@@ -135,7 +138,7 @@ export function RailCloud() {
             ref={spot('rail-cloud', () => () => toggle(true))}
             // the popover toggles itself on a press of its trigger (onOpenChange)
             selected={open()}
-            accessibilityLabel={s() ? `${tr('cloud.panel_title')} · ${now().label.replace('\n', ' ')}` : tr('cloud.panel_title')}
+            accessibilityLabel={s() ? `${tr('cloud.panel_title')} · ${spoken(now().label)}` : tr('cloud.panel_title')}
             tooltip={
               open() ? undefined : (
                 <Tooltip placement="right" delay={600} class="max-w-md rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)">
