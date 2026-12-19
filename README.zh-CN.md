@@ -121,6 +121,26 @@ Claude Code、Codex 或 DeepSeek 通过 CLI 或 MCP server 驱动 MOGA：找到�
 - **一个注册表，三个入口。** 每个操作在 `ops/registry.ts` 里带 JSON Schema，CLI、MCP server 和 Studio 的 HTTP API 都由它生成，人能做的 Agent 都能做。
 - **多语言。** 一份合成出多种语言，每种语言对照自己的 golden 帧检查。
 
+## 横向对比
+
+现在大多数视频工具都能让 Agent 接进来，差别在接进来之后：Agent 能不能看到自己做出的画面，你说过一次的意见能不能一直被检查。按各家官网、文档、更新日志和报道整理，截至 2026-12-19。
+
+| 工具                 | 官方 Agent 接入 | Agent 能看到渲染出的帧 | 工程是可 diff 的文本 | 意见变成每次都跑的检查 |
+| -------------------- | :-------------: | :--------------------: | :------------------: | :--------------------: |
+| MOGA                 |        ✓        |           ✓            |          ✓           |           ✓            |
+| Caddis 1.1.3         |        ✓        |           ✓            |          –           |           –            |
+| DaVinci Resolve 21.1 |        ✓        |           ◐            |          –           |           –            |
+| After Effects 26.5   |        ◐        |           ◐            |          –           |           –            |
+| Premiere Pro         |        ◐        |           –            |          –           |           –            |
+| CapCut / 剪映        |        ◐        |           –            |          ◐           |           –            |
+| ChatCut              |        ✓        |           ◐            |          –           |           –            |
+| OpusClip             |        ✓        |           –            |          ◐           |           –            |
+| Descript             |        ✓        |           –            |          –           |           –            |
+
+✓ 有 · ◐ 部分或有条件 · – 公开资料未提及（不等于“没有”）
+
+也有别家更强的地方：Caddis 有 130 多个节点，还能自己写着色器；达芬奇和 Premiere 是完整的剪辑软件，多轨、调色、混音都有；OpusClip 擅长把长视频切成短片；Descript 能用文字稿剪口播。每一格的说明和来源，以及 EffectCraft、FilmCraft 的对比，见 [trymoga.app/compare](https://trymoga.app/compare)。发现哪格写错或过时了，欢迎[开 issue](https://github.com/HumanHarness/MOGA/issues/new)。
+
 ## Studio
 
 Studio 是人看片和评判的地方。播放视频，在画面上点选或圈出你说的东西（附近的元素一按就能加进来），定好它的时间段，说「好」或「不好」并写一句为什么。和 Agent 聊你正在看的东西：`@` 合成、元素、素材，`/mark`、`/fix-notes`。桌面版用 [NSH](https://nsh.dev) 原生实现，只有预览是 WebView，而它就是渲染用的舞台页，所以看到的就是渲染出来的。

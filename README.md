@@ -121,6 +121,26 @@ A note with a verdict ("cards bounce too much, like a toy") is a case of your ta
 - **One registry, three surfaces.** Each operation has a JSON Schema in `ops/registry.ts`. The CLI, the MCP server and the Studio's HTTP API are all generated from it, so an agent can do anything a person can.
 - **Multilingual.** One composition, many languages, each checked against its own golden frames.
 
+## How MOGA compares
+
+Most video tools now let an agent in. The difference is what happens after: whether the agent can see the frames it made, and whether a note you give once keeps being checked. From each vendor's public docs, release notes and press, checked on 2026-12-19.
+
+| Tool                 | Official agent access | Agent can see rendered frames | Project is diffable text | Notes become checks |
+| -------------------- | :-------------------: | :---------------------------: | :----------------------: | :-----------------: |
+| MOGA                 |           ✓           |               ✓               |            ✓             |          ✓          |
+| Caddis 1.1.3         |           ✓           |               ✓               |            –             |          –          |
+| DaVinci Resolve 21.1 |           ✓           |               ◐               |            –             |          –          |
+| After Effects 26.5   |           ◐           |               ◐               |            –             |          –          |
+| Premiere Pro         |           ◐           |               –               |            –             |          –          |
+| CapCut               |           ◐           |               –               |            ◐             |          –          |
+| ChatCut              |           ✓           |               ◐               |            –             |          –          |
+| OpusClip             |           ✓           |               –               |            ◐             |          –          |
+| Descript             |           ✓           |               –               |            –             |          –          |
+
+✓ yes · ◐ partly or with conditions · – no public mention (not the same as "no")
+
+Others are ahead in places: Caddis has 130-odd nodes and writes its own shaders, Resolve and Premiere are full editors with multitrack, colour and audio, OpusClip cuts long videos into shorts, and Descript edits by transcript. Each cell's note and source, with EffectCraft and FilmCraft too, is on [trymoga.app/en/compare](https://trymoga.app/en/compare). If a cell is wrong or out of date, [open an issue](https://github.com/HumanHarness/MOGA/issues/new).
+
 ## The Studio
 
 The Studio is where a person watches and judges. Play the video, click or circle what you mean on the frame (the elements drawn nearby are one press away) and set the stretch it is about, then say good or bad with one line of why. Talk to the agent about what you're looking at: `@` a composition, element or asset, `/mark`, `/fix-notes`. The desktop app is native ([NSH](https://nsh.dev)); only the preview is a web view, and it is the render stage itself, so what you see is what renders.
