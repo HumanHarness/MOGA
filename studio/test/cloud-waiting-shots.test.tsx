@@ -67,3 +67,60 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(600);
     await app.screenshot(`../out/pr/cloud-undo-skipped-${colorScheme}.png`);
   }, 60000);
+
+// The first WAIT_SAY_MS (1.5 s, cloud-sync.tsx) of a change waiting: every edit waits a moment, so the rail says its
+// plain name (云端), never 已同步 and not yet 待上传; then the waiting. A status that says nothing waits ends that wait,
+// and the next waiting change counts its 1.5 s afresh. In real time (the web's page moves a test clock with its frames
+// too, and holding it runs on Windows only): a look within the window counts only when it came in time, measured from
+// when the status was asked, which is before it was heard.
+const WAIT_SAY_MS = 1500;
+test('cloud waiting said only after it lasted', async () => {
+  const pending = { auto: true, signedIn: true, project: 'pj-wait', snapshot: null, last: null, syncing: false, liveSync: states.pending };
+  const synced = { ...pending, liveSync: live };
+  let now: object = pending;
+  let asks = 0;
+  let askedAt = 0;
+  const app = await open('./cloud-waiting-entry.tsx', {
+    locale: 'zh-CN',
+    width: 1100,
+    height: 520,
+    network: {
+      ['POST ' + editor + 'cloud_sync_status']: () => ((asks++, (askedAt = Date.now())), { body: { ok: true, result: now } }),
+      ['POST ' + editor + 'media_state']: { body: { ok: true, result: [] } },
+      ['POST ' + editor + 'cloud_projects']: { body: { ok: true, result: { projects: [], used: 0, quota: null } } },
+    },
+  });
+  const rail = (word: string) => app.shows(`id:rail-cloud >> text:${word}`);
+  /** waits until the window has asked again (step: what makes it ask), then a moment for the answer */
+  const answered = async (step: () => Promise<unknown> = async () => {}) => {
+    const n = asks;
+    await step();
+    await app.waitUntil(() => asks > n, { timeout: 10000 });
+    await app.wait(50);
+  };
+  /** the window from a waiting status heard: the plain name, then 待上传 once it lasted */
+  const lasts = async () => {
+    let looked = 0;
+    for (const at of [0, 600, 1200]) {
+      await app.wait(Math.max(0, askedAt + at - Date.now()));
+      const word = rail('云端');
+      // a look that came late proves nothing either way
+      if (Date.now() - askedAt >= WAIT_SAY_MS) break;
+      expect(word).toBe(true);
+      expect(rail('待上传')).toBe(false);
+      expect(app.shows('text:已同步')).toBe(false);
+      looked++;
+    }
+    expect(looked).toBeGreaterThan(0);
+    await app.waitFor('id:rail-cloud >> text:待上传', { timeout: 5000 });
+  };
+  await answered();
+  await lasts();
+  // the room has it all (asked at once as the panel opens), then another change waits (the panel's next ask, at 2 s)
+  now = synced;
+  await answered(() => app.press('id:rail-cloud'));
+  await app.waitFor('id:rail-cloud >> text:已同步', { timeout: 5000 });
+  now = pending;
+  await answered();
+  await lasts();
+}, 60000);
