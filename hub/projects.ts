@@ -172,16 +172,22 @@ async function putChunk(env: Env, req: Request, who: Who, hash: string): Promise
   // a chunk a space already holds (a reservation's, sync.md#media-quota) has its room: taken when it was reserved
   let room = false;
   let quota: number | null = null;
+  let used = 0;
   for (const space of [who.id, ...Object.keys(who.orgs ?? {})]) {
     quota = await quotaOf(env, space === who.id ? who : { id: space, admin: false });
-    if (quota === null || (await holds(env, space, hash)) || (await spaceUsed(env, space)) < quota) {
+    if (quota === null || (await holds(env, space, hash)) || (used = await spaceUsed(env, space)) < quota) {
       room = true;
       break;
     }
   }
-  // `full` tells a full space from the other 413 below (a chunk too large), which a client must not read as full
+  // `full` tells a full space from the other 413 below (a chunk too large), which a client must not read as full; the
+  // numbers are the last space's, as a refused save's are, for the Studio to say
   if (!room)
-    return json({ error: `your cloud space (${mb(quota ?? 0)}) is full; delete a cloud project or a private package first`, full: true }, 413, 'no-store');
+    return json(
+      { error: `your cloud space (${mb(quota ?? 0)}) is full; delete a cloud project or a private package first`, full: true, used, quota },
+      413,
+      'no-store',
+    );
   const declared = Number(req.headers.get('content-length') ?? 0);
   if (declared > CHUNK + SEALED) return fail(413, `a chunk is at most ${mb(CHUNK)}`);
   const bytes = new Uint8Array(await req.arrayBuffer());

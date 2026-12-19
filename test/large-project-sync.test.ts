@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { errorCode } from '../core/error-code.ts';
 import { ownQuota } from '../hub/people.ts';
 import { spaceUsed } from '../hub/space.ts';
 import { changesHere, cloudOpen, cloudPull, cloudSave, manifestOf, openTuning, projectInfo, type OwnCard } from '../ops/cloud.ts';
@@ -273,14 +274,24 @@ test(`a project one byte past its space refuses cleanly with no snapshot, and sa
   for (const f of Object.values(manifest.files)) f.chunks.forEach((c, i) => sizes.set(c, Math.min(32 * 1024 * 1024, f.size - i * 32 * 1024 * 1024)));
   const need = [...sizes.values()].reduce((a, b) => a + b, 0);
   const used = await spaceUsed(hub.env, OWNER);
-  await ownQuota(hub.env, OWNER, used + need - 1);
-  hub.take();
-  try {
-    const refused = await cloudSave(q.dir, 'quota').then(
+  const refusal = () =>
+    cloudSave(q.dir, 'quota').then(
       () => null,
       (e: Error & { code?: string }) => e,
     );
+  try {
+    // a space already full refuses the first chunk: the Studio words it with the space's numbers (error-words.ts)
+    await ownQuota(hub.env, OWNER, used);
+    const first = await refusal();
+    assert.equal(first?.code, 'cloud/full', `${label}: ${first?.message ?? 'saved into a full space'}`);
+    assert.deepEqual(errorCode(first)?.args, { used: String(used), quota: String(used) }, `${label}: a refused chunk without the space's numbers`);
+    await ownQuota(hub.env, OWNER, used + need - 1);
+    hub.take();
+    const refused = await refusal();
     assert.equal(refused?.code, 'cloud/full', `${label}: ${refused?.message ?? 'saved past the space'}`);
+    const words = errorCode(refused)?.args;
+    assert.equal(words?.quota, String(used + need - 1), `${label}: a refused save without the space's numbers`);
+    assert.ok(Number(words?.used) > used + need - 1, `${label}: the save's need ${words?.used}`);
     const { cloudOf } = await import('../ops/cloud.ts');
     const id = cloudOf(q.dir)!;
     assert.equal(((await projectInfo(id)) as OwnCard).latest, null, `${label}: a snapshot was made past the space`);

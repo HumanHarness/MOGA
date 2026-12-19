@@ -23,6 +23,7 @@ import { tell } from '../store';
 import { follows } from './download-key';
 import { moveJob, over, type JobState } from './import-job';
 import { errorWords } from './error-words';
+import { size } from './sizes';
 
 /** What a file became in the project (import_file's answer): media of a kind (with its id), an asset, a skill. */
 export type Imported = Pick<ImportedFile, 'kind' | 'name' | 'path'> & { id?: string; colour?: string; detected?: string; autoColour?: true };
@@ -537,18 +538,7 @@ export async function importFromProject<T>(title: string, work: () => Promise<T>
 
 // ---- how it looks
 
-/** 340 KB, 12 MB, 2 GB: whole numbers, a size to glance at. */
-export function size(n: number) {
-  if (n < 1024) return `${n} B`;
-  const units = ['KB', 'MB', 'GB'];
-  let v = n / 1024;
-  let u = 0;
-  while (v >= 1024 && u < units.length - 1) {
-    v /= 1024;
-    u++;
-  }
-  return `${Math.max(1, Math.round(v))} ${units[u]}`;
-}
+export { size } from './sizes';
 /** How far it has got, 0 to 1; null while there is nothing to count (saving, a size not known). */
 export const fraction = (j: Job): number | null =>
   j.state === 'done'

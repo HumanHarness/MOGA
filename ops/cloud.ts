@@ -28,7 +28,7 @@ import { branchHash } from '../core/branch-file.ts';
 import { checkBranchSnapshot, checkedPath, materializeBranches, publish } from './branch-migrate.ts';
 import { mogaAgent } from './user-agent.ts';
 import { Effect } from 'effect';
-import { hubTime, inParallel, openTuning, Transient, withRetry } from './cloud-parallel.ts';
+import { hubTime, inParallel, openTuning, spaceFull, Transient, withRetry } from './cloud-parallel.ts';
 import { byBytes, sealable, written, type Cached, type ManifestFile } from './cloud-files.ts';
 import { coded } from '../core/error-code.ts';
 export { byBytes, inParallel, openTuning, sealable };
@@ -332,7 +332,7 @@ async function sendChunks(entries: Entry[], manifest: Manifest, o: Progress, sea
         const why = r.body?.error ?? `upload failed (${r.status})`;
         if (r.status >= 500 || r.status === 408 || r.status === 429) throw new Transient(why);
         // a full space, as the Hub marks it: its other 413 is a chunk too large, which is not
-        if (r.status === 413 && r.body?.full === true) throw Object.assign(coded('cloud/full', {}, why), { status: 413 });
+        if (r.status === 413 && r.body?.full === true) throw spaceFull(why, r.body);
         throw hubAnswer(r.status, why);
       };
       await Effect.runPromise(withRetry(put), { signal });
@@ -464,11 +464,7 @@ async function commit(project: string, manifest: Manifest, entries: Entry[], o: 
     }
     // the space cannot keep this save (hub/projects.ts): coded as a chunk refused for a full space is, so the Studio
     // words it and auto sync says the space is full rather than showing the Hub's English
-    if (r.status === 413 && (r.body?.full === true || typeof r.body?.quota === 'number'))
-      throw Object.assign(coded('cloud/full', {}, r.body.error ?? 'the cloud space is full'), {
-        status: 413,
-        full: { used: r.body.used, quota: r.body.quota },
-      });
+    if (r.status === 413 && (r.body?.full === true || typeof r.body?.quota === 'number')) throw spaceFull(r.body.error ?? 'the cloud space is full', r.body);
     throw hubAnswer(r.status, r.body?.error ?? `saving failed (${r.status})`);
   }
 }
@@ -568,7 +564,7 @@ export async function reserveFile(project: string, f: ManifestFile): Promise<voi
   if (res.ok || res.status === 404) return;
   const b = (await res.json().catch(() => ({}))) as { error?: string; used?: number; quota?: number | null; need?: number };
   const message = b.error ?? `the online library answered ${res.status}`;
-  if (res.status === 413) throw Object.assign(coded('cloud/full', {}, message), { status: 413, full: { used: b.used, quota: b.quota, need: b.need } });
+  if (res.status === 413) throw spaceFull(message, b);
   throw hubAnswer(res.status, message);
 }
 
