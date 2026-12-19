@@ -165,39 +165,42 @@ export function PickToolbar() {
             when={keys()}
             else={
               <>
-                <If when={pickedTracks().length}>
-                  <IconButton
-                    icon={pickedHidden() ? 'eye' : 'eye-off'}
-                    label={`${pickedHidden() ? tr('timeline.show', { name: pickedTracks().join(tr('common.list_sep')) }) : tr('timeline.hide', { name: pickedTracks().join(tr('common.list_sep')) })} (H)`}
-                    size={SIZE}
-                    selected={pickedHidden()}
-                    onPress={toggleHide}
-                    testID="pick-hide"
-                  />
+                {/* a node of a layer's graph: 批注 and 引用 only, its layer's own actions are the layer's */}
+                <If when={!selection()?.node}>
+                  <If when={pickedTracks().length}>
+                    <IconButton
+                      icon={pickedHidden() ? 'eye' : 'eye-off'}
+                      label={`${pickedHidden() ? tr('timeline.show', { name: pickedTracks().join(tr('common.list_sep')) }) : tr('timeline.hide', { name: pickedTracks().join(tr('common.list_sep')) })} (H)`}
+                      size={SIZE}
+                      selected={pickedHidden()}
+                      onPress={toggleHide}
+                      testID="pick-hide"
+                    />
+                  </If>
+                  <If when={selection()?.layer || pickedTracks().length}>
+                    <IconButton
+                      icon="scan-eye"
+                      label={`${isFocused() ? tr('preview.see_all') : tr('preview.solo')} (F)`}
+                      size={SIZE}
+                      selected={isFocused()}
+                      onPress={toggleFocus}
+                      testID="pick-focus"
+                    />
+                  </If>
+                  {/* a stretch alone: play it over and over (the work area, docs/decisions/timeline.md §7.5) */}
+                  <If when={stretchAlone()}>
+                    <IconButton
+                      icon="repeat"
+                      label={looping() ? tr('preview.loop_off') : tr('preview.loop_on')}
+                      size={SIZE}
+                      selected={looping()}
+                      onPress={() => looping.set(!looping())}
+                      testID="pick-loop"
+                    />
+                  </If>
+                  <CropToggle />
+                  <AdjustToggle size={SIZE} />
                 </If>
-                <If when={selection()?.layer || pickedTracks().length}>
-                  <IconButton
-                    icon="scan-eye"
-                    label={`${isFocused() ? tr('preview.see_all') : tr('preview.solo')} (F)`}
-                    size={SIZE}
-                    selected={isFocused()}
-                    onPress={toggleFocus}
-                    testID="pick-focus"
-                  />
-                </If>
-                {/* a stretch alone: play it over and over (the work area, docs/decisions/timeline.md §7.5) */}
-                <If when={stretchAlone()}>
-                  <IconButton
-                    icon="repeat"
-                    label={looping() ? tr('preview.loop_off') : tr('preview.loop_on')}
-                    size={SIZE}
-                    selected={looping()}
-                    onPress={() => looping.set(!looping())}
-                    testID="pick-loop"
-                  />
-                </If>
-                <CropToggle />
-                <AdjustToggle size={SIZE} />
               </>
             }
           >

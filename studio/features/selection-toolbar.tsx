@@ -53,6 +53,7 @@ import { Chip } from '../ui/chip';
 import { KIND_ICON } from './assets-library';
 import { isSound } from './tab-look';
 import { comparing } from './compare';
+import { nodeLook } from './node-pick';
 import { settingsOpen } from './settings-open';
 import { t as tr } from 'nsh/i18n';
 
@@ -80,8 +81,10 @@ const TIME_LEVELS = new Set(['frame', 'pick-moment', 'range', 'pick-range']);
 
 /** A level in the icon and colour the Studio draws what it is with everywhere: an element or a nested composition in its kind's (elementLook), an asset, a reference video or
  * a composition as the library draws it. */
-function levelLook(l: { key: string; label: string; element?: string; on?: string }): { icon: IconName; look?: Label } {
+function levelLook(l: { key: string; label: string; element?: string; on?: string; node?: string }): { icon: IconName; look?: Label } {
   if (l.key === 'layers') return { icon: 'layers' };
+  // a node of a layer's graph: its kind's icon and the colour of what it gives out, as its box in the graph has them
+  if (l.key === 'node' && l.element && l.node) return nodeLook(l.element, l.node);
   // a library item that is not a composition: the icon the library draws its kind with (a sound: a note)
   if (l.key === 'item' && l.on) {
     const kind = l.on.slice(0, l.on.indexOf(':'));
@@ -159,7 +162,7 @@ export function SelectionToolbar() {
   const wide = signal(false);
   // no path of levels: what is picked is its cards, and its time the range bar. Only when no element is picked (批注's
   // subject, a frame, a nested composition, a track, the whole film) does one chip say what it is about
-  const picksNone = computed(() => !!subject() || !elementsOf(selection()).length);
+  const picksNone = computed(() => !!subject() || !!selection()?.node || !elementsOf(selection()).length);
   const about = computed(() => (picksNone() ? levels().find((l) => !TIME_LEVELS.has(l.key)) : undefined));
   let words: ViewRef | undefined;
   // @ in the words opens the palette to pick what it names, which goes in as chips (say-mentions.tsx); the send key says
@@ -243,7 +246,7 @@ export function SelectionToolbar() {
                     <TimeChips id="toolbar-range" />
                   </If>
                 </View>
-                <If when={!subject() && pickedTracks().length}>
+                <If when={!subject() && !selection()?.node && pickedTracks().length}>
                   <IconButton
                     // what a press does, as play shows pause while it plays: hide (eye crossed out), or show again
                     icon={pickedHidden() ? 'eye' : 'eye-off'}
@@ -254,7 +257,7 @@ export function SelectionToolbar() {
                     testID="toolbar-hide"
                   />
                 </If>
-                <If when={!subject() && (selection()?.layer || pickedTracks().length)}>
+                <If when={!subject() && !selection()?.node && (selection()?.layer || pickedTracks().length)}>
                   <IconButton
                     icon="scan-eye"
                     label={`${isFocused() ? tr('preview.see_all') : tr('preview.solo')} (F)`}

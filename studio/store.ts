@@ -471,6 +471,8 @@ export type Selection = {
   /** The elements picked, each in its own scene: a shift-click or a brush on the timeline can take them from several
    * tracks and scenes. The preview outlines each where it is drawn on the frame shown. */
   picks?: ElementPick[];
+  /** One node of the picked layer's graph (its id in the layer), picked in the graph view: what a 批注 is about too. */
+  node?: string;
 } & ({ scope: 'layer'; layer: string } | { scope: 'scene'; scene: string } | { scope: 'track'; track: string } | { scope: 'composition' | 'range' | 'frame' });
 /** One element on the timeline: a layer in a scene (the same layer name can be in several scenes). */
 export type ElementPick = { scene: string; layer: string };
