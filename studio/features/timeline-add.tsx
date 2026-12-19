@@ -66,6 +66,22 @@ export function addElement(kind: Kind, w = here()) {
   );
 }
 
+/** Puts an imported shared layer (a layer package's, `@scope/name/<layer>`) into the composition on the timeline at the
+ * playhead, for its own length, as the ＋ places a kind, then picks it. False when no composition is open to take it. */
+export async function placeLayer(ref: string, w = here()): Promise<boolean> {
+  const name = untracked(timelineComposition);
+  const r = untracked(rows);
+  if (!name || !r) return false;
+  const out = await rpc(
+    'add_elements',
+    { composition: name, items: [{ package: ref }], start: Math.max(0, untracked(playhead)), ...(r.version ? { base: r.version } : {}) },
+    w,
+  );
+  await w.run(refresh);
+  w.run(() => pickLayer('', out.elements[0]!.element));
+  return true;
+}
+
 /** The ＋ beside the magnet: a press opens the kinds to add. */
 export function AddButton() {
   const w = here();

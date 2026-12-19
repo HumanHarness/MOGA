@@ -294,6 +294,11 @@ export const timelineEditInputs = {
             kind: { enum: ['text', 'shape', 'adjustment', 'composition'], description: 'A new element of a kind (composition: an empty one, nested)' },
             media: { type: 'string', description: 'A media id of the project: a video, picture or sound' },
             composition: { type: 'string', description: 'A composition of the project to nest' },
+            package: {
+              type: 'string',
+              description:
+                'A shared layer of an imported layer package (TSX compositions): "@scope/name", or "@scope/name/<component>" when it holds several. It plays for its own length with its keyframes (hub_import brings it in first)',
+            },
           },
         },
       },
