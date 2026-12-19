@@ -19,6 +19,7 @@ import { LiveSync, type Socket } from '../ops/live-copy.ts';
 import { deliver, memoryRoom, project, tick, write } from './live-room.ts';
 import { LEASE_MS, RoomAsks } from '../hub/room-asks.ts';
 import { noteFenced } from '../ops/live-fence.ts';
+import { adopt, liveAbandon, liveAsk } from '../ops/live-sync.ts';
 import type { LeaseWhy } from '../core/sync-patch.ts';
 import { schedules } from './collaboration-seeds.ts';
 
@@ -825,6 +826,44 @@ test('when the home vanished mid-turn the asker sees an unknown outcome and the 
   const last = shown(browser, 'casku').at(-1)!;
   assert.equal(last.status, 'error', `shown as: ${last.status} "${last.text}"`);
   assert.doesNotMatch(last.text, /上线后执行/);
+});
+
+// Run again (重新执行) or give up (放弃) while this copy is cut off from the room: neither can reach the room, and the
+// person is told so in a coded error, not shown the unknown outcome again or answered as if it were stopped.
+test('confirming or giving up on an unknown ask while cut off from the room says it is offline', async (t) => {
+  const room = memoryRoom();
+  let offline = false;
+  let socket!: Socket;
+  const browser = new LiveSync(project({ 'moga.json': { name: 'asks' } }), 'agents', {
+    device: web,
+    gather: 0,
+    token: () => 'good',
+    connect: () => (offline ? { send() {}, close() {}, onopen: null, onmessage: null, onclose: null, onerror: null } : (socket = room.connect('good'))),
+  });
+  const forget = adopt(browser.dir, browser);
+  t.after(async () => {
+    forget();
+    browser.stop();
+    await browser.idle();
+    fs.rmSync(browser.dir, { recursive: true, force: true });
+  });
+  browser.start();
+  await until(() => browser.state === 'live', 'sender joins');
+  const home = homeDevice(t, room, ['executed']).start();
+  await until(() => home.state === 'live', 'home joins');
+  const ask = browser.ask('caskf', mac, { text: 'make a title' });
+  await until(() => runs(room, 'caskf') === 1, 'the effect reached the room');
+  await home.kill();
+  home.start();
+  await until(() => askState(room, ask.id) === 'unknown', 'the new process: its outcome is unknown');
+  await until(() => browser.asks.unknown('caskf')?.id === ask.id, 'the sender knows');
+  offline = true;
+  socket.close();
+  await until(() => browser.state !== 'live', 'the sender is cut off');
+  const chat = { id: 'caskf', engine: 'claude', home: mac };
+  assert.throws(() => liveAsk(browser.dir, chat, { text: '', confirm: ask.id }), (e: { code?: string }) => e.code === 'ask/offline');
+  assert.throws(() => liveAbandon(browser.dir, 'caskf'), (e: { code?: string }) => e.code === 'ask/offline');
+  assert.equal(askState(room, ask.id), 'unknown', 'nothing reached the room');
 });
 
 // ---- 4. A person gives up on a silent home, then confirms ----------------------------------------------------------

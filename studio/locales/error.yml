@@ -281,6 +281,16 @@ error.ask_unknown:
   de: 'Ob eine frühere Nachricht dieses Chats ausgeführt wurde, lässt sich nicht bestätigen. Prüfe den Verlauf und seine Änderungen, dann führe sie erneut aus oder verwirf sie.'
   fr: 'Impossible de confirmer si un message précédent de ce chat a été exécuté. Vérifiez la conversation et ses modifications, puis relancez-le ou abandonnez-le.'
   pt: 'Não é possível confirmar se uma mensagem anterior deste chat foi executada. Verifique a conversa e as alterações e execute de novo ou desista.'
+error.ask_offline:
+  en: 'This device is not connected to the project room, so the request could not be run again or given up. Try again once it is back online.'
+  zh: '这台设备现在连不上工程，无法重新执行或放弃这条请求。请在恢复联网后再试。'
+  zh-Hant: '這台裝置現在連不上工程，無法重新執行或放棄這則請求。請在恢復連線後再試。'
+  ja: 'このデバイスは現在プロジェクトに接続されていないため、リクエストを再実行も破棄もできません。オンラインに戻ってから再度お試しください。'
+  ko: '이 기기가 지금 프로젝트에 연결되어 있지 않아 요청을 다시 실행하거나 포기할 수 없습니다. 다시 온라인이 되면 시도하세요.'
+  es: 'Este equipo no está conectado al proyecto ahora, así que la solicitud no se pudo volver a ejecutar ni descartar. Inténtalo de nuevo cuando vuelva a estar en línea.'
+  de: 'Dieses Gerät ist gerade nicht mit dem Projekt verbunden, daher konnte die Anfrage weder erneut ausgeführt noch verworfen werden. Versuche es erneut, sobald es wieder online ist.'
+  fr: 'Cet appareil n’est pas connecté au projet pour le moment : la demande n’a pu être ni relancée ni abandonnée. Réessayez une fois de retour en ligne.'
+  pt: 'Este dispositivo não está conectado ao projeto agora, então a solicitação não pôde ser executada de novo nem descartada. Tente de novo quando voltar a ficar online.'
 error.ask_revoked:
   en: 'This request ran, but its sender may no longer edit the project, so its result was not written. It is kept on the home device.'
   zh: '这条请求已执行，但发送它的人已无法编辑这个工程，结果没有写入，保留在执行它的电脑上。'

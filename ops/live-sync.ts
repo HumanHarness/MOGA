@@ -171,7 +171,7 @@ export function liveAsk(
   const doubt = typeof input.message === 'string' ? undefined : sync.asks.unknown(chat.id);
   if (doubt) {
     if (input.confirm !== doubt.id) throw unknownOutcome(doubt);
-    if (!sync.asks.confirm(doubt.id)) throw unknownOutcome(doubt);
+    if (!sync.asks.confirm(doubt.id)) throw sync.state === 'live' ? unknownOutcome(doubt) : askOffline();
     if (!String(input.text ?? '').trim()) return { confirmed: doubt.id };
   }
   if (!chat.home || chat.home.id === thisDevice().id || !HOME_ENGINES.has(engine)) return { carried: sync.asks.takeBack(chat.id) };
@@ -211,11 +211,17 @@ function unknownOutcome(doubt: { id: string; commits: Landed[] }) {
     `an earlier message to this chat (${doubt.id}) may or may not have run: its home device stopped after ${doubt.commits.length} change(s) landed. Read the chat and the project's history (get_chat shows the commits), then send again with confirm: "${doubt.id}" to run it again, or abandon it with stop_chat`,
   );
 }
-/** A person gives up on a chat's message whose home went silent, or whose outcome is unknown: false when there is none. */
+/** Running again or giving up on a message whose outcome is unknown needs the room: this copy is cut off from it. */
+const askOffline = () =>
+  coded('ask/offline', {}, 'this device is not connected to the project room now: try again once it is back online (nothing was changed)');
+/** A person gives up on a chat's message whose home went silent, or whose outcome is unknown: false when there is none.
+ * Throws ask/offline when there is one but the room cannot be reached to say so. */
 export function liveAbandon(dir: string, chat: string): boolean {
   const sync = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync;
   const stuck = sync?.asks.stuck(chat);
-  return !!stuck && sync!.asks.abandon(stuck);
+  if (!stuck) return false;
+  if (!sync!.asks.abandon(stuck)) throw askOffline();
+  return true;
 }
 /** What get_chat says of a chat's message with an unknown outcome. */
 export function liveUnknown(dir: string, chat: string): { waiting: string; state: 'unknown'; commits: Landed[] } | undefined {

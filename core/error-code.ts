@@ -37,6 +37,7 @@ export const ERROR_CODES = {
   'ask/taken_over': [],
   'ask/given_up': [],
   'ask/home_read': [],
+  'ask/offline': [],
 } as const satisfies Record<string, readonly string[]>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;
