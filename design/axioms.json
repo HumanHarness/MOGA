@@ -626,6 +626,7 @@
         "hub/space-personal.ts",
         "hub/people.ts",
         "hub/space-audit.ts",
+        "hub/space-orgs.ts",
         "hub/legacy.ts",
         "hub/ledger.ts",
         "hub/billing.ts",

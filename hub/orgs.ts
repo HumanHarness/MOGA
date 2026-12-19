@@ -37,7 +37,7 @@ import { listAsk, orgAsk, spaceUsed, type Member, type OrgProfile } from './spac
 import { may, whoIs } from './who.ts';
 import { audit } from './audit.ts';
 import { orgQuota, planOf, planRoute } from './plans.ts';
-import { memberLeft, refreshOrgs, workos, workosEvents, workosGone } from './workos.ts';
+import { memberLeft, refreshOrgs, workos, workosEvents, workosGone, workosList } from './workos.ts';
 import { GRACE_DAYS, MAX_OWNED, MAX_PENDING, PENDING_DAYS, allowed, expired, orgStateOf, type OrgAct } from './org-life.ts';
 
 export const ORG_ID = /^org_[A-Za-z0-9]+$/;
@@ -46,7 +46,7 @@ export { orgQuota, planOf };
 type Invitation = { id: string; email: string; state: string; expires_at?: string; created_at?: string };
 
 async function pendingInvitations(env: Env, org: string): Promise<Invitation[]> {
-  const { data } = await workos<{ data: Invitation[] }>(env, `/user_management/invitations?organization_id=${encodeURIComponent(org)}&limit=100`);
+  const data = await workosList<Invitation>(env, `/user_management/invitations?organization_id=${encodeURIComponent(org)}`);
   return data.filter((i) => i.state === 'pending');
 }
 
@@ -124,7 +124,7 @@ async function create(env: Env, who: Who, req: Request, u: URL): Promise<Respons
   const profile: OrgProfile = { name, owner: who.id, seats: 0, quota: null, plan: null, created: now(), state: 'pending', sub: null };
   await orgAsk(env, org.id, { op: 'org', set: profile });
   await orgAsk(env, org.id, { op: 'member', user: who.id, role: 'owner', membership: m.id });
-  await orgAsk(env, who.id, { op: 'orgs', set: { ...who.orgs, [org.id]: 'owner' } });
+  await orgAsk(env, who.id, { op: 'orgs', put: { org: org.id, role: 'owner' } });
   await audit(env, who, 'org_create', org.id, { name });
   // with a way to pay, the checkout that opens it comes back with it; without one it waits (a checkout later)
   let checkout: unknown = null;
@@ -195,10 +195,11 @@ async function setRole(env: Env, who: Who, id: string, user: string, req: Reques
     if (role !== 'owner') return fail(409, 'hand the organization on to someone else first');
     await orgAsk(env, id, { op: 'member', user: v.org!.owner, role: 'admin' });
     await orgAsk(env, id, { op: 'org', set: { owner: user } });
-    await refreshOrgs(env, v.org!.owner).catch(() => undefined);
+    await orgAsk(env, v.org!.owner, { op: 'orgs', put: { org: id, role: 'admin' } });
   }
   await orgAsk(env, id, { op: 'member', user, role });
-  await refreshOrgs(env, user).catch(() => undefined);
+  // the person's own record changes with the roster, not on WorkOS's next read: a lowered role holds while WorkOS is down
+  await orgAsk(env, user, { op: 'orgs', put: { org: id, role } });
   return json(await view(env, id, u), 200, 'no-store');
 }
 
@@ -208,8 +209,13 @@ async function removeMember(env: Env, who: Who, id: string, user: string, u: URL
   const them = v.members?.find((m) => m.user === user);
   if (!them) return fail(404, 'they are not in this organization');
   if (them.role === 'owner') return fail(409, 'the owner hands the organization on before leaving it');
-  if (them.membership) await workosGone(env, `/user_management/organization_memberships/${them.membership}`);
-  await orgAsk(env, id, { op: 'member', user, role: null });
+  // every membership WorkOS has for them here, not only the one the roster remembers: one ended at WorkOS and invited
+  // again has a new id, and leaving that one would bring them back on their next read
+  const q = `user_id=${encodeURIComponent(user)}&organization_id=${encodeURIComponent(id)}`;
+  const held = await workosList<{ id: string }>(env, `/user_management/organization_memberships?${q}`);
+  const ended = [...new Set([...(them.membership ? [them.membership] : []), ...held.map((m) => m.id)])];
+  for (const m of ended) await workosGone(env, `/user_management/organization_memberships/${m}`);
+  await orgAsk(env, id, { op: 'member', user, role: null, ended });
   await orgAsk(env, user, { op: 'orgs', remove: id });
   await memberLeft(env, id, user);
   return json(user === who.id ? { left: id } : await view(env, id, u), 200, 'no-store');

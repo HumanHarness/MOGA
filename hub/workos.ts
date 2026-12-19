@@ -27,6 +27,30 @@ export async function workos<T>(env: Env, path: string, init: RequestInit = {}):
   return b as T;
 }
 
+/** WorkOS gives a list a page at a time (at most 100), and the next page's cursor in list_metadata.after. */
+const PAGE = 100;
+/** The most pages a list is read to: past them it is refused whole rather than kept in part. */
+const MAX_PAGES = 100;
+
+/** Every item of a WorkOS list, page after page. A page that fails fails the whole list: a part of it would say a
+ * person left an organization they are still in, or that an organization has fewer invitations than it has. */
+export async function workosList<T>(env: Env, path: string): Promise<T[]> {
+  const out: T[] = [];
+  const seen = new Set<string>();
+  let after: string | null = null;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const sep = path.includes('?') ? '&' : '?';
+    const cursor = after ? `&after=${encodeURIComponent(after)}` : '';
+    const r: { data: T[]; list_metadata?: { after?: string | null } } = await workos(env, `${path}${sep}limit=${PAGE}${cursor}`);
+    out.push(...r.data);
+    after = r.list_metadata?.after ?? null;
+    if (!after) return out;
+    if (seen.has(after)) throw new WorkosError(502, `WorkOS: the list ${path.split('?')[0]} gave the same page twice`);
+    seen.add(after);
+  }
+  throw new WorkosError(502, `WorkOS: the list ${path.split('?')[0]} is longer than ${MAX_PAGES * PAGE}`);
+}
+
 /** A refusal from WorkOS, with its status: a 404 on a DELETE means it is gone already. */
 export class WorkosError extends Error {
   status: number;
@@ -72,12 +96,15 @@ export async function fresh(env: Env, user: string, kept: Fresh, at: string | nu
   return refresh(env, user).catch(() => kept);
 }
 
-/** Reads a person's memberships from WorkOS (an invitation they accepted is one), takes each role from its
- * organization's space, and keeps them in the person's space. */
+/** Reads a person's memberships from WorkOS (an invitation they accepted is one), every page, takes each role from its
+ * organization's space, and keeps them in the person's space. The read takes a number before its first page, so a read
+ * that began earlier and ends later, or one the Hub's own change came after, does not undo them (space-orgs.ts); what
+ * it answers is what the person's space keeps after it. */
 export const refreshOrgs = (env: Env, user: string) => refresh(env, user).then((r) => r.orgs);
 
 async function refresh(env: Env, user: string): Promise<Fresh> {
-  const { data } = await workos<{ data: Membership[] }>(env, `/user_management/organization_memberships?user_id=${encodeURIComponent(user)}&limit=100`);
+  const { ticket } = await orgAsk(env, user, { op: 'orgs', begin: true });
+  const data = await workosList<Membership>(env, `/user_management/organization_memberships?user_id=${encodeURIComponent(user)}`);
   const staff = data.some((m) => runsHub(env, m));
   const out: Record<string, Role> = {};
   for (const m of data) {
@@ -86,11 +113,16 @@ async function refresh(env: Env, user: string): Promise<Fresh> {
     // an organization of the same WorkOS account made elsewhere is not one of the Hub's
     if (!view.org || view.org.owner === '') continue;
     let me = view.members?.find((x) => x.user === user);
-    if (!me) me = (await orgAsk(env, m.organization_id, { op: 'member', user, role: 'member', membership: m.id })).members?.find((x) => x.user === user);
+    // not on the roster, or on it with an older membership: joins as a member, unless the Hub removed this membership
+    // since WorkOS listed it, when it stays off the roster
+    if (!me || (me.membership && me.membership !== m.id)) {
+      const joined = await orgAsk(env, m.organization_id, { op: 'member', user, role: 'member', membership: m.id, join: true });
+      me = joined.members?.find((x) => x.user === user);
+    }
     if (me) out[m.organization_id] = me.role;
   }
-  await orgAsk(env, user, { op: 'orgs', set: out, staff });
-  return { orgs: out, staff };
+  const kept = await orgAsk(env, user, { op: 'orgs', set: out, staff, ticket });
+  return { orgs: kept.orgs ?? {}, staff: !!kept.staff };
 }
 
 // Direct removal updates the organization. A WorkOS event updates the person's space.
@@ -130,7 +162,7 @@ export async function memberLeft(env: Env, org: string, user: string) {
  * effort: signing out of MOGA never waits on WorkOS failing. */
 export async function endBrowserSessions(env: Env, user: string): Promise<number> {
   if (!env.WORKOS_API_KEY) return 0;
-  const { data } = await workos<{ data: { id: string; status?: string }[] }>(env, `/user_management/users/${encodeURIComponent(user)}/sessions?limit=100`);
+  const data = await workosList<{ id: string; status?: string }>(env, `/user_management/users/${encodeURIComponent(user)}/sessions`);
   let ended = 0;
   for (const s of data.filter((x) => !x.status || x.status === 'active')) {
     await workos(env, '/user_management/sessions/revoke', { method: 'POST', body: JSON.stringify({ session_id: s.id }) });

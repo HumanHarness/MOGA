@@ -1,0 +1,451 @@
+// #2052. An organization's people as WorkOS pages them, and the Hub's record of them while they change: lists whole
+// across pages, a page read while people come and go, a read overtaken by a newer one, a role lowered while WorkOS is
+// down, and a seeded run of revocations, invitations, downgrades, outages and cache expiry checked after every step.
+// WorkOS is a stand-in (workos-fake.ts) that pages as WorkOS does; the Hub, its spaces and rooms are the real code in
+// this process. Replay a run with ORG_SEED=7, stress with ORG_SEEDS=40 ORG_STEPS=60.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import type { Env } from '../hub/worker.ts';
+import { d1, r2, serve } from '../hub/local.ts';
+import { orgAsk, session } from '../hub/space.ts';
+import { seedPerson } from '../hub/people.ts';
+import { refreshOrgs, remainsMember } from '../hub/workos.ts';
+import { RoomAccess, type Attachment, type Socket } from '../hub/room-access.ts';
+import type { Role } from '../hub/base.ts';
+import { fakeWorkos } from './workos-fake.ts';
+import { rng } from './live-room.ts';
+
+const fake = await fakeWorkos();
+after(() => fake.close());
+const env: Env = {
+  DB: d1(),
+  BLOBS: r2(),
+  HUB_ADMIN_TOKEN: 'secret',
+  HUB_ADMIN_ORG: fake.org(),
+  WORKOS_API_KEY: 'sk_test',
+  WORKOS_API: fake.url,
+};
+const { server, url } = await serve(env);
+after(() => server.close());
+
+const tokenOf = (id: string) => `mh_${id}.${createHash('sha256').update(id).digest('hex')}`;
+async function person(id: string) {
+  await seedPerson(env, id, id, `${id}@example.com`);
+  await session(env, id, 'login', createHash('sha256').update(tokenOf(id)).digest('hex'));
+  return async (path: string, init: { method?: string; body?: unknown } = {}) => {
+    const r = await fetch(`${url}${path}`, {
+      method: init.method ?? (init.body ? 'POST' : 'GET'),
+      headers: { authorization: `Bearer ${tokenOf(id)}` },
+      body: init.body ? JSON.stringify(init.body) : undefined,
+    });
+    return { status: r.status, body: (await r.json()) as any };
+  };
+}
+const moga = (path: string, body: unknown) =>
+  fetch(`${url}${path}`, {
+    method: 'PUT',
+    headers: { authorization: 'Bearer secret' },
+    body: JSON.stringify(body),
+  }).then(async (r) => (await r.json()) as any);
+
+/** Organizations the Hub knows (a profile in their space, their founder its owner), each one WorkOS has too. */
+async function orgsOf(count: number, founder = 'user_founder') {
+  const out: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const id = fake.org();
+    await orgAsk(env, id, {
+      op: 'org',
+      set: {
+        name: `Org ${i}`,
+        owner: founder,
+        seats: 500,
+        quota: null,
+        plan: 'team',
+        created: new Date().toISOString(),
+        state: 'active',
+        sub: null,
+      },
+    });
+    await orgAsk(env, id, { op: 'member', user: founder, role: 'owner' });
+    out.push(id);
+  }
+  return out;
+}
+const cached = async (user: string) => (await orgAsk(env, user, { op: 'orgs' })).orgs ?? {};
+const roster = async (org: string) => ((await orgAsk(env, org, { op: 'org' })).members ?? []).map((m) => m.user);
+
+test('lists stay whole on every page: none, one page, and past the first hundred, with staff on the last', async () => {
+  const none = await person('user_none');
+  assert.deepEqual((await none('/v1/me/orgs')).body.orgs, [], 'an empty page');
+
+  const few = await person('user_few');
+  const three = await orgsOf(3);
+  for (const o of three) fake.join('user_few', o);
+  assert.equal((await few('/v1/me/orgs')).body.orgs.length, 3, 'one page');
+
+  // joined MOGA's own organization first, so WorkOS (newest first) gives it on the last page
+  fake.join('user_many', env.HUB_ADMIN_ORG!, 'org-moga-admin');
+  const many = await orgsOf(230);
+  for (const o of many) fake.join('user_many', o);
+  const reads = fake.calls.length;
+  assert.equal(Object.keys(await refreshOrgs(env, 'user_many')).length, 230, 'all three pages');
+  assert.deepEqual(
+    fake.calls.slice(reads).map((c) => c.page),
+    [0, 1, 2],
+  );
+  assert.equal((await orgAsk(env, 'user_many', { op: 'orgs' })).staff, true, 'the staff role on the last page counts');
+  assert.equal(await remainsMember(env, many[0]!, 'user_many'), true, 'the oldest, on the last page, is not locked out');
+  assert.ok((await roster(many[0]!)).includes('user_many'));
+});
+
+test("an organization's invitations past the first hundred: seats, the same address twice, taking one back, deleting", async () => {
+  const ana = await person('user_ana');
+  const org = (await ana('/v1/orgs', { body: { name: 'Big' } })).body.id as string;
+  await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 152 });
+  const sent = Array.from({ length: 150 }, (_, i) => fake.invite(`p${i}@example.com`, org));
+  const admin = await ana(`/v1/orgs/${org}`);
+  assert.equal(admin.body.invitations.length, 150, 'an admin sees every invitation');
+  assert.equal(admin.body.taken, 151);
+  assert.equal(
+    (
+      await ana(`/v1/orgs/${org}/invitations`, {
+        body: { email: 'p0@example.com' },
+      })
+    ).status,
+    409,
+    'the oldest is on page two',
+  );
+  assert.equal(
+    (
+      await ana(`/v1/orgs/${org}/invitations`, {
+        body: { email: 'new@example.com' },
+      })
+    ).status,
+    201,
+  );
+  const full = await ana(`/v1/orgs/${org}/invitations`, {
+    body: { email: 'more@example.com' },
+  });
+  assert.equal(full.status, 409, 'every seat counted, however many pages');
+  assert.equal(
+    (
+      await ana(`/v1/orgs/${org}/invitations/${sent[0]!.id}`, {
+        method: 'DELETE',
+      })
+    ).status,
+    200,
+  );
+
+  // a member sees the same people and invitations as the admin
+  fake.invitations.find((i) => i.email === 'new@example.com')!.state = 'accepted';
+  fake.join('user_newbie', org);
+  const newbie = await person('user_newbie');
+  await newbie('/v1/me/orgs');
+  const seen = (await newbie(`/v1/orgs/${org}`)).body;
+  const owner = (await ana(`/v1/orgs/${org}`)).body;
+  assert.deepEqual([seen.members, seen.invitations, seen.taken], [owner.members, owner.invitations, owner.taken]);
+  assert.equal(seen.invitations.length, 149);
+
+  assert.deepEqual((await ana(`/v1/orgs/${org}`, { method: 'DELETE' })).body, {
+    id: org,
+    deleted: true,
+  });
+  assert.equal(fake.invitations.filter((i) => i.organization_id === org && i.state === 'pending').length, 0, 'every page taken back');
+});
+
+test('people coming and going while the pages are read: the next read has them all', async () => {
+  const user = 'user_moving';
+  const list = await orgsOf(150);
+  for (const o of list) fake.join(user, o);
+  const gone = list[0]!; // the oldest: page two, read after the change
+  const late = (await orgsOf(1))[0]!; // joins on page one, already read
+  fake.hold(async (call, phase) => {
+    if (call.kind === 'memberships' && call.path.endsWith(user) && call.page === 0 && phase === 'send') {
+      fake.drop(user, gone);
+      fake.join(user, late);
+    }
+  });
+  const first = await refreshOrgs(env, user);
+  fake.hold(() => undefined);
+  assert.equal(first[gone], undefined, 'gone before its page was read');
+  assert.equal(first[late], undefined, 'came after its page was read');
+  // WorkOS's events for both read again
+  const second = await refreshOrgs(env, user);
+  assert.deepEqual([second[gone], second[late], Object.keys(second).length], [undefined, 'member', 150]);
+});
+
+test('a read overtaken by a newer one does not bring back a membership WorkOS ended', async () => {
+  const user = 'user_overtaken';
+  const [org] = await orgsOf(1);
+  fake.join(user, org!);
+  await refreshOrgs(env, user);
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  let first = true;
+  fake.hold(async (call, phase) => {
+    if (call.kind === 'memberships' && call.path.endsWith(user) && phase === 'send' && first) {
+      first = false;
+      await held;
+    }
+  });
+  // a sign-in's read, under way with the membership in its page
+  const slow = refreshOrgs(env, user);
+  await new Promise((r) => setTimeout(r, 20));
+  // the dashboard ends it, and its event's read comes back first
+  fake.drop(user, org!);
+  assert.equal((await refreshOrgs(env, user))[org!], undefined);
+  release();
+  await slow;
+  fake.hold(() => undefined);
+  assert.equal((await cached(user))[org!], undefined, 'the older read is not kept over the newer');
+  assert.equal(await remainsMember(env, org!, user), false);
+});
+
+test('a lowered role holds while WorkOS is down: the former admin no longer acts as one', async (t) => {
+  const own = await person('user_own');
+  const org = (await own('/v1/orgs', { body: { name: 'Roles' } })).body.id as string;
+  await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 5 });
+  fake.join('user_adm', org);
+  fake.join('user_third', org);
+  const adm = await person('user_adm');
+  const third = await person('user_third');
+  await adm('/v1/me/orgs');
+  await third('/v1/me/orgs');
+  assert.equal(
+    (
+      await own(`/v1/orgs/${org}/members/user_adm`, {
+        method: 'PUT',
+        body: { role: 'admin' },
+      })
+    ).status,
+    200,
+  );
+  assert.equal((await cached('user_adm'))[org], 'admin');
+  fake.down(503);
+  t.after(() => fake.down(0));
+  // the answer needs WorkOS (its invitations); the role is lowered all the same
+  await own(`/v1/orgs/${org}/members/user_adm`, {
+    method: 'PUT',
+    body: { role: 'member' },
+  });
+  assert.equal((await cached('user_adm'))[org], 'member', "the person's own record lowered at once, not on WorkOS's next read");
+  assert.equal(
+    (
+      await adm(`/v1/orgs/${org}/members/user_third`, {
+        method: 'PUT',
+        body: { role: 'admin' },
+      })
+    ).status,
+    403,
+  );
+  fake.down(0);
+  assert.equal((await own(`/v1/orgs/${org}`)).body.members.find((m: any) => m.id === 'user_third').role, 'member');
+});
+
+test('a member removed while a read of theirs is under way is not put back on the roster', async () => {
+  const own = await person('user_lead');
+  const org = (await own('/v1/orgs', { body: { name: 'Roster' } })).body.id as string;
+  await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 5 });
+  fake.join('user_leaving', org);
+  const leaving = await person('user_leaving');
+  await leaving('/v1/me/orgs');
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  let first = true;
+  fake.hold(async (call, phase) => {
+    if (call.kind === 'memberships' && call.path.endsWith('user_leaving') && phase === 'send' && first) {
+      first = false;
+      await held;
+    }
+  });
+  const reading = refreshOrgs(env, 'user_leaving');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal((await own(`/v1/orgs/${org}/members/user_leaving`, { method: 'DELETE' })).status, 200);
+  release();
+  await reading;
+  fake.hold(() => undefined);
+  assert.ok(!(await roster(org)).includes('user_leaving'), 'not on the roster again');
+  assert.equal((await own(`/v1/orgs/${org}`)).body.taken, 1);
+  assert.equal(await remainsMember(env, org, 'user_leaving'), false);
+});
+
+test('removed by the Hub after WorkOS ended and an invitation renewed the membership: it stays removed', async () => {
+  const own = await person('user_host');
+  const org = (await own('/v1/orgs', { body: { name: 'Renewed' } })).body.id as string;
+  await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 5 });
+  fake.join('user_back', org);
+  const back = await person('user_back');
+  await back('/v1/me/orgs');
+  // ended at WorkOS's dashboard (the roster keeps its old membership), then invited again: a new membership
+  fake.drop('user_back', org);
+  await refreshOrgs(env, 'user_back');
+  fake.join('user_back', org);
+  assert.equal((await back('/v1/me/orgs')).body.orgs.length, 1);
+  assert.equal((await own(`/v1/orgs/${org}/members/user_back`, { method: 'DELETE' })).status, 200);
+  assert.equal(fake.memberships.filter((m) => m.user_id === 'user_back').length, 0, "WorkOS's current membership ended too");
+  assert.deepEqual((await back('/v1/me/orgs')).body.orgs, [], 'not back on their next read');
+  assert.ok(!(await roster(org)).includes('user_back'));
+});
+
+test('WorkOS down part way through the pages: nothing half read is kept, a room asks again, and it lets them in once up', async (t) => {
+  const user = 'user_outage';
+  const list = await orgsOf(150);
+  for (const o of list) fake.join(user, o);
+  assert.equal(Object.keys(await refreshOrgs(env, user)).length, 150);
+  // the record has expired; WorkOS has just ended one of them, and fails on the second page
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 11 * 60_000 });
+  fake.drop(user, list[149]!);
+  fake.hold((call) => (call.kind === 'memberships' && call.path.endsWith(user) && call.page === 1 ? 503 : undefined));
+  t.after(() => fake.hold(() => undefined));
+  await assert.rejects(refreshOrgs(env, user));
+  assert.equal(Object.keys(await cached(user)).length, 150, 'no first page kept alone');
+  await assert.rejects(remainsMember(env, list[0]!, user), 'a room withholds and asks again (retry), never says "not yours"');
+  fake.hold(() => undefined);
+  assert.equal(await remainsMember(env, list[0]!, user), true);
+  assert.equal(await remainsMember(env, list[149]!, user), false);
+});
+
+// ---- the seeded run -------------------------------------------------------------------------------------------------
+
+/** A copy of a project of one organization on a socket, as a room keeps it. */
+function copy(user: string, org: string) {
+  // what its hello's sign-in said then: a member
+  let a: Attachment = {
+    id: user,
+    who: { id: user, admin: false, orgs: { [org]: 'member' } },
+    device: user,
+  };
+  const s = {
+    closed: 0,
+    send: () => undefined,
+    close(code?: number) {
+      s.closed = code ?? 1000;
+    },
+    serializeAttachment: (x: unknown) => void (a = structuredClone(x) as Attachment),
+    deserializeAttachment: () => structuredClone(a),
+  };
+  return s as Socket & { closed: number };
+}
+
+const first = Number(process.env.ORG_SEED ?? 1);
+const seeds = process.env.ORG_SEED ? 1 : Number(process.env.ORG_SEEDS ?? 4);
+const steps = Number(process.env.ORG_STEPS ?? 30);
+const MINUTE = 60_000;
+
+for (let seed = first; seed < first + seeds; seed++) {
+  test(`org seed ${seed}: revoke, re-invite, switch account, sleep, downgrade, outages and expiry keep access true`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const random = rng(seed);
+    const pick = <T>(xs: T[]) => xs[Math.floor(random() * xs.length)]!;
+    const own = await person(`user_o${seed}`);
+    const users = [`user_a${seed}`, `user_b${seed}`];
+    for (const u of users) await person(u);
+    // the person's other organizations put the watched ones on WorkOS's first and last pages
+    const filler = await orgsOf(110);
+    const watched: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const org = (await own('/v1/orgs', { body: { name: `Watched ${i}` } })).body.id as string;
+      await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 10 });
+      watched.push(org);
+    }
+    // in the first watched one from the start: its membership the oldest, on WorkOS's last page
+    for (const u of users) {
+      fake.join(u, watched[0]!);
+      for (const f of filler) fake.join(u, f);
+    }
+    // the truth: WorkOS's membership, the Hub's roster and role; owed: WorkOS events not yet read (retried while down)
+    const truth = new Map<string, Role | null>();
+    const owed = new Set<string>();
+    let down = false;
+    const key = (u: string, o: string) => `${u} ${o}`;
+    const access = (org: string) => new RoomAccess(env, { get: async () => ({ owner: org }) } as never);
+    const trace: string[] = [];
+    const event = async (u: string) => {
+      try {
+        await refreshOrgs(env, u);
+        for (const k of owed) if (k.startsWith(u + ' ')) owed.delete(k);
+      } catch {
+        // WorkOS sends it again later
+      }
+    };
+    for (const u of users) for (const o of watched) truth.set(key(u, o), o === watched[0] ? 'member' : null);
+    for (const u of users) await event(u);
+    const moves = ['invite', 'revoke', 'drop', 'downgrade', 'promote', 'outage', 'expire', 'sleep', 'switch'] as const;
+    try {
+      for (let step = 0; step < steps; step++) {
+        const u = pick(users);
+        const o = pick(watched);
+        const k = key(u, o);
+        const move = pick([...moves]);
+        trace.push(`${step} ${move} ${u} ${watched.indexOf(o)}${down ? ' (down)' : ''}`);
+        const had = truth.get(k);
+        if (move === 'invite' && !had && !down) {
+          fake.join(u, o);
+          truth.set(k, 'member');
+          owed.add(k);
+          await event(u);
+        } else if (move === 'revoke' && had && !down) {
+          assert.equal((await own(`/v1/orgs/${o}/members/${u}`, { method: 'DELETE' })).status, 200);
+          truth.set(k, null);
+          owed.delete(k);
+        } else if (move === 'drop' && had) {
+          // ended at WorkOS (its dashboard): the Hub hears it by an event, sent again until read
+          fake.drop(u, o);
+          truth.set(k, null);
+          owed.add(k);
+          await event(u);
+        } else if ((move === 'downgrade' || move === 'promote') && had && !down) {
+          const role = move === 'promote' ? 'admin' : 'member';
+          assert.equal(
+            (
+              await own(`/v1/orgs/${o}/members/${u}`, {
+                method: 'PUT',
+                body: { role },
+              })
+            ).status,
+            200,
+          );
+          truth.set(k, role);
+        } else if (move === 'outage') {
+          down = !down;
+          fake.down(down ? 503 : 0);
+          if (!down) for (const x of users) await event(x);
+        } else if (move === 'expire') t.mock.timers.tick(11 * MINUTE);
+        else if (move === 'sleep') t.mock.timers.tick(3 * MINUTE);
+        else if (move === 'switch') {
+          // the other account signs in on this device: its own record, never the first one's
+          const other = users.find((x) => x !== u)!;
+          const me = await (await person(other))('/v1/me/orgs');
+          if (!down)
+            assert.deepEqual(
+              new Set(me.body.orgs.map((x: any) => x.id).filter((x: string) => watched.includes(x))),
+              new Set(watched.filter((w) => truth.get(key(other, w)))),
+            );
+        }
+        // every person and watched organization: two copies, one writing and one only listening
+        for (const x of users)
+          for (const w of watched) {
+            const kk = key(x, w);
+            const want = truth.get(kk) ?? null;
+            const room = access(w);
+            const [writer, listener] = [copy(x, w), copy(x, w)];
+            const said = await Promise.all([writer, listener].map((s) => room.admitted(s, s.deserializeAttachment() as Attachment)));
+            const stamp = (await orgAsk(env, x, { op: 'orgs' })).orgsAt;
+            const stale = !stamp || Date.now() - Date.parse(stamp) >= 10 * MINUTE;
+            for (const [i, s] of [writer, listener].entries()) {
+              const what = said[i] ? 'in' : s.closed === 1011 ? 'retry' : 'out';
+              if (!want && (!owed.has(kk) || stale)) assert.notEqual(what, 'in', `${kk}: let in after its membership ended`);
+              if (want && !owed.has(kk)) assert.notEqual(what, 'out', `${kk}: shut out for good while a member`);
+              if (!down && !owed.has(kk)) assert.equal(what, want ? 'in' : 'out', `${kk}: WorkOS is up and nothing is owed`);
+            }
+            if (want && !owed.has(kk) && !down) assert.equal((await cached(x))[w], want, `${kk}: role`);
+          }
+      }
+    } catch (cause) {
+      throw new Error(`ORG_SEED=${seed} ORG_STEPS=${steps}\n${trace.join('\n')}`, { cause });
+    } finally {
+      fake.down(0);
+    }
+  });
+}

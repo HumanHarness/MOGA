@@ -486,6 +486,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `hub/space-personal.ts`
   - `hub/people.ts`
   - `hub/space-audit.ts`
+  - `hub/space-orgs.ts`
   - `hub/legacy.ts`
   - `hub/ledger.ts`
   - `hub/billing.ts`
