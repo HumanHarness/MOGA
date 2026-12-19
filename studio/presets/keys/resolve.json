@@ -51,7 +51,8 @@
       "tool-blade": "b",
       "tool-ripple": "t",
       "tool-slip": null,
-      "tool-pick": null
+      "tool-pick": null,
+      "nest-clips": null
     }
   }
 }

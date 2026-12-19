@@ -22,7 +22,7 @@ A video with its own size, frame rate, length and elements, written as one TSX f
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
 
 **Nesting elements** (预合成):
-Moving elements of a composition into a new composition and putting a composition element that shows it in their place, so every frame draws as before and the animation, made once, can be nested elsewhere (`nest_elements`). After Effects calls it Pre-compose.
+Moving elements of a composition into a new composition and putting a composition element that shows it in their place, so every frame draws as before and the animation, made once, can be nested elsewhere (`nest_elements`). After Effects calls it Pre-compose. In a track composition the same operation nests clips (嵌套为轨道合成): the picked clips, from one track or several, move into a new track composition on tracks of their own track's id, and one clip of it takes their place, as Resolve's compound clip and Premiere's nest.
 _Avoid_: precomp (the result is a composition), grouping
 
 **Composition instance**:
