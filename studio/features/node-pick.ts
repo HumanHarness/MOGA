@@ -4,7 +4,7 @@
 // read; pickTsx hands each pick here, so a node becomes the Studio's selection and anything else lets it go.
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { playhead, selection, type Selection } from '../store';
+import { selection, type Selection } from '../store';
 import { scoped } from '../scope';
 import { layerName } from './labels';
 import { nodeIcon, nodeLabel } from './node-look';
@@ -23,25 +23,30 @@ export const pickedNode = (): string | undefined => {
 };
 
 /** Follows a pick made in the composition in TSX (tsx-picked.ts pickTsx, where every press that picks there goes): a
- * node becomes the selection, its layer at the playhead with the node; anything else lets a node pick go. */
+ * node becomes the selection, its layer with the node; anything else lets a node pick go. */
 export function followTsxPick(p: TsxPick) {
   if (p.kind !== 'node') {
     if (untracked(pickedNode)) selection.set(null);
     return;
   }
   if (untracked(pickedNode) === p.node && untracked(selection)?.layer === p.layer) return;
-  const t = +untracked(playhead).toFixed(3);
+  // no time of its own: a graph is not on the clock, so a 批注 or 引用 on the node is at the playhead wherever it is
+  // then (feedback.ts span), until I/O or the words' ends give it a stretch (setSpan, which keeps the node)
   const sel: Selection = {
     scope: 'layer',
     scene: '',
     layer: p.layer,
-    from: t,
-    to: t,
     picks: [{ scene: '', layer: p.layer }],
     label: tr('pick.node', { layer: layerName(p.layer), node: p.node }),
   };
   selection.set(sel);
   made.set({ sel, node: p.node });
+}
+
+/** The selection a node was picked as, given a stretch (feedback.ts setSpan): the node stays picked with it. */
+export function carryNodePick(was: Selection | null, next: Selection) {
+  const m = untracked(made);
+  if (m && m.sel === was) made.set({ sel: next, node: m.node });
 }
 
 /** A node of the file open in front, as its box in the graph is drawn: its kind's icon and the colour of what it gives

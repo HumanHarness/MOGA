@@ -198,7 +198,24 @@ length, less a pad at each side. Without a level, the level is half way between 
 The answer gives the level used, the noise floor and the speech level, to raise or lower it.
 
 Existing operations kept: `set_param` (one value, one keyframe), `edit_elements` (batch and scripts, names),
-`nest_elements`, `patch_composition`. A migration turns `sequence: true` / `attach` into tracks
+`nest_elements`, `patch_composition`.
+
+<a id="nest-clips"></a>
+
+**Nesting clips** (issue 2210; `ops/registry/tsx-nest.ts` nestClips). On a track composition `nest_elements` takes
+clips (`<clip>` or `<track>/<clip>`), from one track or several, none on a locked track (I7), and moves them into a new
+track composition of the same size, frame rate and theme, as Resolve's compound clip and Premiere's nest. Each picked
+track becomes a track of the same id there, in the same order (the lowest picked one is its track 1), keeping `off`,
+`muted` and `label`; the clips keep their keyframes, and their times shift so it starts at the first of them. One clip
+of it, from the first start to the last end, takes their place on the highest picked track when that track is free
+over that stretch once they are gone, else on a new track right above it (answered as `tracks`). Why the highest:
+what was drawn over the picked clips (a logo, a caption on a higher track) stays over them; a new track on top of all
+would cover it. What it costs: a clip of an unpicked track between the lowest and the highest picked one, at the same
+time, was drawn between them and is now drawn under all of them. The answer adds `track`, the new clip's track. One
+change, one undo. An effect or node on the new clip applies to everything in it, as on any composition clip. The
+Studio offers it on a clip's right-click menu as 嵌套为轨道合成 (for the picked clips when the clip is among them, else
+the clip alone), and as the key action `nest-clips`, unbound in every preset (Premiere's Nest and Resolve's compound
+clip have no default key); the snack bar's 打开 opens the new composition. A migration turns `sequence: true` / `attach` into tracks
 ([document model](document-model.md#tracks)); `timeline_tracks` becomes `asset_uses` and a note's `track` becomes
 `asset`.
 
@@ -847,7 +864,13 @@ A track's header (track compositions) has no type icon, since a track holds anyt
 its **name** (untitled: 轨道, dimmed; renamed in place by a double press, `set_track { name }`), and five switch columns
 with the track's own fields: visible (`off`), solo, lock, sound (`muted`, every track has it: any track may hold sound),
 and **sync** (link / unlink: whether ripples and inserts move it). A drag down a column sets every track it passes in one
-`set_track`. Its right-click menu adds a track above or below it, moves it up or down (what is on it goes with it), and
+`set_track`. All five show by default on a track composition, always in view as Resolve and Premiere keep them (a layer
+composition shows visible and sound by default); each kind of composition keeps its own column picks on the device.
+A track tall enough for a second line (the large size) shows its **volume** there: a number in decibels from silent
+(−∞) to +6 dB, dragged across or typed in, with a button back to 0 dB while it is set elsewhere, written when let go as `set_track { volume }`, a gain from 0 to 2
+that every sound on the track is multiplied by after its own volume, keyed or still (`<Track volume>`, TSX only), so the export hears it too. It is a number and not a fader, and that line
+holds no speaker: the mute is the switch above it, and the place a fader would take is kept for a level meter showing
+what the track plays (a later issue), as Resolve's mixer and Fairlight show beside their faders. Its right-click menu adds a track above or below it, moves it up or down (what is on it goes with it), and
 deletes it: at once when empty, after asking (saying how many clips go with it) when not; a locked track and the last
 track cannot be deleted.
 

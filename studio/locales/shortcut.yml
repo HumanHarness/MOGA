@@ -741,3 +741,13 @@ shortcut.paste_insert:
   de: 'Am Abspielkopf einfügend einsetzen'
   fr: 'Coller en insérant à la tête de lecture'
   pt: 'Colar inserindo no cursor'
+shortcut.nest_clips:
+  en: 'Nest the picked clips as a track composition'
+  zh: '把选中的片段嵌套为轨道合成'
+  zh-Hant: '把選中的片段嵌套為軌道合成'
+  ja: '選んだクリップをトラックコンポジションとしてネスト'
+  ko: '선택한 클립을 트랙 컴포지션으로 중첩'
+  es: 'Anidar los clips elegidos como composición de pistas'
+  de: 'Gewählte Clips als Spurkomposition verschachteln'
+  fr: 'Imbriquer les clips choisis en composition de pistes'
+  pt: 'Aninhar os clipes escolhidos como composição de faixas'

@@ -135,6 +135,8 @@ export const isCompositionIcon = (v: unknown): v is CompositionIcon => typeof v 
  */
 export const ITEM_LOOK = {
   bundle: { label: 'blue', icon: 'box' },
+  // a shared layer takes the teal a 0.x component had: it is what the Marketplace shares in its place
+  layer: { label: 'teal', icon: 'layers' },
   component: { label: 'teal', icon: 'component' },
   skill: { label: 'purple', icon: 'wand-sparkles' },
   rule: { label: 'pink', icon: 'list-checks' },

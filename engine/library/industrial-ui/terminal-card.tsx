@@ -2,6 +2,8 @@
 // typed into it a character a frame at `cps`, its answer lines (`outs`) after it in the accent; then, if there is
 // one, a quote typed large under it. Anchored at the top left of its box (`boxW` wide). The converter writes the
 // prompt and command as one `line` (`lead` characters of it the prompt and its space).
+// prettier-ignore
+export const meta = {"preview":{"duration":4}};
 export const params = {
   label: { type: 'string', default: 'TERMINAL · 在终端里运行', group: 'Text' },
   command: { type: 'string', default: 'moga hub_import @moga/industrial-ui', group: 'Text' },

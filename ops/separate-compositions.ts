@@ -6,6 +6,7 @@ import type { Doc } from '../core/types.ts';
 import { checkWrite, noteRead, noteWrite } from './disk-guard.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { ADDRESS_FILE, noteAddresses, type NoteAddresses } from './composition-note-addresses.ts';
+import { jsonText } from '../core/json-tables.ts';
 
 const encoded = (data: unknown) => JSON.stringify(data, null, 2) + '\n';
 
@@ -75,7 +76,7 @@ export function upgradeCompositions(project: CompositionStore) {
   if (Object.keys(addresses).length) {
     const file = path.join(project.dir, ADDRESS_FILE);
     noteRead(file);
-    writes.set(file, encoded({ ...noteAddresses(project.dir), ...addresses }));
+    writes.set(file, jsonText(ADDRESS_FILE, { ...noteAddresses(project.dir), ...addresses }));
   }
   if (project.config.compositionFiles !== true) {
     const file = path.join(project.dir, 'moga.json');

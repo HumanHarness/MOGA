@@ -8,6 +8,8 @@
 // on and slides up out of the box, the other the next glyph sliding in under it; at rest the first shows the letter.
 // A reel spins capitals and digits (the stage spins small letters for a small letter). Spaces are not units here, so
 // a letter's place (which its beat and reel read) is its unit's spread across the whole name: exact at both ends.
+// prettier-ignore
+export const meta = {"preview":{"duration":3.5}};
 export const params = {
   name: { type: 'string', default: 'LUMEN', group: 'Text' },
   tagline: { type: 'string', default: 'Light for every screen', group: 'Text' },
