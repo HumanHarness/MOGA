@@ -5,7 +5,7 @@
 // (a later start with the key would send the stale bytes over the newer ones). formal/e2ee/Locked.tla.
 import fs from 'node:fs';
 import path from 'node:path';
-import { isBytes, type Bytes, type Change } from '../core/sync-patch.ts';
+import { isBytes, type Bytes, type Change, type Files } from '../core/sync-patch.ts';
 import { hashFile, type Cached } from './cloud.ts';
 import { comingPointer } from './media-later.ts';
 import { projectE2ee, sealId, sealOf, trySealOf, type Seal } from './seal.ts';
@@ -15,9 +15,10 @@ export const lockedOut = (dir: string) => !!projectE2ee(dir) && !trySealOf(dir);
 
 /** A media file of a live-synced project as its room is to name it (sync.md#media): still to come, as the cloud names
  * it; else its hashes here, sealed in an end-to-end encrypted project. On a device without that project's key, the
- * room's pointer when this file is the one it names (the plain sha256 says so, no key needed), else the file's plain
- * hashes: a change that waits for the key (heldForKey), or bytes to fetch. Throws when the file is not here. */
-export function livePointer(dir: string, rel: string, cache: Record<string, Cached>, room: unknown): Bytes {
+ * room's pointer when this file is the one it names (the plain sha256 says so, no key needed), or one the room names
+ * under another path (`all`: a file moved or copied here), else the file's plain hashes: a change that waits for the
+ * key (heldForKey), or bytes to fetch. Throws when the file is not here. */
+export function livePointer(dir: string, rel: string, cache: Record<string, Cached>, room: unknown, all?: Files): Bytes {
   const coming = comingPointer(dir, rel);
   if (coming)
     return {
@@ -40,7 +41,11 @@ export function livePointer(dir: string, rel: string, cache: Record<string, Cach
     if (e && c && c.sealed === sealId(e) && c.size === st.size && c.mtimeMs === st.mtimeMs)
       return { $bytes: { size: c.size, sha256: c.sha256, chunks: [...c.chunks] } };
     const { size, sha256, chunks } = hashFile(abs, rel, cache, null);
-    if (isBytes(room) && room.$bytes.size === size && room.$bytes.sha256 === sha256) return structuredClone(room);
+    const these = (v: unknown): v is Bytes => isBytes(v) && v.$bytes.size === size && v.$bytes.sha256 === sha256;
+    // a file's sealed chunks depend only on the project and its sha256 (seal.ts): the same bytes the room names under
+    // another path are those very chunks, in the cloud already
+    const named = these(room) ? room : Object.values(all ?? {}).find(these);
+    if (named) return structuredClone(named);
     return { $bytes: { size, sha256, chunks } };
   }
   const { size, sha256, chunks } = hashFile(abs, rel, cache, seal);
@@ -58,24 +63,95 @@ export function holds(dir: string, rel: string, cache: Record<string, Cached>, w
   }
 }
 
+/** Whether the room already names these very bytes (size, sha256 and chunks) at some path: they are in the cloud whole
+ * (a room never names bytes the cloud lacks), so nothing goes up for them. */
+export const namedByRoom = (room: Files, v: Bytes) =>
+  Object.values(room).some(
+    (r) => isBytes(r) && r.$bytes.size === v.$bytes.size && r.$bytes.sha256 === v.$bytes.sha256 && r.$bytes.chunks.join() === v.$bytes.chunks.join(),
+  );
+
 /** The files whose changes put bytes in the room that this device cannot seal: they stay changed here, unsent, until it
- * holds the project's key. None when the project is not sealed or the key is here. */
-export function heldForKey(dir: string, changes: Change[]): Set<string> {
-  const bytes = changes.filter((c) => 'value' in c && isBytes(c.value)).map((c) => c.file);
+ * holds the project's key. None when the project is not sealed or the key is here; never bytes the room names already
+ * (a file moved here: its removal and its new name go together). */
+export function heldForKey(dir: string, changes: Change[], room: Files): Set<string> {
+  const bytes = changes.filter((c) => 'value' in c && isBytes(c.value) && !namedByRoom(room, c.value)).map((c) => c.file);
   return new Set(bytes.length && lockedOut(dir) ? bytes : []);
 }
 
-/** What a copy's changes wait for the key with: the files held back from its last send, looked at again every RETRY ms
- * while any are (the key may come with e2ee_unlock, which writes no project file). */
+/** What a copy's changes wait for the key with: the files held back, looked at again every RETRY ms while any are (the
+ * key may come with e2ee_unlock, which writes no project file). A file added here, which the room names nothing at, is
+ * said on its media entry (`mark`: upload state `locked`), so every other copy shows why it is not there yet. */
 export class KeyWait {
   static RETRY = 30_000;
-  files = new Set<string>();
+  /** the files that wait, as of every send: a send that names others leaves them listed */
+  readonly files = new Set<string>();
+  private readonly marked = new Set<string>();
+  private readonly mark: (rel: string) => void;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  /** changes without the files that wait for the key; again is called once, later, while any wait. */
-  hold(dir: string, changes: Change[], again: () => void): Change[] {
-    this.files = heldForKey(dir, changes);
+  constructor(mark: (rel: string) => void = () => {}) {
+    this.mark = mark;
+  }
+  /** changes (of the files `ready`, measured against the room's files) without those that wait for the key; again is
+   * called once, later, while any wait. */
+  hold(dir: string, changes: Change[], ready: Iterable<string>, room: Files, again: () => void): Change[] {
+    const held = heldForKey(dir, changes, room);
+    for (const f of ready) if (!held.has(f)) this.files.delete(f);
+    for (const f of held) this.files.add(f);
+    for (const f of this.marked) if (!this.files.has(f)) this.marked.delete(f);
+    for (const f of held) {
+      if (room[f] !== undefined || this.marked.has(f)) continue;
+      this.marked.add(f);
+      this.mark(f);
+    }
     if (!this.files.size) return changes;
     this.timer ??= setTimeout(() => ((this.timer = undefined), again()), KeyWait.RETRY);
-    return changes.filter((c) => !this.files.has(c.file));
+    this.timer.unref?.();
+    return changes.filter((c) => !held.has(c.file));
+  }
+  stop() {
+    clearTimeout(this.timer);
+    this.timer = undefined;
   }
 }
+
+/** What each file on its way here was on disk when its fetch began (size and time, or absent), kept across a restart.
+ * Bytes written over it here since end that fetch and are a change here like any other (sent, or held for the key),
+ * never put over by what was on its way (formal/e2ee/Locked.tla EditEnds). Without the key a fetch waits as long as
+ * the key is away, so the person may well write the file meanwhile. */
+export class FetchStamps {
+  private readonly at: Map<string, string>;
+  constructor(kept?: Record<string, string>) {
+    this.at = new Map(Object.entries(kept ?? {}));
+  }
+  /** Puts rel on its way (`fetching`) to be `want`; when it was not, what is on disk now is what the fetch goes over. */
+  begin(dir: string, fetching: Map<string, Bytes>, rel: string, want: Bytes) {
+    if (!fetching.has(rel) || !this.at.has(rel)) this.at.set(rel, stampOf(dir, rel));
+    fetching.set(rel, want);
+  }
+  /** Ends the fetches of the files on their way written here since they began (on disk, with another stamp), taking
+   * them out of `fetching` and `received`: those files, changed here. A restart measures against the stamps it kept, so
+   * a fetch ended here and not yet recorded ends again. */
+  ended(dir: string, fetching: Map<string, Bytes>, received: Map<string, number>): string[] {
+    const out: string[] = [];
+    for (const [f, was] of this.at) {
+      if (!fetching.has(f)) continue;
+      const now = stampOf(dir, f);
+      // absent: not here by design (still to come, or left in the cloud), never a removal here
+      if (now === was || now === '-') continue;
+      this.at.delete(f);
+      fetching.delete(f);
+      received.delete(f);
+      out.push(f);
+    }
+    return out;
+  }
+  /** For the copy's agreement (live-keep.ts): the stamps of the files still on their way. */
+  saved(fetching: Map<string, Bytes>): Record<string, string> {
+    for (const f of this.at.keys()) if (!fetching.has(f)) this.at.delete(f);
+    return Object.fromEntries(this.at);
+  }
+}
+const stampOf = (dir: string, rel: string) => {
+  const st = fs.statSync(path.join(dir, rel), { throwIfNoEntry: false });
+  return st ? `${st.size}:${st.mtimeMs}` : '-';
+};

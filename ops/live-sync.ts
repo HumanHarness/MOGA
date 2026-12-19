@@ -267,6 +267,8 @@ export function hubMedia(
       // a shared view reads by its link's token, not the person's own access to the room
       return share ? fetchFile(`share=${share}`, rel, f, { onBytes, seal }) : fetchBytes(room, rel, f, { onBytes, seal });
     },
+    // cleared as for a full space: once its upload is under way (reserveFile)
+    held: (rel) => say(rel, { device: thisDevice().name, state: 'locked' }),
     lazy,
   };
 }

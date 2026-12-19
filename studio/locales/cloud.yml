@@ -1051,6 +1051,16 @@ cloud.only_paused:
   de: 'Nur auf %{device} · Upload pausiert'
   fr: 'Seulement sur %{device} · envoi en pause'
   pt: 'Só em %{device} · envio pausado'
+cloud.only_locked:
+  en: 'Only on %{device} · waits for the account key'
+  zh: '只在 %{device} 上 · 等待加密密钥'
+  zh-Hant: '只在 %{device} 上 · 等待加密金鑰'
+  ja: '%{device} にのみ · 暗号鍵待ち'
+  ko: '%{device}에만 있음 · 암호화 키 대기 중'
+  es: 'Solo en %{device} · espera la clave de cifrado'
+  de: 'Nur auf %{device} · wartet auf den Schlüssel'
+  fr: 'Seulement sur %{device} · attend la clé de chiffrement'
+  pt: 'Só em %{device} · aguardando a chave de criptografia'
 cloud.only_here_full:
   en: 'Only on this computer · cloud space full'
   zh: '只在这台电脑上 · 云端空间不足'

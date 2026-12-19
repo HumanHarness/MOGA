@@ -4,7 +4,7 @@
 // the room loses nothing, no file here is written empty or half, no bytes are fetched for nothing, and once the key is
 // here (and after a restart) every copy holds the same bytes. One MOGA home whose key is moved aside and back stands
 // for "this device"; the copy that writes with the key runs only while it is there. Throwaway projects and homes only.
-import { test, after } from 'node:test';
+import { test, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -19,7 +19,8 @@ import { isBytes, type Applied, type Change, type Files } from '../core/sync-pat
 import type { Agreed } from '../ops/live-options.ts';
 import { LiveSync, hubMedia, type Socket } from '../ops/live-sync.ts';
 import { KeyWait } from '../ops/live-sealed.ts';
-import { setUpload } from '../ops/media-ids.ts';
+import { entryAt, setUpload } from '../ops/media-ids.ts';
+import { mediaStateOf } from '../ops/media-state.ts';
 import { addSink, type Entry } from '../core/log.ts';
 import * as seal from '../ops/seal.ts';
 
@@ -50,6 +51,7 @@ async function until(ok: () => boolean, what: string) {
   for (let i = 0; i < 600 && !ok(); i++) await tick();
   assert.ok(ok(), what);
 }
+/** A while for messages and writes to go round when there is no state to wait for (an absence: nothing sent). */
 const settle = () => new Promise((r) => setTimeout(r, 300));
 const sha = (b: Uint8Array) => 'sha256-' + crypto.createHash('sha256').update(b).digest('hex');
 
@@ -66,6 +68,9 @@ const core = new RoomCore({
   since: async (rev) => applied.filter((a) => a.rev > rev),
   bytes: (added, gone) => keepRoomBytes(env, ROOM, 'user_ana', added, gone),
 });
+/** Whether the room applied a change of a whole file since `from`: its new value (is), or its removal. */
+const landed = (file: string, is?: (v: unknown) => boolean, from = 0) =>
+  applied.slice(from).some((a) => a.changes.some((c) => c.file === file && !c.path.length && (is ? 'value' in c && is(c.value) : !('value' in c))));
 /** Every change each copy sent, by the copy's tag. */
 const sent: { tag: string; c: Change }[] = [];
 const joined = new Set<Socket>();
@@ -128,6 +133,15 @@ function project(files: Record<string, string | Buffer>) {
   return dir;
 }
 const agreed = new Map<string, Agreed>();
+/** Every copy started, each stopped at the end whatever failed (its timers and fetches let go). */
+const copies = new Set<LiveSync>();
+// a test that failed half way leaves the next as it starts: no copy running, nothing held back, the key here
+afterEach(() => {
+  copies.forEach((s) => s.stop());
+  copies.clear();
+  for (const tag of held.keys()) release(tag);
+  if (fs.existsSync(keyFile + '.aside')) unlock();
+});
 /** Bytes the copies' fetches reported (a progress total each time: only ever compared with nothing). */
 let fetched = 0;
 function copy(dir: string, tag: string) {
@@ -149,6 +163,7 @@ function copy(dir: string, tag: string) {
     agreed: agreed.get(dir) ?? null,
     onAgreed: (a) => agreed.set(dir, structuredClone(a)),
   }).start();
+  copies.add(s);
   return s;
 }
 const write = (s: LiveSync, rel: string, bytes: string | Buffer) => {
@@ -186,7 +201,7 @@ test('a new device without the key joins: documents come, media waits on its way
   const rev = saved.rev;
   const three = copy(threeDir, 'three');
   await live(three, 'the new device joins');
-  await settle();
+  await until(() => !!three.status().fetching?.['media/x.bin'], 'x is on its way');
   await three.idle();
   assert.ok(fs.existsSync(path.join(threeDir, 'moga.json')), 'moga.json, never sealed, comes');
   assert.ok(!fs.existsSync(path.join(threeDir, 'media/x.bin')), 'no file written in place of one it cannot open, empty or not');
@@ -224,7 +239,7 @@ test('a device whose key was taken away hears new files and changes, and removes
   const before = fetched;
   const locked = copy(twoDir, 'two');
   await live(locked, 'two without its key');
-  await settle();
+  await until(() => Object.keys(locked.status().fetching ?? {}).length === 2, 'both on their way');
   await locked.idle();
   assert.equal(shaHere(twoDir, 'media/x.bin'), sha(v1), 'its x stays as it was, not overwritten');
   assert.ok(!fs.existsSync(path.join(twoDir, 'media/y.bin')), 'y is not written');
@@ -257,7 +272,7 @@ test('a running copy that loses its key hears a change, fetches it once the key 
   one.stop();
   lock();
   release('two');
-  await settle();
+  await until(() => !!two.status().fetching?.['media/x.bin'], 'the newer x is on its way');
   await two.idle();
   assert.equal(shaHere(twoDir, 'media/x.bin'), sha(v2), 'its bytes stay as they were');
   assert.deepEqual(Object.keys(two.status().fetching ?? {}), ['media/x.bin'], 'and the room’s newer x is on its way, not taken as here');
@@ -298,6 +313,116 @@ test('edits while locked: documents go, media waits unsent and nothing plain rea
   two.stop();
 });
 
+test('writing over a file on its way while locked ends that fetch: the bytes wait for the key, across a restart, then reach the room', async () => {
+  const X = 'media/x.bin';
+  const two = copy(twoDir, 'two');
+  await live(two, 'two');
+  await two.idle();
+  const one = copy(oneDir, 'one');
+  await live(one, 'one');
+  await until(() => shaHere(oneDir, X) === roomSha(X), 'one has the room’s x');
+  // another device changes x; two hears it only once its key is gone, so x is on its way there
+  hold('two');
+  const theirs = crypto.randomBytes(70_000);
+  write(one, X, theirs);
+  await until(() => roomSha(X) === sha(theirs), 'their x in the room');
+  await one.idle();
+  one.stop();
+  lock();
+  release('two');
+  await until(() => !!two.status().fetching?.[X], 'their x is on its way to two');
+  // the person writes x on two meanwhile (before the fix: ignored, then overwritten once the key came)
+  const mine = crypto.randomBytes(75_000);
+  write(two, X, mine);
+  await until(() => (two.status().locked ?? []).includes(X), 'a change here that waits for the key');
+  assert.equal(two.status().fetching?.[X], undefined, 'the fetch it wrote over ended');
+  // a document sent meanwhile: x is still said to wait
+  write(two, 'locales/en.json', '{ "bye": "再见" }\n');
+  await until(() => JSON.stringify(saved.files['locales/en.json'] ?? '').includes('再见'), 'the document goes');
+  assert.deepEqual(two.status().locked, [X]);
+  two.stop();
+  const again = copy(twoDir, 'two');
+  await live(again, 'two again, still without its key');
+  await until(() => (again.status().locked ?? []).includes(X), 'still a change here after a restart');
+  assert.equal(again.status().fetching?.[X], undefined, 'not on its way again');
+  assert.equal(shaHere(twoDir, X), sha(mine));
+  assert.equal(roomSha(X), sha(theirs));
+  unlock();
+  await until(() => roomSha(X) === sha(mine), 'with the key the person’s bytes reach the room');
+  await again.idle();
+  assert.equal(shaHere(twoDir, X), sha(mine), 'never overwritten by what was on its way');
+  assert.ok(!(await r2Holds(mine)), 'sealed');
+  again.stop();
+});
+
+test('the files waiting for the key stay listed while a send names others', () => {
+  lock();
+  try {
+    const wait = new KeyWait();
+    const bytes = (n: number) => ({ $bytes: { size: n, sha256: `sha256-${'0'.repeat(64)}`, chunks: [] } });
+    const kept = wait.hold(oneDir, [{ file: 'media/a.bin', path: [], value: bytes(1) }], ['media/a.bin'], {}, () => {});
+    assert.deepEqual(kept, []);
+    wait.hold(oneDir, [{ file: 'locales/en.json', path: [], value: '{}' }], ['locales/en.json'], {}, () => {});
+    assert.deepEqual([...wait.files], ['media/a.bin'], 'still waiting');
+    wait.stop();
+  } finally {
+    unlock();
+  }
+});
+
+test('a file moved while locked keeps its bytes in the room under its new name', async () => {
+  const [X, M] = ['media/x.bin', 'media/moved.bin'];
+  const two = copy(twoDir, 'two');
+  await live(two, 'two');
+  await two.idle();
+  const was = saved.files[X];
+  assert.ok(isBytes(was));
+  lock();
+  fs.renameSync(path.join(twoDir, X), path.join(twoDir, M));
+  two.noteWrite(path.join(twoDir, X));
+  two.noteWrite(path.join(twoDir, M));
+  await until(() => saved.files[X] === undefined && isBytes(saved.files[M]), 'the move reaches the room whole');
+  assert.deepEqual(saved.files[M], was, 'the same sealed chunks, under the new name');
+  assert.equal(two.status().locked, undefined, 'nothing waits: the room has those bytes');
+  two.stop();
+  unlock();
+  const one = copy(oneDir, 'one');
+  await live(one, 'one');
+  await until(() => shaHere(oneDir, M) === was.$bytes.sha256 && !fs.existsSync(path.join(oneDir, X)), 'the other copy has it moved');
+  await one.idle();
+  one.stop();
+});
+
+test('a file added while locked says so on its entry, so every copy shows why it is not there yet', async () => {
+  const A = 'media/added.bin';
+  const two = copy(twoDir, 'two');
+  await live(two, 'two');
+  await two.idle();
+  const one = copy(oneDir, 'one');
+  await live(one, 'one');
+  await one.idle();
+  lock();
+  const added = crypto.randomBytes(60_000);
+  write(two, A, added);
+  // its entry in the media index, as an import writes it
+  const index = path.join(twoDir, 'library/media.json');
+  const table = fs.existsSync(index) ? JSON.parse(fs.readFileSync(index, 'utf8')) : {};
+  write(two, 'library/media.json', JSON.stringify({ ...table, added: { path: A, bytes: added.length, hash: sha(added) } }, null, 2) + '\n');
+  await until(() => entryAt(oneDir, A)?.upload?.state === 'locked', 'the other copy hears why');
+  const st = mediaStateOf(oneDir, A);
+  assert.equal(st.phase, 'elsewhere');
+  assert.equal(st.only?.why, 'locked');
+  assert.equal(roomSha(A), undefined, 'its bytes wait');
+  unlock();
+  await until(() => roomSha(A) === sha(added), 'with the key it goes');
+  await until(() => entryAt(oneDir, A) !== undefined && entryAt(oneDir, A)?.upload === undefined, 'and the mark goes with it');
+  await until(() => shaHere(oneDir, A) === sha(added), 'the other copy gets it');
+  await one.idle();
+  await two.idle();
+  one.stop();
+  two.stop();
+});
+
 test('seeded random locks, edits and restarts: no stale bytes or removal sent, nothing plain, and every copy ends the same', async () => {
   // a seed of its own: MOGA_SEED=<n> replays a run
   let seed = Number(process.env.MOGA_SEED ?? 2050) >>> 0;
@@ -306,6 +431,7 @@ test('seeded random locks, edits and restarts: no stale bytes or removal sent, n
   const versions = new Map<string, Buffer>(); // sha → bytes: every version anyone wrote
   const byTwo = new Set<string>();
   const removedHere = new Set<string>(); // files the person removed on two (until written there again)
+  const unsent = new Map<string, string>(); // the person's last bytes of each file on two not yet in the room
   const fresh = () => {
     // seeded too, so MOGA_SEED replays the same bytes
     const n = 20_000 + rnd(60_000);
@@ -331,25 +457,32 @@ test('seeded random locks, edits and restarts: no stale bytes or removal sent, n
       const one = copy(oneDir, 'one');
       await live(one, 'one');
       await one.idle();
-      if (what === 'other-write') write(one, f, fresh());
-      else if (fs.existsSync(path.join(oneDir, f))) {
+      if (what === 'other-write') {
+        const b = fresh();
+        write(one, f, b);
+        await until(() => landed(f, (v) => isBytes(v) && v.$bytes.sha256 === sha(b)), 'the other device’s write reaches the room');
+      } else if (fs.existsSync(path.join(oneDir, f))) {
+        const from = applied.length;
         fs.rmSync(path.join(oneDir, f));
         one.noteWrite(path.join(oneDir, f));
+        await until(() => landed(f, undefined, from), 'the other device’s removal reaches the room');
       }
-      await settle();
       await one.idle();
       one.stop();
       if (locked) lock();
       release('two');
     } else if (what === 'edit') {
+      // a file on its way here too: writing over it ends that fetch (Locked.tla EditEnds)
       const b = fresh();
       byTwo.add(sha(b));
       write(two, f, b);
       removedHere.delete(f);
+      unsent.set(f, sha(b));
     } else if (what === 'remove' && fs.existsSync(path.join(twoDir, f)) && !two.status().fetching?.[f]) {
       fs.rmSync(path.join(twoDir, f));
       two.noteWrite(path.join(twoDir, f));
       removedHere.add(f);
+      unsent.delete(f);
     } else if (what === 'lock') {
       if (locked) unlock();
       else lock();
@@ -364,12 +497,16 @@ test('seeded random locks, edits and restarts: no stale bytes or removal sent, n
     for (const { tag, c } of sent.splice(0)) {
       if (tag !== 'two' || !FILES.includes(c.file)) continue;
       if ('value' in c && isBytes(c.value)) assert.ok(byTwo.has(c.value.$bytes.sha256), `two sent bytes it never wrote: ${told()}`);
+      if ('value' in c && isBytes(c.value) && unsent.get(c.file) === c.value.$bytes.sha256) unsent.delete(c.file);
       if ('del' in c) assert.ok(removedHere.has(c.file), `two removed what the person never removed: ${told()}`);
     }
     for (const g of FILES) {
       const h = shaHere(twoDir, g);
       assert.ok(h === undefined || versions.has(h), `${g} on two is no version anyone wrote (empty or half): ${told()}`);
     }
+    for (const [g, h] of unsent)
+      if (roomSha(g) === h) unsent.delete(g);
+      else assert.equal(shaHere(twoDir, g), h, `the person's ${g} on two was overwritten before it reached the room: ${told()}`);
   }
   // at the end, the key here and both copies started again: the same bytes everywhere
   if (locked) unlock();
@@ -388,6 +525,7 @@ test('seeded random locks, edits and restarts: no stale bytes or removal sent, n
       ]),
     );
   assert.ok(same(), `every copy as the room: ${told()} ${where()}`);
+  for (const [g, h] of unsent) assert.equal(roomSha(g), h, `the person's ${g} never reached the room: ${told()}`);
   for (const b of versions.values()) assert.ok(!(await r2Holds(b)), 'nothing plain on the Hub');
   one.stop();
   two.stop();

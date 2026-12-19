@@ -14,5 +14,7 @@ const EXPECT = process.env.ONLY
       BeforeRemove: 'NoPhantomRemove violated',
       // before: a file the room changed counted as unchanged here, so a start with the key sent the stale bytes back
       BeforeStale: 'NoStaleSend violated',
+      // before: writing over a file on its way left the fetch going, which then put its bytes over the person's
+      BeforeEdit: 'NoLostEdit violated',
     };
 check(here, 'Locked', EXPECT);
