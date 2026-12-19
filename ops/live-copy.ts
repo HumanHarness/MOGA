@@ -27,7 +27,7 @@ import { publish } from './branch-migrate.ts';
 import { uploadChanges } from './live-upload.ts';
 import { FileStamps } from './live-stamps.ts';
 import { Dropped } from './live-dropped.ts';
-import { moving, refused, roomErrorCode, spaceFull, Writes } from './live-report.ts';
+import { moving, refused, roomErrorCode, spaceFull, unconfirmedOf, Writes } from './live-report.ts';
 import { Arrived, Unread } from './live-unread.ts';
 
 export type { Agreed, CopyRecord, LiveSyncOptions, MediaMover, Socket, SyncState, SyncStatus } from './live-options.ts';
@@ -432,7 +432,7 @@ export class LiveSync {
     }
     if (m.t === 'error') {
       // the change on its way (or unsure since a drop) may not have landed: its files wait here again (pending)
-      this.writes.touch((flightOf(this.link) ?? unsureOf(this.link))?.changes.map((c) => c.file) ?? []);
+      this.writes.touch(unconfirmedOf(this.link));
       this.link = move(this.link, { s: 'error' });
       this.error = m.error;
       this.code = roomErrorCode(m.code);

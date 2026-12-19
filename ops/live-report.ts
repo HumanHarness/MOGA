@@ -18,8 +18,7 @@ export type Waiting = { pending?: string[]; unconfirmed?: string[] };
  * sent (an operation said so, or their stamps moved), so a restart's measuring every file against the room's does not
  * count as a change. */
 export function waiting(link: Link, dirty: ReadonlySet<string>, wrote: Seen, held: readonly string[]): Waiting {
-  const unsure = link.s === 'catching' ? undefined : unsureOf(link);
-  const unconfirmed = new Set(unsure?.changes.map((c) => c.file));
+  const unconfirmed = new Set(unconfirmedOf(link));
   const uploading = link.s === 'uploading' ? link.flight.changes.map((c) => c.file) : [];
   const pending = new Set([...dirty].filter((f) => wrote.has(f)).concat(uploading));
   for (const f of held) pending.delete(f);
@@ -28,6 +27,11 @@ export function waiting(link: Link, dirty: ReadonlySet<string>, wrote: Seen, hel
     ...(unconfirmed.size ? { unconfirmed: [...unconfirmed].sort() } : {}),
   };
 }
+
+/** The files of the change sent that the room has not answered, or that was on its way when the socket dropped. Not a
+ * catchup's (catching): the room said it applied that one, and a refusal then leaves it out of what waits here; one
+ * uploading was never sent, and its files are still written here (Writes). */
+export const unconfirmedOf = (link: Link): string[] => (link.s === 'catching' ? [] : (unsureOf(link)?.changes.map((c) => c.file) ?? []));
 
 /** After a restart (or a pause) every file is changed here (dirty) until measured, since which were written is kept
  * in memory only. Of those not seen written, the ones that differ from what the room agreed (shadow) were written while

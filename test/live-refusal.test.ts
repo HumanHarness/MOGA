@@ -90,3 +90,77 @@ test('a change the room refuses on its way stays named as waiting here, never dr
   assert.equal(s.unconfirmed, undefined);
   mine.stop();
 });
+
+test('a refusal while a catchup applies leaves out the change the room said it applied', async (t) => {
+  const room = memoryRoom('u1');
+  const dir = project({ 'moga.json': { name: 'P' }, 'TASTE.md': 'calm\n' });
+  let change: { seq: number; changes: unknown[] } | undefined;
+  let hello: { rev?: number } | undefined;
+  let back!: Socket;
+  let cut = false;
+  const mine = new LiveSync(dir, 'room-refuse-catching', {
+    token: () => 'good',
+    connect: () => {
+      if (!change) {
+        // the first socket drops with the change on its way: unsure whether the room applied it
+        const inner = room.connect('good');
+        const outer: Socket = {
+          send: (text) => {
+            const m = JSON.parse(text);
+            if (m.t !== 'change' || !cut) return inner.send(text);
+            change = m;
+            setTimeout(() => outer.onclose?.(), 0);
+          },
+          close: () => inner.close(),
+          onopen: null,
+          onmessage: null,
+          onclose: null,
+          onerror: null,
+        };
+        inner.onopen = () => outer.onopen?.();
+        inner.onmessage = (e) => outer.onmessage?.(e);
+        return outer;
+      }
+      // back: the room says it applied that change, but what it sends skips a revision (so the copy asks for the
+      // project again, still catching up, the change's answer not yet heard), then turns this person away
+      back = {
+        send: (text) => {
+          const m = JSON.parse(text);
+          if (m.t !== 'hello') return;
+          hello = m;
+          const rev = m.rev as number;
+          const applied = { t: 'applied', rev: rev + 2, by: 'me', seq: change!.seq, changes: change!.changes };
+          deliver(back, { t: 'catchup', you: 'me', rev: rev + 2, applied: [applied], last: change!.seq } as never);
+          setTimeout(() => deliver(back, ACCESS_ENDED), 20);
+        },
+        close: () => {},
+        onopen: null,
+        onmessage: null,
+        onclose: null,
+        onerror: null,
+      };
+      setTimeout(() => back.onopen?.(), 0);
+      return back;
+    },
+    gather: 0,
+  });
+  mine.start();
+  t.after(() => mine.stop());
+  await settle();
+  assert.equal(mine.status().state, 'live');
+  cut = true;
+  fs.writeFileSync(path.join(dir, 'TASTE.md'), 'bold\n');
+  mine.noteWrite(path.join(dir, 'TASTE.md'));
+  await settle();
+  assert.ok(change, 'the change went');
+  assert.equal(mine.status().state, 'offline');
+  assert.deepEqual(mine.status().unconfirmed, ['TASTE.md']);
+  await new Promise((r) => setTimeout(r, 1500)); // the next hello (live-answer.ts helloWait)
+  await settle();
+  assert.equal(typeof hello?.rev, 'number', 'it said hello with the revision it has');
+  const s = mine.status();
+  assert.equal(s.state, 'error');
+  assert.equal(s.code, 'sync/access_ended');
+  assert.equal(s.unconfirmed, undefined);
+  assert.equal(s.pending, undefined, 'the room has that change: nothing of it waits here');
+});
