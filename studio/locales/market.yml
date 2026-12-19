@@ -541,6 +541,16 @@ market.contents.component:
   de: '%{n} Komponenten'
   fr: '%{n} composants'
   pt: '%{n} componentes'
+market.contents.layer:
+  en: '%{n} layers'
+  zh: '%{n} 个图层'
+  zh-Hant: '%{n} 個圖層'
+  ja: 'レイヤー %{n} 個'
+  ko: '레이어 %{n}개'
+  es: '%{n} capas'
+  de: '%{n} Ebenen'
+  fr: '%{n} calques'
+  pt: '%{n} camadas'
 market.contents.skill:
   en: '%{n} skills'
   zh: '%{n} 个技能'

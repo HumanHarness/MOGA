@@ -4,7 +4,7 @@ import { avatarUrl, type Row } from './base.ts';
 import { manifestTags } from '../ops/tags.ts';
 import { thumbFile } from '../ops/thumb-file.ts';
 
-/** A bundle's items counted by kind (a media package's by type), and the folder it was packed from; a source package's components; a project's compositions, components and media
+/** A bundle's items counted by kind (a media package's by type), and the folder it was packed from; a layer package's layers; a project's compositions, components and media
  * counted, with its compositions' names (the cover's first). */
 const bundleOf = (r: Row) => {
   if (r.kind === 'project' && r.manifest) {
@@ -17,9 +17,9 @@ const bundleOf = (r: Row) => {
     if (media) contents.media = media;
     return { contents, compositions: m.compositions ?? [] };
   }
-  // a source package: how many components it brings
+  // a layer package (kind source): how many layers it brings, each its own item under kind layer (items.ts)
   if (r.kind === 'source' && r.manifest)
-    return { contents: { component: (JSON.parse(String(r.manifest)) as { components?: string[] }).components?.length ?? 0 } };
+    return { contents: { layer: (JSON.parse(String(r.manifest)) as { components?: string[] }).components?.length ?? 0 } };
   if ((r.kind !== 'bundle' && r.kind !== 'media') || !r.manifest) return {};
   const m = JSON.parse(String(r.manifest)) as { folder?: string; items?: { kind: string; media?: { type?: string } }[] };
   const contents: Record<string, number> = {};
