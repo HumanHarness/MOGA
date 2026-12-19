@@ -269,6 +269,7 @@ export function hubMedia(
     },
     // cleared as for a full space: once its upload is under way (reserveFile)
     held: (rel) => say(rel, { device: thisDevice().name, state: 'locked' }),
+    named: (rel) => say(rel, null),
     lazy,
   };
 }

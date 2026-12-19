@@ -81,6 +81,9 @@ export type MediaMover = {
   /** A file added here waits for the project's key (live-sealed.ts KeyWait): said on its media entry, so every other
    * copy shows why it is not there yet. */
   held?(rel: string): Promise<void>;
+  /** A file went with bytes the room names already, so no upload: what its media entry said of why it was not in the
+   * cloud (held for the key, the space full), which an upload clears, goes too. */
+  named?(rel: string): Promise<void>;
 };
 /** What the room and this copy last agreed on; fetching: files whose bytes were still on their way here, and
  * fetchingOver what each was on disk when its fetch began (live-sealed.ts FetchStamps); base: the documents as this

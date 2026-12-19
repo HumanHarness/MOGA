@@ -3,10 +3,12 @@
 // key never sends a file plain, never takes a file it has not fetched for one it has (a later start with the key would
 // say it was removed, and remove it from every copy), and never takes a file the room changed meanwhile for the room's
 // (a later start with the key would send the stale bytes over the newer ones). formal/e2ee/Locked.tla.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isBytes, type Bytes, type Change, type Files } from '../core/sync-patch.ts';
 import { hashFile, type Cached } from './cloud.ts';
+import type { MediaMover } from './live-options.ts';
 import { comingPointer } from './media-later.ts';
 import { projectE2ee, sealId, sealOf, trySealOf, type Seal } from './seal.ts';
 
@@ -63,12 +65,25 @@ export function holds(dir: string, rel: string, cache: Record<string, Cached>, w
   }
 }
 
+/** Whether two pointers name the same bytes (size and plain sha256), whatever their chunks: a device without the key
+ * names a file here by its plain chunks until the room names those bytes sealed, so the bytes here are the ones wanted
+ * and nothing is fetched for them. */
+export const sameBytes = (a: unknown, b: unknown) => isBytes(a) && isBytes(b) && a.$bytes.size === b.$bytes.size && a.$bytes.sha256 === b.$bytes.sha256;
+
 /** Whether the room already names these very bytes (size, sha256 and chunks) at some path: they are in the cloud whole
  * (a room never names bytes the cloud lacks), so nothing goes up for them. */
 export const namedByRoom = (room: Files, v: Bytes) =>
   Object.values(room).some(
     (r) => isBytes(r) && r.$bytes.size === v.$bytes.size && r.$bytes.sha256 === v.$bytes.sha256 && r.$bytes.chunks.join() === v.$bytes.chunks.join(),
   );
+
+/** Whether a file's bytes are in the cloud already (the room names them): then none go up, and what its media entry
+ * said of why they were not (held for the key, the space full), which an upload clears, goes too (`named`). */
+export async function inCloud(room: Files, rel: string, v: Bytes, media: MediaMover): Promise<boolean> {
+  if (!namedByRoom(room, v)) return false;
+  await media.named?.(rel);
+  return true;
+}
 
 /** The files whose changes put bytes in the room that this device cannot seal: they stay changed here, unsent, until it
  * holds the project's key. None when the project is not sealed or the key is here; never bytes the room names already
@@ -114,30 +129,38 @@ export class KeyWait {
   }
 }
 
-/** What each file on its way here was on disk when its fetch began (size and time, or absent), kept across a restart.
- * Bytes written over it here since end that fetch and are a change here like any other (sent, or held for the key),
- * never put over by what was on its way (formal/e2ee/Locked.tla EditEnds). Without the key a fetch waits as long as
- * the key is away, so the person may well write the file meanwhile. */
+/** What each file on its way here was on disk when its fetch began (size, time and inode, as FileStamps, or absent;
+ * with the plain sha256 of the bytes it goes over), kept across a restart. Bytes written over it here since end that
+ * fetch and are a change here like any other (sent, or held for the key), never put over by what was on its way
+ * (formal/e2ee/Locked.tla EditEnds). A new stamp over the same bytes (a touch, a copy tool keeping the file) is not
+ * such a write: taken for one, the older bytes would go back over the room's once the key is here. Without the key a
+ * fetch waits as long as the key is away, so the person may well write the file meanwhile. */
 export class FetchStamps {
   private readonly at: Map<string, string>;
   constructor(kept?: Record<string, string>) {
     this.at = new Map(Object.entries(kept ?? {}));
   }
-  /** Puts rel on its way (`fetching`) to be `want`; when it was not, what is on disk now is what the fetch goes over. */
-  begin(dir: string, fetching: Map<string, Bytes>, rel: string, want: Bytes) {
-    if (!fetching.has(rel) || !this.at.has(rel)) this.at.set(rel, stampOf(dir, rel));
+  /** Puts rel on its way (`fetching`) to be `want`; when it was not, what is on disk now is what the fetch goes over
+   * (`over`: its pointer as read here, which is the room's earlier one, else the change here would be kept on top). */
+  begin(dir: string, fetching: Map<string, Bytes>, rel: string, want: Bytes, over?: unknown) {
+    if (!fetching.has(rel) || !this.at.has(rel)) this.at.set(rel, stampOf(dir, rel) + (isBytes(over) ? ` ${over.$bytes.sha256}` : ''));
     fetching.set(rel, want);
   }
-  /** Ends the fetches of the files on their way written here since they began (on disk, with another stamp), taking
-   * them out of `fetching` and `received`: those files, changed here. A restart measures against the stamps it kept, so
-   * a fetch ended here and not yet recorded ends again. */
-  ended(dir: string, fetching: Map<string, Bytes>, received: Map<string, number>): string[] {
+  /** Ends the fetches of the files on their way written here since they began (on disk, with another stamp and other
+   * bytes), taking them out of `fetching` and `received`: those files, changed here. A restart measures against the
+   * stamps it kept, so a fetch ended here and not yet recorded ends again. */
+  ended(dir: string, fetching: Map<string, Bytes>, received: Map<string, number>, cache: Record<string, Cached>): string[] {
     const out: string[] = [];
-    for (const [f, was] of this.at) {
+    for (const [f, kept] of this.at) {
       if (!fetching.has(f)) continue;
+      const [was, sha] = kept.split(' ');
       const now = stampOf(dir, f);
       // absent: not here by design (still to come, or left in the cloud), never a removal here
       if (now === was || now === '-') continue;
+      if (sha && plainSha(path.join(dir, f), f, cache) === sha) {
+        this.at.set(f, `${now} ${sha}`); // touched: the same bytes, looked at by their new stamp from now on
+        continue;
+      }
       this.at.delete(f);
       fetching.delete(f);
       received.delete(f);
@@ -153,5 +176,21 @@ export class FetchStamps {
 }
 const stampOf = (dir: string, rel: string) => {
   const st = fs.statSync(path.join(dir, rel), { throwIfNoEntry: false });
-  return st ? `${st.size}:${st.mtimeMs}` : '-';
+  return st ? `${st.size}:${st.mtimeMs}:${st.ino}` : '-';
 };
+/** A file's plain sha256 (needs no key): the cache's when it has the file as it is, else read here (the cache is left
+ * as it is: an entry there may be sealed). */
+function plainSha(abs: string, rel: string, cache: Record<string, Cached>): string {
+  const st = fs.statSync(abs);
+  const c = cache[rel];
+  if (c && c.size === st.size && c.mtimeMs === st.mtimeMs) return c.sha256;
+  const whole = crypto.createHash('sha256');
+  const fd = fs.openSync(abs, 'r');
+  try {
+    const b = Buffer.alloc(1 << 22);
+    for (let n; (n = fs.readSync(fd, b, 0, b.length, null)) > 0;) whole.update(b.subarray(0, n));
+  } finally {
+    fs.closeSync(fd);
+  }
+  return 'sha256-' + whole.digest('hex');
+}

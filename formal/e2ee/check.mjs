@@ -16,5 +16,8 @@ const EXPECT = process.env.ONLY
       BeforeStale: 'NoStaleSend violated',
       // before: writing over a file on its way left the fetch going, which then put its bytes over the person's
       BeforeEdit: 'NoLostEdit violated',
+      // before: the room's whole project after a reconnect did not look at the disk first, so a write over a file on
+      // its way still read as that fetch, and the other device's removal meanwhile removed the person's bytes
+      BeforeLook: 'NoLostEdit violated',
     };
 check(here, 'Locked', EXPECT);

@@ -58,6 +58,8 @@ const sha = (b: Uint8Array) => 'sha256-' + crypto.createHash('sha256').update(b)
 // ——— the room in memory, whose messages to one copy can be held back ———
 let saved = { rev: 0, owner: null as string | null, files: {} as Files };
 const applied: Applied[] = [];
+/** The room's log no longer reaches back: a copy saying hello gets the whole project (`state`), never a catchup. */
+let trimmed = false;
 const core = new RoomCore({
   load: async () => structuredClone(saved),
   save: async (rev, o, files, a) => {
@@ -65,7 +67,7 @@ const core = new RoomCore({
     for (const [k, v] of Object.entries(files)) if (v === undefined) delete saved.files[k];
     if (a) applied.push(structuredClone(a));
   },
-  since: async (rev) => applied.filter((a) => a.rev > rev),
+  since: async (rev) => (trimmed ? null : applied.filter((a) => a.rev > rev)),
   bytes: (added, gone) => keepRoomBytes(env, ROOM, 'user_ana', added, gone),
 });
 /** Whether the room applied a change of a whole file since `from`: its new value (is), or its removal. */
@@ -139,6 +141,7 @@ const copies = new Set<LiveSync>();
 afterEach(() => {
   copies.forEach((s) => s.stop());
   copies.clear();
+  trimmed = false;
   for (const tag of held.keys()) release(tag);
   if (fs.existsSync(keyFile + '.aside')) unlock();
 });
@@ -353,6 +356,115 @@ test('writing over a file on its way while locked ends that fetch: the bytes wai
   assert.equal(shaHere(twoDir, X), sha(mine), 'never overwritten by what was on its way');
   assert.ok(!(await r2Holds(mine)), 'sealed');
   again.stop();
+});
+
+/** Two has x on its way while locked: another copy changed it, heard only once the key went away. Answers their x. */
+async function onItsWay(X: string) {
+  const two = copy(twoDir, 'two');
+  await live(two, 'two');
+  await two.idle();
+  const one = copy(oneDir, 'one');
+  await live(one, 'one');
+  await until(() => shaHere(oneDir, X) === roomSha(X), 'one has the room’s x');
+  hold('two');
+  const theirs = crypto.randomBytes(70_000);
+  write(one, X, theirs);
+  await until(() => roomSha(X) === sha(theirs), 'their x in the room');
+  await one.idle();
+  one.stop();
+  lock();
+  release('two');
+  await until(() => !!two.status().fetching?.[X], 'their x is on its way to two');
+  return { two, theirs };
+}
+
+test('a write over a file on its way, heard first by a start again whose room removed it meanwhile, stays and reaches the room', async () => {
+  const X = 'media/x.bin';
+  const { two } = await onItsWay(X);
+  two.stop();
+  // the person writes x while the copy is not running: only the start again's look can see it
+  const mine = crypto.randomBytes(76_000);
+  fs.writeFileSync(path.join(twoDir, X), mine);
+  // another device removes x meanwhile
+  unlock();
+  const one = copy(oneDir, 'one');
+  await live(one, 'one');
+  await until(() => !!roomSha(X) && shaHere(oneDir, X) === roomSha(X), 'one has their x');
+  fs.rmSync(path.join(oneDir, X));
+  one.noteWrite(path.join(oneDir, X));
+  await until(() => saved.files[X] === undefined, 'x removed from the room');
+  await one.idle();
+  one.stop();
+  lock();
+  // before the fix the room's whole project (state) measured x as still on its way, unchanged here, and removed it
+  trimmed = true;
+  const again = copy(twoDir, 'two');
+  await live(again, 'two again, without its key');
+  trimmed = false;
+  await until(() => (again.status().locked ?? []).includes(X), 'the person’s x waits for the key');
+  assert.equal(shaHere(twoDir, X), sha(mine), 'the person’s bytes stay');
+  unlock();
+  await until(() => roomSha(X) === sha(mine), 'with the key they reach the room');
+  await again.idle();
+  again.stop();
+});
+
+test('touching a file on its way without changing it keeps the fetch: its older bytes never go over the room’s', async () => {
+  const X = 'media/x.bin';
+  const { two, theirs } = await onItsWay(X);
+  const was = shaHere(twoDir, X);
+  // an editor or a copy tool sets its time: the stamp changes, the bytes do not
+  const later = new Date(Date.now() + 60_000);
+  fs.utimesSync(path.join(twoDir, X), later, later);
+  two.noteWrite(path.join(twoDir, X));
+  await settle();
+  await two.idle();
+  assert.equal(shaHere(twoDir, X), was);
+  assert.ok(two.status().fetching?.[X], 'still on its way');
+  assert.equal(two.status().locked, undefined, 'not a change here');
+  two.stop();
+  const rev = saved.rev;
+  unlock();
+  const back = copy(twoDir, 'two');
+  await live(back, 'two with its key');
+  await until(() => shaHere(twoDir, X) === sha(theirs), 'with the key their x arrives');
+  await back.idle();
+  assert.equal(saved.rev, rev, 'its older x never went up');
+  back.stop();
+});
+
+test('a file held for the key that goes with bytes the room already names says no more that it waits', async () => {
+  const [A, B] = ['media/twin.bin', 'media/twin-copy.bin'];
+  const two = copy(twoDir, 'two');
+  await live(two, 'two');
+  await two.idle();
+  const one = copy(oneDir, 'one');
+  await live(one, 'one');
+  await one.idle();
+  lock();
+  const twin = crypto.randomBytes(50_000);
+  write(two, A, twin);
+  const index = path.join(twoDir, 'library/media.json');
+  const table = fs.existsSync(index) ? JSON.parse(fs.readFileSync(index, 'utf8')) : {};
+  write(two, 'library/media.json', JSON.stringify({ ...table, twin: { path: A, bytes: twin.length, hash: sha(twin) } }, null, 2) + '\n');
+  await until(() => entryAt(oneDir, A)?.upload?.state === 'locked', 'the other copy hears why');
+  two.stop();
+  // the same bytes reach the room under another name, from a device with the key
+  unlock();
+  write(one, B, twin);
+  await until(() => roomSha(B) === sha(twin), 'the twin is in the room');
+  await one.idle();
+  lock();
+  // two sends a with no upload: the room has those chunks
+  const again = copy(twoDir, 'two');
+  await live(again, 'two again, without its key');
+  await until(() => roomSha(A) === sha(twin), 'a reaches the room');
+  await until(() => entryAt(oneDir, A) !== undefined && entryAt(oneDir, A)?.upload === undefined, 'and its mark goes');
+  await again.idle();
+  await one.idle();
+  again.stop();
+  one.stop();
+  unlock();
 });
 
 test('the files waiting for the key stay listed while a send names others', () => {
