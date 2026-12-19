@@ -301,6 +301,7 @@ test/performance-keys.test.ts
 test/pick-under.test.ts
 test/place-link.test.ts
 test/plays.test.ts
+test/pointing-words.test.ts
 test/pr-evidence.test.ts
 test/presence-cloud.test.ts
 test/presence-where.test.ts
