@@ -43,7 +43,7 @@ export { hiddenTracks, solo, soloTracks };
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed, scopedLinked, scopeEffect } from '../scope';
 import { layerName } from './labels';
-import { pickedNode } from './node-pick';
+import { carryNodePick, pickedNode } from './node-pick';
 import { pickedNodes } from './graph-select';
 
 /** The note open on the timeline, under its lane. */
@@ -461,7 +461,11 @@ export function setSpan(from: number, to: number, at = from) {
   }
   // a circled region keeps its region as it stretches over time; what is in it then follows (PreviewPane)
   if (s?.scope === 'frame' && s.region) selection.set({ ...s, t: next.from, ...next });
-  else if (s && s.scope !== 'frame') selection.set({ ...s, ...next });
+  else if (s && s.scope !== 'frame') {
+    const n = { ...s, ...next };
+    selection.set(n);
+    carryNodePick(s, n);
+  }
   else if (ranged) selection.set({ scope: 'range', ...next, label: tr('pick.range') });
   else selection.set({ scope: 'frame', t: next.from, label: tr('scope.frame') });
   seek(at0(at));

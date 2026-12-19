@@ -60,6 +60,24 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitUntil(() => app.texts().some((x) => x.startsWith('title › title-shadow')), { timeout: 5000 });
     await app.screenshot(out(`node-quote-${colorScheme}`));
 
+    // the graph is not on the clock: a node's quote is at the playhead wherever it is then, not where it was picked
+    const go = async (t: string) => {
+      await app.clear('id:clock');
+      await app.type('id:clock', t);
+      await app.keyboard.press('enter');
+    };
+    await go('1');
+    await app.press('id:pick-quote');
+    await app.waitUntil(() => app.texts().some((x) => x === 'title › title-shadow · 0:01'), { timeout: 5000 });
+    // I and O give it a stretch, and the node stays picked
+    await app.keyboard.press('i');
+    await go('2');
+    await app.keyboard.press('o');
+    await app.waitFor('id:pick-quote', { timeout: 5000 });
+    await app.press('id:pick-quote');
+    await app.waitUntil(() => app.texts().some((x) => x.startsWith('title › title-shadow · 0:01') && x.includes('–')), { timeout: 5000 });
+    await app.screenshot(out(`node-quote-range-${colorScheme}`));
+
     // nodes picked together, by a box drawn from the middle of the graph's background to the glow, over it and the shadow: the quote is
     // about both (Shift on a press adds one too; the web target cannot hold a key)
     const sf = app.layout('id:graph-surface-title')!;
