@@ -38,6 +38,8 @@ for (const colorScheme of ['light', 'dark'] as const)
 
     // its own sound off: its waveform stays, faded
     await app.rightClick('id:timeline-clip-v1/talk');
+    await app.waitFor('id:menu-clip-mute-v1/talk', { timeout: 3000 });
+    await app.wait(400);
     await app.press('id:menu-clip-mute-v1/talk');
     await app.waitFor('id:timeline-clip-muted-v1/talk', { timeout: 5000 });
     expect(app.shows('id:timeline-wave-v1/talk')).toBe(true);
