@@ -33,17 +33,52 @@ check(here, 'OpfsMirror', EXPECT, [
     },
   },
   {
-    // #2046 draft: storage that refuses writes, is emptied under an open tab, or is full at the first start
+    // #2046: storage that refuses writes, is emptied under an open tab or between visits, or is full at the first start
     module: 'StorageLoss',
     expect: {
-      // the plan: say what is not stored, warn before closing, write again what storage lost, start in memory
+      // the code (web/src/local-copy.ts): start in memory, say what is not stored, ask before closing, write again what
+      // storage lost, say at the next start what it cleared; an idle tab looks every few seconds and writes it back
       StorageLoss: 'pass',
-      // today: a tab closed with an edit not yet (or never) stored loses it and nothing said so
+      // before (abce463bb): an idle tab looks only on an edit, the foreground or another tab's word, so storage emptied
+      // under a tab that writes nothing is never written back while it stays open
+      StorageIdle: 'temporal violated',
+      // before (ec45ce24c): a tab closed with an edit not yet (or never) stored loses it and nothing said so
       StorageSilent: 'NoSilentLoss violated',
-      // today: no room for the tab's folder at the first start, and the tab does not start
+      // before: no room for the tab's folder at the first start, and the tab does not start
       StorageNoStart: 'AlwaysStarts violated',
-      // today: storage emptied under the open tab is written again only file by file, as files change
+      // before: storage emptied under the open tab is written again only file by file, as files change
       StorageEvict: 'Recoverable violated',
+      // before: a write storage refused went to the console only
+      StorageQuiet: 'SaysUnsaved violated',
+    },
+  },
+  {
+    // #2046: storage emptied under two open tabs; one writes its memory back first
+    module: 'StorageTabs',
+    expect: {
+      // the code (web/src/storage-loss.ts): a generation in the mirror's own file, told to the other tabs, and a new
+      // one written over a third tab's fresh start
+      StorageTabs: 'pass',
+      // before: the mirror's own file being there is all a tab checks; the tab that holds a project the first did
+      // not finds it there and never writes that project back
+      StorageTabsExists: 'NoSilentLoss violated',
+      // a generation not told to the other tabs: one with nothing to write closes without looking
+      StorageTabsUntold: 'NoSilentLoss violated',
+      // before: a tab that writes its memory over a third tab's fresh start keeps that start generation and tells
+      // nobody; the other tab, with the same old generation, sees restarted too and writes its files over the first's
+      StorageTabsAdopt: 'NoOverwrite violated',
+      // storage full at both tabs' starts (no generation): the first to write one once storage has room writes a first
+      // generation and tells; the code takes it, and merges onto a repair one
+      StorageTabsFull: 'pass',
+      // before (b140cb82f): the other tab reads that first generation as a fresh start and writes its older copies
+      // over the first tab's edit
+      StorageTabsFullRestart: 'NoOverwrite violated',
+      // storage full at both starts, then emptied, and a third tab starts afresh on it: its start generation (written
+      // only by a start that read storage empty) is a fresh start to a tab with none, which writes its memory over it
+      StorageTabsFullFresh: 'pass',
+      // before (6aa2bcb54): that first generation was a start one too, so a tab with none took every start one, the
+      // third tab's fresh start with them, and never wrote back the project only it holds
+      StorageTabsFullStart: 'NoSilentLoss violated',
     },
   },
 ]);
