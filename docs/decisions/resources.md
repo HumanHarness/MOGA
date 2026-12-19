@@ -12,13 +12,13 @@ linked from #2100.
 <a id="classes"></a>
 _Accepted._
 
-| Class    | Means                                                                                       | Today                                          |
-| -------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `now`    | what a person waits on this moment: the frame the playhead shows, the UI answering          | the drawing thread, `Due::Now`                 |
-| `ahead`  | what playback needs next: on-screen clips' next frames, read-ahead, the pages shown         | `Due::OnScreen`, `Due::Coming`, `AHEAD_BYTES`  |
-| `asked`  | a job a person started and waits for: an export, a transcription, a proxy playback waits on | proxy rank 0 and 1, render jobs, transcription |
-| `later`  | work for later: baking ahead, covers, filling a frame cache, proxies nobody waits on        | `studio/background.ts`, the frame caches       |
-| `upkeep` | sweeps, indexing, sync uploads                                                              | cache sweeps, cloud transfers                  |
+| Class    | Means                                                                                       | Today                                                                                    |
+| -------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `now`    | what a person waits on this moment: the frame the playhead shows, the UI answering          | the drawing thread, `Due::Now`                                                           |
+| `ahead`  | what playback needs next: on-screen clips' next frames, read-ahead, the pages shown         | `Due::OnScreen`, `Due::Coming`, `AHEAD_BYTES`                                            |
+| `asked`  | a job a person started and waits for: an export, a transcription, a proxy playback waits on | proxy rank 0 and 1, render jobs, transcription                                           |
+| `later`  | work for later: baking ahead, covers, filling a frame cache, proxies nobody waits on        | `studio/background.ts`, the frame caches, a transcription's second reader and kept model |
+| `upkeep` | sweeps, indexing, sync uploads                                                              | cache sweeps, cloud transfers                                                            |
 
 A higher class may make a lower one give back (a cache lets go of its lowest class first, a job of a lower class
 waits); a lower class never makes a higher one wait. Each place that ranks work today keeps its own words for now
@@ -29,15 +29,15 @@ waits); a lower class never makes a higher one wait. Each place that ranks work 
 <a id="accounts"></a>
 _Accepted for what exists; the rest is §4._
 
-| Account  | Module                       | Lends                                                                                                                   |
-| -------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `memory` | `ops/memory-lease.ts`        | memory of one Node process: render pages, web bake stages, proxy jobs, transcription (`ops/memory.ts` sizes it)         |
-| `jobs`   | `ops/proxy-jobs.ts`          | a place in the heavy-job queue: proxies, transcription, timeline stills and waveforms (`holdPlace`), ranked by playback |
-| `disk`   | `ops/disk-budget.ts`         | each cache's share of the disk                                                                                          |
-| `turns`  | `engine/src/media/ahead.rs`  | a turn to decode a frame, most pressing first (`Turns`), as many as the computer has cores                              |
-| `places` | `engine/src/media/places.rs` | a clip's place on the hardware decoder, from video memory and the decoder's busy share                                  |
-| `cores`  | `engine/src/media/cpu.rs`    | threads below the drawing thread and kept off efficiency cores, and the decoding pool                                   |
-| `ledger` | `engine/src/memory.rs`       | memory the engine's preview holds to play, by class, within the preview's share (#2091)                                 |
+| Account  | Module                       | Lends                                                                                                                                                |
+| -------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `memory` | `ops/memory-lease.ts`        | memory of one Node process: render pages, web bake stages, proxy jobs, transcription (`ops/memory.ts` sizes it)                                      |
+| `jobs`   | `ops/proxy-jobs.ts`          | a place in the heavy-job queue: proxies, transcription, its second reader (`extra`), timeline stills and waveforms (`holdPlace`), ranked by playback |
+| `disk`   | `ops/disk-budget.ts`         | each cache's share of the disk                                                                                                                       |
+| `turns`  | `engine/src/media/ahead.rs`  | a turn to decode a frame, most pressing first (`Turns`), as many as the computer has cores                                                           |
+| `places` | `engine/src/media/places.rs` | a clip's place on the hardware decoder, from video memory and the decoder's busy share                                                               |
+| `cores`  | `engine/src/media/cpu.rs`    | threads below the drawing thread and kept off efficiency cores, and the decoding pool                                                                |
+| `ledger` | `engine/src/memory.rs`       | memory the engine's preview holds to play, by class, within the preview's share (#2091)                                                              |
 
 ## 3. The lint
 

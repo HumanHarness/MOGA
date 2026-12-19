@@ -17,7 +17,6 @@
   "ops/png-work.ts": 1,
   "ops/proxy-settings.ts": 1,
   "ops/render.ts": 2,
-  "ops/speech-job.ts": 1,
   "ops/speech/runtime.ts": 1,
   "runtime/engine-bake.ts": 1,
   "runtime/engine-client.ts": 1,
