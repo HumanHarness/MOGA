@@ -4,6 +4,7 @@
 // write. Design: docs/decisions/camera.md §10, timeline.md §6 held gestures.
 import { moved, ownOf, type Move, type Rig } from '../../core/camera-moves.ts';
 import type { Point3 } from '../../core/pick-under.ts';
+import type { ViewDrag } from './viewpoint';
 import { op } from '../api';
 import { here } from '../scope';
 import { refresh, tell } from '../store';
@@ -32,6 +33,8 @@ export type CameraDrag = {
    * it or the tool does not orbit; 'asking' until the stage answers. */
   about: Point3 | null | 'asking';
   move: Move | null;
+  /** With a viewpoint on (#1769): the drag moves it, as pressed, and writes nothing; the camera is not read. */
+  view?: ViewDrag;
 };
 
 /** The camera's values after `m`, as the stage takes a tune: its eye written as position or x, y, z, and its turn. */

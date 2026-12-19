@@ -285,6 +285,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/transform-gesture.ts`
   - `core/axis-handles.ts`
   - `core/axis-rings.ts`
+  - `core/viewpoint.ts`
   - `core/pen.ts`
   - `core/pen-edit.ts`
   - `core/camera-moves.ts`
