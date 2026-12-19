@@ -321,6 +321,10 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
   }
 }
 
+/** A file an operation wrote through writeFileAtomic: what the disk held before its first write, and the hash of each
+ * body it wrote there (each one on the disk before its rename, ops/write-atomic.ts). */
+type Wrote = { before: Before; bodies: Set<string> };
+
 /**
  * Wraps one operation that changes the project: an edit made outside MOGA since the last commit is recorded first (as
  * the person), then the operation's own change is recorded under its author.
@@ -340,7 +344,7 @@ export async function around<T>(
   // the operation with the file as it was (ops/write-atomic.ts beforeReplace). Each file it writes so is noted with
   // what the disk held before and the body it wrote, so a failure puts back this operation's writes and nothing else.
   let unkept = false;
-  const wrote = new Map<string, { before: Before; after: string }>();
+  const wrote = new Map<string, Wrote>();
   const stored = new Set<string>();
   const keep = (file: string, data: string | Buffer) => {
     const rel = path.relative(p.dir, file).split(path.sep).join('/');
@@ -357,10 +361,12 @@ export async function around<T>(
         unkept = true;
         throw e;
       }
+    // every body it may leave there: noted before the rename, which can still be refused (Windows) and leave an
+    // earlier write of this operation on the disk, which a failure must put back as well
     const w = wrote.get(rel);
-    if (w) w.after = h;
+    if (w) w.bodies.add(h);
     // what it replaces is kept aside until the commit lands: putting it back is then a rename (history-aside.ts)
-    else wrote.set(rel, { before: setAside(file), after: h });
+    else wrote.set(rel, { before: setAside(file), bodies: new Set([h]) });
   };
   // under the lock nothing of MOGA's wrote beside it, and what changed outside MOGA was recorded first: every change
   // since base is this operation's. An operation that runs without the lock (a conversation's whole turn) shares the
@@ -401,21 +407,22 @@ const readOrNull = (file: string): Buffer | null => {
 /** Puts back the files an operation changed when it failed or its change could not be recorded (#2046). Under the
  * project's lock (base given) that is every change since base, from the bodies in memory and in history's store. Without it, only
  * the files this operation wrote through writeFileAtomic, as they were just before its first write, and only those
- * the disk still holds this operation's body of: another operation's commit, a live sync apply or a person's edit
- * meanwhile is never undone. A file still holding this operation's body that another wrote over in between cannot be
+ * whose body on the disk is one this operation wrote (any of its writes: a later one's rename may have been refused,
+ * leaving an earlier one there): another operation's commit, a live sync apply or a person's edit meanwhile is never
+ * undone. A file still holding this operation's body that another wrote over in between cannot be
  * told apart and goes back too. When the disk refuses, the error the operation answers says so: those files stay
  * changed, and the next change records them as made outside MOGA (undo takes them back). */
 function putBack(
   p: Project,
   base: { tree: Record<string, string>; bodies: Map<string, Buffer> } | null,
-  wrote: Map<string, { before: Before; after: string }>,
+  wrote: Map<string, Wrote>,
   cause: unknown,
 ) {
   const mine = (f: string) => {
     const w = wrote.get(f);
     if (!w) return true;
     const now = readOrNull(path.join(p.dir, f));
-    return !!now && hash(now) === w.after;
+    return !!now && w.bodies.has(hash(now));
   };
   const files = base
     ? diffTrees(base.tree, treeNow(p).tree)

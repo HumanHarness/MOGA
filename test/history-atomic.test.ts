@@ -413,6 +413,40 @@ test('an operation whose rename Windows keeps refusing fails with the file as it
   );
 });
 
+for (const locked of [true, false])
+  test(`an operation that writes a file twice, its second rename refused, puts the file back as it was (${locked ? 'locked' : 'unlocked'})`, async () => {
+    const dir = tmpProject();
+    const p = createContext(dir).project;
+    history.checkpoint(p);
+    const file = path.join(dir, 'assets', 'cardLabel.json');
+    const was = fs.readFileSync(file, 'utf8');
+    const heads = history.commits(p).length;
+    // Windows refuses only the second write's rename: the disk holds the first write's body when the operation fails
+    const rename = fs.renameSync;
+    fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => {
+      if (String(to) === file && fs.readFileSync(from, 'utf8') === '{"label":"again"}\n')
+        throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+      return rename(from, to);
+    }) as typeof fs.renameSync;
+    const op = () =>
+      history.around(p, who('put_asset'), () => {
+        writeFileAtomic(file, '{"label":"first"}\n');
+        writeFileAtomic(file, '{"label":"again"}\n');
+      });
+    try {
+      await assert.rejects(locked ? history.exclusive(p, op) : op(), /EPERM/);
+    } finally {
+      fs.renameSync = rename;
+    }
+    assert.equal(fs.readFileSync(file, 'utf8'), was, "the first write is put back with the operation's error");
+    assert.equal(history.commits(p).length, heads, 'no commit');
+    assert.deepEqual(
+      fs.readdirSync(path.dirname(file)).filter((n) => n.endsWith('.tmp')),
+      [],
+      'nothing is left aside',
+    );
+  });
+
 test('a settings file whose rename Windows keeps refusing, written in place and cut by a full disk, is put back as it was', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
   const file = path.join(dir, 'settings.json');
