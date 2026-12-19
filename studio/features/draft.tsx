@@ -29,7 +29,7 @@ export const REF_ICON: Record<Exclude<Ref['kind'], 'layer'>, IconName> = {
   scene: DEFAULT_ICON,
   track: 'layers',
   example: 'quote',
-  note: 'message-square',
+  note: 'feedback-pin',
   template: 'layout-template',
   reference: 'video',
   codebase: 'folder-code',
@@ -105,7 +105,7 @@ export function lookOf(d: Draft, examples: Example[], notes: Note[]): ChipLook {
   }
   if (q.kind === 'note') {
     const n = notes.find((x) => x.id === q.id);
-    if (!n) return { label: tr('quote.note', { id: q.id }), icon: 'message-square', tone: 'neutral' };
+    if (!n) return { label: tr('quote.note', { id: q.id }), icon: 'feedback-pin', tone: 'neutral' };
     const on = q.on
       ? (q.on
           .slice(q.on.indexOf(':') + 1)
@@ -117,7 +117,7 @@ export function lookOf(d: Draft, examples: Example[], notes: Note[]): ChipLook {
         (n.layer && nodeOf(n, q.composition)) ?? (n.layer && layerName(n.layer)) ?? (on || q.composition),
         n.on && !n.t && n.to === undefined ? '' : span(n.t, n.to),
       ),
-      icon: 'message-square',
+      icon: 'feedback-pin',
       tone: n.verdict ?? 'neutral',
     };
   }

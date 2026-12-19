@@ -76,3 +76,10 @@ export function resetScope(scope: Scope) {
   custom.set(next);
   void Storage.setItem('moga.keys', JSON.stringify(next));
 }
+
+/** Action `id`'s keys here as this platform writes them (⇧C), for a tooltip; '' when it has none here. */
+export function keysHere(id: string): string {
+  const has = scopesOfAction(id);
+  const s = scopesNow().find((x) => has.includes(x)) ?? has[0];
+  return (s && shown(keysAt(s, id))) || '';
+}

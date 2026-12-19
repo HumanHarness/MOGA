@@ -106,6 +106,13 @@ On lavapipe (4 CPU cores) the engine draws `film` at 75 frames per second at 192
 texture, 85 with an 8-bit one: the cost of 16-bit float blending on a CPU rasteriser, which a GPU does not pay the same
 way. In SwiftShader the browser build plays at the display's rate with 0.4 ms of script per frame.
 
+On a fallback adapter (SwiftShader: `isFallbackAdapter`, which wgpu reports as `DeviceType::Cpu`) the browser build
+does not present to its canvas: Chromium draws and reads back WebGPU there correctly, but a canvas it presents to stays
+blank and the adapter stops answering afterwards, so the web Studio's stage was blank on a machine with no GPU. There
+`createEngine` takes the canvas's 2D context instead, and each shown frame is drawn into the renderer's own texture,
+read back and put on the canvas (`engine/src/web.rs`, `Shown::Picture`). The texture is in CPU memory already, so the
+read back costs a copy; on a GPU the canvas is presented as before.
+
 Of the 1,701 elements and groups in `examples/*` (eight frames of every composition, `node engine/coverage.ts
 examples/*`), the engine draws 985 exactly. The rest, by first reason:
 
@@ -494,6 +501,12 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     item 6), where moga-play's IOSurface import applies. CEF is not packaged with the app yet: the Studio needs
     `CEF_PATH` and a moga-gpu built `--features cef` (`MOGA_GPU`, or `engine/target/release`). Without one, a page is
     drawn as nothing and the console says why once.
+  - **The native desktop preview** (`studio/ext/moga-native/src/pages.rs`) asks the same relay as the engine worker:
+    after each frame it draws with pages, one request at a time on a thread of its own, the next frame's pages while
+    playing, the owed ones again (at most 100 times) while still. What comes is handed into its session (`outside`) and
+    the frame drawn again. A frame with pages is not kept in its frame cache, since the page server keeps their frames.
+    A page the server cannot draw, or the server itself failing, is told as the engine page tells it (`unplayable`).
+    The page server paints in software on Linux and Windows, so `<Html>` pages show on a machine with no GPU too.
 - **Built: Linux** (#1234). CEF paints in software (`on_paint`) on Chromium's headless platform, with no display or
   GPU, and each frame's pixels are uploaded into a texture, then go through the same pass as an IOSurface. The fixtures
   export the same bytes twice. CI's `cef` job builds `--features cef` (the code macOS shares) and runs `outside_cef`.

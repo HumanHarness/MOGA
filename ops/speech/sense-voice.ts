@@ -26,11 +26,17 @@ export type Recognised = { lang: string; tokens: Heard[] };
 const QUERIES = 4;
 const BLANK = 0;
 
-export type SenseVoice = {
+/** What reads segments: one loaded model, or several (crew.ts), `size` of them at once. */
+export type Recogniser = {
+  readonly size: number;
+  recognise(samples: Float32Array, o?: { lang?: SpeechLanguage }): Promise<Recognised>;
+  release(): Promise<void>;
+};
+
+export type SenseVoice = Omit<Recogniser, 'recognise'> & {
   /** Seconds of sound one row of scores stands for. */
   readonly row: number;
   recognise(samples: Float32Array, o?: { lang?: SpeechLanguage; itn?: boolean }): Promise<Recognised>;
-  release(): Promise<void>;
 };
 
 const floats = (s: string | undefined, name: string) => {
@@ -97,6 +103,7 @@ export async function loadSenseVoice(model: Uint8Array, tokensText: string, o: {
   const row = rowSeconds(stacking);
   return {
     row,
+    size: 1,
     async recognise(samples, { lang = 'auto', itn = true } = {}) {
       const x = stack(fbank(samples), stacking);
       if (x.rows === 0) return { lang: lang === 'auto' ? '' : lang, tokens: [] };

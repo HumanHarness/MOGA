@@ -11,6 +11,7 @@ import { cancelEdge, dropEdge, holdEdge, type EdgeDrag } from './held-timing';
 import { rows } from './timeline-rows';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear } from './timeline-snap';
+import { toolNow } from './timeline-tools';
 import { magneticOn, trackOfElement } from './timeline-gaps';
 
 /** How wide the grip at each end of a clip is. */
@@ -59,7 +60,7 @@ export function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => n
         const snapped = Math.round((near ?? raw) * drag.fps) / drag.fps;
         const to = props.edge === 'head' ? Math.max(0, Math.min(c.end - f(), snapped)) : Math.max(c.start + f(), snapped);
         // in a track composition, Ctrl/⌘ held (or the magnetic main track) ripples: what comes after moves with the edge
-        drag.ripple = rows()?.layout === 'tracks' && (togglesOne(e.modifiers) || magneticOn(trackOfElement(c.element)));
+        drag.ripple = rows()?.layout === 'tracks' && (togglesOne(e.modifiers) || toolNow() === 'ripple' || magneticOn(trackOfElement(c.element)));
         holdEdge(drag, to);
       }}
       onResponderRelease={() => {

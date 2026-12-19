@@ -76,7 +76,7 @@ export async function projectForOpen(s: Win, current = stillInProject(s)) {
   let info = await rpc('info', {}, s);
   if (current()) projectRead.hear?.(s);
   if (info.needsCompositionFiles && current()) {
-    await op('separate_compositions', {}, s);
+    await rpc('separate_compositions', {}, s);
     if (current()) info = await rpc('info', {}, s);
   }
   const nested = new Set(info.compositions.flatMap((c) => c.nests ?? []));

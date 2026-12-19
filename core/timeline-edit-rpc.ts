@@ -6,7 +6,6 @@ import { isGroup } from './core.ts';
 import { MAX_HOLD } from './tsx-freeze.ts';
 import { LABELS } from './labels.ts';
 import type { Compiled, Layer } from './types.ts';
-import type { KeyShape } from './key-shape.ts';
 import { timeFields } from './timeline-rpc.ts';
 
 /** A signed amount of time: seconds (-0.5), frames ("-12f") or beats ("2b"). */
@@ -410,6 +409,17 @@ export const timelineEditInputs = {
       },
     },
   },
+  insert_gap: {
+    type: 'object',
+    required: ['composition', 'at', 'length'],
+    properties: {
+      composition: editFields.composition,
+      base: editFields.base,
+      at: { ...timeFields.time, description: 'Where the gap opens, on the composition\'s clock (seconds, "80f" or "4b")' },
+      length: { ...timeFields.time, description: 'How long the gap is (seconds, "30f" or "2b"), at least a frame' },
+      track: { type: 'string', description: 'The track (id) it opens on, with every track that syncs; left out: the bottom track' },
+    },
+  },
   delete_track: {
     type: 'object',
     required: ['composition', 'track'],
@@ -498,12 +508,13 @@ export type TimedElement = {
 export type RowClip = {
   /** A track composition's clip: how many of its values have keyframes, and how many there are (its keyframe chip). */
   keys?: LayerSwitches['keys'];
-  /** A track composition's clip: its keyframes as the small diamonds along its foot (core/key-shape.ts keyMarks), in
-   * seconds from its start. */
-  marks?: { t: number; shape: KeyShape }[];
   /** A track composition in TSX: the clip's element as its layer row would carry it (TimelineRow.tsx), for the
    * keyframe rows it opens under its track. */
   tsx?: TimelineRow['tsx'];
+  /** A track composition in TSX: the nodes written inside the clip (a layer's shapes and effects, a sound's effects),
+   * in the order written, each by its path and tag and whether it has keyframes, opened as groups under the clip's own
+   * keyframe rows (docs/decisions/timeline.md#keyframe-rows). */
+  nodes?: { id: string; tag: string; keyed: boolean }[];
   src?: string;
   /** A track composition's image clip: its file, a project path, drawn along it under its name. */
   picture?: string;
@@ -636,6 +647,7 @@ export type TimelineEditResults = {
   move_track: { tracks: string[] };
   delete_track: { tracks: string[]; removed: string[] };
   close_gaps: { moved: TimedElement[] };
+  insert_gap: { moved: TimedElement[] };
   split_element: { elements: TimedElement[]; added: string };
   delete_elements: { elements: string[]; moved?: TimedElement[] };
   move_elements: { elements: TimedElement[]; tracks?: string[]; removed?: string[]; moved?: TimedElement[] };

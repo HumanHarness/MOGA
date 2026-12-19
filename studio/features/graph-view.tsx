@@ -64,6 +64,8 @@ import { editTsx, placeTsx, tsxOpen, tsxState } from './tsx-open';
 import { LogNode } from './log-node';
 import { findLayer, pickedLayer, pickedNode, type TsxPick } from './tsx-pick';
 import { pickTsx, tsxPick } from './tsx-picked';
+import { LookChip, lookDimmed } from './graph-look';
+import { lookingAt } from './held-mapping';
 import { graphHand, howOf, spaceUpGraph, marquee, marqueeFor, nextSel, pickMany, selected, wireMenu } from './graph-select';
 
 const LABEL = 'text-(length:--type-label-medium) leading-(--type-label-medium-line)';
@@ -207,6 +209,9 @@ function Crumbs(props: { tracing: boolean; trace: () => void; layer: TsxEl | nul
             <Text class={`${LABEL} text-on-secondary-container`}>{props.layer!.id}</Text>
             <Text class={`${SMALL} text-on-secondary-container`}>{props.layer!.tag}</Text>
           </View>
+        </If>
+        <If when={lookingAt()}>
+          <LookChip />
         </If>
         <Text
           class={`min-w-0 flex-1 truncate px-(--space-2) ${SMALL} ${said() ? 'text-destructive' : 'text-muted-foreground'}`}
@@ -670,7 +675,7 @@ function NodeBox(props: {
   return (
     <View
       class={`absolute rounded-(--radius-sm) bg-surface-container ${props.picked ? 'shadow-lg' : 'shadow-sm'}`}
-      style={{ left: b().x, top: b().y, width: BOX_W, height: boxHeight(b()), opacity: props.mark === 'refuses' ? 0.4 : 1 }}
+      style={{ left: b().x, top: b().y, width: BOX_W, height: boxHeight(b()), opacity: props.mark === 'refuses' || lookDimmed(props.layer, b().id) ? 0.4 : 1 }}
       testID={`graph-box-${b().id}${props.mark ? `-${props.mark}` : ''}`}
     >
       <View

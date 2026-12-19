@@ -60,6 +60,29 @@ test('a TSX composition is served as written, with what is tuned set in its tree
   assert.throws(() => tsxPreview(dir, 'compositions/missing.tsx', parseTsx));
 });
 
+test('a step looked at shows its layer up to it and leaves every other layer out, in the preview only', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'look-preview-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  const rel = 'compositions/layers.tsx';
+  const original = fs.readFileSync(path.join(import.meta.dirname, '../engine/fixture/source/layers.tsx'), 'utf8');
+  fs.writeFileSync(path.join(dir, rel), original);
+  const made = tsxPreview(dir, rel, parseTsx, { $look: { layer: 'title', node: 'title-shadow' } });
+  assert.ok('entry' in made);
+  const layers = parseTsx(made.files[made.entry]!).root[0]!.children.filter((c) => c.tag === 'Layer');
+  const title = layers.find((l) => l.id === 'title')!;
+  assert.equal(title.children.find((c) => c.tag === 'Output')!.attrs.in, '{ref("title-shadow")}');
+  assert.ok(!title.children.some((c) => c.id === 'title-glow'));
+  assert.notEqual(title.attrs.opacity, '{0}');
+  assert.deepEqual(
+    layers.filter((l) => l !== title).map((l) => l.attrs.opacity),
+    ['{0}', '{0}'],
+  );
+  assert.equal(fs.readFileSync(path.join(dir, rel), 'utf8'), original);
+  // a step that is not one leaves the file as written
+  const none = tsxPreview(dir, rel, parseTsx, { $look: { layer: 'title', node: 'nope' } });
+  assert.ok('entry' in none && none.files[none.entry]!.includes('title-glow'));
+});
+
 test('the stage resolves held and saved project token values in the requested theme without changing the TSX file', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'token-preview-'));
   fs.mkdirSync(path.join(dir, 'compositions'));

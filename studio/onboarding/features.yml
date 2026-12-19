@@ -108,6 +108,20 @@ features:
     zh: { title: '添加素材', what: '从电脑里选文件，或直接拖进素材里。' }
     controls: [import, library-drop]
     keywords: [导入, import, 上传]
+  - id: library-transcribe
+    panel: library
+    en:
+      {
+        title: 'Transcribe speech',
+        what: "Right-click videos or sounds in the library (or a clip on the timeline) to write down what is said in them, on this computer; follow, stop or go on with each one above the list, and copy the words from the file's menu.",
+      }
+    zh:
+      {
+        title: '转写语音',
+        what: '在素材库里右键视频或声音（或时间线上的片段），就在这台电脑上写下里面说的话；列表上方能看每个文件的进度，停止或继续，转写完可以从右键菜单复制文字稿。',
+      }
+    controls: [transcribe-count, transcribe-stop-all, transcribe-retry-*]
+    keywords: [转写, 字幕, 语音转文字, transcript, speech to text, captions]
   - id: library-folders
     panel: library
     en: { title: 'Folders', what: 'Make folders and move items into them.' }
@@ -159,6 +173,16 @@ features:
     zh: { title: '在画面上选中', what: '在画面上点一下选中元素，或者圈出一块；可以选择点击画面时做什么。' }
     controls: [stage-frame, pick-tool, preview-tools, lasso, marquee]
     keywords: [选中, 圈选]
+  - id: preview-align
+    panel: preview
+    en:
+      {
+        title: 'Line up on the frame',
+        what: 'Drag an element and it snaps to the frame and the other elements; put it back in the middle of the frame; turn snapping off.',
+      }
+    zh: { title: '在画面上对齐', what: '拖动元素会吸附到画面和其他元素的边缘、中心；一键居中到画面；可以关掉吸附。' }
+    controls: [pick-centre, canvas-snap]
+    keywords: [吸附, 对齐, 居中, snap, align, center]
   - id: preview-comment
     panel: preview
     en: { title: 'Comment on the frame', what: 'Comment on what the preview shows and hand comments to the agent, built in or external.' }
@@ -214,7 +238,7 @@ features:
     panel: graph
     en: { title: 'Move round the graph', what: 'Pan, zoom, fit the view and lay the nodes out again.' }
     zh: { title: '浏览节点图', what: '拖动画布、缩放、适配视图、重新排列节点。' }
-    controls: [graph-hand-tool*, graph-zoom-in, graph-zoom-out, graph-fit, graph-layout]
+    controls: [graph-hand-tool*, graph-zoom-in, graph-zoom-out, graph-fit, graph-layout, pick-look, graph-look-end, preview-look]
   - id: graph-presets
     panel: graph
     en: { title: 'Presets', what: "Save a layer's nodes as a preset, or apply one." }
@@ -231,6 +255,16 @@ features:
     en: { title: 'Zoom the timeline', what: 'Zoom time in and out, show the whole composition, go to the previous or next cut.' }
     zh: { title: '缩放时间线', what: '放大缩小时间，显示整个合成，跳到上一个或下一个切镜点。' }
     controls: [timeline-zoom, timeline-zoom-in, timeline-zoom-out, timeline-zoom-fit, timeline-prev-cut, timeline-next-cut]
+  - id: timeline-tools
+    panel: timeline
+    en:
+      {
+        title: 'Editing tools',
+        what: 'Pick a tool for the track timeline (select, blade, ripple, slip, pick forward), and split, ripple delete, insert a gap or separate audio in one click.',
+      }
+    zh: { title: '剪辑工具', what: '为轨道时间线选择工具（选择、刀片、波纹、滑移、向前全选），一键分割、波纹删除、插入空隙或分离音频。' }
+    controls: [timeline-tool-*, timeline-action-*]
+    keywords: [blade, 刀片, ripple, 波纹, slip, 滑移]
   - id: timeline-keys
     panel: timeline
     en: { title: 'Keyframes', what: 'Go to the next or previous keyframe, copy, delete, and set the curve into one.' }

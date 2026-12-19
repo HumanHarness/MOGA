@@ -311,6 +311,7 @@ async function load(m: Msg) {
     theme: m.theme,
     tune: m.tune ?? null,
   };
+  held = m.tune?.$look ? { $look: m.tune.$look } : null;
   const got = await source(e, () => gen === loadGen);
   if (!got) return;
   const meta = (await e.ask<Meta>({ op: 'meta' })).answer;
@@ -344,8 +345,12 @@ async function load(m: Msg) {
  * other tune is converted with the composition and loaded again (about a second: the converter runs each time), the
  * frame shown staying until it lands, and tunes that come meanwhile are taken together once it does. */
 let tuning = false;
-async function tune(over: Tune | null) {
+/** What a load holds while values are tuned by hand: the one step of a layer shown alone (`$look`, ops/engine-preview.ts
+ * `lookOnly`), which a tune keeps and only the next load lets go. */
+let held: Tune | null = null;
+async function tune(tuned: Tune | null) {
   if (!shown || !ready || shown.version !== undefined) return;
+  const over = held ? { ...tuned, ...held } : tuned;
   const e = ready;
   shown = { ...shown, tune: over };
   if (tuning) return;
