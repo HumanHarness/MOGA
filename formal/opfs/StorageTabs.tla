@@ -57,7 +57,7 @@
 \* storage refused stays owed, storage-loss.ts due, test/web-local-copy) and
 \* the first start.
 EXTENDS Integers
-CONSTANT Code, Tells, Restart, NoGen
+CONSTANT Code, Tells, Restart, NoGen, Looks
 Tabs == {"a", "b"}
 Files == {"p", "q"}
 Held == [t \in Tabs |-> IF t = "a" THEN {"p"} ELSE {"p", "q"}]
@@ -93,16 +93,23 @@ Edit(t, f) ==
   /\ late' = IF evicted \/ NoGen # "none" THEN [late EXCEPT ![f] = late[f] \cup {t}] ELSE late
   /\ UNCHANGED <<disk, sent, seen, gens, starts, firsts, heard, open, silent, evicted, restarted, left>>
 
+\* a tab with no generation: p gone, or told of a new one
+Stale(t) ==
+  IF Code = "exists" THEN sent = 0
+  ELSE IF Code = "generation" /\ seen[t] = 0 THEN disk["p"] = Gone \/
+         (heard[t] /\ sent # 0 /\ (NoGen = "restart" \/
+           (NoGen = "keep" /\ sent \notin starts) \/
+           (NoGen = "first" /\ sent \notin firsts)))
+  ELSE sent # seen[t]
+
+\* A mirror runs with something to write or when told; Looks (storage-loss.ts
+\* LOOK_EVERY): also every few seconds with nothing to write, when it acts
+\* only on what it finds stale (found kept, it writes nothing and keeps its
+\* generation, or none: storage-loss.ts look).
 Mirror(t) ==
-  /\ open[t] /\ (touched[t] # {} \/ heard[t])
+  /\ open[t] /\ (touched[t] # {} \/ heard[t] \/ (Looks /\ Stale(t)))
   /\ LET none == Code = "generation" /\ seen[t] = 0
-         \* a tab with no generation: p gone, or told of a new one
-         stale == IF Code = "exists" THEN sent = 0
-                  ELSE IF none THEN disk["p"] = Gone \/
-                         (heard[t] /\ sent # 0 /\ (NoGen = "restart" \/
-                           (NoGen = "keep" /\ sent \notin starts) \/
-                           (NoGen = "first" /\ sent \notin firsts)))
-                  ELSE sent # seen[t]
+         stale == Stale(t)
          \* written over another tab's fresh start (store.ts 'restarted')
          over == Code = "generation" /\ stale /\ sent \in starts
          \* nothing agreed with storage is left: this tab's files win

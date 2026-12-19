@@ -37,8 +37,11 @@ check(here, 'OpfsMirror', EXPECT, [
     module: 'StorageLoss',
     expect: {
       // the code (web/src/local-copy.ts): start in memory, say what is not stored, ask before closing, write again what
-      // storage lost, say at the next start what it cleared
+      // storage lost, say at the next start what it cleared; an idle tab looks every few seconds and writes it back
       StorageLoss: 'pass',
+      // before (abce463bb): an idle tab looks only on an edit, the foreground or another tab's word, so storage emptied
+      // under a tab that writes nothing is never written back while it stays open
+      StorageIdle: 'temporal violated',
       // before (ec45ce24c): a tab closed with an edit not yet (or never) stored loses it and nothing said so
       StorageSilent: 'NoSilentLoss violated',
       // before: no room for the tab's folder at the first start, and the tab does not start

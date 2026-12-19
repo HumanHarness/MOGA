@@ -21,6 +21,10 @@
 \* - a mirror (with something to write, or after the tab comes back to the
 \*   foreground: look) that finds the mirror's own file gone writes the whole
 \*   of memory again;
+\* - Looks: an idle tab also looks every few seconds (Look, storage-loss.ts
+\*   LOOK_EVERY), so storage emptied under a tab that writes nothing is
+\*   written back without waiting for an edit or the foreground (WrittenBack).
+\*   Without it (the code before, abce463bb), an idle tab never looks.
 \* - storage found empty at the next start is said, by the page's mark.
 \* Not modelled: the page hears of a pending write by a message from the
 \* engine worker, so a close in the instant between an edit and that message
@@ -29,7 +33,7 @@
 \* TabRecovery.tla Recoverable says a refused edit stays in memory while the
 \* tab is open; it has no Close, Evict or first start, which this adds.
 EXTENDS Integers
-CONSTANT Code, Evicts
+CONSTANT Code, Evicts, Looks
 Files == {"meta", "comp"}
 VARIABLES mem, disk, touched, parked, full, open, told, silent, evicted, started, memOnly, look
 vars == <<mem, disk, touched, parked, full, open, told, silent, evicted, started, memOnly, look>>
@@ -93,6 +97,14 @@ Resume ==
   /\ look' = (look \/ Code = "fixed")
   /\ UNCHANGED <<mem, disk, full, open, told, silent, evicted, started, memOnly>>
 
+\* store.ts mirror with nothing to write: every LOOK_EVERY (storage-loss.ts)
+\* it still reads the mirror's own file, and the Mirror that follows writes
+\* what storage lost
+Look ==
+  /\ Looks /\ open /\ started /\ ~memOnly /\ ~look
+  /\ look' = TRUE
+  /\ UNCHANGED <<mem, disk, touched, parked, full, open, told, silent, evicted, started, memOnly>>
+
 \* the browser reclaims the origin's file system while the tab is open
 Evict ==
   /\ Evicts /\ open /\ ~evicted
@@ -107,8 +119,11 @@ Close ==
   /\ silent' = (silent \/ (started /\ dirty /\ IF Code = "today" THEN TRUE ELSE ~asks /\ ~wholeGone))
   /\ UNCHANGED <<mem, disk, touched, parked, full, told, evicted, started, memOnly, look>>
 
-Next == Mirror \/ Refused \/ Room \/ Resume \/ Evict \/ Close \/ \E f \in Files : Edit(f)
-Spec == Init /\ [][Next]_vars
+Next == Mirror \/ Refused \/ Room \/ Resume \/ Evict \/ Close \/ Look \/ \E f \in Files : Edit(f)
+\* the mirror runs every second (moga.ts) and the look every few seconds: each
+\* happens unless the tab closes or storage fills first; edits, Resume (the
+\* foreground) and the browser are not fair: they may never happen
+Spec == Init /\ [][Next]_vars /\ WF_vars(Mirror) /\ WF_vars(Look)
 
 NoSilentLoss == ~silent
 AlwaysStarts == started
@@ -119,4 +134,11 @@ Recoverable ==
   open => \A f \in Files : disk[f] = mem[f] \/ f \in touched \cup parked \/ (Code = "fixed" /\ disk[f] = -1) \/ memOnly
 \* a parked write is said in the status (cloud_sync_status local: 未保存到本机)
 SaysUnsaved == parked # {} => told
+\* a file storage lost while memory holds it
+lostHere == \E f \in Files : disk[f] = -1 /\ mem[f] # -1
+\* storage emptied under the open tab is written back from memory, even when
+\* the tab writes nothing and stays in the background, unless storage fills
+\* or the tab ends first (then NoSilentLoss and the next start say it); a tab
+\* in memory stores nothing (StartInMemory)
+WrittenBack == (open /\ ~full /\ ~memOnly /\ lostHere) ~> (~open \/ full \/ ~lostHere)
 =============================================================================

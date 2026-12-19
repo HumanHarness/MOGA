@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Local } from '../web/src/local-copy.ts';
-import { removedFolders, SENTINEL, Sentinel, standIns, startAlone, writtenIn } from '../web/src/storage-loss.ts';
+import { LOOK_EVERY, removedFolders, SENTINEL, Sentinel, standIns, startAlone, writtenIn } from '../web/src/storage-loss.ts';
 import { KEPT_KEY, leaveGuard } from '../web/src/leave-guard.ts';
 
 /** A fake OPFS folder: folders and files by name, every entry and byte counted against one quota. */
@@ -200,6 +200,25 @@ test('storage emptied under the open tab: the mirror sees its generation gone, w
   assert.equal(await a.keep(root, 'repair', writer(root)), true, 'a new generation, told to the other tabs');
   assert.notEqual(a.gen, was);
   assert.equal(await a.look(root), 'kept');
+});
+
+test('a tab with nothing to write still looks every LOOK_EVERY, so storage emptied under an idle tab is found', async () => {
+  let { top, root } = await folder();
+  let now = 0;
+  const a = new Sentinel(
+    () => `g${++ids}`,
+    () => now,
+  );
+  await a.keep(root, 'start', writer(root));
+  assert.equal(await a.look(root), 'kept');
+  now += LOOK_EVERY - 1;
+  assert.equal(a.idle(), false, 'not yet: the mirror returns at once');
+  top.empty();
+  root = (await top.getDirectoryHandle('moga', { create: true })) as unknown as FileSystemDirectoryHandle;
+  now += 1;
+  assert.equal(a.idle(), true, 'the idle mirror looks');
+  assert.equal(await a.look(root), 'emptied');
+  assert.equal(a.idle(), false, 'and waits again from that look');
 });
 
 test('a second tab sees an emptied storage the first tab already wrote back: the generation changed', async () => {

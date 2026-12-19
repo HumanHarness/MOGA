@@ -218,7 +218,11 @@ starting, and never writes a fresh project over one it could not read. A write O
 storage) or once parked (any other error). While a change is pending, refused, or made in a tab in memory, the page asks
 before the tab closes (`web/src/leave-guard.ts`); a tab in memory asks only for a change made after its start, not for
 the start's own writes. OPFS emptied under the open tab is written again whole from memory at the next mirror with
-something to write, or when the tab comes back to the foreground (`web/src/storage-loss.ts`): the mirror's own file
+something to write, when the tab comes back to the foreground, or, in a tab that writes nothing, within about five
+seconds. A clear or an eviction tells the tab nothing, so an idle tab's mirror still looks every 5 s (`LOOK_EVERY` in
+`web/src/storage-loss.ts`: one read of a file of a few dozen bytes, never a walk of the folder); without it, an idle tab held
+the only copy until its next edit (`StorageLoss.tla` `WrittenBack`; `StorageIdle` is the code before, abce463bb). How a
+tab finds it emptied (`web/src/storage-loss.ts`): the mirror's own file
 `.moga-kept` holds a random generation, each tab keeps the one it read or wrote, and the file gone or holding another
 generation (another tab wrote its memory back first) is storage emptied; a tab that writes a new generation tells the
 other tabs, which look at once and ask before closing until they have (`formal/opfs/StorageTabs.tla`; a check that the

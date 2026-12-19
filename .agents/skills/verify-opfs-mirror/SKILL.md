@@ -66,8 +66,11 @@ Assumed and not modeled:
 tab, and the tab closing at any point. `StorageLoss.cfg` is the code (`web/src/local-copy.ts`, `web/src/leave-guard.ts`,
 `store.ts` boot and mirror): the tab always starts, a refused write is said (`SaysUnsaved`), what is not in storage is
 in memory and tried again (`Recoverable`), and no close loses a change silently (`NoSilentLoss`: the page asked first, or
-storage holds nothing and the next start says what went). `StorageSilent`, `StorageNoStart`, `StorageEvict` and
-`StorageQuiet` are the code before (ec45ce24c) and must each fail. `StorageTabs.tla` models two open tabs when storage
+storage holds nothing and the next start says what went); with the mirror and the idle tab's look every 5 s (`Look`,
+`LOOK_EVERY`) fair, storage emptied under the open tab is written back even when it writes nothing (`WrittenBack`).
+`StorageSilent`, `StorageNoStart`, `StorageEvict` and `StorageQuiet` are the code before (ec45ce24c) and must each
+fail; `StorageIdle` (no look while idle, abce463bb) must fail `WrittenBack`. In `StorageTabs.tla`, `Looks` lets a tab
+with nothing to write mirror when it would find storage stale. `StorageTabs.tla` models two open tabs when storage
 is emptied, one holding a project the other never read, and a third tab that may start afresh on the emptied storage:
 `StorageTabs.cfg` is the code (`web/src/storage-loss.ts`: a generation in the mirror's own file, told to the other
 tabs, and a new one written over a fresh start) and passes, no close losing a change silently and no edit made since

@@ -33,7 +33,8 @@ const waiting = () => [...touched].some((p) => p.startsWith(ROOT + '/'));
 /** The generation of the mirror's own file this tab knows (storage-loss.ts): read or written at the start, or by the
  * first mirror with room. */
 const sentinel = new Sentinel();
-/** Look for an emptied storage at the next mirror even with nothing to write: the tab came back to the foreground. */
+/** Look for an emptied storage at the next mirror even with nothing to write: the tab came back to the foreground, or
+ * another tab wrote a new generation. */
 let look = false;
 
 // What the operations read from the MOGA repo: the M3 Expressive and video tokens, the style packages,
@@ -416,7 +417,7 @@ const parked = new Set<string>();
 /** A return to the foreground gives failed writes a fresh, bounded retry budget. Read
  * the current contents, so a new edit or deletion while full wins over the old one. */
 export function resumeMirror() {
-  // and whether the browser emptied storage while the tab was away (StorageLoss.tla, Probe)
+  // and whether the browser emptied storage while the tab was away (StorageLoss.tla, Resume)
   look = true;
   for (const p of parked) touched.add(p);
   parked.clear();
@@ -467,7 +468,8 @@ async function mirror(): Promise<void> {
   const order = (ps: string[]) => ps.sort((a, b) => (gone(a) === gone(b) ? (gone(a) ? a.length - b.length : 0) : gone(a) ? -1 : 1));
   let paths = order([...touched].filter((p) => p.startsWith(ROOT + '/')));
   for (const p of paths) touched.delete(p);
-  if (!paths.length && !look) return;
+  // an idle tab still looks every few seconds (storage-loss.ts LOOK_EVERY)
+  if (!paths.length && !look && !sentinel.idle()) return;
   look = false;
   let root: FileSystemDirectoryHandle;
   try {

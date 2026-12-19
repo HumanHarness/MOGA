@@ -19,6 +19,15 @@
 /** The mirror's own file at the top of the tab's folder in browser storage. */
 export const SENTINEL = '.moga-kept';
 
+/** How often a mirror with nothing to write still looks at storage (StorageLoss.tla, Look). Nothing else makes an idle
+ * tab look: a site-data clear or an eviction says nothing to the tab, and its mirror otherwise looks only when it has
+ * something to write, comes back to the foreground, or is told by another tab. So an idle tab holding the only copy
+ * would never write it back, and a reload or a crash then lost it. The look reads one small file (SENTINEL, a few dozen
+ * bytes; for a tab that never wrote one, the start project's moga.json) and never walks the folder, under the lock the
+ * mirror already takes each second (store.ts flush): every 5 s keeps that to a read an idle tab barely notices while
+ * a clear stays unwritten for seconds, not until the next edit. */
+export const LOOK_EVERY = 5000;
+
 /** What a look at storage found: kept as this tab last saw it; emptied (nobody wrote back yet); written back by another
  * tab from its memory (repaired: what it wrote merges as another tab's edits do); or started afresh on it by another
  * tab (restarted: what it wrote is a new tab's empty start, and this tab's own files win over it). */
@@ -47,8 +56,17 @@ export class Sentinel {
   /** The generation this tab read at its start, wrote, or took from another tab; null while it has none. */
   gen: string | null = null;
   private fresh: () => string;
-  constructor(fresh: () => string = () => crypto.randomUUID()) {
+  private now: () => number;
+  constructor(fresh: () => string = () => crypto.randomUUID(), now: () => number = () => performance.now()) {
     this.fresh = fresh;
+    this.now = now;
+  }
+
+  /** When this tab last looked (look). */
+  private lookedAt = 0;
+  /** Whether a mirror with nothing to write is to look anyway: LOOK_EVERY since the last look. */
+  idle(): boolean {
+    return this.now() - this.lookedAt >= LOOK_EVERY;
   }
 
   /** A new generation this tab is to write (its write-back's), which storage refused: the next mirror writes one again,
@@ -70,6 +88,7 @@ export class Sentinel {
    * a fresh start, with nothing agreed, would put its older copies over that tab's edits. A tab with a generation that
    * finds another's first: one merges onto it (repaired), never writes over it (formal/opfs/StorageTabs.tla, Full). */
   async look(root: Dir, known: string[] = []): Promise<Seen> {
+    this.lookedAt = this.now();
     const told = this.heard;
     this.heard = false;
     if (this.gen === null) {
