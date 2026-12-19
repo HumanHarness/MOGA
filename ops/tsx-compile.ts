@@ -51,8 +51,10 @@ export type TsxBox = {
   visible: boolean;
 };
 
-function files(dir: string, rel: string) {
-  const file = path.resolve(dir, rel);
+function files(dir: string, at: string) {
+  const file = path.resolve(dir, at);
+  // a path this computer wrote (path.join, path.relative) has its own separators: backslashes on Windows
+  const rel = at.split(path.sep).join('/');
   if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || !fs.existsSync(file))
     throw coded('composition/missing', { name: path.basename(rel, '.tsx') }, `no TSX composition ${rel}`);
   return sourceFiles(file);

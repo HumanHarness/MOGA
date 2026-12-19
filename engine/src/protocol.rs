@@ -21,9 +21,11 @@
 //!                                              packed (crate::encode::Convert); what the browser's export hands WebCodecs
 //!   { op: "drawList", frame } / { op: "pixelsList", frame }: the same for a display list (engine/display-list.ts)
 //!   { op: "boxes", at, ids: [id] }             → core/preview-boxes.ts `PreviewBox[]`
-//!   { op: "hit", at, x, y }                    → [{ ids: [id, …], alpha }, …]: what is drawn under the point, front
-//!                                              to back, as `shown` leaves it, each with the elements holding it
-//!                                              (innermost first) and how opaque it is there (moga_format::boxes::hit)
+//!   { op: "hit", at, x, y }                    → [{ ids: [id, …], alpha, point? }, …]: what is drawn under the point,
+//!                                              front to back, as `shown` leaves it, each with the elements holding it
+//!                                              (innermost first), how opaque it is there and, when the camera filming
+//!                                              sees it, the point of it there in that camera's space, [x, y, z]
+//!                                              (moga_format::boxes::hit)
 //!   { op: "values", at, wants: [{ id, attr }] } → [value or null, …], in the order asked
 //!   { op: "clip", src, times: [s, …], end }  → {}: a video clip the host decodes itself (the web's WebCodecs driver),
 //!                                              with each frame's time in presentation order (media::Media::feed)
@@ -213,6 +215,8 @@ pub enum Request {
     PixelsList {
         frame: Frame,
     },
+    /// Where the elements named are drawn at `at` (`boxes.rs` PreviewBox); one in depth also says how it is seen and
+    /// moved (`depth`, for the preview's axis handles).
     Boxes {
         at: At,
         ids: Vec<String>,
@@ -454,6 +458,17 @@ fn pixels(
 }
 
 impl Session {
+    /// The fingerprint of what later frames draw ([`crate::changed::Fingerprint`]): the composition loaded, with
+    /// what solo and hide leave out. None with no composition.
+    pub fn fingerprint(&self) -> Option<crate::changed::Fingerprint> {
+        let comp = self.comp.as_ref()?;
+        Some(crate::changed::Fingerprint::of(
+            comp,
+            &self.solo,
+            &self.hidden,
+        ))
+    }
+
     pub fn new(device_fonts: bool) -> Self {
         let mut painter = Painter::new(device_fonts);
         // pictures and clips: natively opened from the working folder; on the web asked of the host (`wants`)
@@ -1016,7 +1031,7 @@ pub async fn planes(
 }
 
 /// Textures copied into one buffer to read back, each at rows padded to 256 bytes as wgpu copies them.
-struct Copy {
+pub(crate) struct Copy {
     buffer: wgpu::Buffer,
     /// each texture's offset in the buffer, its padded and packed row bytes, and its height
     parts: Vec<(u64, u32, u32, u32)>,
@@ -1024,7 +1039,7 @@ struct Copy {
 
 impl Copy {
     /// Records the copies of `textures` (each with its bytes a pixel) on `enc`.
-    fn new(
+    pub(crate) fn new(
         device: &wgpu::Device,
         enc: &mut wgpu::CommandEncoder,
         textures: &[(&wgpu::Texture, u32)],
@@ -1065,7 +1080,7 @@ impl Copy {
     }
 
     /// The copies, once submitted, mapped and packed one after another, rows without padding.
-    async fn take(self, device: &wgpu::Device) -> Result<Vec<u8>, String> {
+    pub(crate) async fn take(self, device: &wgpu::Device) -> Result<Vec<u8>, String> {
         let (tx, rx) = futures_channel::oneshot::channel();
         self.buffer
             .slice(..)

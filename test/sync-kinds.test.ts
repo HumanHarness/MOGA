@@ -93,3 +93,16 @@ test('only source package paths and project files can travel, never private or t
   ])
     assert.ok(!syncedNow(f) && !syncedBytes(f), f);
 });
+
+test("a chat ask's result kept aside on its home (.moga/) never leaves the computer: not live, not in a cloud save", async () => {
+  const { leftOut, manifestOf } = await import('../ops/cloud.ts');
+  const rel = '.moga/fenced/ask-1/chats/c1.json';
+  assert.equal(syncKind(rel)?.when, 'local', rel);
+  assert.ok(!syncedNow(rel) && !syncedBytes(rel), rel);
+  assert.equal(leftOut(rel), true, 'an upload leaves it out');
+  assert.equal(leftOut('.moga', true), true, 'and its folder');
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, '.moga/fenced/ask-1/chats'), { recursive: true });
+  fs.writeFileSync(path.join(dir, rel), '{}');
+  assert.equal(manifestOf(dir, 'kept-aside').manifest.files[rel], undefined, 'a private save leaves it out');
+});

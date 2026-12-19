@@ -88,7 +88,7 @@ buffer then holds the frame in place of its pixels, which go back to the decoder
 is held once (#1822: staged alongside its pixels, it had cost 300–600 MB more on BEAR-PC); a frame drawn again after its
 texture was let go is copied from it again, and the CPU, which never reads a preview frame, reads it back from the GPU.
 The buffer is mapped again once the picture is dropped and the GPU has read it. The buffers are bounded by the read-ahead
-budget (`AHEAD_BYTES`); a frame past it keeps its pixels and is uploaded from them as before. A decoder that packs its frames row by row
+budget (the memory ledger's, below); a frame past it keeps its pixels and is uploaded from them as before. A decoder that packs its frames row by row
 (craft's ProRes and DNx, libav's NV12 and 4:2:0 frames) packs them straight into such a buffer (`staging::pack`), one
 pass over the frame instead of a pack and a copy: 4K ProRes HQ from 39.5 to 34.2 ms a frame decoded, packed and staged
 on a 4-core Linux container (#1822).
@@ -165,8 +165,14 @@ requested picture and trims in presentation order. Seeking straight to a B-frame
 the following keyframe instead and shift the rest of that run by one.
 
 Readers unused for two draws expire outside the preroll window. Their workers finish off the drawing thread and
-release their hardware sessions and buffer pools. Live read-ahead shares a 1 GiB target among up to 16 readers,
-excluding the picture on screen, pinned cuts and decoder-owned buffers. The player samples the next three half-second
+release their hardware sessions and buffer pools. Every frame a reader decodes is counted in the process's memory
+ledger (`crate::memory`, #2091) at its decoded size, wherever it lives, until the last hold on it goes, under the
+`ahead` priority class (`docs/decisions/resources.md`). Live read-ahead shares the ledger's budget (1 GiB until the
+device's memory account hands the preview its share, #2102) among up to 16 readers, a reader's share less the frame
+it shows; pinned cuts come on top. Before a reader asks for frames the budget cannot hold, it lets go of the frames it
+holds that it is not about to ask for: a jump back used to leave the frames read ahead of where it left until the
+playhead passed them again (a peak of 32 against 20 bytes in `a_preview_holds_no_more_than_its_ledger_allows`).
+`moga-play` reports the ledger's peak (`memoryPeak`). The player samples the next three half-second
 intervals so that opening a file, scanning its timestamps and seeking can span more than one short shot. Windows
 and Linux allow one overlapping hardware session per interval. When all are occupied, the next sample retries
 after outgoing readers have had a chance to return their sessions. The DOM stage keys WebCodecs readers by element,
@@ -210,6 +216,78 @@ decoded into buffers kept for reuse (`Pool`: a picture gives its buffer back whe
 saves the page faults of 33 MB of fresh memory a frame (about 14 % of a decode on an x86 container, but only 0.1–0.3 ms of a 31 ms 4K decode on the Mac mini). `moga-play --baked frames.txt` plays
 them so, and `--report` writes a line a frame: the frame due, the frame shown, sampling and encoding time, and the
 decode average. The decode itself is tuned by the live-or-bake work on `moga-baked`, its bench. A frame the playhead waits on (a seek, a clip's first frame, a frame blocked on in an export) is marked urgent in the reader's queue, and the worker that takes it calls `Decoder::urgent`, which for a MOG2 baked frame spreads its 8 chunks over the machine's threads (4K in about 6 ms on the Mac mini against 34 ms on one); frames read ahead in order stay one a worker, so steady playback does not oversubscribe.
+
+<a id="frame-cache"></a>
+**Whole frames kept in memory (#2094).** A stretch played once plays again at the film's rate: the Studio's native
+stage and `moga-play --frame-cache` draw each frame through `FrameCache` (`engine/src/frame_cache.rs`). A frame is
+found first by its place (the composition as it stands, the film frame, the view's size and where the frame sits in
+it), with nothing sampled, hashed or painted. The composition as it stands is its identity (`changed::Fingerprint`:
+its description hashed once an edit, with solo and hide, the caches it fills as it draws left out and its maps read in
+order), which the stage hands the cache after a load, a tune or a solo or hide (`FrameCache::set_edit`). Another identity
+puts the places found by and finds those of that identity, so an undo (which compiles the source again into the same
+composition) or a solo turned off finds every frame it had at once: counting edits instead forgot them all, and a
+played stretch had to be drawn again after each undo. The places of the last 32 identities are kept. An edit also
+carries over the places of every film frame it did not change (`Fingerprint::changed`): the fingerprint hashes each
+element at the top of the composition apart, with the seconds it is drawn in (its fixed `start` and `duration`, as
+`Node::drawn` bounds it) and the names it mentions, and two fingerprints give the frames of each element that differs,
+before and after, and of each element that names one of them, until no more do, widened by three frames each side (rounding, and a motion blur open up to 720°). An element
+whose own keyed values alone changed draws differently only over the segments that read a key that differs: a
+segment reads the keys at its ends, a smooth or bezier one the keys either side of those too (automatic handles), and
+a spring past the last key the one before it. What applies to every frame (size, rate, colours, component inputs,
+solo), elements put in another order or a camera changes them all. On BEAR-PC, moving the middle of three keys of an
+element drawn the whole 120 frames drew all 120 again, 60 of them exactly as before; now those 60 come from the cache. Playing keeps frames by their place alone, so before this an edit to
+one clip of a track composition drew the whole film again, every other clip's frames included (0 of the frames
+outside the edit found again, BEAR-PC). A test edits each number of the fixtures in turn and checks every frame
+outside those an edit changed draws exactly as before it (`changed::tests`). Else it is found by its content (`content_key`: the frame
+laid out, serialized straight into XXH3-128 with numbers as their bits, the engine's version, the working space and the
+server's stamp for the project's files, `/api/baked-stamp`, fetched with each load; a different stamp lets every frame
+go). Hashing a frame through its `Debug` text, as the web bake's `frame_key` does, took 155 ms on 56,320 stars against
+30 ms to sample it on BEAR-PC, and made such a composition 3.5 times slower with the cache on; serialized it still
+took 65 ms there, against 46 ms to draw the whole frame, so playing keeps frames under their place alone
+(`place_key`) and only a paused frame is hashed for its content. A hold keeps its content key, so it is kept once;
+after an edit a frame it did not change is found again by its content. A frame found
+is copied into the view, texel for texel; one not found is painted into a texture of the view's size and format,
+copied into the view, and kept only when it was drawn whole (`painted_whole`: nothing missing, every clip at its own
+frame; every page at its time). Kept frames live on the GPU (no read back, so a hit costs one full-view copy) and are
+charged to the memory ledger as `later`, up to an eighth short of its budget (`HEADROOM`: readers count what the cache
+holds as room and take it before the cache gives it back, which took a full cache 56–64 MiB past 1 GiB). Each frame
+the cache gives back whatever the ledger holds past that (`give_way`), so the readers find their headroom again by the
+next draw: frames from before the latest edit first, then the one shown last, since a looping play shows next what it
+showed longest ago (giving back the least recently shown let each frame go just before it came round, and a film's
+second round found almost none of the first's). A frame that will not be kept (not whole, or no room) is drawn
+straight into the view: through the cache's texture, each miss of 16 tracks of 4K cost about 4 ms more. A frame shown from the cache in a real-time preview still tells its clips
+where the film is (`Painter::follow_clips`, no painting): otherwise a stretch shown from the cache left each reader
+where it began, and on 16 tracks of 4K every clip of the frame after it waited on a seek at once (300–460 frames drawn
+without their clips' own, BEAR-PC). An exact preview does not tell them, since it would wait for frames the cached
+frame already shows. Once full it keeps what it has
+rather than let a new frame push out an older one: a looping play longer than the cache otherwise let each frame go
+just before it came round again, and on 4K, where 1 GiB holds about 31 frames, the second round found none. Frames
+last shown before the latest edit, or of another view size, make room for new ones. Each reader sets four frames' room
+aside in the ledger once it knows a frame's size (`Ledger::set_aside`): the frame it waits on first, the one it shows,
+and the two the last draws hold beside that one (`HELD_BY_DRAWS`, the largest part held past the budget on 16 tracks of
+4K). Setting aside three, without the one shown, left every reader holding a frame it had no room for: the frame it
+waits on went past the budget each time (`formal/play-ledger`, NoShown). That was not what took 16 tracks of 4K 2–5 %
+past 1 GiB, though: four or five frames set aside peaked the same. A frame still decoding as a looping play went round
+came back after `Reader::enter` let the rest of that run go, and stayed held, far past the clock, until the clock got
+there: 11 such frames at the peak (about 130 MiB). `Reader::live` now lets go of any frame held past what it reads
+from there (`FORWARD` past the clock or the decoder's run), and the peak stayed at 878–957 MiB in eight runs (BEAR-PC).
+The frame it waits on goes there, and
+every other frame, a coming cut's included, waits for room beside every reader's. Letting each reader take that
+frame, and a cut's pinned frames, past a full budget instead took 16 readers of 4K 4–30 % past it, more the slower
+they decoded, and 50–90 % with the cache on as a looping play came round. Kept frames are counted in the same ledger as decoded
+frames although a discrete GPU holds them in its own memory, until the GPU has a ledger of its own (#2104). Exports
+never make one. A full cache helps only the stretch it holds; longer stretches need the disk tier under
+`out/baked/engine/` (#2095).
+
+Two models check this design with TLC. `formal/play-clock` plays a film exact and in real time against a clock, with
+edits and undos between draws: a frame shown from the cache is the frame as it would draw now, a draw is kept under the
+key it started with, and an exact play never skips a frame, which it did when a frame shown from the cache was
+forgotten as the frame drawn last (fixed in 88b2bddc). `formal/play-ledger` starts and stops readers, asks for frames
+ahead, shows them and admits whole frames to the cache: a reader holds no more than it set room aside for, a frame
+asked for ahead leaves room for every reader's aside, and whatever the cache holds past its limit it gives back. What
+goes past the budget is then only a frame a reader waits on, which it asks for whatever the budget holds: a reader
+starting into a full ledger takes it past by at most its aside, until the readers before it show what they read ahead.
+The cache's spare textures and pages are not in the ledger yet.
 
 ## 4. Export: the engine draws, the platform's hardware encoder writes
 

@@ -23,6 +23,7 @@ import { held } from './held-param';
 import { holdTsx, setTsx, tsxHeld, type TsxValueAt } from './held-tsx';
 import { viewOnlyNow } from './read-only';
 import { tsxOpen } from './tsx-open';
+import { frameOwner, inThisWindow } from './frame-owner';
 
 /** What the field holds, for the composition (`path`) it was opened on. */
 type Editing = { path: string; box: Region } & ({ at: TsxValueAt; text: string } | { why: 'expression' | 'component' });
@@ -92,6 +93,9 @@ export function editTextAt(answer: Picked, target: { layer: string; box: Region 
   const words = text.stops ? String(at.read(sourceOf({ kind: 'keys', stops: text.stops, numeric: false }))) : text.text;
   finishTextEdit();
   textEdit.set({ path: open.path, at, box: target.box, text: words });
+  // the field is the frame's until it closes: a camera pan or wheel, a press, another composition to the front
+  // finishes it first, so its words are written before anything else is (frame-gesture.ts, formal/frame-gesture)
+  frameOwner().field(inThisWindow((how) => (how === 'commit' ? finishTextEdit() : cancelTextEdit())));
   return true;
 }
 
@@ -101,6 +105,7 @@ export function editTextAt(answer: Picked, target: { layer: string; box: Region 
 export function finishTextEdit() {
   const e = untracked(textEdit);
   if (!e) return;
+  frameOwner().fieldDone();
   if (e.path !== untracked(tsxOpen)?.path) return cancelTextEdit();
   textEdit.set(null);
   if ('at' in e) void setTsx(e.at, e.text);
@@ -110,6 +115,7 @@ export function finishTextEdit() {
 export function cancelTextEdit() {
   const e = untracked(textEdit);
   if (!e) return;
+  frameOwner().fieldDone();
   textEdit.set(null);
   if ('at' in e) held().cancel(tsxHeld(e.at).key);
 }

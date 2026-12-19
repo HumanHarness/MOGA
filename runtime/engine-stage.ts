@@ -12,7 +12,7 @@ import { comparisonSound } from './compare-sound.ts';
 import { engineMixer } from './engine-sound.ts';
 import { onFrame, picks, type Box, type Outline } from './region.ts';
 import { nearestOver } from '../core/near.ts';
-import { pickAnswer, type Under } from '../core/pick-under.ts';
+import { pickAnswer, pointUnder, type Under } from '../core/pick-under.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
 import { colourChanges, configChange, workingChange, type ColourBundle } from './engine-colours.ts';
 import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
@@ -405,6 +405,11 @@ async function handle(m: Msg) {
       m.picked ?? [],
     );
     return reply({ type: 'pick', hover: !!m.hover, seq: m.seq, ...picked });
+  }
+  if (m.type === 'point' && typeof m.x === 'number' && typeof m.y === 'number') {
+    // where the scene under the point stands in the filming camera's space, by the hit a click picks by
+    const hit = (await e.ask<Under[]>({ op: 'hit', at: at(typeof m.t === 'number' ? m.t : t), x: m.x, y: m.y })).answer;
+    return reply({ type: 'point', seq: m.seq, point: pointUnder(hit) });
   }
   if (m.type === 'hit' && m.region) {
     const r = m.region;

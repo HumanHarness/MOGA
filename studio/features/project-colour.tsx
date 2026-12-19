@@ -13,6 +13,7 @@ import { Picker } from '../ui/select';
 import { here, scoped } from '../scope';
 import { pickConfigInBrowser, pickFolder } from './folder';
 import { Labeled } from './account';
+import { heardProjectColour } from './media-colour';
 import { showColourViews } from './monitor-view';
 
 const colour = scoped<ProjectColour | null>(null);
@@ -36,7 +37,11 @@ async function act(call: () => Answer, w = here()) {
   const next = call();
   try {
     const c = await next;
-    if (current()) w.run(() => colour.set(c));
+    if (current())
+      w.run(() => {
+        colour.set(c);
+        heardProjectColour(c);
+      });
     // the views change with the config and working space; the preview's monitor view follows at once
     if (current()) void readViews(w);
   } catch (e) {

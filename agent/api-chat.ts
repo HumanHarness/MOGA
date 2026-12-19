@@ -223,9 +223,13 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
           name = rec(input).name;
           input = rec(input).input ?? {};
         }
-        const r: { ok: boolean; text: string; images?: Image[] } = set.has(name)
-          ? await tools.call(name, set.input(name, input)).catch((e: Error) => ({ ok: false, text: e.message }))
-          : { ok: false, text: await explain([name]) };
+        // a turn running another device's ask: its room says first that the ask still holds (turn.ts gate)
+        const barred = set.has(name) ? await i.gate?.(name) : null;
+        const r: { ok: boolean; text: string; images?: Image[] } = barred
+          ? { ok: false, text: barred }
+          : set.has(name)
+            ? await tools.call(name, set.input(name, input)).catch((e: Error) => ({ ok: false, text: e.message }))
+            : { ok: false, text: await explain([name]) };
         // a call through run with the wrong input learns the input from its answer, instead of a load_tools step
         if (viaRun && !r.ok && !set.remoteLoad && set.has(name)) r.text += `\n\n${set.load([name])}`;
         const kept = keptResult(name, r.ok, r.text);

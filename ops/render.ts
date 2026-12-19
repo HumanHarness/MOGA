@@ -26,7 +26,7 @@ import { contactSheet, type Still } from './sheet.ts';
 export { contactSheet, lookSheet, type Still } from './sheet.ts';
 import { mixSounds } from './sound-mix.ts';
 import { ENCODE_DEFAULTS, encodeArgs, frameCrop, pixelFormat, rateArg, type Crop, type Encode } from './encode.ts';
-import { checkGrading, launchChromium } from './chromium.ts';
+import { checkGrading, launchChromium, letGo } from './chromium.ts';
 import { drained, JobRunner, leasePages, RenderError, roomFor, within, type Progress } from './render-jobs.ts';
 import { frameKeys } from './frame-keys.ts';
 import { frameCache, frameCacheDir } from './cache-store.ts';
@@ -674,7 +674,7 @@ export class Renderer extends JobRunner {
     this.warm.clear();
     this.detachProxies();
     await this.stopJobs();
-    if (this.launched) await this.launched.close();
+    if (this.launched) await letGo(this.launched);
     if (this.server) {
       this.server.closeAllConnections(); // keep-alive sockets would hold the process open
       this.server.close();

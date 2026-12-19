@@ -2,7 +2,8 @@
 // to draw without the file, and the previews the Hub keeps beside a package: a picture's or a video's cover, a video's
 // strip of frames to scrub on hover, and a short sound to hear before importing. Read by ops/media-read.ts (ffmpeg on
 // the desktop, the browser's own decoders on the web); nothing here is in a package's content hash.
-import { configSpaceOf, lookOf } from './input-look.ts';
+import { lookOf } from './input-look.ts';
+import { configSpaceOf } from '../core/colour-interpretations.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describedRef, descriptionOf } from './descriptions.ts';

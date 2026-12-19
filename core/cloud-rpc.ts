@@ -95,6 +95,9 @@ export type LiveSyncStatus = {
   rev: number;
   joining?: true;
   dropped?: number;
+  /** files held on this copy, not sent until they are whole again: one that does not parse, or empty where it was not */
+  held?: string[];
+  heldWhy?: Record<string, 'parse' | 'empty'>;
   uploading?: { file: string; done: number; total: number };
   incoming?: Record<string, { done: number; total: number; name?: string }>;
   fetching?: Record<string, { done: number; total: number }>;

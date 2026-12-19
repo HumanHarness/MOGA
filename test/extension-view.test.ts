@@ -76,9 +76,11 @@ test('its code asks nothing before it shows, then what was accepted, in the comp
   assert.equal((await event(ctx, session, 1, 'ready')).show, true);
   const { value } = await call(ctx, session, 1, 'read_tsx', { path: FILE });
   assert.equal((value as { text: string }).text, before);
-  await call(ctx, session, 1, 'set_tsx_attrs', { path: FILE, sets: [{ element: 'badge', attr: 'fill', value: '"#ff0000"' }] });
-  assert.match(source(ctx), /fill="#ff0000"/, 'a view binds nothing, so any attribute may be written');
+  await call(ctx, session, 1, 'set_tsx_attrs', { path: FILE, sets: [{ element: 'badge', attr: 'opacity', value: '{0.25}' }] });
+  assert.match(source(ctx), /opacity={0.25}/, 'a view binds nothing, so any attribute the element takes may be written');
   await runOperation('undo', {}, ctx);
+  assert.equal(source(ctx), before);
+  await assert.rejects(call(ctx, session, 1, 'set_tsx_attrs', { path: FILE, sets: [{ element: 'badge', attr: 'fill', value: '"#ff0000"' }] }), /has no `fill`/);
   assert.equal(source(ctx), before);
   for (const [op, input] of [
     ['performance_keys', {}],

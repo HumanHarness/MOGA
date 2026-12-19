@@ -37,6 +37,7 @@ _Accepted for what exists; the rest is §4._
 | `turns`  | `engine/src/media/ahead.rs`  | a turn to decode a frame, most pressing first (`Turns`), as many as the computer has cores                      |
 | `places` | `engine/src/media/places.rs` | a clip's place on the hardware decoder, from video memory and the decoder's busy share                          |
 | `cores`  | `engine/src/media/cpu.rs`    | threads below the drawing thread and kept off efficiency cores, and the decoding pool                           |
+| `ledger` | `engine/src/memory.rs`       | memory the engine's preview holds to play, by class, within the preview's share (#2091)                         |
 
 ## 3. The lint
 
@@ -96,6 +97,20 @@ down rather than stopping it.
 
 Any process may write a holding in that format: the Studio's native process says what the preview holds once the
 engine keeps a ledger (#2091), and so joins the same budget.
+
+### Borrowing by class
+
+<a id="borrowing"></a>
+_Accepted._
+
+Work beside drawing borrows with `holdMemory(gib, { class, giveBack })` (`ops/memory-lease.ts`). When the pool cannot
+hold a borrowing, holdings of a lower class that said how to give back are asked to (`giveBack`, once each, the lowest
+class and the largest first); the borrowing is refused this time and tries again later. A `now` borrowing, what a
+person's hand waits on (an extension panel opening), is granted from a small reserve past the pool (`NOW_RESERVE_GIB`,
+0.25 GiB) rather than refused. A process borrows for the children it starts (an extension's guest process, ffmpeg, the
+speech process): their memory is its holding in the device ledger, so no child writes one of its own. Asking another
+process to give back is not built: each process shares the device budget through what it holds (§5), and gives back
+within itself.
 
 ## 6. What is left
 

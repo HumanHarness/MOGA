@@ -8,6 +8,7 @@ import path from 'node:path';
 import { colourRefusal } from '../ops/encode.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
+import { engineBinary } from '../ops/engine-render.ts';
 
 /** The elements of a converted composition with this id, in the order written (attributes as their sources). */
 const elements = (tsx: string, id: string): TsxEl[] => {
@@ -417,7 +418,7 @@ test('a composition with <Html> layers, at any depth, is drawn with its pages; o
   assert.deepEqual(pageCacheArgs('/p'), ['--page-cache', path.join('/p', 'out', 'baked', 'pages'), '--page-cache-budget', String(2 ** 30)]);
 });
 
-const gpu = process.env.MOGA_GPU ?? path.join(import.meta.dirname, '../engine/target/release/moga-gpu');
+const gpu = engineBinary();
 /** One pixel of a picture or a video's first frame, as RGB. */
 const pixel = async (file: string, x: number, y: number) => {
   const { spawnSync } = await import('node:child_process');
