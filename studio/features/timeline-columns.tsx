@@ -1,7 +1,7 @@
 // Which switch columns the timeline's row headers show (#1827), picked one by one in the bottom bar: a button for the
 // columns at the left of the row (visible, solo, lock, sound, a track's sync) and one for those at its right (3D,
-// motion blur, parent); each opens a list to tick the columns to show. By default only visible and sound show, as most
-// people use no other: the rest are a tick away. Kept on this device.
+// motion blur, parent); each opens a list to tick the columns to show. A layer composition shows visible and sound by
+// default, a track composition every track switch; each kind keeps its own picks, on this device.
 // Design: docs/decisions/timeline.md §7.8, §7.12.
 import { signal, Storage, Text, View } from 'nsh';
 import { Button as Press, Popover } from 'nsh/base';
@@ -14,28 +14,39 @@ import { rows } from './timeline-rows';
 
 export type Column = 'off' | 'solo' | 'locked' | 'muted' | 'sync' | 'depth' | 'blur' | 'parent';
 
-const KEY = 'moga.timeline.columns';
-/** What shows until the person picks: visible and sound, and a track's sync (it decides what a ripple moves). */
-const DEFAULT: Record<Column, boolean> = { off: true, solo: false, locked: false, muted: true, sync: true, depth: false, blur: false, parent: false };
+/** What shows until the person picks, kept apart for each kind of composition: a layer composition shows visible and
+ * sound (After Effects' default, as most people use no other); a track composition every track switch, always in
+ * view as Resolve and Premiere have them (lock, visible, solo, mute, sync), since an editor reaches for them all. */
+const KINDS = {
+  layers: { key: 'moga.timeline.columns', start: { off: true, solo: false, locked: false, muted: true, sync: true, depth: false, blur: false, parent: false } },
+  tracks: {
+    key: 'moga.timeline.columns.tracks',
+    start: { off: true, solo: true, locked: true, muted: true, sync: true, depth: false, blur: false, parent: false },
+  },
+} satisfies Record<string, { key: string; start: Record<Column, boolean> }>;
+type Kind = keyof typeof KINDS;
 
-const picked = signal<Record<Column, boolean>>(DEFAULT);
-void Storage.getItem(KEY)
-  .then((v) => {
-    if (!v) return;
-    const kept = JSON.parse(v) as Partial<Record<Column, unknown>>;
-    picked.set({ ...DEFAULT, ...Object.fromEntries(Object.entries(kept).filter((e) => typeof e[1] === 'boolean')) });
-  })
-  .catch(() => {
-    /* a broken entry: the defaults */
-  });
+const picked = { layers: signal<Record<Column, boolean>>(KINDS.layers.start), tracks: signal<Record<Column, boolean>>(KINDS.tracks.start) };
+for (const kind of Object.keys(KINDS) as Kind[])
+  void Storage.getItem(KINDS[kind].key)
+    .then((v) => {
+      if (!v) return;
+      const kept = JSON.parse(v) as Partial<Record<Column, unknown>>;
+      picked[kind].set({ ...KINDS[kind].start, ...Object.fromEntries(Object.entries(kept).filter((e) => typeof e[1] === 'boolean')) });
+    })
+    .catch(() => {
+      /* a broken entry: the defaults */
+    });
 
-/** Whether column `k` shows. */
-export const columnShown = (k: Column) => picked()[k];
-/** Shows or hides column `k`, on this device. */
+const kindNow = (): Kind => (rows()?.layout === 'tracks' ? 'tracks' : 'layers');
+/** Whether column `k` shows, on the kind of composition the timeline shows. */
+export const columnShown = (k: Column) => picked[kindNow()]()[k];
+/** Shows or hides column `k` on this kind of composition, on this device. */
 export function showColumn(k: Column, on: boolean) {
-  const next = { ...picked(), [k]: on };
-  picked.set(next);
-  void Storage.setItem(KEY, JSON.stringify(next));
+  const kind = kindNow();
+  const next = { ...picked[kind](), [k]: on };
+  picked[kind].set(next);
+  void Storage.setItem(KINDS[kind].key, JSON.stringify(next));
 }
 
 /** A column as the lists name it: its switch's icon and its name. */

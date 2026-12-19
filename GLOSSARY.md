@@ -22,7 +22,7 @@ A video with its own size, frame rate, length and elements, written as one TSX f
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
 
 **Nesting elements** (预合成):
-Moving elements of a composition into a new composition and putting a composition element that shows it in their place, so every frame draws as before and the animation, made once, can be nested elsewhere (`nest_elements`). After Effects calls it Pre-compose.
+Moving elements of a composition into a new composition and putting a composition element that shows it in their place, so every frame draws as before and the animation, made once, can be nested elsewhere (`nest_elements`). After Effects calls it Pre-compose. In a track composition the same operation nests clips (嵌套为轨道合成): the picked clips, from one track or several, move into a new track composition on tracks of their own track's id, and one clip of it takes their place, as Resolve's compound clip and Premiere's nest.
 _Avoid_: precomp (the result is a composition), grouping
 
 **Composition instance**:
@@ -165,6 +165,10 @@ _Avoid_: media bundle, asset pack, stock pack, sound pack (in code; 音效包 in
 **Source package**:
 A package of components written in the engine's format (`.tsx`, with what they read), kept whole in a project's `packages/<name>/`, recorded in `moga.json` `packages` under its name and imported by name from a composition (`import Card from '@moga/callouts/arrow-note.tsx'`). MOGA 1.0's official packs are source packages; their 0.x bundles stay for projects the stage still draws.
 _Avoid_: TSX pack, engine pack, library (a source package is a pinned copy, never fetched again)
+
+**Layer package** (图层包; 图层 or 片段 in the Marketplace):
+A source package holding one layer as it was made: its nodes, its length and keyframes, the layers it reads (a parent, a mask, a control) and the pictures, colour looks, video and sound it uses. Placing it puts that layer into a composition at a time, playing as it did where it was made. What the Marketplace shares in place of 0.x components ([decision](docs/decisions/hub.md#shared-layers)).
+_Avoid_: component (for a shared layer), clip package, layer preset (a preset is a layer's nodes without its placement or time)
 
 **Item**:
 One thing a bundle holds, listed on the Hub on its own and imported alone; it carries its bundle's license, and the bundle's tokens it uses come with it.

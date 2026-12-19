@@ -1,4 +1,4 @@
-// A source package's covers (preview/light.png and preview/dark.png), drawn by the engine: each component of the folder
+// A source package's covers (preview/light.png and preview/dark.png) and each of its layers' own, drawn by the engine: each component of the folder
 // at its defaults, centred in a 1080p frame, sampled every half second over four seconds; the cover is the frame of the
 // component that shows the most (the most edges: words, outlines, shapes), drawn again in the light and the dark
 // theme. Needs the engine built (engine/target/release/moga-gpu: `cargo build --release` in engine/).
@@ -50,28 +50,38 @@ function shown(file: string): number {
   return n / all;
 }
 
-/** The covers of the components in `folder` (each <name>.tsx at its top), as PNG bytes by theme file name. */
-export function sourceCovers(folder: string, components: string[]): Record<string, Uint8Array> {
+/** The covers of the components in `folder` (each <name>.tsx at its top), as PNG bytes by theme file name: the package's
+ * (`pack`, the frame of the component that shows the most) and each component's own (`layers`: its frame that shows
+ * the most), which the Marketplace shows on that layer's card. */
+export function layerCovers(folder: string, components: string[]): { pack: Record<string, Uint8Array>; layers: Record<string, Record<string, Uint8Array>> } {
   if (!fs.existsSync(BIN)) throw new Error(`${path.relative(REPO, BIN)} is not built: run cargo build --release in engine/ first`);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-covers-'));
   fs.cpSync(folder, path.join(dir, 'pack'), { recursive: true });
   const frames = Array.from({ length: SECONDS * 2 - 1 }, (_, i) => (i + 1) * (FPS / 2));
-  let best = { score: -1, component: components[0]!, frame: frames[0]! };
+  const best = new Map<string, { score: number; frame: number }>();
   for (const c of components) {
     const files = draw(dir, c, 'light', frames, path.join(dir, `scan-${c}`));
     files.forEach((f, i) => {
       const score = shown(f);
-      if (score > best.score) best = { score, component: c, frame: frames[i]! };
+      if (score > (best.get(c)?.score ?? -1)) best.set(c, { score, frame: frames[i]! });
     });
   }
-  const out: Record<string, Uint8Array> = {};
-  for (const theme of ['light', 'dark'] as const) {
-    const [file] = draw(dir, best.component, theme, [best.frame], path.join(dir, `cover-${theme}`));
-    out[`${theme}.png`] = new Uint8Array(fs.readFileSync(file!));
+  const layers: Record<string, Record<string, Uint8Array>> = {};
+  for (const c of components) {
+    const at = best.get(c) ?? { score: 0, frame: frames[0]! };
+    layers[c] = {};
+    for (const theme of ['light', 'dark'] as const) {
+      const [file] = draw(dir, c, theme, [at.frame], path.join(dir, `cover-${c}-${theme}`));
+      layers[c][`${theme}.png`] = new Uint8Array(fs.readFileSync(file!));
+    }
   }
+  const top = [...best.entries()].sort((a, b) => b[1].score - a[1].score)[0]?.[0] ?? components[0]!;
   fs.rmSync(dir, { recursive: true, force: true });
-  return out;
+  return { pack: layers[top] ?? {}, layers };
 }
+
+/** The package's covers alone (layerCovers' pack). */
+export const sourceCovers = (folder: string, components: string[]) => layerCovers(folder, components).pack;
 
 if (import.meta.filename === process.argv[1]) {
   const folder = path.resolve(process.argv[2] ?? '');

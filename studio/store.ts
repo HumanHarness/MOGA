@@ -445,7 +445,6 @@ export function closeTabsWhere(gone: (t: Tab) => boolean) {
 export const closeOtherTabs = (i: number) => closeTabs((j) => j === i, i);
 /** Closes the tabs to the right of tab `i`. */
 export const closeTabsRight = (i: number) => closeTabs((j) => j <= i, i);
-export const openComposition = (name: string) => openTab({ kind: 'composition', name });
 
 // ---- time
 export const playhead = scoped(0);
