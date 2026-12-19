@@ -122,6 +122,8 @@ pub struct Comp {
     /// standard library paths, keyed by their element and parameter values (not by any text), so a thousand stars of
     /// three sizes are built three times
     pub paths: PathCache,
+    /// the Studio's viewpoint (#1769): drawn from it in place of the composition's own cameras; none for a render
+    pub viewpoint: Option<Viewpoint>,
 }
 
 /// An element's parameters by name. Read many times a frame (every element, every parameter), so hashed with FxHash's
@@ -557,6 +559,8 @@ mod particle_forces;
 mod particle_limit;
 mod repeat;
 mod text_marks;
+mod viewpoint;
+pub use viewpoint::{CameraPoses, Pose, Poses, Viewpoint};
 
 impl Compiler<'_, '_> {
     /// A `<Draw>` or `<Output>`: its id and the nodes its `in` names, `ref("id")` each.
@@ -5867,6 +5871,7 @@ impl Compiler<'_, '_> {
             instance_inputs: std::mem::take(&mut self.instance_inputs),
             nested: std::mem::take(&mut self.nested),
             paths: PathCache::default(),
+            viewpoint: None,
         })
     }
 
@@ -11020,7 +11025,8 @@ impl Comp {
             measure,
         };
         let _drawing = Drawing::enter(&cx);
-        contents(&self.nodes, at, false, &cx, &mut items);
+        let view = self.viewpoint.map(|v| v.cam(at.size));
+        contents(&self.nodes, at, false, &cx, &mut items, view);
         Frame {
             width: self.width,
             height: self.height,
@@ -14112,7 +14118,7 @@ impl Node {
                         exposure: None,
                         ..t
                     };
-                    contents(std::slice::from_ref(ch), at, false, cx, items);
+                    contents(std::slice::from_ref(ch), at, false, cx, items, None);
                 }
                 if child_clip {
                     items.push(Item::Pop);
@@ -14196,7 +14202,7 @@ impl Node {
                     depth: through.and(local.depth),
                     ..t
                 };
-                contents(&self.children, inner, mask.is_some(), cx, items);
+                contents(&self.children, inner, mask.is_some(), cx, items, None);
                 items.push(Item::Pop);
             }
             Kind::Instances => {
@@ -14775,13 +14781,25 @@ mod wind {
     }
 }
 
-/// A container's elements at its own time: seen through its last camera, ordered by depth, the first one the mask
-/// when it is masked.
-fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut Vec<Item>) {
+/// A container's elements at its own time: seen through its last camera (or the Studio's viewpoint, `view`, for the
+/// composition itself), ordered by depth, the first one the mask when it is masked.
+fn contents(
+    children: &[Node],
+    mut inner: At,
+    masked: bool,
+    cx: &Cx,
+    items: &mut Vec<Item>,
+    view: Option<Cam>,
+) {
     let _scope = Scope::enter(children, inner);
+    // a viewpoint sees the whole space in perspective, at every time, with no blur of its own
+    if view.is_some() {
+        inner.cam = view;
+        inner.exposure = None;
+    }
     // the last camera in it sees its children: with perspective each is placed where its depth projects;
     // flat, the whole group is moved, turned and zoomed about the frame's centre
-    let flat = filming(children, inner).and_then(|c| {
+    let flat = filming(children, inner).filter(|_| view.is_none()).and_then(|c| {
         let cam = camera(c, children, inner);
         // Sample the same camera even at a cut.
         inner.exposure = (cam.shutter > 0. && inner.fps > 0.).then(|| {
@@ -14834,7 +14852,8 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
     let mut keys: Vec<(u8, i64, usize, usize)> = vec![];
     let mut any = false;
     for (n, c) in children.iter().enumerate() {
-        if !c.drawn(inner) {
+        // what is kept on the frame is the camera's: a viewpoint leaves it out
+        if !c.drawn(inner) || (view.is_some() && c.fixed()) {
             continue;
         }
         let inner = c.view(inner, flat);
