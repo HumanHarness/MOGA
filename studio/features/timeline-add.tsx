@@ -1,8 +1,8 @@
 // The timeline's ＋ (docs/decisions/timeline.md §7.3): a text, a shape, an adjustment element or an empty composition,
 // added at the playhead (add_elements), 3 s, on the picked clip's track (up to a free one, as a paste goes) or above the
 // picked layer, and picked at once so it can be edited on the frame. A camera and a null (docs/decisions/camera.md) are
-// added to a composition written in TSX from the playhead to its end (add_camera, add_null), on top. One change, one
-// undo.
+// added to a composition written in TSX from the playhead to its end (add_camera, add_null), on top; a track
+// composition offers neither, nor an adjustment. One change, one undo.
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
@@ -18,6 +18,9 @@ import { errorWords } from './error-words';
 
 const KINDS = ['text', 'shape', 'adjustment', 'composition', 'camera', 'null'] as const;
 type Kind = (typeof KINDS)[number];
+/** What a track composition's ＋ offers: no camera, null or adjustment, a layer composition's tools (a track
+ * composition is for cutting, in fixed 2D; the operations refuse them there). */
+const ON_TRACKS: readonly Kind[] = ['text', 'shape', 'composition'];
 
 /** Adds one element of a kind where the ＋ puts it, then picks it. */
 export function addElement(kind: Kind, w = here()) {
@@ -87,7 +90,7 @@ export function AddButton() {
   const w = here();
   const opener = menuOpener();
   const items = (): MenuEntries =>
-    KINDS.map((k) => ({
+    (rows()?.layout === 'tracks' ? ON_TRACKS : KINDS).map((k) => ({
       label: tr(`timeline.add_${k}`),
       icon: iconOfTrack({ type: k }),
       onSelect: () => addElement(k, w),

@@ -426,6 +426,25 @@ test('tracks are added, moved, set and deleted, and a locked or last one is kept
   await p.refused('add_track', { name: '旁白' }, /called by its id/);
 });
 
+test("a track's fader is written as its volume, read back on its row, and 1 takes it out", async () => {
+  const p = project();
+  await p.run('set_track', { tracks: ['music'], volume: 0.5 });
+  const music = () => parseTsx(p.read()).root[0]!.children.find((t) => t.id === 'music')!;
+  assert.equal(music().attrs.volume, '{0.5}');
+  const rows = (await p.run('timeline_rows', {})) as TimelineRows;
+  assert.equal(rows.rows.find((r) => r.id === 'music')!.volume, 0.5);
+  await p.refused('set_track', { tracks: ['music'], volume: 3 }, /volume must be <= 2/);
+  await p.run('set_track', { tracks: ['music'], volume: 1 });
+  assert.equal(music().attrs.volume, undefined);
+});
+
+test('a camera, a null or an adjustment is refused in a track composition: it is fixed 2D, for cutting', async () => {
+  const p = project();
+  await p.refused('add_camera', {}, /a camera is for a layer composition/);
+  await p.refused('add_null', {}, /a null is for a layer composition/);
+  await p.refused('add_adjustment', {}, /an adjustment \(grade\) is for a layer composition/);
+});
+
 test("separate_audio puts a video's sound on a new track under it and mutes the video", async () => {
   const p = project();
   const r = (await p.run('separate_audio', { elements: ['b'] })) as { added: string[]; tracks: string[] };

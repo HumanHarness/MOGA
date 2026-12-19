@@ -701,6 +701,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       .map((t, k): TimelineRow => {
         const on = (a: string) => switchOf(t, a);
         const name = t.attrs.name === undefined ? null : valueOf(t.attrs.name);
+        const volume = t.attrs.volume === undefined ? undefined : text(t, 'volume');
         return {
           id: t.id,
           label: String(k + 1),
@@ -710,6 +711,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
           ...(on('muted') ? { muted: true } : {}),
           ...(on('locked') ? { locked: true } : {}),
           ...(on('sync') === false ? { sync: false } : {}),
+          ...(typeof volume === 'number' && volume !== 1 ? { volume } : {}),
           clips: rows
             .filter((r) => r.layer?.group === t.id)
             .flatMap((r) =>
