@@ -181,9 +181,10 @@ function write(p: Project, c: Commit): Commit {
   fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
   dropTornTail(logFile(p));
   const size = fs.statSync(logFile(p), { throwIfNoEntry: false })?.size;
+  const line = Buffer.from(JSON.stringify(c) + '\n');
   try {
     // appended by name (the web version mirrors to browser storage what is written through the named calls, web/src/node/fs.ts)
-    fs.appendFileSync(logFile(p), JSON.stringify(c) + '\n');
+    fs.appendFileSync(logFile(p), line);
     // and on the disk before the change is answered as done
     const fd = fs.openSync(logFile(p), 'r+');
     try {
@@ -194,10 +195,14 @@ function write(p: Project, c: Commit): Commit {
     if (size === undefined) syncFolder(dirOf(p));
   } catch (e) {
     // a commit answered as failed is not in the log: a part of it, or the whole line the disk could not flush, is cut
-    // off again, so the operation that answers this error leaves nothing (around puts its files back)
+    // off again, so the operation that answers this error leaves nothing (around puts its files back). Only when what
+    // follows `size` is this line or a part of it: an unlocked process (a conversation's turn) may have appended its
+    // own commit after it, which a cut would take with it
     try {
-      if (size === undefined) fs.rmSync(logFile(p), { force: true });
-      else fs.truncateSync(logFile(p), size);
+      if (ownTail(logFile(p), size ?? 0, line)) {
+        if (size === undefined) fs.rmSync(logFile(p), { force: true });
+        else fs.truncateSync(logFile(p), size);
+      }
     } catch {
       // the next commit cuts a torn line itself (dropTornTail); a whole line left names bodies that were stored, and
       // the files put back read as a change made outside MOGA
@@ -205,6 +210,19 @@ function write(p: Project, c: Commit): Commit {
     throw e;
   }
   return c;
+}
+/** Whether the log past `from` holds nothing but the start of `line`. */
+function ownTail(file: string, from: number, line: Buffer): boolean {
+  const size = fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+  if (size < from || size - from > line.length) return false;
+  const tail = Buffer.alloc(size - from);
+  const fd = fs.openSync(file, 'r');
+  try {
+    fs.readSync(fd, tail, 0, tail.length, from);
+  } finally {
+    fs.closeSync(fd);
+  }
+  return tail.equals(line.subarray(0, tail.length));
 }
 /** A commit is written under the project's lock, so a last line with no newline is not another process still appending
  * but one that ended mid-write (a crash, a full disk, a tab killed): cut it off, or this commit would be glued to it and

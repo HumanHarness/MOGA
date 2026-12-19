@@ -286,3 +286,47 @@ for (const locked of [true, false])
     assert.equal(history.commits(p).length, heads, 'no commit');
     assert.notEqual(history.undoState(p).undo?.op, 'outside', 'nothing reads as changed outside MOGA');
   });
+
+test("a commit that fails to flush cuts off only its own line, never another process's appended after it", () => {
+  const dir = tmpProject();
+  const p = createContext(dir).project;
+  history.checkpoint(p);
+  const log = path.join(dir, 'history', 'commits.jsonl');
+  const theirs = JSON.stringify({ ...history.head(p)!, id: 'zz-theirs', message: 'another process' }) + '\n';
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')), name: 'mine' }) + '\n');
+  const sync = fs.fdatasyncSync;
+  // an unlocked process (a conversation's turn) appends its line after this one, then this one's flush fails
+  fs.fdatasyncSync = (() => {
+    fs.fdatasyncSync = sync;
+    fs.appendFileSync(log, theirs);
+    throw Object.assign(new Error('EIO: i/o error'), { code: 'EIO' });
+  }) as typeof fs.fdatasyncSync;
+  try {
+    assert.throws(() => history.record(p, { author: { kind: 'person' }, op: 'test', message: 'mine' }), /EIO/);
+  } finally {
+    fs.fdatasyncSync = sync;
+  }
+  assert.ok(fs.readFileSync(log, 'utf8').endsWith(theirs), "the other process's line is kept whole");
+  assert.ok(history.commits(p).some((c) => c.id === 'zz-theirs'));
+});
+
+test('a commit cut short by a full disk is cut off again', () => {
+  const dir = tmpProject();
+  const p = createContext(dir).project;
+  history.checkpoint(p);
+  const log = path.join(dir, 'history', 'commits.jsonl');
+  const was = fs.readFileSync(log, 'utf8');
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')), name: 'mine' }) + '\n');
+  const append = fs.appendFileSync;
+  fs.appendFileSync = ((f: string, d: string) => {
+    fs.appendFileSync = append;
+    append(f, d.slice(0, 20));
+    throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+  }) as typeof fs.appendFileSync;
+  try {
+    assert.throws(() => history.record(p, { author: { kind: 'person' }, op: 'test', message: 'mine' }), /ENOSPC/);
+  } finally {
+    fs.appendFileSync = append;
+  }
+  assert.equal(fs.readFileSync(log, 'utf8'), was);
+});
