@@ -123,10 +123,7 @@ for (const colour of ['ocio:Camera Log', 'ocio:sRGB Encoded', 'slog3-sgamut3'])
     const seen: Record<string, number> = {};
 
     // a picture: the engine's frame against the still every picture surface is drawn from
-    await run(ctx, 'export_frame', {
-      composition: 'picture',
-      out: 'out/picture.png',
-    });
+    await run(ctx, 'export_frame', { composition: 'picture', out: 'out/picture.png' });
     const engine = read(fs.readFileSync(path.join(dir, 'out/picture.png')));
     const still = read(Buffer.from(await stillOf({ file: path.join(dir, 'media/codes.png') }, { format: 'png', look })));
     let d = apart(engine, still);
@@ -136,10 +133,7 @@ for (const colour of ['ocio:Camera Log', 'ocio:sRGB Encoded', 'slog3-sgamut3'])
     if (look.camera) assert.ok(apart(engine, codes()).worst > 8, 'the export is the space read, not the codes');
 
     // a video: the engine's frame, its still, and the reference frame a mark is judged on
-    await run(ctx, 'export_frame', {
-      composition: 'clip',
-      out: 'out/clip.png',
-    });
+    await run(ctx, 'export_frame', { composition: 'clip', out: 'out/clip.png' });
     const videoEngine = read(fs.readFileSync(path.join(dir, 'out/clip.png')));
     const videoStill = read(Buffer.from(await stillOf({ file: path.join(dir, 'media/codes.mp4') }, { at: 0.1, format: 'png', look })));
     const ref = read(fs.readFileSync(await referenceFrame(dir, 'media/codes.mp4', 0.1, path.join(dir, 'out/ref.png'))));
