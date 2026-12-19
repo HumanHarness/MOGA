@@ -28,13 +28,13 @@ function pickedRow(): string | null {
   return clips().find((c) => ids.has(c.element))?.row ?? null;
 }
 
-/** Picks every clip that plays at or after the playhead, the one under it included; `track`: only on the picked clip's
- * row (or, nothing picked, every row). False when there is none. */
-export function pickForward(track = false): boolean {
+/** Picks every clip that plays at or after the playhead (or `at`), the one under it included; `track`: only on the picked
+ * clip's row (or `row`; nothing picked, every row). False when there is none. */
+export function pickForward(track = false, at?: number, row?: string): boolean {
   const r = untracked(rows);
   if (!r) return false;
-  const t = untracked(playhead);
-  const only = track ? pickedRow() : null;
+  const t = at ?? untracked(playhead);
+  const only = track ? (row ?? pickedRow()) : null;
   const from = clips().filter((c) => c.end > t + 1e-6 && (!only || c.row === only));
   if (!from.length) return false;
   pickWithStretch(

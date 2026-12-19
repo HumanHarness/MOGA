@@ -14,6 +14,7 @@ import { relPath } from './rel.ts';
 import { coded } from '../core/error-code.ts';
 import { recordedColour } from './camera-metadata.ts';
 import { placeholders } from './placeholder.ts';
+import { jsonText } from '../core/json-tables.ts';
 
 /** What a person said about a file, kept with its id (set_media_info): what it is for, its loop, tempo and key, and
  * who made it; a package carries it (media-meta.ts). */
@@ -70,7 +71,7 @@ export function mediaTable(dir: string): Table {
 function save(dir: string, t: Table) {
   const f = tableFile(dir);
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(f, JSON.stringify(Object.fromEntries(Object.entries(t).sort(([a], [b]) => a.localeCompare(b))), null, 2) + '\n');
+  fs.writeFileSync(f, jsonText('library/media.json', t));
   cache.delete(f);
 }
 

@@ -78,6 +78,9 @@ test("a clip's keyframes travel with it, and stay on the clock when it is cut", 
   const [first, second] = r.rows.find((x) => x.id === 'main')!.clips;
   assert.deepEqual([first!.element, first!.start, first!.end, second!.start], ['main/a', 1, 1.5, 1.5]);
   for (const c of [first!, second!]) assert.deepEqual(await keysOn(run, c.element, 'x'), [1, 2]);
+  // a keyframe goes before its clip starts, as in After Effects: it still shapes the value the clip shows
+  await run('move_keyframes', { keys: [{ element: second!.element, value: 'x', t: -0.5 }], by: -15 });
+  assert.deepEqual(await keysOn(run, second!.element, 'x'), [0.5, 2]);
 });
 
 test('a layer on a track carries its nodes in the order written, and counts their keyframes as its own', async () => {

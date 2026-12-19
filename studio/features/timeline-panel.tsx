@@ -70,6 +70,7 @@ import { NewTrackLine } from './timeline-new-track-line';
 import { rowsUnder } from './timeline-new-track';
 import { magneticOn } from './timeline-gaps';
 import { layerName } from './labels';
+import { pressWithTool, toolCursor, toolNow, type Tool } from './timeline-tools';
 import { GapMark } from './timeline-gap-mark';
 import { DRAG_PX } from './param-looks';
 import { arrange, GroupHeader, GroupLane, type PanelRow } from './timeline-group';
@@ -602,18 +603,21 @@ function Clip(props: {
   };
   // Shift on a press that does not move adds it to the pick or takes it out (⌘G groups the picked)
   let shiftHeld = false;
+  let tooled: { tool: Tool; at: number } | null = null; // Blade or Pick forward (timeline-tools.tsx): acts on release
   const grant = (e: GestureResponderEvent) => {
     const r = rows();
     shiftHeld = !!e.modifiers?.shift;
+    const tool = toolNow();
+    tooled = !props.locked && (tool === 'blade' || tool === 'pick') ? { tool, at: start() + e.locationX * props.per() } : null;
     x0 = inContent(e).pageX;
     y0 = inContent(e).pageY;
     moving = false;
     // Alt on a clip that plays a source slips it: it stays, its source moves under it
     slip =
-      r && !props.locked && e.modifiers?.alt && SOURCES.has(c.type)
+      r && !props.locked && (e.modifiers?.alt || toolNow() === 'slip') && SOURCES.has(c.type)
         ? { composition: timelineComposition(), element: c.element, fps: r.fps, version: r.version }
         : null;
-    if (slip) {
+    if (slip || tooled) {
       drag = null;
       return;
     }
@@ -667,7 +671,8 @@ function Clip(props: {
     holdMove(drag, { by: at - c.start, ...to, insert, ...(leaves ? { ripple: true } : {}) });
   };
   const release = () => {
-    if (slip && moving) void dropSlip(slip);
+    if (tooled) pressWithTool(tooled.tool, c.element, props.row, tooled.at, shiftHeld, w);
+    else if (slip && moving) void dropSlip(slip);
     else if (drag && moving) void dropMove(drag);
     else if (shiftHeld) toggleLayer('', c.element);
     else {
@@ -727,6 +732,7 @@ function Clip(props: {
         left: props.x(start()),
         width: Math.max(2, props.x(end()) - props.x(start())),
         transform: [{ translateY: held()?.dy ?? 0 }],
+        cursor: toolCursor(),
       }}
       onMouseEnter={() => pointed.set(c.element)}
       onMouseLeave={() => pointed() === c.element && pointed.set(null)}

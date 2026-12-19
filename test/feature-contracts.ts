@@ -214,9 +214,9 @@ export const reviewed = {
       'guard_example promote_example add_site ci layer_dependencies pack_layer rename_project project_settings',
       'set_cover e2ee_project unlink_codebase delete_token add_code convert_project put_asset delete_asset',
       'delete_lint_rule folder make_folder move_to_folder rename_folder remove_folder tag remove remove_example',
-      'delete_site delete_document transcribe transcript',
+      'delete_site delete_document',
     ].join(' '),
-    both: 'save_preset describe',
+    both: 'save_preset describe transcribe transcript',
   },
   save: {
     person: 'cloud_pull snapshot cloud_save cloud_sync cloud_open',
@@ -260,7 +260,10 @@ export const reviewed = {
   feedback: {
     external: 'inbox wait_feedback',
     both: 'note',
-    person: ['hand_feedback set_note_status tag_note seen_rebuilt judge_feedback review_note mark_read add_note', 'resolve_note reply_note'].join(' '),
+    person: [
+      'hand_feedback edit_held_note set_note_status tag_note seen_rebuilt judge_feedback review_note mark_read add_note',
+      'resolve_note reply_note',
+    ].join(' '),
   },
   chat: {
     person: [

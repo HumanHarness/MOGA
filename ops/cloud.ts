@@ -548,6 +548,8 @@ export async function fetchFile(
  * sealing are the same. */
 export function hashFile(abs: string, rel: string, cache: Record<string, Cached>, seal: Seal | null = null): ManifestFile {
   const st = fs.statSync(abs);
+  // Windows opens a folder as a file of no bytes: said as other systems do, or a folder in a file's place is an empty file
+  if (st.isDirectory()) throw Object.assign(new Error(`EISDIR: illegal operation on a directory, read '${abs}'`), { code: 'EISDIR', path: abs });
   return hashEntry({ rel, abs, size: st.size, mtimeMs: st.mtimeMs }, cache, seal);
 }
 /** Takes room in the space for one file of a live-synced project's room before its first chunk (sync.md#media-quota).

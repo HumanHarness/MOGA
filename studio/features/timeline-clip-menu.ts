@@ -17,6 +17,8 @@ import { LABELS } from '../ui/labels';
 import { keysFor } from '../shortcuts';
 import { rows, type RowEdit } from './timeline-rows';
 import { errorWords } from './error-words';
+import { libraryRows } from './assets-library';
+import { transcribeEntries } from './transcribe';
 import { pickLayer } from './feedback';
 import { splitPicked, trimToPlayhead } from './timeline-split';
 import { copyPicked, duplicatePicked } from './timeline-paste';
@@ -148,6 +150,8 @@ export function clipMenu(c: RowClip, locked: boolean, w = here()): MenuEntries {
       testID: `menu-clip-freeze-${c.element}`,
     },
     ...(c.sound ? soundEntries(c, w) : []),
+    // its whole file, once, however many clips are cut from it
+    ...(c.sound ? transcribeEntries(fileOf(c), c.element) : []),
     // its own effects, in a composition written in TSX, where they are nodes inside it
     ...((tag === 'Audio' || tag === 'Video') && composition ? [{ type: 'separator' as const }, ...effectsOf(composition, c.element, w)] : []),
     { type: 'separator' },
@@ -168,6 +172,14 @@ export function clipMenu(c: RowClip, locked: boolean, w = here()): MenuEntries {
       testID: `menu-clip-delete-${c.element}`,
     },
   ];
+}
+
+/** The video or sound a clip plays, as the library knows it. */
+function fileOf(c: RowClip) {
+  const name = (c.wave?.src ?? c.src)?.replace(/^\//, '');
+  if (!name) return [];
+  const row = untracked(libraryRows).find((r) => r.name === name);
+  return [{ name, title: name.split('/').pop()!, media: c.type === 'audio' ? 'audio' : 'video', ...(row?.transcript ? { transcript: true as const } : {}) }];
 }
 
 function soundEntries(c: RowClip, w = here()): MenuEntries {

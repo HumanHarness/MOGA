@@ -17,6 +17,7 @@ import type { Project } from './project.ts';
 import { before2, formatOf, FORMAT, migrateTree } from '../core/tsx-migrate.ts';
 import { printTree } from '../core/tsx-tree.ts';
 import { tsxReader } from '../core/tsx-reader.ts';
+import { jsonText, sortedKeys } from '../core/json-tables.ts';
 
 /** A component file written in today's format; one that does not parse is left for the engine's check to name. */
 function migrated(bytes: Uint8Array): Uint8Array {
@@ -46,9 +47,9 @@ function setSourceRecord(p: Project, name: string, rec: PackageRecord | undefine
   const all = { ...json.packages };
   if (rec) all[name] = rec;
   else delete all[name];
-  if (Object.keys(all).length) json.packages = Object.fromEntries(Object.entries(all).sort(([a], [b]) => a.localeCompare(b)));
+  if (Object.keys(all).length) json.packages = sortedKeys(all);
   else delete json.packages;
-  fs.writeFileSync(file, JSON.stringify(json, null, 2) + '\n');
+  fs.writeFileSync(file, jsonText('moga.json', json));
   (p.config as { packages?: unknown }).packages = json.packages;
 }
 

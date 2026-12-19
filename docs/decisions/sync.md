@@ -481,6 +481,24 @@ file missing from the scan.
 
 The merge itself is one module (`core/sync-patch.ts`); the room and every copy run the same code, so they cannot disagree on a result.
 
+<a id="key-order"></a>
+
+### Id-keyed tables: one key order, so equal values are equal bytes
+
+Some JSON documents are tables: maps keyed by ids, names or source strings, where nothing reads meaning into the order. The room merges them per key and appends a key it has not had at the end, while a copy's own writer used to sort its keys with `localeCompare`. A copy receiving a change whose value it already has writes nothing (`same` ignores key order, and rewriting would churn), so two copies could keep the same table in different bytes for good, and their history trees would hash differently. Every writer of these tables and `formatFile` (what a copy writes from the room) therefore go through one function, `jsonText` in `core/json-tables.ts`, which writes their keys in code-unit order (`<`, the same on every machine; `localeCompare` depends on the locale and ICU version). Its list:
+
+| Document                                  | Tables in it                                            | Writer                                                |
+| ----------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------- |
+| `library/media.json`                      | the document, by media id                               | `ops/media-ids.ts`                                    |
+| `locales/<lang>.json`                     | the document, by source string                          | `Project.putMessages`                                 |
+| `library/reads.json`                      | the document by reader, and each reader's marks by note | `ops/inbox.ts`                                        |
+| `library/composition-note-addresses.json` | the document, by note id                                | `ops/separate-compositions.ts`                        |
+| `descriptions.json`                       | the document, by ref                                    | `ops/descriptions.ts`                                 |
+| `library/folders.json`                    | `items` and `tags`, by item (`folders` is an array)     | `ops/organize.ts`                                     |
+| `moga.json`                               | `packages`, `bundles` and each bundle's `items`         | `ops/packages.ts`, `source-packages.ts`, `bundles.ts` |
+
+Arrays, compositions and the rest of `moga.json` keep their order. A new id-keyed document, or a new writer of one of these, goes through `jsonText` and gets a row here. There is no one-time rewrite: a file still in an older order has the same value, so nothing syncs about it, and it takes the canonical order the next time one of the table writers above, or a change received from the room, writes it (other writers of `moga.json` keep the order on disk, which differs only in bytes). Until then only its bytes differ from another copy's, never its value. `test/live-sync-key-order.test.ts` checks two copies adding offline at once, a live add sorted before existing keys, and translations, byte for byte.
+
 <a id="atomic"></a>
 
 ## Atomic: one operation is one revision, and locks stay on one computer

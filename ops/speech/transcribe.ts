@@ -15,7 +15,7 @@ import type { SpeechSegment, Transcript, TranscriptWord } from '../../core/trans
 import { sampleChunks } from '../media-read.ts';
 import { RATE } from './fbank.ts';
 import { SPEECH_FILES, SPEECH_MODEL, speechFile } from './files.ts';
-import { loadSenseVoice, type SpeechLanguage } from './sense-voice.ts';
+import { loadSenseVoice, type Recognised, type Recogniser, type SpeechLanguage } from './sense-voice.ts';
 import { segmentsOf, speechScores } from './vad.ts';
 import { wordsOf } from './words.ts';
 
@@ -57,21 +57,26 @@ export async function transcribeFile(
     resume?: TranscribeRun;
     /** told after each segment how far the run got; it changes as the run goes on, so read it before returning */
     kept?: (run: TranscribeRun) => void;
+    /** reads the segments, several at once when it can; without one the model is loaded here and reads them in turn */
+    recogniser?: Recogniser;
   } = {},
 ): Promise<Transcribed> {
   const say = (step: TranscribeStep, done: number, total: number) => o.progress?.(step, done, total);
-  const [model, tokens, vad] = await Promise.all(
-    (['model', 'tokens', 'vad'] as const).map((k) =>
-      speechFile(SPEECH_FILES[k], {
-        ...(o.signal ? { signal: o.signal } : {}),
-        onProgress: (d) => k === 'model' && say('fetch', d.received, d.total ?? SPEECH_FILES.model.size),
-      }),
+  const asked = o.lang ?? 'auto';
+  const earlier = o.resume && o.resume.version === RUN_VERSION && o.resume.by === SPEECH_MODEL && o.resume.asked === asked ? o.resume : undefined;
+  const needs = { vad: !earlier, model: !o.recogniser, tokens: !o.recogniser };
+  const [vad, model, tokens] = await Promise.all(
+    (['vad', 'model', 'tokens'] as const).map((k) =>
+      needs[k]
+        ? speechFile(SPEECH_FILES[k], {
+            ...(o.signal ? { signal: o.signal } : {}),
+            onProgress: (d) => k === 'model' && say('fetch', d.received, d.total ?? SPEECH_FILES.model.size),
+          })
+        : undefined,
     ),
   );
   o.signal?.throwIfAborted();
   const sound = () => floats(sampleChunks(file, { rate: RATE, channels: 1, ...(o.signal ? { signal: o.signal } : {}) }));
-  const asked = o.lang ?? 'auto';
-  const earlier = o.resume && o.resume.version === RUN_VERSION && o.resume.by === SPEECH_MODEL && o.resume.asked === asked ? o.resume : undefined;
   // reading and finding are one pass over the sound; a run that resumes has its segments already
   say('read', 0, 1);
   say('find', 0, 1);
@@ -83,40 +88,69 @@ export async function transcribeFile(
     segments = segmentsOf(found.scores, duration);
   }
   const first = earlier?.read ?? 0;
-  const sv = await loadSenseVoice(model!, new TextDecoder().decode(tokens!));
+  const sv = o.recogniser ?? (await loadSenseVoice(model!, new TextDecoder().decode(tokens!)));
   const words: TranscriptWord[] = earlier?.words ?? [];
   const langs = new Map<string, number>(earlier?.langs);
   const stretches = new Stretches(first < segments.length ? sound() : empty());
   if (first < segments.length) stretches.drop(Math.floor(Math.max(0, segments[first]!.start - MARGIN) * RATE));
+  // Segments are read several at once and their words taken in order, so a run stopped anywhere is kept as one that
+  // read them in turn. The words are the same as well: the one thing a segment takes from the one before it is where
+  // that one's speech ended, and a segment read before that was known is read again when it changes its start.
+  const reading: Reading[] = [];
+  let next = first;
+  const read = (r: Pick<Reading, 'samples'>) => {
+    const heard = sv.recognise(r.samples, { lang: asked });
+    heard.catch(() => {}); // told when its turn comes
+    return heard;
+  };
   try {
     for (let i = first; i < segments.length; i++) {
       o.signal?.throwIfAborted();
       say('transcribe', i, segments.length);
+      // enough in hand that no reader waits while a long segment holds up the order
+      for (; next < segments.length && reading.length < (sv.size > 1 ? sv.size * 4 : 1); next++) {
+        const [from, to] = stretchOf(segments, next, duration);
+        const at = Math.floor(from * RATE);
+        const samples = await stretches.read(at, Math.ceil(to * RATE));
+        reading.push({ from, to, at, samples, heard: read({ samples }) });
+        // the next segment reads from its own start less MARGIN at the earliest
+        const after = segments[next + 1];
+        if (after) stretches.drop(Math.floor(Math.max(0, after.start - MARGIN) * RATE));
+      }
+      const r = reading.shift()!;
       const s = segments[i]!;
-      // read with MARGIN of sound either side, short of the next segment, so a word whose onset is softer than the VAD
-      // wakes for is heard from its start
-      const from = Math.max(i > 0 ? segments[i - 1]!.end : 0, s.start - MARGIN);
-      const to = Math.min(i + 1 < segments.length ? segments[i + 1]!.start : duration, s.end + MARGIN);
-      const heard = await sv.recognise(await stretches.read(Math.floor(from * RATE), Math.ceil(to * RATE)), { lang: o.lang ?? 'auto' });
+      const [from] = stretchOf(segments, i, duration);
+      if (from !== r.from) {
+        r.samples = r.samples.slice(Math.floor(from * RATE) - r.at);
+        r.heard = read(r);
+      }
+      const heard = await r.heard;
       if (heard.lang) langs.set(heard.lang, (langs.get(heard.lang) ?? 0) + (s.end - s.start));
-      const said = wordsOf(heard.tokens, { start: from, end: to });
+      const said = wordsOf(heard.tokens, { start: from, end: r.to });
       const last = said.at(-1);
       // the segment reaches the words heard in its margin; its last word ends with it, as one without a margin does
       if (said.length) s.start = Math.min(s.start, said[0]!.start);
       if (last) s.end = last.end = Math.max(last.start, s.end);
       words.push(...said);
-      // the next segment reads from its own start less MARGIN at the earliest
-      const next = segments[i + 1];
-      if (next) stretches.drop(Math.floor(Math.max(0, next.start - MARGIN) * RATE));
       o.kept?.({ version: RUN_VERSION, by: SPEECH_MODEL, asked, duration, segments, read: i + 1, words, langs: [...langs] });
     }
   } finally {
     await stretches.close();
-    await sv.release();
+    if (!o.recogniser) await sv.release();
   }
   say('transcribe', segments.length, segments.length);
   const lang = o.lang && o.lang !== 'auto' ? o.lang : ([...langs].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '');
   return { duration, lang, by: SPEECH_MODEL, segments, words };
+}
+
+/** A segment being read: the seconds it was given, the sample they start at, the sound, and what was heard in it. */
+type Reading = { from: number; to: number; at: number; samples: Float32Array; heard: Promise<Recognised> };
+
+/** The seconds a segment is read from and to: MARGIN of sound either side, short of its neighbours, so a word whose
+ * onset is softer than the VAD wakes for is heard from its start. */
+function stretchOf(segments: SpeechSegment[], i: number, duration: number): [number, number] {
+  const s = segments[i]!;
+  return [Math.max(i > 0 ? segments[i - 1]!.end : 0, s.start - MARGIN), Math.min(i + 1 < segments.length ? segments[i + 1]!.start : duration, s.end + MARGIN)];
 }
 
 /** 16-bit samples as the floats the models read. */
