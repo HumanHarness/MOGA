@@ -43,7 +43,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use moga_gpu::changed::{Fingerprint, Frames};
+use moga_gpu::changed::{Fingerprint, Frames, files_named};
 use moga_gpu::format::{self, Comp};
 use moga_gpu::frame_cache::{FrameCache, Place, content_key, painted_whole};
 use moga_gpu::gpu::Renderer;
@@ -202,8 +202,8 @@ enum Fetched {
     },
     /// a tune that did not compile, and the tune it answers: what is drawn stays
     Untuned(String, u64),
-    /// the project's files as a kept frame's key takes them (`/api/baked-stamp`), fetched with each load: a clip or a
-    /// picture changed under the same name changes it
+    /// the project's files as a kept frame's key takes them (`/api/baked-stamp`, of media the files the composition
+    /// names), fetched with each load: a clip or a picture it uses changed under the same name changes it
     Stamp(String),
     /// the same source as the one compiled before it (by its hash): nothing compiled again
     Unchanged(u64),
@@ -259,6 +259,8 @@ impl Loader {
                 // 0 once something tuned is drawn instead
                 let mut last = 0;
                 let mut untuned: Option<Untuned> = None;
+                // the files the composition compiled last names ([`files_named`]): None, every file
+                let mut named: Option<Vec<String>> = None;
                 // ends once the stage lets its loader go
                 while let Ok(first) = asked.recv() {
                     // of those waiting, the newest load and the newest tune after it: a tune before a load is of
@@ -275,10 +277,7 @@ impl Loader {
                     }
                     let mut answered = vec![];
                     if let Some((url, tuned)) = load {
-                        if let Some((origin, _)) = url.split_once("/api/engine-source") {
-                            answered.push(Fetched::Stamp(stamp(origin)));
-                        }
-                        answered.push(match fetch(&url) {
+                        let drawn = match fetch(&url) {
                             Ok(body) => {
                                 let hash = hash_of(&body);
                                 if hash == last && !tuned {
@@ -288,6 +287,7 @@ impl Loader {
                                         Ok((compiled, base)) => {
                                             last = if tuned { 0 } else { hash };
                                             untuned = (!tuned).then_some(base);
+                                            named = files_named(&compiled.comp);
                                             Fetched::Compiled(last, Box::new(compiled))
                                         }
                                         Err(message) => Fetched::Failed(message),
@@ -295,7 +295,12 @@ impl Loader {
                                 }
                             }
                             Err(message) => Fetched::Failed(message),
-                        });
+                        };
+                        // the stamp of the files it names, before it is drawn: frames are kept under the stamp
+                        if let Some((origin, _)) = url.split_once("/api/engine-source") {
+                            answered.push(Fetched::Stamp(stamp(origin, named.as_deref())));
+                        }
+                        answered.push(drawn);
                     }
                     if let Some((t, seq)) = tune {
                         last = 0;
@@ -333,15 +338,19 @@ fn fetch(url: &str) -> Result<String, String> {
         .map_err(|e| format!("engine source: {e}"))
 }
 
-/// The server's stamp for the project's files (`/api/baked-stamp`); none when it does not answer, so frames are kept
-/// under the source alone.
-fn stamp(origin: &str) -> String {
-    ureq::get(format!("{origin}/api/baked-stamp"))
-        .call()
-        .ok()
-        .and_then(|mut r| r.body_mut().read_json::<JsonValue>().ok())
-        .and_then(|j| j["stamp"].as_str().map(str::to_owned))
-        .unwrap_or_default()
+/// The server's stamp for the project's files (`/api/baked-stamp`), of media only those `named` (every one with None):
+/// a clip the composition does not use, added or replaced, leaves its frames kept. Empty when the server does not
+/// answer, so frames are kept under the source alone.
+fn stamp(origin: &str, named: Option<&[String]>) -> String {
+    let url = format!("{origin}/api/baked-stamp");
+    match named {
+        Some(files) => ureq::post(url).send_json(json!({ "files": files })),
+        None => ureq::get(url).call(),
+    }
+    .ok()
+    .and_then(|mut r| r.body_mut().read_json::<JsonValue>().ok())
+    .and_then(|j| j["stamp"].as_str().map(str::to_owned))
+    .unwrap_or_default()
 }
 
 /// The source drawn with values tuned: set in place in the untuned source where each is written as itself, else the
