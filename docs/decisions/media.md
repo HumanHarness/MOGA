@@ -221,8 +221,12 @@ decode average. The decode itself is tuned by the live-or-bake work on `moga-bak
 **Whole frames kept in memory (#2094).** A stretch played once plays again at the film's rate: the Studio's native
 stage and `moga-play --frame-cache` draw each frame through `FrameCache` (`engine/src/frame_cache.rs`). A frame is
 found first by its place (the composition as it stands, the film frame, the view's size and where the frame sits in
-it), with nothing sampled, hashed or painted; the stage starts a new edit whenever the composition may draw something
-else (a load, a tune, solo and hide), which forgets places. Else it is found by its content (`content_key`: the frame
+it), with nothing sampled, hashed or painted. The composition as it stands is its identity (`frame_cache::identity`:
+its description hashed once an edit, with solo and hide, the caches it fills as it draws left out and its maps read in
+order), which the stage hands the cache after a load, a tune or a solo or hide (`FrameCache::set_edit`). Another identity
+puts the places found by and finds those of that identity, so an undo (which compiles the source again into the same
+composition) or a solo turned off finds every frame it had at once: counting edits instead forgot them all, and a
+played stretch had to be drawn again after each undo. The places of the last 32 identities are kept. Else it is found by its content (`content_key`: the frame
 laid out, serialized straight into XXH3-128 with numbers as their bits, the engine's version, the working space and the
 server's stamp for the project's files, `/api/baked-stamp`, fetched with each load; a different stamp lets every frame
 go). Hashing a frame through its `Debug` text, as the web bake's `frame_key` does, took 155 ms on 56,320 stars against
