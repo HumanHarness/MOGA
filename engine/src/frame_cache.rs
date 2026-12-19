@@ -335,6 +335,10 @@ impl FrameCache {
         let texture = kept.texture.clone();
         self.stats.hits += 1;
         self.copy(gpu, &texture, view);
+        // a frame kept while the disk tier had no room for its write is written the next time it is shown
+        if let Some(d) = &mut self.disk {
+            d.keep(gpu, key, &texture);
+        }
         true
     }
 

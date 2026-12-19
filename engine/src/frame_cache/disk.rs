@@ -6,7 +6,8 @@
 //! under the same name names new frames, so a stale one is never shown) and the texture's size and format. Its file
 //! carries a checksum: a damaged one is a miss. Copies back from the GPU, encoding and writing are on a thread of
 //! their own, at most [`IN_FLIGHT`] frames at once: a frame kept while that many are on their way is kept in memory
-//! only, so writing never holds up the drawing thread or grows without bound. Reads and decodes are on another.
+//! only, so writing never holds up the drawing thread or grows without bound, and is written the next time it is
+//! shown. Reads and decodes are on another.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;

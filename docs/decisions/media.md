@@ -294,8 +294,8 @@ the next draw takes them into the cache (`FrameCache::tend`) where there is room
 playing paces itself (#2093). Places are keyed by the composition's identity, which is its description hashed with its
 maps in order, so they name the same frames after the project is opened again. Writing never holds up the drawing
 thread: the copy back from the GPU is waited for and the frame encoded and handed over on a thread of its own, and at
-most three frames (`IN_FLIGHT`, 33 MB each at 4K) are on their way; one kept while that many are is kept in memory
-only. `moga-play` and tests keep them in a folder of their own (`disk::Folder`). While the preview rests, the stage
+most three frames (`IN_FLIGHT`, 33 MB each at 4K) are on their way; one kept while that many are is written the
+next time it is shown from memory. `moga-play` and tests keep them in a folder of their own (`disk::Folder`). While the preview rests, the stage
 fills the frames of the seconds that played slow, nearest the playhead first, as the web version bakes them
 (`playback::Heavy`): a second is heavy when more than a tenth of its frames took longer than their time (exact) or
 were skipped by the clock (real time). It waits 0.6 s of rest (`REST`), draws one frame a draw into the cache, not
