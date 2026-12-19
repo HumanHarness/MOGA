@@ -88,7 +88,7 @@ buffer then holds the frame in place of its pixels, which go back to the decoder
 is held once (#1822: staged alongside its pixels, it had cost 300–600 MB more on BEAR-PC); a frame drawn again after its
 texture was let go is copied from it again, and the CPU, which never reads a preview frame, reads it back from the GPU.
 The buffer is mapped again once the picture is dropped and the GPU has read it. The buffers are bounded by the read-ahead
-budget (`AHEAD_BYTES`); a frame past it keeps its pixels and is uploaded from them as before. A decoder that packs its frames row by row
+budget (the memory ledger's, below); a frame past it keeps its pixels and is uploaded from them as before. A decoder that packs its frames row by row
 (craft's ProRes and DNx, libav's NV12 and 4:2:0 frames) packs them straight into such a buffer (`staging::pack`), one
 pass over the frame instead of a pack and a copy: 4K ProRes HQ from 39.5 to 34.2 ms a frame decoded, packed and staged
 on a 4-core Linux container (#1822).
@@ -165,8 +165,14 @@ requested picture and trims in presentation order. Seeking straight to a B-frame
 the following keyframe instead and shift the rest of that run by one.
 
 Readers unused for two draws expire outside the preroll window. Their workers finish off the drawing thread and
-release their hardware sessions and buffer pools. Live read-ahead shares a 1 GiB target among up to 16 readers,
-excluding the picture on screen, pinned cuts and decoder-owned buffers. The player samples the next three half-second
+release their hardware sessions and buffer pools. Every frame a reader decodes is counted in the process's memory
+ledger (`crate::memory`, #2091) at its decoded size, wherever it lives, until the last hold on it goes, under the
+`ahead` priority class (`docs/decisions/resources.md`). Live read-ahead shares the ledger's budget (1 GiB until the
+device's memory account hands the preview its share, #2102) among up to 16 readers, a reader's share less the frame
+it shows; pinned cuts come on top. Before a reader asks for frames the budget cannot hold, it lets go of the frames it
+holds that it is not about to ask for: a jump back used to leave the frames read ahead of where it left until the
+playhead passed them again (a peak of 32 against 20 bytes in `a_preview_holds_no_more_than_its_ledger_allows`).
+`moga-play` reports the ledger's peak (`memoryPeak`). The player samples the next three half-second
 intervals so that opening a file, scanning its timestamps and seeking can span more than one short shot. Windows
 and Linux allow one overlapping hardware session per interval. When all are occupied, the next sample retries
 after outgoing readers have had a chance to return their sessions. The DOM stage keys WebCodecs readers by element,
