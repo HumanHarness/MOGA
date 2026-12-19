@@ -55,6 +55,19 @@ export function setAgentMode(mode: AgentMode) {
   }
 }
 
+/** Asked once on this device, the first time an agent outside MOGA waits for feedback while the person works with the
+ * built-in one: show 批注 alone? Never switched without asking (feedback-hub.tsx SwitchOffer). */
+const ASKED = 'moga.mcp-switch-asked';
+export const switchAsked = signal(true);
+void Storage.getItem(ASKED)
+  .then((v) => switchAsked.set(!!v))
+  .catch(() => switchAsked.set(true));
+export function answerSwitch(yes: boolean) {
+  switchAsked.set(true);
+  void Storage.setItem(ASKED, '1');
+  if (yes) setAgentMode('mcp');
+}
+
 /** The side of 反馈 showing: 批注 alone for an agent outside MOGA; else the one last turned to, the conversation at first. */
 export const hubShown = (): HubView => (agentMode() === 'mcp' ? 'feedback' : (hubView() ?? 'chat'));
 /** 批注 shows in the panel now: a piece of feedback opens there, not over the frame. */

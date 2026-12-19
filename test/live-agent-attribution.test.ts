@@ -270,6 +270,7 @@ test("a fenced run whose person's version is missing is still set aside, and set
       changed: () => new Set(['TASTE.md']),
       shadow: () => room,
       read: () => local,
+      unread: () => false,
       write: () => {},
       wrote: () => {},
       persons: () => missing,
@@ -337,4 +338,71 @@ test("the ask's gate belongs to its own turn: none for the person's turns in tha
   assert.ok(home.asks.runs(), 'its end is not told yet: it still runs here');
   assert.equal(home.asks.gate('caskg', ask.id), undefined, 'a turn after it has no gate, even under its id');
   assert.equal(home.asks.gate('caskg', 'a later message of the person'), undefined);
+});
+
+// The copy stops (the person switches account) after a run whose lease was lost ended, but before its fence took the
+// lock: the fence waits for the copy to start again, and its files wait with it. Started again, the run's writes are
+// set aside before anything is sent, never sent to the room as the person's change.
+test('a run whose fence was put off by a stop is set aside when the copy starts again, before anything is sent', async (t) => {
+  const room = memoryRoom();
+  const browser = sender(t, room);
+  await until(() => browser.state === 'live', 'sender joins');
+  const go = gate();
+  t.after(() => go.resolve());
+  const F = 'compositions/late.json';
+  let home!: LiveSync;
+  let armed = false;
+  let held: ReturnType<typeof gate> | undefined;
+  const reached = gate();
+  home = new LiveSync(project({}), 'agents', {
+    device: mac,
+    gather: 0,
+    token: () => 'good',
+    connect: () => room.connect('good'),
+    // once the run's end is told (no ask runs here), the next taker of the lock (the fence) waits for the test
+    lock: async (fn) => {
+      if (armed && !home.asks['running']) {
+        armed = false;
+        held = gate();
+        reached.resolve();
+        await held.promise;
+      }
+      return fn();
+    },
+    run: async () => {
+      await go.promise;
+      fs.mkdirSync(path.dirname(path.join(home.dir, F)), { recursive: true });
+      fs.writeFileSync(path.join(home.dir, F), JSON.stringify({ title: 'the run’s' }) + '\n');
+    },
+  });
+  t.after(async () => {
+    home.stop();
+    await home.idle();
+    fs.rmSync(home.dir, { recursive: true, force: true });
+  });
+  home.start();
+  await until(() => home.state === 'live', 'home joins');
+  const ask = browser.ask('caskq', mac, { text: 'make a title' });
+  await until(() => home.asks.runs() !== undefined, 'the home runs it under a lease');
+  assert.equal(browser.asks.abandon(ask.id), true);
+  await until(() => home.asks.fencing(), 'the run lost its lease');
+  armed = true;
+  go.resolve();
+  await reached.promise;
+  // stopped between the fence's queueing and its lock
+  home.stop();
+  held!.resolve();
+  await home.idle();
+  assert.ok(fs.existsSync(path.join(home.dir, F)), 'a stopped copy writes nothing');
+  home.start();
+  await until(() => home.state === 'live', 'home joins again');
+  for (let i = 0; i < 20; i++) await tick();
+  assert.ok(!room.applied.some((a) => a.changes.some((c) => c.file === F)), 'the run’s write never reached the room as the person’s');
+  await until(() => {
+    const chat = room.saved.files['chats/caskq.json'] as { messages: { code?: string }[] } | undefined;
+    return !!chat?.messages.some((m) => m.code === 'ask/cancelled');
+  }, 'the run is fenced once the copy starts again');
+  assert.equal(room.saved.files[F], undefined);
+  assert.ok(!fs.existsSync(path.join(home.dir, F)), 'back to the room’s on the home');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home.dir, '.moga', 'fenced', ask.id, F), 'utf8')), { title: 'the run’s' }, 'kept aside');
 });

@@ -82,9 +82,11 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/camera-metadata.ts`
   - `ops/speech/`
   - `core/transcript.ts`
+  - `ops/transcripts.ts`
   - `ops/browse-media.ts`
   - `ops/kept-files.ts`
   - `ops/footage-cache.ts`
+  - `ops/peaks.ts`
   - `ops/disk-budget.ts`
   - `ops/proxy.ts`
   - `ops/proxy-work.ts`
@@ -171,6 +173,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/branch-file.ts`
   - `core/source-package-file.ts`
   - `core/sync-patch.ts`
+  - `core/json-tables.ts`
   - `core/sync-ask.ts`
   - `core/tsx-refactor.ts`
   - `core/keyframe-merge.ts`
@@ -343,6 +346,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/render-jobs.ts`
   - `ops/proxy-jobs.ts`
   - `ops/speech-job.ts`
+  - `ops/waveform.ts`
   - `ops/denoise-job.ts`
   - `ops/proxy-service.ts`
   - `ops/render-outputs.ts`
@@ -424,6 +428,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/project-colour-rpc.ts`
   - `core/render-rpc.ts`
   - `core/proxy-rpc.ts`
+  - `core/transcript-rpc.ts`
+  - `core/waveform-rpc.ts`
   - `core/account-rpc.ts`
   - `core/beta-rpc.ts`
   - `core/cloud-rpc.ts`
@@ -588,6 +594,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/live-link.ts`
   - `ops/live-answer.ts`
   - `ops/live-files.ts`
+  - `ops/live-sealed.ts`
+  - `ops/live-unread.ts`
   - `ops/live-stamps.ts`
   - `ops/live-options.ts`
   - `ops/live-over.ts`

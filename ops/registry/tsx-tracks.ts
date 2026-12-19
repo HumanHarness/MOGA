@@ -21,6 +21,7 @@ import {
   laneOf,
   moveTrack,
   type Lane,
+  pushFrom,
   shiftAfter,
   switchOf,
   trackBelow,
@@ -148,6 +149,22 @@ export function tsxCloseGaps(ctx: Context, rel: string, i: { track: string; at?:
   return { moved: timed(tree, changed) };
 }
 
+/** Opens a gap at `at` (#1890): on the track (the bottom one when none is named) and every track that syncs, what is at
+ * or after it moves `length` later, a clip it falls inside cut there and its second part moved, in one change. */
+export function tsxInsertGap(ctx: Context, rel: string, i: { at: Time; length: Time; track?: string }) {
+  let tree = trackTree(ctx, rel, 'insert_gap');
+  const ls = lanes(tree);
+  const lane = i.track === undefined ? ls[0] : laneOf(ls, i.track);
+  if (!lane) throw new Error('the composition has no track to open a gap on');
+  const at = framesOf(tree, i.at);
+  const by = framesOf(tree, i.length);
+  if (at < 0) throw new Error(`at is a time in the composition, not before its start (${i.at})`);
+  if (by <= 0) throw new Error(`length is at least one frame (${i.length})`);
+  const pushed = pushFrom(tree, lane.id, at, by, new Set());
+  tree = finish(ctx, rel, pushed.tree, 'the gap would run them into each other');
+  return { moved: timed(tree, pushed.changed) };
+}
+
 /** A track's id from the name asked for: a TSX track is called by its id. */
 function idFrom(name: string): string {
   const id = name.replace(/\s+/g, ' ').trim();
@@ -186,10 +203,22 @@ const SWITCHES = ['off', 'solo', 'muted', 'locked'] as const;
 export function tsxSetTrack(
   ctx: Context,
   rel: string,
-  i: { tracks: string[]; name?: string; off?: boolean; solo?: boolean; muted?: boolean; locked?: boolean; sync?: boolean; label?: string | null },
+  i: {
+    tracks: string[];
+    name?: string;
+    off?: boolean;
+    solo?: boolean;
+    muted?: boolean;
+    locked?: boolean;
+    sync?: boolean;
+    label?: string | null;
+    volume?: number;
+  },
 ) {
-  if (!SWITCHES.some((k) => i[k] !== undefined) && i.sync === undefined && i.name === undefined && i.label === undefined)
-    throw new Error('give a switch (off, solo, muted, locked, sync), label or name to set');
+  if (!SWITCHES.some((k) => i[k] !== undefined) && i.sync === undefined && i.name === undefined && i.label === undefined && i.volume === undefined)
+    throw new Error('give a switch (off, solo, muted, locked, sync), label, volume or name to set');
+  if (i.volume !== undefined && !(Number.isFinite(i.volume) && i.volume >= 0 && i.volume <= 2))
+    throw new Error(`volume is 0 to 2 (1: as its clips have it), not ${i.volume}`);
   if (typeof i.label === 'string' && !(LABELS as readonly string[]).includes(i.label)) throw new Error(`label is one of ${LABELS.join(', ')}, or null`);
   let tree = trackTree(ctx, rel, 'set_track');
   const ids = [...new Set(i.tracks)];
@@ -207,6 +236,8 @@ export function tsxSetTrack(
     // sync is on unless written off
     if (i.sync !== undefined) set(id, 'sync', i.sync ? null : '{false}');
     if (i.label !== undefined) set(id, 'label', i.label === null ? null : JSON.stringify(i.label));
+    // its fader: 1 is as its clips have it, so it is taken out
+    if (i.volume !== undefined) set(id, 'volume', i.volume === 1 ? null : `{${+i.volume.toFixed(3)}}`);
   }
   let out = ids;
   if (i.name !== undefined) {

@@ -176,13 +176,13 @@
       "panel": "chat",
       "en": {
         "title": "Use your own agent",
-        "what": "Copy the MCP prompt for Claude Code, Codex or another agent to work on this project."
+        "what": "Copy the MCP prompt for Claude Code, Codex or another agent to work on this project; once one waits for comments, keep the chat or show comments only."
       },
       "zh": {
         "title": "用自己的 Agent",
-        "what": "复制 MCP 提示词，让 Claude Code、Codex 等外部 Agent 来做这个工程。"
+        "what": "复制 MCP 提示词，让 Claude Code、Codex 等外部 Agent 来做这个工程；有外部 Agent 在等批注时，可以保留对话或只显示批注。"
       },
-      "controls": ["chat-copy-mcp"],
+      "controls": ["chat-copy-mcp", "hub-switch-no", "hub-switch-yes"],
       "keywords": ["MCP", "Claude Code", "Codex"]
     },
     {
@@ -253,6 +253,20 @@
       },
       "controls": ["import", "library-drop"],
       "keywords": ["导入", "import", "上传"]
+    },
+    {
+      "id": "library-transcribe",
+      "panel": "library",
+      "en": {
+        "title": "Transcribe speech",
+        "what": "Right-click videos or sounds in the library (or a clip on the timeline) to write down what is said in them, on this computer; follow, stop or go on with each one above the list, and copy the words from the file's menu."
+      },
+      "zh": {
+        "title": "转写语音",
+        "what": "在素材库里右键视频或声音（或时间线上的片段），就在这台电脑上写下里面说的话；列表上方能看每个文件的进度，停止或继续，转写完可以从右键菜单复制文字稿。"
+      },
+      "controls": ["transcribe-count", "transcribe-stop-all", "transcribe-retry-*"],
+      "keywords": ["转写", "字幕", "语音转文字", "transcript", "speech to text", "captions"]
     },
     {
       "id": "library-folders",
@@ -376,17 +390,31 @@
       "keywords": ["选中", "圈选"]
     },
     {
+      "id": "preview-align",
+      "panel": "preview",
+      "en": {
+        "title": "Line up on the frame",
+        "what": "Drag an element and it snaps to the frame and the other elements; put it back in the middle of the frame; turn snapping off."
+      },
+      "zh": {
+        "title": "在画面上对齐",
+        "what": "拖动元素会吸附到画面和其他元素的边缘、中心；一键居中到画面；可以关掉吸附。"
+      },
+      "controls": ["pick-centre", "canvas-snap"],
+      "keywords": ["吸附", "对齐", "居中", "snap", "align", "center"]
+    },
+    {
       "id": "preview-comment",
       "panel": "preview",
       "en": {
         "title": "Comment on the frame",
-        "what": "Comment on what the preview shows and hand comments to the agent, built in or external."
+        "what": "Comment on what the preview shows, reword a comment not handed yet, and hand comments to the agent, built in or external."
       },
       "zh": {
         "title": "批注",
-        "what": "对预览画面留批注，并把批注交给内置或外部 Agent。"
+        "what": "对预览画面留批注，改写还没交出去的批注，并把批注交给内置或外部 Agent。"
       },
-      "controls": ["comment-frame", "batch-tab", "batch-to-chat", "batch-send-all"],
+      "controls": ["comment-frame", "batch-tab", "batch-edit-*", "batch-to-chat", "batch-send-all"],
       "keywords": ["反馈", "feedback", "评论"]
     },
     {
@@ -522,7 +550,7 @@
         "title": "浏览节点图",
         "what": "拖动画布、缩放、适配视图、重新排列节点。"
       },
-      "controls": ["graph-hand-tool*", "graph-zoom-in", "graph-zoom-out", "graph-fit", "graph-layout"]
+      "controls": ["graph-hand-tool*", "graph-zoom-in", "graph-zoom-out", "graph-fit", "graph-layout", "pick-look", "graph-look-end", "preview-look"]
     },
     {
       "id": "graph-presets",
@@ -565,6 +593,20 @@
       "controls": ["timeline-zoom", "timeline-zoom-in", "timeline-zoom-out", "timeline-zoom-fit", "timeline-prev-cut", "timeline-next-cut"]
     },
     {
+      "id": "timeline-tools",
+      "panel": "timeline",
+      "en": {
+        "title": "Editing tools",
+        "what": "Pick a tool for the track timeline (select, blade, ripple trim), and split, ripple delete or insert a gap in one click."
+      },
+      "zh": {
+        "title": "剪辑工具",
+        "what": "为轨道时间线选择工具（选择、刀片、波纹修剪），一键分割、波纹删除或插入空隙。"
+      },
+      "controls": ["timeline-tool-*", "timeline-action-*"],
+      "keywords": ["blade", "刀片", "ripple", "波纹", "slip", "滑移"]
+    },
+    {
       "id": "timeline-keys",
       "panel": "timeline",
       "en": {
@@ -583,13 +625,13 @@
       "panel": "timeline",
       "en": {
         "title": "Layers and tracks",
-        "what": "Search the layers, rename them, add one."
+        "what": "Search the layers, rename them, add one; set a tall track's volume in decibels, dragged or typed."
       },
       "zh": {
         "title": "图层和轨道",
-        "what": "搜索图层、重命名、新建。"
+        "what": "搜索图层、重命名、新建；在调高的轨道上拖动或输入分贝数，调整整条轨道的音量。"
       },
-      "controls": ["timeline-search", "timeline-name-*", "timeline-rename-*", "timeline-add"]
+      "controls": ["timeline-search", "timeline-name-*", "timeline-rename-*", "timeline-add", "timeline-volume-*"]
     },
     {
       "id": "timeline-time",
@@ -919,6 +961,20 @@
       "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/account.tsx"
+    },
+    {
+      "id": "*-edit-cancel",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "IconButton",
+      "file": "studio/features/note-field.tsx"
+    },
+    {
+      "id": "*-editing",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/note-field.tsx"
     },
     {
       "id": "*-families",
@@ -1681,6 +1737,20 @@
       "features": ["chat-orchestration"]
     },
     {
+      "id": "axis-readout",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/axis-gizmo.tsx"
+    },
+    {
+      "id": "axis-space",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Segmented",
+      "file": "studio/features/axis-space.tsx"
+    },
+    {
       "id": "back-to-orchestrator",
       "panel": null,
       "panels": ["chat", "market", "preview", "timeline"],
@@ -1731,6 +1801,18 @@
         "zh": "删除这条批注"
       },
       "file": "studio/features/hand-feedback.tsx"
+    },
+    {
+      "id": "batch-edit-*",
+      "panel": null,
+      "panels": ["chat", "preview"],
+      "kind": "IconButton",
+      "label": {
+        "en": "Reword this note",
+        "zh": "改写这条批注"
+      },
+      "file": "studio/features/hand-feedback.tsx",
+      "features": ["preview-comment"]
     },
     {
       "id": "batch-leave-hint",
@@ -2495,6 +2577,18 @@
         "zh": "缩小"
       },
       "file": "studio/features/camera.tsx"
+    },
+    {
+      "id": "canvas-snap",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "IconButton",
+      "label": {
+        "en": "Snapping on: time stops at keyframes, and a dragged element lines up with the frame and other elements (hold ⌘ / Ctrl as you start dragging to move freely)",
+        "zh": "吸附：开（拖动时间会停在关键帧上，拖动元素会对齐画面和其他元素；按住 ⌘ / Ctrl 再拖动则不吸附）"
+      },
+      "file": "studio/features/preview-zoom.tsx",
+      "features": ["preview-align"]
     },
     {
       "id": "changed",
@@ -4906,6 +5000,25 @@
       "file": "studio/features/graph-surface.tsx"
     },
     {
+      "id": "graph-look",
+      "panel": null,
+      "panels": ["graph", "preview"],
+      "kind": "View",
+      "file": "studio/features/graph-look.tsx"
+    },
+    {
+      "id": "graph-look-end",
+      "panel": null,
+      "panels": ["graph", "preview"],
+      "kind": "IconButton",
+      "label": {
+        "en": "Show all",
+        "zh": "看全部"
+      },
+      "file": "studio/features/graph-look.tsx",
+      "features": ["graph-view"]
+    },
+    {
       "id": "graph-map",
       "panel": null,
       "panels": ["chat", "graph", "market", "moga-gesture-pad", "preview", "timeline"],
@@ -5962,6 +6075,13 @@
       "file": "studio/features/market-items.tsx"
     },
     {
+      "id": "item-length-*",
+      "panel": null,
+      "panels": ["market", "preview"],
+      "kind": "Badge",
+      "file": "studio/features/market-items.tsx"
+    },
+    {
       "id": "item-open-*-*",
       "panel": null,
       "panels": ["market", "preview"],
@@ -6831,6 +6951,20 @@
       "file": "studio/features/missing.tsx"
     },
     {
+      "id": "motion-key-*",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/motion-path.tsx"
+    },
+    {
+      "id": "motion-path",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Canvas",
+      "file": "studio/features/motion-path.tsx"
+    },
+    {
       "id": "my-cover-*",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
@@ -7666,8 +7800,8 @@
       "panels": ["chat", "market", "preview", "timeline"],
       "kind": "Chip",
       "label": {
-        "en": "Elements",
-        "zh": "元素"
+        "en": "Layers and clips",
+        "zh": "图层/片段"
       },
       "file": "studio/features/palette.tsx"
     },
@@ -8533,6 +8667,18 @@
       "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/preview-zoom.tsx"
+    },
+    {
+      "id": "preview-look",
+      "panel": null,
+      "panels": ["graph", "preview"],
+      "kind": "Chip",
+      "label": {
+        "en": "Only %{layer} › %{node}",
+        "zh": "只看 %{layer} › %{node}"
+      },
+      "file": "studio/features/graph-look.tsx",
+      "features": ["graph-view"]
     },
     {
       "id": "preview-room",
@@ -10396,8 +10542,8 @@
       "panels": ["market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
-        "en": "Snapping on: dragging time stops at keyframes",
-        "zh": "吸附：开（拖动时间会停在关键帧上）"
+        "en": "Snapping on: time stops at keyframes, and a dragged element lines up with the frame and other elements (hold ⌘ / Ctrl as you start dragging to move freely)",
+        "zh": "吸附：开（拖动时间会停在关键帧上，拖动元素会对齐画面和其他元素；按住 ⌘ / Ctrl 再拖动则不吸附）"
       },
       "file": "studio/features/param-keys.tsx"
     },
@@ -10974,6 +11120,33 @@
       "file": "studio/features/playbar-ticks.tsx"
     },
     {
+      "id": "timeline-action-*",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "IconButton",
+      "file": "studio/features/timeline-tools.tsx",
+      "features": ["timeline-tools"]
+    },
+    {
+      "id": "timeline-actions",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/timeline-tools.tsx"
+    },
+    {
+      "id": "timeline-add",
+      "panel": null,
+      "panels": ["market", "preview", "timeline"],
+      "kind": "IconButton",
+      "label": {
+        "en": "New",
+        "zh": "新建"
+      },
+      "file": "studio/features/timeline-add.tsx",
+      "features": ["timeline-layers"]
+    },
+    {
       "id": "timeline-group-*-*",
       "panel": null,
       "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
@@ -11029,6 +11202,21 @@
       "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/timeline-group.tsx"
+    },
+    {
+      "id": "timeline-tool-*",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "IconButton",
+      "file": "studio/features/timeline-tools.tsx",
+      "features": ["timeline-tools"]
+    },
+    {
+      "id": "timeline-tools",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/timeline-tools.tsx"
     },
     {
       "id": "token-*",
@@ -11373,6 +11561,13 @@
       "panel": null,
       "kind": "View",
       "file": "studio/features/selection-toolbar.tsx"
+    },
+    {
+      "id": "transform-box",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Canvas",
+      "file": "studio/features/transform-box.tsx"
     },
     {
       "id": "trim-*",
@@ -12414,6 +12609,34 @@
       "panel": "chat",
       "kind": "Press",
       "file": "studio/features/feedback-hub.tsx"
+    },
+    {
+      "id": "hub-switch-no",
+      "panel": "chat",
+      "kind": "Button",
+      "label": {
+        "en": "Keep the chat",
+        "zh": "保留对话"
+      },
+      "file": "studio/features/feedback-hub.tsx",
+      "features": ["chat-external-agent"]
+    },
+    {
+      "id": "hub-switch-offer",
+      "panel": "chat",
+      "kind": "View",
+      "file": "studio/features/feedback-hub.tsx"
+    },
+    {
+      "id": "hub-switch-yes",
+      "panel": "chat",
+      "kind": "Button",
+      "label": {
+        "en": "Notes only",
+        "zh": "只用批注"
+      },
+      "file": "studio/features/feedback-hub.tsx",
+      "features": ["chat-external-agent"]
     },
     {
       "id": "messages",
@@ -13918,6 +14141,69 @@
       "file": "studio/features/assets.tsx"
     },
     {
+      "id": "transcribe-*-*",
+      "panel": "library",
+      "kind": "IconButton",
+      "file": "studio/features/transcribe-jobs.tsx"
+    },
+    {
+      "id": "transcribe-count",
+      "panel": "library",
+      "kind": "Text",
+      "label": {
+        "en": "Transcribing, %{n} files left",
+        "zh": "正在转写，还剩 %{n} 个文件"
+      },
+      "file": "studio/features/transcribe-jobs.tsx",
+      "features": ["library-transcribe"]
+    },
+    {
+      "id": "transcribe-jobs",
+      "panel": "library",
+      "kind": "View",
+      "file": "studio/features/transcribe-jobs.tsx"
+    },
+    {
+      "id": "transcribe-progress-*",
+      "panel": "library",
+      "kind": "LinearProgress",
+      "file": "studio/features/transcribe-jobs.tsx"
+    },
+    {
+      "id": "transcribe-retry-*",
+      "panel": "library",
+      "kind": "IconButton",
+      "label": {
+        "en": "Go on transcribing %{name}",
+        "zh": "继续转写 %{name}"
+      },
+      "file": "studio/features/transcribe-jobs.tsx",
+      "features": ["library-transcribe"]
+    },
+    {
+      "id": "transcribe-status-*",
+      "panel": "library",
+      "kind": "Text",
+      "file": "studio/features/transcribe-jobs.tsx"
+    },
+    {
+      "id": "transcribe-stop-all",
+      "panel": "library",
+      "kind": "IconButton",
+      "label": {
+        "en": "Stop all transcriptions",
+        "zh": "停止全部转写"
+      },
+      "file": "studio/features/transcribe-jobs.tsx",
+      "features": ["library-transcribe"]
+    },
+    {
+      "id": "transcribing-*",
+      "panel": "library",
+      "kind": "View",
+      "file": "studio/features/transcribe-jobs.tsx"
+    },
+    {
       "id": "used-*-*",
       "panel": "library",
       "kind": "Chip",
@@ -14148,12 +14434,6 @@
       "file": "studio/features/tool-panel.tsx"
     },
     {
-      "id": "*-editing",
-      "panel": "preview",
-      "kind": "View",
-      "file": "studio/features/presence-rows.tsx"
-    },
-    {
       "id": "*-open",
       "panel": "preview",
       "kind": "Button",
@@ -14162,18 +14442,6 @@
         "zh": "比较版本"
       },
       "file": "studio/features/history-popover.tsx"
-    },
-    {
-      "id": "axis-readout",
-      "panel": "preview",
-      "kind": "View",
-      "file": "studio/features/axis-gizmo.tsx"
-    },
-    {
-      "id": "axis-space",
-      "panel": "preview",
-      "kind": "Segmented",
-      "file": "studio/features/axis-space.tsx"
     },
     {
       "id": "branch-pick",
@@ -14677,18 +14945,6 @@
       "file": "studio/features/preview-media.tsx"
     },
     {
-      "id": "motion-key-*",
-      "panel": "preview",
-      "kind": "View",
-      "file": "studio/features/motion-path.tsx"
-    },
-    {
-      "id": "motion-path",
-      "panel": "preview",
-      "kind": "Canvas",
-      "file": "studio/features/motion-path.tsx"
-    },
-    {
       "id": "open-tab",
       "panel": "preview",
       "kind": "Picker",
@@ -14740,6 +14996,17 @@
       "file": "studio/features/pen-style.tsx"
     },
     {
+      "id": "pick-centre",
+      "panel": "preview",
+      "kind": "IconButton",
+      "label": {
+        "en": "Centre the selection in the frame",
+        "zh": "选中元素居中到画面"
+      },
+      "file": "studio/features/pick-toolbar.tsx",
+      "features": ["preview-align"]
+    },
+    {
       "id": "pick-close",
       "panel": "preview",
       "kind": "IconButton",
@@ -14788,6 +15055,17 @@
         "zh": "显示图层名称"
       },
       "file": "studio/features/pick-labels.tsx"
+    },
+    {
+      "id": "pick-look",
+      "panel": "preview",
+      "kind": "IconButton",
+      "label": {
+        "en": "Show all",
+        "zh": "看全部"
+      },
+      "file": "studio/features/pick-toolbar.tsx",
+      "features": ["graph-view"]
     },
     {
       "id": "pick-loop",
@@ -15496,12 +15774,6 @@
       "file": "studio/features/adjust.tsx"
     },
     {
-      "id": "transform-box",
-      "panel": "preview",
-      "kind": "Canvas",
-      "file": "studio/features/transform-box.tsx"
-    },
-    {
       "id": "tsx-code",
       "panel": "preview",
       "kind": "View",
@@ -15596,17 +15868,6 @@
       "file": "studio/features/timeline-panel.tsx"
     },
     {
-      "id": "timeline-add",
-      "panel": "timeline",
-      "kind": "IconButton",
-      "label": {
-        "en": "New",
-        "zh": "新建"
-      },
-      "file": "studio/features/timeline-add.tsx",
-      "features": ["timeline-layers"]
-    },
-    {
       "id": "timeline-blur-*",
       "panel": "timeline",
       "kind": "RowSwitch",
@@ -15623,10 +15884,22 @@
       "file": "studio/features/timeline-panel.tsx"
     },
     {
-      "id": "timeline-clip-key-*-*",
+      "id": "timeline-clip-body-*",
       "panel": "timeline",
       "kind": "View",
-      "file": "studio/features/timeline-clip-marks.tsx"
+      "file": "studio/features/timeline-panel.tsx"
+    },
+    {
+      "id": "timeline-clip-head-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-panel.tsx"
+    },
+    {
+      "id": "timeline-clip-keys-*",
+      "panel": "timeline",
+      "kind": "Hint",
+      "file": "studio/features/timeline-clip-keys.tsx"
     },
     {
       "id": "timeline-clip-muted-*",
@@ -15692,6 +15965,12 @@
         "zh": "改为平面（2D）"
       },
       "file": "studio/features/timeline-depth.tsx"
+    },
+    {
+      "id": "timeline-fader-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-track-volume.tsx"
     },
     {
       "id": "timeline-folder-stripe-*",
@@ -15874,6 +16153,12 @@
       "file": "studio/features/timeline-header.tsx"
     },
     {
+      "id": "timeline-meter-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-track-meter.tsx"
+    },
+    {
       "id": "timeline-name-*",
       "panel": "timeline",
       "kind": "Press",
@@ -15902,6 +16187,12 @@
       "features": ["timeline-zoom"]
     },
     {
+      "id": "timeline-node-*",
+      "panel": "timeline",
+      "kind": "Press",
+      "file": "studio/features/timeline-key-rows.tsx"
+    },
+    {
       "id": "timeline-open-*",
       "panel": "timeline",
       "kind": "IconButton",
@@ -15926,6 +16217,12 @@
         "zh": "父级：%{name}"
       },
       "file": "studio/features/timeline-depth.tsx"
+    },
+    {
+      "id": "timeline-picture-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-clip-face.tsx"
     },
     {
       "id": "timeline-playhead",
@@ -16089,7 +16386,7 @@
       "id": "timeline-track-clip-*",
       "panel": "timeline",
       "kind": "Text",
-      "file": "studio/features/timeline-clip-marks.tsx"
+      "file": "studio/features/timeline-clip-keys.tsx"
     },
     {
       "id": "timeline-track-foot-*",
@@ -16126,6 +16423,35 @@
       "panel": "timeline",
       "kind": "View",
       "file": "studio/features/timeline-units.tsx"
+    },
+    {
+      "id": "timeline-volume-*",
+      "panel": "timeline",
+      "kind": "NumberField",
+      "label": {
+        "en": "Track volume",
+        "zh": "轨道音量"
+      },
+      "file": "studio/features/timeline-track-volume.tsx",
+      "features": ["timeline-layers"]
+    },
+    {
+      "id": "timeline-volume-reset-*",
+      "panel": "timeline",
+      "kind": "Press",
+      "file": "studio/features/timeline-track-volume.tsx"
+    },
+    {
+      "id": "timeline-wave-**",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-wave.tsx"
+    },
+    {
+      "id": "timeline-words-*",
+      "panel": "timeline",
+      "kind": "Text",
+      "file": "studio/features/timeline-clip-face.tsx"
     },
     {
       "id": "timeline-work-area",

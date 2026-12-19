@@ -4,6 +4,8 @@
 //
 // Each expression repeats the card's timeline: the title from `delay`, the button once the title has mostly landed,
 // the note 0.35 s after it.
+// prettier-ignore
+export const meta = {"preview":{"duration":5}};
 export const params = {
   title: { type: 'string', default: 'MOGA', group: 'Text' },
   action: { type: 'string', default: 'Try it free', group: 'Text' },

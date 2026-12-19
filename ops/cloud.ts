@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { COVER_FILE, home, idOf, onMoved, openProject, viewIn, type ProjectEntry } from './projects.ts';
 import { authed, call, hubAnswer, hubStatus, hubUrl, token, type HubUser } from './hub.ts';
-import { addLater, comesLater, comingPointer, comingPointers, dropLater, mediaLater, pointer } from './media-later.ts';
+import { addLater, comesLater, comingPointers, dropLater, mediaLater, pointer } from './media-later.ts';
 import { download, downloadGroup, type Download } from './download.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { openFile, SEAL_OVERHEAD, sealChunk, sealOf, type Seal } from './seal.ts';
@@ -26,7 +26,6 @@ import { projectSource, syncKind } from './sync-kinds.ts';
 import { recoverIfPending } from './history.ts';
 import { branchHash } from '../core/branch-file.ts';
 import { checkBranchSnapshot, checkedPath, materializeBranches, publish } from './branch-migrate.ts';
-import type { Bytes } from '../core/sync-patch.ts';
 import { mogaAgent } from './user-agent.ts';
 import { Effect } from 'effect';
 import { hubTime, inParallel, Transient, withRetry } from './cloud-parallel.ts';
@@ -549,23 +548,9 @@ export async function fetchFile(
  * sealing are the same. */
 export function hashFile(abs: string, rel: string, cache: Record<string, Cached>, seal: Seal | null = null): ManifestFile {
   const st = fs.statSync(abs);
+  // Windows opens a folder as a file of no bytes: said as other systems do, or a folder in a file's place is an empty file
+  if (st.isDirectory()) throw Object.assign(new Error(`EISDIR: illegal operation on a directory, read '${abs}'`), { code: 'EISDIR', path: abs });
   return hashEntry({ rel, abs, size: st.size, mtimeMs: st.mtimeMs }, cache, seal);
-}
-/** A media file of a live-synced project as its room is to name it (sync.md#media): still to come, as the cloud names
- * it; else its hashes here, sealed in an end-to-end encrypted project. On a device without that project's key, what the
- * room has (`room`), so it is never sent plain nor taken for removed; with nothing in the room either, it throws. */
-export function livePointer(dir: string, rel: string, cache: Record<string, Cached>, room: unknown): unknown {
-  const coming = comingPointer(dir, rel);
-  if (coming) return { $bytes: { size: coming.size, sha256: coming.sha256, chunks: coming.chunks } } satisfies Bytes;
-  let seal: Seal | null;
-  try {
-    seal = sealOf(dir);
-  } catch (e) {
-    if (room === undefined) throw e;
-    return structuredClone(room);
-  }
-  const { size, sha256, chunks } = hashFile(path.join(dir, rel), rel, cache, seal);
-  return { $bytes: { size, sha256, chunks } } satisfies Bytes;
 }
 /** Takes room in the space for one file of a live-synced project's room before its first chunk (sync.md#media-quota).
  * Throws "the cloud space is full: …" (with used, quota and need on the error) when it does not fit; a Hub from before

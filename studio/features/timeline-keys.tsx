@@ -17,7 +17,7 @@ import type { ElementParams } from '../../core/params.ts';
 import type { TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import { op, rpc } from '../api';
 import { here, scoped } from '../scope';
-import { keyParams, loadKeys, opened, pickedOn, rows, type Opened } from './timeline-rows';
+import { keyedElements, keyParams, loadKeys, opened, pickedOn, rows, type Opened } from './timeline-rows';
 import { TREE_STEP, tsxKeyToggle } from './timeline-tree';
 import { textKeyRows } from './unit-rows';
 import { panelMoments, snapLine } from './timeline-snapping';
@@ -35,7 +35,7 @@ import { EASES, easeName, stepOf } from './param-rows';
 import { Picker } from '../ui/select';
 import { togglesOne } from '../ui/held';
 import { inContent } from '../ui/zoom';
-import { clampMove, keyId, keyOf, keysInBox, pressed, type LaneSlot } from './key-pick';
+import { keyId, keyOf, keysInBox, pressed, type LaneSlot } from './key-pick';
 import { cancelPicked, deletePickedKeys, dropPicked, easePicked, holdPicked, keyBox, keyCopying, keyPicked, keyShift, type PickedDrag } from './held-picked';
 import { DRAG_PX } from './param-looks';
 import { moveDraft } from './held-timing';
@@ -71,14 +71,14 @@ const isTsx = (element: string) => !!rows()?.rows.some((r) => (r.id === element 
 /** The tag of a layer's element (its node's in a composition in TSX), which names its values (attr-labels.ts). */
 const tagOf = (r: TimelineRow) => r.tsx?.tag ?? keyParams()[r.id]?.tag;
 
-/** Opens a row (or, open the same way already, closes it): a layer's, or a track's, which opens `element`, its picked
- * clip. */
-export function toggleOpen(id: string, how: Opened, w = here(), element = id) {
+/** Opens a row (or, open the same way already, closes it): a layer's, or a track's, which opens `elements`, its picked
+ * clip and the nodes inside it (timeline-rows.ts keyedElements). */
+export function toggleOpen(id: string, how: Opened, w = here(), elements = [id]) {
   const now = { ...opened() };
   if (now[id] === how) delete now[id];
   else now[id] = how;
   opened.set(now);
-  if (now[id]) void loadKeys(timelineComposition() ?? '', [element], w);
+  if (now[id] && elements.length) void loadKeys(timelineComposition() ?? '', elements, w);
 }
 
 /** The row a row's keyframe rows are drawn for: a layer's own; on a track, its picked clip as a layer's row would be,
@@ -98,7 +98,7 @@ export function keyRowOf(r: TimelineRow): TimelineRow | null {
     : null;
 }
 
-/** The values a layer shows rows for, opened as it is: those it can animate, or those with keyframes. */
+/** A camera's two folds of values. */
 type CameraSection = 'transform' | 'lens';
 const folded = scoped<Record<string, boolean>>({});
 export function CameraFold(props: { row: TimelineRow; group: CameraSection }) {
@@ -118,11 +118,10 @@ export function CameraFold(props: { row: TimelineRow; group: CameraSection }) {
     </Press>
   );
 }
-export function keyRowsOf(row: TimelineRow): (KeyParam | CameraSection)[] {
-  const how = opened()[row.id];
-  const r = how ? keyRowOf(row) : null;
-  const p = r ? keyParams()[r.id] : undefined;
-  if (!how || !r || !p) return [];
+/** The values a row shows keyframe rows for, opened as it is (`how`): those it can animate, or those with keyframes. */
+function valuesOf(r: TimelineRow, how: Opened): (KeyParam | CameraSection)[] {
+  const p = keyParams()[r.id];
+  if (!p) return [];
   // a text's animator is a group of its own, after its other values (unit-rows.ts)
   if (p.tag === 'Text') return textKeyRows(p, how === 'all');
   const keys = p.params.filter((x) => x.keyable && (how === 'all' || x.stops?.length));
@@ -137,6 +136,43 @@ export function keyRowsOf(row: TimelineRow): (KeyParam | CameraSection)[] {
   return list;
 }
 
+/** One row an opened row shows under it: a value's keyframe row, a camera's fold, or a node's group header ('node'),
+ * each with the row (layer, clip or node) whose element it is. */
+export type KeyItem = { row: TimelineRow & { depth?: number }; k: KeyParam | CameraSection | 'node' };
+
+/** The nodes' groups whose values are shown, by element id; unset: open when only keyed values are shown. */
+export const nodesOpen = scoped<Record<string, boolean>>({});
+export const nodeShown = (id: string, how: Opened) => nodesOpen()[id] ?? how === 'keyed';
+
+/** A node written inside a track's clip as a row of its own, its element's path under the clip's. */
+function nodeRowOf(clip: TimelineRow, n: { id: string; tag: string; keyed: boolean }): TimelineRow {
+  const own = n.id.slice(clip.id.length + 1);
+  return {
+    id: n.id,
+    label: own,
+    ...(clip.locked ? { locked: true } : {}),
+    layer: { type: n.tag },
+    ...(clip.tsx ? { tsx: { path: `${clip.tsx.path}/${own}`, tag: n.tag, children: [], keyed: n.keyed } } : {}),
+    clips: clip.clips,
+  };
+}
+
+/** The rows an opened row shows under it, top first: its element's values (a track's: its picked clip's), then, on a
+ * track, each node written inside the clip that has values to show, as a group header and, open, its values. */
+export function keyItemsOf(row: TimelineRow): KeyItem[] {
+  const how = opened()[row.id];
+  const r = how ? keyRowOf(row) : null;
+  if (!how || !r) return [];
+  const items: KeyItem[] = valuesOf(r, how).map((k) => ({ row: r, k }));
+  for (const n of r.clips[0]?.nodes ?? []) {
+    const node = nodeRowOf(r, n);
+    const values = valuesOf(node, how);
+    if (!values.length) continue;
+    items.push({ row: node, k: 'node' });
+    if (nodeShown(n.id, how)) items.push(...values.map((k) => ({ row: { ...node, depth: 1 }, k })));
+  }
+  return items;
+}
 /** The keyframe chip's words: how many values have keyframes, and how many keyframes. */
 export const chipLabel = (k: { values: number; frames: number }) => tr('timeline.keys_chip', { values: k.values, frames: k.frames });
 
@@ -311,6 +347,7 @@ export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: numbe
           per={props.per}
           fps={fps()}
           shape={keyShape(stops(), k)}
+          outside={shown(s.t) < -1e-6 || shown(s.t) > p().end - p().start + 1e-6}
           testID={`timeline-key-${props.row.id}-${props.param.name}-${k}`}
         />
       ))}
@@ -319,8 +356,20 @@ export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: numbe
 }
 
 /** One keyframe on a key row, shaped by how the value moves through it: a press picks it, leaving the playhead (Shift, ⌘ or Ctrl adds it or takes it out); held
- * and dragged sideways, it moves the picked ones by whole frames, once let go (held-picked.ts); with Alt it copies them. */
-function Diamond(props: { id: string; left: number; locked: boolean; top: () => number; per: () => number; fps: number; shape: KeyShape; testID: string }) {
+ * and dragged sideways, it moves the picked ones by whole frames, once let go (held-picked.ts), before the element's
+ * start or past its end too (`outside`: drawn faded, still shaping the value inside, as in After Effects); with Alt it
+ * copies them. */
+function Diamond(props: {
+  id: string;
+  left: number;
+  locked: boolean;
+  top: () => number;
+  per: () => number;
+  fps: number;
+  shape: KeyShape;
+  outside: boolean;
+  testID: string;
+}) {
   const on = () => keyPicked().has(props.id);
   let rest: ReturnType<typeof setTimeout> | undefined;
   let x0 = 0;
@@ -331,7 +380,7 @@ function Diamond(props: { id: string; left: number; locked: boolean; top: () => 
   let moments: number[] = [];
   return (
     <View
-      class="absolute items-center justify-center"
+      class={`absolute items-center justify-center ${props.outside && !on() ? 'opacity-40' : ''}`}
       style={{ left: props.left - HIT / 2, top: (KEY_ROW - HIT) / 2, width: HIT, height: HIT }}
       onStartShouldSetResponder={() => true}
       onMouseEnter={() => {
@@ -368,9 +417,9 @@ function Diamond(props: { id: string; left: number; locked: boolean; top: () => 
           moments = panelMoments({ playhead: playhead(), skipKeys: drag.picked });
         }
         const s = snapBy(froms, Math.round(dx * props.per() * props.fps), props.fps, moments, SNAP_PX * props.per());
-        const by = clampMove(drag.picked, s.by);
-        snapLine.set(by === s.by ? s.at : null);
-        holdPicked(drag, by);
+        // as in After Effects, they go before the element's start or past its end too: they still shape its value there
+        snapLine.set(s.at);
+        holdPicked(drag, s.by);
       }}
       onResponderRelease={() => {
         if (drag) void dropPicked(drag);
@@ -405,7 +454,7 @@ export function KeyChip(props: { row: TimelineRow }) {
   return (
     <If when={k()}>
       <Press
-        onPress={() => toggleOpen(props.row.id, 'keyed', w, keyRowOf(props.row)?.id)}
+        onPress={() => toggleOpen(props.row.id, 'keyed', w, keyedElements(props.row, selection()))}
         accessibilityLabel={chipLabel(k()!)}
         tooltip={<Hint>{chipLabel(k()!)}</Hint>}
         class={`h-6 flex-row items-center gap-(--space-1) rounded-(--radius-full) px-(--space-2) ${on() ? 'bg-secondary-container' : 'hover:bg-accent'}`}

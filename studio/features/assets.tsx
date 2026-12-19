@@ -13,6 +13,7 @@ import { Picker, SplitButton } from '../ui/select';
 import type { Example } from '../api';
 import { examples, playing } from '../store';
 import { sounding, toggleSound } from './listen';
+import { TranscribeJobs } from './transcribe-jobs';
 import { openTokens } from './tokens';
 import { OnlinePane } from './online';
 
@@ -634,6 +635,7 @@ export function AssetsPane() {
         </View>
         <ActiveFilters toggle={toggle} />
       </View>
+      <TranscribeJobs />
       {/* the way back out of a folder; at the top there is nothing to show: the project's name is the window's, and its
         settings are the 工程 menu's (project-settings.tsx) */}
       <If when={!onHub() && !!folder()}>

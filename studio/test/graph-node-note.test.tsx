@@ -86,7 +86,7 @@ for (const colorScheme of ['light', 'dark'] as const)
         .requests()
         .filter((r) => r.url.includes('/api/ops/add_note'))
         .at(-1)?.body ?? '';
-    expect(JSON.parse(String(body))).toMatchObject({ composition: 'layers', element: 'title', node: 'title-glow', text });
+    expect(JSON.parse(String(body))).toMatchObject({ composition: 'layers', element: 'title', nodes: ['title-glow'], text });
     await app.wait(400);
     await app.screenshot(out(`graph-node-note-sent-${colorScheme}`));
   });

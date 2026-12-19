@@ -14,7 +14,7 @@ export const outputs = {
   'compositions/main.json compositions/main.tsx': [
     'separate_compositions put_composition new_composition set_format set_label nest_composition nest_elements add_adjustment add_sound move_element',
     'set_props edit_elements set_param set_keyframe trim_elements move_elements delete_elements split_element set_layers move_keyframes paste_keyframes',
-    'delete_keyframes ease_keyframes set_track add_track move_track delete_track close_gaps group_elements ungroup_elements set_group paste_elements slip_elements',
+    'delete_keyframes ease_keyframes set_track add_track move_track delete_track close_gaps insert_gap group_elements ungroup_elements set_group paste_elements slip_elements',
     'separate_audio add_elements transform_elements delete_composition write_tsx_nodes set_tsx_attr set_tsx_attrs edit_tsx convert_text convert_path apply_preset apply_take',
     'apply_tool_console apply_tool_gesture bake_control bake_expression edit_change review_change restore undo redo revert adopt_branch use_template',
     'add_camera add_null link_value set_parent move_camera look_at set_speed freeze_frame cut normalize_loudness add_sound_effect add_voice_preset duck_music',
@@ -28,7 +28,7 @@ export const outputs = {
   'locales/en.json': 'put_strings',
   'TASTE.md lint/rule.ts': 'accept_rule delete_lint_rule',
   'library/notes.json':
-    'inbox wait_feedback hand_feedback mark_read add_note resolve_note set_note_status tag_note note reply_note seen_rebuilt judge_feedback review_note',
+    'inbox wait_feedback hand_feedback edit_held_note mark_read add_note resolve_note set_note_status tag_note note reply_note seen_rebuilt judge_feedback review_note',
   'library/folders.json': 'folder make_folder move_to_folder rename_folder remove_folder tag remove rename',
   'library/media.json media/card.mp4':
     'set_media_info interpret_media link_reference move_media clip_height fetch_media relink_reference relink_media refetch_media import_file delete_reference clean',
@@ -58,7 +58,7 @@ export const other = {
   'Extensions on this computer': 'install_extension enable_extension disable_extension uninstall_extension open_panel panel_event close_panel',
   'Other projects': 'new_project duplicate_project',
   'Exports and jobs':
-    'pack_folder pack_layer pack_component pack_project_package pack_media export_logs pin cut_still clip_stills render export_frame export_html create_proxy proxy_demand jobs cancel export_project pack_project export_feedback export_item',
+    'pack_folder pack_layer pack_component pack_project_package pack_media export_logs pin cut_still clip_stills render export_frame export_html create_proxy proxy_demand waveform jobs cancel export_project pack_project export_feedback export_item',
   'Device and Studio': [
     'set_orchestration downloads link e2ee_setup e2ee_unlock set_provider add_model remove_model remove_provider set_memory',
     'record_activity set_analytics set_feedback_text set_price proxy_settings set_monitor_view open_project index_folder reveal move_project forget_project delete_project project_cover show_in_studio',

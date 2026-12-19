@@ -198,7 +198,24 @@ length, less a pad at each side. Without a level, the level is half way between 
 The answer gives the level used, the noise floor and the speech level, to raise or lower it.
 
 Existing operations kept: `set_param` (one value, one keyframe), `edit_elements` (batch and scripts, names),
-`nest_elements`, `patch_composition`. A migration turns `sequence: true` / `attach` into tracks
+`nest_elements`, `patch_composition`.
+
+<a id="nest-clips"></a>
+
+**Nesting clips** (issue 2210; `ops/registry/tsx-nest.ts` nestClips). On a track composition `nest_elements` takes
+clips (`<clip>` or `<track>/<clip>`), from one track or several, none on a locked track (I7), and moves them into a new
+track composition of the same size, frame rate and theme, as Resolve's compound clip and Premiere's nest. Each picked
+track becomes a track of the same id there, in the same order (the lowest picked one is its track 1), keeping `off`,
+`muted` and `label`; the clips keep their keyframes, and their times shift so it starts at the first of them. One clip
+of it, from the first start to the last end, takes their place on the highest picked track when that track is free
+over that stretch once they are gone, else on a new track right above it (answered as `tracks`). Why the highest:
+what was drawn over the picked clips (a logo, a caption on a higher track) stays over them; a new track on top of all
+would cover it. What it costs: a clip of an unpicked track between the lowest and the highest picked one, at the same
+time, was drawn between them and is now drawn under all of them. The answer adds `track`, the new clip's track. One
+change, one undo. An effect or node on the new clip applies to everything in it, as on any composition clip. The
+Studio offers it on a clip's right-click menu as 嵌套为轨道合成 (for the picked clips when the clip is among them, else
+the clip alone), and as the key action `nest-clips`, unbound in every preset (Premiere's Nest and Resolve's compound
+clip have no default key); the snack bar's 打开 opens the new composition. A migration turns `sequence: true` / `attach` into tracks
 ([document model](document-model.md#tracks)); `timeline_tracks` becomes `asset_uses` and a note's `track` becomes
 `asset`.
 
@@ -251,7 +268,7 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   the playhead, Shift/⌘/Ctrl adds it or takes it out, a press on an empty lane drops them); picked ones are drawn larger
   in the primary colour. Delete takes them out (`delete_keyframes`), a drag moves them all by whole frames
   (`move_keyframes`, the `picked` adapter of the held values in `studio/features/held-picked.ts`: drawn while held,
-  written once against the rows' version, never earlier than the element's start). Both operations refuse a locked
+  written once against the rows' version, before the element's start or past its end too: §7.11). Both operations refuse a locked
   element and a keyframe that is not there, and `move_keyframes` one that would land on a keyframe of its value that
   stays. A composition written with a media path is now named by id as it is written, as it is on read
   (`ops/project.ts` put), so an undo that brings such a path back is not rewritten behind the history's back, which
@@ -376,7 +393,7 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   right below in a layer composition, and mutes the video; one undo. Only a video separates (a composition's sound is
   its own elements), at rate 1, not keyframed in its `in`. The menu is one per lane, for the clip under the pointer, so
   a clip redrawn while dragged keeps its view. The seed gains `street`, a track composition with one video, for
-  `studio/test/timeline-clip-sound.test.tsx`. The waveform along a clip's foot is still to come.
+  `studio/test/timeline-clip-sound.test.tsx`. The waveform along a clip's foot came with [§7.4](#clips) (#2165).
 - **Then (TB32).** A layer moved to another row: `move_elements { row }` (layer compositions, one element) puts it in the
   row of that element in draw order, drawn over it when moved up and under it when moved down, with `by` in the same
   change; refused with several elements, in a track composition, or inside a group. In the Studio a clip's body dragged
@@ -484,8 +501,9 @@ One pick, shared with the frame, and the same pick mode switch (default one at a
 
 <a id="snapping"></a>
 
-On by default, S toggles. Edges and the playhead snap to the playhead, other elements' edges, keyframes and whole
-seconds; a vertical line shows where.
+On by default, S toggles (also the magnet on the play bar, and on the canvas's zoom chip). Edges and the playhead snap
+to the playhead, other elements' edges, keyframes and whole seconds; a vertical line shows where. The same switch governs
+an element moved on the frame ([§7.19](#transform-box)).
 
 ### 7.3 Dropping things in
 
@@ -524,6 +542,33 @@ seconds; a vertical line shows where.
   ([own sound](#own-sound)), faded when muted; **sound:** its waveform, worked out once on import;
   **composition:** its name and a still of its first frame; **text:** its words. Too narrow: its colour and name only.
   Stills and waveforms come in the background, flat colour until then.
+- **A track's clip: title strip (_decided 2026-12-19 from the [clip style prototypes](https://claude.ai/artifact/UAGLaDgthESjGyXcKLVatx): A_).**
+  On a track composition a clip has a 16 px strip of its colour along its top with its kind's icon, its name and its
+  small marks (muted, slipped), and under the strip what it shows, at the height left: a video's stills, an image's
+  picture repeated along it (16:9 tiles), a text's words (a literal `text` only) in its colour; a sound's waveform
+  goes there too. Each track height draws its own way, as in the prototype: small (24 px) is all strip, medium (32 px)
+  a thin line of stills under it, large (64 px, a track's own unless sized) stills 44 px high, where they read
+  (_decided 2026-12-19_). Stills are made in two sizes, 56 px high for a body up to 28 px and 112 px above (twice, for
+  a Retina screen), so dragging a track's height asks again for few. A layer row's clip keeps its flat bar with the
+  stills behind its name.
+- **Waveforms (#2165).** A file's sound is kept as a pyramid of peaks (`ops/waveform.ts`), as audio editors keep one:
+  the finest level one bin each 10 ms (8 kHz mono, 80 samples), each level above one bin each four of the level below,
+  up to a level of at most 512 bins; a bin keeps its lowest and highest sample and its loudness (root mean square, half
+  dB), three bytes, so an hour of sound takes about 1.4 MB. It is worked out once per file by streaming the sound
+  (`sampleChunks`: memory stays the same however long the file is), kept in `out/footage/peaks-v1-<content hash>-<bytes>/`
+  (the file's fingerprint, so the same file under another name or linked twice is worked out once) in the footage
+  cache's share of the disk, and goes with it, used longest ago first. It is a job in the heavy-job queue
+  (`holdPlace`, [resources](resources.md#classes)): `later` on import, `asked` when a clip of it is drawn without one or
+  an agent looks for silence (one waiting as `later` moves up). The `waveform` operation answers its levels' sizes and a
+  level's tiles of 2048 bins; the timeline draws from the level whose bins are just finer than a point at its zoom
+  (at most four bins a point), only over the part of the clip the lanes show, so a long file at fit and one frame at
+  32 points a frame both draw from a few thousand bins. On a track a sound's waveform fills its clip's body (under the
+  title strip), a video's own sound runs along the body's foot (40 % of its height) over its stills; on a layer row
+  across the whole clip; it is faded when the clip, its track or its layer row is muted, scaled by the
+  clip's `volume` (straight between its keys) and stretched by its `speed` (a keyed speed or `time` draws none).
+  `timeline_rows` gives each sound and video clip its `wave` (file, offset, speed, volume). `find_silence` reads its
+  windows' loudness from the same peaks ([core/quiet.ts](../../core/quiet.ts)), and the Marketplace's 256 peaks of a
+  sound are its pyramid summed up (`ops/media-info.ts`).
 - **Layer compositions (After Effects).** A composition or video element shows its whole source: the part it plays in
   solid colour, the rest before and after in the same colour translucent, and its edges drag out into it. Past the end
   of what it shows (a nested composition shorter than the element) the bar is clear with hatching: nothing is drawn
@@ -578,9 +623,17 @@ _Accepted (#2164)._
   queue (`holdPlace { class: 'later' }`) that starts only with no other heavy work running, not while a window plays
   late, and borrows its memory as `later`, giving it back (the batch stops) when something more pressing needs it. A
   slot scrolled away before its turn is never asked for. Its decoder runs one thread, below the drawing thread.
-- **Not yet.** Hardware scaling in the decoder (VideoToolbox, D3D11, VA-API), stills from a proxy when one exists, and
-  shrinking frames the preview already decoded (#2094) into the strip come next; a software decoder of one thread
-  already makes a 4K key frame in well under a second.
+- **The cheapest decoder.** Where the file has an H.264 proxy (any size, whatever the playback setting), the still is
+  decoded from it, exactly at the asked time: its key frames lie half a second apart, so a still costs 40–55 ms on the
+  Mac mini (M2 Pro, ffmpeg 9.1) and 80–100 ms on BEAR-PC (i5-12600KF, RTX 3090), against 170–360 and 260–560 ms for a
+  key frame of a 4K source (#2164). Without one, an HEVC file is decoded in hardware, its frame handed back to memory
+  and scaled on the CPU: VideoToolbox on macOS (half the time, about 60 % less CPU with the system's decoder service
+  counted), Direct3D 11 on Windows (a third less time; NVIDIA's CUDA halves it but only there). Other codecs stay in
+  software, where opening a hardware decoder for one small frame costs as much as the frame or more (H.264 the same or
+  50 % slower, ProRes slower or not decoded in hardware at all, a proxy two to four times slower), and VideoToolbox's
+  own scaler is about 30 ms slower than scaling the decoded frame.
+- **Not yet.** Hardware decoding on Linux (measured first, as above) and shrinking frames the preview already decoded
+  (#2094) into the strip.
 
 ### 7.5 Moving around
 
@@ -601,24 +654,29 @@ _Accepted (#2164)._
 
 <a id="keys"></a>
 
-| Key                   | Does                                                  |
-| --------------------- | ----------------------------------------------------- |
-| Space                 | Play, pause                                           |
-| ← → / Shift           | One frame / ten                                       |
-| ↑ ↓                   | Previous, next edit point                             |
-| J K L                 | Back, stop, forward                                   |
-| B                     | Split at the playhead                                 |
-| Delete / Shift+Delete | Delete / ripple delete (tracks)                       |
-| ⌘/Ctrl+D, C, V        | Duplicate, copy, paste                                |
-| ⌘/Ctrl+Z, Shift+Z     | Undo, redo                                            |
-| ⌘/Ctrl+G, Shift+G     | Group, ungroup layers                                 |
-| S                     | Snapping                                              |
-| N                     | Magnetic main track (tracks)                          |
-| I, O                  | Work area in, out                                     |
-| = - \                 | Zoom in, out, fit                                     |
-| Alt+[ / ]             | Trim the picked elements' head / tail to the playhead |
-| [ / ]                 | Move the picked elements' start / end to the playhead |
-| Esc                   | Cancel the gesture, then let the pick go              |
+| Key                   | Does                                                     |
+| --------------------- | -------------------------------------------------------- |
+| Space                 | Play, pause                                              |
+| ← → / Shift           | One frame / ten                                          |
+| ↑ ↓                   | Previous, next edit point                                |
+| J K L                 | Back, stop, forward                                      |
+| B                     | Split at the playhead                                    |
+| Delete / Shift+Delete | Delete / ripple delete (tracks)                          |
+| ⌘/Ctrl+D, C, V        | Duplicate, copy, paste                                   |
+| ⌘/Ctrl+Z, Shift+Z     | Undo, redo                                               |
+| ⌘/Ctrl+G, Shift+G     | Group, ungroup layers                                    |
+| S                     | Snapping                                                 |
+| N                     | Magnetic main track (tracks)                             |
+| I, O                  | Work area in, out                                        |
+| = - \                 | Zoom in, out, fit                                        |
+| Alt+[ / ]             | Trim the picked elements' head / tail to the playhead    |
+| [ / ]                 | Move the picked elements' start / end to the playhead    |
+| Esc                   | Cancel the gesture, then let the pick go                 |
+| A / Shift+A           | Pick everything from the playhead on / on this track     |
+| Alt+← → / Shift       | Nudge what is picked a frame / ten                       |
+| ⌘/Ctrl+Shift+[ / ]    | Ripple trim the picked clip's head / tail (tracks)       |
+| ⌘/Ctrl+Shift+V        | Paste and insert at the playhead (tracks)                |
+| E / X / T             | Select, Blade, Ripple trim tool (tracks, [§7.8](#tools)) |
 
 Whoever has the focus keeps its own keys (`studio/shortcuts.ts`). The table is MOGA's own preset.
 
@@ -639,6 +697,15 @@ everywhere. J goes backward a frame each frame's time while paused (the stage pl
 - A person's own keys (`moga.keys`, `scope:action`) sit on top of the chosen preset (`moga.keys.presets`), both on this
   device, and survive switching preset; 恢复为预设 clears them for that scope. Keys set before scopes apply in every
   scope of their action.
+- Quick track edits from the playhead (_#1890_, `studio/features/timeline-quick.ts`): pick forward (on every track, or
+  the picked clip's), pick what is under the playhead, nudge, ripple trim to the playhead, paste with insert, and
+  Insert gap, which opens one second at the playhead on the picked clip's track (else the bottom one) and every track
+  that syncs, a clip it falls inside cut there (`insert_gap`, one change). Each is a key action; Insert gap has no key
+  in MOGA's preset and is the timeline's button. Trimming to the playhead comes in the two kinds editors have, on
+  their keys: a plain trim leaves a gap (Alt+[ / ] as in After Effects, Shift+[ / ] in DaVinci Resolve, Ctrl+Alt+Q / W
+  or Option+Q / W in Premiere Pro), a ripple trim closes it, what follows moving with the edge (⌘/Ctrl+Shift+[ / ] as in
+  Resolve, Q / W in Premiere). MOGA's preset keeps both on Resolve's and After Effects' keys, so no key a person knows
+  from one of them closes a gap they expected to stay.
 - `test/key-presets.test.ts` checks every preset: only MOGA's actions, all of a scope's listed, keys the keymap reads,
   and no clash where scopes meet on any platform.
 
@@ -690,6 +757,27 @@ header renames with a double press and cuts its name in the middle as a layer's 
   colour's container tone with the ink for its name.
 - **Self-explaining.** No line on the panel says what a gesture does (松手写入 and the like). A control says what it is
   by its icon and its tooltip, and what it does by doing it; anything more opens on hover or press (progressive disclosure).
+
+<a id="tools"></a>
+**Editing tools** (_2026-12-19_, #2169). On a track composition the panel header holds, after the search field, the
+tools and then the actions (`studio/features/timeline-tools.tsx`); a layer composition keeps its own header. One tool is
+on; it says what a press or a drag on a clip does, and the pointer over a clip shows it ([§7.9](#cursors)):
+
+| Tool         | A press or drag on a clip                                                                   | MOGA | Premiere Pro | DaVinci Resolve |
+| ------------ | ------------------------------------------------------------------------------------------- | ---- | ------------ | --------------- |
+| Select       | moves and trims, as before; a held Alt slips, Ctrl/⌘ inserts or ripples, for that drag only | E    | V            | A               |
+| Blade        | splits the clip where it is pressed (`split_element`)                                       | X    | C            | B               |
+| Ripple trim  | an edge drag ripples what comes after on the tracks that sync                               | T    | B            | T               |
+| Slip         | a sideways drag moves the clip's source under it                                            | —    | Y            | —               |
+| Pick forward | picks every clip from where it is pressed on; Shift: that track only                        | —    | A            | —               |
+
+The actions after them work on the picked clips or at the playhead: split, ripple delete and insert a gap
+(`insert_gap`, [§7.6](#keys)). The header keeps to these common tools and edits (_VeReach, 2026-12-20_): Slip and Pick
+forward show there only while one is on (its key turned it on), and splitting a video's sound off stays in the clip's
+menu and its key action. Each tool and action says on hover what it does and its keys: a tool's are the keys that switch
+to it, and one without keys says where to set some. MOGA's preset gives the three common tools letters no other action
+uses there (A and B already pick forward and split). When the header is narrow the actions fold into More first, then
+the tools. Roll and slide are left out: they move the cut between two clips, an edit few people reach for.
 
 ### 7.9 Pointer shapes
 
@@ -747,7 +835,8 @@ desktop preview is now drawn natively by the engine, so the bar went with the DO
   shows 2–3 s solid at 4–5 s, and B's 0–2 s and 3–10 s translucent either side).
 - **Keyframes outside the layer.** Allowed, before its start and after its end, and at negative times of the
   composition: they shape the curve into what plays (as in After Effects) and `I3` keeps them. They are drawn faded
-  and are moved and picked like any other.
+  and are moved, pasted and picked like any other, on a layer as on a track's clip (`move_keyframes` and
+  `paste_keyframes` take them there; no keyframe is added at a cut or at the start for them).
 - **Sticky name.** When a bar's head is scrolled off the left of the lane, its name (and type icon) stays at the lane's
   left edge, inside the bar, until the bar's tail pushes it out (as Notion's timeline does).
 
@@ -789,17 +878,29 @@ A track's header (track compositions) has no type icon, since a track holds anyt
 its **name** (untitled: 轨道, dimmed; renamed in place by a double press, `set_track { name }`), and five switch columns
 with the track's own fields: visible (`off`), solo, lock, sound (`muted`, every track has it: any track may hold sound),
 and **sync** (link / unlink: whether ripples and inserts move it). A drag down a column sets every track it passes in one
-`set_track`. Its right-click menu adds a track above or below it, moves it up or down (what is on it goes with it), and
+`set_track`. All five show by default on a track composition, always in view as Resolve and Premiere keep them (a layer
+composition shows visible and sound by default); each kind of composition keeps its own column picks on the device.
+A track tall enough for a second line (the large size) shows its **volume** there: a number in decibels from silent
+(−∞) to +6 dB, dragged across or typed in, with a button back to 0 dB while it is set elsewhere, written when let go as `set_track { volume }`, a gain from 0 to 2
+that every sound on the track is multiplied by after its own volume, keyed or still (`<Track volume>`, TSX only), so the export hears it too. It is a number and not a fader, and that line
+holds no speaker: the mute is the switch above it, and beside it is the track's **level meter**, as Resolve's mixer and
+Fairlight show beside their faders: how loud the track is at the playhead in dBFS (green, amber from −12, red from
+−3, the last second's highest marked), playing, paused or scrubbed. It reads the peaks the waveforms draw, each clip's
+over the moment before the playhead at its own volume and the track's, the clips summed as uncorrelated sounds, and
+nothing when the track is muted or another track's solo silences it. It does not listen to the sound played: the
+preview's sound is mixed into one output in the stage, the app or the desktop's player, and none of them can say what
+one track adds. Its right-click menu adds a track above or below it, moves it up or down (what is on it goes with it), and
 deletes it: at once when empty, after asking (saying how many clips go with it) when not; a locked track and the last
 track cannot be deleted.
 
 A track composition has the layer timeline's tools too (issue 2168). A press on a track's name picks the track (shaded
-`secondary-container`; picking a clip lets it go). A track's height is small, medium or large (24, 32 or 64 px), from
-its menu or by dragging its header's bottom edge; it is a view setting kept on this device per composition and track,
-not in the project. A clip's right-click menu has split at the playhead, trim the head or tail to the playhead, copy,
-duplicate, rename, a label, hide or show, open its composition (a nested one), freeze, its sound entries, ripple delete
-and delete, each acting on that clip as the matching key does. Search keeps every track and dims the clips it does not
-find, as it dims hidden clips; a clip's source span shows only while its edge is dragged.
+`secondary-container`; picking a clip lets it go). A track's height is small, medium or large (24, 32 or 64 px; large
+unless set), from its menu or by dragging its header's bottom edge; it is a view setting kept on this device per
+composition and track, not in the project. A clip's right-click menu has split at the playhead, trim the head or tail
+to the playhead, copy, duplicate, rename, a label, hide or show, open its composition (a nested one), freeze, its
+sound entries, ripple delete and delete, each acting on that clip as the matching key does. Search keeps every track
+and dims the clips it does not find, as it dims hidden clips; a clip's source span shows only while its edge is
+dragged.
 
 ### 7.13 Keyframe rows
 
@@ -810,9 +911,13 @@ find, as it dims hidden clips; a clip's source span shows only while its edge is
   value's keyframes, and a faint line between two keyframes.
 - **On a track.** A track opens the clip picked on it (its chevron and keyframe chip appear with the clip's name once
   one is), keyed by the clip's element, so another clip picked there shows its own rows and none picked shows none.
-  The rows' lanes move with the clip while it is dragged. Closed, a keyed clip draws its keyframes as small diamonds
-  along its foot (`RowClip.marks`, the first value with a keyframe at a moment shaping it), faded where they fall
-  outside a trimmed clip. Everything else here works on them as on a layer's.
+  The rows' lanes move with the clip while it is dragged. A keyed clip carries its own keyframe chip at its bottom
+  right (`RowClip.keys`, hidden on a clip too short to hold it): pressed, the clip is picked and its track opens the
+  values with keyframes. Its keyframes are not drawn on the closed clip: diamonds along every clip told little and
+  crowded the lanes. Everything else here works on them as on a layer's. The nodes written inside the clip (a
+  layer's shapes and effects, a sound's effects) follow its own values, each a group under its name and icon with the
+  values it has to show (`RowClip.nodes`); a group is open when only keyframed values are shown, closed until pressed
+  when every value is, and the clip's chips count its nodes' keyframes with its own.
 - **Their shape.** As in After Effects, a keyframe is drawn in two halves: the left one for how the value moves into
   it, the right one for how it moves out of it (`core/key-shape.ts`). Each half is a point where the curve meets it at
   speed (linear), a notch where the curve comes to rest there (eased: an ease-in, an ease-out at that end, a spring, the
@@ -922,7 +1027,9 @@ The keyframe value popover ([§7.13](#keyframe-rows)) and the floating toolbar o
 The picked elements are changed on the frame as After Effects' selection tool changes layers. One picked element shows
 its own box as drawn (turned and scaled with it, through a camera too), eight scale handles and its anchor; several
 share one box around them all, with their own boxes drawn thin inside. A drag on an element moves it, snapping its
-edges and middle to the frame's and to the other elements' (a dashed line shows each), Shift keeping to one axis; a
+edges and middle to the frame's and to the other elements' (a dashed line shows each) while snapping is on
+([§7.2](#snapping), one switch for time and space as in After Effects), ⌘ or Ctrl held as the move begins doing the other
+for that drag (After Effects and Photoshop flip snapping with it), Shift keeping to one axis; a
 corner handle scales evenly from the one across from it (`scale`; Alt: from the middle), Shift on it freely (both
 stretches, `scaleX` and `scaleY`), and a side handle stretches that one axis (`scaleX` or `scaleY`), along the element's
 own axes (several picked: each along its own); the turn handle (a ring on a stem 24 pt above the middle of the top edge,
@@ -931,6 +1038,11 @@ outside a corner turns it around its anchor, several around their box's middle (
 anchor moves the anchor alone (Pan Behind), so nothing moves on the frame. A thin box (a line of text) drops the handles
 too near its middle, so a drag on it still moves it. While dragging, the stage draws the change tuned, not written
 ([§6](#held)); letting go writes one `transform_elements` at the playhead, one undo.
+
+The picked elements go back to the frame's middle with ⌘ / Ctrl + Home (After Effects' Center In View) or the pick
+toolbar's crosshair, across alone with Alt + H and down alone with Alt + V (Figma's align, which with one element picked
+aligns to the frame). Their box as drawn is centred, so a turned or scaled element looks centred, and it is written as a
+drag would be: one `transform_elements` move at the playhead (`centreMove`), one undo.
 
 What the box is drawn from is the preview renderer's, behind one interface (`core/preview-boxes.ts`): `boxes(t, ids)`
 answers each element's local box, anchor, `matrix` (local pixels to frame pixels; only the best fit under perspective,
