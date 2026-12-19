@@ -44,6 +44,7 @@ test/chat-store-rpc.test.ts
 test/chat-tsx.test.ts
 test/chat-turn-rpc.test.ts
 test/chat.test.ts
+test/clip-stills.test.ts
 test/cloud-cover.test.ts
 test/cloud-parallel.test.ts
 test/cloud-projects-rpc.test.ts
@@ -98,6 +99,7 @@ test/disk-total.test.ts
 test/doctor.test.ts
 test/documents.test.ts
 test/download.test.ts
+test/duck.test.ts
 test/e2ee-live.test.ts
 test/e2ee.test.ts
 test/edit-rpc.test.ts
@@ -177,6 +179,8 @@ test/hub-counts.test.ts
 test/hub-keyring.test.ts
 test/hub-mcp-projects.test.ts
 test/hub-org-billing.test.ts
+test/hub-org-hand.test.ts
+test/hub-org-paging.test.ts
 test/hub-orgs.test.ts
 test/hub-plans.test.ts
 test/hub-project-limit.test.ts
@@ -199,6 +203,7 @@ test/infra-cost.test.ts
 test/input-space-sync.test.ts
 test/isolate.test.ts
 test/key-pick.test.ts
+test/key-presets.test.ts
 test/key-shape.test.ts
 test/keyframe-sync.test.ts
 test/kinetic-type.test.ts
@@ -228,6 +233,7 @@ test/live-project-sources.test.ts
 test/live-read.test.ts
 test/live-retry.test.ts
 test/live-sync-fail.test.ts
+test/live-sync-long-offline.test.ts
 test/live-sync-media.test.ts
 test/live-sync-order.test.ts
 test/live-sync-restart.test.ts
@@ -237,6 +243,7 @@ test/live-undo-delivery.test.ts
 test/live-undo.test.ts
 test/live-unheard.test.ts
 test/live-view.test.ts
+test/local-guard.test.ts
 test/locales.test.ts
 test/log-hint.test.ts
 test/log.test.ts
@@ -390,6 +397,7 @@ test/timeline-edit.test.ts
 test/timeline-group.test.ts
 test/timeline-land.test.ts
 test/timeline-move.test.ts
+test/timeline-new-track.test.ts
 test/timeline-paste.test.ts
 test/timeline-slip.test.ts
 test/timeline-snap.test.ts

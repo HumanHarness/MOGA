@@ -618,6 +618,20 @@
       "keywords": ["导出", "render", "mp4"]
     },
     {
+      "id": "export-loudness",
+      "panel": "exports",
+      "en": {
+        "title": "Loudness",
+        "what": "Bring the film to a loudness target in one press (streaming, podcast, broadcast); the preview hears it at once and the render writes the same."
+      },
+      "zh": {
+        "title": "响度标准化",
+        "what": "一键把整片响度调到目标（流媒体、播客、广播），预览立刻听到，导出写入同样的增益。"
+      },
+      "controls": ["export-loudness-preset", "export-loudness-apply"],
+      "keywords": ["响度", "LUFS", "normalize", "loudness"]
+    },
+    {
       "id": "export-part",
       "panel": "exports",
       "en": {
@@ -695,6 +709,20 @@
         "what": "语言、默认 Agent、系统通知、界面缩放，重新看新手引导。"
       },
       "controls": ["settings-lang", "settings-engine", "settings-notify", "settings-zoom", "settings-guide"]
+    },
+    {
+      "id": "shortcuts",
+      "panel": null,
+      "en": {
+        "title": "Shortcuts",
+        "what": "Change any shortcut, separately for track compositions, layer compositions and the node graph, or take the keys of DaVinci Resolve, Premiere Pro or After Effects."
+      },
+      "zh": {
+        "title": "快捷键",
+        "what": "改任意快捷键，轨道合成、图层合成和节点图各自一套，或者直接用达芬奇、Premiere、After Effects 的键位预设。"
+      },
+      "controls": ["keys-search", "keys-preset-*", "keys-reset-*", "key-reset-*", "key-taken-*"],
+      "keywords": ["快捷键预设", "键位", "keyboard", "hotkeys", "达芬奇", "DaVinci", "PR", "AE"]
     },
     {
       "id": "projects",
@@ -4383,6 +4411,44 @@
       "file": "studio/features/export.tsx"
     },
     {
+      "id": "export-loudness",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/export-loudness.tsx"
+    },
+    {
+      "id": "export-loudness-apply",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Button",
+      "label": {
+        "en": "Measuring…",
+        "zh": "正在测量…"
+      },
+      "file": "studio/features/export-loudness.tsx",
+      "features": ["export-loudness"]
+    },
+    {
+      "id": "export-loudness-preset",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Picker",
+      "label": {
+        "en": "Loudness",
+        "zh": "响度"
+      },
+      "file": "studio/features/export-loudness.tsx",
+      "features": ["export-loudness"]
+    },
+    {
+      "id": "export-loudness-said",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Text",
+      "file": "studio/features/export-loudness.tsx"
+    },
+    {
       "id": "export-mbps",
       "panel": null,
       "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
@@ -5955,6 +6021,30 @@
       "file": "studio/features/settings.tsx"
     },
     {
+      "id": "key-reset-*",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "IconButton",
+      "label": {
+        "en": "Reset %{action} to default",
+        "zh": "%{action} 恢复默认"
+      },
+      "file": "studio/features/settings.tsx",
+      "features": ["shortcuts"]
+    },
+    {
+      "id": "key-taken-*",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Text",
+      "label": {
+        "en": "In %{scope} this key does “%{action}”.",
+        "zh": "在%{scope}里，这个键用于「%{action}」。"
+      },
+      "file": "studio/features/settings.tsx",
+      "features": ["shortcuts"]
+    },
+    {
       "id": "key-value",
       "panel": null,
       "panels": ["market", "preview", "timeline"],
@@ -5989,6 +6079,38 @@
         "zh": "恢复原来的值"
       },
       "file": "studio/features/key-popover.tsx"
+    },
+    {
+      "id": "keys-preset-*",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Segmented",
+      "file": "studio/features/settings.tsx",
+      "features": ["shortcuts"]
+    },
+    {
+      "id": "keys-reset-*",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Button",
+      "label": {
+        "en": "Reset to preset",
+        "zh": "恢复为预设"
+      },
+      "file": "studio/features/settings.tsx",
+      "features": ["shortcuts"]
+    },
+    {
+      "id": "keys-search",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "TextField",
+      "label": {
+        "en": "Search shortcuts",
+        "zh": "搜索快捷键"
+      },
+      "file": "studio/features/settings.tsx",
+      "features": ["shortcuts"]
     },
     {
       "id": "kind-*",
@@ -7435,6 +7557,13 @@
       "panels": ["chat", "market", "preview", "timeline"],
       "kind": "Dialog",
       "file": "studio/features/palette.tsx"
+    },
+    {
+      "id": "palette-drill",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/palette-drill.tsx"
     },
     {
       "id": "palette-empty",
@@ -10006,6 +10135,13 @@
       "file": "studio/features/setup.tsx"
     },
     {
+      "id": "setup-editor",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Segmented",
+      "file": "studio/features/setup.tsx"
+    },
+    {
       "id": "setup-lang",
       "panel": null,
       "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
@@ -11210,6 +11346,20 @@
         "zh": "合成控制"
       },
       "file": "studio/features/tsx-nodes.tsx"
+    },
+    {
+      "id": "tsx-effect-*",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Row",
+      "file": "studio/features/effect-rows.tsx"
+    },
+    {
+      "id": "tsx-effect-values-*",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/effect-rows.tsx"
     },
     {
       "id": "tsx-global",
@@ -12533,6 +12683,12 @@
       "features": ["export-render"]
     },
     {
+      "id": "*-hint",
+      "panel": "graph",
+      "kind": "Hint",
+      "file": "studio/features/graph-ports.tsx"
+    },
+    {
       "id": "graph-add",
       "panel": "graph",
       "kind": "Button",
@@ -12978,7 +13134,7 @@
     {
       "id": "graph-link-from-*",
       "panel": "graph",
-      "kind": "View",
+      "kind": "Hint",
       "file": "studio/features/graph-view.tsx"
     },
     {
@@ -15676,6 +15832,12 @@
       "file": "studio/features/timeline-panel.tsx"
     },
     {
+      "id": "timeline-new-track-line",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-new-track-line.tsx"
+    },
+    {
       "id": "timeline-next-cut",
       "panel": "timeline",
       "kind": "IconButton",
@@ -15839,6 +16001,18 @@
       "panel": "timeline",
       "kind": "View",
       "file": "studio/features/timeline-source.tsx"
+    },
+    {
+      "id": "timeline-still-*",
+      "panel": "timeline",
+      "kind": "Image",
+      "file": "studio/features/timeline-stills.tsx"
+    },
+    {
+      "id": "timeline-stills-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-stills.tsx"
     },
     {
       "id": "timeline-switches-*",

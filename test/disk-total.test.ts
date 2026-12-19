@@ -32,5 +32,5 @@ test('a floor never raises a cache past its own share', () => {
 });
 
 test('the order keeps what is dearest to make again and what playback reads first', () => {
-  assert.deepEqual(KEEP_ORDER, ['footage', 'baked', 'pages', 'frames', 'covers']);
+  assert.deepEqual(KEEP_ORDER, ['footage', 'baked', 'pages', 'frames', 'covers', 'strips']);
 });

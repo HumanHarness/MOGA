@@ -138,6 +138,8 @@ struct Compiled {
     dir: String,
     pickable: JsonValue,
     sounds: Vec<moga_gpu::mix::Sound>,
+    /// what is done to their mix as a whole (docs/decisions/media.md#loudness)
+    master: moga_gpu::sounds::Master,
     working: moga_gpu::colour::Working,
 }
 
@@ -262,6 +264,8 @@ impl Loader {
                 let mut untuned: Option<Untuned> = None;
                 // the files the composition compiled last names ([`files_named`]): None, every file
                 let mut named: Option<Vec<String>> = None;
+                // the stamp of those files told last
+                let mut stamped = String::new();
                 // ends once the stage lets its loader go
                 while let Ok(first) = asked.recv() {
                     // of those waiting, the newest load and the newest tune after it: a tune before a load is of
@@ -278,12 +282,29 @@ impl Loader {
                     }
                     let mut answered = vec![];
                     if let Some((url, tuned)) = load {
+                        let origin = url
+                            .split_once("/api/engine-source")
+                            .map(|(o, _)| o.to_owned());
+                        let mut stamp_now = None;
                         let drawn = match fetch(&url) {
                             Ok(body) => {
                                 let hash = hash_of(&body);
-                                if hash == last && !tuned {
+                                // the same source naming files that stand as they did: nothing to open again. A file
+                                // it names replaced is opened again (a new `Media`), as the clips already open read
+                                // on from the file they opened, and drew the old clip again under the new stamp
+                                let same = hash == last && !tuned && {
+                                    let now = origin
+                                        .as_deref()
+                                        .map(|o| stamp(o, named.as_deref()))
+                                        .unwrap_or_default();
+                                    let same = now == stamped;
+                                    stamp_now = Some(now);
+                                    same
+                                };
+                                if same {
                                     Fetched::Unchanged(hash)
                                 } else {
+                                    stamp_now = None;
                                     match compile(&body) {
                                         Ok((compiled, base)) => {
                                             last = if tuned { 0 } else { hash };
@@ -298,8 +319,9 @@ impl Loader {
                             Err(message) => Fetched::Failed(message),
                         };
                         // the stamp of the files it names, before it is drawn: frames are kept under the stamp
-                        if let Some((origin, _)) = url.split_once("/api/engine-source") {
-                            answered.push(Fetched::Stamp(stamp(origin, named.as_deref())));
+                        if let Some(origin) = &origin {
+                            stamped = stamp_now.unwrap_or_else(|| stamp(origin, named.as_deref()));
+                            answered.push(Fetched::Stamp(stamped.clone()));
                         }
                         answered.push(drawn);
                     }
@@ -571,11 +593,13 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
     errors_of(&compiled)?;
     let comp = compiled.comp.take().ok_or("nothing compiled")?;
     // the composition's sound track as an export mixes it (moga_format::sounds), played on the stage's clock (sound.rs)
-    let sounds = moga_gpu::sounds::track(&comp)
+    let track = moga_gpu::sounds::track(&comp);
+    let sounds = track
         .sounds
         .iter()
         .map(moga_gpu::mix::Sound::from)
         .collect();
+    let master = track.master;
     let dir = got.dir.unwrap_or_else(|| {
         std::path::Path::new(&entry)
             .parent()
@@ -602,6 +626,7 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
             dir,
             pickable: got.pickable.unwrap_or_else(|| json!({})),
             sounds,
+            master,
             working,
         },
         base,
@@ -820,7 +845,7 @@ impl Stage {
     }
 
     /// The sounds of what is drawn, played from now on (none: whatever played stops).
-    fn play_sounds(&mut self, sounds: &[moga_gpu::mix::Sound]) {
+    fn play_sounds(&mut self, sounds: &[moga_gpu::mix::Sound], master: &moga_gpu::sounds::Master) {
         if self.speaker.is_none() && !sounds.is_empty() && !self.mute {
             self.speaker = Speaker::new();
             self.mute = self.speaker.is_none();
@@ -829,7 +854,7 @@ impl Stage {
             }
         }
         if let Some(speaker) = &self.speaker {
-            speaker.sounds(sounds, &self.origin);
+            speaker.sounds(sounds, master, &self.origin);
         }
     }
 
@@ -872,9 +897,10 @@ impl Stage {
                 Fetched::Compiled(hash, mut compiled) => {
                     let pickable = std::mem::take(&mut compiled.pickable);
                     let sounds = std::mem::take(&mut compiled.sounds);
+                    let master = std::mem::take(&mut compiled.master);
                     match compiled.open(self.real_time) {
                         Ok(mut loaded) => {
-                            self.play_sounds(&sounds);
+                            self.play_sounds(&sounds, &master);
                             // a load that carried values tuned is compiled with them (hash 0)
                             self.compiled_tuned = hash == 0;
                             // values tuned here since the load was asked: set again in what it drew, which a tune
@@ -999,6 +1025,9 @@ impl Stage {
         events.push((
             "loaded",
             json!({
+                // the media files it names, as compiled (imports, constants and component inputs followed); null when
+                // they cannot all be told: the Studio draws it again when one of them changes
+                "media": files_named(c),
                 "width": c.width,
                 "height": c.height,
                 "fps": c.fps,

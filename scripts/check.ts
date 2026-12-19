@@ -86,6 +86,14 @@ const steps: Step[] = [
   ...suite('key walk', 'walk', ...fastChecks),
   // a first download of Chromium on a slow network takes a while
   { name: 'doctor', cmd: ['node', 'cli/moga.ts', 'doctor', '--fix'], run: render || scenes.length > 0, why: 'nothing renders', limit: 15 * MIN },
+  // and the program a <Denoise> runs (ops/denoise.ts), which the render tests' sound effects use
+  {
+    name: 'denoise',
+    cmd: ['cargo', 'build', '--release', '-p', 'moga-denoise', '--manifest-path', 'engine/Cargo.toml'],
+    run: render,
+    why: 'nothing renders',
+    limit: 20 * MIN,
+  },
   ...suite('render tests', 'render', ...renderChecks),
   ...suite('pixel tests', 'pixels', ...renderChecks),
   // Start scenes as the key walk frees a worker. Bound concurrent browsers
