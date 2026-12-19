@@ -4,6 +4,7 @@ import type { Commit } from '../core/history.ts';
 import type { ErrorCode } from '../core/error-code.ts';
 import type { UndoState } from './live-undo.ts';
 import type { KeptInfo } from './live-over.ts';
+import type { UndoSkip } from './live-dropped.ts';
 import type { ManifestFile } from './cloud.ts';
 import type { Flight, SyncState } from './live-link.ts';
 
@@ -29,9 +30,10 @@ export type Socket = {
 
 /** joining: this copy has nothing of the project yet (a new device), so it shows 同步中 and takes no edits until the
  * room's project arrives. */
-/** dropped: how many of this copy's changes the room could not apply since it started (an element or file another copy
+/** dropped: how many of this copy's changes had no place left since it started (an element or file another copy
  * deleted or renamed meanwhile); aside: the files they were made in, copied as they were here into dir (under .moga/,
- * not synced) before the room's project was written over them (ops/live-dropped.ts). */
+ * not synced) before the room's project was written over them; undoSkipped: the latest undos and redos the room skipped
+ * since another copy had written those values since, by file and place, counted apart from dropped (ops/live-dropped.ts). */
 /** uploading: this copy's file on its way to the Hub; incoming: other copies' (by file, with the device's name);
  * fetching: files this copy is getting, with how far (total 0 until the first chunk is in); full: set when the Hub refused an upload for want of space (sync.md#media-states). */
 export type SyncStatus = {
@@ -43,6 +45,7 @@ export type SyncStatus = {
   joining?: true;
   dropped?: number;
   aside?: { rev: number; dir: string; files: string[] }[];
+  undoSkipped?: UndoSkip[];
   /** files held on this copy, not sent and not written over until they are whole again (tsx-format.md#recommend,
    * #2046): a TSX or JSON file that does not parse, or one left empty where it was not (a full disk, a power cut) */
   held?: string[];

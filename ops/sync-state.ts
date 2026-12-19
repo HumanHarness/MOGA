@@ -49,8 +49,13 @@ export type SyncOverview = {
   error?: ErrorCode | 'other';
   /** values one device's edits replaced on another, kept to put back: how many, and whether this device's were */
   overwritten?: { n: number; mine: boolean };
-  /** edits made offline that had no place left when it came back (copied aside under .moga/dropped/) */
+  /** edits made here that had no place left: another device deleted or moved what they changed (the files they were made
+   * in here copied aside under .moga/dropped/). An undo that did not take is not one of these (undoSkipped). */
   dropped?: number;
+  /** the latest undos and redos that did not take because another device had changed those values since: the file and
+   * where in it (a TSX element by its path of ids, `layer/bar`, or a JSON path). The values they meant to bring back
+   * are versions in the history. */
+  undoSkipped?: { file: string; at?: string }[];
   /** web version only: files only in this tab, since browser storage refused them */
   unsaved?: string[];
   /** what the person can do next, or that nothing is needed */
@@ -75,6 +80,12 @@ const NEXT: Record<SyncWord, string> = {
   pending: 'Saved here; sent as soon as it can be. Nothing to do.',
   synced: 'The room has every change made here.',
 };
+/** Said after the next step when an undo or redo did not take (undoSkipped). */
+const UNDO_SKIPPED_NEXT =
+  ' Some undos or redos did not take: another device had changed those values since, and its values stay. Nothing was lost: the values they meant to bring back are in the version history, where the person can restore them.';
+/** Said after the next step when edits had no place left (dropped). */
+const DROPPED_NEXT =
+  ' Some edits had no place left (another device deleted or moved what they changed): they stay in the version history, and the files they were made in here are copied under .moga/dropped/.';
 /** The next step for an error the room said with a code. */
 const ERROR_NEXT: Partial<Record<ErrorCode, string>> = {
   'sync/access_ended':
@@ -121,7 +132,9 @@ export function syncOverview(s: CloudSyncStatus): SyncOverview {
     ...(error ? { error } : {}),
     ...(l?.over ? { overwritten: { n: l.over.n, mine: l.over.mine } } : {}),
     ...(l?.dropped ? { dropped: l.dropped } : {}),
+    ...(l?.undoSkipped?.length ? { undoSkipped: l.undoSkipped.map((u) => ({ file: u.file, ...(u.at !== undefined && { at: u.at }) })) } : {}),
     ...(unsaved?.length ? { unsaved } : {}),
-    next: (error && error !== 'other' && ERROR_NEXT[error]) || NEXT[state],
+    next:
+      ((error && error !== 'other' && ERROR_NEXT[error]) || NEXT[state]) + (l?.dropped ? DROPPED_NEXT : '') + (l?.undoSkipped?.length ? UNDO_SKIPPED_NEXT : ''),
   };
 }

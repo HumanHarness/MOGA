@@ -378,6 +378,7 @@ test('built-in Chat and external MCP read sync_state, redacted, and it never say
       aside: [{ rev: 3, dir: path.join(dir, '.moga/dropped/3'), files: ['compositions/main.tsx'] }],
       fenced: [{ ask: 'a', chat: 'c', files: [], dir: path.join(dir, '.moga/fenced') }],
       dropped: 1,
+      undoSkipped: [{ file: 'compositions/main.tsx', at: 'layer/bar', rev: 6 }],
     }),
   );
   const text = JSON.stringify(told);
@@ -387,6 +388,13 @@ test('built-in Chat and external MCP read sync_state, redacted, and it never say
   assert.match(told.next, /owner/);
   assert.deepEqual(told.overwritten, { n: 2, mine: false });
   assert.deepEqual(told.moving.down, ['media/a.mp4']);
+  // an undo the room skipped (another device changed the value since) is said apart from an edit with no place left
+  assert.equal(told.dropped, 1);
+  assert.deepEqual(told.undoSkipped, [{ file: 'compositions/main.tsx', at: 'layer/bar' }]);
+  const skipped = syncOverview(status({ ...live, undoSkipped: [{ file: 'moga.json', at: '/title', rev: 6 }] }));
+  assert.equal(skipped.state, 'synced');
+  assert.equal(skipped.dropped, undefined);
+  assert.match(skipped.next, /version history/, 'it says where the value the undo meant to bring back is');
   // a change sent with no answer, then one saved and not sent: neither is synced
   assert.equal(syncOverview(status({ ...live, unconfirmed: ['compositions/main.tsx'] })).state, 'unconfirmed');
   assert.deepEqual(syncOverview(status({ ...live, pending: ['moga.json'] })).pending, ['moga.json']);

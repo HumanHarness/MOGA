@@ -54,6 +54,11 @@ for (const kind of ['undo', 'redo'])
     const answer = room.applied.at(-1)!;
     assert.deepEqual(answer.changes, []);
     assert.equal(answer.dropped, 1);
+    assert.deepEqual(answer.skipped, [0], 'the room names the reversal it skipped');
+    // A says the reversal did not take, by file and element, and not as an edit with no place left (#2051)
+    assert.deepEqual(a.sync.status().undoSkipped, [{ file, at: 'layer/bar', rev: base + 3 }]);
+    assert.equal(a.sync.status().dropped, undefined);
+    assert.equal(a.sync.status().aside, undefined);
     assert.equal(head(a.ctx.project)?.synced, true);
     assert.deepEqual(await a.run('undo_state'), { undo: null, redo: null });
     await check(original, 0);
@@ -135,6 +140,30 @@ test('without a complete log the room skips only the reversal, even when the cur
   });
   assert.deepEqual(room.saved.files[file], { x: 100, y: 300 });
   assert.equal(room.applied.at(-1)?.dropped, 1);
+});
+
+test('the room names, by index, the reversal fields it skipped, and not its ordinary edits or those it applied (#2051)', async () => {
+  const room = memoryRoom('u1');
+  const who = { id: 'u1', admin: false };
+  const file = 'assets/card.json';
+  await room.core.receive('a', who, { t: 'hello' });
+  await room.core.receive('a', who, { t: 'change', seq: 1, changes: [{ file, path: [], value: { x: 100, y: 200, z: 1 } }] });
+  await room.core.receive('b', who, { t: 'change', seq: 1, changes: [{ file, path: ['y'], value: 400 }] });
+  await room.core.receive('a', who, {
+    t: 'change',
+    seq: 2,
+    undo: { rev: 1, indexes: [0, 1] },
+    changes: [
+      { file, path: ['x'], value: 0 },
+      { file, path: ['y'], value: 0 },
+      { file, path: ['z'], value: 2 },
+    ],
+  });
+  assert.deepEqual(room.saved.files[file], { x: 0, y: 400, z: 2 });
+  assert.equal(room.applied.at(-1)?.dropped, 1);
+  assert.deepEqual(room.applied.at(-1)?.skipped, [1]);
+  await room.core.receive('a', who, { t: 'change', seq: 3, changes: [{ file, path: ['x'], value: 5 }] });
+  assert.equal(room.applied.at(-1)?.skipped, undefined, 'nothing skipped: nothing said');
 });
 
 for (const partial of [false, true])

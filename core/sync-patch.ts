@@ -158,7 +158,8 @@ export type Over = { file: string; path: Seg[]; device?: Device; base?: unknown 
 export type Kept = { id: string; file: string; path: Seg[]; value?: unknown; base?: unknown; rev: number; at: number; by?: Device; replacedBy?: Device };
 
 /** One change a room applied, as it tells every copy; dropped: how many of the sender's changes could not apply (what
- * they changed was removed meanwhile). */
+ * they changed was removed meanwhile, or a reversal another copy has written over since); skipped: which of those were
+ * such reversals, by their indexes in the sender's change (a room from before says only the count, #2051). */
 export type Applied = {
   t: 'applied';
   moved?: true;
@@ -168,6 +169,7 @@ export type Applied = {
   changes: Change[];
   from?: Origin;
   dropped?: number;
+  skipped?: number[];
   over?: Over[];
   /** the values this change replaced, now kept by the room; settled: kept versions it put back, let go */
   kept?: Kept[];

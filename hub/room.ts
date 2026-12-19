@@ -310,7 +310,7 @@ export class RoomCore {
         changes: applied,
         ...(edits.moved && { moved: true }),
         ...(from ? { from } : {}),
-        ...(dropped ? { dropped } : {}),
+        ...(dropped ? { dropped, ...(skipped.length && { skipped }) } : {}),
         ...told.fields,
       };
       const seen: Seen | undefined = had && { who: had.who, seq: m.seq, done: m.seq, at: Date.now(), ...(skipped.length && { skipped }) };

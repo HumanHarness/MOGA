@@ -41,3 +41,26 @@ for (const [name, liveSync] of Object.entries(states) as [keyof typeof states, o
       // the room's refusal in the person's language, with what to do next, never its English
       if (name === 'access') expect(app.texts().some((t) => t.includes('not yours'))).toBe(false);
     }, 60000);
+
+// An undo the room skipped, since another device had changed the value since (#2051): said as such, naming the element
+// and pointing to the version history, never as an edit lost to a deletion (离线时改的内容已在另一台设备上删除).
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`cloud undo skipped ${colorScheme}`, async () => {
+    const liveSync = { ...live, undoSkipped: [{ file: 'compositions/intro.tsx', at: 'title/headline', rev: 41 }] };
+    const status = { auto: true, signedIn: true, project: 'pj-wait', snapshot: null, last: null, syncing: false, liveSync };
+    const app = await open('./cloud-waiting-entry.tsx', {
+      locale: 'zh-CN',
+      width: 1100,
+      height: 520,
+      colorScheme,
+      network: {
+        ['POST ' + editor + 'cloud_sync_status']: { body: { ok: true, result: status } },
+        ['POST ' + editor + 'media_state']: { body: { ok: true, result: [] } },
+        ['POST ' + editor + 'cloud_projects']: { body: { ok: true, result: { projects: [], used: 0, quota: null } } },
+      },
+    });
+    await app.waitFor('text:撤回没有生效：另一台设备已改过 compositions/intro.tsx 里的 headline，保留了它的改动。可在版本历史里找回。', { timeout: 20000 });
+    expect(app.texts().some((t) => t.includes('删除'))).toBe(false);
+    await app.wait(600);
+    await app.screenshot(`../out/pr/cloud-undo-skipped-${colorScheme}.png`);
+  }, 60000);

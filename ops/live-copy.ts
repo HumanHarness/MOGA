@@ -460,6 +460,7 @@ export class LiveSync {
         if (this.link !== l) return;
         took = true;
         const lost = this.undo.restore(this.rev, inState ? flight : undefined, m);
+        this.dropped.undone(lost, m.rev);
         this.you = m.you;
         // The room's project with local edits since startup on top (formal/system, KeepBase).
         if (this.base && (m.rev > 0 || Object.keys(m.files).length) && !Object.keys(this.shadow ?? {}).length) {
@@ -616,7 +617,7 @@ export class LiveSync {
         if (flight?.lease) this.asks.landed(flight.lease, m);
         for (const c of sent) this.snapshot.pending.delete(c.file);
         this.link = move(this.link, l.s === 'catching' ? { s: 'catching' } : { s: 'idle' });
-        this.dropped.count(m.dropped ?? 0);
+        this.dropped.answered(m, flight?.changes ?? []);
       } else if (flight) {
         let overlay = m.moved ? followMove(sent, m, this.undo.ordinary(sent)) : sent;
         if (flight.refactor) overlay = projectMove(shadow, overlay, flight.refactor).changes;

@@ -120,10 +120,21 @@ const seeOver = (ids: string[]) => {
   void Storage.setItem(SEEN_KEY, JSON.stringify(overSeen));
 };
 
+/** What the Studio says of undos the room skipped (LiveSyncStatus.undoSkipped): how many, or the one by its file and,
+ * in a composition, the element (the last id of its path). */
+export function undoSkippedLine(skips: { file: string; at?: string }[]): string {
+  const [u] = skips;
+  if (skips.length !== 1 || !u) return tr('cloud.live_undo_skipped', { n: skips.length });
+  const element = u.at && u.file.endsWith('.tsx') ? u.at.split('/').at(-1) : undefined;
+  return element ? tr('cloud.live_undo_skipped_at', { file: u.file, element }) : tr('cloud.live_undo_skipped_file', { file: u.file });
+}
+
 /** Asks again what the project's last sync did; a new conflict says so once, with what the person can do. */
 onScope((s) => {
   let told = '';
   let dropped = 0;
+  /** the skipped undos said in this window, by cloud project, revision and place */
+  const undone = new Set<string>();
   let gone = '';
   let over = 0;
   let reader = false;
@@ -181,6 +192,11 @@ onScope((s) => {
         const n = l && l.state !== 'off' ? (l.dropped ?? 0) : 0;
         if (n > dropped) tell(tr('cloud.live_dropped', { n: n - dropped }));
         dropped = n;
+        // undos the room skipped since another device had changed those values since: said once each, apart from the
+        // edits above (nothing was lost: the values they meant to bring back are versions in the history)
+        const skips = (l && l.state !== 'off' ? (l.undoSkipped ?? []) : []).filter((u) => !undone.has(`${status()?.project}|${u.rev}|${u.file}|${u.at}`));
+        for (const u of skips) undone.add(`${status()?.project}|${u.rev}|${u.file}|${u.at}`);
+        if (skips.length) tell(undoSkippedLine(skips));
         // values overwritten on reconnect, one way or the other: said once, with a way to put them back (what it puts
         // back is what it counts: live_sync_restore with no id); not again on a later launch for values told already
         const o = l && l.state !== 'off' ? l.over : undefined;

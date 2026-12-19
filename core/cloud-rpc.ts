@@ -95,7 +95,11 @@ export type LiveSyncStatus = {
   state: SyncState;
   rev: number;
   joining?: true;
+  /** this copy's edits with no place left: another device deleted or moved what they changed (files kept under .moga/dropped/) */
   dropped?: number;
+  /** the latest undos and redos that did not take, since another device had changed those values since: the file, where
+   * in it (a TSX element's path of ids, `layer/bar`, or a JSON path) and the room's revision; not counted in dropped */
+  undoSkipped?: { file: string; at?: string; rev: number }[];
   /** files held on this copy, not sent until they are whole again: one that does not parse, or empty where it was not */
   held?: string[];
   heldWhy?: Record<string, 'parse' | 'empty'>;

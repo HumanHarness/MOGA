@@ -5,6 +5,9 @@
 // made outside MOGA (an editor, git) while offline was gone for good, in no version of the history, and the count alone
 // did not say what or where. What is there is said again after a restart (read from the folder), and stays until the
 // person removes it: it may be the only copy of an edit, so MOGA never deletes it.
+// An undo or redo the room skipped because another copy has written that value since is not one of these: nothing was
+// lost (the value it meant to bring back is a version in the history), so it is said apart, by file and element
+// (SyncStatus.undoSkipped, #2051), and nothing is kept aside for it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { applyAll, same, type Change, type Files } from '../core/sync-patch.ts';
@@ -12,9 +15,26 @@ import { projectMove, retryMove, type Retry } from '../core/tsx-refactor.ts';
 import type { LiveUndo } from './live-undo.ts';
 import { liveFile } from './live-files.ts';
 import { logError } from '../core/log.ts';
+import { isTsxPath } from '../core/tsx-tree.ts';
 
 /** A copy's files set aside at one revision: where (relative, with /) and which. */
 export type Aside = { rev: number; dir: string; files: string[] };
+/** An undo or redo of this copy's the room skipped, since another copy has written the value since: the file, where in
+ * it (a TSX element by its path of ids after the composition's, `layer/bar`, as the timeline names it; else the JSON
+ * path, `/title`; none for the whole file) and the room's revision of the answer that said so. */
+export type UndoSkip = { file: string; at?: string; rev: number };
+/** How many skipped undos the status names, the latest kept. */
+const UNDO_SKIPS = 20;
+
+/** Where in its file a change is (UndoSkip.at). */
+function placeOf(c: Change): string | undefined {
+  if (!c.path.length) return undefined;
+  if (!isTsxPath(c.file)) return '/' + c.path.join('/');
+  const ids: string[] = [];
+  // root/#<composition>/children/#<id>/children/#<id>…: an item of an id-keyed array is `#<id>` (core/sync-patch.ts)
+  for (let i = 2; c.path[0] === 'root' && c.path[i] === 'children' && c.path[i + 1]?.startsWith('#'); i += 2) ids.push(c.path[i + 1]!.slice(1));
+  return ids.length ? ids.join('/') : undefined;
+}
 
 /** The files fewer of `made` are left in `left` in than were made there. */
 function short(made: Change[], left: Change[]): string[] {
@@ -26,6 +46,8 @@ function short(made: Change[], left: Change[]): string[] {
 export class Dropped {
   /** How many edits made here could not be applied. */
   n = 0;
+  /** the latest undos and redos the room skipped, by place (UndoSkip) */
+  private skips: UndoSkip[] = [];
   /** read from .moga/dropped/ when first needed, so a copy started again still says what an earlier run kept */
   private kept: Aside[] | null = null;
   /** the copy's folder (asked when needed: the copy sets it after its fields) */
@@ -35,9 +57,34 @@ export class Dropped {
   }
 
   /** What SyncStatus says of them. */
-  status(): { dropped?: number; aside?: Aside[] } {
+  status(): { dropped?: number; aside?: Aside[]; undoSkipped?: UndoSkip[] } {
     const aside = this.aside();
-    return { ...(this.n ? { dropped: this.n } : {}), ...(aside.length ? { aside: aside.map((a) => ({ ...a, files: [...a.files] })) } : {}) };
+    return {
+      ...(this.n ? { dropped: this.n } : {}),
+      ...(aside.length ? { aside: aside.map((a) => ({ ...a, files: [...a.files] })) } : {}),
+      ...(this.skips.length ? { undoSkipped: this.skips.map((u) => ({ ...u })) } : {}),
+    };
+  }
+
+  /** The room's answer to this copy's change (sent: that change as sent, which its indexes name): the reversals it
+   * skipped (`skipped`) are said as such, and the rest it could not apply (no place left) counted. A room from before
+   * names none, so all are counted. */
+  answered(m: { rev: number; dropped?: number; skipped?: number[] }, sent: Change[]): void {
+    const skipped = new Set(m.skipped ?? []);
+    this.undone(
+      sent.filter((_, i) => skipped.has(i)),
+      m.rev,
+    );
+    this.count((m.dropped ?? 0) - skipped.size);
+  }
+
+  /** Reversals of this copy's the room skipped at revision rev (its answer, or the state that said what it skipped). */
+  undone(changes: Change[], rev: number): void {
+    for (const c of changes) {
+      const u: UndoSkip = { file: c.file, ...(placeOf(c) !== undefined && { at: placeOf(c) }), rev };
+      if (!this.skips.some((s) => s.rev === u.rev && s.file === u.file && s.at === u.at)) this.skips.push(u);
+    }
+    this.skips = this.skips.slice(-UNDO_SKIPS);
   }
 
   /** Applies this copy's edits (mine) to the files about to be written here (next); those that have no place there are
@@ -75,7 +122,7 @@ export class Dropped {
     this.count(changes.filter((c) => off.includes(c.file)).length, off, rev);
   }
 
-  /** Counts edits the room dropped (its answer's `dropped`), or those with no place whose files are kept aside. */
+  /** Counts edits the room dropped, or those with no place whose files are kept aside. */
   count(n: number, files: string[] = [], rev = 0): void {
     if (n <= 0) return;
     this.n += n;
