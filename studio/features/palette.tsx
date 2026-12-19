@@ -37,6 +37,7 @@ import { Icon } from '../ui/icon';
 import { Button } from '../ui/button';
 import { KeyCap } from '../ui/keycap';
 import { Button as Press } from 'nsh/base';
+import { drill, drillItems, DrillPath, frontLayers, goIn, goOut, opens as opensIn } from './palette-drill';
 
 // ---- picking: @ in a note opens the palette to name several things at once. The arrows take the keys from the search
 // field to the cards (the highlighted one is the focused one), Space or Tab checks it, / goes back to the field to type
@@ -67,6 +68,7 @@ export function pick(request: PickRequest, q = '') {
 function endPick(got: Entry[] | null) {
   const req = picking();
   picking.set(null);
+  drill.set(null);
   checked.set([]);
   onCards.set(false);
   paletteOpen.set(false);
@@ -81,7 +83,8 @@ const confirmPick = (fallback?: Entry) => endPick(checked().length ? checked() :
 function onScreen(): El[] {
   const tl = timeline();
   const c = composition();
-  if (!tl || !c) return [];
+  // a composition in TSX open in front: its layers, which @ can open (palette-drill.tsx)
+  if (!tl || !c) return frontLayers();
   const t = playhead();
   return tl.tracks.flatMap((k) =>
     k.parts
@@ -254,8 +257,10 @@ function setLayout(v: Layout) {
 /** How many cards a line of the grid holds now (1 in the list). */
 const columns = scoped(1);
 
-const items = scopedComputed<Item[]>(() => {
+const listed = scopedComputed<Item[]>(() => {
   const q = query().trim();
+  // @ gone down into a layer: its nodes, or a node's values (palette-drill.tsx)
+  if (picking() && drill()) return drillItems((f) => !q || matchScore(f, q) > 0);
   const on = kinds();
   const assetKinds = (e: Entry) => !media().length || !on.includes('asset') || e.chip !== 'asset' || (!!e.row?.media && media().includes(e.row.media));
   const all = [...rows().map(ofRow), ...feedbackEntries(), ...(q ? elements().map(ofElement) : Object.values(recentElements()).map(ofElement))];
@@ -321,6 +326,12 @@ const items = scopedComputed<Item[]>(() => {
     ),
   ];
 });
+/** What is listed; picking, a layer that → opens says so on its card. */
+const items = scopedComputed<Item[]>(() =>
+  picking() && !drill()
+    ? listed().map((x) => (opensIn(x.entry) ? { ...x, entry: { ...x.entry, detail: `${x.entry.detail} · ${tr('palette.drill_open')}` } } : x))
+    : listed(),
+);
 
 const groupTitle = (g: Group) =>
   g === 'now'
@@ -537,7 +548,12 @@ export function Palette() {
         up: () => move('up'),
         down: () => move('down'),
         // across a line of cards (in the list they are the field's, to move the caret)
-        ...(layout() === 'grid' || onCards() ? { left: () => move('left'), right: () => move('right') } : {}),
+        // picking, → opens a layer with nodes (and a node with values) and ← goes back up (palette-drill.tsx)
+        ...(picking()
+          ? { left: () => goOut() || move('left'), right: () => (opensIn(cur()) ? (goIn(cur()!), query.set('')) : move('right')) }
+          : layout() === 'grid' || onCards()
+            ? { left: () => move('left'), right: () => move('right') }
+            : {}),
         enter: () => choose(false),
         'shift+enter': () => choose(true),
         // picking: Tab checks the highlighted card
@@ -641,6 +657,9 @@ export function Palette() {
             ))
           : null}
       </View>
+      <If when={picking() && drill()}>
+        <DrillPath />
+      </If>
       <Results
         items={items()}
         hi={hi()}

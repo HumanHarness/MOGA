@@ -123,6 +123,10 @@ export const noteInputs = {
       text: { type: 'string', minLength: 1, description: 'What the note says' },
       element: { type: 'string', description: 'The element (or nested composition) the note is about' },
       elements: { type: 'array', items: { type: 'string' }, description: 'The elements it is about, when several were picked together' },
+      node: {
+        type: 'string',
+        description: "With element: one node of that layer's graph the note is about (its id in the layer), kept as a node target after the element's",
+      },
       track: { type: 'string', description: 'The track it is about: an asset name (every element showing it) or an inline element id' },
       keys: {
         type: 'array',

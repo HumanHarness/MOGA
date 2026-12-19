@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseTsx } from '../ops/tsx-parse.ts';
-import { addNode, deleteNodes, graphOf, linkNodes, setDrawn, unlinkNodes, type NodeEdit } from '../core/node-edits.ts';
+import { addNode, broken, chainAfter, deleteNodes, graphOf, linkNodes, setDrawn, unlinkNodes, type NodeEdit } from '../core/node-edits.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
 import {
   COMP_ATTRS,
@@ -20,6 +20,7 @@ import {
   edgePan,
   GESTURE,
   gestures,
+  insertAsk,
   linkAsk,
   movedTo,
   newId,
@@ -55,6 +56,7 @@ function apply(layer: TsxEl, e: NodeEdit) {
   if (e.edit === 'drawn') return setDrawn(layer, e.node, e.drawn);
   if (e.edit === 'add') return addNode(layer, e.node, e.inputs);
   if (e.edit === 'delete') return deleteNodes(layer, e.nodes);
+  if (e.edit === 'order' && 'after' in e) return chainAfter(layer, e.node, e.after);
   throw new Error(`not sent by the graph view: ${e.edit}`);
 }
 
@@ -238,4 +240,27 @@ test('every fixture: each right-click choice is an edit the layer takes, and eac
         }
     }
   }
+});
+
+test('every fixture: an effect let go over each wire moves into the chain there, or the wire takes none', () => {
+  let moved = 0;
+  for (const { name, l } of layers) {
+    const g = layerGraph(l, null);
+    for (const e of graphOf(l).effects)
+      for (const w of g.wires) {
+        const ask = insertAsk(l, e.id, w);
+        if (!ask) continue;
+        const done = apply(l, ask.edit);
+        assert.ok(done.ok, `${name} ${e.id} onto ${w.from}→${w.to}`);
+        if (!done.ok) continue;
+        moved++;
+        assert.deepEqual(broken(done.layer), [], `${name} ${e.id} onto ${w.from}→${w.to}`);
+        // it now takes what the wire came from
+        const now = done.layer.children.find((c) => c.id === e.id)!;
+        assert.match(now.attrs.in!, new RegExp(`['"]${w.from}['"]`));
+      }
+    // a shape never goes into the chain
+    for (const n of graphOf(l).nodes) for (const w of g.wires) assert.equal(insertAsk(l, n.id, w), null);
+  }
+  assert.ok(moved > 0, 'some effect moved along a chain');
 });

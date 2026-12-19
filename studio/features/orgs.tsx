@@ -47,7 +47,16 @@ const openOrg = async (id: string) => {
   const o = await act(`open-${id}`, (w) => rpc('hub_org', { id }, w));
   if (o) shown.set(o);
 };
-const refresh = (o: Org | { left: string } | { deleted: true } | undefined) => {
+const refresh = (o: Org | { left: string } | { id: string; removed: string } | { deleted: true } | undefined) => {
+  if (o && 'removed' in o) {
+    // removed while WorkOS could not be read for the organization's view: it is still theirs, so it stays shown,
+    // without the person removed, and is read again
+    const was = shown();
+    if (was?.id === o.id) shown.set({ ...was, members: was.members.filter((m) => m.id !== o.removed) });
+    void loadOrgs();
+    void openOrg(o.id);
+    return;
+  }
   // left or deleted: the next one, if any, is shown
   shown.set(o && 'members' in o ? o : null);
   void loadOrgs().then(showFirst);

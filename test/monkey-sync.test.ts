@@ -3,7 +3,9 @@
 // in, as another device does. The second copy keeps its own project open the whole time and reads its film after
 // every change it hears, as the Studio's preview does; its frame keys must stay what a cold project computes from its
 // files, and the keys that name no file stamp (the bake keys) what the first copy computes. Now and then the second
-// copy goes offline for a few steps and catches up on its return.
+// copy goes offline for a few steps and catches up on its return: its process started again, or its link paused and
+// started again; with every other seed the room keeps only its last 3 changes, so it comes back past the room's log
+// (docs/decisions/sync.md#join: the whole project, with its own changes on top).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -21,6 +23,7 @@ import { clearMemos } from '../ops/memo.ts';
 import { Project } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { syncedBytes, syncedNow } from '../ops/sync-kinds.ts';
+import { LOG } from '../hub/room.ts';
 import { memoryRoom, project, tick } from './live-room.ts';
 import { monkeyProject, random } from './monkey/project.ts';
 
@@ -107,12 +110,21 @@ function join(dir: string, room: ReturnType<typeof memoryRoom>, media: MediaMove
     unreliable((abs) => sync.noteWrite(abs), watcher),
   );
   sync.start();
+  let unwatched = unwatch;
   return {
     sync,
     kept,
     stop: () => {
-      unwatch();
+      unwatched();
       sync.stop();
+    },
+    /** The same copy started again, as a link paused after LINK_GIVE_UP_MS offline is (reconnectLiveSync). */
+    resume: () => {
+      unwatched = writes.watch(
+        dir,
+        unreliable((abs) => sync.noteWrite(abs), watcher),
+      );
+      sync.start();
     },
   };
 }
@@ -126,7 +138,9 @@ for (const seed of SEEDS) {
       'pic2.png': Buffer.from('picture two'),
     });
     const bDir = project({});
-    const room = memoryRoom();
+    const room = memoryRoom('u1', seed % 2 ? LOG : 3);
+    // how the second copy comes back (a separate stream, so the seeds' operations stay what they were)
+    const ways = random(seed + 2000);
     const media = memoryMedia();
     // the watchers' losses, by the seed (their timing is the system's)
     const watcher = random(seed + 1000);
@@ -206,7 +220,8 @@ for (const seed of SEEDS) {
         }
         if (away) {
           away = 0;
-          two = join(bDir, room, media, two.kept.agreed, watcher, heard);
+          if (ways() < 0.5) two.resume();
+          else two = join(bDir, room, media, two.kept.agreed, watcher, heard);
         }
         await until(
           () => !differ(synced(a.dir), synced(bDir)).length && one.sync.state === 'live' && two.sync.state === 'live',
@@ -226,6 +241,8 @@ for (const seed of SEEDS) {
         const coldA = JSON.stringify(keysOf(createContext(a.dir).project.compiled({ composition: 'film' }), a.dir));
         assert.equal(warmA, coldA, `${label}: the first copy's kept keys differ from a cold project's`);
       }
+      // the short log: the second copy came back past it at least once (the whole project, its own changes on top)
+      if (seed % 2 === 0) assert.ok(room.joins.filter((j) => j === 'state').length > 1, `came back past the log: ${room.joins.join(' ')}`);
     } finally {
       one.stop();
       two.stop();

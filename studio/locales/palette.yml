@@ -1,6 +1,26 @@
 # The Studio's words for palette, in every language the Studio speaks. Keys name what a text is for; edit both languages together.
 _version: 2
 
+palette.drill_open:
+  en: '→ open its nodes'
+  zh: '→ 展开节点'
+  zh-Hant: '→ 展開節點'
+  ja: '→ ノードを開く'
+  ko: '→ 노드 펼치기'
+  es: '→ abrir sus nodos'
+  de: '→ Knoten öffnen'
+  fr: '→ ouvrir ses nœuds'
+  pt: '→ abrir os nós'
+palette.drill_back:
+  en: '← back'
+  zh: '← 返回'
+  zh-Hant: '← 返回'
+  ja: '← 戻る'
+  ko: '← 뒤로'
+  es: '← atrás'
+  de: '← zurück'
+  fr: '← retour'
+  pt: '← voltar'
 palette.title:
   en: 'Search'
   zh: '搜索'

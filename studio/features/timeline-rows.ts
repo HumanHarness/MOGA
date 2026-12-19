@@ -2,10 +2,11 @@
 // clips on the composition's clock (timeline_rows), read with every refresh of the store. `version` is the project's
 // head as they were read: a trim dragged on them is written against it (held-timing.ts), so a change made meanwhile by
 // an agent or another device is refused rather than written over.
+import { untracked } from 'nsh';
 import type { RpcInput, RpcName } from '../../core/operation-rpc.ts';
 import { rpc } from '../api';
 import type { ElementParams } from '../../core/params.ts';
-import type { TimelineRows } from '../../core/timeline-edit-rpc.ts';
+import type { RowClip, TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
 import { here, scoped } from '../scope';
 
 export const rows = scoped<TimelineRows | null>(null);
@@ -13,15 +14,48 @@ export const rowsOf = scoped('');
 
 /** How a layer is open: every value it can animate (its chevron), or those with keyframes (its keyframe chip). */
 export type Opened = 'all' | 'keyed';
-/** The layers open on the panel, by element id. */
+/** The rows open on the panel, by row id: a layer's (its element's id), or a track's, which opens its picked clip. */
 export const opened = scoped<Record<string, Opened>>({});
-/** The values of the open layers, by element id, as element_params last read them (timeline-keys.tsx). */
+/** The values of the open layers and picked clips, by element id, as element_params last read them (timeline-keys.tsx). */
 export const keyParams = scoped<Record<string, ElementParams>>({});
 
-/** Reads composition `name`'s rows (none: no rows), and the values of its open layers with them; `current` says
- * whether the read is still the window's latest. */
-export async function loadRows(name: string, current: () => boolean, w = here()) {
-  const ids = Object.keys(w.run(opened));
+/** What is picked, as the panel reads it for a track's picked clip (store.ts Selection). */
+export type Picked = { layer?: string; layers?: string[]; picks?: { layer: string }[] } | null | undefined;
+
+/** The clip picked on a track's row (the first of the picked elements it holds), whose keyframe rows the track opens:
+ * keyframes belong to the clip, not the track, which holds any element one after another (docs/decisions/timeline.md
+ * §7.4). None on a layer's row. */
+export function pickedOn(r: TimelineRow, s: Picked): RowClip | undefined {
+  if (r.layer) return undefined;
+  const ids = new Set([s?.layer, ...(s?.layers ?? []), ...(s?.picks ?? []).map((p) => p.layer)]);
+  return r.clips.find((c) => ids.has(c.element));
+}
+
+/** The element a row's keyframe rows are of: a layer's own, a track's picked clip's (none when nothing on it is). */
+export const keyedOf = (r: TimelineRow, s: Picked): string | undefined => (r.layer ? r.id : pickedOn(r, s)?.element);
+
+/** The elements the open rows show keyframe rows of, with `s` picked. */
+function openElements(s: Picked): string[] {
+  const all = rows()?.rows ?? [];
+  return Object.keys(opened()).flatMap((id) => {
+    const r = all.find((x) => x.id === id);
+    const e = r ? keyedOf(r, s) : id;
+    return e ? [e] : [];
+  });
+}
+
+/** A pick just made (feedback.ts): a clip picked on a track open on the panel shows its own keyframe rows there, so its
+ * values are read if they are not yet. */
+export function loadPicked(s: Picked, w = here()) {
+  const name = w.run(() => untracked(rowsOf));
+  const missing = w.run(() => untracked(() => openElements(s).filter((e) => !keyParams()[e])));
+  if (name && missing.length) void loadKeys(name, missing, w);
+}
+
+/** Reads composition `name`'s rows (none: no rows), and the values of its open layers and picked clips (`picked`) with
+ * them; `current` says whether the read is still the window's latest. */
+export async function loadRows(name: string, current: () => boolean, w = here(), picked: Picked = null) {
+  const ids = w.run(() => openElements(picked));
   const [r] = await Promise.all([
     name ? rpc('timeline_rows', { composition: name }, w).catch(() => null) : null,
     name && ids.length ? loadKeys(name, ids, w) : null,
@@ -33,7 +67,7 @@ export async function loadRows(name: string, current: () => boolean, w = here())
     });
 }
 
-/** Reads the values of layers `ids` of composition `name` (after the rows are read, and when one is opened). */
+/** Reads the values of elements `ids` of composition `name` (after the rows are read, and when one is opened). */
 export async function loadKeys(name: string, ids: readonly string[], w = here()) {
   const read = await Promise.all(
     ids.map((element) =>

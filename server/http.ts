@@ -7,6 +7,7 @@
 //   GET  /api/engine-source?reference=<path>      → a reference video as a composition that draws it (ops/engine-preview.ts)
 //   POST /api/pages  { pages, budget }            → server/pages.ts (the <Html> pages an engine preview wants, drawn by CEF)
 //   GET  /api/baked-stamp                         → { stamp }: the project's files as a baked frame's key takes them
+//   POST /api/baked-stamp { files }               → { stamp }: the same, of media only the files named
 //   PUT  /baked/engine/<key>.rgba.z  body = MOG2  → kept in out/baked/engine/ (ops/engine-baked.ts); GET reads it back
 //   PUT  /baked/pages/<name>.rgba.z   body = MOG2  → an <Html> page's frame, kept in out/baked/pages/; GET reads it back
 //   GET  /api/pages-kept?names=<name>,…           → { kept: [name] }: which page frames are kept (runtime/engine-page-bake.ts)
@@ -46,9 +47,10 @@ import { onClosed, projectById } from '../ops/projects.ts';
 import { heard, remoteWrites } from '../ops/live-sync.ts';
 import { atomicWrites } from '../ops/write-atomic.ts';
 import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
-import { bakedFramePath, bakedStamp, keptFrames, putBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
+import { bakedFramePath, bakedStamp, keptFrames, putBakedFrame, usedBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
 import { errorCode } from '../core/error-code.ts';
+import { halfCopy } from '../ops/rel.ts';
 
 export { listen };
 
@@ -156,7 +158,12 @@ export function servedProjects(make: (dir: string, id: string) => { handler: Req
  */
 export function failed(res: ServerResponse, code: number, e: unknown, ref: string) {
   if (res.headersSent) return void res.destroy();
-  json(res, code, { ok: false, error: (e as Error).message, ref, ...errorCode(e) });
+  json(res, code, {
+    ok: false,
+    error: (e as Error).message,
+    ref,
+    ...errorCode(e),
+  });
 }
 
 /**
@@ -187,12 +194,27 @@ function sendStudio(res: ServerResponse, dir: string) {
       .writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
       .end('The browser Studio is not built in this checkout: run `pnpm studio:web` (needs NSH), or open the desktop Studio (`pnpm studio`).');
   const html = fs.readFileSync(f, 'utf8').replace('<head>', '<head>\n<script>globalThis.mogaServed = true</script>');
-  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(html);
+  res
+    .writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+    })
+    .end(html);
 }
 
 export function createHandler(
   project: Project,
-  { registry, ctx, mcp, inTab = false }: { registry?: typeof Registry; ctx?: Context; mcp?: RequestListener; inTab?: boolean } = {},
+  {
+    registry,
+    ctx,
+    mcp,
+    inTab = false,
+  }: {
+    registry?: typeof Registry;
+    ctx?: Context;
+    mcp?: RequestListener;
+    inTab?: boolean;
+  } = {},
 ): RequestListener {
   // this process serves the Studio: it holds who is on the project; agents in other processes write to it
   presenceHost();
@@ -212,11 +234,19 @@ export function createHandler(
       }
       return;
     }
-    // the desktop app (and its web build) calls this server from another origin; it listens on 127.0.0.1 only
-    res.setHeader('access-control-allow-origin', '*');
-    if (req.method === 'OPTIONS') {
-      res.writeHead(204, { 'access-control-allow-methods': 'GET, POST, PUT', 'access-control-allow-headers': 'content-type' }).end();
-      return;
+    // On loopback, `listen` decides who is answered and with which CORS headers (ops/local-guard.ts): other sites reach
+    // only the stage's files. In a tab, the requests are the tab's own (web/src/serve.ts).
+    if (inTab) {
+      res.setHeader('access-control-allow-origin', '*');
+      if (req.method === 'OPTIONS') {
+        res
+          .writeHead(204, {
+            'access-control-allow-methods': 'GET, POST, PUT',
+            'access-control-allow-headers': 'content-type',
+          })
+          .end();
+        return;
+      }
     }
     try {
       // a frame the engine preview baked, or a page's frame kept (ops/engine-baked.ts), before the stage's files
@@ -232,7 +262,9 @@ export function createHandler(
           return void res.writeHead(204, { 'cache-control': 'no-store' }).end();
         }
         const f = bakedFramePath(project.dir, name, kind);
-        if (!f || !sendFile(res, f)) res.writeHead(404, { 'cache-control': 'no-store' }).end();
+        if (!f || !sendFile(res, f)) return void res.writeHead(404, { 'cache-control': 'no-store' }).end();
+        // read: among the last to go past the budget, which lets the frames used longest ago go first
+        usedBakedFrame(f);
         return;
       }
       if (serveStage(project, req, res, u)) return;
@@ -274,7 +306,10 @@ export function createHandler(
         const tsx = u.searchParams.get('tsx');
         const branch = u.searchParams.get('branch');
         const version = u.searchParams.get('version');
-        if (branch !== null && (!tsx || !version)) return json(res, 404, { error: 'A branch requires a TSX composition and a pinned version' });
+        if (branch !== null && (!tsx || !version))
+          return json(res, 404, {
+            error: 'A branch requires a TSX composition and a pinned version',
+          });
         if (tsx) {
           try {
             const read = version === null ? undefined : branch === null ? versionSource(project, version) : branchSource(project, branch, version, tsx);
@@ -324,10 +359,25 @@ export function createHandler(
           pickable: pickable(compiled),
         });
       }
+      if (u.pathname === '/api/baked-stamp' && req.method === 'POST') {
+        // the files a composition names: a file it does not name, added or changed, leaves its frames kept
+        const chunks: Buffer[] = [];
+        for await (const c of req) chunks.push(c as Buffer);
+        const asked = JSON.parse(Buffer.concat(chunks).toString() || '{}') as {
+          files?: unknown;
+        };
+        const files = Array.isArray(asked.files) ? asked.files.filter((f): f is string => typeof f === 'string') : undefined;
+        return json(res, 200, { stamp: bakedStamp(project.dir, files) });
+      }
       if (u.pathname === '/api/baked-stamp') return json(res, 200, { stamp: bakedStamp(project.dir) });
       if (u.pathname === '/api/pages-kept')
-        return json(res, 200, { kept: keptFrames(project.dir, (u.searchParams.get('names') ?? '').split(',').filter(Boolean), 'pages') });
-      if (u.pathname === '/api/page-folder') return json(res, 200, { hash: await pageFolderHash(project.dir, u.searchParams.get('src') ?? '') });
+        return json(res, 200, {
+          kept: keptFrames(project.dir, (u.searchParams.get('names') ?? '').split(',').filter(Boolean), 'pages'),
+        });
+      if (u.pathname === '/api/page-folder')
+        return json(res, 200, {
+          hash: await pageFolderHash(project.dir, u.searchParams.get('src') ?? ''),
+        });
       if (u.pathname === '/api/pages' && req.method === 'POST') {
         const chunks: Buffer[] = [];
         for await (const c of req) chunks.push(c as Buffer);
@@ -337,13 +387,24 @@ export function createHandler(
           ? waiting
           : pages
             ? await pages.ask(JSON.parse(Buffer.concat(chunks).toString() || '{}')).catch((e: Error) => frame({ error: e.message }))
-            : frame({ error: 'no moga-gpu built with --features cef: <Html> pages are drawn as nothing' });
-        res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' }).end(answer);
+            : frame({
+                error: 'no moga-gpu built with --features cef: <Html> pages are drawn as nothing',
+              });
+        res
+          .writeHead(200, {
+            'content-type': 'application/octet-stream',
+            'cache-control': 'no-store',
+          })
+          .end(answer);
         return;
       }
       if (u.pathname === '/api/events') {
         // live updates: an agent edits through the CLI or MCP, the Studio redraws
-        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
+        res.writeHead(200, {
+          'content-type': 'text/event-stream',
+          'cache-control': 'no-store',
+          connection: 'keep-alive',
+        });
         res.write('retry: 1000\n\n');
         // a project deleted while the server still serves it (the one it started with) has nothing to watch: the
         // stream stays open and quiet, so a Studio on it does not ask again every second
@@ -361,7 +422,12 @@ export function createHandler(
             pending.clear();
           }, 60);
         };
-        const relevant = (f: string) => f.endsWith('.json') || (f.startsWith('compositions/') && isTsxPath(f));
+        // a clip or picture replaced under the same name from outside MOGA is told too: the Studio draws again what
+        // uses it (media-state.ts mediaHeard), with the stamp of the files it names, so frames kept of the old one
+        // go. A copy still being made (halfCopy, `.partial`) or a hidden file is not.
+        const mediaFile = (f: string) =>
+          f.startsWith('media/') && !f.endsWith('.partial') && f.split('/').every((part) => !part.startsWith('.') && !halfCopy(part));
+        const relevant = (f: string) => f.endsWith('.json') || (f.startsWith('compositions/') && isTsxPath(f)) || mediaFile(f);
         const w = fs.watch(project.dir, { recursive: true }, (_, f) => saw(f));
         // a file this process wrote beside and renamed over (ops/write-atomic.ts: an operation's JSON and TSX writes) is
         // told here as well, whatever the system's watcher reports for a rename
@@ -449,7 +515,11 @@ export function createHandler(
           res.on('close', () => res.writableFinished || gone.abort());
           const result = await registry.run(name, body ? JSON.parse(body) : {}, { ...ctx!, surface: 'http', signal: gone.signal });
           // chat_send with stream: the reply as it is made, in the AI SDK's UI message stream protocol
-          if (result instanceof UIStream) return pipeUIMessageStreamToResponse({ response: res, stream: result.stream });
+          if (result instanceof UIStream)
+            return pipeUIMessageStreamToResponse({
+              response: res,
+              stream: result.stream,
+            });
           return json(res, 200, { ok: true, result });
         } catch (e) {
           // the reference the person sees beside the message, which finds the error in the log (logs <ref>)
