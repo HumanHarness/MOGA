@@ -331,6 +331,16 @@ graph.link_refused:
   de: 'Nicht hier: %{why}'
   fr: 'Pas ici : %{why}'
   pt: 'Aqui não: %{why}'
+graph.effect_add:
+  en: 'Add an effect to the picture'
+  zh: '给画面加效果'
+  zh-Hant: '給畫面加效果'
+  ja: '画面にエフェクトを追加'
+  ko: '화면에 효과 추가'
+  es: 'Añadir un efecto a la imagen'
+  de: 'Dem Bild einen Effekt hinzufügen'
+  fr: 'Ajouter un effet à l’image'
+  pt: 'Adicionar um efeito à imagem'
 graph.frame_add:
   en: 'Draw a section'
   zh: '加一个分组'
