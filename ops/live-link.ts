@@ -35,7 +35,7 @@ export type Link =
   | { s: 'idle' }
   | { s: 'uploading'; flight: Flight }
   | { s: 'sending'; flight: Flight }
-  | { s: 'error'; unsure?: Flight };
+  | { s: 'error'; unsure?: Flight; applied?: true };
 /** Where the link may go from each state: the drawing at the top as a table. */
 export const LINK: Record<Link['s'], Link['s'][]> = {
   connecting: ['connecting', 'catching', 'idle', 'offline', 'error'],
@@ -55,10 +55,13 @@ export const flightOf = (l: Link): Flight | undefined => (l.s === 'uploading' ||
 export const unsureOf = (l: Link): Flight | undefined =>
   l.s === 'sending' || l.s === 'catching' ? l.flight : l.s === 'connecting' || l.s === 'offline' ? l.unsure : undefined;
 
-/** What stays unsure when the room turns this copy away: the change on its way, or the one unsure from before. */
+/** What stays unsure when the room turns this copy away: the change on its way, or the one unsure from before. One a
+ * catchup still applying said the room applied (catching) is kept for the hello all the same, but marked applied: it
+ * is not said as unconfirmed (live-report.ts). */
 export const refusedOf = (l: Link): Link => {
-  const unsure = l.s === 'error' ? l.unsure : unsureOf(l);
-  return { s: 'error', ...(unsure ? { unsure } : {}) };
+  if (l.s === 'error') return l;
+  const unsure = unsureOf(l);
+  return { s: 'error', ...(unsure ? { unsure } : {}), ...(unsure && l.s === 'catching' ? { applied: true as const } : {}) };
 };
 
 const machineOf = machine('live sync: the link', LINK);

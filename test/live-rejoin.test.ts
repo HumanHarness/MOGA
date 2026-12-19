@@ -61,11 +61,14 @@ test('a member added back rejoins at once on reconnect; what they changed while 
   edit(b, 'a', 50); // kept here while turned away
   edit(a, 'b', 70); // another member edits meanwhile
   await settle();
+  // includes: the join's own write of moga.json is seen at the first look after it, and no send measures it away while
+  // turned away
   assert.ok(b.status().pending?.includes(F));
   b.rejoin();
   await settle();
   assert.equal(b.status().state, 'error', 'still not a member: turned away again, its edit still here');
   assert.ok(b.status().pending?.includes(F));
+  assert.equal(b.status().unconfirmed, undefined);
   const before = room.applied.length;
   room.admit('bo');
   b.rejoin();
@@ -170,6 +173,9 @@ test('a change on its way when the copy was turned away is never sent again over
   await wait(1200); // the next hello (live-answer.ts helloWait) is turned away
   await settle();
   assert.equal(b.status().state, 'error');
+  // kept unsure, not written here again: it may have landed (it did), so it is unconfirmed, never pending
+  assert.deepEqual(b.status().unconfirmed, [F]);
+  assert.equal(b.status().pending, undefined);
   edit(a, 'a', 99); // a later edit of the same value by another member
   await settle();
   const before = room.applied.length;
@@ -181,4 +187,5 @@ test('a change on its way when the copy was turned away is never sent again over
   assert.equal(xOf(read(a), 'a'), 99, "the other member's later edit stands");
   assert.equal(xOf(read(b), 'a'), 99);
   assert.equal(b.status().pending, undefined);
+  assert.equal(b.status().unconfirmed, undefined);
 });

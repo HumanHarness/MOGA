@@ -27,7 +27,7 @@ import { publish } from './branch-migrate.ts';
 import { uploadChanges } from './live-upload.ts';
 import { FileStamps } from './live-stamps.ts';
 import { Dropped } from './live-dropped.ts';
-import { moving, refused, roomErrorCode, spaceFull, unconfirmedOf, Writes } from './live-report.ts';
+import { moving, refused, roomErrorCode, spaceFull, Writes } from './live-report.ts';
 import { Arrived, Unread } from './live-unread.ts';
 import { Rejoin } from './live-rejoin.ts';
 import * as lazy from './live-lazy.ts';
@@ -447,8 +447,8 @@ export class LiveSync {
       return;
     }
     if (m.t === 'error') {
-      // the change on its way (or unsure since a drop) may not have landed: its files wait here again (pending)
-      this.writes.touch(unconfirmedOf(this.link));
+      // the change on its way (or unsure since a drop) stays unsure, not written here: the hello's answer (last) says
+      // whether it landed once this copy is let in again (formal/sync/Rejoin.tla Refused)
       this.link = move(this.link, refusedOf(this.link));
       this.error = m.error;
       this.code = roomErrorCode(m.code);
