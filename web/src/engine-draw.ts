@@ -238,7 +238,7 @@ export function engineStills(
   });
 }
 
-/** Even sides at `scale`, as 4:2:0 wants (the desktop's ffmpeg scale). */
+/** Even sides at `scale`, as 4:2:0 wants (the desktop's `--size`, ops/engine-draw.ts). */
 const sized = (w: number, h: number, scale: number) =>
   scale === 1 ? { width: w, height: h } : { width: Math.max(2, Math.round((w * scale) / 2) * 2), height: Math.max(2, Math.round((h * scale) / 2) * 2) };
 

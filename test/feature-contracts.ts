@@ -201,6 +201,19 @@ export const contracts = {
     model: 'formal/presence/Remote',
     monkey: 'collaboration-agent',
   },
+  // kept on this computer and never synced: the copies are the processes and windows of one computer
+  consent: {
+    keep: 'What the person accepted for other projects and other extensions. An update keeps what they accepted while it asks for the same.',
+    overwrite: 'Taking access away wins over a call already made, up to the check under the project lock just before its write.',
+    retry: 'Enabling, disabling and installing again answer the same state. A refused call is not run again.',
+    offline: 'Works the same: nothing here is asked of the Hub or sent to it.',
+    permission: 'Read again on each call, under the lock before a write and before a read is answered. Disabling answers once no write can land.',
+    undo: 'Disabling does not undo edits already made. Each keeps its own undo.',
+    recovery: 'Enable it again after reading what it asks for. extensions says why one is off, waiting or incompatible.',
+    journey: 'extensions',
+    model: 'formal/extension/Grant',
+    monkey: 'extension-access',
+  },
 } satisfies Record<string, Contract>;
 
 // Each space-separated name is a deliberate decision, never inferred from a tool filter.
@@ -292,6 +305,7 @@ export const reviewed = {
     ].join(' '),
   },
   participants: { person: 'presence presence_set' },
+  consent: { person: 'extensions install_extension enable_extension disable_extension uninstall_extension' },
 } satisfies Record<keyof typeof contracts, Access>;
 
 // Pre-existing operations outside the shared-write workflows. A new feature belongs in reviewed above.
