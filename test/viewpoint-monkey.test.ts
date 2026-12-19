@@ -84,7 +84,13 @@ test("a camera's frustum is what it films: its corners land on the frame's, roll
 });
 
 test('front, left and top look along −z, +x and +y; a free viewpoint orbits about the point given and keeps it in place', () => {
-  const o = { width: 1080, height: 540, eye: [540, 270, 1200] as Vec, forward: [0, 0, -1] as Vec, lens: 1200 };
+  const o = {
+    width: 1080,
+    height: 540,
+    eye: [540, 270, 1200] as Vec,
+    forward: [0, 0, -1] as Vec,
+    lens: 1200,
+  };
   const pts: Vec[] = [
     [0, 0, 0],
     [1080, 540, 0],
@@ -181,7 +187,9 @@ for (const seed of SEEDS)
       const rnd = random(seed);
       const pick = <T>(xs: T[]) => xs[Math.floor(rnd() * xs.length)]!;
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'viewpoint-'));
-      fs.cpSync(path.join(REPO, 'engine/fixture/projects/kiko'), dir, { recursive: true });
+      fs.cpSync(path.join(REPO, 'engine/fixture/projects/kiko'), dir, {
+        recursive: true,
+      });
       after(() => fs.rmSync(dir, { recursive: true, force: true }));
       const ctx = createContext(dir);
       const rel = 'compositions/depth.tsx';
@@ -192,9 +200,49 @@ for (const seed of SEEDS)
       const trace = (...a: unknown[]) => TRACE && console.log(`[seed ${seed}]`, ...a);
       const [W, H, FPS, FRAMES] = [1080, 540, 30, 120];
       const first = fs.readFileSync(file, 'utf8');
-      const tally = { chosen: 0, moved: 0, written: 0, unseen: 0, unread: 0, posed: 0 };
+      const tally = {
+        chosen: 0,
+        moved: 0,
+        written: 0,
+        unseen: 0,
+        unread: 0,
+        posed: 0,
+      };
 
       // what the Studio holds: the viewpoint on now (none: the camera films), and each opened, as the tools menu keeps them
+      /** Where the cameras stand at t, as the overlay draws them, against camera_rig's read at the same frame. */
+      const posed = async (t: number) => {
+        // where the cameras stand, as the overlay draws them, against camera_rig's read at the same frame
+        const frame = Math.round(t * FPS);
+        const poses = await engine.poses([frame]);
+        const plan = (await run('camera_rig', {
+          cuts: true,
+          at: t,
+        })) as CameraPlan & {
+          cameras: { world: { right: Vec; down: Vec } }[];
+        };
+        assert.equal(poses.active[0], plan.active, `the camera filming at ${t}`);
+        for (const c of plan.cameras) {
+          const p = poses.cameras.find((x) => x.id === c.id)!.poses[0]!;
+          nearAll(p.eye, c.world.eye, 1e-6, `${c.id} eye`);
+          nearAll(p.axes[2], c.world.forward, 1e-9, `${c.id} forward`);
+          nearAll(p.axes[0], c.world.right, 1e-9, `${c.id} right`);
+          nearAll(p.axes[1], c.world.down, 1e-9, `${c.id} down`);
+          near(p.roll, c.world.roll, 1e-9, `${c.id} roll`);
+          near(p.lens, c.local.lens, 1e-9, `${c.id} lens`);
+          near(p.zoom, c.local.zoom, 1e-9, `${c.id} zoom`);
+          // its frustum is what it films: the corners on the frame's corners through its own projection
+          const fr = frustumOf(p, W, H);
+          const want: Pt[] = [
+            [0, 0],
+            [W, 0],
+            [W, H],
+            [0, H],
+          ];
+          fr.corners.forEach((q, i) => nearAll(filmed(p, W, H, q), want[i]!, 1e-6, `${c.id} frustum corner ${i}`));
+        }
+        tally.posed++;
+      };
       let on: Viewpoint | null = null;
       const opened: Partial<Record<Seeing, Viewpoint>> = {};
       let writes = 0;
@@ -302,7 +350,11 @@ for (const seed of SEEDS)
           const foot: Pt = [h.from[0] + k * (h.to[0] - h.from[0]), h.from[1] + k * (h.to[1] - h.from[1])];
           nearAll(seen(e, movedPivot(e, h.dir, along(d, h, from)!))!, foot, 0.05, `${id} under the pointer`);
           // what the file says, read as an agent reads it
-          const params = (await run('element_params', { element: id, t, stops: false })) as { params: { prop: string; now?: unknown }[] };
+          const params = (await run('element_params', {
+            element: id,
+            t,
+            stops: false,
+          })) as { params: { prop: string; now?: unknown }[] };
           for (const [a, i] of [
             ['x', 0],
             ['y', 1],
@@ -313,36 +365,13 @@ for (const seed of SEEDS)
           }
           continue;
         } else {
-          // where the cameras stand, as the overlay draws them, against camera_rig's read at the same frame
-          const poses = await engine.poses([frame]);
-          const plan = (await run('camera_rig', { cuts: true, at: t })) as CameraPlan & {
-            cameras: { world: { right: Vec; down: Vec } }[];
-          };
-          assert.equal(poses.active[0], plan.active, `the camera filming at ${t}`);
-          for (const c of plan.cameras) {
-            const p = poses.cameras.find((x) => x.id === c.id)!.poses[0]!;
-            nearAll(p.eye, c.world.eye, 1e-6, `${c.id} eye`);
-            nearAll(p.axes[2], c.world.forward, 1e-9, `${c.id} forward`);
-            nearAll(p.axes[0], c.world.right, 1e-9, `${c.id} right`);
-            nearAll(p.axes[1], c.world.down, 1e-9, `${c.id} down`);
-            near(p.roll, c.world.roll, 1e-9, `${c.id} roll`);
-            near(p.lens, c.local.lens, 1e-9, `${c.id} lens`);
-            near(p.zoom, c.local.zoom, 1e-9, `${c.id} zoom`);
-            // its frustum is what it films: the corners on the frame's corners through its own projection
-            const fr = frustumOf(p, W, H);
-            const want: Pt[] = [
-              [0, 0],
-              [W, 0],
-              [W, H],
-              [0, H],
-            ];
-            fr.corners.forEach((q, i) => nearAll(filmed(p, W, H, q), want[i]!, 1e-6, `${c.id} frustum corner ${i}`));
-          }
-          tally.posed++;
+          await posed(t);
         }
         // a viewpoint chosen or moved, or the cameras read, writes nothing anywhere in the project
         assert.deepEqual(changed(before, snapshot(dir)), [], `step ${step} wrote nothing`);
       }
+      // and at each moment of the walk once more, whatever it met
+      for (const t of TIMES) await posed(t);
       // never in a project file: no file holds a viewpoint's numbers
       if (on) {
         const eye = engineView(on).eye.map((v) => v.toFixed(3));

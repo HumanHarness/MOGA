@@ -11,7 +11,7 @@
 // frame the playhead stands on, per load. Moving the viewpoint asks nothing: the overlay is projected here
 // (core/viewpoint.ts project), at most a few hundred points a camera. A value held and not yet written (a drag) is
 // drawn by the stage at once, and the paths follow it when it is written.
-import { Canvas, Text, token, untracked, View } from 'nsh';
+import { Canvas, Text, token, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { SEEINGS, engineView, frustumLines, frustumOf, pathFrames, project, projectLine, type CameraPoses, type Seeing } from '../../core/viewpoint.ts';
 import { here, scoped } from '../scope';
@@ -67,18 +67,27 @@ export function ViewpointChip() {
 type Said = { key: string; poses: CameraPoses };
 const paths = scoped<Said | null>(null);
 const frusta = scoped<Said | null>(null);
-const asking = scoped<{ paths: string; frusta: string }>({ paths: '', frusta: '' });
+/** What each window last asked (not a signal: asked while drawing, so nothing is written during a run). */
+const asked = new WeakMap<object, { paths: string; frusta: string }>();
 
 function askOnce(which: 'paths' | 'frusta', key: string, frames: number[], into: typeof paths) {
-  if (untracked(asking)[which] === key) return;
-  asking.set({ ...untracked(asking), [which]: key });
   const w = here();
-  void posesAt(frames).then((p) =>
-    w.run(() => {
-      if (p) into.set({ key, poses: p });
-      // not said (a stage that cannot, an answer too late): asked again when the key next changes
-      else asking.set({ ...untracked(asking), [which]: '' });
-    }),
+  const mine = asked.get(w) ?? { paths: '', frusta: '' };
+  asked.set(w, mine);
+  if (mine[which] === key) return;
+  mine[which] = key;
+  // asked after the run that drew it: nothing is sent to the stage from inside a run
+  queueMicrotask(() =>
+    w.run(
+      () =>
+        void posesAt(frames).then((p) =>
+          w.run(() => {
+            if (p) into.set({ key, poses: p });
+            // not said (a stage that cannot, an answer too late): asked again when the key next changes
+            else if (mine[which] === key) mine[which] = '';
+          }),
+        ),
+    ),
   );
 }
 
@@ -119,7 +128,7 @@ export function ViewpointOverlay(props: { width: number; area?: { x: number; y: 
         <View
           class="absolute"
           style={{ left: q.x - 6, top: q.y - 6, width: 12, height: 12, pointerEvents: 'none' }}
-          testID={`viewpoint-camera-${q.id}${q.on ? '-filming' : ''}`}
+          testID={`viewpoint-eye-${q.id}${q.on ? '-filming' : ''}`}
         />
       ))}
       <Canvas

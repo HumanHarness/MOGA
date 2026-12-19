@@ -950,11 +950,12 @@ impl Stage {
                             .into(),
                     ),
                 });
+            // with the viewpoint it was measured from (#1769): the Studio takes boxes from the one shown only
             events.push((
                 "answer",
                 match answered {
-                    Ok(answer) => json!({ "id": id, "answer": answer }),
-                    Err(error) => json!({ "id": id, "error": error }),
+                    Ok(answer) => json!({ "id": id, "answer": answer, "viewpoint": self.seen_n }),
+                    Err(error) => json!({ "id": id, "error": error, "viewpoint": self.seen_n }),
                 },
             ));
         }

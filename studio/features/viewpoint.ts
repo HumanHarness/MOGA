@@ -77,12 +77,12 @@ export async function posesAt(frames: number[]): Promise<CameraPoses | null> {
   return (await measure('poses', { frames }))?.poses ?? null;
 }
 
-/** The frames of the composition shown, and the one the playhead is on. */
+/** The frames of the composition shown, and the one the playhead is on (tracked: the overlay follows the playhead). */
 export function framesNow() {
   const f = previewFormat();
   const fps = f && 'fps' in f && f.fps > 0 ? f.fps : 30;
   const total = Math.max(1, Math.round((f?.duration ?? 1) * fps));
-  return { fps, total, at: Math.min(total - 1, Math.max(0, Math.floor(untracked(playhead) * fps + 1e-6))) };
+  return { fps, total, at: Math.min(total - 1, Math.max(0, Math.floor(playhead() * fps + 1e-6))) };
 }
 
 /** The viewpoint chosen (the tools menu): the gesture on the frame ends first, written as drawn where it began, as
@@ -96,7 +96,7 @@ export async function chooseSeeing(s: Seeing) {
   if (s === 'camera' || (k.views[s] && k.seeing !== s)) return keep(c, { seeing: s, views: k.views });
   const f = untracked(previewFormat);
   if (!f) return;
-  const { total, at } = framesNow();
+  const { total, at } = untracked(framesNow);
   const poses = await posesAt([...pathFrames(total), at]);
   // the composition switched meanwhile, or the stage could not say: nothing changes
   if (!poses || untracked(timelineComposition) !== c) return;

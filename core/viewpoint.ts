@@ -75,9 +75,27 @@ export function freeView(o: Opening): Viewpoint {
   return { name: 'free', centre, yaw: yaw + FREE_TURN.yaw, pitch: Math.max(-89, Math.min(89, pitch + FREE_TURN.pitch)), far, lens: o.lens };
 }
 
+/** A free view turned as `v`, moved back (or nearer) until every point is on its frame with a margin: its centre the
+ * middle of the points, each point needing the eye far enough back that it lands inside. */
+function fittedFree(v: Viewpoint, o: Opening, points: Vec[]): Viewpoint {
+  if (!points.length) return v;
+  const [r, d, f] = axesOfView(v);
+  const mid = (k: number) => (Math.max(...points.map((p) => p[k]!)) + Math.min(...points.map((p) => p[k]!))) / 2;
+  const centre: Vec = [mid(0), mid(1), mid(2)];
+  const [hw, hh] = [(o.width / 2) * 0.85, (o.height / 2) * 0.85];
+  let far = NEAREST;
+  for (const p of points) {
+    const q = sub(p, centre);
+    // a point at q from the centre lands at lens · (q·r) / (far + q·f) across: far enough back that it is inside
+    const need = Math.max((v.lens * Math.abs(dot(q, r))) / hw, (v.lens * Math.abs(dot(q, d))) / hh) - dot(q, f);
+    far = Math.max(far, need, NEAREST - dot(q, f));
+  }
+  return { ...v, centre, far };
+}
+
 /** A view of `name` that frames `points` (the frame on the plane at life size, the cameras' eyes and paths) with a margin. */
 export function fitted(name: ViewName, o: Opening, points: Vec[]): Viewpoint {
-  if (name === 'free') return freeView(o);
+  if (name === 'free') return fittedFree(freeView(o), o, points);
   const probe = orthoView(name, o.width, framed(o), 1);
   const [r, d] = axesOfView(probe);
   const across = points.map((p) => dot(p, r));
