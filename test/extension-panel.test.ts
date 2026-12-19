@@ -228,7 +228,6 @@ export default definePanel(() => { const t = useTarget({ direction: { label: 'D'
   return <Pad label="P" onInput={(e) => { t.preview({ direction: 9 }); ${body} }} onEnd={() => t.commit()} />; });`;
   for (const [body, says] of [
     ['for (;;) {}', 'slow'],
-    ['const a = []; for (;;) a.push(new Array(1e5).fill(1));', /slow|failed/],
     ['throw new Error("no wind");', 'failed'],
     ['t.preview({ direction: NaN });', 'failed'],
     ['t.preview({ other: 1 });', 'failed'],
@@ -246,6 +245,22 @@ export default definePanel(() => { const t = useTarget({ direction: { label: 'D'
     assert.equal(guests.size, 0);
     await runRpcOperation('uninstall_extension', { id: ID }, w.ctx);
   }
+  // QuickJS asks about the time between its own steps, not inside a built-in one: filling big arrays may run past every limit
+  // inside, and on a slow computer it is the process that is ended, at once and not after three tries
+  const w = await wind(pad('const a = []; for (;;) a.push(new Array(1e5).fill(1));'));
+  await w.bind();
+  let state = '';
+  for (let k = 1; k <= 3 && state !== 'stopped'; k++) {
+    const { reply, control } = await drag(w, [polar(0, 0, 0.5)]);
+    assert.equal(reply.preview, null);
+    assert.match(reply.shown.notice!.code, /slow|failed|stopped/);
+    state = reply.shown.state;
+    await w.event({ kind: 'end', control });
+  }
+  assert.equal(state, 'stopped');
+  assert.equal(w.read(), original);
+  assert.equal(guests.size, 0);
+  await runRpcOperation('uninstall_extension', { id: ID }, w.ctx);
   const ctx = project();
   for (const [code, says] of [
     ['for (;;) {}', /interrupted/],
