@@ -32,6 +32,7 @@ test/carry-over.test.ts
 test/cef-download.test.ts
 test/change-lock.test.ts
 test/changelog.test.ts
+test/chat-ask.test.ts
 test/chat-index.test.ts
 test/chat-store-rpc.test.ts
 test/chat-tsx.test.ts
@@ -137,6 +138,7 @@ test/footage.test.ts
 test/format-wasm.test.ts
 test/format.test.ts
 test/frame-diff.test.ts
+test/frame-gesture.test.ts
 test/frame-key-reuse.test.ts
 test/frame-keys.test.ts
 test/frame-rpc.test.ts
@@ -204,6 +206,8 @@ test/library.test.ts
 test/limits.test.ts
 test/lint-later.test.ts
 test/listen-volume.test.ts
+test/live-agent-attribution.test.ts
+test/live-agent-handoff.test.ts
 test/live-agent-monkey.test.ts
 test/live-delete-tabs.test.ts
 test/live-edit-again.test.ts
@@ -324,6 +328,7 @@ test/render-queue-rpc.test.ts
 test/reply-mentions.test.ts
 test/reveal.test.ts
 test/review.test.ts
+test/room-ask-away.test.ts
 test/room-inflight.test.ts
 test/room-keep.test.ts
 test/room-meta.test.ts

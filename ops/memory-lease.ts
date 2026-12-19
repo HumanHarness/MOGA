@@ -8,6 +8,11 @@
 // - The pool follows the budget: a cap changed in Settings resizes it at the next lease.
 // - The budget is the device's, shared by every MOGA process on it (#2102): the pool is the budget less what the other
 //   processes say they hold (ops/memory-ledger.ts), and this process says what it holds each time that changes.
+// - Work beside drawing borrows by priority class (docs/decisions/resources.md#classes, holdMemory): when the pool cannot
+//   hold a borrowing, holdings of a lower class that said how to give back (an idle extension panel's process, `later`)
+//   are asked to, the lowest class and the largest first; a `now` borrowing (what a person's hand waits on) is granted
+//   from a small reserve past the pool rather than refused. A process borrows for the children it starts: their memory
+//   is its own holding.
 // Only this layer uses Effect: holdPages is the same lease for code outside it (an object with release).
 import { Effect, Exit, Scope, Semaphore } from 'effect';
 import { availableGiB, COST, memoryBudget, reserveGiB, UI_GIB, type PageKind } from './memory.ts';
@@ -36,17 +41,57 @@ const hold = (n: number) => holdingNow((held += n));
 const tryTake = (sem: Semaphore.Semaphore, n: number) =>
   n === 0 ? Effect.succeed(true) : Effect.map(Semaphore.takeIfAvailable(sem, n), (ok) => (ok && hold(n), ok));
 
-/** `cost` GiB for work beside drawing (a proxy, a transcription: ops/proxy-jobs.ts), which shares the pool with it and
- * never borrows past either the cap or the device reserve, even for the first. */
-export function holdMemory(cost: number): (() => void) | undefined {
-  const free = availableGiB();
-  if (free !== undefined && free < reserveGiB() + cost) return;
-  const { sem } = current();
+/** Priority classes, most pressing first (docs/decisions/resources.md#classes). */
+export const CLASSES = ['now', 'ahead', 'asked', 'later', 'upkeep'] as const;
+export type MemoryClass = (typeof CLASSES)[number];
+const rank = (c: MemoryClass) => CLASSES.indexOf(c);
+/** What `now` borrowings may take past the pool, in GiB: enough for a panel or two to open under a person's hand. */
+export const NOW_RESERVE_GIB = 0.25;
+
+type Borrowing = { cls: MemoryClass; mib: number; giveBack?: () => void; asked: boolean };
+const borrowings = new Set<Borrowing>();
+/** MiB `now` borrowings hold past the pool. */
+let beyond = 0;
+
+/** Asks holdings of a class below `cls` that can give back to, the lowest class and the largest first, until what they
+ * hold covers `need` MiB. Each is asked once; it gives back by calling its release, on its own time. */
+function askBack(cls: MemoryClass, need: number) {
+  const lower = [...borrowings].filter((b) => b.giveBack && !b.asked && rank(b.cls) > rank(cls)).sort((a, b) => rank(b.cls) - rank(a.cls) || b.mib - a.mib);
+  let coming = 0;
+  for (const b of lower) {
+    if (coming >= need) break;
+    b.asked = true;
+    coming += b.mib;
+    queueMicrotask(b.giveBack!);
+  }
+}
+
+/** `cost` GiB for work beside drawing (a proxy, a transcription: ops/proxy-jobs.ts; an extension panel's process),
+ * which shares the pool with it and never borrows past either the cap or the device reserve, even for the first.
+ * `class` says how pressing it is (default `asked`), and `giveBack` how it lets go when a more pressing borrowing needs
+ * the room (it then calls the release it was given). Answers the release, or undefined when there is no room now:
+ * lower classes that can give back have been asked to, so a later try may succeed. A `now` borrowing past the pool
+ * takes from NOW_RESERVE_GIB instead. */
+export function holdMemory(cost: number, o: { class?: MemoryClass; giveBack?: () => void } = {}): (() => void) | undefined {
+  const cls = o.class ?? 'asked';
   const n = mib(cost);
-  if (!Effect.runSync(tryTake(sem, n))) return;
+  const { sem } = current();
+  const free = availableGiB();
+  const roomy = free === undefined || free >= reserveGiB() + cost;
+  const fromPool = roomy && Effect.runSync(tryTake(sem, n));
+  if (!fromPool) {
+    askBack(cls, n);
+    if (cls !== 'now' || beyond + n > mib(NOW_RESERVE_GIB)) return;
+    beyond += n;
+    hold(n);
+  }
+  const b: Borrowing = { cls, mib: n, giveBack: o.giveBack, asked: false };
+  borrowings.add(b);
   return () => {
+    if (!borrowings.delete(b)) return;
     hold(-n);
-    Effect.runSync(Semaphore.release(sem, n));
+    if (fromPool) Effect.runSync(Semaphore.release(sem, n));
+    else beyond -= n;
   };
 }
 
@@ -90,7 +135,7 @@ export function holdPages(kind: PageKind, want: number, budget?: number): { n: n
 
 /** The pool and what is held of it, and what the device's other MOGA processes hold, in GiB. */
 export const poolState = () => {
-  const total = pool?.total ?? current().total;
+  const total = current().total;
   const gib = (m: number) => Math.round((m / MIB_PER_GIB) * 10) / 10;
   return { pool: gib(total), held: gib(held), others: gib(othersMiB()) };
 };

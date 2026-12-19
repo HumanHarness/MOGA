@@ -36,6 +36,16 @@ Ask the agent for a shot that flies through depth, or edit the camera from the C
 - A shared nested composition's own camera, ground, transition and adjustment elements are not drawn.
 - An adjustment element still grades what is before it in element order, not by depth.
 
+## Gestures on the frame (#1801)
+
+One gesture has the frame at a time (`studio/features/frame-gesture.ts`). Run `pnpm verify:frame-gesture` and
+`node scripts/tests.ts fast test/frame-gesture.test.ts` (replay one walk with `FRAME_SEED=<n> FRAME_STEPS=<n> FRAME_TRACE=1`).
+In the native Studio on a copy of Kiko with `depth` and a copy of it (same ids) open in two tabs, with a camera tool on:
+an Alt + middle pan let go away from the frame, a left press during it, Alt + wheel then another tab before it rests,
+a text double clicked and typed then another tab, Escape during a drag or before the wheel rests, an undo during a
+pan. Expect no camera or words drawn on the other tab, one history row per gesture in the composition it began on,
+nothing written after Escape, and the same file after a save and reopen.
+
 ## TSX layer depth
 
 In a copy of `engine/fixture/projects/kiko`, open `depth`. Expand the card's properties and use the cube

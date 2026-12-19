@@ -41,6 +41,7 @@ import { moveLayer, splitPicked, trimToPlayhead } from './features/timeline-spli
 import { copyPicked, duplicatePicked, pasteElements } from './features/timeline-paste';
 import { groupPicked, ungroupPicked } from './features/timeline-group';
 import { finishPen, undoPoint } from './features/pen-tool';
+import { cancelGesture } from './features/frame-owner';
 import { nextCameraTool, selectTool } from './features/camera-tool';
 import { setParamsView, snapping } from './features/params';
 import { fitTime, zoomTimeIn, zoomTimeOut } from './features/timeline-view';
@@ -562,6 +563,9 @@ export const ACTIONS: Action[] = [
     keys: 'escape',
     // 批注's toolbar closes first, leaving what is picked as it was
     run: () => {
+      // a gesture on the frame (a camera drag or the wheel's dolly, the transform box's drag, a stroke, a marquee) is
+      // let go first, writing nothing, then the pick (docs/decisions/timeline.md §7.6; features/frame-gesture.ts)
+      if (cancelGesture()) return;
       // the words opened on a pick close first, leaving the pick
       if (finishPen()) return;
       if (subject()) subject.set(null);

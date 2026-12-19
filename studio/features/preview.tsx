@@ -75,6 +75,8 @@ import { SLOW_MS, copyDiagnosis, failed, hit, loadProgress, post, ready, retry, 
 import { clickTarget, enterTarget, pickedNow } from './frame-pick';
 import { editTextAt, finishTextEdit, TextEditor } from './text-edit';
 import { Outlines, regionNow } from './preview-outlines';
+import { frameOwner, inThisWindow } from './frame-owner';
+import type { Ending } from './frame-gesture';
 scopeEffect(() => {
   const s = selection();
   if (!s?.region || s.scope !== 'frame') return;
@@ -245,6 +247,25 @@ function Canvas(props: {
   // a press on the picked elements' transform box is its drag: a move, a scale, a turn, the anchor (transform-box.tsx)
   let transforming = false;
   let drawing = false;
+  // the press's number with the frame's arbiter (frame-gesture.ts): 0 once a camera drag took it, or once it was ended
+  // from outside (another composition to the front, Escape), when the rest of it (moves, the release) does nothing
+  let pressed = 0;
+  const clearPress = () => {
+    drawing = false;
+    transforming = false;
+    from.set(null);
+    to.set(null);
+    trail.set([]);
+  };
+  /** The press ended from outside: a stroke, a box drag written as drawn (commit) or let go (cancel); a marquee and a
+   * click are dropped, picking nothing. */
+  const endPress = (how: Ending) => {
+    pressed = 0;
+    if (drawing) penRelease(how === 'cancel');
+    if (how === 'cancel') transformCancel();
+    else if (transforming) transformRelease();
+    clearPress();
+  };
   const grant = (e: Point, guided = false) => {
     // a press on the frame outside the text being edited finishes it (text-edit.tsx)
     finishTextEdit();
@@ -252,6 +273,8 @@ function Canvas(props: {
     if (!guided) noteFrame({ x: e.pageX, y: e.pageY }, { x: e.locationX, y: e.locationY }, k());
     began = Date.now();
     playing.set(false);
+    // the frame is this press's: whatever gesture was on ends first, written as drawn (a middle pan, a wheel's dolly)
+    pressed = frameOwner().take('pick', inThisWindow(endPress));
     // a camera tool on (camera-tool.tsx): the drag moves the camera, nothing is picked
     drawing = !guided && penPress(e, k());
     if (drawing) return;
@@ -267,8 +290,8 @@ function Canvas(props: {
     transforming = !guided && transformPress(e, k());
   };
   const move = (e: Point) => {
+    if (!pressed) return void cameraMove(e);
     if (drawing) return void penMove(e, k());
-    if (cameraMove(e)) return;
     if (transforming && transformMove(e, k())) return;
     to.set({ x: e.locationX, y: e.locationY });
     if (!lassoing) return;
@@ -277,12 +300,17 @@ function Canvas(props: {
     if (!last || Math.hypot(e.locationX - last[0], e.locationY - last[1]) >= LASSO_STEP) trail.set([...p, [e.locationX, e.locationY]]);
   };
   const release = () => {
+    if (cameraRelease()) return;
+    const n = pressed;
+    pressed = 0;
+    // ended from outside: the rest of the press does nothing
+    if (!n) return clearPress();
+    frameOwner().done(n);
     if (drawing) {
       drawing = false;
       penRelease();
       return;
     }
-    if (cameraRelease()) return;
     const b = box(),
       a = from(),
       z = to(),
@@ -370,14 +398,9 @@ function Canvas(props: {
         onResponderMove={(e: Point) => move(onFrame(e))}
         onResponderRelease={release}
         onResponderTerminate={() => {
-          if (drawing) penRelease(true);
-          drawing = false;
           cameraCancel();
-          transforming = false;
-          transformCancel();
-          from.set(null);
-          to.set(null);
-          trail.set([]);
+          if (pressed) frameOwner().done(pressed);
+          endPress('cancel');
         }}
         accessibilityLabel={tr('preview.inspector')}
         testID="inspector"
