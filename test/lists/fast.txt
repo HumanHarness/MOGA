@@ -81,6 +81,7 @@ test/convert-project.test.ts
 test/convert-sound.test.ts
 test/convert-space.test.ts
 test/convert-track.test.ts
+test/cores.test.ts
 test/cost-lint.test.ts
 test/covers.test.ts
 test/crash-recovery.test.ts
@@ -265,7 +266,6 @@ test/media-state.test.ts
 test/memo.test.ts
 test/memory-lease.test.ts
 test/memory-ledger.test.ts
-test/cores.test.ts
 test/memory.test.ts
 test/migrate.test.ts
 test/missing-media.test.ts
