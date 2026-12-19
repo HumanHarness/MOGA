@@ -30,7 +30,7 @@ const clean = () => {
     if (process.platform !== 'win32') throw e;
     // Windows keeps a folder while a program has files open in it, and Playwright closes a Chrome left running only after
     // this handler: a process that outlives this one removes the folder, trying for a minute (rmSync's own maxRetries does
-    // not wait on EPERM).
+    // not wait on EPERM before Node 26).
     const rm = `let n = 0; const go = () => { try { fs.rmSync(process.argv[1], { recursive: true, force: true }); } catch { if (++n < 120) setTimeout(go, 500); } }; go();`;
     spawn(process.execPath, ['-e', rm, tmp], { cwd: os.homedir(), detached: true, stdio: 'ignore', windowsHide: true }).unref();
   }
