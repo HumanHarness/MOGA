@@ -15676,6 +15676,12 @@
       "features": ["timeline-zoom"]
     },
     {
+      "id": "timeline-node-*",
+      "panel": "timeline",
+      "kind": "Press",
+      "file": "studio/features/timeline-key-rows.tsx"
+    },
+    {
       "id": "timeline-open-*",
       "panel": "timeline",
       "kind": "IconButton",

@@ -779,7 +779,10 @@ track cannot be deleted.
   one is), keyed by the clip's element, so another clip picked there shows its own rows and none picked shows none.
   The rows' lanes move with the clip while it is dragged. Closed, a keyed clip draws its keyframes as small diamonds
   along its foot (`RowClip.marks`, the first value with a keyframe at a moment shaping it), faded where they fall
-  outside a trimmed clip. Everything else here works on them as on a layer's.
+  outside a trimmed clip. Everything else here works on them as on a layer's. The nodes written inside the clip (a
+  layer's shapes and effects, a sound's effects) follow its own values, each a group under its name and icon with the
+  values it has to show (`RowClip.nodes`); a group is open when only keyframed values are shown, closed until pressed
+  when every value is, and the clip's chip and foot count its nodes' keyframes with its own.
 - **Their shape.** As in After Effects, a keyframe is drawn in two halves: the left one for how the value moves into
   it, the right one for how it moves out of it (`core/key-shape.ts`). Each half is a point where the curve meets it at
   speed (linear), a notch where the curve comes to rest there (eased: an ease-in, an ease-out at that end, a spring, the

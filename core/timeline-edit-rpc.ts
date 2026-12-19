@@ -487,6 +487,10 @@ export type RowClip = {
   /** A track composition in TSX: the clip's element as its layer row would carry it (TimelineRow.tsx), for the
    * keyframe rows it opens under its track. */
   tsx?: TimelineRow['tsx'];
+  /** A track composition in TSX: the nodes written inside the clip (a layer's shapes and effects, a sound's effects),
+   * in the order written, each by its path and tag and whether it has keyframes, opened as groups under the clip's own
+   * keyframe rows (docs/decisions/timeline.md#keyframe-rows). */
+  nodes?: { id: string; tag: string; keyed: boolean }[];
   src?: string;
   element: string;
   name?: string;

@@ -2,7 +2,7 @@
 // a keyed clip shows small diamonds along its foot; picked, its track's chevron opens its values under the track, with
 // the same headers as a layer's; the title on the other track picked too opens its own; a box drawn across both
 // tracks' rows picks the keyframes of both clips, which are copied and pasted at the playhead, and their curves open
-// under the lanes. Pictures land in out/studio-nsh/timeline-track-keys-*.png.
+// under the lanes. A layer on a track opens its nodes' values as groups under its own. Pictures land in out/studio-nsh/timeline-track-keys-*.png.
 // Against `moga serve --project <a copy of examples/tobs with engine/fixture/source/tracks.tsx as compositions/tracks.tsx>`
 // on its default port: nsh test --target web test/timeline-track-keys.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -92,4 +92,30 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`timeline-track-keys-pasted-${colorScheme}`));
     await app.keyboard.press('mod+z');
     await app.waitUntil(() => !app.shows('id:timeline-key-main/shot-a-scale-3'), { timeout: 5000 });
+
+    // the card picked on the title's track, still open on its keyframed values: its glow's keyframes are a group of
+    // their own under the card's values, open
+    for (const c of ['titles/title-opacity', 'main/shot-a-scale'])
+      if (app.shows(`id:timeline-curve-close-${c}`)) await app.press(`id:timeline-curve-close-${c}`);
+    await app.waitUntil(() => !app.shows('id:timeline-curves'), { timeout: 3000 });
+    await app.drag('id:timeline-clip-titles/card', { x: 0, y: 0 });
+    await app.waitFor('id:timeline-node-titles/card/card-glow', { timeout: 10000 });
+    await app.waitFor('id:timeline-key-titles/card/card-glow-radius-1', { timeout: 10000 });
+    expect(app.shows('id:timeline-node-titles/card/plate')).toBe(false);
+    await app.wait(400);
+    await app.screenshot(out(`timeline-track-keys-node-keyed-${colorScheme}`));
+    // opened on every value: each node with values is a group, closed until pressed
+    await app.press('id:timeline-open-titles');
+    await app.waitFor('id:timeline-node-titles/card/plate', { timeout: 10000 });
+    await app.waitUntil(() => !app.shows('id:timeline-key-head-titles/card/card-glow-radius'), { timeout: 5000 });
+    await app.press('id:timeline-node-titles/card/card-glow');
+    await app.waitFor('id:timeline-key-head-titles/card/card-glow-opacity', { timeout: 5000 });
+    // a node's value is keyed where it is written, on the clip's clock
+    await app.drag('id:timeline-ruler', { x: ruler.width * 0.4 });
+    await app.press('id:timeline-key-toggle-titles/card/card-glow-opacity');
+    await app.waitFor('id:timeline-key-titles/card/card-glow-opacity-0', { timeout: 10000 });
+    await app.wait(400);
+    await app.screenshot(out(`timeline-track-keys-node-all-${colorScheme}`));
+    await app.keyboard.press('mod+z');
+    await app.waitUntil(() => !app.shows('id:timeline-key-titles/card/card-glow-opacity-0'), { timeout: 5000 });
   }, 180000);
