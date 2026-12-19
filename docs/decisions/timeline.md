@@ -545,9 +545,12 @@ an element moved on the frame ([§7.19](#transform-box)).
 - **A track's clip: title strip (_decided 2026-12-19 from the [clip style prototypes](https://claude.ai/artifact/UAGLaDgthESjGyXcKLVatx): A_).**
   On a track composition a clip has a 16 px strip of its colour along its top with its kind's icon, its name and its
   small marks (muted, slipped), and under the strip what it shows, at the height left: a video's stills, an image's
-  picture repeated along it (16:9 tiles), a text's words (a literal `text` only) in its colour; a sound's waveform goes
-  there too. A clip too low for a body (the small track height: under 10 px left) is all strip. A layer row's clip
-  keeps its flat bar with the stills behind its name.
+  picture repeated along it (16:9 tiles), a text's words (a literal `text` only) in its colour; a sound's waveform
+  goes there too. Each track height draws its own way, as in the prototype: small (24 px) is all strip, medium (32 px)
+  a thin line of stills under it, large (64 px, a track's own unless sized) stills 44 px high, where they read
+  (_decided 2026-12-19_). Stills are made in two sizes, 56 px high for a body up to 28 px and 112 px above (twice, for
+  a Retina screen), so dragging a track's height asks again for few. A layer row's clip keeps its flat bar with the
+  stills behind its name.
 - **Waveforms (#2165).** A file's sound is kept as a pyramid of peaks (`ops/waveform.ts`), as audio editors keep one:
   the finest level one bin each 10 ms (8 kHz mono, 80 samples), each level above one bin each four of the level below,
   up to a level of at most 512 bins; a bin keeps its lowest and highest sample and its loudness (root mean square, half
@@ -620,9 +623,17 @@ _Accepted (#2164)._
   queue (`holdPlace { class: 'later' }`) that starts only with no other heavy work running, not while a window plays
   late, and borrows its memory as `later`, giving it back (the batch stops) when something more pressing needs it. A
   slot scrolled away before its turn is never asked for. Its decoder runs one thread, below the drawing thread.
-- **Not yet.** Hardware scaling in the decoder (VideoToolbox, D3D11, VA-API), stills from a proxy when one exists, and
-  shrinking frames the preview already decoded (#2094) into the strip come next; a software decoder of one thread
-  already makes a 4K key frame in well under a second.
+- **The cheapest decoder.** Where the file has an H.264 proxy (any size, whatever the playback setting), the still is
+  decoded from it, exactly at the asked time: its key frames lie half a second apart, so a still costs 40–55 ms on the
+  Mac mini (M2 Pro, ffmpeg 9.1) and 80–100 ms on BEAR-PC (i5-12600KF, RTX 3090), against 170–360 and 260–560 ms for a
+  key frame of a 4K source (#2164). Without one, an HEVC file is decoded in hardware, its frame handed back to memory
+  and scaled on the CPU: VideoToolbox on macOS (half the time, about 60 % less CPU with the system's decoder service
+  counted), Direct3D 11 on Windows (a third less time; NVIDIA's CUDA halves it but only there). Other codecs stay in
+  software, where opening a hardware decoder for one small frame costs as much as the frame or more (H.264 the same or
+  50 % slower, ProRes slower or not decoded in hardware at all, a proxy two to four times slower), and VideoToolbox's
+  own scaler is about 30 ms slower than scaling the decoded frame.
+- **Not yet.** Hardware decoding on Linux (measured first, as above) and shrinking frames the preview already decoded
+  (#2094) into the strip.
 
 ### 7.5 Moving around
 
@@ -880,12 +891,13 @@ deletes it: at once when empty, after asking (saying how many clips go with it) 
 track cannot be deleted.
 
 A track composition has the layer timeline's tools too (issue 2168). A press on a track's name picks the track (shaded
-`secondary-container`; picking a clip lets it go). A track's height is small, medium or large (24, 32 or 64 px), from
-its menu or by dragging its header's bottom edge; it is a view setting kept on this device per composition and track,
-not in the project. A clip's right-click menu has split at the playhead, trim the head or tail to the playhead, copy,
-duplicate, rename, a label, hide or show, open its composition (a nested one), freeze, its sound entries, ripple delete
-and delete, each acting on that clip as the matching key does. Search keeps every track and dims the clips it does not
-find, as it dims hidden clips; a clip's source span shows only while its edge is dragged.
+`secondary-container`; picking a clip lets it go). A track's height is small, medium or large (24, 32 or 64 px; large
+unless set), from its menu or by dragging its header's bottom edge; it is a view setting kept on this device per
+composition and track, not in the project. A clip's right-click menu has split at the playhead, trim the head or tail
+to the playhead, copy, duplicate, rename, a label, hide or show, open its composition (a nested one), freeze, its
+sound entries, ripple delete and delete, each acting on that clip as the matching key does. Search keeps every track
+and dims the clips it does not find, as it dims hidden clips; a clip's source span shows only while its edge is
+dragged.
 
 ### 7.13 Keyframe rows
 
