@@ -13,10 +13,16 @@
 \* Old = FALSE is the code: unconfirmed (a change sent, or unsure after a drop) and pending (a write seen since the last
 \* send, still differing from what the room agreed) are said before synced. Old = TRUE is the rail before: synced
 \* whenever the link was live with no media moving (Status.cfg passes; StatusBefore.cfg breaks Honest).
+\*
+\* The process may end and start again (Restart): what it agreed with the room and the change on its way are kept
+\* (live-keep.ts), what it saw written is memory only. Measure = TRUE is the code: starting, it measures every file
+\* against what it agreed, and one that differs is a write here (LiveSync.start). Measure = FALSE is the copy before:
+\* nothing measured counted as written, so an edit made before the restart was never said (StatusRestartBefore.cfg
+\* breaks Honest: edit, restart, join, synced with the room still on the old value).
 
 EXTENDS Naturals, Sequences
 
-CONSTANTS MaxEdits, Old
+CONSTANTS MaxEdits, Old, Measure
 
 VARIABLES
   room,    \* the room's value
@@ -87,7 +93,15 @@ Join ==
   /\ link' = "idle" /\ flight' = 0 /\ unsure' = FALSE
   /\ UNCHANGED <<room, wire, down, local, edits>>
 
-Next == Edit \/ Flush \/ Take \/ Hear \/ \E lose \in BOOLEAN : Drop(lose) \/ Hello \/ Join
+\* the process ends and starts again with no socket yet: answers on their way are lost; the change on its way is kept
+\* as unsure (live-keep.ts); every file is changed until measured (dirty), and only the measuring says which were written
+Restart ==
+  /\ link' = "offline" /\ unsure' = (unsure \/ link = "sending") /\ down' = <<>>
+  /\ dirty' = TRUE
+  /\ wrote' = IF Measure THEN local # shadow ELSE FALSE
+  /\ UNCHANGED <<room, wire, local, shadow, flight, edits>>
+
+Next == Edit \/ Flush \/ Take \/ Hear \/ \E lose \in BOOLEAN : Drop(lose) \/ Hello \/ Join \/ Restart
 
 Spec == Init /\ [][Next]_vars
 
