@@ -3,6 +3,7 @@ test/about.test.ts
 test/account-packages-rpc.test.ts
 test/account-rpc.test.ts
 test/activity.test.ts
+test/add-captions.test.ts
 test/agent-search-page.test.ts
 test/agent-surface.test.ts
 test/agent-tools.test.ts
@@ -34,6 +35,7 @@ test/camera-follow.test.ts
 test/camera-pad.test.ts
 test/camera-tools-monkey.test.ts
 test/camera-view.test.ts
+test/captions.test.ts
 test/carry-over.test.ts
 test/cef-download.test.ts
 test/change-lock.test.ts
@@ -376,6 +378,7 @@ test/separate-compositions.test.ts
 test/sequence.test.ts
 test/server-unblocked.test.ts
 test/settings-rpc.test.ts
+test/setup-nsh.test.ts
 test/sfx.test.ts
 test/shapes.test.ts
 test/share-rpc.test.ts
