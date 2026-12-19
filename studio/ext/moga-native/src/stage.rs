@@ -32,10 +32,14 @@
 //!
 //! A source is fetched and compiled, and its faces read, on a thread of its own (`Loader`), one at a time and the newest
 //! of those asked, so the render thread keeps drawing the frame before until it lands, and wakes the view when it has.
-//! The same source again keeps what is drawn, compiled once. Playing, the view is drawn at the film's rate,
-//! not the display's: each film frame drawn asks for the next at its time (`Ticker`, through NSH's `GpuWaker`), and
-//! no display frame in between draws or presents anything. The frame is drawn at the view's size in pixels, the composition where
-//! `view` puts it, or fitted and centred, as moga-play draws it into its window.
+//! The same source again keeps what is drawn, compiled once. Playing, the view runs on the display's clock (#2226:
+//! `GpuRenderer::animating`): each display frame shows the film frame due when it reaches the screen
+//! (`GpuFrame::shown_at`, #2225), and one that falls in the film frame already shown keeps it on screen
+//! (`GpuFrame::keep`), drawing and presenting nothing; a timer thread waking the view instead missed display frames
+//! by its lateness (about 15.6 ms on Windows), which made the film judder. Playing in real time with sound, the film's
+//! time is the sound card's (#2227: `Speaker::heard`), so the sound plays on by itself and the picture follows it;
+//! without sound, and playing exact, it is the display's. The frame is drawn at the view's size in pixels, the
+//! composition where `view` puts it, or fitted and centred, as moga-play draws it into its window.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -633,8 +637,9 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
     ))
 }
 
-/// Asks for the view's next frame at a time: a thread of its own that sleeps until then and wakes the view (a film
-/// frame lasts 33 ms at 30 fps; a display at 144 Hz shows a frame every 7 ms).
+/// Asks for the view's next frame at a time, while it rests (the heavy seconds filled into the cache once it has
+/// rested for [`REST`]): a thread of its own that sleeps until then and wakes the view. Playing runs on the display's
+/// clock instead ([`Stage::animating`]).
 struct Ticker {
     due: Arc<(Mutex<Due>, Condvar)>,
 }
@@ -695,7 +700,7 @@ pub struct Stage {
     device: Option<(wgpu::Device, wgpu::Queue)>,
     /// wakes the view when a source has loaded (from the loader thread)
     waker: Option<GpuWaker>,
-    /// wakes the view at the next film frame while playing
+    /// wakes the view once it has rested long enough to fill the cache
     ticker: Option<Ticker>,
     /// the engine's renderer, made for the view's format the first time it draws (and again if that changes)
     gpu: Option<(wgpu::TextureFormat, Renderer)>,
@@ -757,8 +762,13 @@ pub struct Stage {
     origin: String,
     /// the listening volume (`volume`), None for full
     volume: Option<f32>,
-    /// where playing has got to on the view's clock, before it is held to a frame's start: the sound's clock
+    /// where playing has got to when the frame drawn is shown, before it is held to a frame's start: where the sound
+    /// is then
     heard: f64,
+    /// the speaker's corrections when this play started (logged when it stops: none while the card is the clock)
+    play_corrections: Option<u64>,
+    /// how evenly this play's film frames reached the screen, logged when it stops
+    stats: crate::play_stats::PlayStats,
     /// the tunes taken (`tune`), numbered: a tune the loader answers after a newer one was set here is not drawn
     tunes: u64,
     /// the values tuned set in the composition drawn, in place (`Comp::tune`), with what each replaced
@@ -1140,6 +1150,12 @@ impl Stage {
 }
 
 impl GpuRenderer for Stage {
+    /// Playing, on every display frame (#2226): each shows the film frame due when it reaches the screen, or keeps
+    /// the one shown.
+    fn animating(&self) -> bool {
+        self.playback.playing() && self.shown.is_some()
+    }
+
     fn prepare(&mut self, cx: &GpuContext<'_>) {
         self.device = Some((cx.device().clone(), cx.queue().clone()));
         self.waker = Some(cx.waker());
@@ -1270,8 +1286,28 @@ impl GpuRenderer for Stage {
             events.push(("tuned", json!({})));
         }
         self.answer(&mut events);
-        let t = self.now(frame.time(), &mut events);
+        // when this frame reaches the screen (#2225): the film shown is the one due then, and the sound is told where
+        // the film is then. Where NSH cannot tell, it is shown once drawn.
+        let rendered = Instant::now();
+        let shown_at = frame.shown_at().unwrap_or(rendered);
+        let clock = if shown_at >= rendered {
+            frame.time() + shown_at.duration_since(rendered)
+        } else {
+            frame
+                .time()
+                .saturating_sub(rendered.duration_since(shown_at))
+        };
         let exact = !self.real_time_now();
+        // playing in real time with sound, the sound card is the clock (#2227): the picture shows where the card is
+        // when it is shown, and the sound is never moved. Only once the play has drawn a frame (a play or seek
+        // since tells the card first).
+        if !exact
+            && self.playback.started().is_some()
+            && let Some(heard) = self.speaker.as_ref().and_then(|s| s.heard(shown_at))
+        {
+            self.playback.follow(clock, heard);
+        }
+        let t = self.now(clock, &mut events);
         // a machine with no output device reads no samples, and is not asked again each load
         if self.speaker.as_ref().is_some_and(Speaker::silent) {
             self.speaker = None;
@@ -1286,10 +1322,29 @@ impl GpuRenderer for Stage {
                 } else {
                     t
                 },
-                Instant::now(),
+                shown_at,
                 self.playback.playing(),
                 self.behind || self.slowed,
             );
+            if self.playback.playing() && self.play_corrections.is_none() {
+                self.play_corrections = Some(speaker.corrections());
+            }
+        }
+        // a play stopped: how evenly its frames reached the screen, and how often the sound had to be moved to the
+        // picture (#2226, #2227)
+        if !self.playback.playing() {
+            let fps = self
+                .shown
+                .as_ref()
+                .map_or(30.0, |s| s.rate.num as f64 / s.rate.den.max(1) as f64);
+            let moved = self
+                .play_corrections
+                .take()
+                .zip(self.speaker.as_ref())
+                .map(|(from, s)| s.corrections() - from);
+            if let Some(line) = self.stats.stopped(fps, moved) {
+                log::info!("{line}");
+            }
         }
         let (width, height, format) = (frame.width(), frame.height(), frame.format());
         let Some((device, queue)) = &self.device else {
@@ -1343,39 +1398,34 @@ impl GpuRenderer for Stage {
             frame: film,
             rate: *rate,
         };
-        if self.playback.playing()
-            && let Some(ticker) = &self.ticker
-            // the next film frame's start, on the view's clock at the play's pace, then on the system's
-            && let Some(next) = self
-                .playback
-                .clock_of((film + 1) as f64 * rate.den as f64 / rate.num.max(1) as f64)
-        {
-            ticker.at(Instant::now() + next.saturating_sub(frame.time()));
-        }
         if self.playback.playing() {
+            // a display frame in the film frame shown: kept on screen, nothing drawn or presented; drawn again
+            // only where NSH cannot keep one
             if let Some((f, size, placed, prims)) = &self.last
                 && *f == film
                 && *size == (width, height)
                 && *placed == self.placed
-                && match prims {
-                    Some(prims) => {
-                        gpu.draw(prims, frame.target());
-                        true
-                    }
-                    None => self.cache.as_mut().is_some_and(|cache| {
-                        cache.show_place(
-                            gpu,
-                            place_of(film, (width, height), self.placed, self.seen_n),
-                            frame.target(),
-                        )
-                    }),
-                }
+                && (frame.keep()
+                    || match prims {
+                        Some(prims) => {
+                            gpu.draw(prims, frame.target());
+                            true
+                        }
+                        None => self.cache.as_mut().is_some_and(|cache| {
+                            cache.show_place(
+                                gpu,
+                                place_of(film, (width, height), self.placed, self.seen_n),
+                                frame.target(),
+                            )
+                        }),
+                    })
             {
                 for (name, data) in events {
                     frame.emit(name, data);
                 }
                 return;
             }
+            self.stats.shown(film, shown_at);
             let mut time = json!({ "t": t, "viewpoint": self.seen_n });
             if !self.follow.is_empty()
                 && let Ok(Step::Done(boxes)) = session.answer(
