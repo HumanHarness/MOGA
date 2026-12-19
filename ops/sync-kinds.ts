@@ -32,6 +32,7 @@ export const SYNC_KINDS: SyncKind[] = [
     what: 'caches and tools',
   },
   { pattern: /^out\//, read: 'bytes', when: 'local', what: 'renders and exports' },
+  { pattern: /^\.moga\//, read: 'bytes', when: 'local', what: "what a chat ask's run wrote after its lease ended, kept aside on its home (live-fence.ts)" },
   { pattern: /^history\/lock(\/|$)/, read: 'bytes', when: 'local', what: "the project's lock" },
   { pattern: BRANCH_FILE, projectFiles: true, read: 'text', when: 'live', what: 'immutable branch records and source files' },
   { pattern: /^\.branches\//, read: 'bytes', when: 'local', what: 'other files in the branch store' },

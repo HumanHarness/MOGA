@@ -53,6 +53,7 @@ import { compositionNow, isPointed, pickLists, tsxMention, tsxShownLines } from 
 import { failure, type Failure } from './limits.ts';
 import { projectNow } from './project-now.ts';
 import { startWorking, stopWorking } from './working.ts';
+import { answered, askGate, userMessage } from './ask-turn.ts';
 export type Region = { x: number; y: number; w: number; h: number };
 /** Something the person quoted: an earlier message, a moment of the video (optionally a circled region), or an example. */
 export type Quote =
@@ -163,7 +164,7 @@ export class Chats {
   /** Each turn in flight, to wait on (an orchestrator waits on its assignments). */
   private turns = new Map<string, Promise<unknown>>();
   /** Messages sent while a turn runs (held.ts). */
-  private held = new Held<Message, Chat>();
+  readonly held = new Held<Message, Chat>();
   /** What the agent asked and waits on: question id → its chat and the answer to give. */
   private asks = new Map<string, { chat: string; reply: Message; answer: (allow: boolean, answers?: Answers) => void }>();
   // what each turn in flight has said so far, and who is listening: a stream that joins late replays it
@@ -626,6 +627,9 @@ export class Chats {
     reports?: Message['reports'];
     /** While a turn runs: wait for a turn of its own instead of steering the one running. */
     queue?: boolean;
+    /** The id the person's message keeps (another device's ask: its id). A conversation that answered it already
+     * answers that reply, and runs no turn for it again (sync.md#chats). */
+    message?: string;
   }): Promise<{ chat: Chat; reply: Message }> {
     // an orchestrator takes one message at a time: the next waits for the turn in flight (it is short: it hands out)
     const wait = this.turns.get(i.chat);
@@ -633,11 +637,14 @@ export class Chats {
       await wait.catch(() => {});
       return this.send(i);
     }
+    const had = i.message ? (this.held.running(i.chat) ?? this.get(i.chat)) : undefined;
+    const again = had && answered(had.messages, i.chat, i.message, !!this.held.running(i.chat), (r) => this.live.get(i.chat)?.reply === r);
+    if (again) return { chat: had, reply: again };
     // under the lock (history.checkpointLocked), and before what follows, which runs in one go
     const checkpoint = await versions.checkpointLocked(this.project);
     const held = this.held.running(i.chat);
     if (held) {
-      const m = this.held.add(held, this.message(i), !!i.queue);
+      const m = this.held.add(held, userMessage(i, held.messages), !!i.queue);
       this.save(held);
       return { chat: held, reply: m };
     }
@@ -657,7 +664,7 @@ export class Chats {
     const engine = ENGINES[c.engine];
     const ok = engine.available(c.provider);
     if (!ok.ok) throw new Error(`${engine.label} is not available: ${ok.detail}`);
-    const user = this.message(i);
+    const user = userMessage(i, c.messages);
     const on = user.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
     // an engine goes on from the conversation as the model last read it (an api engine's transcript, prefix cached; a
     // session engine's resumed session): the composition's index once, then only what changed since the agent last
@@ -728,6 +735,7 @@ export class Chats {
             ...(c.provider ? { provider: c.provider } : {}),
             ...(c.thinking ? { thinking: c.thinking } : {}),
             ...turnWrites(this.project, this.checks, { chat: c.id, message: reply.id }),
+            ...askGate(this.project.dir, scope, user.id, () => this.stop(c.id)),
             steer: () => {
               const ms = this.held.take(c);
               if (ms.length) flush(true);
@@ -815,11 +823,11 @@ export class Chats {
     this.turns.set(c.id, run);
     void run.finally(() => {
       if (this.turns.get(c.id) === run) this.turns.delete(c.id);
-      // a message the turn did not read (queued, or an engine that cannot steer) is the next turn
+      // a message the turn did not read is the next turn, still queued: a turn taking the lock before it must not steer it in
       const next = this.running.has(c.id) ? undefined : this.held.next(c);
       if (next) {
         this.save(c);
-        void this.send({ ...next, chat: c.id, background: true }).catch(() => {});
+        void this.send({ ...next, chat: c.id, background: true, message: next.id, queue: true }).catch(() => this.held.arrived(c.id, next.id));
       }
       // an assignment's turn that its orchestrator started reports back; an orchestrator's own turn takes the reports
       // that came in while it worked
@@ -922,14 +930,6 @@ export class Chats {
       live.listeners.forEach((f) => f());
     }
     return { answered: id, allow, ...(said ? { answers: said } : {}) };
-  }
-  /** The person's message as a turn gets it. */
-  private message(i: Pick<Parameters<Chats['send']>[0], 'text' | 'refs' | 'quotes' | 'skill' | 'from' | 'reports'>): Message {
-    const { text, refs, quotes, skill, from, reports } = i;
-    const m: Message = { id: newId('m'), role: 'user', text, at: now(), refs, quotes, skill, from, reports };
-    // nothing said of a kind is left out, as an empty list
-    for (const k of ['refs', 'quotes', 'skill', 'from', 'reports'] as const) if (!m[k]?.length) delete m[k];
-    return m;
   }
   /** Takes back a message sent while a turn ran, before the turn reads it. */
   withdraw(chat: string, message: string) {

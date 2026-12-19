@@ -97,9 +97,9 @@ export const remaining = {
 // Relayed tags have the same meaning in both directions, although the payloads can differ.
 const relay = {
   progress: 'Announce upload progress. MediaQuota covers storage. Progress notices are unmodeled.',
-  ask: 'Keep a request for the home device and report whether that device is online. See agent/Handoff and access/InFlight.',
+  ask: 'Keep a request for the home device and report whether that device is online, with its state (waiting, taken under a lease, unknown). See agent/Handoff, agent/Takeover and access/InFlight.',
   turn: 'Relay a chat update. No streaming model.',
-  done: 'Remove a queued request by id. See agent/Handoff and access/InFlight.',
+  done: 'Remove a request by id: its holder under the current lease epoch, or its sender while untaken; a cancel of a taken one stops its home. See agent/Handoff, agent/Takeover and access/InFlight.',
   stop: 'Request a chat stop. See agent/Handoff for pending work, excluding running tool effects.',
   presence: 'Relay current participants, send a fresh list on join and clear on departure. See presence/Remote.',
 } satisfies Record<ToRoom['t'] & FromRoom['t'], string>;
@@ -108,6 +108,10 @@ const toRoom = {
   hello: 'Join or reconnect with supported features, copy id and sequence. See Room.Back, Access and Share.',
   change: 'Seed, recover or send a numbered batch. See Room.Flush and Take, System.Join and Send.',
   resync: 'Request full state. Room models reconnect. This explicit request is unmodeled.',
+  take: 'The home device asks for a lease on a waiting request before it runs it. See agent/Takeover.HomeTake.',
+  check: 'Before a tool runs, recheck the lease, the asker membership and edit seat, and the home seat in one turn. See agent/Takeover.HomeExec.',
+  confirm: 'A person asks for a request whose outcome is unknown to run again. See agent/Takeover.Confirm.',
+  giveup: 'A person gives up on a silent lease holder: unknown when anything was done under it. See agent/Takeover.GiveUp.',
   ...relay,
 } satisfies Record<ToRoom['t'], string>;
 
@@ -117,6 +121,10 @@ const fromRoom = {
   applied: 'Deliver a numbered revision. See Room.Hear. The model abstracts away dropped and overwritten field reports.',
   error: 'Reject a call or require an update. See the codes below. A rejection need not include a code.',
   read: 'Switch between editing and viewing. See Access and Room.Promote.',
+  taken: 'Grant a request lease with its epoch. See agent/Takeover.HomeTake.',
+  checked: 'The lease and access hold for the next tool. See agent/Takeover.HomeExec.',
+  lease: 'Refuse a take or check, or end a lease, with a coded reason. See agent/Takeover.HomeAbandon.',
+  fenced: 'A change made under a lease that is not current was not applied; its number is fenced. See agent/Takeover.HomeWrite.',
   ...relay,
 } satisfies Record<FromRoom['t'], string>;
 
