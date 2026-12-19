@@ -54,7 +54,8 @@ const kept = perScope(() => ({
   pruning: null as Promise<void> | null,
   again: false,
   redraws: new Set<string>(),
-  /** The open TSX tab's last request when the first change still to refresh was heard (tsx-phase.ts `reread`). */
+  /** The open TSX tab's last request when the first change it reads, still to refresh, was heard (tsx-phase.ts
+   * `reread`); null: none of the changes is one it reads. */
   heard: null as number | null,
   redrawPreview: false,
   bump: undefined as ReturnType<typeof setTimeout> | undefined,
@@ -101,6 +102,11 @@ function redraw(f: string) {
     w.run(() => reviseProject(redraw));
   }, 50);
 }
+/** Whether a TSX tab's read can take this file: its composition, the compositions it imports (ops/tsx-definitions.ts)
+ * and where the graph view draws its nodes (compositions/<name>.graph.json). Anything else (moga.json as a project
+ * opens, a chat, media) leaves what read_tsx answers as it was, so it is not read again for it. */
+const readByTsx = (f: string) => f.endsWith('.tsx') || f.endsWith('.graph.json');
+
 function changed(file: string) {
   const w = here();
   const f = file.replace(/\\/g, '/');
@@ -134,20 +140,20 @@ function changed(file: string) {
   // a media file on its way (live sync): how far it has got, or in
   if (f.startsWith('media/') && !f.endsWith('.json')) {
     cloudStatusNow();
-    return void mediaHeard(f).then((now) => now && w.run(() => void Promise.all([refresh(), loadPending()])));
+    return void mediaHeard(f).then((now) => now && w.run(() => void Promise.all([refresh({ tsx: false }), loadPending()])));
   }
   clearTimeout(kept().wait);
-  // the open TSX tab's requests sent when the first of these changes was heard: a read it sends after has them
-  kept().heard ??= tsxState().asked;
+  // the open TSX tab's requests sent when the first change it reads was heard: a read it sends after has them
+  if (readByTsx(f)) kept().heard ??= tsxState().asked;
   // and what agents changed waits for a look in the stack over the preview
   const pruned = kept().pruned;
   kept().wait = setTimeout(
     () =>
       void pruned.then(() =>
         w.run(() => {
-          const after = kept().heard ?? undefined;
+          const after = kept().heard;
           kept().heard = null;
-          return Promise.all([refresh({ after }), loadPending()]);
+          return Promise.all([refresh(after === null ? { tsx: false } : { after }), loadPending()]);
         }),
       ),
     150,

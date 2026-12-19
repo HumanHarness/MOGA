@@ -312,11 +312,12 @@ export async function switchProject(id: string) {
 }
 
 /** Reads what is open again. `after`: the number of the last request the open TSX tab had sent when the change was
- * heard (tsx-phase.ts `reread`), so a read it sent since is not sent twice. */
-export async function refresh(opts: { after?: number } = {}) {
+ * heard (tsx-phase.ts `reread`), so a read it sent since is not sent twice; `tsx: false`: nothing the tab reads
+ * changed, so it is not read again. */
+export async function refresh(opts: { after?: number; tsx?: false } = {}) {
   const s = here();
   // the file may have changed (live sync, an agent, undo): read again, after any edit in flight
-  if (activeTab()?.kind === 'tsx') tsxEvent({ type: 'reread', ...(opts.after !== undefined ? { after: opts.after } : {}) }, s);
+  if (activeTab()?.kind === 'tsx' && opts.tsx !== false) tsxEvent({ type: 'reread', ...(opts.after !== undefined ? { after: opts.after } : {}) }, s);
   // a sound plays on its own clock as a reference video does (ops/registry/clip-timeline.ts)
   const sound = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(mediaFile()) ? { media: mediaFile() } : null;
   const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : reference() ? { reference: reference() } : sound;
