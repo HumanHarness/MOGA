@@ -408,6 +408,8 @@ function Canvas(props: {
         accessibilityLabel={tr('preview.inspector')}
         // an effect card from the palette goes on what is drawn where it is let go (preview-effect-drop.ts)
         {...frameEffectDrop((x, y) => ({ x: (x + ax()) / k(), y: (y + ay()) / k() }))}
+        // while a card is over the frame, what it would go on is outlined, as under the pointer
+        onDragOver={bind((e: { x: number; y: number }) => hover.move(e.x + ax(), e.y + ay()))}
         testID="inspector"
       >
         <PenOverlay k={k()} ax={ax()} ay={ay()} />

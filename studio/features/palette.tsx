@@ -40,6 +40,7 @@ import {
   effectDragging,
   effectEntries,
   effectFor,
+  effectSort,
   onEffectDropped,
   onEffectShown,
   onEffectsOpen,
@@ -366,7 +367,9 @@ const toggleMedia = (m: Media) => media.set(media().includes(m) ? media().filter
 
 function close() {
   if (picking()) return endPick(null);
+  // a wand's layer and the kind of cards it opened on are its own: the next search finds every effect
   effectFor.set(null);
+  effectSort.set(null);
   paletteOpen.set(false);
   query.set('');
   kinds.set([]);

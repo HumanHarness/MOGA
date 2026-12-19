@@ -9,7 +9,7 @@
 import { t as tr } from 'nsh/i18n';
 import { EFFECT_PRESETS, presetFits } from '../../core/effect-presets.ts';
 import { tell } from '../store';
-import { here, scoped, type Win } from '../scope';
+import { here, perScope, scoped, type Win } from '../scope';
 import { newId } from './graph-gesture';
 import { KIND_WORDS } from './graph-search';
 import { nodeIcon } from './node-look';
@@ -29,13 +29,13 @@ export const effectFor = scoped<string | null>(null);
 /** Which cards a wand opened the palette on: a layer's picture effects, a clip's sound effects; null for both. */
 export const effectSort = scoped<'picture' | 'sound' | null>(null);
 /** How the palette opens on its 效果 chip, its field empty (palette.tsx sets it; this module cannot import it). */
-const opening = scoped<() => void>(() => {});
-export const onEffectsOpen = (open: () => void) => opening.set(open);
+const opening = perScope(() => ({ fn: () => {} }));
+export const onEffectsOpen = (open: () => void) => void (opening().fn = open);
 /** Opens the palette on the effects, for this layer (a layer's wand) or this sound clip (a clip's wand). */
 export function openEffects(layer: string, sort: 'picture' | 'sound' = 'picture') {
   effectFor.set(layer);
   effectSort.set(sort);
-  opening()();
+  opening().fn();
 }
 
 /** Whether an element takes the card's effect: a sound card a clip that makes sound, a picture card a layer that draws. */
@@ -158,11 +158,11 @@ let over = 0;
  * together, and the first enter a frame or two after the asks, so a little is plenty. */
 const ENDED_MS = 80;
 /** The palette's close, which a drop calls before it writes (palette.tsx sets it). */
-const closing = scoped<() => void>(() => {});
-export const onEffectDropped = (close: () => void) => closing.set(close);
+const closing = perScope(() => ({ fn: () => {} }));
+export const onEffectDropped = (close: () => void) => void (closing().fn = close);
 /** How a new node is shown open where it is, for drops away from the tab column (palette.tsx sets it to its reveal). */
-const showing = scoped<Show>(() => {});
-export const onEffectShown = (show: Show) => showing.set(show);
+const showing = perScope(() => ({ fn: (() => {}) as Show }));
+export const onEffectShown = (show: Show) => void (showing().fn = show);
 
 /** What every destination of a carried card listens to: the drag seen starting, the hand coming and going. */
 function carried(w: Win, takes: (d: EffectDrag) => boolean) {
@@ -190,8 +190,8 @@ function dropped(w: Win, effect: string, target: string | null, show?: Show) {
   over = 0;
   w.run(() => {
     effectDragging.set(false);
-    closing()();
-    if (target) void applyEffect(effect, [target], show ?? showing());
+    closing().fn();
+    if (target) void applyEffect(effect, [target], show ?? showing().fn);
     else tell(tr('effects.drop_nothing'));
   });
 }
@@ -208,15 +208,15 @@ export function effectCatchAll() {
   };
 }
 
-/** A row as a place to drop an effect on: lit while a card is over it. A `<Layer>` takes a picture effect, a clip that
- * makes sound a sound effect. */
+/** A row as a place to drop an effect on: lit while a card is over it. Any layer, picture, video, text or sound row takes
+ * a card, so one that cannot take it (a picture effect on a picture, a sound effect on a layer) says so as the drop
+ * does elsewhere, rather than the palette coming back with nothing said. */
 export function effectDrop(layer: TsxEl, show: Show) {
-  if (layer.tag !== 'Layer' && !takesSound(layer)) return {};
   const w = here();
   return {
-    ...carried(w, (d) => isSoundEffect(d.effect) === takesSound(layer)),
+    ...carried(w, () => true),
     onDrop: (e: { value: unknown }) => isEffectDrag(e.value) && dropped(w, e.value.effect, layer.id, show),
-    class: 'rounded-(--radius-md) data-drag-over:bg-primary/20',
+    class: 'rounded-(--radius-sm) data-drag-over:bg-primary/20',
   };
 }
 

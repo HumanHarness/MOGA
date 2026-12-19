@@ -64,6 +64,25 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('mod+z');
     await app.waitUntil(() => !app.shows('id:tsx-node-grade1'), { timeout: 5000 });
 
+    // a wand's kind of cards is its own: closed, the search finds every effect again (Mac mini run, 2026-12-20)
+    await app.press('id:layer-effect-add-badge');
+    await app.waitFor('id:palette-preview-effect:glow-neon', { timeout: 5000 });
+    await app.keyboard.press('escape');
+    await app.waitUntil(() => !app.shows('id:palette'), { timeout: 3000 });
+    await app.press('id:rail-search');
+    await app.type('id:palette-input', '混响');
+    await app.waitFor('id:palette-row-effect:sound:effect-Reverb', { timeout: 5000 });
+    await app.keyboard.press('escape');
+    await app.waitUntil(() => !app.shows('id:palette'), { timeout: 3000 });
+
+    // a picture effect let go on a picture's row says why nothing was added
+    await app.press('id:rail-search');
+    await app.type('id:palette-input', '金色');
+    await app.waitFor('id:palette-row-effect:glow-gold', { timeout: 5000 });
+    await app.drag('id:palette-row-effect:glow-gold', 'id:tsx-layer-photo');
+    await app.waitUntil(() => app.texts().some((t: string) => t.includes('不支持画面效果：photo')), { timeout: 10000 });
+    expect(app.shows('id:palette')).toBe(false);
+
     // carried out of the palette, the palette steps aside; let go over nothing it comes back as it was
     await app.press('id:rail-search');
     await app.waitFor('id:palette-input', { timeout: 3000 });
