@@ -508,7 +508,7 @@
         "title": "浏览节点图",
         "what": "拖动画布、缩放、适配视图、重新排列节点。"
       },
-      "controls": ["graph-hand-tool*", "graph-zoom-in", "graph-zoom-out", "graph-fit", "graph-layout", "pick-look", "graph-look-end", "preview-look-end"]
+      "controls": ["graph-hand-tool*", "graph-zoom-in", "graph-zoom-out", "graph-fit", "graph-layout", "pick-look", "graph-look-end", "preview-look"]
     },
     {
       "id": "graph-presets",
@@ -8498,17 +8498,10 @@
       "id": "preview-look",
       "panel": null,
       "panels": ["graph", "preview"],
-      "kind": "View",
-      "file": "studio/features/graph-look.tsx"
-    },
-    {
-      "id": "preview-look-end",
-      "panel": null,
-      "panels": ["graph", "preview"],
-      "kind": "Button",
+      "kind": "Chip",
       "label": {
-        "en": "Show all",
-        "zh": "看全部"
+        "en": "Only %{layer} › %{node}",
+        "zh": "只看 %{layer} › %{node}"
       },
       "file": "studio/features/graph-look.tsx",
       "features": ["graph-view"]

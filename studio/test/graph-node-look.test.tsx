@@ -83,7 +83,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`graph-node-look-kept-${colorScheme}`));
 
     // the preview's way out shows the whole picture again
-    await app.press('id:preview-look-end');
+    await app.press('id:preview-look-remove');
     await app.waitUntil(() => !app.shows('id:graph-look') && !app.shows('id:preview-look'), { timeout: 3000 });
 
     // the graph turning to another layer lets it go by itself

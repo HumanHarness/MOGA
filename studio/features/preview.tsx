@@ -21,7 +21,6 @@ import { TsxCode } from './tsx-code-panel';
 import { layerFocus, layerSource } from './layer-focus';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
-import { LookNote } from './graph-look';
 import { Toolbar } from './preview-header';
 import { Panel } from '../ui/panel';
 import { RightMenu } from '../ui/menu';
@@ -611,7 +610,6 @@ export function PreviewPane() {
     <Panel id={PREVIEW} testID="panel-preview">
       <Toolbar still={still} />
       <CopyNote />
-      <LookNote />
       <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
         {/* the tab column at the preview's side (none when the tabs run along its header) */}
         <TabSide>

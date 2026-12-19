@@ -7,8 +7,8 @@ import { Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { lookShown } from '../../core/node-edits.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
-import { Button, IconButton } from '../ui/button';
-import { Icon } from '../ui/icon';
+import { IconButton } from '../ui/button';
+import { Chip } from '../ui/chip';
 import { endLook, lookingAt } from './held-mapping';
 
 const LABEL = 'text-(length:--type-label-medium) leading-(--type-label-medium-line)';
@@ -32,20 +32,19 @@ export function LookChip() {
   );
 }
 
-/** Over the preview's frame while a step is looked at: what the picture holds back, and the way out. */
+/** In the preview's header while a step is looked at: the layer and step it shows, what it holds back on hover, and ×
+ * to see the whole picture again. */
 export function LookNote() {
+  const words = () => ({ layer: lookingAt()?.layer ?? '', node: lookingAt()?.node ?? '' });
   return (
-    <If when={lookingAt()}>
-      <View
-        class="mx-(--space-7) mb-(--space-2) flex-row items-center gap-(--space-3) rounded-(--radius-lg) bg-tertiary-container px-(--space-4) py-(--space-2)"
-        testID="preview-look"
-      >
-        <Icon name="scan-eye" size={16} tone="on-tertiary-container" />
-        <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-on-tertiary-container">
-          {tr('preview.look_note', { layer: lookingAt()?.layer ?? '', node: lookingAt()?.node ?? '' })}
-        </Text>
-        <Button label={tr('preview.see_all')} variant="text" size="sm" onPress={endLook} testID="preview-look-end" />
-      </View>
-    </If>
+    <Chip
+      size="sm"
+      tone="secondary"
+      icon="scan-eye"
+      label={tr('graph.look_chip', words())}
+      hint={tr('preview.look_note', words())}
+      onRemove={endLook}
+      testID="preview-look"
+    />
   );
 }

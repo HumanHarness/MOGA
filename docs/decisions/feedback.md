@@ -154,10 +154,10 @@ then 批注 (C) and 引用 (⇧C). Nothing else opens on a pick.
   The look holds while the graph shows that layer, whatever node of it is picked or let go with Esc, and lets go by
   itself once the graph turns to another layer, is hidden or closed, or another file comes in front: the graph is
   where a look is made, and one kept out of its sight would leave the preview missing layers with no reason on screen.
-  While it holds, the graph's header names it (只看 title › shadow) and the preview says over its frame what it holds
-  back, each with a way to see the whole picture again; the boxes its picture does not use are dimmed, and the button
-  on the node looked at turns it off. A layer soloed by hand is the person's own choice and gets no such note. A node before Draw is drawn alone; Draw
-  or an effect is what Output shows, with the effects after it left out. Nothing is written: the step is held over the
+  While it holds, the graph's header and the preview's header name it (只看 title › shadow), the preview's chip saying
+  on hover what it holds back, each with × to see the whole picture again; the boxes its picture does not use are
+  dimmed, and the button on the node looked at turns it off. A layer soloed by hand is the person's own choice and
+  gets no such chip. A node before Draw is drawn alone; Draw or an effect is what Output shows, with the effects after it left out. Nothing is written: the step is held over the
   file as written, as a held control mapping is, and a value tuned meanwhile keeps it. Particles have no picture of
   their own and are not shown alone.
   Enforced by: `core/node-edits.ts` `lookAt` and `lookShown`, `ops/engine-preview.ts` `lookOnly` (`$look`),
