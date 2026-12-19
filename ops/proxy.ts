@@ -138,6 +138,12 @@ function browserVariant(dir: string, src: string, pinned?: string, undecodable =
   if (!pinned && p.mode === 'auto' && v && !readVariant(v)?.auto) return null;
   return v;
 }
+/** A finished H.264 proxy of `src` at any size, whatever the playback setting: the timeline's stills read it in
+ * place of the file (ops/clip-stills.ts), as a still is drawn far below the proxy's resolution. */
+export function anyProxy(dir: string, src: string): string | null {
+  if (!proxied(src)) return null;
+  return selectVariant(dir, src, { size: resolved(dir).size, format: 'h264' })?.file ?? null;
+}
 export function readyProxy(dir: string, src: string, pinned?: string) {
   return browserVariant(dir, src, pinned)?.file ?? null;
 }

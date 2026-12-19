@@ -13,8 +13,11 @@ import { pickAnswer, pointUnder, type Under } from '../../core/pick-under.ts';
 import type { PreviewBox } from '../../core/preview-boxes.ts';
 import type { EngineViewpoint } from '../../core/viewpoint.ts';
 import { picks, type Box, type Outline } from '../../runtime/region.ts';
-import { base } from '../api';
+import { base, rpc, server } from '../api';
 import { stageNames } from './media-state';
+
+/** A server on this computer, which keeps the device's memory account the preview shares. */
+const LOCAL_SERVER = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/;
 import { bind, here } from '../scope';
 
 type Rate = { num: number; den: number };
@@ -57,6 +60,7 @@ const makeStage = () =>
       realTime: boolean | null;
       tune: Tune | null;
       volume: number | null;
+      memory: number | null;
       view: Placed | null;
       viewpoint: StageViewpoint | null;
     },
@@ -73,7 +77,7 @@ const makeStage = () =>
       unplayable: { src: string; message: string; html: true; failed: true };
     }
   >('moga/stage', {
-    props: ['load', 't', 'plays', 'playing', 'request', 'follow', 'asks', 'realTime', 'tune', 'volume', 'view', 'viewpoint'],
+    props: ['load', 't', 'plays', 'playing', 'request', 'follow', 'asks', 'realTime', 'tune', 'volume', 'memory', 'view', 'viewpoint'],
     events: ['loaded', 'error', 'time', 'ended', 'shown', 'answer', 'waiting', 'tuned', 'viewpoint', 'unplayable'],
   });
 /** Made the first time it is shown: only where the native preview runs (macOS), never on the web. */
@@ -196,6 +200,15 @@ export function EngineView(props: {
   const volume = signal<number | null>(null);
   /** where the frame is in the view (the preview's canvas), or null to fit it whole */
   const view = signal<Placed | null>(null);
+  /** the device's memory account in GiB (ops/memory.ts), which the preview's ledger shares with MOGA's other processes
+   * on this computer (#2102): only a server on this computer answers for it, so a remote one leaves it unset */
+  const memory = signal<number | null>(null);
+  if (LOCAL_SERVER.test(server()))
+    void rpc('memory', {}).then(
+      (m) => memory.set(m.budget),
+      // a server too old to answer: the preview keeps the engine's own budget, as with no Studio around it
+      () => memory.set(null),
+    );
   /** the last load, which a tune redraws with its values */
   let loaded: Msg | null = null;
   let seq: number | undefined;
@@ -447,6 +460,7 @@ export function EngineView(props: {
       realTime={realTime()}
       tune={tuned()}
       volume={volume()}
+      memory={memory()}
       view={view()}
       viewpoint={props.viewpoint?.() ?? null}
       onLoaded={bind(async (d: Loaded) => {

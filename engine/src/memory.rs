@@ -17,6 +17,10 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
+/// What this process holds, said to the device's other MOGA processes, and its budget sized to what they leave.
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+pub mod device;
+
 /// The budget of a ledger nobody sized: what the video readers held ahead before there was a ledger.
 // sched: ahead via ledger
 pub const DEFAULT_BUDGET: u64 = 1 << 30;

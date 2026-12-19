@@ -1,7 +1,8 @@
 // A track's volume on a track composition's timeline (docs/decisions/timeline.md §7.12): in its header, under its
 // switches, once the track is tall enough to hold a second line (the large size). A number in decibels, from silent
 // (−∞) to +6 dB, dragged across or typed in; held under the hand and written once when let go (held-track-volume.ts),
-// as set_track's volume (a gain every sound on the track is multiplied by, so it is heard in the export too).
+// as set_track's volume (a gain every sound on the track is multiplied by, so it is heard in the export too). Beside it,
+// the track's meter (timeline-track-meter.tsx).
 import { Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -11,6 +12,7 @@ import { Icon } from '../ui/icon';
 import { NumberField } from '../ui/scrub';
 import { holdTrackVolume, setTrackVolume, volumeDraft } from './held-track-volume';
 import { laneHeight } from './timeline-track-height';
+import { TrackMeter } from './timeline-track-meter';
 
 /** The volume's ends (dB): its bottom is silent, its top +6 dB (a gain of 2, set_track's most). */
 const FLOOR = -60;
@@ -31,7 +33,7 @@ export const dbWords = (gain: number) => {
 export const hasFader = (r: TimelineRow) => laneHeight(r) >= FADER_ROOM;
 
 /** A track's volume: its level in decibels, dragged across or typed in (the track's mute is its switch above, so this
- * line holds no speaker of its own), and a way back to 0 dB while it is set elsewhere. */
+ * line holds no speaker of its own), its meter, and a way back to 0 dB while it is set elsewhere. */
 export function TrackFader(props: { row: TimelineRow }) {
   const w = here();
   const at = () => ({ track: props.row.id, w });
@@ -52,6 +54,7 @@ export function TrackFader(props: { row: TimelineRow }) {
         testID={`timeline-volume-${props.row.id}`}
       />
       <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">dB</Text>
+      <TrackMeter row={props.row} />
       <If when={gain() !== 1}>
         <Press
           class="h-6 w-6 items-center justify-center rounded-(--radius-xs) hover:bg-surface-container-highest"

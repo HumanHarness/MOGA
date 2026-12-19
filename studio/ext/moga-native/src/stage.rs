@@ -1203,6 +1203,14 @@ impl GpuRenderer for Stage {
                     self.last = None;
                 }
             }
+            // the device's memory account in GiB (ops/memory.ts `memory`, as the Studio's server answers it): the
+            // preview's ledger, and the extensions' views beside it, take what the device's other MOGA processes leave
+            // of it, and say what they hold so those processes leave room for it (#2102)
+            "memory" => {
+                if let Some(gib) = value.and_then(JsonValue::as_f64).filter(|g| *g > 0.0) {
+                    moga_gpu::memory::device::account((gib * (1u64 << 30) as f64) as u64, "window");
+                }
+            }
             // the listening volume (studio/features/volume.tsx): 0 to 1.5
             "volume" => {
                 self.volume = value.and_then(JsonValue::as_f64).map(|v| v as f32);
