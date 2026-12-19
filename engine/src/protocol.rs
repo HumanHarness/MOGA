@@ -1035,7 +1035,7 @@ pub async fn planes(
 }
 
 /// Textures copied into one buffer to read back, each at rows padded to 256 bytes as wgpu copies them.
-struct Copy {
+pub(crate) struct Copy {
     buffer: wgpu::Buffer,
     /// each texture's offset in the buffer, its padded and packed row bytes, and its height
     parts: Vec<(u64, u32, u32, u32)>,
@@ -1043,7 +1043,7 @@ struct Copy {
 
 impl Copy {
     /// Records the copies of `textures` (each with its bytes a pixel) on `enc`.
-    fn new(
+    pub(crate) fn new(
         device: &wgpu::Device,
         enc: &mut wgpu::CommandEncoder,
         textures: &[(&wgpu::Texture, u32)],
@@ -1084,7 +1084,7 @@ impl Copy {
     }
 
     /// The copies, once submitted, mapped and packed one after another, rows without padding.
-    async fn take(self, device: &wgpu::Device) -> Result<Vec<u8>, String> {
+    pub(crate) async fn take(self, device: &wgpu::Device) -> Result<Vec<u8>, String> {
         let (tx, rx) = futures_channel::oneshot::channel();
         self.buffer
             .slice(..)

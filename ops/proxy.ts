@@ -22,6 +22,8 @@ function failed(dir: string, event: string, e: unknown, src: string) {
   const first = queues.get(dir)?.values().next().value;
   if (first) report.get(first)?.(event, e, src);
 }
+/** How many proxy queues are bound now: one per renderer not yet closed (tests check each is let go). */
+export const proxyQueues = (): number => report.size;
 export function bindProxyQueue(dir: string, queue: Queue, onError: (event: string, e: unknown, src: string) => void) {
   report.set(queue, onError);
   const local = queues.get(dir) ?? new Set<Queue>();

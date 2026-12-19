@@ -47,6 +47,16 @@ export const contracts = {
     model: 'formal/tsx/Tsx',
     monkey: 'tsx-sync-monkey',
   },
+  frame: {
+    ...room,
+    keep: 'The composition, the moment and the camera its own drag read, and a field open on the frame until it closes.',
+    overwrite: 'One gesture has the frame. A late answer or a write coming back never replaces a newer gesture. A stale transform base is refused.',
+    undo: 'One gesture is one change. Escape, the responder taken away or a read-only copy let go without writing.',
+    recovery: 'Another tab writes what was drawn into the composition it began on. Undo takes it back.',
+    journey: 'depth-space',
+    model: 'formal/frame-gesture/FrameGesture',
+    monkey: 'frame-gesture',
+  },
   refactor: {
     ...room,
     keep: 'An independent attribute edit on a surviving, explicitly relocated subtree.',
@@ -218,16 +228,18 @@ export const reviewed = {
     ].join(' '),
     both: 'fetch_media relink_media import_file',
   },
+  // a gesture on the preview's frame writes one of these when the hand lets go (#1801); an agent moves the camera too
+  frame: { both: 'move_camera', person: 'transform_elements' },
   // an agent edits the composition's file (issue #1856): the element-by-element edits are the person's, in the Studio
   refactor: { both: 'convert_text', person: 'convert_path edit_tsx move_element' },
   structure: {
-    both: 'nest_elements move_camera look_at split_element slip_elements separate_audio bake_control cut',
+    both: 'nest_elements look_at split_element slip_elements separate_audio bake_control cut',
     person: [
       'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps separate_compositions',
       'put_composition new_composition set_format set_label add_adjustment add_sound add_camera add_null',
       'link_value set_parent set_speed freeze_frame trim_elements move_elements delete_elements set_layers',
       'set_track add_track move_track delete_track group_elements ungroup_elements set_group paste_elements',
-      'add_elements transform_elements delete_composition apply_preset apply_tool_console',
+      'add_elements delete_composition apply_preset apply_tool_console',
       'apply_tool_gesture place_nodes nest_composition use_template bake_expression expression_bake_target',
       'normalize_loudness measure_loudness add_sound_effect list_sound_effects duck_music',
     ].join(' '),

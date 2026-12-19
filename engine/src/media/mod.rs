@@ -793,7 +793,7 @@ pub const AHEAD: usize = 6;
 /// Frames of a clip the last draws still hold beside the one it shows: the painter keeps the picture drawn before
 /// (`Painter::held`), and the renderer a texture's source picture until it is replaced. They count in the ledger, so a
 /// reader's share leaves room for them: without, 16 tracks of 4K went 25-30 % past the budget (BEAR-PC).
-const HELD_BY_DRAWS: usize = 2;
+pub(super) const HELD_BY_DRAWS: usize = 2;
 
 /// A clip coming into view in real time shows a frame from the one it came in at for this many frames; past them (a
 /// jump), from the one drawn. As far as a native reader decodes forward rather than seek (ahead.rs `FORWARD`).
@@ -2942,7 +2942,7 @@ mod tests {
     }
 
     /// Clips whose decoders cannot keep up, all asking at once: the room each asks for is held as it asks, so they
-    /// never each count on the same room. Past the budget by at most the one frame each waits on.
+    /// never each count on the same room; the one frame each waits on fits in the room it set aside.
     #[test]
     fn readers_behind_at_once_stay_within_the_ledger() {
         let (m, _) = counted(400, 15, Pace::Live);
@@ -2961,7 +2961,7 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        let most = ledger.budget() + clips.len() as u64 * 4;
+        let most = ledger.budget();
         assert!(ledger.peak() <= most, "peak {} past {most}", ledger.peak());
         drop(m);
         assert_eq!(ledger.used(), 0);
@@ -3080,6 +3080,40 @@ mod tests {
         // and plays on from there
         m.next_frame();
         assert!(shown(&mut m, 201, 30.0) >= 200);
+    }
+
+    /// Frames shown from the frame cache in real time still tell their clips where the film is
+    /// (`Painter::follow_clips`): the frame painted after the stretch finds its clip's own picture, not a reader left
+    /// where the stretch began.
+    #[test]
+    fn clips_follow_the_clock_through_frames_shown_from_the_cache() {
+        let (mut m, _) = counted(400, 2, Pace::Live);
+        m.set_real_time(true);
+        let mut painter = crate::Painter::new(false);
+        painter.media = Some(m);
+        let frame = |k: i64| -> crate::scene::Frame {
+            serde_json::from_value(serde_json::json!({"width":4,"height":4,"items":[
+                {"kind":"video","place":{"x":0,"y":0},"w":4,"h":4,"src":"c.mp4","still":k,"fps":30.0}
+            ]}))
+            .unwrap()
+        };
+        let on_time = |painter: &mut crate::Painter, k: i64| {
+            painter.paint(&frame(k));
+            painter.media.as_ref().unwrap().timeliness().on_time()
+        };
+        for k in 0..10 {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !on_time(&mut painter, k) {
+                assert!(std::time::Instant::now() < until, "never reached {k}");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        }
+        // a stretch shown from the cache, at the clock's pace
+        for k in 10..60 {
+            painter.follow_clips(&frame(k));
+            std::thread::sleep(std::time::Duration::from_millis(8));
+        }
+        assert!(on_time(&mut painter, 60), "the clip was left behind");
     }
 
     /// A play going round to the start finds the clip's opening cued and shows it, then plays on from there: the

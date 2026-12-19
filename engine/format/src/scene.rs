@@ -4,7 +4,7 @@
 
 use serde::Deserialize;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, serde::Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Frame {
     pub width: f64,
@@ -22,7 +22,7 @@ pub struct Frame {
 
 /// Where a point in the current drawing was at shutter open, in its container's pixels.
 /// Keep the two-number display list form for a uniform displacement.
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, serde::Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Streak {
     Move([f64; 2]),
@@ -52,7 +52,7 @@ impl Streak {
 
 /// Where an element stands, as the stage's CSS places a `.layer`: its box's anchor (its centre unless `anchorX`/`anchorY`
 /// say otherwise, in px of its own box) at (`x`, `y`), turned by `rotate` degrees and scaled by `scale` about it.
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, serde::Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Place {
     pub x: f64,
@@ -105,7 +105,7 @@ impl PathOffset {
 }
 
 /// Per-placement camera decoding. An absent preset follows the project's media table.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, Deserialize)]
 pub struct Log {
     pub preset: Option<String>,
     pub strength: f64,
@@ -123,14 +123,14 @@ impl Default for Log {
 /// A placement's colour space transform (colour.md, "A colour space transform on a layer"): the picture, read as
 /// `source` (`working`, a camera Log space as code values, or `ocio:<name>`), converted to `target`, and returned to
 /// the working space; `strength` (0 to 1) mixes the untouched and the converted picture in linear working light.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, Deserialize)]
 pub struct Cst {
     pub source: String,
     pub target: String,
     pub strength: f64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, serde::Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Item {
     /// A box: `fill` under a `stroke` drawn inside its edge, its corners rounded by `radius` (CSS border-box).
@@ -144,7 +144,7 @@ pub enum Item {
         /// each corner's own radius (top left, top right, bottom right, bottom left), in place of `radius`
         #[serde(default, skip_serializing_if = "Option::is_none")]
         corners: Option<[f64; 4]>,
-        #[serde(skip)]
+        #[serde(skip_deserializing, serialize_with = "keyed::debug")]
         shadows: Option<std::sync::Arc<[crate::paint::BoxShadow]>>,
         #[serde(default)]
         fill: Option<String>,
@@ -155,7 +155,7 @@ pub enum Item {
     },
     /// A path built by the format's standard library (`<Rect>`, `<Ellipse>`, `<Polygon>`, `<Star>`), centred on its
     /// place, already a curve: nothing between the source and the GPU is a string.
-    #[serde(skip)]
+    #[serde(skip_deserializing, serialize_with = "keyed::geometry")]
     Geometry {
         place: Place,
         path: std::sync::Arc<kurbo::BezPath>,
@@ -255,7 +255,7 @@ pub enum Item {
         /// high at the foot of its line for that share of each line it is on (a highlighter running under it)
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mark: Option<[usize; 2]>,
-        #[serde(skip)]
+        #[serde(skip_deserializing, serialize_with = "keyed::debug")]
         marks: Vec<TextMark>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mark_color: Option<String>,
@@ -291,9 +291,9 @@ pub enum Item {
         unit_origin_y: Option<f64>,
         /// a path its line runs along, where its parent places things (its own place then only fades it): each glyph
         /// on it at its distance along the line, turned to the path, its baseline on it
-        #[serde(skip)]
+        #[serde(skip_deserializing, serialize_with = "keyed::text_path")]
         path: Option<std::sync::Arc<kurbo::BezPath>>,
-        #[serde(skip)]
+        #[serde(skip_deserializing, serialize_with = "keyed::debug")]
         path_offset: PathOffset,
     },
     /// A w × h box drawn by its own fragment shader (`crate::shader`): `frag` at `resolution` of its pixels, seconds
@@ -439,7 +439,7 @@ pub enum Item {
 
 /// A filter's shader at a time: its source, the seconds into its element, and each uniform it declares (by name; a
 /// colour as straight sRGB 0–1), as [`Item::Shader`] gives them.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
 pub struct Filter {
     pub frag: String,
     #[serde(default)]
@@ -452,7 +452,7 @@ pub struct Filter {
 /// saturation against Rec. 709 luma, back to display values, then levels, the master curve, a threshold, a gradient map
 /// and the LUT (.cube, display values in), and `mix` (the element's opacity) mixes the graded picture over the untouched
 /// one. Neutral values change nothing.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Grade {
     #[serde(default)]
@@ -495,7 +495,7 @@ pub struct Grade {
     pub gradient_map: Vec<(f64, [f32; 4])>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BlendSpace {
     #[default]
@@ -503,7 +503,7 @@ pub enum BlendSpace {
     Srgb,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LayerBlend {
     #[default]
@@ -558,7 +558,7 @@ impl LayerBlend {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MaskMode {
     /// shown where the mask is opaque
@@ -615,4 +615,67 @@ pub fn dashed(
     }
     *budget -= dashed.elements().len();
     Ok(dashed)
+}
+
+/// How the values a frame is built with in Rust, never read from JSON, serialize: only a frame's key hashes them
+/// (the engine's `frame_cache::content_key`), so all of each goes in, paths as their points' bits.
+mod keyed {
+    use serde::Serializer;
+    use serde::ser::SerializeStruct;
+    use std::sync::Arc;
+
+    /// A value small enough that its `Debug` text is cheap.
+    pub(super) fn debug<T: std::fmt::Debug, S: Serializer>(v: &T, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(&format_args!("{v:?}"))
+    }
+
+    /// A path, element by element: its kind and its points' coordinates as bits.
+    struct Path<'a>(&'a kurbo::BezPath);
+
+    impl serde::Serialize for Path<'_> {
+        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            use kurbo::PathEl;
+            let bits = |p: &kurbo::Point| [p.x.to_bits(), p.y.to_bits()];
+            s.collect_seq(self.0.elements().iter().map(|el| match el {
+                PathEl::MoveTo(a) => (0u8, [bits(a), [0; 2], [0; 2]]),
+                PathEl::LineTo(a) => (1, [bits(a), [0; 2], [0; 2]]),
+                PathEl::QuadTo(a, b) => (2, [bits(a), bits(b), [0; 2]]),
+                PathEl::CurveTo(a, b, c) => (3, [bits(a), bits(b), bits(c)]),
+                PathEl::ClosePath => (4, [[0; 2]; 3]),
+            }))
+        }
+    }
+
+    pub(super) fn text_path<S: Serializer>(
+        v: &Option<Arc<kurbo::BezPath>>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        match v {
+            Some(p) => s.serialize_some(&Path(p)),
+            None => s.serialize_none(),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn geometry<S: Serializer>(
+        place: &super::Place,
+        path: &Arc<kurbo::BezPath>,
+        even_odd: &bool,
+        taper: &Option<Arc<crate::taper::Taper>>,
+        fill: &Option<String>,
+        stroke: &Option<String>,
+        style: &kurbo::Stroke,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        // a struct, which an internally tagged enum can carry with its tag (not a tuple)
+        let mut t = s.serialize_struct("Geometry", 7)?;
+        t.serialize_field("place", place)?;
+        t.serialize_field("path", &Path(path))?;
+        t.serialize_field("evenOdd", even_odd)?;
+        t.serialize_field("taper", &format!("{taper:?}"))?;
+        t.serialize_field("fill", fill)?;
+        t.serialize_field("stroke", stroke)?;
+        t.serialize_field("style", &format!("{style:?}"))?;
+        t.end()
+    }
 }

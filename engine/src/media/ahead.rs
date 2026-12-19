@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 
-use crate::memory::{Charge, Class, Ledger};
+use crate::memory::{Aside, Charge, Class, Ledger};
 
 use super::{Backend, Decoder, Error, Frames, Picture, Timing, err};
 
@@ -293,6 +293,8 @@ pub(super) struct Reader {
     reserved: HashMap<usize, Charge>,
     /// a frame's decoded size, as the last one back: 0 until one is
     frame_bytes: u64,
+    /// the room this reader's one frame always asked for keeps in the ledger, once its size is known
+    aside: Option<Aside>,
     /// The frame a catch-up sent the decoder to and when ([`Reader::live`]), until it comes back.
     catching: Option<(usize, Instant)>,
     /// How long the last catch-ups took until their frame was back, in milliseconds, oldest first
@@ -349,6 +351,7 @@ impl Reader {
             workers,
             reserved: HashMap::new(),
             frame_bytes: 0,
+            aside: None,
             catching: None,
             catch_ups: std::collections::VecDeque::new(),
             threads,
@@ -453,6 +456,14 @@ impl Reader {
         match got {
             Ok(mut p) => {
                 let bytes = p.layout.bytes(p.width, p.height) as u64;
+                if self.frame_bytes != bytes {
+                    // the frame it waits on, the one it shows, and the frames the last draws still hold beside that
+                    // one: on 16 tracks of 4K those were the most held past the budget, about two a track (BEAR-PC),
+                    // and leaving out the one shown left every reader holding a frame it had no room for, the frame
+                    // it waits on each time past the budget (formal/play-ledger, NoShown)
+                    let frames = 2 + super::HELD_BY_DRAWS as u64;
+                    self.aside = Some(self.wanted.ledger.set_aside(frames * bytes));
+                }
                 self.frame_bytes = bytes;
                 p.charge = Some(self.wanted.ledger.charge(Class::Ahead, bytes));
                 self.ready.insert(i, Arc::new(p));
@@ -635,8 +646,8 @@ impl Reader {
 
     /// Holds room in the ledger for each of `frames` (asked for, not back) as it is asked for, so that readers asking
     /// at once never each count on the same room; the frames past what the budget holds are not asked for yet. The
-    /// first is always asked for, and the frames pinned for a coming cut are counted but never left out, so a cut
-    /// still waits on nothing. Room held for frames no longer asked for and not being decoded goes back.
+    /// first is always asked for, in the room the reader set aside for it ([`Ledger::set_aside`]); a coming cut's
+    /// frames wait for room beside every reader's like any other. Room held for frames no longer asked for and not being decoded goes back.
     /// Counting a frame only once it was decoded let 16 readers of 4K, each behind, ask for the same room: 30 % past
     /// the budget on BEAR-PC.
     fn reserve(&mut self, frames: &mut Vec<usize>) {
@@ -659,9 +670,11 @@ impl Reader {
             if self.reserved.contains_key(&i) {
                 return true;
             }
-            let pinned = self.pinned.contains(&i);
-            full = full || (!first && ledger.used() + each > ledger.budget());
-            if full && !pinned {
+            // the frame this reader waits on first fits in the room it set aside; every other frame, a coming
+            // cut's included, waits for room beside every reader's (16 readers each pinning four 4K frames as a
+            // looping play came round took the ledger 50–90 % past its budget, BEAR-PC)
+            full = full || (!first && !ledger.room_beside(Class::Ahead, each));
+            if full && !first {
                 return false;
             }
             self.reserved.insert(i, ledger.charge(Class::Ahead, each));
