@@ -171,7 +171,9 @@ export const rooms = (view: (name: string) => unknown = () => null, env?: Env) =
           if (at === '/meta') return r.meta.answer(a as MetaAsk, r.core);
           if (at === '/apply') {
             const m = await r.meta.get();
-            return m?.life === 'live' ? (await applyFor(r.core, a as Applying)).said : { error: 'this cloud project was deleted' };
+            // no copy has a socket to this Hub's rooms (live sync is not available on it): no device is here, as Room.apply's
+            // predicate says of a room with no sockets
+            return m?.life === 'live' ? (await applyFor(r.core, a as Applying, () => false)).said : { error: 'this cloud project was deleted' };
           }
           if (at === '/share') {
             const out = (await r.share.answer(a as ShareAsk, name)) as { share?: unknown };

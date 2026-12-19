@@ -17,6 +17,11 @@ export type Socket = {
   deserializeAttachment(): unknown;
 };
 
+/** Whether a signed-in copy of a device has one of these sockets: whether the device is here (what a lease is checked
+ * against, room-asks.ts). */
+export const hereIn = (sockets: () => Socket[]) => (device: string) =>
+  sockets().some((s) => ((x: Attachment) => !!x.who && x.device === device)(s.deserializeAttachment() as Attachment));
+
 /** A socket's own record: who and which device it is, its copy, whether it reads keyframes per prop, a viewer's link;
  * when it joined and was last heard from (a ping answered by Cloudflare counts too), and when its plan was last read. */
 export type Attachment = ProjectSupport & {

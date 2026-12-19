@@ -92,3 +92,44 @@ test('a socket the room closes as silent too long counts its device away, as a c
   await r.webSocketClose(silent);
   assert.ok(held(core).taken!.away !== undefined, "its device's time away starts at its close");
 });
+
+// An /apply (the Hub's own edit for a person, room-apply.ts) is no device: it never counts a connected holder away, nor
+// ends its lease, however long ago the room last looked.
+test("the Hub's own edit leaves a connected holder's lease alone", async () => {
+  const { applyFor } = await import('../hub/room-apply.ts');
+  const core = new RoomCore(store([taken()]));
+  const change = { file: 'moga.json', path: [], value: { name: 'P' } };
+  const said = await applyFor(core, { who, changes: [change] }, (d) => d === 'mac');
+  assert.ok(!('error' in said.said), JSON.stringify(said.said));
+  assert.equal(held(core).taken!.away, undefined, 'the holder is here: not away');
+  // a time away noted before the holder came back, long ago: the next edit sees it here, the lease stays
+  held(core).taken!.away = Date.now() - LEASE_MS - 1;
+  await applyFor(core, { who, changes: [change] }, (d) => d === 'mac');
+  assert.equal(held(core).state, 'taken');
+  assert.equal(held(core).taken!.away, undefined);
+});
+
+test('a message received with no word on who is here leaves the leases as they are', async () => {
+  const core = new RoomCore(store([taken()]));
+  await core.receive('copy-tab', who, { t: 'hello', rev: 0, device: { id: 'tab', name: 'tab' } });
+  await core.receive('copy-tab', who, { t: 'presence', list: [] });
+  assert.equal(held(core).taken!.away, undefined);
+  held(core).taken!.away = Date.now() - LEASE_MS - 1;
+  await core.receive('copy-tab', who, { t: 'presence', list: [] });
+  assert.equal(held(core).state, 'taken');
+});
+
+test('Room.apply counts a device with a socket in the room as here', async () => {
+  const { Room } = await import('../hub/room.ts');
+  const sock = { deserializeAttachment: () => ({ id: 'm', who, device: 'mac', copy: 'copy-mac' }), send() {} };
+  const storage = { get: async () => undefined, list: async () => new Map(), put: async () => {}, delete: async () => 0 };
+  const room = new Room({ acceptWebSocket() {}, getWebSockets: () => [sock], storage } as never, {} as never);
+  const core = new RoomCore(store([taken()]));
+  const r = room as unknown as Record<string, unknown> & { apply(a: unknown): Promise<unknown> };
+  r.core = core;
+  r.meta = { get: async () => ({ life: 'live' }) };
+  r.access = { allowed: async () => true, begin() {}, admitted: async () => false };
+  const change = { file: 'moga.json', path: [], value: { name: 'P' } };
+  await r.apply({ who, changes: [change] });
+  assert.equal(held(core).taken!.away, undefined);
+});

@@ -43,7 +43,7 @@ import { relocate } from '../core/tsx-refactor.ts';
 export type { FromRoom, ToRoom };
 import { type Env, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
-import { RoomAccess, type Socket, type Attachment, type Viewer } from './room-access.ts';
+import { RoomAccess, hereIn, type Socket, type Attachment, type Viewer } from './room-access.ts';
 import { DELETED } from './project-life.ts';
 import { alive, devicesOf } from './plans.ts';
 import { keepRoomBytes } from './space.ts';
@@ -150,17 +150,17 @@ export class RoomCore {
     return { rev: this.rev, files: this.files };
   }
 
-  /** A copy said something; answers what to send and to whom ('all', or a copy's id). `who` is who the copy signed in
-   * as when it said hello (the Durable Object keeps it with the socket, so it outlives the room's sleep). `copy` is the
-   * copy's name: its socket's on hello, and from then on the `you` the hello's answer said (its id when it gave one;
-   * the Durable Object keeps it with the socket too). */
-  receive(copy: string, who: Who | null, m: ToRoom, online: (device: string) => boolean = () => false, peer: Peer = {}): Promise<Out[]> {
-    // one message at a time, start to end. A Durable Object takes the next message while one waits on anything but its
-    // own storage (D1, another object): a change that waited there for its media's chunks to be counted would get its
-    // revision after one that came later but changed the files first, and every copy would apply the two in the other
-    // order than the room did, ending different from it (docs/decisions/sync.md#atomic). Each also ends the leases of
-    // holders away too long (room-asks.ts expire; the room keeps no alarm), a signed-in hello's device counted as here
-    const run = this.turn.then(async () => [...(await this.answer(copy, who, m, online, peer)), ...(await this.asks.expire(online, who ? m : undefined))]);
+  /** A copy said something; answers what to send and to whom ('all', or a copy's id). `who` is who the copy signed in as at
+   * hello (the Durable Object keeps it with the socket, so it outlives the room's sleep). `copy` is the copy's name: its socket's
+   * on hello, then the `you` the hello's answer said (its id when it gave one; kept with the socket too). `online`: whether a
+   * device is here (a signed-in hello's counts too); without it the leases stay as they are, as every holder would look away. */
+  receive(copy: string, who: Who | null, m: ToRoom, online?: (device: string) => boolean, peer: Peer = {}): Promise<Out[]> {
+    // one message at a time, start to end. A Durable Object takes the next message while one waits on anything but its own storage
+    // (D1, another object): a change that waited there for its media's chunks to be counted would get its revision after one that
+    // came later but changed the files first, and every copy would apply the two in the other order than the room did, ending
+    // different from it (docs/decisions/sync.md#atomic). Then the leases of holders away too long end (room-asks.ts expire; no alarm)
+    const ends = async () => (online ? this.asks.expire(online, who ? m : undefined) : []);
+    const run = this.turn.then(async () => [...(await this.answer(copy, who, m, online ?? (() => false), peer)), ...(await ends())]);
     this.turn = run.catch(() => {});
     return run;
   }
@@ -511,13 +511,14 @@ export class Room {
   }
 
   alarm = () => this.meta.alarm();
+  private here = hereIn(() => this.state.getWebSockets());
 
   /** Applies changes the Hub made for a signed-in person (room-apply.ts) and sends them to every copy. */
   private async apply(a: Applying): Promise<Applies> {
     const m = await this.meta.get();
     if (!m || m.life !== 'live') return { error: DELETED.error };
     if (!(await this.access.allowed(a.who))) return { error: 'this project is not yours' };
-    const { out, said } = await applyFor(this.core, a);
+    const { out, said } = await applyFor(this.core, a, this.here);
     this.access.begin();
     await this.fanOut(out);
     return said;
@@ -654,7 +655,6 @@ export class Room {
         return ws.send(JSON.stringify({ t: 'error', error: readOnly((await this.limit()) ?? 0, a.moved), code: 'read' } satisfies FromRoom));
       m = said;
     }
-    const here = () => this.state.getWebSockets().map((x) => x.deserializeAttachment() as { who: Who | null; device: string | null });
     // what a lease is checked against (room-asks.ts): this socket's device and process, and whether a copy only views
     const reads = (copy: string) => {
       const x = this.state
@@ -663,7 +663,7 @@ export class Room {
         .filter((x) => x.who && x.copy === copy);
       return x.length ? x.every((y) => !!y.read) : undefined;
     };
-    const out = await this.core.receive(m.t === 'hello' ? a.id : (a.copy ?? a.id), a.who, m, (device) => here().some((x) => x.who && x.device === device), {
+    const out = await this.core.receive(m.t === 'hello' ? a.id : (a.copy ?? a.id), a.who, m, this.here, {
       device: a.device,
       proc: a.proc,
       reads,
