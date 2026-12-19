@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Local } from '../web/src/local-copy.ts';
-import { removedFolders, SENTINEL, Sentinel, standIns, startAlone } from '../web/src/storage-loss.ts';
+import { removedFolders, SENTINEL, Sentinel, standIns, startAlone, writtenIn } from '../web/src/storage-loss.ts';
 import { KEPT_KEY, leaveGuard } from '../web/src/leave-guard.ts';
 
 /** A fake OPFS folder: folders and files by name, every entry and byte counted against one quota. */
@@ -370,6 +370,32 @@ test('a project another tab deleted leaves this tab’s memory too, unless this 
     changed: (abs) => abs === `${P}/edited`,
   });
   assert.deepEqual(gone, [`${P}/gone`]);
+});
+
+test('a project another tab deleted stays in this tab while a write of it storage refused waits here', async () => {
+  const P = '/moga/home/.moga/projects';
+  const local = new Local();
+  const full = new DOMException('full', 'QuotaExceededError');
+  // tried again by the next mirror (failures, back in touched), parked after TRIES failures (out of touched), or
+  // refused and still said as only in this tab
+  const touched = new Set([`${P}/retried/a.tsx`]);
+  const parked = new Set([`${P}/parked/b.tsx`]);
+  const failures = new Map([[`${P}/failing/c.tsx`, 1]]);
+  local.refuse(`${P}/refused/d.tsx`, full);
+  local.refuse(`${P}/parked/b.tsx`, full);
+  const held = ['retried', 'parked', 'failing', 'refused', 'gone'].map((n) => `${P}/${n}`);
+  const gone = await removedFolders(held, {
+    holds: () => true,
+    stored: async () => false,
+    changed: (abs) => writtenIn(abs, touched, parked, failures.keys()) || local.refusedIn(abs),
+  });
+  assert.deepEqual(gone, [`${P}/gone`], 'a change only here is never dropped quietly');
+  // a folder let go takes what was refused in it out of what the page asks about
+  local.refuse(`${P}/gone/e.tsx`, new Error('held'));
+  assert.equal(local.refusedIn(`${P}/gone`), true);
+  local.stored(`${P}/gone`);
+  assert.equal(local.refusedIn(`${P}/gone`), false);
+  assert.equal(local.refusedIn(`${P}/go`), false, 'a folder, not a prefix of a name');
 });
 
 /** The page: its beforeunload listener, and localStorage. */

@@ -13,7 +13,7 @@ import { log } from '../../core/log.ts';
 import { exclusiveDir } from '../../ops/history.ts';
 import { agreed, alone, hear, merge, merges, ownOnly, remember, tell } from './tabs.ts';
 import { Local } from './local-copy.ts';
-import { removedFolders, SENTINEL, Sentinel, standIns, startAlone, type Seen } from './storage-loss.ts';
+import { removedFolders, SENTINEL, Sentinel, standIns, startAlone, writtenIn, type Seen } from './storage-loss.ts';
 import { liveEvict } from '../../ops/live-sync.ts';
 import { closeProject, idOf } from '../../ops/projects.ts';
 
@@ -720,10 +720,13 @@ hear((paths) => {
     const removed = await removedFolders(paths, {
       holds: (abs) => abs !== PROJECT && isProjectFolder(abs) && (unloaded.has(abs) || fs.existsSync(`${abs}/moga.json`)),
       stored: async (abs) => (await readOpfs(root, `${abs.slice(ROOT.length + 1)}/moga.json`)) !== null,
-      changed: (abs) => [...touched].some((p) => p === abs || p.startsWith(abs + '/')),
+      // written here and not stored yet: to mirror, failed and tried again, parked, or refused (and said)
+      changed: (abs) => writtenIn(abs, touched, failures.keys(), parked) || local.refusedIn(abs),
     });
     for (const d of removed) {
       closeProject(idOf(d), d);
+      // nothing of it is only here now: the page no longer asks for it
+      local.stored(d);
       unloaded.delete(d);
       forget(d);
       vol.rmSync(d, { recursive: true, force: true });

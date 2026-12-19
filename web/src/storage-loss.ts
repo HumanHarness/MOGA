@@ -121,7 +121,7 @@ export async function standIns(
 
 /** Of the paths another tab told it wrote or removed, the project folders it removed (deleted, or moved to the Trash)
  * that this tab still holds (`holds`: read into memory or not yet): gone from storage, and nothing written in them
- * here since this tab's last mirror (`changed`). This tab lets them go too, or it would go on listing a project the
+ * here that storage does not have (`changed`: since this tab's last mirror, or a write storage refused). This tab lets them go too, or it would go on listing a project the
  * person deleted, and write it back at its next mirror. */
 export async function removedFolders(
   paths: string[],
@@ -130,4 +130,11 @@ export async function removedFolders(
   const out: string[] = [];
   for (const abs of paths) if (o.holds(abs) && !o.changed(abs) && !(await o.stored(abs))) out.push(abs);
   return out;
+}
+
+/** Whether any of these paths is the folder or under it: what of a project this tab wrote that storage does not have
+ * yet (store.ts: written since the last mirror, failed and tried again, or parked after its tries). */
+export function writtenIn(dir: string, ...paths: Iterable<string>[]): boolean {
+  for (const list of paths) for (const p of list) if (p === dir || p.startsWith(dir + '/')) return true;
+  return false;
 }

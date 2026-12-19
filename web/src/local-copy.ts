@@ -64,6 +64,11 @@ export class Local {
     for (const p of this.refused.keys()) if (p === abs || p.startsWith(abs + '/')) n += +this.refused.delete(p);
     if (n) this.emit();
   }
+  /** Whether a write storage refused, at or under this path, is only in this tab. */
+  refusedIn(dir: string): boolean {
+    for (const p of this.refused.keys()) if (p === dir || p.startsWith(dir + '/')) return true;
+    return false;
+  }
   /** Whether a write waits for the mirror. */
   writing(pending: boolean) {
     if (pending && this.memory && this.ready) this.changed = true;
