@@ -757,7 +757,7 @@ pub const AHEAD: usize = 6;
 /// Frames of a clip the last draws still hold beside the one it shows: the painter keeps the picture drawn before
 /// (`Painter::held`), and the renderer a texture's source picture until it is replaced. They count in the ledger, so a
 /// reader's share leaves room for them: without, 16 tracks of 4K went 25-30 % past the budget (BEAR-PC).
-const HELD_BY_DRAWS: usize = 2;
+pub(super) const HELD_BY_DRAWS: usize = 2;
 
 /// A clip coming into view in real time shows a frame from the one it came in at for this many frames; past them (a
 /// jump), from the one drawn. As far as a native reader decodes forward rather than seek (ahead.rs `FORWARD`).

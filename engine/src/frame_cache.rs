@@ -16,8 +16,9 @@
 //! ([`FrameCache::draw`]).
 //!
 //! What it keeps is charged to the memory ledger as [`Class::Later`], up to [`HEADROOM`] short of its budget, so the
-//! clips' read-ahead finds room before the cache gives any back. Past the budget it gives back, least recently shown
-//! first ([`FrameCache::give_way`]). Once full it keeps what it has rather than let each new frame push out an older
+//! clips' read-ahead finds room before the cache gives any back. Past that it gives back frames from before the latest
+//! edit first, then the one shown last ([`FrameCache::give_way`]): a looping play shows next what it showed longest
+//! ago. Once full it keeps what it has rather than let each new frame push out an older
 //! one: a looping play longer than the cache otherwise let every frame go just before it came round again, and the
 //! second round found none (4K, BEAR-PC). Frames last shown before the latest edit, or of another view size, make room
 //! for new ones. Exports never use it: only a preview makes one.
@@ -216,6 +217,15 @@ impl FrameCache {
             let v = view.texture();
             (v.width(), v.height(), v.format())
         };
+        let bytes = u64::from(width)
+            * u64::from(height)
+            * u64::from(format.block_copy_size(None).unwrap_or(4));
+        // a frame that will not be kept is drawn straight into the view: through a texture of the cache's, every
+        // miss of 16 tracks of 4K in real time (one frame in 2,000 kept) cost about 4 ms more (BEAR-PC)
+        if !whole || !self.room(bytes, (width, height, format)) {
+            gpu.draw(prims, view);
+            return;
+        }
         let texture = match self.spare.take() {
             Some(t) if t.width() == width && t.height() == height && t.format() == format => t,
             _ => gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -238,38 +248,40 @@ impl FrameCache {
         let pages_late = gpu.outside_stale + gpu.outside_behind;
         gpu.draw(prims, &texture.create_view(&Default::default()));
         self.copy(gpu, &texture, view);
-        let whole = whole && gpu.outside_stale + gpu.outside_behind == pages_late;
-        let bytes = u64::from(width)
-            * u64::from(height)
-            * u64::from(format.block_copy_size(None).unwrap_or(4));
-        if whole && self.room(bytes, (width, height, format)) {
-            let charge = self.ledger.charge(Class::Later, bytes);
-            self.stats.kept += 1;
-            if let Some(place) = place {
-                self.places.insert(place, key);
-            }
-            self.kept.insert(
-                key,
-                Kept {
-                    texture,
-                    shown: self.clock,
-                    edit: self.edit,
-                    charge,
-                },
-            );
-        } else {
+        // a page late or behind as it drew: not kept
+        if gpu.outside_stale + gpu.outside_behind != pages_late {
             self.spare = Some(texture);
+            return;
         }
+        let charge = self.ledger.charge(Class::Later, bytes);
+        self.stats.kept += 1;
+        if let Some(place) = place {
+            self.places.insert(place, key);
+        }
+        self.kept.insert(
+            key,
+            Kept {
+                texture,
+                shown: self.clock,
+                edit: self.edit,
+                charge,
+            },
+        );
     }
 
     /// Gives back, least recently shown first, until the ledger holds no more than the cache fills it to: the clips'
     /// read-ahead comes first, and finds its [`HEADROOM`] again by the next draw. A host calls it once a frame.
     pub fn give_way(&mut self) {
         let limit = self.limit();
-        while self.ledger.used() > limit
-            && self.ledger.held(Class::Later) > 0
-            && self.evict(|_| true)
-        {}
+        let edit = self.edit;
+        while self.ledger.used() > limit && self.ledger.held(Class::Later) > 0 {
+            // frames that will not be shown again as they are first, then the one shown last: a looping play
+            // shows next what it showed longest ago, so letting that go first gave back each frame just before it
+            // came round again, and the second round of a film found almost none of the first's (BEAR-PC)
+            if !self.evict(|k| k.edit < edit, false) && !self.evict(|_| true, true) {
+                break;
+            }
+        }
     }
 
     /// The most the cache fills the ledger to: [`HEADROOM`] short of its budget.
@@ -292,22 +304,23 @@ impl FrameCache {
             let stale = |k: &Kept| {
                 k.edit < edit || (k.texture.width(), k.texture.height(), k.texture.format()) != size
             };
-            if !self.evict(stale) {
+            if !self.evict(stale, false) {
                 return false;
             }
         }
         true
     }
 
-    /// Lets go of the least recently shown frame of those `may` allows; false when there is none.
-    fn evict(&mut self, may: impl Fn(&Kept) -> bool) -> bool {
-        let Some(&key) = self
-            .kept
-            .iter()
-            .filter(|(_, k)| may(k))
-            .min_by_key(|(_, k)| k.shown)
-            .map(|(key, _)| key)
-        else {
+    /// Lets go of the least recently shown frame of those `may` allows, or the most recently shown when `last`;
+    /// false when there is none.
+    fn evict(&mut self, may: impl Fn(&Kept) -> bool, last: bool) -> bool {
+        let candidates = self.kept.iter().filter(|(_, k)| may(k));
+        let found = if last {
+            candidates.max_by_key(|(_, k)| k.shown)
+        } else {
+            candidates.min_by_key(|(_, k)| k.shown)
+        };
+        let Some(&key) = found.map(|(key, _)| key) else {
             return false;
         };
         self.kept.remove(&key);
@@ -518,12 +531,13 @@ mod tests {
         assert!(through(&mut cache, &mut gpu, &mut painter, &a).0);
         assert!(!through(&mut cache, &mut gpu, &mut painter, &b).0);
         assert!(ledger.peak() <= ledger.budget());
-        // the clips' read-ahead takes what the cache holds: it gives way, least recently shown first
+        // the clips' read-ahead takes what the cache holds: it gives way, the frame shown last first (a looping play
+        // comes to it last)
         let ahead = ledger.charge(Class::Ahead, each);
         cache.give_way();
         assert!(ledger.used() <= cache.limit());
         assert_eq!(cache.stats().frames, 1);
-        assert!(through(&mut cache, &mut gpu, &mut painter, &a).0);
+        assert!(through(&mut cache, &mut gpu, &mut painter, &c).0);
         drop((ahead, cache));
         assert_eq!(ledger.used(), 0);
     }

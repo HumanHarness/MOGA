@@ -235,16 +235,21 @@ copied into the view, and kept only when it was drawn whole (`painted_whole`: no
 frame; every page at its time). Kept frames live on the GPU (no read back, so a hit costs one full-view copy) and are
 charged to the memory ledger as `later`, up to an eighth short of its budget (`HEADROOM`: readers count what the cache
 holds as room and take it before the cache gives it back, which took a full cache 56–64 MiB past 1 GiB). Each frame
-the cache gives back, least recently shown first, whatever the ledger holds past that (`give_way`), so the readers
-find their headroom again by the next draw. A frame shown from the cache in a real-time preview still tells its clips
+the cache gives back whatever the ledger holds past that (`give_way`), so the readers find their headroom again by the
+next draw: frames from before the latest edit first, then the one shown last, since a looping play shows next what it
+showed longest ago (giving back the least recently shown let each frame go just before it came round, and a film's
+second round found almost none of the first's). A frame that will not be kept (not whole, or no room) is drawn
+straight into the view: through the cache's texture, each miss of 16 tracks of 4K cost about 4 ms more. A frame shown from the cache in a real-time preview still tells its clips
 where the film is (`Painter::follow_clips`, no painting): otherwise a stretch shown from the cache left each reader
 where it began, and on 16 tracks of 4K every clip of the frame after it waited on a seek at once (300–460 frames drawn
 without their clips' own, BEAR-PC). An exact preview does not tell them, since it would wait for frames the cached
 frame already shows. Once full it keeps what it has
 rather than let a new frame push out an older one: a looping play longer than the cache otherwise let each frame go
 just before it came round again, and on 4K, where 1 GiB holds about 31 frames, the second round found none. Frames
-last shown before the latest edit, or of another view size, make room for new ones. Each reader sets one frame's room
-aside in the ledger once it knows a frame's size (`Ledger::set_aside`): the frame it waits on first goes there, and
+last shown before the latest edit, or of another view size, make room for new ones. Each reader sets three frames' room
+aside in the ledger once it knows a frame's size (`Ledger::set_aside`): the frame it waits on first and the two the
+last draws hold after it lets them go (`HELD_BY_DRAWS`, the largest part held past the budget on 16 tracks of 4K).
+The frame it waits on goes there, and
 every other frame, a coming cut's included, waits for room beside every reader's. Letting each reader take that
 frame, and a cut's pinned frames, past a full budget instead took 16 readers of 4K 4–30 % past it, more the slower
 they decoded, and 50–90 % with the cache on as a looping play came round. Kept frames are counted in the same ledger as decoded
