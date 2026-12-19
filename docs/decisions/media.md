@@ -246,9 +246,11 @@ without their clips' own, BEAR-PC). An exact preview does not tell them, since i
 frame already shows. Once full it keeps what it has
 rather than let a new frame push out an older one: a looping play longer than the cache otherwise let each frame go
 just before it came round again, and on 4K, where 1 GiB holds about 31 frames, the second round found none. Frames
-last shown before the latest edit, or of another view size, make room for new ones. Each reader sets three frames' room
-aside in the ledger once it knows a frame's size (`Ledger::set_aside`): the frame it waits on first and the two the
-last draws hold after it lets them go (`HELD_BY_DRAWS`, the largest part held past the budget on 16 tracks of 4K).
+last shown before the latest edit, or of another view size, make room for new ones. Each reader sets four frames' room
+aside in the ledger once it knows a frame's size (`Ledger::set_aside`): the frame it waits on first, the one it shows,
+and the two the last draws hold beside that one (`HELD_BY_DRAWS`, the largest part held past the budget on 16 tracks of
+4K). Setting aside three, without the one shown, left every reader holding a frame it had no room for: the frame it
+waits on went past the budget each time (`formal/play-ledger`, NoShown; 2–5 % past 1 GiB on 16 tracks of 4K).
 The frame it waits on goes there, and
 every other frame, a coming cut's included, waits for room beside every reader's. Letting each reader take that
 frame, and a cut's pinned frames, past a full budget instead took 16 readers of 4K 4–30 % past it, more the slower
@@ -256,6 +258,16 @@ they decoded, and 50–90 % with the cache on as a looping play came round. Kept
 frames although a discrete GPU holds them in its own memory, until the GPU has a ledger of its own (#2104). Exports
 never make one. A full cache helps only the stretch it holds; longer stretches need the disk tier under
 `out/baked/engine/` (#2095).
+
+Two models check this design with TLC. `formal/play-clock` plays a film exact and in real time against a clock, with
+edits and undos between draws: a frame shown from the cache is the frame as it would draw now, a draw is kept under the
+key it started with, and an exact play never skips a frame, which it did when a frame shown from the cache was
+forgotten as the frame drawn last (fixed in 88b2bddc). `formal/play-ledger` starts and stops readers, asks for frames
+ahead, shows them and admits whole frames to the cache: a reader holds no more than it set room aside for, a frame
+asked for ahead leaves room for every reader's aside, and whatever the cache holds past its limit it gives back. What
+goes past the budget is then only a frame a reader waits on, which it asks for whatever the budget holds: a reader
+starting into a full ledger takes it past by at most its aside, until the readers before it show what they read ahead.
+The cache's spare textures and pages are not in the ledger yet.
 
 ## 4. Export: the engine draws, the platform's hardware encoder writes
 

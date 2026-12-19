@@ -457,9 +457,11 @@ impl Reader {
             Ok(mut p) => {
                 let bytes = p.layout.bytes(p.width, p.height) as u64;
                 if self.frame_bytes != bytes {
-                    // the frame it waits on, and the frames the last draws still hold once it has let them go: on 16
-                    // tracks of 4K those were the most held past the budget, about two a track (BEAR-PC)
-                    let frames = 1 + super::HELD_BY_DRAWS as u64;
+                    // the frame it waits on, the one it shows, and the frames the last draws still hold beside that
+                    // one: on 16 tracks of 4K those were the most held past the budget, about two a track (BEAR-PC),
+                    // and leaving out the one shown left every reader holding a frame it had no room for, the frame
+                    // it waits on each time past the budget (formal/play-ledger, NoShown)
+                    let frames = 2 + super::HELD_BY_DRAWS as u64;
                     self.aside = Some(self.wanted.ledger.set_aside(frames * bytes));
                 }
                 self.frame_bytes = bytes;
