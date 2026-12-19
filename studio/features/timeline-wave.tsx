@@ -136,6 +136,34 @@ function draw(
   }
 }
 
+/**
+ * The loudest a clip's file is around `t` seconds into the clip, over `span` seconds before it (0–1 of full scale, its
+ * own volume not applied), from the same peaks the waveform draws: null while they are read (asked for once, and
+ * whatever reads this is run again when they come). For the track meter (timeline-track-meter.tsx).
+ */
+export function peakAt(wave: NonNullable<RowClip['wave']>, t: number, span: number, w: ReturnType<typeof here>): number | null {
+  arrived();
+  const s = shapes.get(wave.src);
+  if (!s) queueMicrotask(() => askShape(wave.src, w));
+  if (s?.state !== 'ready') return null;
+  const [a, b] = [wave.offset + (t - span) * wave.speed, wave.offset + t * wave.speed];
+  const [s0, s1] = a <= b ? [a, b] : [b, a];
+  if (s1 <= 0 || s0 >= s.duration) return 0;
+  const level = levelFor(s, (s1 - s0) / 4);
+  const bin = s.bin * s.factor ** level;
+  const i0 = Math.max(0, Math.floor(s0 / bin));
+  const i1 = Math.min(s.levels[level]!, Math.max(i0 + 1, Math.ceil(s1 / bin)));
+  let [peak, seen] = [0, false];
+  for (let i = i0; i < i1; i++) {
+    const tile = tileAt(wave.src, s, level, Math.floor(i / s.tile), w);
+    if (!tile) continue;
+    const j = (i % s.tile) * 2;
+    peak = Math.max(peak, -tile[j]!, tile[j + 1]!);
+    seen = true;
+  }
+  return seen ? peak / 127 : null;
+}
+
 /** A clip's waveform, under its name and icons. `x` places a time on the lanes, `per` is seconds a point. */
 export function ClipWave(props: { clip: RowClip; x: (t: number) => number; per: () => number; look: Look; picked: boolean; row: string }) {
   const w = here();
