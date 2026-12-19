@@ -194,8 +194,8 @@ try {
         ...(await engine.ask({ op: 'drawList', frame: JSON.parse(line) })).answer,
       };
     } else {
-      // the frame's pixels read back from the GPU, for engine/web/check.ts (a headless Chromium draws WebGPU but does
-      // not composite its canvas, and loses the device once a frame is presented there)
+      // the frame's pixels read back from the GPU, for engine/web/check.ts: the engine's own pixels, which a
+      // screenshot of the canvas would give only after the page's compositing
       await read(await engine.ask({ op: 'pixelsList', frame: JSON.parse(line) }), { drawn: n });
     }
     say('');
