@@ -8,8 +8,8 @@
 //!
 //! What runs below the drawing: the threads that decode a clip ahead ([`lower`], from `ahead`, which also lowers the
 //! threads libav starts for a clip on Linux, which take their creator's priority), the pool that splits a frame over
-//! the cores ([`run`], craft's ProRes slices), and an ffmpeg process ([`spawn`]). Media Foundation's own threads are
-//! the system's, left as they are.
+//! the cores ([`run`], craft's ProRes slices), and an ffmpeg process, decoding or encoding ([`spawn`]). Media
+//! Foundation's own threads are the system's, left as they are.
 //!
 //! Below in priority, never on slower cores (#1822). On a computer with performance and efficiency cores the system
 //! puts work it judges to be in the background on the efficiency cores: Windows 11 throttles (EcoQoS) a process with
@@ -85,7 +85,7 @@ pub fn lower() {
 const NICE: libc::c_int = 10;
 
 /// Starts `command` as a process below the drawing thread and, on Windows, never throttled to the efficiency cores: an
-/// ffmpeg decoding a clip.
+/// ffmpeg decoding a clip, or encoding an export (`crate::encode::ffmpeg`).
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 pub fn spawn(command: &mut std::process::Command) -> std::io::Result<std::process::Child> {
     #[cfg(windows)]
