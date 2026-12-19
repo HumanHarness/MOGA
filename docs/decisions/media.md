@@ -217,6 +217,46 @@ saves the page faults of 33 MB of fresh memory a frame (about 14 % of a decode o
 them so, and `--report` writes a line a frame: the frame due, the frame shown, sampling and encoding time, and the
 decode average. The decode itself is tuned by the live-or-bake work on `moga-baked`, its bench. A frame the playhead waits on (a seek, a clip's first frame, a frame blocked on in an export) is marked urgent in the reader's queue, and the worker that takes it calls `Decoder::urgent`, which for a MOG2 baked frame spreads its 8 chunks over the machine's threads (4K in about 6 ms on the Mac mini against 34 ms on one); frames read ahead in order stay one a worker, so steady playback does not oversubscribe.
 
+<a id="frame-cache"></a>
+**Whole frames kept in memory (#2094).** A stretch played once plays again at the film's rate: the Studio's native
+stage and `moga-play --frame-cache` draw each frame through `FrameCache` (`engine/src/frame_cache.rs`). A frame is
+found first by its place (the composition as it stands, the film frame, the view's size and where the frame sits in
+it), with nothing sampled, hashed or painted; the stage starts a new edit whenever the composition may draw something
+else (a load, a tune, solo and hide), which forgets places. Else it is found by its content (`content_key`: the frame
+laid out, serialized straight into XXH3-128 with numbers as their bits, the engine's version, the working space and the
+server's stamp for the project's files, `/api/baked-stamp`, fetched with each load; a different stamp lets every frame
+go). Hashing a frame through its `Debug` text, as the web bake's `frame_key` does, took 155 ms on 56,320 stars against
+30 ms to sample it on BEAR-PC, and made such a composition 3.5 times slower with the cache on; serialized it still
+took 65 ms there, against 46 ms to draw the whole frame, so playing keeps frames under their place alone
+(`place_key`) and only a paused frame is hashed for its content. A hold keeps its content key, so it is kept once;
+after an edit a frame it did not change is found again by its content. A frame found
+is copied into the view, texel for texel; one not found is painted into a texture of the view's size and format,
+copied into the view, and kept only when it was drawn whole (`painted_whole`: nothing missing, every clip at its own
+frame; every page at its time). Kept frames live on the GPU (no read back, so a hit costs one full-view copy) and are
+charged to the memory ledger as `later`, up to an eighth short of its budget (`HEADROOM`: readers count what the cache
+holds as room and take it before the cache gives it back, which took a full cache 56–64 MiB past 1 GiB). Each frame
+the cache gives back whatever the ledger holds past that (`give_way`), so the readers find their headroom again by the
+next draw: frames from before the latest edit first, then the one shown last, since a looping play shows next what it
+showed longest ago (giving back the least recently shown let each frame go just before it came round, and a film's
+second round found almost none of the first's). A frame that will not be kept (not whole, or no room) is drawn
+straight into the view: through the cache's texture, each miss of 16 tracks of 4K cost about 4 ms more. A frame shown from the cache in a real-time preview still tells its clips
+where the film is (`Painter::follow_clips`, no painting): otherwise a stretch shown from the cache left each reader
+where it began, and on 16 tracks of 4K every clip of the frame after it waited on a seek at once (300–460 frames drawn
+without their clips' own, BEAR-PC). An exact preview does not tell them, since it would wait for frames the cached
+frame already shows. Once full it keeps what it has
+rather than let a new frame push out an older one: a looping play longer than the cache otherwise let each frame go
+just before it came round again, and on 4K, where 1 GiB holds about 31 frames, the second round found none. Frames
+last shown before the latest edit, or of another view size, make room for new ones. Each reader sets three frames' room
+aside in the ledger once it knows a frame's size (`Ledger::set_aside`): the frame it waits on first and the two the
+last draws hold after it lets them go (`HELD_BY_DRAWS`, the largest part held past the budget on 16 tracks of 4K).
+The frame it waits on goes there, and
+every other frame, a coming cut's included, waits for room beside every reader's. Letting each reader take that
+frame, and a cut's pinned frames, past a full budget instead took 16 readers of 4K 4–30 % past it, more the slower
+they decoded, and 50–90 % with the cache on as a looping play came round. Kept frames are counted in the same ledger as decoded
+frames although a discrete GPU holds them in its own memory, until the GPU has a ledger of its own (#2104). Exports
+never make one. A full cache helps only the stretch it holds; longer stretches need the disk tier under
+`out/baked/engine/` (#2095).
+
 ## 4. Export: the engine draws, the platform's hardware encoder writes
 
 <a id="export"></a>

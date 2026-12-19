@@ -21,6 +21,11 @@
 //! frame drawn: the film frame due, the baked frame shown (an earlier one while reading catches up), sampling and
 //! encoding time on the CPU, and the moving average of a frame's decode.
 //!
+//! `--frame-cache` keeps whole frames drawn in memory and draws them again from there, as the Studio's preview does
+//! (moga_gpu::frame_cache): `plays` gives the frames a second of each play round the composition, `frameCache` its
+//! hits and misses. Frames drawn from it are not counted in `videoFresh` and the counts after it. Each draw samples the
+//! start of the film frame the clock is in, as the Studio's stage does, so a round draws the same frames as the last.
+//!
 //! `--hdr` presents the working colour space itself (engine/src/colour.rs Output::ExtendedLinear) on a 16-bit float
 //! surface, which the system maps to the display: EDR in extended linear sRGB on macOS, scRGB on Windows, Vulkan's
 //! extended linear sRGB elsewhere. Wide-gamut colours and HDR footage then show as they are, where the display can;
@@ -101,6 +106,10 @@ struct App {
     held: usize,
     /// whether the film shows any clip, so there is something to read ahead
     clips: bool,
+    /// whole frames kept and drawn again from memory (`--frame-cache`)
+    cache: Option<moga_gpu::frame_cache::FrameCache>,
+    /// when each play round the composition started, and the frames drawn before it
+    plays: Vec<(Instant, usize)>,
 }
 
 impl ApplicationHandler for App {
@@ -274,41 +283,76 @@ impl App {
         let at = self
             .playback
             .now(now - self.epoch, self.comp.duration, None);
-        let t = at.t;
+        // whole film frames, as the Studio's stage draws them: the same frame each round, so a kept one is found
+        let film = (at.t * self.comp.fps + 1e-6).floor();
+        let t = film / self.comp.fps;
         if let Some(last) = self.last.replace(now) {
             self.frame_ms.push((now - last).as_secs_f64() * 1e3);
-            if at.wrapped
-                && let Some(media) = &mut self.painter.media
-            {
-                media.restart();
+            if at.wrapped {
+                self.plays.push((now, self.frame_ms.len()));
+                if let Some(media) = &mut self.painter.media {
+                    media.restart();
+                }
             }
         }
-        let painter = &mut self.painter;
-        let mut frame = self.comp.frame_lay(t, &mut *painter);
-        // drawn at the window's size: the composition scaled to fit
-        let k = (r.config.width as f64 / frame.width).min(r.config.height as f64 / frame.height);
-        frame.items.insert(
-            0,
-            moga_gpu::scene::Item::Push {
-                streak: None,
-                blur: 0.0,
-                matrix: [k, 0.0, 0.0, k, 0.0, 0.0],
-                opacity: 1.0,
-                clip: None,
-                corners: None,
-                grade: None,
-                filter: None,
-                blend: Default::default(),
-                blend_space: None,
-                mask: None,
-                warp: None,
-                displace: None,
-            },
-        );
-        frame.items.push(moga_gpu::scene::Item::Pop);
-        frame.width = r.config.width as f64;
-        frame.height = r.config.height as f64;
-        let (prims, _) = self.painter.paint(&frame);
+        // a frame kept whole before is drawn from memory: found by its film frame (the window's size and the
+        // composition never change here), nothing is sampled, hashed or painted for it
+        let place = film as u64;
+        if let Some(c) = &mut self.cache {
+            c.give_way();
+        }
+        let by_place = self.cache.as_ref().is_some_and(|c| c.holds_place(place));
+        let (frame, key) = if by_place {
+            (None, None)
+        } else {
+            let painter = &mut self.painter;
+            let mut frame = self.comp.frame_lay(t, &mut *painter);
+            // drawn at the window's size: the composition scaled to fit
+            let k =
+                (r.config.width as f64 / frame.width).min(r.config.height as f64 / frame.height);
+            frame.items.insert(
+                0,
+                moga_gpu::scene::Item::Push {
+                    streak: None,
+                    blur: 0.0,
+                    matrix: [k, 0.0, 0.0, k, 0.0, 0.0],
+                    opacity: 1.0,
+                    clip: None,
+                    corners: None,
+                    grade: None,
+                    filter: None,
+                    blend: Default::default(),
+                    blend_space: None,
+                    mask: None,
+                    warp: None,
+                    displace: None,
+                },
+            );
+            frame.items.push(moga_gpu::scene::Item::Pop);
+            frame.width = r.config.width as f64;
+            frame.height = r.config.height as f64;
+            // playing: kept by place alone, nothing hashed (FrameCache::place_key)
+            let key = self.cache.as_ref().map(|c| c.place_key(place));
+            (Some(frame), key)
+        };
+        let cached = by_place
+            || self
+                .cache
+                .as_ref()
+                .zip(key)
+                .is_some_and(|(c, k)| c.holds(k));
+        let prims = match &frame {
+            Some(frame) if !cached => self.painter.paint(frame).0,
+            _ => moga_gpu::Prims::default(),
+        };
+        // shown from the cache in real time: the clips still follow the clock (Painter::follow_clips)
+        if cached && self.clips && self.painter.media.as_ref().is_some_and(|m| m.real_time()) {
+            let sampled = match frame {
+                Some(f) => f,
+                None => self.comp.frame_lay(t, &mut self.painter),
+            };
+            self.painter.follow_clips(&sampled);
+        }
         // A cold open and a seek can span more than one short shot. Keep sampling
         // the nearer cuts as well, so looking farther ahead never skips one.
         if self.clips && self.frame_ms.len() % 2 == 0 {
@@ -316,9 +360,9 @@ impl App {
         }
         let sample_ms = now.elapsed().as_secs_f64() * 1e3;
         self.cpu_ms.push(sample_ms);
-        let due = (t * self.comp.fps).floor() as usize;
+        let due = film as usize;
         // a film frame counts as on time when, at some draw while it was due, every clip drawn showed its own frame
-        if let Some(m) = &self.painter.media {
+        if let Some(m) = self.painter.media.as_ref().filter(|_| !cached) {
             let got = m.timeliness();
             for (n, c) in self
                 .clip_draws
@@ -375,7 +419,19 @@ impl App {
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
         let encode = Instant::now();
-        r.gpu.draw(&prims, &view);
+        match (&mut self.cache, key) {
+            (Some(cache), _) if by_place => {
+                cache.show_place(&mut r.gpu, place, &view);
+            }
+            (Some(cache), Some(key)) if cached => {
+                cache.show(&mut r.gpu, key, Some(place), &view);
+            }
+            (Some(cache), Some(key)) => {
+                let whole = moga_gpu::frame_cache::painted_whole(&self.painter, &prims);
+                cache.draw(&mut r.gpu, key, Some(place), &prims, whole, &view);
+            }
+            _ => r.gpu.draw(&prims, &view),
+        }
         // a film frame counts as fresh when, at some draw while it was due, every page was at its time
         if !prims.outside.is_empty() {
             let fresh = r.gpu.outside_stale + r.gpu.outside_behind == stale_before;
@@ -414,6 +470,21 @@ impl App {
         r.gpu.queue.present(texture);
         Ok(())
     }
+}
+
+/// Frames a second in each play round the composition (`--seconds` longer than the composition plays it again): the
+/// first plays everything live, the next draw what `--frame-cache` kept.
+fn plays_fps(plays: &[(Instant, usize)], start: Option<Instant>, frames: usize) -> Vec<f64> {
+    let Some(start) = start else {
+        return vec![];
+    };
+    let mut bounds = vec![(start, 0)];
+    bounds.extend_from_slice(plays);
+    bounds.push((Instant::now(), frames));
+    bounds
+        .windows(2)
+        .map(|w| (w[1].1 - w[0].1) as f64 / (w[1].0 - w[0].0).as_secs_f64().max(1e-9))
+        .collect()
 }
 
 /// Counts a film frame that was due as shown fresh (every page at its time at some draw) or stale, and each page's.
@@ -538,7 +609,7 @@ fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let (mut source, mut seconds, mut vsync, mut device_fonts) =
         (None::<String>, 10.0, false, true);
-    let (mut hdr, mut real_time) = (false, false);
+    let (mut hdr, mut real_time, mut frame_cache) = (false, false, false);
     let mut outside = None::<String>;
     let mut window_scale = 0.5;
     let (mut baked, mut width, mut height, mut fps, mut report) =
@@ -559,6 +630,7 @@ fn run() -> Result<(), String> {
             "--vsync" => vsync = true,
             "--hdr" => hdr = true,
             "--real-time" => real_time = true,
+            "--frame-cache" => frame_cache = true,
             "--outside" => outside = args.next(),
             "--window-scale" => window_scale = num(args.next(), &a)?,
             "--no-device-fonts" => device_fonts = false,
@@ -709,6 +781,9 @@ fn run() -> Result<(), String> {
             None => None,
         },
         held: 0,
+        cache: frame_cache
+            .then(|| moga_gpu::frame_cache::FrameCache::new(moga_gpu::memory::Ledger::shared())),
+        plays: vec![],
     };
     el.run_app(&mut app).map_err(|e| e.to_string())?;
     if let Some(e) = app.error {
@@ -755,6 +830,15 @@ fn run() -> Result<(), String> {
             "longestHoldMs": s.longest_hold_ms,
             "moves": { "1": s.moves[0], "2": s.moves[1], "3": s.moves[2], "4-7": s.moves[3], "8+": s.moves[4] },
         })),
+        "plays": plays_fps(&app.plays, app.start, app.frame_ms.len()),
+        "frameCache": app.cache.as_ref().map(|c| {
+            let s = c.stats();
+            serde_json::json!({
+                "hits": s.hits, "misses": s.misses, "kept": s.kept, "evicted": s.evicted,
+                "frames": s.frames, "bytes": s.bytes,
+                "hitShare": s.hits as f64 / (s.hits + s.misses).max(1) as f64,
+            })
+        }),
         "byPage": app.by_page.iter().map(|(k, v)| (k.clone(), serde_json::json!({ "fresh": v[0], "stale": v[1] }))).collect::<serde_json::Map<_, _>>(),
     });
     println!("{summary}");
