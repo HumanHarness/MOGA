@@ -214,9 +214,9 @@ export const reviewed = {
       'guard_example promote_example add_site ci layer_dependencies pack_layer rename_project project_settings',
       'set_cover e2ee_project unlink_codebase delete_token add_code convert_project put_asset delete_asset',
       'delete_lint_rule folder make_folder move_to_folder rename_folder remove_folder tag remove remove_example',
-      'delete_site delete_document transcribe transcript',
+      'delete_site delete_document',
     ].join(' '),
-    both: 'save_preset describe',
+    both: 'save_preset describe transcribe transcript',
   },
   save: {
     person: 'cloud_pull snapshot cloud_save cloud_sync cloud_open',
