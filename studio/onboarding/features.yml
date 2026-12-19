@@ -70,9 +70,14 @@ features:
     keywords: [对比, diff, 撤回]
   - id: chat-external-agent
     panel: chat
-    en: { title: 'Use your own agent', what: 'Copy the MCP prompt for Claude Code, Codex or another agent to work on this project.' }
-    zh: { title: '用自己的 Agent', what: '复制 MCP 提示词，让 Claude Code、Codex 等外部 Agent 来做这个工程。' }
-    controls: [chat-copy-mcp]
+    en:
+      {
+        title: 'Use your own agent',
+        what: 'Copy the MCP prompt for Claude Code, Codex or another agent to work on this project; once one waits for comments, keep the chat or show comments only.',
+      }
+    zh:
+      { title: '用自己的 Agent', what: '复制 MCP 提示词，让 Claude Code、Codex 等外部 Agent 来做这个工程；有外部 Agent 在等批注时，可以保留对话或只显示批注。' }
+    controls: [chat-copy-mcp, hub-switch-no, hub-switch-yes]
     keywords: [MCP, Claude Code, Codex]
   - id: chat-context
     panel: chat
@@ -185,9 +190,13 @@ features:
     keywords: [吸附, 对齐, 居中, snap, align, center]
   - id: preview-comment
     panel: preview
-    en: { title: 'Comment on the frame', what: 'Comment on what the preview shows and hand comments to the agent, built in or external.' }
-    zh: { title: '批注', what: '对预览画面留批注，并把批注交给内置或外部 Agent。' }
-    controls: [comment-frame, batch-tab, batch-to-chat, batch-send-all]
+    en:
+      {
+        title: 'Comment on the frame',
+        what: 'Comment on what the preview shows, reword a comment not handed yet, and hand comments to the agent, built in or external.',
+      }
+    zh: { title: '批注', what: '对预览画面留批注，改写还没交出去的批注，并把批注交给内置或外部 Agent。' }
+    controls: [comment-frame, batch-tab, batch-edit-*, batch-to-chat, batch-send-all]
     keywords: [反馈, feedback, 评论]
   - id: preview-history
     panel: preview
