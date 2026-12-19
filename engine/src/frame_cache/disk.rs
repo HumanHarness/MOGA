@@ -170,6 +170,7 @@ impl Disk {
         let writer = {
             let (store, in_flight, written) =
                 (store.clone(), in_flight.clone(), written_count.clone());
+            // sched: later via disk (the files go to the preview's bake budget, out/baked/engine/)
             std::thread::Builder::new()
                 .name("moga frame cache write".into())
                 .spawn(move || {
@@ -183,6 +184,7 @@ impl Disk {
                 })
                 .ok()
         };
+        // sched: ahead via ledger (what it reads is charged when the cache takes it in, FrameCache::tend)
         let _ = std::thread::Builder::new()
             .name("moga frame cache read".into())
             .spawn(move || {
