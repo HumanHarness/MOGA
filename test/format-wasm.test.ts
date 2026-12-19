@@ -43,6 +43,17 @@ test('every TSX file in the repo reads to the same tree and prints to the same b
   for (const f of files) same(fs.readFileSync(path.join(REPO, f), 'utf8'), f);
 });
 
+test('a text alone at the top of a file is kept, and one in a component is refused', () => {
+  const rect = '(<Rect id="r" w={1} />);';
+  const top = `// why\n'use client';\n// two\n"b"; // tail\nexport const meta = {};\nexport default ${rect}\n`;
+  same(top, 'at the top');
+  assert.match(printOf(treeOf(top)), /^\/\/ why\n'use client';\n\n\/\/ two\n"b";\n/);
+  for (const f of [`export default () => { 'use x'; return ${rect} };`, `export default function A() { 'use x'; return ${rect} }`]) {
+    same(f, f);
+    assert.throws(() => treeOf(f), /`const` lines/);
+  }
+});
+
 test('the same files broken in small ways give the same tree or the same error', () => {
   let seed = 7;
   const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
