@@ -16,6 +16,7 @@ use std::sync::mpsc::{Receiver, Sender, channel, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
+pub use super::DiskStats;
 use super::Place;
 
 /// Where frames are kept on disk, by name (`<32 hex digits>.rgba.z`). The Studio's stage keeps them through the
@@ -130,19 +131,6 @@ pub(crate) struct Loaded {
     pub edit: u128,
     pub size: (u32, u32, wgpu::TextureFormat),
     pub px: Option<Vec<u8>>,
-}
-
-/// What a disk tier has done since it was made.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DiskStats {
-    /// frames handed to the store
-    pub written: u64,
-    /// frames kept in memory only: [`IN_FLIGHT`] were on their way
-    pub skipped: u64,
-    /// frames read back whole
-    pub read: u64,
-    /// frames asked for that the store did not have, or had damaged
-    pub missed: u64,
 }
 
 pub(crate) struct Disk {

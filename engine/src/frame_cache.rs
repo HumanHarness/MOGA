@@ -32,6 +32,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+#[cfg(not(target_arch = "wasm32"))]
 pub mod disk;
 mod hash;
 
@@ -102,7 +103,20 @@ pub struct CacheStats {
     pub frames: usize,
     pub bytes: u64,
     /// what the disk tier has done ([`FrameCache::keep_on_disk`])
-    pub disk: disk::DiskStats,
+    pub disk: DiskStats,
+}
+
+/// What a frame cache's disk tier has done since it was made ([`FrameCache::keep_on_disk`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DiskStats {
+    /// frames handed to the store
+    pub written: u64,
+    /// frames kept in memory only: [`IN_FLIGHT`] were on their way
+    pub skipped: u64,
+    /// frames read back whole
+    pub read: u64,
+    /// frames asked for that the store did not have, or had damaged
+    pub missed: u64,
 }
 
 /// Film frames and content keys by place ([`Place::at`]).
@@ -126,6 +140,7 @@ pub struct FrameCache {
     copies: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     stats: CacheStats,
     /// where kept frames are also written, and read back from ([`FrameCache::keep_on_disk`])
+    #[cfg(not(target_arch = "wasm32"))]
     disk: Option<disk::Disk>,
 }
 
@@ -141,10 +156,12 @@ impl FrameCache {
             past: Vec::new(),
             copies: HashMap::new(),
             stats: CacheStats::default(),
+            #[cfg(not(target_arch = "wasm32"))]
             disk: None,
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// Writes every frame kept from now on to `store` as well, and reads frames back from it ([`FrameCache::want`]),
     /// named with `stamp`, the host's word for the project's files ([`disk`]). Called again with the same store, it
     /// only takes the new stamp.
@@ -155,6 +172,7 @@ impl FrameCache {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// Asks the disk tier for the frame at `place`, at the view's `size`, unless it is held in memory: it comes in
     /// at a later [`FrameCache::tend`]. A host playing asks for the frames it will show next.
     pub fn want(&mut self, place: Place, size: (u32, u32, wgpu::TextureFormat)) {
@@ -171,6 +189,7 @@ impl FrameCache {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// Takes in the frames read from disk since the last call, where there is room for them and the composition
     /// still stands as it did when they were asked for. A host calls it once a frame, before it shows one.
     pub fn tend(&mut self, gpu: &Renderer) {
@@ -219,6 +238,7 @@ impl FrameCache {
         CacheStats {
             frames: self.kept.len(),
             bytes: self.kept.values().map(|k| k.charge.bytes()).sum(),
+            #[cfg(not(target_arch = "wasm32"))]
             disk: self.disk.as_ref().map(|d| d.stats).unwrap_or_default(),
             ..self.stats
         }
@@ -336,6 +356,7 @@ impl FrameCache {
         self.stats.hits += 1;
         self.copy(gpu, &texture, view);
         // a frame kept while the disk tier had no room for its write is written the next time it is shown
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(d) = &mut self.disk {
             d.keep(gpu, key, &texture);
         }
@@ -424,6 +445,7 @@ impl FrameCache {
         if let Some(place) = place {
             self.places.insert(place.at, (place.film, key));
         }
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(d) = &mut self.disk {
             d.keep(gpu, key, &texture);
         }
