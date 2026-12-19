@@ -793,6 +793,14 @@ and **sync** (link / unlink: whether ripples and inserts move it). A drag down a
 deletes it: at once when empty, after asking (saying how many clips go with it) when not; a locked track and the last
 track cannot be deleted.
 
+A track composition has the layer timeline's tools too (issue 2168). A press on a track's name picks the track (shaded
+`secondary-container`; picking a clip lets it go). A track's height is small, medium or large (24, 32 or 64 px), from
+its menu or by dragging its header's bottom edge; it is a view setting kept on this device per composition and track,
+not in the project. A clip's right-click menu has split at the playhead, trim the head or tail to the playhead, copy,
+duplicate, rename, a label, hide or show, open its composition (a nested one), freeze, its sound entries, ripple delete
+and delete, each acting on that clip as the matching key does. Search keeps every track and dims the clips it does not
+find, as it dims hidden clips; a clip's source span shows only while its edge is dragged.
+
 ### 7.13 Keyframe rows
 
 <a id="keyframe-rows"></a>

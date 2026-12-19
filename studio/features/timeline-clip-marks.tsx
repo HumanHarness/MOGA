@@ -11,9 +11,9 @@ import { layerName } from './labels';
 import { labelOfClip } from './timeline-looks';
 import { ROW_GAP } from './timeline-folder';
 import { keyedOf, opened } from './timeline-rows';
+import { laneHeight } from './timeline-track-height';
 
-/** A row's lane's height (px). */
-export const LANE = 32;
+export { LANE } from './timeline-track-height';
 
 /** Its keyframes as small diamonds along a track's clip's foot (core/key-shape.ts keyMarks), moved with it while it is
  * dragged; those outside its window (a trimmed clip's) faded. None while its track shows its keyframe rows. */
@@ -35,7 +35,7 @@ export function ClipMarks(props: { clip: RowClip; row: TimelineRow; x: (t: numbe
           return (
             <View
               class={`absolute ${inside ? '' : 'opacity-40'}`}
-              style={{ left: props.x(at + (shift()?.by ?? 0)) - MARK / 2, top: LANE - ROW_GAP / 2 - MARK, width: MARK, height: MARK }}
+              style={{ left: props.x(at + (shift()?.by ?? 0)) - MARK / 2, top: laneHeight(props.row) - ROW_GAP / 2 - MARK, width: MARK, height: MARK }}
               testID={`timeline-clip-key-${c.element}-${i}`}
             >
               <Icon name={keyIcon(k.shape)} size={MARK} tone={picked() && inside ? 'background' : look().onTone} />

@@ -461,6 +461,17 @@ export async function tsxUsedIn(ctx: Context, rel: string): Promise<CompositionU
 const UNDRAWN = new Set(['Note', 'Section', 'Marker']);
 /** The layer row switches written as attributes, only when on. */
 const SWITCHES = ['off', 'solo', 'muted', 'locked'] as const;
+
+/** What a clip on a track carries of its element's own switches and colour: hidden alone (off), muted, whether it makes
+ * sound and its label, for its bar and its right-click menu (issue 2168). */
+function clipSwitches(l: TimelineRow['layer']) {
+  return {
+    ...(l?.off ? { off: true } : {}),
+    ...(l?.muted ? { muted: true } : {}),
+    ...(l?.sound ? { sound: true } : {}),
+    ...(l?.label ? { label: l.label } : {}),
+  };
+}
 /** Tags that play sound. */
 const HEARD = new Set(['Audio', 'Video']);
 
@@ -659,7 +670,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
           ...(on('sync') === false ? { sync: false } : {}),
           clips: rows
             .filter((r) => r.layer?.group === t.id)
-            .flatMap((r) => r.clips.map((clip) => ({ ...clip, ...clipKeys.get(r.id), ...(r.tsx ? { tsx: r.tsx } : {}) })))
+            .flatMap((r) => r.clips.map((clip) => ({ ...clip, ...clipSwitches(r.layer), ...clipKeys.get(r.id), ...(r.tsx ? { tsx: r.tsx } : {}) })))
             .sort((a, b) => a.start - b.start),
         };
       })
