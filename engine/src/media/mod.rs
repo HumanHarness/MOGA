@@ -1168,6 +1168,13 @@ impl Media {
         self.inputs.resolve(id)
     }
 
+    /// The config's conversion from the working space into `space` (without `ocio:`), for a layer's colour space
+    /// transform ([`inputs::Inputs::target`]).
+    pub(crate) fn cst_target(&mut self, space: &str) -> Option<Arc<moga_format::ocio::Program>> {
+        self.read_project_colours(false);
+        self.inputs.target(space)
+    }
+
     /// The config's input a picture's [`crate::colour::InputRef::program`] names.
     pub(crate) fn input(&self, program: u64) -> Option<&Arc<moga_format::ocio::Input>> {
         self.inputs.get(program)
@@ -2898,6 +2905,37 @@ mod tests {
         // and plays on from there
         m.next_frame();
         assert!(shown(&mut m, 201, 30.0) >= 200);
+    }
+
+    /// A play going round to the start finds the clip's opening cued and shows it, then plays on from there: the
+    /// reader asks for the frames after the opening, not for those after where the last round ended.
+    #[test]
+    fn a_clip_played_round_to_its_start_plays_on_past_its_opening() {
+        let (mut m, _) = counted(400, 2, Pace::Live);
+        m.set_real_time(true);
+        let reach = |m: &mut Media, k: i64| {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while m.still("c.mp4", k, 30.0).ok().map(|p| p.pixels[0]) != Some((k % 256) as u8) {
+                assert!(std::time::Instant::now() < until, "never reached {k}");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                m.next_frame();
+            }
+        };
+        // cued as a player cues its playhead: the opening is kept for the next round
+        m.preroll("c.mp4", 0, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        m.preroll("c.mp4", 0, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        for k in (0..20).chain(370..400) {
+            m.next_frame();
+            reach(&mut m, k);
+        }
+        // the round's end: the play starts again
+        m.restart();
+        for k in 0..30 {
+            m.next_frame();
+            reach(&mut m, k);
+        }
     }
 
     #[test]

@@ -92,6 +92,9 @@ pub struct Prims {
     /// the colour configuration's inputs its pictures are read through, each once (a [`colour::Source::input`]'s
     /// program names one), for the renderer to keep their programs
     pub inputs: Vec<Arc<moga_format::ocio::Input>>,
+    /// the configuration's conversions its colour space transforms end in, each once ([`LayerCst::target_program`]
+    /// names one), for the renderer to keep their programs
+    pub cst_targets: Vec<Arc<moga_format::ocio::Program>>,
     /// The colour look-up tables its grades use, each once ([`GradeOp::lut`] indexes it).
     pub luts: Vec<Arc<media::Cube>>,
     /// Its grades' levels-and-curve tables and gradient maps, [`tone::SAMPLES`] entries each ([`GradeOp::tone`] and
@@ -282,20 +285,26 @@ pub struct LayerLog {
 }
 
 /// A colour space transform on a placement (colour.md, "A colour space transform on a layer"): each end's transfer and
-/// primaries ids ([`colour::Source::ids`]; 0, 0 for the working space), and how much of it to mix in.
+/// primaries ids ([`colour::Source::ids`]; 0, 0 for the working space; -1, 0 for a space of the project's colour
+/// configuration), and how much of it to mix in.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LayerCst {
     pub source: [f32; 2],
     pub target: [f32; 2],
+    /// with a configuration's space as the target: the config's conversion into it from the working space
+    /// ([`Prims::cst_targets`], by [`ocio::Program::key`])
+    pub target_program: Option<u64>,
     pub strength: f32,
 }
 
 impl LayerCst {
-    /// A built-in end: the working space, or a camera Log space as code values. A configuration's space (`ocio:`) is
-    /// None until the GPU's OpenColorIO programs draw it.
+    /// An end: the working space, a camera Log space as code values, or a space of the configuration (`ocio:`).
     fn end(space: &str) -> Option<[f32; 2]> {
         if space == "working" {
             return Some([0., 0.]);
+        }
+        if space.starts_with(colour::CONFIG_SPACE) {
+            return Some([-1., 0.]);
         }
         colour::Source::interpret(space).map(|s| s.ids())
     }
@@ -304,13 +313,15 @@ impl LayerCst {
         Some(Self {
             source: Self::end(&cst.source)?,
             target: Self::end(&cst.target)?,
+            target_program: None,
             strength: cst.strength.clamp(0., 1.) as f32,
         })
     }
 
-    /// The source is a camera's code values: the Log node decodes the file as that camera, in place of its preset.
+    /// The source is a camera's code values, or a configuration's space: the Log node decodes the file in it, in
+    /// place of its preset.
     pub fn reads_codes(&self) -> bool {
-        self.source[0] >= 4.
+        self.source[0] >= 4. || self.source[0] < 0.
     }
 }
 
@@ -1303,9 +1314,25 @@ impl Painter {
                     // A transform at strength 0 (or switched off) leaves the layer as its Log node draws it.
                     let scene_cst = cst.as_ref().filter(|c| c.strength > 0.);
                     let mut cst = scene_cst.and_then(LayerCst::of);
-                    // A camera source is decoded by the Log node, from the decoder's own codes, as that camera: the
-                    // file's codes are decoded once, whatever its interpretation or preset says, and the transform
-                    // goes on from working light (colour.md, "A colour space transform on a layer").
+                    // A configuration's target converts with the config's own program; one the project's config
+                    // cannot give leaves the layer without its transform (set_project_colour refuses that config).
+                    if cst.is_some()
+                        && let Some(space) =
+                            scene_cst.and_then(|c| c.target.strip_prefix(colour::CONFIG_SPACE))
+                    {
+                        let program = self.media.as_mut().and_then(|m| m.cst_target(space));
+                        cst = cst.zip(program).map(|(mut c, p)| {
+                            let k = p.key();
+                            if !out.cst_targets.iter().any(|q| q.key() == k) {
+                                out.cst_targets.push(p);
+                            }
+                            c.target_program = Some(k);
+                            c
+                        });
+                    }
+                    // A camera source, or a configuration's space, is decoded by the Log node from the decoder's own
+                    // codes, as a preset naming it is: the file's codes are decoded once, whatever its
+                    // interpretation or preset says, and the transform goes on from working light (colour.md, "A colour space transform on a layer").
                     let decoded = scene::Log {
                         preset: scene_cst.map(|c| c.source.clone()),
                         strength: 1.,

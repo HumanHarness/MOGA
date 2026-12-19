@@ -183,3 +183,119 @@ fn a_space_the_config_lacks_draws_the_file_by_its_tags() {
     assert_eq!(drawn, plain, "an unknown space is the file's own colours");
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+/// The bytes drawn apart from `want` at most, in 255ths.
+fn apart(drawn: &[u8], want: &[u8]) -> u8 {
+    drawn
+        .iter()
+        .zip(want)
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap()
+}
+
+#[test]
+fn a_cst_target_in_a_config_space_draws_its_values_as_the_cpu_converts_them() {
+    // colour.md, "A colour space transform on a layer": the picture in working light, through the config's
+    // conversion from the working space into the target, and its values taken back as display values (a LUT's input)
+    let root = project("cst-target", None);
+    let c = config(&root);
+    let working = c.working("ACEScg").unwrap();
+    for (space, strength) in [
+        ("Camera Log", 1.0),
+        ("Film Log (table)", 1.0),
+        ("Graded Film", 1.0),
+        ("Camera Log", 0.5),
+    ] {
+        let to = c.processor("ACEScg", space).unwrap();
+        let (drawn, missing) = draw(
+            &root,
+            &film(&format!(
+                r#"<Image id="p" src="media/ramp.png" x={{32}} y={{4}} w={{64}} h={{8}} cstTarget="ocio:{space}" cstStrength={{{}}}/>"#,
+                strength * 100.0
+            )),
+        );
+        assert!(missing.is_empty(), "{missing:?}");
+        let mut worst = 0.0f64;
+        for y in 0..H {
+            for x in 0..W {
+                let light = value(x, y).map(|v| crate::colour::srgb_decode(v as f64));
+                let m = &working.from_engine;
+                let w: [f32; 3] = std::array::from_fn(|i| {
+                    (m[i][0] * light[0] + m[i][1] * light[1] + m[i][2] * light[2]) as f32
+                });
+                let codes = to.apply_rgb(w);
+                for ch in 0..3 {
+                    // the mix is of light: the untouched and converted pictures, both in BT.709 light here
+                    let shown = crate::colour::srgb_decode(codes[ch] as f64);
+                    let l = light[ch] * (1.0 - strength) + shown * strength;
+                    let want = srgb_encode(l.clamp(0.0, 1.0)) * 255.0;
+                    let got = drawn[((y * W + x) * 4) as usize + ch] as f64;
+                    worst = worst.max((got - want).abs());
+                }
+            }
+        }
+        eprintln!("cstTarget {space} at {strength}: within {worst:.2} of 255 of the CPU");
+        assert!(
+            worst <= 1.5,
+            "{space} at {strength}: the GPU is {worst:.2} of 255 from the CPU"
+        );
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_cst_source_in_a_config_space_decodes_the_file_once_as_a_preset_does() {
+    let root = project("cst-source", None);
+    let at = r#"src="media/ramp.png" x={32} y={4} w={64} h={8}"#;
+    let (preset, _) = draw(
+        &root,
+        &film(&format!(
+            r#"<Image id="p" {at} logPreset="ocio:Camera Log"/>"#
+        )),
+    );
+    let (source, missing) = draw(
+        &root,
+        &film(&format!(
+            r#"<Image id="p" {at} cstSource="ocio:Camera Log"/>"#
+        )),
+    );
+    assert!(missing.is_empty(), "{missing:?}");
+    assert_eq!(
+        apart(&source, &preset),
+        0,
+        "a config source is its preset's decoding"
+    );
+    assert!(worst(&root, &source, "Camera Log") <= 1.5);
+    // from a space and back into it: the file's own values, as display values, for a picture encoding that is not a
+    // camera's (a camera's light is rolled off in an SDR film before the transform, as camera Log is)
+    let (own, _) = draw(&root, &film(&format!(r#"<Image id="p" {at}/>"#)));
+    for space in ["Gamma 2.2", "sRGB Encoded"] {
+        let (back, _) = draw(
+            &root,
+            &film(&format!(
+                r#"<Image id="p" {at} cstSource="ocio:{space}" cstTarget="ocio:{space}"/>"#
+            )),
+        );
+        let off = apart(&back, &own);
+        eprintln!("{space} and back: {off} of 255 from the file's own colours");
+        assert!(off <= 1, "{space} and back is {off} of 255 from the file");
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_cst_target_the_config_lacks_draws_the_layer_without_its_transform() {
+    let root = project("cst-missing", None);
+    let at = r#"src="media/ramp.png" x={32} y={4} w={64} h={8}"#;
+    let (own, _) = draw(&root, &film(&format!(r#"<Image id="p" {at}/>"#)));
+    let (lacking, missing) = draw(
+        &root,
+        &film(&format!(
+            r#"<Image id="p" {at} cstTarget="ocio:Not In This Config"/>"#
+        )),
+    );
+    assert!(missing.is_empty(), "{missing:?}");
+    assert_eq!(lacking, own);
+    std::fs::remove_dir_all(&root).unwrap();
+}

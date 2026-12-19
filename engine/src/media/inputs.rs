@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 #[cfg(not(target_arch = "wasm32"))]
 use moga_format::ocio::Bundle;
-use moga_format::ocio::{Config, Input};
+use moga_format::ocio::{Config, Input, Program};
 
 use crate::colour::{CONFIG_SPACE, InputRef, Source};
 
@@ -28,6 +28,9 @@ pub(crate) struct Inputs {
     resolved: HashMap<String, Option<Arc<Input>>>,
     /// what a [`InputRef::program`] names, for the renderer
     by_key: HashMap<u64, Arc<Input>>,
+    /// each space a layer's colour space transform ends in, as written after `ocio:`: the config's conversion from
+    /// the working space to it, resolved once per config
+    targets: HashMap<String, Option<Arc<Program>>>,
 }
 
 impl Inputs {
@@ -37,6 +40,7 @@ impl Inputs {
         self.config = config.map(|(c, w)| (Arc::new(c), w));
         self.resolved.clear();
         self.by_key.clear();
+        self.targets.clear();
     }
 
     /// The config read now, and its working space.
@@ -129,6 +133,36 @@ impl Inputs {
             }),
             ..Source::SRGB
         })
+    }
+
+    /// The config's conversion from the working space to `space` (a name, alias or role, without `ocio:`), for a
+    /// layer's colour space transform that ends there (colour.md, "A colour space transform on a layer"). None when
+    /// there is no config or it cannot convert into that space (said once): the layer draws without its transform,
+    /// as `set_project_colour` refuses such a config before it is chosen.
+    pub(crate) fn target(&mut self, space: &str) -> Option<Arc<Program>> {
+        if let Some(p) = self.targets.get(space) {
+            return p.clone();
+        }
+        let got = match &self.config {
+            None => {
+                eprintln!(
+                    "moga-gpu: {CONFIG_SPACE}{space}: the project has no colour configuration, so the layer is drawn without its transform"
+                );
+                None
+            }
+            Some((c, working)) => match c.processor(working, space) {
+                Ok(p) => Some(Arc::new(p.program())),
+                Err(e) => {
+                    eprintln!(
+                        "moga-gpu: {CONFIG_SPACE}{space}: {}; the layer is drawn without its transform",
+                        e.message
+                    );
+                    None
+                }
+            },
+        };
+        self.targets.insert(space.to_owned(), got.clone());
+        got
     }
 
     /// The input a [`InputRef::program`] names, while the config that made it is the one read.

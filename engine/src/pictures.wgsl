@@ -31,15 +31,17 @@ fn picture_to_working(rgb: vec3<f32>, src: vec2<f32>) -> vec3<f32> {
 }
 
 // A placement's colour space transform (colour.md, "A colour space transform on a layer"), on the picture as it reaches
-// it in working light (a camera source has been decoded into it by the Log node). A camera target's codes come back
-// as display values, as a LUT takes them. The
-// untouched and the converted picture are mixed in linear working light, never as codes.
+// it in working light (a camera source, or a configuration's space, has been decoded into it by the Log node). The
+// target (ends.zw): the working space; a camera's gamut and curve (its transfer id, 4 and up); or, ends.z under 0, a
+// space of the project's colour configuration, whose program from the working space starts at texel -ends.z - 1.
+// A target's values come back as display values, as a LUT takes them. The untouched and the converted picture are
+// mixed in linear working light, never as codes.
 fn layer_cst(w: vec3<f32>, ends: vec4<f32>, strength: f32) -> vec3<f32> {
-  // a camera source was decoded by the Log node already (lib.rs), so the source here is always working light
-  let lin = w;
-  var conv = lin;
-  if (ends.z > 3.5) {
-    let gamut = bt709_to_gamut(u32(ends.w + 0.5)) * out_of_working(lin);
+  var conv = w;
+  if (ends.z < -0.5) {
+    conv = into_working(to_linear(ocio_run(w, u32(-ends.z - 0.5))));
+  } else if (ends.z > 3.5) {
+    let gamut = bt709_to_gamut(u32(ends.w + 0.5)) * out_of_working(w);
     conv = into_working(to_linear(camera_encode(gamut, u32(ends.z + 0.5))));
   }
   return mix(w, conv, strength);
