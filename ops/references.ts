@@ -15,6 +15,7 @@ import { ffmpeg, runFfmpeg } from './ffmpeg.ts';
 import { logLook, probeMedia, readAhead } from './media-read.ts';
 import { colourAt } from './media-ids.ts';
 import { fpsLabel, nearestFrame, rateArg } from '../core/rate.ts';
+import { ladderOf, type FileLadder } from '../core/clip-stills.ts';
 
 type Region = { x: number; y: number; w: number; h: number };
 
@@ -471,6 +472,24 @@ export async function proxyProbe(f: string, cache: string, signal: AbortSignal, 
     decodable: decodable(s),
     keyframes: original ? undefined : packets.filter((p) => p.flags.startsWith('K')).map((p) => seconds(p.pts - start)),
   };
+}
+/** A video's key frames from its container's index alone (no frame decoded), for the timeline's stills
+ * (core/clip-stills.ts): each key frame's time in seconds from its first frame, its length, its picture's size, and
+ * its frame rate when every frame is a key frame (an intra-only file). Shares the probe cache with stills and proxies. */
+export async function keyFramesAsync(dir: string, src: string): Promise<{ ladder: FileLadder; width: number; height: number }> {
+  const { s, packets } = await probedAsync(referenceFile(dir, src), clipProbe(dir, src));
+  if (!s || !packets.length) throw new Error(`${src} has no video frames`);
+  const { units, endUnits, tb } = timesOf(s, packets);
+  const seconds = (u: number) => (u * tb.num) / tb.den;
+  const start = Math.round((Number(s.start_time || 0) * tb.den) / tb.num);
+  const times = packets.map((p) => seconds(p.pts - start));
+  const keyed = packets.map((p) => p.flags.startsWith('K'));
+  const duration = seconds(endUnits);
+  const fps = units.length > 1 ? (units.length - 1) / Math.max(1e-6, seconds(units.at(-1)! - units[0]!)) : undefined;
+  const [w, h] = (s.sample_aspect_ratio ?? '1:1').split(':').map(Number);
+  const turned = Math.abs(s.side_data_list?.find((d) => d.rotation)?.rotation ?? 0) % 180 === 90;
+  const width = Math.round(s.width * (w! / h! || 1));
+  return { ladder: ladderOf(times, keyed, duration, fps), width: turned ? s.height : width, height: turned ? width : s.height };
 }
 /** The probe cache of a clip at `src` (its packets, kept beside its stills). */
 export const clipProbe = (dir: string, src: string) => `${clipFolder(dir, src)}.probe.json`;

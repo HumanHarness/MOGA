@@ -467,6 +467,15 @@ function holdsOf(el: TsxEl, at: number, clip: { start: number; end: number }, le
   return from < clip.end - 1e-6 ? [{ start: +from.toFixed(6), end: clip.end }] : [];
 }
 
+/** Which second of its file a video shows at its start, and its speed (RowClip.plays): none when its time is an
+ * expression or a keyframed value. */
+function playsOf(el: TsxEl): { from: number; speed: number } | undefined {
+  if (el.tag !== 'Video' || el.attrs.time !== undefined) return;
+  const speed = numberOf(el, 'speed') ?? 1;
+  const offset = numberOf(el, 'offset') ?? 0;
+  return speed === null || offset === null ? undefined : { from: offset, speed };
+}
+
 /** The files the videos at and under `el` play, as their rows read their lengths. */
 function clipFiles(dir: string, el: TsxEl): string[] {
   const src = el.tag === 'Video' && el.attrs.src ? valueOf(el.attrs.src) : null;
@@ -518,7 +527,8 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       const span = { start, end: Math.max(start, end) };
       // a video has a time of its own (format 2.0): its file starts where its row does
       const holds = holdsOf(el, start, span, () => (file ? fileLength(path.resolve(ctx.project.dir, file)) : undefined));
-      const clip = { element: id, ...(file ? { src: file } : {}), type, ...span, ...(holds.length ? { holds } : {}) };
+      const plays = file ? playsOf(el) : undefined;
+      const clip = { element: id, ...(file ? { src: file } : {}), type, ...span, ...(holds.length ? { holds } : {}), ...(plays ? { plays } : {}) };
       const kids = el.children.filter((k) => !UNDRAWN.has(k.tag));
       const filmed = canSwitchDepth(el);
       const follows = layerRef(el.attrs.parent);

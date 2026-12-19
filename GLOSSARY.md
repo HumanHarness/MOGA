@@ -461,6 +461,10 @@ _Avoid_: property row, sub-row, channel
 The chip in a layer's timeline row header that counts how many of its values have keyframes; pressed, it opens only those values' keyframe rows (After Effects' U).
 _Avoid_: badge, keyframe count
 
+**Clip stills** (片段缩略帧):
+The stills drawn along a video clip's bar on the timeline, one per slot about as wide as a still at the lane's height, flat colour until they come. Each slot shows a time of its file's ladder: a key frame of the file (a frame its decoder makes alone, not an animation's keyframe) near a point of a grid that doubles per zoom level, else that point, so a zoom or a scroll shows stills already made ([decision](docs/decisions/timeline.md#stills)). Made in the background as `later` work and kept in `out/strips/`.
+_Avoid_: thumbnails, filmstrip, poster frames
+
 ### Motion and look
 
 **Working colour space**:
