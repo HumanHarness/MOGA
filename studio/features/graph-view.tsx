@@ -29,10 +29,11 @@ import { COMP, cutLine, drag, gestureNow, graphSaid, Surface, viewCtl, ZOOM_MAX,
 import { addNote, aboutLines, boxAt, noteLink, NoteView, notePicked } from './graph-note';
 import { crossed, cutWires, fitView, graphHere, graphTool, nearView, relayout, toggleCut, viewRect, type GraphHere } from './graph-tools';
 import { FRAME_HEAD, FrameView, frameDrafts, framePicked } from './graph-frame';
-import { Button, IconButton } from '../ui/button';
+import { Button, Hint, IconButton } from '../ui/button';
 import { dragCursor } from '../ui/cursors';
 import { Icon } from '../ui/icon';
 import { boxIcon, iconTone, TYPE_LABEL } from './node-look';
+import { inWords, outWords, PortDot } from './graph-ports';
 import { RightMenu } from '../ui/menu';
 import { staggered } from '../ui/stagger';
 import { linkAsk, movedTo, newId, unlinkAsk, type Target } from './graph-gesture';
@@ -47,12 +48,10 @@ import {
   HEAD_H,
   layerGraph,
   placesFor,
-  listStep,
   portAt,
   ROW_H,
   type Box,
   type LayerGraph,
-  type PortType,
   type Wire,
 } from './graph-model';
 import { cancelPlace, commitPlace, graphHeld, graphHeldMany, holdPlace, placeDraft, unplaced } from './held-graph';
@@ -71,8 +70,6 @@ const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)'
 /** Where a box goes while it is being made: its size, a tonal block (ui/skeleton.tsx's colour). */
 const COMING = 'absolute rounded-(--radius-sm) bg-surface-container-highest';
 
-/** Each type's colour, on its ports and its wires (the mock-up's: Path teal, Vector amber, Pixel green, Points pink). */
-const DOT = 12;
 /** How big an output's dot is to a hand: bigger than drawn, so it is easy to take. */
 const DOT_HIT = 22;
 
@@ -721,6 +718,7 @@ function NodeBox(props: {
             class="rounded-(--radius-full)"
             style={{ width: DOT_HIT, height: DOT_HIT, cursor: 'crosshair' }}
             accessibilityLabel={tr('graph.link_from', { node: b().id })}
+            tooltip={<Hint>{outWords(b().out ?? null)}</Hint>}
             testID={`graph-link-from-${b().id}`}
           />
         </RightMenu>
@@ -731,7 +729,14 @@ function NodeBox(props: {
           const many = () => p().refs.length > 1;
           return (
             <>
-              <PortDot type={p().type} side="in" y={y()} tall={many() ? p().refs.length : 1} id={`graph-in-${b().id}-${p().name}`} />
+              <PortDot
+                type={p().type}
+                side="in"
+                y={y()}
+                tall={many() ? p().refs.length : 1}
+                id={`graph-in-${b().id}-${p().name}`}
+                hint={inWords(p().name, p().type)}
+              />
               <View
                 class="absolute flex-row items-center gap-(--space-2) px-(--space-3)"
                 style={{ left: 0, top: y() - ROW_H / 2, width: BOX_W, height: ROW_H, pointerEvents: 'none' }}
@@ -771,29 +776,3 @@ function NodeBox(props: {
 
 /** A node's state, said after its name; Draw and Output have none. */
 const stateWord = (s: Box['state']) => (s ? ` ${tr(`preview.tsx_state.${s}`)}` : '');
-
-/** A port: its colour and its shape both say its type (Path a circle, Vector a diamond, Pixel a square, Points a
- * pill), so a type reads without colour too. A port that takes a list is as tall as the wires it takes. */
-function PortDot(props: { type: PortType | null; side: 'in' | 'out'; y: number; id: string; tall?: number }) {
-  const bg = () => (props.type ? `bg-label-${TYPE_LABEL[props.type]}` : 'bg-muted-foreground');
-  const t = () => props.type;
-  const h = () => (props.tall && props.tall > 1 ? Math.min(ROW_H - 4, DOT + (props.tall - 1) * listStep(props.tall)) : t() === 'Points' ? DOT - 4 : DOT);
-  const w = () => (t() === 'Points' ? DOT + 4 : t() === 'Vector' ? DOT - 2 : DOT);
-  const round = () =>
-    t() === 'Path' || t() === 'Points' || (props.tall ?? 1) > 1 ? 'rounded-(--radius-full)' : t() === 'Pixel' ? 'rounded-(--radius-xs)' : '';
-  return (
-    <View
-      class={`absolute ${round()} ${bg()}`}
-      style={{
-        left: (props.side === 'in' ? 0 : BOX_W) - w() / 2,
-        top: props.y - h() / 2,
-        width: w(),
-        height: h(),
-        pointerEvents: 'none',
-        transform: t() === 'Vector' && (props.tall ?? 1) <= 1 ? [{ rotate: '45deg' }] : [],
-      }}
-      accessibilityLabel={props.type ?? ''}
-      testID={props.id}
-    />
-  );
-}
