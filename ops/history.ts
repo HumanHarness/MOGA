@@ -148,6 +148,7 @@ export function record(
     superseded?: Commit['superseded'];
   },
   base?: Record<string, string>,
+  wrote?: Map<string, Wrote>,
 ): Commit | null {
   let last = head(p);
   // the start's bodies were stored before the operation ran (around): their folder, and history's that names it (made
@@ -174,11 +175,18 @@ export function record(
   for (const [h, b] of bodies) putObject(p, h, b);
   // the files and the bodies this commit names are on the disk before it is (the bodies may have been stored before
   // the operation replaced its files, around: their folder is flushed here, once)
-  // a file added may be in folders made for it: each up to the project's is flushed too
+  // a file added may be in folders made for it: each up to the project's is flushed too. A file holding a body this
+  // operation wrote was flushed as its temporary file before the rename (ops/write-atomic.ts): only the folder that
+  // names it is, as a second fsync of the same bytes costs a FlushFileBuffers on Windows for nothing
+  const durable = (ch: Change) => !!ch.after && !!wrote?.get(ch.path)?.bodies.has(ch.after);
   flushFiles(
     p.dir,
-    changes.map((ch) => ch.path),
-    [path.join(dirOf(p), 'objects'), ...changes.filter((ch) => !ch.before).flatMap((ch) => foldersAbove(p.dir, ch.path))],
+    changes.filter((ch) => !durable(ch)).map((ch) => ch.path),
+    [
+      path.join(dirOf(p), 'objects'),
+      ...changes.filter(durable).map((ch) => path.dirname(path.join(p.dir, ch.path))),
+      ...changes.filter((ch) => !ch.before).flatMap((ch) => foldersAbove(p.dir, ch.path)),
+    ],
   );
   return write(p, { id: newId(), parent: last?.id ?? null, at: new Date().toISOString(), ...c, changes, tree });
 }
@@ -384,7 +392,7 @@ export async function around<T>(
       throw e;
     }
     try {
-      record(p, c, base.tree);
+      record(p, c, base.tree, wrote);
     } catch (e) {
       // the files are in place but their commit is not: an operation that answers an error leaves nothing changed
       undo(e);

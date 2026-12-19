@@ -239,7 +239,8 @@ test('a full disk while the new body is written leaves no temporary file behind'
 for (const [name, fault] of [
   ['history stores the body', { call: 'writeSync', match: String.raw`history/objects/.*\.tmp$`, action: 'ENOSPC', keep: 0.3 }],
   ['history flushes the body', { call: 'fsyncSync', match: String.raw`history/objects/.*\.tmp$`, action: 'EIO' }],
-  ['the file is flushed before the commit', { call: 'fsyncSync', match: String.raw`compositions/c\.tsx$`, action: 'EIO' }],
+  ['the file is flushed before the rename', { call: 'fsyncSync', match: TMP, action: 'EIO' }],
+  ['its folder is flushed before the commit', { call: 'fsyncSync', match: 'compositions$', action: 'EIO' }],
   ['the commit is appended', { call: 'appendFileSync', match: 'commits\\.jsonl$', action: 'ENOSPC', keep: 0.5 }],
   ['the commit is flushed', { call: 'fdatasyncSync', match: 'commits\\.jsonl$', action: 'EIO' }],
 ] as const)
@@ -458,10 +459,11 @@ test('a TSX file sync writes again in its canonical bytes is written beside it a
 
 // ---- a power cut, approximated: every write a commit names reaches the disk before the commit does
 
-test('a power cut after a change answered: the file, its folder and the body are flushed before the commit', { timeout: 120_000 }, () => {
+test('a power cut after a change answered: the file, its folder and the body are flushed before the commit, the file once', { timeout: 120_000 }, () => {
   // A power cut drops what was never fsync'd. The commit is flushed (fdatasync) before the change is answered; before
   // it, the file the change renamed in, the folder that names it, and history's store must be on the disk too, or the
-  // commit names a body the folder does not have (formal/sync/CrashWrite.tla CommitOnDisk).
+  // commit names a body the folder does not have (formal/sync/CrashWrite.tla CommitOnDisk). The file's body was
+  // flushed as its temporary file before the rename, and is not flushed again (FlushFileBuffers is slow on Windows).
   const dir = setup();
   const trace = path.join(dir, '..', path.basename(dir) + '-trace.txt');
   const answer = child(['run', dir, 'set_tsx_attr', writeInput(dir, SET_B)], { MOGA_FAULT_TRACE: trace }).out as Answer;
@@ -470,13 +472,14 @@ test('a power cut after a change answered: the file, its folder and the body are
   const at = (re: RegExp) => calls.findIndex((l) => re.test(l));
   const commit = at(/^appendFileSync .*commits\.jsonl$/);
   const store = at(/^fsyncSync .*history\/objects\/.*\.tmp$/);
+  const temp = at(/^fsyncSync .*compositions\/c\.tsx\..*\.tmp$/);
   const rename = at(/^renameSync .*compositions\/c\.tsx\..*\.tmp$/);
-  const file = at(/^fsyncSync .*compositions\/c\.tsx$/);
   const folder = at(/^fsyncSync .*compositions$/);
   const objects = at(/^fsyncSync .*history\/objects$/);
-  assert.ok(store >= 0 && rename >= 0 && file >= 0 && folder >= 0 && objects >= 0 && commit >= 0, calls.join('\n'));
+  assert.ok(store >= 0 && temp >= 0 && rename >= 0 && folder >= 0 && objects >= 0 && commit >= 0, calls.join('\n'));
   assert.ok(store < rename, 'the body is in history before the file is replaced');
-  assert.ok(rename < file && file < commit && folder < commit && objects < commit, 'flushed before the commit');
+  assert.ok(temp < rename && rename < folder && folder < commit && objects < commit, 'flushed before the commit');
+  assert.equal(at(/^fsyncSync .*compositions\/c\.tsx$/), -1, 'the file is not flushed again after its rename');
 });
 
 test("a project's first change: the bodies it starts from are in history's folder on the disk before the start commit", { timeout: 120_000 }, () => {
