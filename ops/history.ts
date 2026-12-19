@@ -9,7 +9,6 @@ import { thisDevice, type Device } from './device.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type { Author, Change, Commit } from '../core/history.ts';
 export type { Author, Change, Commit } from '../core/history.ts';
@@ -34,6 +33,8 @@ import { signalWrite } from './write-signal.ts';
 import { beforeReplace, writeFileAtomic } from './write-atomic.ts';
 import { flushFiles, syncFolder, writeDurable } from './history-flush.ts';
 import { keeps, pagePath, sweepTemps, tracked } from './history-files.ts';
+import { breakIfLeft, lockTiming, newOwner, ownerOf } from './history-lock.ts';
+export { lockTiming } from './history-lock.ts';
 export { tracked } from './history-files.ts';
 
 /** A file's JSON as it is read today: a composition written before version 2 (scenes) as elements and compositions. */
@@ -235,10 +236,6 @@ function dropTornTail(file: string) {
 // ---- one change at a time: conversations run their operations in processes of their own (each its MCP server), and
 // a change reads the files, edits them and records the commit; two at once would each write over the other's
 const holding = new AsyncLocalStorage<string>();
-/** How often a held lock says it is still held, and how long without that before a waiter takes it as left behind (its
- * process ended). A change may take longer than the second (a site opened, a package fetched): only a lock that stopped
- * beating is broken, never one whose change is still going; and one whose process is still running only after hardMs. */
-export const lockTiming = { beatMs: 5_000, staleMs: 30_000, hardMs: 10 * 60_000 };
 /** Runs fn while no other process (or call) changes this project: a lock directory beside the history, taken by
  * mkdir (atomic), waited for, and broken when left behind (no beat for lockTiming.staleMs). A call inside one already holding it
  * runs. */
@@ -262,7 +259,7 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
   const dir = path.join(projectDir, 'history');
   const lock = path.join(dir, 'lock');
   fs.mkdirSync(dir, { recursive: true });
-  const me: Owner = { pid: process.pid, token: crypto.randomBytes(6).toString('hex'), host: hostName(), machine: machineId() };
+  const me = newOwner();
   for (let k = 0; ; k++) {
     try {
       fs.mkdirSync(lock);
@@ -296,81 +293,6 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
     if (ownerOf(lock)?.token === me.token) fs.rmSync(lock, { recursive: true, force: true });
     // every change ends here, whichever process made it: live sync looks at the files now (ops/write-signal.ts)
     signalWrite(projectDir);
-  }
-}
-/** Who holds a lock: its process, the computer it runs on (a project in a shared folder is locked from several), and a
- * token of that one hold. The computer is its MOGA home's lasting random id (ops/device.ts): a host name is shared by
- * WSL and the Windows it runs in, by cloned machines and by two Macs both called "MacBook-Pro" on one shared folder,
- * whose pids mean nothing to each other. Its name is kept for an older MOGA, which wrote a host and no machine, or
- * neither. */
-type Owner = { pid: number; token: string; host?: string; machine?: string };
-/** This MOGA home's id; empty where there is none. */
-function machineId(): string {
-  try {
-    return thisDevice().id;
-  } catch {
-    return '';
-  }
-}
-/** This computer's name; empty where there is none (the browser). */
-function hostName(): string {
-  try {
-    return os.hostname();
-  } catch {
-    return '';
-  }
-}
-function ownerOf(lock: string): Owner | null {
-  try {
-    return JSON.parse(fs.readFileSync(path.join(lock, 'owner'), 'utf8')) as Owner;
-  } catch {
-    // none yet (made a moment ago, or by an older MOGA), or released
-    return null;
-  }
-}
-/** Whether a process on this computer is still running; unknown (the browser has no processes) counts as running. */
-function running(pid: number): boolean {
-  if (typeof process.kill !== 'function' || !pid) return true;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
-/** Breaks a lock left behind: at once when its process, on this computer, is not running; with no beat for staleMs
- * when it named no computer and its process is gone; or with no beat for hardMs whatever (a process that stopped
- * answering, or one of another computer's syncing the folder, whose pid means nothing here). A process that is still
- * running but whose beat stalled (a long synchronous step, a long GC pause) keeps its lock until hardMs. The lock is renamed aside before it
- * is removed, so of two waiters that both found it left only one breaks it, and one that lost the race finds a new
- * holder's lock and puts it back. */
-function breakIfLeft(lock: string) {
-  try {
-    const idle = Date.now() - fs.statSync(lock).mtimeMs;
-    const owner = ownerOf(lock);
-    // a process of this computer that is no longer running holds nothing: its lock is taken once it has missed two
-    // beats, not after staleMs (#2046). Another computer's (a shared folder), or one that named no computer, is judged
-    // by its beat alone. The missed beats guard a machine copied with its MOGA home (a cloned VM), whose id is this
-    // one's: a lock still beating is never taken on its pid.
-    const here = owner?.machine ? owner.machine === machineId() : !!owner?.host && owner.host === hostName();
-    const gone = here && idle > 2 * lockTiming.beatMs && owner!.pid !== process.pid && !running(owner!.pid);
-    if (!gone && idle <= lockTiming.staleMs) return;
-    const elsewhere = owner?.machine ? !here : !!owner?.host && owner.host !== hostName();
-    if (!gone && idle <= lockTiming.hardMs && owner && (elsewhere || (owner.pid !== process.pid && running(owner.pid)))) return;
-    const aside = `${lock}.left-${crypto.randomBytes(4).toString('hex')}`;
-    fs.renameSync(lock, aside);
-    if (ownerOf(aside)?.token !== owner?.token) {
-      // taken anew between the look and the rename: give it back
-      try {
-        fs.renameSync(aside, lock);
-        return;
-      } catch {
-        // a third has taken the place; that one's holder lost nothing it can still use
-      }
-    }
-    fs.rmSync(aside, { recursive: true, force: true });
-  } catch {
-    // released meanwhile, or another waiter broke it first
   }
 }
 
