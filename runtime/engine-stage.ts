@@ -170,6 +170,17 @@ const drawnAt = async (seconds: number) =>
 /** The message's own time (`t`, or `t` to `to`, a note's stretch), else the frame shown. */
 const timesOf = (m: Msg) => (typeof m.t !== 'number' ? [t] : typeof m.to === 'number' && m.to > m.t ? [m.t, m.to] : [m.t]);
 
+// The stage page's window contract (runtime/protocol.ts) that the Studio's heavy check drives (scripts/ui-heavy.ts):
+// a frame drawn exactly, the frames painted while playing, and the elements the frame shown drew.
+const tally = { frames: 0 };
+Object.assign(window, {
+  renderFrameIndex: async (n: number) => {
+    t = secondsOf(n, rate);
+    if (ready) await draw(ready);
+  },
+  MOGA: { tally, drawn: async () => (await drawnAt(t)).map((d) => d.element) },
+});
+
 /** What the engine says unasked: each frame playing drew, then the end; and a clip or picture this browser cannot
  * decode (`unplayable`, drawn without it), which the Studio tells the user of. */
 let reported = 0;
@@ -183,6 +194,7 @@ function onPlay(e: PlayEvent) {
     return reply({ type: 'ended' });
   }
   t = secondsOf(e.frame, rate);
+  tally.frames++;
   if (e.decodedSamples !== undefined && performance.now() - reported >= 1000) {
     reported = performance.now();
     reply({ type: 'perf', t, frames: e.frame, painted: 0, still: 0, layers: 0, decodedSamples: e.decodedSamples, decodeLate: e.decodeLate });
@@ -195,6 +207,9 @@ async function boot(): Promise<EngineClient> {
   engine ??= openEngine(canvas, onPlay, {
     // A sandboxed Studio frame has an opaque origin and cannot start a module worker.
     page: window.origin === 'null' || new URLSearchParams(location.search).has('page'),
+    // where there is no MOGA to ask (the web version), there is no page server either: this browser draws the <Html>
+    // pages itself, with HTML-in-Canvas, or says it cannot
+    ...(served() ? {} : { pages: 'canvas' as const }),
   }).then((e) => (ready = e));
   engine.catch(() => (engine = null));
   return engine;

@@ -1,5 +1,4 @@
-import { folderFiles } from '../ops/packages.ts';
-import { exampleHash, nodeHost } from '../engine/convert-host.ts';
+import { exampleHashes, nodeHost } from '../engine/convert-host.ts';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -87,18 +86,7 @@ function prebuiltComponents(): Plugin {
         for (const k of keys) builds[k] = now;
       }
       // Only hashes travel to the tab. A downloaded package cannot vouch for its own equivalence to an original.
-      const examples: Record<string, string> = {};
-      for (const pack of fs.readdirSync(path.join(repo, 'engine/library'))) {
-        const folder = path.join(repo, 'examples', pack, 'components');
-        if (!fs.existsSync(folder)) continue;
-        for (const tag of fs.readdirSync(folder)) {
-          const original = path.join(folder, tag);
-          if (!fs.statSync(original).isDirectory() || !fs.existsSync(path.join(repo, 'engine/library', pack, tag + '.tsx'))) continue;
-          const files = folderFiles(original);
-          for (const f of Object.keys(files)) this.addWatchFile(path.join(original, f));
-          examples[pack + '/' + tag] = exampleHash(files);
-        }
-      }
+      const examples = exampleHashes(repo, (file) => this.addWatchFile(file));
       this.addWatchFile(path.join(repo, 'runtime/component-host.ts'));
       return `export const examples = ${JSON.stringify(examples)}; export const host = ${JSON.stringify(nodeHost(repo, repo).hostJs())}; export default ${JSON.stringify(builds)};`;
     },

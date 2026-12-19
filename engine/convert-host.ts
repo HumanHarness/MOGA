@@ -7,6 +7,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { contentHash, sha } from '../ops/package-format.ts';
 import { checkSource, componentFiles, moduleCode } from '../ops/components.ts';
+import { folderFiles } from '../ops/packages.ts';
 import type { ConvertHost } from './convert-core.ts';
 
 /** runtime/component-host.ts bundled for a page, once a process. */
@@ -27,6 +28,27 @@ export function useComponentHost(source: string, examples: Record<string, string
 
 export function exampleHash(files: Record<string, Uint8Array>) {
   return contentHash(Object.fromEntries(Object.entries(files).map(([name, bytes]) => [name, sha(bytes)])));
+}
+
+/** The hash of each of MOGA's example components (`<pack>/<tag>`), which the tab is built with: there the converter
+ * knows a project's copy as MOGA's own by its hash (`matchesExample`), as this computer knows it by comparing it with
+ * the example (engine/convert-core.ts isOfficial). Every example's components: the ones drawn from engine/library, and
+ * the ones translated to native elements (the sample's m3e-*, the components pack's expressive-shape, the motion
+ * pack's subtitle-track). `read` hears each file read. */
+export function exampleHashes(repo: string, read?: (file: string) => void): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const pack of fs.readdirSync(path.join(repo, 'examples'))) {
+    const folder = path.join(repo, 'examples', pack, 'components');
+    if (!fs.existsSync(folder)) continue;
+    for (const tag of fs.readdirSync(folder)) {
+      const original = path.join(folder, tag);
+      if (!fs.statSync(original).isDirectory()) continue;
+      const files = folderFiles(original);
+      if (read) for (const f of Object.keys(files)) read(path.join(original, f));
+      out[pack + '/' + tag] = exampleHash(files);
+    }
+  }
+  return out;
 }
 
 export function nodeHost(dir: string, repo: string, examples = references): ConvertHost {
