@@ -149,7 +149,11 @@ export function record(
   base?: Record<string, string>,
 ): Commit | null {
   let last = head(p);
-  if (!last && base)
+  // the start's bodies were stored before the operation ran (around): their folder, and history's that names it (made
+  // for this first change), reach the disk before the commit that names them
+  if (!last && base) {
+    syncFolder(path.join(dirOf(p), 'objects'));
+    syncFolder(dirOf(p));
     last = write(p, {
       id: newId(),
       parent: null,
@@ -160,6 +164,7 @@ export function record(
       changes: [],
       tree: base,
     });
+  }
   const { tree, bodies } = treeNow(p);
   const changes = diffTrees(last?.tree ?? {}, tree);
   if (!changes.length && !c.snapshot && !c.superseded?.length) return null;

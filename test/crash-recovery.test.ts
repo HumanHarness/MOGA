@@ -455,3 +455,26 @@ test('a power cut after a change answered: the file, its folder and the body are
   assert.ok(store < rename, 'the body is in history before the file is replaced');
   assert.ok(rename < file && file < commit && folder < commit && objects < commit, 'flushed before the commit');
 });
+
+test("a project's first change: the bodies it starts from are in history's folder on the disk before the start commit", { timeout: 120_000 }, () => {
+  // around stores the start's bodies before the operation runs, and record writes the start commit first: their folder
+  // must be flushed before that line names them
+  const dir = tmpProject();
+  fs.rmSync(path.join(dir, 'history'), { recursive: true, force: true });
+  const trace = path.join(dir, '..', path.basename(dir) + '-trace.txt');
+  const answer = child(['run', dir, 'put_composition', writeInput(dir, { name: 'c', tsx: SOURCE })], { MOGA_FAULT_TRACE: trace }).out as Answer;
+  assert.ok(answer.ok, answer.error);
+  const calls = fs.readFileSync(trace, 'utf8').trim().split('\n');
+  const start = calls.findIndex((l) => /^appendFileSync .*commits\.jsonl$/.test(l));
+  const objects = calls.findIndex((l) => /^fsyncSync .*history\/objects$/.test(l));
+  assert.ok(start >= 0 && objects >= 0, calls.join('\n'));
+  assert.ok(objects < start, 'the start bodies are flushed before the start commit');
+  assert.deepEqual(
+    fs
+      .readFileSync(path.join(dir, 'history', 'commits.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l).op),
+    ['start', 'put_composition'],
+  );
+});
