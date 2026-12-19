@@ -34,7 +34,7 @@ export function openLease(id: string, dir: string): Lease {
   const s = standing(id, project);
   if (s?.why) throw refusal(id, undefined, 'extension/incompatible');
   if (!s?.grant || !s.runs) throw refusal(id, undefined, 'extension/denied', 'The extension is not enabled in this project.');
-  const lease = new Lease(id, project, s.runs.hash, s.grant.id, s.grant.operations);
+  const lease = new Lease(id, project, s.runs.hash, s.grant.id, s.grant.operations, s.grant.network);
   open.add(lease);
   lease.signal.addEventListener('abort', () => open.delete(lease), { once: true });
   return lease;
@@ -48,6 +48,12 @@ const carried: Store | undefined = (() => {
   const m = (globalThis as { process?: { getBuiltinModule?(m: string): any } }).process?.getBuiltinModule?.('node:async_hooks');
   return m?.AsyncLocalStorage ? new m.AsyncLocalStorage() : undefined;
 })();
+
+/** Refuses a lease that no longer holds: for what an extension asks that is no operation (ops/panel/fetch.ts). */
+export function holds(lease: Lease) {
+  const no = ended(lease);
+  if (no) throw refusal(lease.extension, undefined, no);
+}
 
 /** Whether this call is an extension's. */
 export const forExtension = (ctx: Context): boolean => ctx.extension !== undefined || carried?.getStore() !== undefined;
