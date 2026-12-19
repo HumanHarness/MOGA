@@ -540,6 +540,39 @@ test('invitations older than the longest an invitation stays open end the read: 
   assert.equal((await own(`/v1/orgs/${org}/invitations`, { body: { email: 'new@example.com' } })).status, 201);
 });
 
+test('the invitation read asks for newest first, whatever order WorkOS gives a list that names none', async (t) => {
+  const own = await person('user_order');
+  const org = (await own('/v1/orgs', { body: { name: 'Ordered' } })).body.id as string;
+  await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 5 });
+  const old = new Date(Date.now() - 40 * 86_400_000);
+  for (let i = 0; i < 150; i++) fake.invite(`gone${i}@example.com`, org, old).state = 'expired';
+  fake.invite('open@example.com', org);
+  fake.order('asc');
+  t.after(() => fake.order('desc'));
+  const seen = (await own(`/v1/orgs/${org}`)).body;
+  assert.deepEqual(
+    seen.invitations.map((i: any) => i.email),
+    ['open@example.com'],
+    'oldest first, the read would stop on the first page of old ones',
+  );
+  assert.ok(fake.calls.findLast((c) => c.kind === 'invitations')!.order === 'desc');
+});
+
+test('a checkout refused for WorkOS: 503 only when it is down or unreachable, any other refusal as everywhere else', async (t) => {
+  const own = await person('user_paying');
+  const org = (await own('/v1/orgs', { body: { name: 'Paying' } })).body.id as string;
+  t.after(() => fake.down(0));
+  fake.down(502);
+  assert.equal((await own(`/v1/orgs/${org}/checkout`, { body: { seats: 1 } })).status, 503);
+  fake.down(401);
+  assert.equal((await own(`/v1/orgs/${org}/checkout`, { body: { seats: 1 } })).status, 500, "the Hub's key refused: not an outage");
+  fake.down(0);
+  const api = env.WORKOS_API;
+  t.after(() => (env.WORKOS_API = api));
+  env.WORKOS_API = 'http://127.0.0.1:1';
+  assert.equal((await own(`/v1/orgs/${org}/checkout`, { body: { seats: 1 } })).status, 503, 'unreachable');
+});
+
 // ---- the seeded run -------------------------------------------------------------------------------------------------
 
 /** A copy of a project of one organization on a socket, as a room keeps it. */

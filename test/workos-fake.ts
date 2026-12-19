@@ -1,5 +1,5 @@
-// A stand-in for WorkOS's API that pages its lists as WorkOS does (limit up to 100, default 10, newest first, the next
-// page from list_metadata.after), and lets a test hold, fail or change things between one page and the next. What it
+// A stand-in for WorkOS's API that pages its lists as WorkOS does (limit up to 100, default 10, `order` desc (newest
+// first, WorkOS's default) or asc, the next page from list_metadata.after), and lets a test hold, fail or change things between one page and the next. What it
 // leaves out of the real service: rate limits, the `before` cursor and every field the Hub does not read.
 import http from 'node:http';
 
@@ -23,6 +23,8 @@ export type ListCall = {
   kind: 'memberships' | 'invitations' | 'sessions';
   page: number;
   after: string | null;
+  /** the order it asked for, if any */
+  order: string | null;
   path: string;
 };
 /** Before a page is read and before it is sent: wait, answer with a status (an outage), or go on. */
@@ -37,6 +39,7 @@ export async function fakeWorkos(key = 'sk_test') {
   let n = 0;
   let hold: Hold = () => undefined;
   let down = 0;
+  let order: 'asc' | 'desc' = 'desc';
   const id = (p: string) => `${p}_${String(++n).padStart(6, '0')}`;
   const seq = (x: string) => Number(x.slice(x.lastIndexOf('_') + 1));
 
@@ -48,15 +51,18 @@ export async function fakeWorkos(key = 'sk_test') {
       kind,
       page: after && before ? before.page + 1 : 0,
       after,
+      order: u.searchParams.get('order'),
       path,
     };
     calls.push(call);
     const early = await hold(call, 'read');
     if (early) return send(res, { message: 'unavailable' }, early);
     const limit = Math.min(100, Math.max(1, Number(u.searchParams.get('limit') ?? 10)));
-    // newest first; a cursor is the last id of the page before, so one removed since still marks where to go on
-    const sorted = all().sort((a, b) => seq(b.id) - seq(a.id));
-    const from = after ? sorted.filter((x) => seq(x.id) < seq(after)) : sorted;
+    // newest first unless asked otherwise; a cursor is the last id of the page before, so one removed since still marks
+    // where to go on
+    const asc = (u.searchParams.get('order') ?? order) === 'asc';
+    const sorted = all().sort((a, b) => (asc ? seq(a.id) - seq(b.id) : seq(b.id) - seq(a.id)));
+    const from = after ? sorted.filter((x) => (asc ? seq(x.id) > seq(after) : seq(x.id) < seq(after))) : sorted;
     const data = from.slice(0, limit);
     const more = from.length > limit;
     const late = await hold(call, 'send');
@@ -196,6 +202,10 @@ export async function fakeWorkos(key = 'sk_test') {
     session: (user: string) => sessions.push({ id: id('session'), user_id: user, status: 'active' }),
     hold: (h: Hold) => {
       hold = h;
+    },
+    /** The order of a list that names none (WorkOS's is desc): a test changes it to show a read that relies on it. */
+    order: (o: 'asc' | 'desc') => {
+      order = o;
     },
     /** Every call answers this status (0: up again). */
     down: (status: number) => {

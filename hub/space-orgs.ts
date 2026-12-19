@@ -29,10 +29,12 @@ export type OrgsAsk =
   /** an organization: make or change its profile (set), and read it with its members */
   | { op: 'org'; set?: Partial<OrgProfile> }
   /** an organization's member: omit role to check, give a role to change the one they have (ok: whether they were
-   * there; membership: the one it changed) or null to remove. add: put them on the roster with that role (a new
-   * organization's owner). join: a read of WorkOS adds a membership it found, as a member, unless the Hub removed that
-   * membership; one that is new for a person already here starts them again as a member;
-   * ended: on a removal, the WorkOS memberships the Hub ended with it */
+   * there; membership: the one it changed) or null to remove (ok: removed or not there). A change or a removal of its
+   * owner is refused (ok false, owner true): an admin's ask read the roster before a hand-on may have made them the
+   * owner. add: put them on the roster with that role (a new organization's owner). join: a read of WorkOS adds a
+   * membership it found, as a member, unless the Hub removed that membership; one that is new for a person already
+   * here starts them again as a member; ended: on a removal, the WorkOS memberships the Hub ends with it; deleting: the
+   * organization is being deleted, so its owner's row goes too */
   | {
       op: 'member';
       user: string;
@@ -41,6 +43,7 @@ export type OrgsAsk =
       add?: boolean;
       join?: boolean;
       ended?: string[];
+      deleting?: boolean;
     }
   /** an organization handed on by its owner (from) to someone on its roster (to), in one transaction: their row
    * becomes the owner's, the owner's an admin's, and the profile names them, so no failure part way leaves it with two
@@ -83,6 +86,8 @@ export type OrgsAnswer = {
   staff?: boolean;
   /** begin's number for the read */
   ticket?: number;
+  /** member: refused because they are the organization's owner */
+  owner?: boolean;
   /** hand: the former owner and their membership, null when nobody's row changed */
   was?: { user: string; membership: string | null } | null;
 };
@@ -201,6 +206,13 @@ export class OrgRecords {
     });
   }
 
+  /** Whether this person is the organization's owner: its profile names them, or their row says so. */
+  private owns(user: string): boolean {
+    return (
+      this.json<OrgProfile | null>('org', null)?.owner === user || this.sql.all(`SELECT 1 FROM members WHERE user = ? AND role = 'owner'`, user).length > 0
+    );
+  }
+
   answer(a: OrgsAsk): OrgsAnswer {
     if (a.op === 'orgs') return this.orgs(a);
     if (a.op === 'hand') return this.hand(a.from, a.to);
@@ -231,12 +243,18 @@ export class OrgRecords {
       );
       return this.org();
     }
-    if (a.role === null) {
-      const was = this.sql.all(`DELETE FROM members WHERE user = ? RETURNING membership`, a.user)[0]?.membership;
-      const ended = [...(typeof was === 'string' ? [was] : []), ...(a.ended ?? [])];
-      if (ended.length)
-        this.setMeta('gone_memberships', JSON.stringify([...new Set([...this.json<string[]>('gone_memberships', []), ...ended])].slice(-GONE_KEPT)));
-    } else if (a.add)
+    if (a.role === null)
+      return this.sql.tx(() => {
+        // its owner, by the profile or the roster, leaves only with the organization: the Hub's own memberships are
+        // ended at WorkOS after this answers, so a refusal here ends none
+        if (!a.deleting && this.owns(a.user)) return { ok: false, owner: true };
+        const was = this.sql.all(`DELETE FROM members WHERE user = ? RETURNING membership`, a.user)[0]?.membership;
+        const ended = [...(typeof was === 'string' ? [was] : []), ...(a.ended ?? [])];
+        if (ended.length)
+          this.setMeta('gone_memberships', JSON.stringify([...new Set([...this.json<string[]>('gone_memberships', []), ...ended])].slice(-GONE_KEPT)));
+        return { ...this.org(), ok: true };
+      });
+    if (a.add)
       this.sql.all(
         `INSERT INTO members (user, role, membership) VALUES (?, ?, ?) ON CONFLICT (user) DO UPDATE SET role = excluded.role, membership = coalesce(excluded.membership, membership)`,
         a.user,
@@ -245,9 +263,13 @@ export class OrgRecords {
       );
     else {
       // a role change of someone on the roster, never a new row: one removed since it was asked for stays removed
-      // (an upsert made them a member with no membership, holding a seat and keeping the role past a new invitation)
-      const changed = this.sql.all(`UPDATE members SET role = ? WHERE user = ? RETURNING membership`, a.role, a.user)[0];
-      return { ...this.org(), ok: !!changed, membership: changed ? ((changed.membership as string | null) ?? null) : null };
+      // (an upsert made them a member with no membership, holding a seat and keeping the role past a new invitation).
+      // Never of its owner: handing on is its own step (hand)
+      return this.sql.tx(() => {
+        if (this.owns(a.user)) return { ok: false, owner: true };
+        const changed = this.sql.all(`UPDATE members SET role = ? WHERE user = ? RETURNING membership`, a.role, a.user)[0];
+        return { ...this.org(), ok: !!changed, membership: changed ? ((changed.membership as string | null) ?? null) : null };
+      });
     }
     return this.org();
   }
