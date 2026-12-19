@@ -17,9 +17,9 @@ import { parseTsx } from '../ops/tsx-parse.ts';
 import { printTree } from '../core/tsx-tree.ts';
 import { migrateTree } from '../core/tsx-migrate.ts';
 import { comp } from './tsx-migrate.test.ts';
+import { engineBinary } from '../ops/engine-render.ts';
 
-const REPO = path.resolve(import.meta.dirname, '..');
-const now = process.env.MOGA_GPU ?? path.join(REPO, 'engine/target/release/moga-gpu');
+const now = engineBinary();
 const old = process.env.MOGA_1 ?? '';
 const then = process.env.MOGA_GPU_1 ?? path.join(old, 'engine/target/release/moga-gpu');
 const skip = !fs.existsSync(now) ? `no ${now}` : !old || !fs.existsSync(then) ? 'MOGA_1 names no checkout of format 1.0 with its engine built' : false;

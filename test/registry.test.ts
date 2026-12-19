@@ -344,7 +344,7 @@ test('motioncn, the CLI the Hub serves, searches, shows, adds and exports tokens
   fs.writeFileSync(path.join(dir, 'components.json'), JSON.stringify({ aliases: { components: '@/components' } }));
   fs.mkdirSync(path.join(dir, 'src'));
   const added = await cli('add', 'moga/title-card', '--remotion');
-  assert.match(added, /into src\/components: title-card, player-remotion, player, player-react/);
+  assert.match(added, /into src[\\/]components: title-card, player-remotion, player, player-react/);
   assert.match(added, /npm i remotion react/);
   for (const f of ['moga/title-card/index.ts', 'moga/title-card/component.ts', 'moga/player.js', 'moga/theme.js', 'moga/react.js', 'moga/remotion.js'])
     assert.ok(fs.existsSync(path.join(dir, 'src/components', f)), f);

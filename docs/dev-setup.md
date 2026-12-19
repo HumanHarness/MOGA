@@ -17,7 +17,7 @@ It builds NSH at the pinned revision (`node scripts/setup-nsh.ts --link`) and in
 
 It also installs `wasm-bindgen-cli` at the version `engine/Cargo.lock` names: `pnpm install` builds the TSX format's Wasm (`engine/format/dist`, `scripts/format-wasm.ts`) with it and Rust, since Git does not carry that generated file.
 
-On Windows, in PowerShell: `irm https://huacnlee.github.io/cargo/install.ps1 | iex` for Cargo, `cargo install wasm-bindgen-cli --version <engine/Cargo.lock's> --locked`, then `node scripts/setup-nsh.ts`, and put the folder it prints on `PATH`.
+On Windows, in PowerShell: `irm https://huacnlee.github.io/cargo/install.ps1 | iex` for Cargo, `cargo install wasm-bindgen-cli --version <engine/Cargo.lock's> --locked`, then `node scripts/setup-nsh.ts --link`, and put `%USERPROFILE%\.cache\moga-nsh\current` on `PATH` before any other `nsh` (once: a moved pin only needs the command again).
 
 ## Staying on the latest
 

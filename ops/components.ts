@@ -160,7 +160,8 @@ export function contentKey(dir: string): string {
       const f = path.join(d, n);
       if (fs.statSync(f).isDirectory()) walk(f);
       else
-        h.update(`${path.relative(dir, f)}\n`)
+        // the same key on every system: Windows parts folders with a backslash
+        h.update(`${path.relative(dir, f).replaceAll(path.sep, '/')}\n`)
           .update(fs.readFileSync(f))
           .update('\n');
     }
@@ -230,7 +231,7 @@ export function moduleCode(projectDir: string, tag: string): string {
     const first = errors?.[0];
     if (!first) throw e;
     const where = first.location
-      ? `${path.relative(projectDir, path.resolve(projectDir, first.location.file))}:${first.location.line}:${first.location.column + 1} `
+      ? `${path.relative(projectDir, path.resolve(projectDir, first.location.file)).split(path.sep).join('/')}:${first.location.line}:${first.location.column + 1} `
       : '';
     throw new Error(`${tag}: does not build: ${where}${first.text}${errors.length > 1 ? ` (and ${errors.length - 1} more)` : ''}`);
   }

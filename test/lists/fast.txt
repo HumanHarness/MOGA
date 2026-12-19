@@ -202,6 +202,7 @@ test/layer-cst.test.ts
 test/layer-log.test.ts
 test/layer-package.test.ts
 test/ledger.test.ts
+test/let-go.test.ts
 test/library-sort.test.ts
 test/library.test.ts
 test/limits.test.ts
