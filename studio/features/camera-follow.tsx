@@ -2,11 +2,11 @@
 // beside it, or none (its own place). Picking writes move_camera { follow } at the playhead, one change: the place it had
 // (a baked path too) is parked whole and the camera starts centred on the layer at life size; 无 brings the place back.
 // While it follows, its spring is two numbers by feel (bounce and how long it lags), each written once when the hand
-// lets go, and its x, y, z rows below are its offset from the layer. The engine works the path out every frame
+// lets go (the stage draws the spring held meanwhile, held-follow.ts), and its x, y, z rows below are its offset from the layer. The engine works the path out every frame
 // (engine/format/src/format/follow.rs), so nothing here bakes or tunes a frame.
 import { Text, View, signal } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { followable, followOf, SPRING } from '../../core/camera-follow.ts';
+import { followable, followOf, SPRING, type Spring } from '../../core/camera-follow.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { op } from '../api';
 import { here, scopedComputed } from '../scope';
@@ -15,6 +15,7 @@ import { IconButton } from '../ui/button';
 import { NumberField } from '../ui/scrub';
 import { Picker } from '../ui/select';
 import { errorWords } from './error-words';
+import { dropFollow, holdFollow, type FollowHold } from './held-follow';
 import { pickLayer } from './feedback';
 import { pickTsx } from './tsx-picked';
 import { tsxState } from './tsx-open';
@@ -43,29 +44,33 @@ export function CameraFollow(props: { node: TsxEl }) {
     pickLayer('', id);
     pickTsx({ kind: 'layer', layer: id });
   };
-  // a number by feel, drawn as it is dragged and written once when it is let go
-  const feel = (key: 'bounce' | 'duration', label: string, min: number, max: number, step: number) => {
-    const draft = signal<number | null>(null);
-    return (
-      <View class="flex-row items-center gap-(--space-1)">
-        <Text class={SMALL + ' text-muted-foreground'}>{label}</Text>
-        <NumberField
-          value={draft() ?? spring()[key]}
-          min={min}
-          max={max}
-          step={step}
-          decimals={2}
-          onChange={(n) => draft.set(n)}
-          onEnd={(n) => {
-            draft.set(null);
-            if (follow().on && n !== spring()[key]) write({ on: follow().on, [key]: n });
-          }}
-          label={label}
-          testID={`camera-follow-${key}-${props.node.id}`}
-        />
-      </View>
-    );
-  };
+  // the spring shown while a number is held; the stage draws it too (held-follow.ts) and it is written once let go
+  const draft = signal<Spring | null>(null);
+  const shown = () => draft() ?? spring();
+  const hold = (): FollowHold => ({
+    composition: composition(),
+    camera: props.node.id,
+    on: follow().on ?? '',
+    at: +Math.max(0, playhead()).toFixed(4),
+    spring,
+    show: (s) => draft.set(s),
+  });
+  const feel = (key: 'bounce' | 'duration', label: string, min: number, max: number, step: number) => (
+    <View class="flex-row items-center gap-(--space-1)">
+      <Text class={SMALL + ' text-muted-foreground'}>{label}</Text>
+      <NumberField
+        value={shown()[key]}
+        min={min}
+        max={max}
+        step={step}
+        decimals={2}
+        onChange={(n) => void holdFollow(hold(), { ...shown(), [key]: n })}
+        onEnd={() => void dropFollow(hold())}
+        label={label}
+        testID={`camera-follow-${key}-${props.node.id}`}
+      />
+    </View>
+  );
   return (
     <View class="ml-(--space-4) gap-(--space-1) py-(--space-1)" testID={'camera-follow-' + props.node.id}>
       <View class="flex-row flex-wrap items-center gap-(--space-2)">
