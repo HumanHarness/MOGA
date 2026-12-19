@@ -76,10 +76,10 @@ test('a mention of a code file carries the file; one of a codebase, its token fi
     ],
   };
   const words = ctx.chats.compose(chat, m);
-  assert.match(words, /<mention kind="code" codebase="tobs-web" path="[^"]+\/src\/components\/Button.tsx" role="component"\/>/);
-  assert.match(words, /<mention kind="codebase" name="tobs-web"[^>]*>\n {2}<tokens path="[^"]+\/src\/theme\/tokens.ts"\/>/);
+  assert.match(words, /<mention kind="code" codebase="tobs-web" path="[^"]+[\\/]src[\\/]components[\\/]Button.tsx" role="component"\/>/);
+  assert.match(words, /<mention kind="codebase" name="tobs-web"[^>]*>\n {2}<tokens path="[^"]+[\\/]src[\\/]theme[\\/]tokens.ts"\/>/);
   const folder = ctx.chats.compose(chat, { ...m, refs: [{ kind: 'code' as const, id: 'tobs-web/src/components' }] });
-  assert.match(folder, /<mention kind="code-folder" codebase="tobs-web" path="[^"]+\/src\/components"\/>/);
+  assert.match(folder, /<mention kind="code-folder" codebase="tobs-web" path="[^"]+[\\/]src[\\/]components"\/>/);
   assert.match(ctx.chats.system(chat), /product's own source is linked \(tobs-web at /);
 });
 
@@ -140,7 +140,7 @@ test('a website kept for its look: named by its host, listed, @-mentioned with i
     refs: [{ kind: 'site', id: 'tobs-dev' }],
   });
   assert.match(words, /<mention kind="site" name="tobs-dev" url="https:\/\/tobs.dev\/" title="Tobs">/);
-  assert.match(words, /<picture theme="light" path="[^"]+sites\/tobs-dev\/light.png" src="\/sites\/tobs-dev\/light.png" w="1440" h="900"\/>/);
+  assert.match(words, /<picture theme="light" path="[^"]+sites[\\/]tobs-dev[\\/]light.png" src="\/sites\/tobs-dev\/light.png" w="1440" h="900"\/>/);
   assert.match(words, /<section src="\/sites\/tobs-dev\/section-1.png" y="900" w="1440" h="600" heading="持久身份">每个 Bot 有自己的名字<\/section>/);
   // a site @-mentioned with no skill asks for its promo
   assert.match(words, /^<skill name="site-promo">/);

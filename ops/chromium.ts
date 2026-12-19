@@ -84,6 +84,22 @@ export async function launchChromium(options?: LaunchOptions): Promise<Browser> 
   }
 }
 
+const ending = new Set<Promise<void>>();
+/** How many browsers may still be ending while work goes on; past it, letting one more go waits for one to end. */
+export const ENDING = 4;
+/** Tells a browser to end without waiting until its process is gone. Its pictures are taken by then, and on Windows the
+ * system can take long to end a Chromium: 0.2 to 40 s on BEAR-PC, against 6 ms for a node process, however it is ended
+ * (asked, or killed) and whatever its flags. Every render waited for that: a film of 12 small frames, drawn in a
+ * second, took 35. Playwright kills one that has not ended in 30 s, and every one left when this process ends. */
+export async function letGo(b: Pick<Browser, 'close'>): Promise<void> {
+  const end: Promise<void> = b
+    .close()
+    .catch(() => {})
+    .finally(() => ending.delete(end));
+  ending.add(end);
+  if (ending.size > ENDING) await Promise.race(ending);
+}
+
 /** The first Chromium that draws HTML into a canvas (on by default), which an adjustment element's grade needs. */
 export const HTML_IN_CANVAS = 157;
 /** The browser, unless the composition has an adjustment element and the browser is too old to grade it: its frames

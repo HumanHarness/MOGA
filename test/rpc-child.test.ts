@@ -61,6 +61,9 @@ test('a process that cannot start fails its requests instead of throwing', async
 // A fake `codex`: a shell script that runs `script` with this node. Not `#!<node>` on the script itself: a node whose
 // path has a space in it (or is too long for a #! line) cannot be named there, the exec fails, and the PATH search
 // goes on to the person's real codex, which answers.
+// Windows starts no shell script by a program's name, so there these three are left out: what they hold (a child that
+// ends or never answers) is the same code on every system, and the tests above run it there.
+const fakes = { timeout: 10_000, skip: process.platform === 'win32' && 'the fake codex is a shell script' };
 const sh = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 function fakeCodex(script: string) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-codex-'));
@@ -82,12 +85,12 @@ const onPath = async <T>(dir: string, run: () => Promise<T>) => {
   }
 };
 
-test("Codex's model list fails, rather than waiting for ever, when codex ends before it answers", { timeout: 10_000 }, async () => {
+test("Codex's model list fails, rather than waiting for ever, when codex ends before it answers", fakes, async () => {
   const dir = fakeCodex(`process.exit(1)`);
   await onPath(dir, () => assert.rejects(ENGINES.codex.catalog!(), /Codex ended/));
 });
 
-test('a Codex turn fails when codex ends mid-turn with no request waiting', { timeout: 10_000 }, async () => {
+test('a Codex turn fails when codex ends mid-turn with no request waiting', fakes, async () => {
   // answers initialize, thread/start and turn/start, then ends before turn/completed
   const dir = fakeCodex(`
 const say=(m)=>process.stdout.write(JSON.stringify(m)+'\\n');
@@ -104,7 +107,7 @@ else say({id:m.id,result:{}})});`);
   );
 });
 
-test('a Codex that never answers its first request fails the turn in time', { timeout: 10_000 }, async () => {
+test('a Codex that never answers its first request fails the turn in time', fakes, async () => {
   const dir = fakeCodex(`process.stdin.resume()`);
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-turn-'));
   const was = ANSWER.ms;
@@ -127,7 +130,12 @@ test('a request made after the stop is not sent', async () => {
   const stop = new AbortController();
   stop.abort();
   await assert.rejects(rpc.request('late', {}, { signal: stop.signal }), /stopped/);
-  await assert.rejects(rpc.request('ping', {}, { ms: 200 }), /did not answer ping/);
+  // the child has started once it says what it heard, however long that takes on a busy computer
+  const ping = new AbortController();
+  const asked = assert.rejects(rpc.request('ping', {}, { ms: 0, signal: ping.signal }), /stopped/);
+  while (!sent.length) await new Promise((r) => setTimeout(r, 10));
+  ping.abort();
+  await asked;
   assert.deepEqual(sent, ['ping']);
   rpc.close();
 });

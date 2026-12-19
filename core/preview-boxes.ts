@@ -2,6 +2,7 @@
 // §7.19, TB35): where each is drawn and what is under a point. The WebView stage answers it today (runtime/box-frame.ts);
 // the wgpu engine answers the same (Comp::boxes, Comp::hit), so the Studio's box and its gestures do not change when
 // the preview does.
+import type { Depth } from './axis-handles.ts';
 
 /** A 2D affine map [a, b, c, d, e, f]: x' = a·x + c·y + e, y' = b·x + d·y + f (CSS's and canvas's order). */
 export type Mat = [number, number, number, number, number, number];
@@ -38,6 +39,9 @@ export type PreviewBox = {
   /** A split text's units as drawn at t (moved and scaled by their looks), in the text's unit order; the engine says
    * them, the DOM stage does not. */
   units?: Quad[];
+  /** How it is seen in depth, for the axis handles (core/axis-handles.ts, #2000): the engine says it for an element a
+   * camera, or its own 50 mm lens, sees in perspective; none when flat, fixed, a line in depth, a camera or a null. */
+  depth?: Depth;
 };
 
 /** What a preview renderer answers. Times are composition seconds; points are frame pixels. */

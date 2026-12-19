@@ -13,9 +13,10 @@ import path from 'node:path';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { printTree } from '../core/tsx-tree.ts';
 import { explicitLayers } from '../engine/explicit.ts';
+import { engineBinary } from '../ops/engine-render.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-const bin = process.env.MOGA_GPU ?? path.join(REPO, 'engine/target/release/moga-gpu');
+const bin = engineBinary();
 const items = (file: string) => {
   const r = spawnSync(bin, ['--source', file, '--items', '--step', '10'], { encoding: 'utf8', maxBuffer: 1 << 30 });
   return { ok: r.status === 0, out: r.stdout };

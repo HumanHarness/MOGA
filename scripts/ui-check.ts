@@ -2,6 +2,7 @@
 //   pnpm ui:check [--steps 400]
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { usePinnedNsh } from './setup-nsh.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const stepsFlag = process.argv.indexOf('--steps');
@@ -12,6 +13,7 @@ if (!Number.isSafeInteger(steps) || steps < 1) {
 }
 const run = (cmd: string, args: string[]) => spawnSync(cmd, args, { cwd: REPO, stdio: 'inherit', shell: process.platform === 'win32' }).status ?? 1;
 
+usePinnedNsh();
 for (const [tool, flag] of [
   ['nsh', '--version'],
   ['ffmpeg', '-version'],

@@ -1,5 +1,6 @@
 // transform_elements on a TSX composition (ops/registry/tsx-transform.ts): moved by frame pixels, scaled, stretched
-// and turned around a pivot, a keyframed value getting a keyframe at the moment shown.
+// and turned around a pivot, a keyframed value getting a keyframe at the moment shown; and its own x, y and z shifted
+// (the axis handles, #2000).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -46,4 +47,55 @@ test('transform_elements moves, scales and turns, keying what has keyframes at t
   await registry.run('transform_elements', { composition: 'film', elements: ['dot'], at: 0, move: { x: 10, y: 0 }, spaces: { dot: [2, 0, 0, 2, 0, 0] } }, ctx);
   assert.equal(attrs('dot').x, '{-195}');
   await assert.rejects(registry.run('transform_elements', { composition: 'film', elements: ['dot'], at: 0, anchor: { x: 0, y: 0 } }, ctx), /not yet/);
+});
+
+// #2000: the preview's axis handles write a change of an element's own x, y and z (core/axis-handles.ts)
+const DEPTH = `export default (
+  <Composition id="deep" width={1280} height={720} fps={30} duration={4}>
+    <Camera id="cam" x={640} y={360} z={1000} lens={1000} />
+    <Null id="ctl" x={40} />
+    <Group id="card" start={1} duration={2}>
+      <Rect id="plate" threeD w={200} h={100} x={300} y={200} z={[{ at: 0, value: 0 }, { at: 2, value: 100 }]} fill="#6b4f8a" />
+    </Group>
+    <Rect id="tied" threeD w={10} h={10} x={(t) => prop("ctl", "x")} y={100} fill="#fff" />
+  </Composition>
+);
+`;
+
+test('transform_elements shift moves own x, y and z, keying what has keyframes, and refuses what it cannot write', async () => {
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  const file = path.join(dir, 'compositions', 'deep.tsx');
+  fs.writeFileSync(file, DEPTH);
+  const ctx = createContext(dir);
+  const run = (i: object) => registry.run('transform_elements', { composition: 'deep', ...i }, ctx);
+  const attrs = (id: string) => {
+    const all = parseTsx(fs.readFileSync(file, 'utf8')).root[0]!;
+    return id === 'tied' ? all.children[3]!.attrs : all.children[2]!.children[0]!.attrs;
+  };
+  // at 2 s plate's group has run 1 s: z is half-way, 50; only z moves, so x and y are not touched
+  await run({ elements: ['plate'], at: 2, shift: { z: 30 } });
+  assert.equal(attrs('plate').z, '{[{at: 0, value: 0}, {at: 1, value: 80}, {at: 2, value: 100}]}');
+  assert.deepEqual([attrs('plate').x, attrs('plate').y], ['{300}', '{200}']);
+  await run({ elements: ['plate'], at: 2, shift: { x: -12.5, y: 0.00001 } });
+  assert.deepEqual([attrs('plate').x, attrs('plate').y], ['{287.5}', '{200}']);
+  // one undo takes a whole drag back
+  await registry.run('undo', {}, ctx);
+  assert.equal(attrs('plate').x, '{300}');
+  // refused, and nothing written: a link written in the file, a camera, a shift with another change, nothing to move,
+  // and a write against a version its element changed since
+  const before = fs.readFileSync(file, 'utf8');
+  await assert.rejects(run({ elements: ['tied'], at: 0, shift: { x: 5 } }), /worked out in the file/);
+  await assert.rejects(run({ elements: ['cam'], at: 0, shift: { x: 5 } }), /Camera/);
+  await assert.rejects(run({ elements: ['plate'], at: 0, shift: { x: 5 }, rotate: 10 }), /shift goes alone/);
+  await assert.rejects(run({ elements: ['plate'], at: 0, shift: {} }), /moves nothing/);
+  const base = ((await registry.run('history', { limit: 1 }, ctx)) as { id: string }[])[0]!.id;
+  await run({ elements: ['tied'], at: 0, shift: { y: 5 } });
+  const kept = fs.readFileSync(file, 'utf8');
+  assert.notEqual(kept, before);
+  await assert.rejects(run({ elements: ['tied'], at: 0, shift: { y: 5 }, base }), /changed since/);
+  // another element changed since is no reason to refuse
+  await run({ elements: ['plate'], at: 0, shift: { y: 5 }, base });
+  assert.equal(attrs('tied').y, '{105}');
+  assert.equal(attrs('plate').y, '{205}');
 });

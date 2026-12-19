@@ -271,7 +271,13 @@ export const CAMERA_MOVE_OPERATIONS: Operation[] = [
           properties: { x: { type: 'number' }, y: { type: 'number' } },
           description: 'Degrees: x turns right, y up',
         },
-        about: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'With orbit: the point [x, y, z] it turns about' },
+        about: {
+          type: 'array',
+          items: { type: 'number' },
+          minItems: 3,
+          maxItems: 3,
+          description: "With orbit: the point [x, y, z] it turns about, in the camera's container (as camera_rig's pose)",
+        },
         pan: {
           type: 'object',
           required: ['x', 'y'],

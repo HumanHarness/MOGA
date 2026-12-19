@@ -7,7 +7,10 @@
 (* drag (transform-box.tsx, held-transform.ts); a click and a double click  *)
 (* whose pick the stage answers later (preview.tsx, frame-pick.ts), which   *)
 (* on a text opens a field typed in where it is drawn (text-edit.tsx,       *)
-(* held-tsx.ts). Every held value goes through one held-value table          *)
+(* held-tsx.ts). An orbit asks the stage, once per press, for the point  *)
+(* of the scene under the pointer to turn about (#1768, preview-stage.ts   *)
+(* pointAt); the answer comes later, in any order with the others, or for *)
+(* a load no longer on (then the camera's own point). Every held value goes through one held-value table          *)
 (* (held-value.ts): holding one value commits any other held. What is held  *)
 (* is tuned on the stage (preview-stage.ts tune), and a load of the stage   *)
 (* carries the tune. Interruptions: the pointer leaving the frame, the     *)
@@ -32,6 +35,8 @@
 (*                     other gesture ends the field before it holds         *)
 (*  NoStaleDouble      a double click acts only on a pick answered by the   *)
 (*                     stage still loaded                                   *)
+(*  AboutIsOwn         an orbit held or written turns about the point its   *)
+(*                     own press asked for, or the camera's own point       *)
 (*                                                                         *)
 (* Switches (TRUE: the code):                                              *)
 (*  EndBeforeBegin  a camera drag begun while one is on ends it first #1807 *)
@@ -47,18 +52,22 @@
 (*  OwnPick         a double click needs its first pick's stage still on    *)
 (*  NamedCamera     a drag let go before its rig came writes the camera the*)
 (*                  rig read, not whichever films when the write lands      *)
+(*  OwnAbout        a press's point answers that drag only, and draws only *)
+(*                  while it has the frame (camera-tool.tsx begin, #1768)   *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS EndBeforeBegin, EndOnLeave, OneOwner, EndOnFront, TuneByLoad, EscCancels, FieldFirst, OwnPick, NamedCamera,
-          MaxG, MaxSwitch, MaxRemote
+          OwnAbout, MaxG, MaxSwitch, MaxRemote
 
 Comps == {"A", "B"}
 Keys == {"cam", "tr", "text"}
 Other(c) == IF c = "A" THEN "B" ELSE "A"
 OtherCam(c) == IF c = "c1" THEN "c2" ELSE "c1"
-NoDrag == [id |-> 0, kind |-> "none", comp |-> "none", rig |-> FALSE, moved |-> FALSE]
-Idle == [st |-> "idle", by |-> 0, v |-> 0, comp |-> "none", cam |-> "none"]
+\* ab: the point an orbit turns about, as the gesture whose press asked for it (0: the camera's own, Asking: not yet)
+Asking == MaxG + 1
+NoDrag == [id |-> 0, kind |-> "none", comp |-> "none", rig |-> FALSE, moved |-> FALSE, ab |-> 0]
+Idle == [st |-> "idle", by |-> 0, v |-> 0, comp |-> "none", cam |-> "none", ab |-> 0]
 NoTune == [on |-> "none", key |-> "none"]
 NoField == [id |-> 0, open |-> FALSE, comp |-> "none", typed |-> FALSE, landed |-> FALSE]
 NoClick == [gen |-> 0, on |-> FALSE, answered |-> FALSE]
@@ -79,7 +88,8 @@ VARIABLES
   tune,      \* what is tuned (preview-stage's one `over`): for which composition, by which key
   shown,     \* the composition whose tune the stage draws now
   filming,   \* each composition's camera filming at the playhead
-  pending,   \* camera drags let go before their rig came: their write waits for it
+  pending,   \* camera drags let go before their rig (or point) came: their write waits for it
+  asks,      \* points asked of the stage and not answered yet: the press's gesture and the load asked
   writes, wn,
   escaped,   \* gestures and fields Escape let go
   field,     \* the text field on the frame
@@ -88,7 +98,7 @@ VARIABLES
   switches, remotes
 
 vars == <<front, gen, down, over, tool, cd, td, resting, n, gcomp, gcam, held, tune, shown, filming, pending, writes, wn,
-          escaped, field, last, doubles, switches, remotes>>
+          escaped, field, last, doubles, switches, remotes, asks>>
 
 Init ==
   /\ front = "A" /\ gen = 0 /\ down = {} /\ over = TRUE /\ tool = "camera"
@@ -96,29 +106,32 @@ Init ==
   /\ gcomp = [i \in 1..MaxG |-> "none"] /\ gcam = [i \in 1..MaxG |-> "none"]
   /\ held = [k \in Keys |-> Idle] /\ tune = NoTune /\ shown = "none"
   /\ filming = [c \in Comps |-> "c1"] /\ pending = {} /\ writes = {} /\ wn = 0 /\ escaped = {}
-  /\ field = NoField /\ last = NoClick /\ doubles = {} /\ switches = 0 /\ remotes = 0
+  /\ field = NoField /\ last = NoClick /\ doubles = {} /\ switches = 0 /\ remotes = 0 /\ asks = {}
 
 \* --- the state the hand's handlers change, as one record, so steps compose ---------------------------
 S0 == [held |-> held, writes |-> writes, wn |-> wn, tune |-> tune, shown |-> shown, pending |-> pending,
-       escaped |-> escaped, cd |-> cd, td |-> td, resting |-> resting, field |-> field]
+       escaped |-> escaped, cd |-> cd, td |-> td, resting |-> resting, field |-> field, asks |-> asks]
 Apply(S) ==
   /\ held' = S.held /\ writes' = S.writes /\ wn' = S.wn /\ tune' = S.tune /\ shown' = S.shown
   /\ pending' = S.pending /\ escaped' = S.escaped /\ cd' = S.cd /\ td' = S.td /\ resting' = S.resting /\ field' = S.field
+  /\ asks' = S.asks
 
 \* commit: the entry held under k written once (held-value commit)
 WriteKey(S, k) ==
   IF S.held[k].st # "holding" THEN S
   ELSE [S EXCEPT !.held[k].st = "writing",
                  !.writes = @ \cup {[n |-> S.wn + 1, key |-> k, by |-> S.held[k].by, v |-> S.held[k].v,
-                                     comp |-> S.held[k].comp, cam |-> S.held[k].cam]},
+                                     comp |-> S.held[k].comp, cam |-> S.held[k].cam, ab |-> S.held[k].ab]},
                  !.wn = @ + 1]
-\* hold: any other value held is committed first; a key held again keeps its adapter (by) and takes the new move
-Hold(S, k, id, comp, cam) ==
+\* hold: any other value held is committed first; a key held again keeps its adapter (by) and takes the new move (and
+\* the point it turns about)
+Hold(S, k, id, comp, cam, ab) ==
   LET a == CHOOSE x \in Keys \ {k} : TRUE
       b == CHOOSE x \in Keys \ {k, a} : TRUE
       S1 == WriteKey(WriteKey(S, a), b)
       e == S1.held[k]
-      ne == IF e.st = "holding" THEN [e EXCEPT !.v = id] ELSE [st |-> "holding", by |-> id, v |-> id, comp |-> comp, cam |-> cam]
+      ne == IF e.st = "holding" THEN [e EXCEPT !.v = id, !.ab = ab]
+            ELSE [st |-> "holding", by |-> id, v |-> id, comp |-> comp, cam |-> cam, ab |-> ab]
   IN [S1 EXCEPT !.held[k] = ne, !.tune = [on |-> ne.comp, key |-> k], !.shown = ne.comp]
 \* cancel: nothing written, the stage draws the document again
 CancelKey(S, k) ==
@@ -132,8 +145,10 @@ EndCam(S, how) ==
   ELSE IF how # "commit"
        THEN [CancelKey(S, "cam") EXCEPT !.cd = NoDrag, !.resting = FALSE, !.escaped = IF how = "esc" THEN @ \cup {d.id} ELSE @]
        ELSE LET S1 == [S EXCEPT !.cd = NoDrag, !.resting = FALSE] IN
-            IF d.moved /\ d.rig THEN WriteKey(S1, "cam")
-            ELSE IF d.moved THEN [S1 EXCEPT !.pending = @ \cup {[id |-> d.id, comp |-> d.comp, cam |-> "none"]}]
+            IF d.moved /\ d.rig /\ d.ab # Asking THEN WriteKey(S1, "cam")
+            ELSE IF d.moved
+                 THEN [S1 EXCEPT !.pending = @ \cup {[id |-> d.id, comp |-> d.comp, cam |-> IF d.rig THEN gcam[d.id] ELSE "none",
+                                                      ab |-> d.ab]}]
             ELSE S1
 \* the transform box's drag ends (transformRelease, transformCancel)
 EndTr(S, how) ==
@@ -154,15 +169,17 @@ FinishField(S) ==
   IF ~f.open THEN S
   ELSE IF f.comp # front THEN CancelField(S, "gone")
   ELSE LET S1 == [S EXCEPT !.field = NoField] IN
-       IF f.typed /\ ~f.landed THEN WriteKey(Hold(S1, "text", f.id, f.comp, "none"), "text") ELSE S1
+       IF f.typed /\ ~f.landed THEN WriteKey(Hold(S1, "text", f.id, f.comp, "none", 0), "text") ELSE S1
 
 \* a camera gesture begins (begin): the field first (FieldFirst), the gesture on ends (OneOwner; a camera drag only,
-\* EndBeforeBegin), then the new drag reads its rig
+\* EndBeforeBegin), then the new drag reads its rig, and a left drag (an orbit) asks the point under the press
 BeginCam(S, kind) ==
   LET S1 == IF FieldFirst THEN FinishField(S) ELSE S
       S2 == IF OneOwner THEN EndAll(S1, "commit") ELSE IF EndBeforeBegin THEN EndCam(S1, "commit") ELSE S1
-  IN [S2 EXCEPT !.cd = [id |-> n + 1, kind |-> kind, comp |-> front, rig |-> FALSE, moved |-> kind = "wheel"],
-                !.resting = (kind = "wheel")]
+  IN [S2 EXCEPT !.cd = [id |-> n + 1, kind |-> kind, comp |-> front, rig |-> FALSE, moved |-> kind = "wheel",
+                        ab |-> IF kind = "left" THEN Asking ELSE 0],
+                !.resting = (kind = "wheel"),
+                !.asks = IF kind = "left" THEN @ \cup {[id |-> n + 1, gen |-> gen]} ELSE @]
 NewGesture == /\ n < MaxG /\ n' = n + 1 /\ gcomp' = [gcomp EXCEPT ![n + 1] = front]
 
 \* a left press on the frame (grant): the field finishes, the wheel's dolly is written, then the tool takes it
@@ -182,7 +199,7 @@ PressLeft ==
           IN Apply([S2 EXCEPT !.td = [id |-> n + 1, kind |-> "tr", comp |-> front, rig |-> TRUE, moved |-> FALSE]])
   /\ UNCHANGED <<front, gen, over, tool, gcam, filming, last, doubles, switches, remotes>>
 
-PressMiddle == /\ "M" \notin down /\ down' = down \cup {"M"} /\ UNCHANGED <<front, gen, over, tool, cd, td, resting, n, gcomp, gcam, held, tune, shown, filming, pending, writes, wn, escaped, field, last, doubles, switches, remotes>>
+PressMiddle == /\ "M" \notin down /\ down' = down \cup {"M"} /\ UNCHANGED <<front, gen, over, tool, cd, td, resting, n, gcomp, gcam, held, tune, shown, filming, pending, writes, wn, escaped, field, last, doubles, switches, remotes, asks>>
 
 \* the middle button's first move over the frame with Alt and a camera tool: a pan begins
 MiddleBegins ==
@@ -197,21 +214,23 @@ Wheel ==
   /\ IF ~resting
      THEN /\ cd.id = 0 /\ NewGesture /\ Apply(BeginCam(S0, "wheel"))
           /\ UNCHANGED gcam
-     ELSE /\ Apply(IF cd.rig THEN Hold([S0 EXCEPT !.cd.moved = TRUE], "cam", cd.id, cd.comp, gcam[cd.id]) ELSE S0)
+     ELSE /\ Apply(IF cd.rig THEN Hold([S0 EXCEPT !.cd.moved = TRUE], "cam", cd.id, cd.comp, gcam[cd.id], cd.ab) ELSE S0)
           /\ UNCHANGED <<n, gcomp, gcam>>
   /\ UNCHANGED <<front, gen, down, over, tool, filming, last, doubles, switches, remotes>>
 
 MoveLeft ==
   /\ "L" \in down
   /\ \/ /\ cd.kind = "left"
-        /\ Apply(IF cd.rig THEN Hold([S0 EXCEPT !.cd.moved = TRUE], "cam", cd.id, cd.comp, gcam[cd.id]) ELSE [S0 EXCEPT !.cd.moved = TRUE])
+        \* an orbit is drawn once its rig and its point are both in
+        /\ Apply(IF cd.rig /\ cd.ab # Asking THEN Hold([S0 EXCEPT !.cd.moved = TRUE], "cam", cd.id, cd.comp, gcam[cd.id], cd.ab)
+                 ELSE [S0 EXCEPT !.cd.moved = TRUE])
      \/ /\ cd.kind # "left" /\ td.id # 0
-        /\ Apply(Hold([S0 EXCEPT !.td.moved = TRUE], "tr", td.id, td.comp, "none"))
+        /\ Apply(Hold([S0 EXCEPT !.td.moved = TRUE], "tr", td.id, td.comp, "none", 0))
   /\ UNCHANGED <<front, gen, down, over, tool, n, gcomp, gcam, filming, last, doubles, switches, remotes>>
 
 MoveMiddle ==
   /\ "M" \in down /\ over /\ cd.kind = "middle"
-  /\ Apply(IF cd.rig THEN Hold([S0 EXCEPT !.cd.moved = TRUE], "cam", cd.id, cd.comp, gcam[cd.id]) ELSE [S0 EXCEPT !.cd.moved = TRUE])
+  /\ Apply(IF cd.rig THEN Hold([S0 EXCEPT !.cd.moved = TRUE], "cam", cd.id, cd.comp, gcam[cd.id], cd.ab) ELSE [S0 EXCEPT !.cd.moved = TRUE])
   /\ UNCHANGED <<front, gen, down, over, tool, n, gcomp, gcam, filming, last, doubles, switches, remotes>>
 
 ReleaseLeft ==
@@ -254,7 +273,7 @@ Escape ==
              ELSE Apply([S0 EXCEPT !.escaped = @ \cup ({cd.id, td.id} \ {0})])
   /\ UNCHANGED <<front, gen, down, over, tool, n, gcomp, gcam, filming, last, doubles, switches, remotes>>
 
-ToolSwitch == /\ tool' = (IF tool = "camera" THEN "select" ELSE "camera") /\ UNCHANGED <<front, gen, down, over, cd, td, resting, n, gcomp, gcam, held, tune, shown, filming, pending, writes, wn, escaped, field, last, doubles, switches, remotes>>
+ToolSwitch == /\ tool' = (IF tool = "camera" THEN "select" ELSE "camera") /\ UNCHANGED <<front, gen, down, over, cd, td, resting, n, gcomp, gcam, held, tune, shown, filming, pending, writes, wn, escaped, field, last, doubles, switches, remotes, asks>>
 
 \* a click (pressed and let go with the select tool): a second near the first is a double click, acted on once the
 \* first's pick is back; on a text it opens the field there (editTextAt)
@@ -278,7 +297,7 @@ Click ==
 \* typing in the field over its own composition: held on the stage
 Type ==
   /\ field.open /\ front = field.comp
-  /\ Apply([Hold(S0, "text", field.id, field.comp, "none") EXCEPT !.field.typed = TRUE])
+  /\ Apply([Hold(S0, "text", field.id, field.comp, "none", 0) EXCEPT !.field.typed = TRUE])
   /\ UNCHANGED <<front, gen, down, over, tool, n, gcomp, gcam, filming, last, doubles, switches, remotes>>
 
 \* the field loses focus (a press elsewhere, or hidden by a switch): finishTextEdit
@@ -302,7 +321,8 @@ FrontSwitch ==
 RigCame ==
   /\ cd.id # 0 /\ ~cd.rig
   /\ gcam' = [gcam EXCEPT ![cd.id] = filming[cd.comp]]
-  /\ Apply(IF cd.moved THEN Hold([S0 EXCEPT !.cd.rig = TRUE], "cam", cd.id, cd.comp, filming[cd.comp]) ELSE [S0 EXCEPT !.cd.rig = TRUE])
+  /\ Apply(IF cd.moved /\ cd.ab # Asking THEN Hold([S0 EXCEPT !.cd.rig = TRUE], "cam", cd.id, cd.comp, filming[cd.comp], cd.ab)
+           ELSE [S0 EXCEPT !.cd.rig = TRUE])
   /\ UNCHANGED <<front, gen, down, over, tool, n, gcomp, filming, last, doubles, switches, remotes>>
 
 \* the rig of a drag let go before it came: read now, then the write goes
@@ -311,23 +331,36 @@ PendingRig ==
     /\ p.cam = "none"
     /\ gcam' = [gcam EXCEPT ![p.id] = filming[p.comp]]
     /\ pending' = (pending \ {p}) \cup {[p EXCEPT !.cam = filming[p.comp]]}
-    /\ UNCHANGED <<front, gen, down, over, tool, cd, td, resting, n, gcomp, held, tune, shown, filming, writes, wn, escaped, field, last, doubles, switches, remotes>>
+    /\ UNCHANGED <<front, gen, down, over, tool, cd, td, resting, n, gcomp, held, tune, shown, filming, writes, wn, escaped, field, last, doubles, switches, remotes, asks>>
 
 \* that write lands: move_camera names the camera read (NamedCamera), or moves whichever films now
 PendingWrites ==
   \E p \in pending :
-    /\ p.cam # "none"
+    /\ p.cam # "none" /\ p.ab # Asking
     /\ pending' = pending \ {p}
     /\ writes' = writes \cup {[n |-> wn + 1, key |-> "cam", by |-> p.id, v |-> p.id, comp |-> p.comp,
-                               cam |-> IF NamedCamera THEN p.cam ELSE filming[p.comp]]}
+                               cam |-> IF NamedCamera THEN p.cam ELSE filming[p.comp], ab |-> p.ab]}
     /\ wn' = wn + 1
-    /\ UNCHANGED <<front, gen, down, over, tool, cd, td, resting, n, gcomp, gcam, held, tune, shown, filming, escaped, field, last, doubles, switches, remotes>>
+    /\ UNCHANGED <<front, gen, down, over, tool, cd, td, resting, n, gcomp, gcam, held, tune, shown, filming, escaped, field, last, doubles, switches, remotes, asks>>
+
+\* the stage answers a point asked (preview-stage.ts pointAt), late or out of order: for a load no longer on it says
+\* nothing (the camera's own point). The asking drag takes it (OwnAbout), drawn if it moved and has its rig, and a drag
+\* let go waiting for it writes with it; in the code before, whatever drag is on and still asking took it
+PointCame ==
+  \E a \in asks :
+    LET p == IF a.gen = gen THEN a.id ELSE 0
+        to == IF OwnAbout THEN cd.id = a.id ELSE cd.id # 0
+        S1 == [S0 EXCEPT !.asks = @ \ {a},
+                         !.pending = {IF q.id = a.id /\ q.ab = Asking THEN [q EXCEPT !.ab = p] ELSE q : q \in @}]
+        S2 == IF to /\ cd.ab = Asking THEN [S1 EXCEPT !.cd.ab = p] ELSE S1
+    IN /\ Apply(IF to /\ cd.ab = Asking /\ cd.moved /\ cd.rig THEN Hold(S2, "cam", cd.id, cd.comp, gcam[cd.id], p) ELSE S2)
+       /\ UNCHANGED <<front, gen, down, over, tool, n, gcomp, gcam, filming, last, doubles, switches, remotes>>
 
 \* the stage's pick for the first click comes; one for a load no longer on is dropped (OwnPick)
 PickCame ==
   /\ last.on /\ ~last.answered
   /\ last' = IF ~OwnPick \/ last.gen = gen THEN [last EXCEPT !.answered = TRUE] ELSE NoClick
-  /\ UNCHANGED <<front, gen, down, over, tool, cd, td, resting, n, gcomp, gcam, held, tune, shown, filming, pending, writes, wn, escaped, field, doubles, switches, remotes>>
+  /\ UNCHANGED <<front, gen, down, over, tool, cd, td, resting, n, gcomp, gcam, held, tune, shown, filming, pending, writes, wn, escaped, field, doubles, switches, remotes, asks>>
 
 \* a write came back and the stage loaded it: idle, and the stage draws the document
 Settled ==
@@ -337,7 +370,7 @@ Settled ==
     /\ tune' = IF tune.key = k THEN NoTune ELSE tune
     /\ shown' = IF tune.key = k THEN "none" ELSE shown
     /\ field' = IF k = "text" /\ field.open /\ field.id = held[k].by THEN [field EXCEPT !.landed = TRUE] ELSE field
-    /\ UNCHANGED <<front, gen, down, over, tool, cd, td, resting, n, gcomp, gcam, filming, pending, writes, wn, escaped, last, doubles, switches, remotes>>
+    /\ UNCHANGED <<front, gen, down, over, tool, cd, td, resting, n, gcomp, gcam, filming, pending, writes, wn, escaped, last, doubles, switches, remotes, asks>>
 
 \* an outside write (undo, an agent, an MCP client) moves a cut, so another camera films at the playhead; the stage
 \* reloads when it is the composition in front
@@ -346,12 +379,12 @@ Remote ==
   /\ \E c \in Comps :
        /\ filming' = [filming EXCEPT ![c] = OtherCam(@)]
        /\ gen' = IF c = front THEN gen + 1 ELSE gen
-  /\ UNCHANGED <<front, down, over, tool, cd, td, resting, n, gcomp, gcam, held, tune, shown, pending, writes, wn, escaped, field, last, doubles, switches>>
+  /\ UNCHANGED <<front, down, over, tool, cd, td, resting, n, gcomp, gcam, held, tune, shown, pending, writes, wn, escaped, field, last, doubles, switches, asks>>
 
 Next ==
   \/ PressLeft \/ PressMiddle \/ MiddleBegins \/ Wheel \/ MoveLeft \/ MoveMiddle \/ ReleaseLeft \/ ReleaseMiddle
   \/ Leave \/ WheelRests \/ Terminate \/ Escape \/ ToolSwitch \/ Click \/ Type \/ Blur \/ FrontSwitch
-  \/ RigCame \/ PendingRig \/ PendingWrites \/ PickCame \/ Settled \/ Remote
+  \/ RigCame \/ PendingRig \/ PendingWrites \/ PointCame \/ PickCame \/ Settled \/ Remote
 
 Spec == Init /\ [][Next]_vars
 
@@ -368,4 +401,7 @@ DrawnOnFront == shown \in {"none", front}
 EscapedNeverWritten == \A w \in writes : w.v \notin escaped
 FieldEndsFirst == (field.open /\ field.typed) => (held["text"].st = "holding" /\ held["text"].by = field.id)
 NoStaleDouble == \A d \in doubles : d[1] = d[2]
+AboutIsOwn ==
+  /\ \A w \in writes : w.ab \in {0, w.v}
+  /\ held["cam"].st = "holding" => held["cam"].ab \in {0, held["cam"].by}
 =============================================================================

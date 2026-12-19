@@ -13994,6 +13994,12 @@
       "file": "studio/features/history-popover.tsx"
     },
     {
+      "id": "axis-handle-*",
+      "panel": "preview",
+      "kind": "View",
+      "file": "studio/features/transform-box.tsx"
+    },
+    {
       "id": "branch-pick",
       "panel": "preview",
       "kind": "Button",

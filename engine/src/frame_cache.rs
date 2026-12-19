@@ -4,9 +4,12 @@
 //!
 //! Two keys find a frame:
 //!
-//! - its place: the host's number for the composition as it stands, the film frame and where it is in the view
-//!   ([`FrameCache::show_place`]). Found so, nothing is sampled, hashed or painted. A host gives the composition a new
-//!   number whenever an edit could change what it draws ([`FrameCache::new_edit`]).
+//! - its place: the composition as it stands ([`crate::changed::Fingerprint::identity`]), the film frame and where it
+//!   is in the view ([`Place`], [`FrameCache::show_place`]). Found so, nothing is sampled, hashed or painted. A host
+//!   tells the cache the composition's identity whenever an edit could change what it draws, with the film frames
+//!   the edit changed ([`FrameCache::set_edit`]): the places of every other frame carry over, so an edit to one clip
+//!   plays the rest from the cache; an undo, or solo or hide turned off again, gives back an identity seen before,
+//!   and its places with it.
 //! - its content ([`content_key`]): everything the frame draws, the engine's version and the host's stamp for the
 //!   project's files. A frame that does not change (a hold) keeps its key and is kept once; after an edit, a frame it
 //!   did not change is found again by its content. Hashing a heavy frame can take longer than drawing it, so a host
@@ -40,6 +43,10 @@ pub const HEADROOM: u64 = 8;
 /// What a kept frame's content key covers beyond the frame: raise it when the same frame would draw differently.
 const KEY_VERSION: &str = "moga-frame-cache-1";
 
+/// Compositions shown before whose places are kept ([`FrameCache::set_edit`]): a run of undos, or solo and hide
+/// turned on and off, finds them. Each holds one key per place found (a few dozen bytes a frame).
+const PAST_EDITS: usize = 32;
+
 /// A frame's content key: what it draws (`frame`, the composition's frame laid out in the view), the engine that draws
 /// it, the host's `stamp` for the project's files and the working space. None when part of the frame does not
 /// serialize: such a frame is drawn and never kept, since a key that stopped short would name other frames too.
@@ -60,11 +67,19 @@ pub fn content_key(
     Some(h.digest128())
 }
 
+/// Where a frame is shown: `at` names its film frame, the view's size and where the frame is in it (a host's hash
+/// of them), `film` the film frame alone, so an edit can carry the places of the frames it did not change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub at: u64,
+    pub film: i64,
+}
+
 /// A frame kept: its texture, when it was last shown, in which edit, and what it costs.
 struct Kept {
     texture: wgpu::Texture,
     shown: u64,
-    edit: u64,
+    edit: u128,
     charge: Charge,
 }
 
@@ -84,6 +99,9 @@ pub struct CacheStats {
     pub bytes: u64,
 }
 
+/// Film frames and content keys by place ([`Place::at`]).
+type Places = HashMap<u64, (i64, u128)>;
+
 pub struct FrameCache {
     ledger: Arc<Ledger>,
     kept: HashMap<u128, Kept>,
@@ -91,10 +109,13 @@ pub struct FrameCache {
     spare: Option<wgpu::Texture>,
     /// counts the frames looked up: when each kept one was last shown
     clock: u64,
-    /// content keys by place ([`FrameCache::show_place`]), for the edit they were found in
-    places: HashMap<u64, u128>,
-    /// counts the edits ([`FrameCache::new_edit`])
-    edit: u64,
+    /// film frames and their content keys by place ([`FrameCache::show_place`]), for the edit they were found in
+    places: Places,
+    /// the composition as it stands ([`FrameCache::set_edit`]): what decides what each place draws
+    edit: u128,
+    /// the places of the compositions shown before, by their edit, the latest left last: an undo, or solo or hide
+    /// turned off again, finds them as they were
+    past: Vec<(u128, Places)>,
     /// the pass that copies a kept frame to a view, by the view's format
     copies: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     stats: CacheStats,
@@ -109,6 +130,7 @@ impl FrameCache {
             clock: 0,
             places: HashMap::new(),
             edit: 0,
+            past: Vec::new(),
             copies: HashMap::new(),
             stats: CacheStats::default(),
         }
@@ -127,36 +149,71 @@ impl FrameCache {
         self.stats.evicted += self.kept.len() as u64;
         self.kept.clear();
         self.places.clear();
+        self.past.clear();
     }
 
-    /// The composition changed: places found before may show something else now. Frames are still found by their
-    /// content, and those not shown again make room for new ones.
-    pub fn new_edit(&mut self) {
-        self.edit += 1;
-        self.places.clear();
+    /// The composition now stands as `edit` names it ([`crate::changed::Fingerprint::identity`]), changed from the
+    /// one before in the film frames `changed` answers true for ([`crate::changed::Fingerprint::changed`]): the
+    /// places of every other frame carry over, and the places found when the composition last stood so (before an
+    /// edit that an undo took back, or a solo turned off again) are found again, with every frame kept under their
+    /// keys. The places it had are put by for an undo. Frames not shown in this edit make room for new ones first.
+    pub fn set_edit(&mut self, edit: u128, changed: impl Fn(i64) -> bool) {
+        if edit == self.edit {
+            return;
+        }
+        let places = std::mem::take(&mut self.places);
+        let mut found = match self.past.iter().position(|(e, _)| *e == edit) {
+            Some(i) => self.past.remove(i).1,
+            None => HashMap::new(),
+        };
+        for (&place, &(film, key)) in &places {
+            if !changed(film) {
+                found.entry(place).or_insert((film, key));
+            }
+        }
+        for (_, key) in found.values() {
+            if let Some(kept) = self.kept.get_mut(key) {
+                kept.edit = edit;
+            }
+        }
+        if !places.is_empty() {
+            self.past.retain(|(e, _)| *e != self.edit);
+            self.past.push((self.edit, places));
+            if self.past.len() > PAST_EDITS {
+                self.past.remove(0);
+            }
+        }
+        self.places = found;
+        self.edit = edit;
     }
 
     /// Draws the frame found at `place` into `view` and answers true, or answers false (look it up by its content).
     /// A miss here is not counted: the lookup by content follows.
-    pub fn show_place(&mut self, gpu: &mut Renderer, place: u64, view: &wgpu::TextureView) -> bool {
-        let Some(&key) = self.places.get(&place) else {
+    pub fn show_place(
+        &mut self,
+        gpu: &mut Renderer,
+        place: Place,
+        view: &wgpu::TextureView,
+    ) -> bool {
+        let Some(&(_, key)) = self.places.get(&place.at) else {
             return false;
         };
         if self.show(gpu, key, None, view) {
             return true;
         }
-        self.places.remove(&place);
+        self.places.remove(&place.at);
         false
     }
 
     /// A key for a frame by its place alone, for a host that cannot spare the time to hash what it draws (playing):
-    /// found again at the same place until the next edit, never by its content. Hashing a frame of 56,320 stars took
+    /// found again at the same place while the composition stands as it does ([`FrameCache::set_edit`]), never by
+    /// its content. Hashing a frame of 56,320 stars took
     /// 65 ms against 33 ms to sample it and 46 ms to draw it (BEAR-PC), so the first round of a heavy composition
     /// played at less than half its rate with the content key.
-    pub fn place_key(&self, place: u64) -> u128 {
+    pub fn place_key(&self, place: Place) -> u128 {
         let mut h = xxhash_rust::xxh3::Xxh3Default::new();
         h.update(b"place\0");
-        h.update(&place.to_le_bytes());
+        h.update(&place.at.to_le_bytes());
         h.update(&self.edit.to_le_bytes());
         h.digest128()
     }
@@ -167,10 +224,10 @@ impl FrameCache {
     }
 
     /// Whether a frame is found at `place`.
-    pub fn holds_place(&self, place: u64) -> bool {
+    pub fn holds_place(&self, place: Place) -> bool {
         self.places
-            .get(&place)
-            .is_some_and(|k| self.kept.contains_key(k))
+            .get(&place.at)
+            .is_some_and(|(_, k)| self.kept.contains_key(k))
     }
 
     /// Draws the frame kept under `key` into `view` and answers true, remembering it at `place`, or answers false
@@ -179,7 +236,7 @@ impl FrameCache {
         &mut self,
         gpu: &mut Renderer,
         key: u128,
-        place: Option<u64>,
+        place: Option<Place>,
         view: &wgpu::TextureView,
     ) -> bool {
         self.clock += 1;
@@ -193,7 +250,7 @@ impl FrameCache {
         kept.shown = self.clock;
         kept.edit = self.edit;
         if let Some(place) = place {
-            self.places.insert(place, key);
+            self.places.insert(place.at, (place.film, key));
         }
         let texture = kept.texture.clone();
         self.stats.hits += 1;
@@ -207,7 +264,7 @@ impl FrameCache {
         &mut self,
         gpu: &mut Renderer,
         key: u128,
-        place: Option<u64>,
+        place: Option<Place>,
         prims: &Prims,
         whole: bool,
         view: &wgpu::TextureView,
@@ -256,7 +313,7 @@ impl FrameCache {
         let charge = self.ledger.charge(Class::Later, bytes);
         self.stats.kept += 1;
         if let Some(place) = place {
-            self.places.insert(place, key);
+            self.places.insert(place.at, (place.film, key));
         }
         self.kept.insert(
             key,
@@ -278,7 +335,7 @@ impl FrameCache {
             // frames that will not be shown again as they are first, then the one shown last: a looping play
             // shows next what it showed longest ago, so letting that go first gave back each frame just before it
             // came round again, and the second round of a film found almost none of the first's (BEAR-PC)
-            if !self.evict(|k| k.edit < edit, false) && !self.evict(|_| true, true) {
+            if !self.evict(|k| k.edit != edit, false) && !self.evict(|_| true, true) {
                 break;
             }
         }
@@ -302,7 +359,8 @@ impl FrameCache {
         let edit = self.edit;
         while self.ledger.used() + bytes > limit {
             let stale = |k: &Kept| {
-                k.edit < edit || (k.texture.width(), k.texture.height(), k.texture.format()) != size
+                k.edit != edit
+                    || (k.texture.width(), k.texture.height(), k.texture.format()) != size
             };
             if !self.evict(stale, false) {
                 return false;
@@ -431,6 +489,7 @@ pub fn painted_whole(painter: &crate::Painter, prims: &Prims) -> bool {
 // the GPU tests need a native device
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
+    const SEVEN: Place = Place { at: 7, film: 0 };
     use super::content_key;
     use super::*;
     use crate::gpu::device;
@@ -524,7 +583,7 @@ mod tests {
         assert!(through(&mut cache, &mut gpu, &mut painter, &b).0);
         assert!(!through(&mut cache, &mut gpu, &mut painter, &c).0);
         // after an edit, a shown again is current; b, not shown since, makes room for c
-        cache.new_edit();
+        cache.set_edit(1, |_| true);
         assert!(through(&mut cache, &mut gpu, &mut painter, &a).0);
         through(&mut cache, &mut gpu, &mut painter, &c);
         assert!(through(&mut cache, &mut gpu, &mut painter, &c).0);
@@ -553,17 +612,93 @@ mod tests {
         let key = content_key(&red, "", &painter.working).unwrap();
         let target = gpu.target(16, 8);
         let view = target.create_view(&Default::default());
-        assert!(!cache.show_place(&mut gpu, 7, &view));
-        assert!(!cache.show(&mut gpu, key, Some(7), &view));
+        assert!(!cache.show_place(&mut gpu, SEVEN, &view));
+        assert!(!cache.show(&mut gpu, key, Some(SEVEN), &view));
         let (prims, _) = painter.paint(&red);
-        cache.draw(&mut gpu, key, Some(7), &prims, true, &view);
-        assert!(cache.show_place(&mut gpu, 7, &view));
-        cache.new_edit();
-        assert!(!cache.show_place(&mut gpu, 7, &view));
-        assert!(cache.show(&mut gpu, key, Some(7), &view));
-        assert!(cache.show_place(&mut gpu, 7, &view));
+        cache.draw(&mut gpu, key, Some(SEVEN), &prims, true, &view);
+        assert!(cache.show_place(&mut gpu, SEVEN, &view));
+        cache.set_edit(1, |_| true);
+        assert!(!cache.show_place(&mut gpu, SEVEN, &view));
+        assert!(cache.show(&mut gpu, key, Some(SEVEN), &view));
+        assert!(cache.show_place(&mut gpu, SEVEN, &view));
         let s = cache.stats();
         assert_eq!((s.hits, s.misses), (3, 1));
+    }
+
+    /// An edit that changed other film frames carries this one's place over: it is found with nothing hashed.
+    #[test]
+    fn an_edit_carries_the_places_it_did_not_change() {
+        let mut gpu = renderer();
+        let mut painter = crate::Painter::new(false);
+        let mut cache = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
+        let target = gpu.target(16, 8);
+        let view = target.create_view(&Default::default());
+        let other = Place { at: 8, film: 3 };
+        cache.set_edit(10, |_| true);
+        let (prims, _) = painter.paint(&frame("#ff0000", None));
+        cache.draw(
+            &mut gpu,
+            cache.place_key(SEVEN),
+            Some(SEVEN),
+            &prims,
+            true,
+            &view,
+        );
+        cache.draw(
+            &mut gpu,
+            cache.place_key(other),
+            Some(other),
+            &prims,
+            true,
+            &view,
+        );
+        // frame 3 changed, frame 0 did not
+        cache.set_edit(11, |film| film == 3);
+        assert!(cache.show_place(&mut gpu, SEVEN, &view));
+        assert!(!cache.show_place(&mut gpu, other, &view));
+        // an undo finds both again
+        cache.set_edit(10, |film| film == 3);
+        assert!(cache.show_place(&mut gpu, other, &view));
+    }
+
+    /// An undo (or solo turned off again) brings back an edit seen before: its places find their frames again, with
+    /// nothing hashed, while the edit between found none of them.
+    #[test]
+    fn an_undo_finds_its_places_again() {
+        let mut gpu = renderer();
+        let mut painter = crate::Painter::new(false);
+        let mut cache = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
+        let target = gpu.target(16, 8);
+        let view = target.create_view(&Default::default());
+        cache.set_edit(10, |_| true);
+        let (prims, _) = painter.paint(&frame("#ff0000", None));
+        cache.draw(
+            &mut gpu,
+            cache.place_key(SEVEN),
+            Some(SEVEN),
+            &prims,
+            true,
+            &view,
+        );
+        let before = cache.place_key(SEVEN);
+        cache.set_edit(11, |_| true);
+        assert!(!cache.show_place(&mut gpu, SEVEN, &view));
+        assert_ne!(cache.place_key(SEVEN), before);
+        let (prims, _) = painter.paint(&frame("#0000ff", None));
+        cache.draw(
+            &mut gpu,
+            cache.place_key(SEVEN),
+            Some(SEVEN),
+            &prims,
+            true,
+            &view,
+        );
+        cache.set_edit(10, |_| true);
+        assert_eq!(cache.place_key(SEVEN), before);
+        assert!(cache.show_place(&mut gpu, SEVEN, &view));
+        cache.set_edit(11, |_| true);
+        assert!(cache.show_place(&mut gpu, SEVEN, &view));
+        assert_eq!(cache.stats().hits, 2);
     }
 }
 

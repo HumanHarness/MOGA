@@ -19,6 +19,7 @@ pub mod encode;
 pub mod loudness;
 pub mod mix;
 pub use moga_format::eval;
+pub mod changed;
 pub mod clock;
 pub mod files;
 pub mod fonts;
