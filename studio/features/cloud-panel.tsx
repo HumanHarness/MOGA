@@ -67,6 +67,8 @@ function word(s: SyncStatus | null): { label: string; icon: IconName; bad?: bool
   if (Object.keys(l.incoming ?? {}).length || Object.keys(l.fetching ?? {}).length) return { label: tr('cloud.rail_down'), icon: 'cloud-download' };
   if (l.state === 'connecting' || l.joining) return { label: tr('cloud.rail_syncing'), icon: 'cloud' };
   if (l.full || waiting().some((w) => w.only?.why === 'over-quota')) return { label: tr('cloud.rail_full'), icon: 'cloud-alert', warn: true };
+  // a file on this copy that is not whole is not sent: the rail says so, its tooltip which and why (lastLine)
+  if (l.held?.length) return { label: tr('cloud.rail_held'), icon: 'cloud-alert', warn: true };
   return { label: tr('cloud.rail_live'), icon: 'cloud-check' };
 }
 
@@ -136,7 +138,7 @@ export function RailCloud() {
             accessibilityLabel={s() ? `${tr('cloud.panel_title')} · ${now().label}` : tr('cloud.panel_title')}
             tooltip={
               open() ? undefined : (
-                <Tooltip placement="right" delay={600} class="rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)">
+                <Tooltip placement="right" delay={600} class="max-w-md rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)">
                   <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">
                     {s() ? lastLine(s()!) : tr('cloud.panel_title')}
                   </Text>

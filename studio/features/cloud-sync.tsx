@@ -216,7 +216,7 @@ export function lastLine(s: Status): string {
     const file = held[0];
     const line = tr(s.liveSync.heldWhy?.[file] === 'empty' ? 'cloud.live_held_empty' : 'cloud.live_held_parse', { file });
     // the first one named, with how many there are
-    return held.length > 1 ? `${line} ${tr('cloud.live_held_count', { n: held.length })}` : line;
+    return held.length > 1 ? tr('cloud.live_held_count', { line, n: held.length }) : line;
   }
   if (s.liveSync.state !== 'off') return tr('cloud.live_on');
   if (!l) return s.project ? tr('cloud.sync_never') : tr('cloud.sync_not_yet');
