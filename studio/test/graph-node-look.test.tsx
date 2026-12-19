@@ -1,6 +1,6 @@
 // A node picked in the graph can be looked at alone (只看这一步, features/held-mapping.ts `toggleLook`): the pick
-// toolbar's button holds the step over the file as written (`$look`, ops/engine-preview.ts `lookOnly`), says 看全部
-// while it does, and lets it go once another pick is made. In compositions/layers.tsx's `title`, its shadow.
+// toolbar's button holds the step over the file as written (`$look`, ops/engine-preview.ts `lookOnly`); the graph's
+// header names it with × to let it go (graph-look.tsx), and it stays while other things are picked. In compositions/layers.tsx's `title`, its shadow.
 // Pictures land in out/studio-nsh/graph-node-look-*.png.
 // Against `moga serve --project <a copy of examples/tobs with engine/fixture/source/layers.tsx as compositions/layers.tsx>`
 // on its default port: nsh test --target web test/graph-node-look.test.tsx
@@ -60,19 +60,26 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:graph-node-title-shadow');
     await app.waitFor('id:pick-look', { timeout: 5000 });
     expect(on()).toBe(false);
+    expect(app.shows('id:graph-look')).toBe(false);
     await app.screenshot(out(`graph-node-look-pick-${colorScheme}`));
 
+    // on: the graph names the step, and its boxes the picture leaves out are dimmed
     await app.press('id:pick-look');
     expect(on()).toBe(true);
+    await app.waitFor('id:graph-look', { timeout: 3000 });
     await app.screenshot(out(`graph-node-look-on-${colorScheme}`));
 
-    // another node picked: the whole picture again
+    // another pick keeps it: the step stays named in the graph, and the button there looks at that node instead
     await app.press('id:graph-node-plate');
     await app.waitFor('id:pick-look', { timeout: 5000 });
     expect(on()).toBe(false);
-    await app.press('id:pick-look');
-    expect(on()).toBe(true);
-    await app.press('id:pick-look');
-    expect(on()).toBe(false);
-    await app.wait(200);
+    expect(app.shows('id:graph-look')).toBe(true);
+    await app.keyboard.press('escape');
+    await app.wait(300);
+    expect(app.shows('id:graph-look')).toBe(true);
+    await app.screenshot(out(`graph-node-look-kept-${colorScheme}`));
+
+    // the chip's × shows the whole picture again
+    await app.press('id:graph-look-end');
+    await app.waitUntil(() => !app.shows('id:graph-look'), { timeout: 3000 });
   });

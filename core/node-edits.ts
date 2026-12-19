@@ -514,6 +514,21 @@ export function lookAt(layer: TsxEl, id: string): Written {
   return { ok: true, layer: { ...layer, children: [...g.nodes, ...(g.draw ? [g.draw] : []), ...kept, out] } };
 }
 
+/** What a step looked at shows (`lookAt`): the ids of the layer's children that make its picture then, each node
+ * drawn with every node it takes, the effects up to the step, Draw and Output; null when the step is none. The graph
+ * dims the rest. */
+export function lookShown(layer: TsxEl, id: string): Set<string> | null {
+  const w = lookAt(layer, id);
+  if (!w.ok) return null;
+  const g = graphOf(w.layer);
+  const shown = new Set<string>([...g.drawn, ...g.effects.map((e) => e.id)]);
+  for (const d of g.drawn) for (const u of upstream(g, d)) shown.add(u);
+  for (const n of g.nodes) if (shown.has(n.id)) for (const s of sideOf(n)) shown.add(s);
+  if (g.draw) shown.add(g.draw.id);
+  if (g.output) shown.add(g.output.id);
+  return shown;
+}
+
 /** What breaks nodes.md's invariants in a layer, each said as lint says it; `chosen` are the nodes the person took out
  * of Draw's list (unused by choice, N5). Empty when the layer holds. */
 export function broken(layer: TsxEl, chosen: Set<string> = new Set()): string[] {

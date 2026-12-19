@@ -21,6 +21,7 @@ import {
   isEffect,
   linkNodes,
   lookAt,
+  lookShown,
   newLayer,
   orderDrawn,
   refsOf,
@@ -443,4 +444,12 @@ test('an effect moved after Draw comes first in the chain, and what took it take
   assert.equal(w.layer.children.find((c) => c.id === 'title-glow')!.attrs.color, title.children.find((c) => c.id === 'title-glow')!.attrs.color);
   assert.equal(chainAfter(title, 'title-shadow', 'title-draw').ok, false, 'already there');
   assert.equal(chainAfter(title, 'plate', 'title-draw').ok, false, 'not an effect');
+});
+
+test('what a step looked at shows: the node and what it takes, or the chain up to the effect', () => {
+  const badge = layers.find((l) => l.id === 'badge')!;
+  assert.deepEqual([...lookShown(badge, 'donut')!].sort(), ['badge-draw', 'badge-out', 'donut', 'hole', 'ring']);
+  const title = layers.find((l) => l.id === 'title')!;
+  assert.deepEqual([...lookShown(title, 'title-shadow')!].sort(), ['plate', 'title-draw', 'title-out', 'title-shadow', 'words']);
+  assert.equal(lookShown(title, 'nope'), null);
 });

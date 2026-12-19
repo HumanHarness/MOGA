@@ -207,9 +207,9 @@ export function PickToolbar() {
                 <If when={pickedNode()}>
                   <IconButton
                     icon="scan-eye"
-                    label={lookingAt() ? tr('preview.see_all') : tr('pick.look_step')}
+                    label={lookingAt()?.node === pickedNode() ? tr('preview.see_all') : tr('pick.look_step')}
                     size={SIZE}
-                    selected={!!lookingAt()}
+                    selected={lookingAt()?.node === pickedNode()}
                     onPress={toggleLook}
                     testID="pick-look"
                   />

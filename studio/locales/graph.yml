@@ -71,6 +71,16 @@ graph.layers_none_shared:
   de: 'Sie teilen keine als Zahl geschriebene Transformation.'
   fr: 'Ils ne partagent aucune transformation écrite en nombre.'
   pt: 'Não partilham nenhuma transformação escrita como número.'
+graph.look_chip:
+  en: 'Only %{node}'
+  zh: '只看 %{node}'
+  zh-Hant: '只看 %{node}'
+  ja: '%{node} だけ'
+  ko: '%{node}만'
+  es: 'Solo %{node}'
+  de: 'Nur %{node}'
+  fr: 'Seulement %{node}'
+  pt: 'Só %{node}'
 graph.mixed:
   en: 'Mixed'
   zh: '混合'
