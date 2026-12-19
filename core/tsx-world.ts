@@ -42,60 +42,91 @@ function importsOf(rel: string, tree: TsxTree): Map<string, string> {
 type Clock = { at: number; rate: number; from: number; end: number };
 
 /** The composition as feedback finds its elements in it, or undefined when its file is not there. */
-export function tsxWorld(read: ReadTree, rel: string): { duration: number; near: number; element: (path: string) => ElementNow | undefined } | undefined {
+export function tsxWorld(
+  read: ReadTree,
+  rel: string,
+):
+  | { duration: number; near: number; element: (path: string) => ElementNow | undefined; node: (layer: string, node: string) => ElementNow | undefined }
+  | undefined {
   const tree = read(rel);
   const root = tree?.root.find((e) => e.tag === 'Composition');
   if (!tree || !root) return undefined;
   const duration = num(root, 'duration') ?? 5;
   const fps = num(root, 'fps') ?? 30;
+  const element = (path: string): ElementNow | undefined => {
+    let file = rel;
+    let at = tree;
+    let els = root.children;
+    let clock: Clock = { at: 0, rate: 1, from: 0, end: duration };
+    let found: ElementNow | undefined;
+    const ids = path.split('/');
+    for (const [k, id] of ids.entries()) {
+      const el = els.find((e) => e.id === id);
+      if (!el) return undefined;
+      const timed = hasTime(el);
+      // every layer shows from its own start (its container's when it writes none)
+      const start = timed ? clock.at + (num(el, 'start') ?? 0) / clock.rate : clock.from;
+      const d = num(el, 'duration');
+      // a folder spans what it holds
+      const folder = isFolder(el) ? spanOf(el.children, clock.at, clock.end, clock.rate) : null;
+      const end = folder ? folder[1] : Math.min(clock.end, d !== undefined ? start + d / clock.rate : clock.end);
+      const skip = num(el, 'offset') ?? 0;
+      const here = el;
+      const { rate, at: zero } = clock;
+      found = {
+        kind: el.tag,
+        start: +Math.max(folder ? folder[0] : start, clock.from).toFixed(6),
+        end: +end.toFixed(6),
+        clockStart: +(start - skip / rate).toFixed(6),
+        // keyframes count from its own start
+        keys: (value) => keysOf(here, value).map((t) => +((timed ? start : zero) + t / rate - start).toFixed(6)),
+      };
+      if (k === ids.length - 1) break;
+      // into what it holds: a group's children, or the composition it imports
+      const nested = importsOf(file, at).get(el.tag);
+      clock = inside(el, clock);
+      if (nested) {
+        const t = read(nested);
+        const r = t?.root.find((e) => e.tag === 'Composition');
+        if (!t || !r) return undefined;
+        file = nested;
+        at = t;
+        els = r.children;
+        clock = { ...clock, end: Math.min(clock.end, clock.at + (num(r, 'duration') ?? Infinity) / clock.rate) };
+      } else els = el.children;
+    }
+    return found;
+  };
   return {
     duration,
     near: 0.5 / fps,
-    element: (path) => {
-      let file = rel;
-      let at = tree;
-      let els = root.children;
-      let clock: Clock = { at: 0, rate: 1, from: 0, end: duration };
-      let found: ElementNow | undefined;
-      const ids = path.split('/');
-      for (const [k, id] of ids.entries()) {
-        const el = els.find((e) => e.id === id);
-        if (!el) return undefined;
-        const timed = hasTime(el);
-        // every layer shows from its own start (its container's when it writes none)
-        const start = timed ? clock.at + (num(el, 'start') ?? 0) / clock.rate : clock.from;
-        const d = num(el, 'duration');
-        // a folder spans what it holds
-        const folder = isFolder(el) ? spanOf(el.children, clock.at, clock.end, clock.rate) : null;
-        const end = folder ? folder[1] : Math.min(clock.end, d !== undefined ? start + d / clock.rate : clock.end);
-        const skip = num(el, 'offset') ?? 0;
-        const here = el;
-        const { rate, at: zero } = clock;
-        found = {
-          kind: el.tag,
-          start: +Math.max(folder ? folder[0] : start, clock.from).toFixed(6),
-          end: +end.toFixed(6),
-          clockStart: +(start - skip / rate).toFixed(6),
-          // keyframes count from its own start
-          keys: (value) => keysOf(here, value).map((t) => +((timed ? start : zero) + t / rate - start).toFixed(6)),
-        };
-        if (k === ids.length - 1) break;
-        // into what it holds: a group's children, or the composition it imports
-        const nested = importsOf(file, at).get(el.tag);
-        clock = inside(el, clock);
-        if (nested) {
-          const t = read(nested);
-          const r = t?.root.find((e) => e.tag === 'Composition');
-          if (!t || !r) return undefined;
-          file = nested;
-          at = t;
-          els = r.children;
-          clock = { ...clock, end: Math.min(clock.end, clock.at + (num(r, 'duration') ?? Infinity) / clock.rate) };
-        } else els = el.children;
-      }
-      return found;
+    element,
+    // a node of a layer of this file (a node's id is unique only in its layer): the layer's place and clock, the node's kind
+    node: (layer, node) => {
+      const path = pathTo(root.children, layer);
+      const n = path && childAt(root.children, path)?.children.find((c) => c.id === node);
+      const at = n && path ? element(path.join('/')) : undefined;
+      return at && n ? { ...at, kind: n.tag, keys: (value) => at.keys(`${node}/${value}`) } : undefined;
     },
   };
+}
+
+/** The ids from the file's top down to the element `id`, or undefined when it is not in the file. */
+function pathTo(els: TsxEl[], id: string): string[] | undefined {
+  for (const e of els) {
+    if (e.id === id) return [id];
+    const inner = e.id ? pathTo(e.children, id) : undefined;
+    if (inner) return [e.id, ...inner];
+  }
+  return undefined;
+}
+function childAt(els: TsxEl[], path: string[]): TsxEl | undefined {
+  let at: TsxEl | undefined;
+  for (const id of path) {
+    at = (at ? at.children : els).find((c) => c.id === id);
+    if (!at) return undefined;
+  }
+  return at;
 }
 
 /** The clock of what an element holds: from its start, at its speed, `offset` seconds in. */
