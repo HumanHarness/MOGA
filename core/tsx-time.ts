@@ -110,15 +110,15 @@ export function shiftKeys(el: TsxEl, by: number): Record<string, string> {
   return attrs;
 }
 
-/** Whether an element has a time of its own: every layer does; a trim's `start` is a share of its path. A layer's
- * node has its layer's (see `found`). */
-export const hasTime = (el: TsxEl) => el.tag !== 'Trim';
+/** Whether an element has a time of its own: every layer does; a trim's `start` is a share of its path, and a shader's
+ * step is on its shader's clock. A layer's node has its layer's (see `found`). */
+export const hasTime = (el: TsxEl) => el.tag !== 'Trim' && el.tag !== 'Step';
 
 /** What plays from further into its source when its head is trimmed: `offset` seconds in, at its `speed`. A placed
  * composition or component does too: what it holds is not this file's to move. */
 const playsIn = (el: TsxEl) => ['Video', 'Audio', 'Html'].includes(el.tag) || (/^[A-Z]/.test(el.tag) && !BUILT_IN.has(el.tag));
 const BUILT_IN = new Set(
-  'Composition Rect Ellipse Polygon Star Path Morph Camera Null Audio Repeat Units Outline Trim Image Shader Video Html Union Intersect Subtract Xor Text Group Layer Row Column Grade Blur Glow Displace Emitter Solver Instances Shadow Draw Output Note Section Marker'.split(
+  'Composition Rect Ellipse Polygon Star Path Morph Camera Null Audio Repeat Units Outline Trim Image Shader Step Video Html Union Intersect Subtract Xor Text Group Layer Row Column Grade Blur Glow Displace Emitter Solver Instances Shadow Draw Output Note Section Marker'.split(
     ' ',
   ),
 );

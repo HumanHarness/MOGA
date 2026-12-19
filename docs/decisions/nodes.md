@@ -152,7 +152,7 @@ Studio does not know, or a file it cannot export fail the whole file. A **warnin
 | `unused`                 | a node that no node takes and Draw does not list: it is not drawn; an effect Output does not reach: it is not shown                                                     | warning                 | not drawn: add it to Draw, connect it, or delete it                    |
 | `value-kind`             | a value of the wrong kind, keyframes on a value without them                                                                                                            | error on that attribute | the kind it takes; the attribute uses its default                      |
 | `value-range`            | out of range (`count={-1}`)                                                                                                                                             | error on that attribute | the range                                                              |
-| `bad-shader`             | a `<Shader>`'s GLSL does not compile; one that reads `uIn` and takes no `in`                                                                                            | error                   | the compiler's message, at the line of `frag` it stops at              |
+| `bad-shader`             | a `<Shader>`'s or a `<Step>`'s GLSL does not compile; one that reads `uIn` and takes no `in`, or a step's picture no attribute names                                    | error                   | the compiler's message, at the line of `frag` it stops at              |
 | `shader-uniform-unset`   | a uniform the shader declares that no attribute gives                                                                                                                   | warning                 | it reads 0; give it a value                                            |
 | `shader-uniform-unknown` | an attribute `uName` the shader declares no uniform for                                                                                                                 | warning                 | it changes nothing; the nearest uniform's name                         |
 
@@ -427,6 +427,38 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
     `shader-uniform-unknown`, with the nearest name (both warnings). Checks: the format tests for an imported filter
     with keyframes, its refusals and the lint; `engine/fixture/source/shaders.tsx` (every preset, compiled with no
     finding and rendered).
+
+    Then filters drawn in steps (#2253, 2026-12-20): a glow or a good blur cannot be one shader, so a filter may hold
+    `<Step>`s, shaders drawn in order before it, each into a picture of its own:
+
+    ```tsx
+    <Shader id="bloom" linear reach={radius} uLight={ref('soft')} frag={`uniform sampler2D uIn; uniform sampler2D uLight; …`}>
+      <Step id="bright" resolution={0.5} uThreshold={threshold} frag={`uniform sampler2D uIn; …`} />
+      <Step id="soft" resolution={0.25} uFrom={ref('bright')} uRadius={radius} frag={`uniform sampler2D uFrom; uniform float uPx; …`} />
+    </Shader>
+    ```
+
+    - A step reads the layer's picture as `uIn`, and the picture of any step above it under the name its attribute
+      gives (`uFrom={ref('bright')}`, declared `uniform sampler2D uFrom;`). Named by the reader and not by the step, one
+      blur's source serves any picture. A step it is not below is `node-missing`, a picture no attribute names
+      `bad-shader`, a step nothing reads `unused`. At most 12 steps, each reading `uIn` and up to 4 more.
+    - A step's picture holds half floats as they were written: not clamped, not encoded. `resolution` is its share of
+      the filter's size (0.05 to 1): a wide blur at a quarter costs a sixteenth of the pixels. Reading a much larger
+      picture skips pixels, so go down by halves.
+    - `reach` is how far the filter draws outside what its layer drew, in px of the layer, keyframed like any value;
+      without it a glow ends at the picture's edge.
+    - `linear` gives `uIn` as premultiplied linear light and takes the result as that, above 1 too, in place of sRGB
+      held to 0 to 1. Light added in sRGB turns dull and clips early.
+    - `uPx`, when declared, is how many of the pixels being drawn are one px of the layer, the step's `resolution`
+      counted in: a radius in px is `uRadius * uPx`, and looks the same whatever size the layer or the step is drawn at.
+    - A frame depends only on its time: step pictures are drawn anew for each frame and nothing is read from the frame
+      before (that is #2255). Filters of one frame share the textures, which go two frames after their last use.
+
+    `engine/library/shaders/bloom.tsx` is the first. At 1080p on an M2 Pro it adds 0.8 ms a frame with an 80 px radius,
+    where `<Blur>` of the same softness, at full size, adds 5.1 ms. A filter without steps draws the same bytes as
+    before. Not built: a picture file read by a shader, and steps in a `<Shader>` box. Checks:
+    `engine/tests/shader_steps.rs`, the format tests beside `stepped`, and `engine/fixture/source/bloom.tsx` native and in
+    the browser.
 
   Each adds its table rows, its lint tests, its catalogue entries and a fixture.
 
