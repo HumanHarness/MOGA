@@ -44,28 +44,34 @@ function write(file: string, data: string | Buffer, options: { mode?: number }) 
       }
       keep(file, data);
     }
-    // Windows refuses the rename for a moment while another process has the file open: try again. Inside an operation
-    // the refusal stops it with the file as it was (around puts back what it wrote before); a file of the MOGA home is
-    // then written in place, and put back as it was when that write fails
-    for (let k = 0; ; k++) {
-      try {
-        return fs.renameSync(tmp, file);
-      } catch (e) {
-        const code = (e as NodeJS.ErrnoException).code;
-        if (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') throw e;
-        if (k >= 5) {
-          if (keep) throw e;
-          fs.rmSync(tmp, { force: true });
-          return inPlace(file, data, options);
-        }
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 * (k + 1));
-      }
+    // a refusal that lasts stops an operation with the file as it was (around puts back what it wrote before); a file
+    // of the MOGA home is then written in place, and put back as it was when that write fails
+    try {
+      renameWhenFree(tmp, file);
+    } catch (e) {
+      if (keep || !refused(e)) throw e;
+      fs.rmSync(tmp, { force: true });
+      inPlace(file, data, options);
     }
   } catch (e) {
     // whatever failed (a full disk part way through the body, the body's keeper, the rename), nothing is left beside
     // the file: a temporary file per failed write would fill a disk that is already full
     fs.rmSync(tmp, { force: true });
     throw e;
+  }
+}
+/** Whether a rename was refused because another process has the file open (Windows), not for good. */
+const refused = (e: unknown) => ['EPERM', 'EBUSY', 'EACCES'].includes((e as NodeJS.ErrnoException).code ?? '');
+/** Renames a file over another, trying again for a moment while Windows refuses it because another process (an
+ * editor, a scanner, an indexer) has the file open. A refusal that lasts is thrown. */
+export function renameWhenFree(from: string, to: string) {
+  for (let k = 0; ; k++) {
+    try {
+      return fs.renameSync(from, to);
+    } catch (e) {
+      if (!refused(e) || k >= 5) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 * (k + 1));
+    }
   }
 }
 /** Writes a file in place, putting back what it held when the write fails part way (a full disk). */

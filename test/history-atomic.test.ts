@@ -14,6 +14,7 @@ import { atomicWrites, writeFileAtomic } from '../ops/write-atomic.ts';
 import crypto from 'node:crypto';
 import { syncKind } from '../ops/sync-kinds.ts';
 import { sweepTemps } from '../ops/history-files.ts';
+import { putAsideBack, setAside } from '../ops/history-aside.ts';
 
 test('a commit log line another process is still appending is not read, and nothing fails on it', () => {
   const dir = tmpProject();
@@ -466,6 +467,30 @@ for (const locked of [true, false])
       'nothing is left aside',
     );
   });
+
+test('a file kept aside goes back though Windows refuses its rename for a moment', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-aside-'));
+  const file = path.join(dir, 'a.json');
+  fs.writeFileSync(file, '{"was":1}\n');
+  const before = setAside(file);
+  // replaced as writeFileAtomic does, by a rename: the aside is a hard link to the body it had
+  fs.writeFileSync(file + '.new', '{"now":2}\n');
+  fs.renameSync(file + '.new', file);
+  const rename = fs.renameSync;
+  let refused = 0;
+  fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => {
+    // an editor or a scanner holding the file open: refused once, then free
+    if (to === file && refused++ === 0) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    return rename(from, to);
+  }) as typeof fs.renameSync;
+  try {
+    putAsideBack(file, before);
+  } finally {
+    fs.renameSync = rename;
+  }
+  assert.equal(fs.readFileSync(file, 'utf8'), '{"was":1}\n');
+  assert.deepEqual(fs.readdirSync(dir), ['a.json'], 'nothing is left aside');
+});
 
 test('a settings file whose rename Windows keeps refusing, written in place and cut by a full disk, is put back as it was', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));

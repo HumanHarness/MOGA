@@ -3,7 +3,7 @@
 // on a disk that is already full (formal/sync/CrashWrite.tla PutBack). Where the system makes no hard link (FAT,
 // some network shares), its body is kept in memory instead, and putting it back writes it.
 import fs from 'node:fs';
-import { tempBeside, writeFileAtomic } from './write-atomic.ts';
+import { renameWhenFree, tempBeside, writeFileAtomic } from './write-atomic.ts';
 
 /** What a file was before an operation's first write of it: kept aside, in memory, or none (it did not exist). */
 export type Before = { aside: string | null; body: Buffer | null };
@@ -28,7 +28,8 @@ export function setAside(file: string): Before {
 /** Puts the file back as it was: the one kept aside renamed over it, its body written, or the file removed. */
 export function putAsideBack(file: string, b: Before) {
   if (b.aside) {
-    fs.renameSync(b.aside, file);
+    // Windows refuses it for a moment while another process has the file open, as it does the write's own rename
+    renameWhenFree(b.aside, file);
     b.aside = null;
   } else if (b.body) writeFileAtomic(file, b.body);
   else fs.rmSync(file, { force: true });
