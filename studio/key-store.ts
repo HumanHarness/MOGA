@@ -6,6 +6,8 @@ import MOGA_KEYS from './presets/keys/moga.json';
 import RESOLVE_KEYS from './presets/keys/resolve.json';
 import PREMIERE_KEYS from './presets/keys/premiere.json';
 import AE_KEYS from './presets/keys/aftereffects.json';
+import FINALCUT_KEYS from './presets/keys/finalcut.json';
+import JIANYING_KEYS from './presets/keys/jianying.json';
 import { CHOICES, keysIn, migrate, presetKeys, scopesHere, scopesOf, type Preset, type Scope } from './key-presets';
 import { graphHere } from './features/graph-tools';
 import { rows } from './features/timeline-rows';
@@ -16,6 +18,8 @@ export const PRESETS: Record<string, Preset> = {
   resolve: RESOLVE_KEYS as Preset,
   premiere: PREMIERE_KEYS as Preset,
   aftereffects: AE_KEYS as Preset,
+  finalcut: FINALCUT_KEYS as Preset,
+  jianying: JIANYING_KEYS as Preset,
 };
 /** The platform the presets' per-platform keys are read for (⌘ in mod's label: a Mac, in a browser too). */
 const hereOs = () => ({ web: platform.os === 'web', apple: /⌘/.test(shown('mod+a') ?? '') });

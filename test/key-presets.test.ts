@@ -106,6 +106,17 @@ test('the products match their own documented keys for what MOGA has', () => {
   assert.equal(k('resolve', 'tracks', 'magnetic'), null);
   assert.equal(k('resolve', 'tracks', 'time-zoom-fit'), 'shift+z');
   assert.equal(k('resolve', 'tracks', 'trim-head'), 'shift+[');
+  // Final Cut Pro: Cmd+B blade, Option+[ and ] trim, Delete ripple deletes, Option+W inserts a gap, A and B tools
+  assert.equal(k('finalcut', 'tracks', 'split'), 'mod+b');
+  assert.equal(k('finalcut', 'tracks', 'trim-tail'), 'alt+]');
+  assert.equal(k('finalcut', 'tracks', 'ripple-delete'), 'backspace');
+  assert.equal(k('finalcut', 'tracks', 'insert-gap'), 'alt+w');
+  assert.equal(k('finalcut', 'tracks', 'tool-blade'), 'b');
+  // 剪映 (CapCut): Ctrl/Cmd+B splits, Q and W trim to the playhead, A select and B blade, N snapping, P main track
+  assert.equal(k('jianying', 'tracks', 'split'), 'mod+b');
+  assert.equal(k('jianying', 'tracks', 'trim-head'), 'q');
+  assert.equal(k('jianying', 'tracks', 'tool-select'), 'a');
+  assert.equal(k('jianying', 'tracks', 'magnetic'), 'p');
   // After Effects: Ctrl/Cmd+Shift+D splits a layer, Alt+[ and ] trim, [ and ] move, B and N set the work area
   assert.equal(k('aftereffects', 'layers', 'split'), 'mod+shift+d');
   assert.equal(k('aftereffects', 'layers', 'trim-head'), 'alt+[');

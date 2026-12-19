@@ -44,6 +44,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(keyOf(app, 'layers-split')).toBe('B');
     await app.screenshot(out(`key-presets-premiere-${colorScheme}`));
 
+    // 剪映's own keys: Ctrl/⌘+B splits, Q trims to the playhead, A and B pick the select and blade tools
+    await app.press('id:keys-preset-tracks-jianying');
+    await app.waitUntil(() => keyOf(app, 'tracks-trim-head') === 'Q', { timeout: 3000 });
+    expect(keyOf(app, 'tracks-split').endsWith('B')).toBe(true);
+    expect(keyOf(app, 'tracks-tool-blade')).toBe('B');
+    await app.screenshot(out(`key-presets-jianying-${colorScheme}`));
+
     // a key of one's own for snapping on tracks survives switching to DaVinci Resolve's
     await app.press('id:key-edit-tracks-time-zoom-fit');
     await app.type('id:key-input-tracks-time-zoom-fit', 'shift+f');

@@ -50,7 +50,7 @@ export type Preset = {
 
 /** The presets a scope can choose from, MOGA's first. Scopes not listed keep MOGA's. */
 export const CHOICES: Partial<Record<Scope, readonly string[]>> = {
-  tracks: ['moga', 'resolve', 'premiere'],
+  tracks: ['moga', 'resolve', 'premiere', 'finalcut', 'jianying'],
   layers: ['moga', 'aftereffects'],
 };
 
