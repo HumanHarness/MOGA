@@ -2,6 +2,7 @@
 // 已解决 / 已失效 / 全部 and to what is picked; a row opens its card over the frame. nsh test --target web
 // test/feedback-panel.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts): its teaser has a lapsed
 // comment (on cta, deleted since) and a mark on team.
+import { openFeedback } from './place';
 import { expect, open, test } from 'nsh/test';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -18,7 +19,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 30000 });
-    await app.press('id:rail-feedback');
+    await openFeedback(app);
     await app.waitFor('id:feedback-panel', { timeout: 10000 });
     // 未解决: what still waits, the lapsed one not among it
     await app.waitUntil(() => app.texts().some((t) => t.startsWith('标题出现太慢')), { timeout: 5000 });

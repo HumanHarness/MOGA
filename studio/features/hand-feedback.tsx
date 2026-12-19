@@ -1,9 +1,10 @@
 // The batch of notes, by 批注 under the play bar (docs/decisions/studio.md#feedback-batch). Every note the person keeps
 // waits in it, unseen by any agent, the way a review's comments wait until it is sent. 交给 Agent · n opens the list: the
 // notes still kept, each sent on its own or deleted, and the ones already handed with whether an agent has read them.
-// Two buttons send it, each to its own: the built-in agent (with the chat on the rail; its notes go into the chat's
-// composer as quotes, and no agent outside MOGA sees them), and agents outside MOGA (MCP, the CLI): one waiting in
-// wait_feedback gets them at once, a green dot on the button saying one waits; with none waiting they wait in the inbox.
+// Two buttons send it, each to its own: the built-in agent (with the Agent panel on it, agent-mode.ts; the notes go to
+// its conversation as one message that quotes them, and no agent outside MOGA sees them), and agents outside MOGA (MCP,
+// the CLI): one waiting in wait_feedback gets them at once, a green dot on the button saying one waits; with none
+// waiting they wait in the inbox. The 批注 view's composer hands the same batch (feedback-composer.tsx).
 import { cleanup, Scroll, signal, Text, View } from 'nsh';
 import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -12,15 +13,18 @@ import { Segmented } from '../ui/tabs';
 import { ListRow } from '../ui/list';
 import type { RpcInput, RpcResults } from '../../core/operation-rpc.ts';
 import { here, scoped, type Win } from '../scope';
-import { rpc, type Note } from '../api';
-import { composition, noteAt, quote, refresh, shownNotes, timeline } from '../store';
+import { rpc, working, type Note } from '../api';
+import { chat, composition, noteAt, quote, refresh, send, shownNotes, timeline } from '../store';
 import { onRail } from '../panels';
+import { agentView, builtIn } from './agent-mode';
 import { span } from './draft';
 import { noteFocused, seek } from './feedback';
 
 /** The person's notes on the composition in front: kept for the batch, or handed and still open. */
 const mine = () => shownNotes().filter((n) => !n.mark && (n.by?.kind ?? n.author) === 'person');
 const kept = () => mine().filter((n) => n.held);
+/** The notes kept for the batch on the composition in front, not handed yet. */
+export const keptNotes = kept;
 const handed = () => mine().filter((n) => !n.held && n.status === 'open');
 /** How many notes wait in the batch on the composition in front. */
 export const held = () => kept().length;
@@ -35,26 +39,40 @@ async function look(w: Win) {
 }
 
 type To = NonNullable<RpcInput<'hand_feedback'>['to']>;
-const waiting = () => state().waiting.length > 0;
-const chatOn = () => onRail('chat');
+/** An agent outside MOGA waits in wait_feedback now. */
+export const waiting = () => state().waiting.length > 0;
+/** The built-in agent takes feedback: it is the Agent panel's mode, and the panel is on the rail. */
+const chatOn = () => builtIn() && onRail('chat');
 /** The waiting agent's program, as it named itself (Claude Code, Cursor), else Agent. */
-const waiter = () => state().waiting.find((w) => w.client)?.client ?? 'Agent';
+export const waiter = () => state().waiting.find((w) => w.client)?.client ?? 'Agent';
 
 /** Hands notes on this composition over (all kept, or `ids`): to agents outside MOGA (one waiting gets them at once),
- * or to the built-in agent, as quotes in its composer. */
+ * or to the built-in agent, sent to its conversation as one message quoting them (in its composer instead while it
+ * is still answering, to go with the next message). */
 export async function handFeedback(to: To, ids?: string[]) {
   const w = here();
   const at = noteAt() ?? { composition: composition() };
   const r = await rpc('hand_feedback', { ...at, to, ...(ids ? { ids } : {}) }, w);
   await w.run(async () => {
-    if (to === 'chat')
+    if (to === 'chat') {
       for (const id of r.ids) quote('on' in at ? { kind: 'note', composition: '', on: at.on, id } : { kind: 'note', composition: at.composition, id });
+      agentView.set('chat');
+      const c = chat();
+      // with no model to answer yet, the quotes wait in the composer, and the chat says what it needs
+      if (r.ids.length && !(c && working(c))) void send(tr('agent_panel.hand_text', { n: r.ids.length })).catch(() => undefined);
+    }
     await refresh();
   });
   void look(w);
   return r.handed;
 }
-async function drop(id: string) {
+/** Rewords a kept note in place (no agent has seen it): its words, and what they @-mention. */
+export async function editKept(id: string, text: string, mentions: string[]) {
+  const w = here();
+  await rpc('edit_held_note', { id, text, mentions }, w);
+  await w.run(refresh);
+}
+export async function dropKept(id: string) {
   const w = here();
   await rpc('remove_example', { id }, w);
   await w.run(refresh);
@@ -95,7 +113,7 @@ function Row(props: { n: Note; index: number; count: number }) {
               testID={`batch-send-${n.id}`}
             />
           </If>
-          <IconButton icon="trash" label={tr('feedback.delete_note')} size="sm" onPress={() => void drop(n.id)} testID={`batch-delete-${n.id}`} />
+          <IconButton icon="trash" label={tr('feedback.delete_note')} size="sm" onPress={() => void dropKept(n.id)} testID={`batch-delete-${n.id}`} />
         </>
       }
       testID={`batch-row-${n.id}`}

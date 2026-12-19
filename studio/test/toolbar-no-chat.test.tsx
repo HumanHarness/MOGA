@@ -21,7 +21,7 @@ for (const chat of [false, true])
           'moga.ask-analytics': 'off',
           'moga.settings': ZH,
           'moga.launcher': 'off',
-          ...(chat ? {} : { 'moga.rail-hidden': JSON.stringify(['chat']) }),
+          ...(chat ? {} : { 'moga.chat-agent-choice': 'mcp' }),
           'moga.toolbar-at': JSON.stringify({ x: 4000, b: 4000 }),
         },
       });

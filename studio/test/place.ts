@@ -85,3 +85,9 @@ export async function pickOnFrame(app: App, t: number) {
 export async function quiet(app: App) {
   await app.waitUntil(() => !app.shows('id:notice-text'), { timeout: 10000 });
 }
+/** Shows the comments: the Agent panel's 批注 tab (with the built-in agent; with an outside one the panel is only that). */
+export async function openFeedback(app: App) {
+  await app.press('id:rail-chat');
+  if (app.shows('id:agent-view-feedback')) await app.press('id:agent-view-feedback');
+  await app.waitFor('id:feedback-panel', { timeout: 10000 });
+}

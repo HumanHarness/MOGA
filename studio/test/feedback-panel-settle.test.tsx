@@ -2,6 +2,7 @@
 // bar and lists it under 已解决, opening it again brings it back; lapsed feedback is resolved in one press. Each step
 // is undone before the test ends, so the seeded demo stays as it was. nsh test --target web test/feedback-panel-settle.test.tsx,
 // against a freshly seeded demo (node scripts/studio-seed.ts): its teaser has a comment on 0 – 2.67 s and a lapsed one.
+import { openFeedback } from './place';
 import { expect, open, test } from 'nsh/test';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -36,7 +37,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 30000 });
-    await app.press('id:rail-feedback');
+    await openFeedback(app);
     await app.waitFor('id:feedback-panel', { timeout: 10000 });
     await app.waitUntil(() => listed(app, OPEN), { timeout: 5000 });
     expect(app.shows(`id:playbar-ticks >> label:${OPEN}`)).toBe(true);

@@ -19,13 +19,14 @@ import { Head } from 'nsh/web';
 import { besideMark, follow, H_HANDLE, nearPoint, Panel, PanelBody, PanelHeader, refs, V_HANDLE, windowSize } from './ui/panel';
 import { Icon } from './ui/icon';
 import { IconButton } from './ui/button';
-import { ChatPane } from './features/chat';
+import { AgentActions, AgentPane, agentIcon, agentTitle } from './features/agent-pane';
+import { builtIn } from './features/agent-mode';
+import { openCount } from './features/feedback-panel';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
 import { ProjectMenu } from './features/cloud';
 import { ProjectSettingsDialog } from './features/project-settings';
 import './features/inbox';
 import './features/timeline-panel';
-import './features/feedback-panel';
 import { PreviewPane } from './features/preview';
 import { installAppIcon } from './features/app-icon';
 import { SettingsScreen } from './features/settings';
@@ -87,7 +88,6 @@ import './features/panel-guides';
 // the Marketplace: its own panel and rail switch
 import './features/market';
 import { Palette } from './features/palette';
-import { FollowToggle } from './features/follow';
 import { Snackbar } from './features/snackbar';
 import { aiWorking, Launcher } from './features/launcher';
 import { noteActive } from './features/home';
@@ -104,17 +104,22 @@ import { t as tr } from 'nsh/i18n';
 
 // every window has MOGA's own panels; a project's plugins add theirs to its window (features/plugins.tsx)
 onScope(() => {
+  // the Agent panel: the conversation with the built-in agent and the feedback beside it, or the feedback alone for an
+  // agent outside MOGA over MCP; its switch and header take the mode's name and icon (agent-pane.tsx)
   registerPanel({
     id: 'chat',
     get title() {
-      return tr('panel.chat');
+      return agentTitle();
     },
-    icon: 'chat-spark',
+    get icon() {
+      return agentIcon();
+    },
     place: 'side',
     order: 10,
-    render: () => <ChatPane />,
-    // the preview follows the agent while it works (follow.tsx)
-    actions: () => <FollowToggle />,
+    render: () => <AgentPane />,
+    actions: () => <AgentActions />,
+    // with an outside agent the switch counts the open feedback, as the 批注 panel's did
+    badge: () => (builtIn() ? 0 : openCount()),
   });
   registerPanel({
     id: 'library',

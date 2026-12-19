@@ -2,6 +2,7 @@
 // (a mark is a note too; here in the chip it shares with a comment). Handled and closed, it leaves the bar
 // (docs/decisions/feedback.md#resolved-hidden; the 批注 panel keeps it, feedback-panel-settle.test.tsx).
 // nsh test --target web test/feedback-settle.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
+import { openFeedback } from './place';
 import { expect, open, test } from 'nsh/test';
 import { said } from './said';
 
@@ -43,7 +44,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(300);
     expect(await said(app, TEXT, 600).catch(() => null)).toBe(null);
     // open again from the panel, so the demo stays as it was
-    await app.press('id:rail-feedback');
+    await openFeedback(app);
     await app.press('id:feedback-filter-resolved');
     await app.waitUntil(() => app.texts().some((t) => t === TEXT), { timeout: 3000 });
     await app.press('id:feedback-list >> id:feedback-reopen >> nth=0');

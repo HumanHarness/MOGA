@@ -431,7 +431,7 @@ _Accepted 2026-12-07._
 A person who never uses a panel (the conversation, the library, the Marketplace) takes its switch off the Control Rail: from the switch's right-click menu (从控制栏隐藏), or from the rail's blank space, whose right-click menu lists every switch the rail can have, checked while it is on the rail, and puts one back.
 
 - **Off the rail is off the screen.** Taking a switch off closes its panel wherever it shows, a window of its own included, as its menu's 关闭 does (it remembers where it was). A switch put back does not open its panel; pressing it does.
-- **A view preference, not an edit.** The list is kept on the device (`moga.rail-hidden`, beside the rail's order) for every window, as the order is; no operation reads or writes it, as none does the layout. The palette and an agent can still open a panel whose switch is off; the rail does not grow it back.
+- **A view preference, not an edit.** The list is kept on the device (`moga.rail-off`; `moga.rail-hidden` before the [Agent panel](#agent-panel), read once, beside the rail's order) for every window, as the order is; no operation reads or writes it, as none does the layout. The palette and an agent can still open a panel whose switch is off; the rail does not grow it back.
 - **Settings stays.** The switches pinned to the rail's foot (Settings), Search and the cloud are not listed.
 - **The numbers count what shows.** Ctrl/⌘ 1 to 9 press the switches on the rail, top down; a switch taken off keeps its spot in the order for when it comes back.
 
@@ -444,8 +444,8 @@ A person reviewing a film leaves many notes and wants them read together, as a c
 
 交给 Agent · n, by 批注 under the play bar, counts what is held and opens the batch (it sends nothing by itself): each note can be sent alone or deleted, and the notes handed before are listed with whether an agent has read them. The built-in agent and agents outside MOGA are kept apart, each with its own button, never chosen for the person:
 
-- 内置 Agent (the chat's icon), to the built-in agent, only with the chat on the rail: the notes go into its composer as quotes, to add a line to. They are marked `toChat`, and no agent outside MOGA sees them.
-- 外部 Agent, to agents outside MOGA (over MCP or the CLI): one waiting in `wait_feedback` gets the batch at once (a green dot on the button says one waits; `wait_feedback` writes `library/waiting.json`, local to the computer, as `moga mcp` runs in a process of its own), else it waits for the next agent that reads its inbox. Neither button carries a count (交给 Agent · n does) or a line of words: each names its recipient directly and describes delivery on hover. 内置 Agent uses the chat icon with a paper plane, 外部 Agent a bot with a note (`Button` `iconBadge`).
+- 内置 Agent (a sparkle, `agent-spark`), to the built-in agent, only with it as the Agent panel's mode ([§24](#agent-panel)): the notes go to its conversation as one message that quotes them, and it starts on them (into its composer instead while a reply still runs). They are marked `toChat`, and no agent outside MOGA sees them. Changed 2026-12-19: they went into the composer as quotes, to add a line to; feedback and the chat are kept apart now, so handing feedback over is one press.
+- 外部 Agent, to agents outside MOGA (over MCP or the CLI): one waiting in `wait_feedback` gets the batch at once (a green dot on the button says one waits; `wait_feedback` writes `library/waiting.json`, local to the computer, as `moga mcp` runs in a process of its own), else it waits for the next agent that reads its inbox. Neither button carries a count (交给 Agent · n does) or a line of words: each names its recipient directly and describes delivery on hover. 内置 Agent is a sparkle, 外部 Agent a plug (MCP): one shape each, never an icon with a badge, which was too small to tell apart (2026-12-19).
 
 ## 18. Setting up a model service says what it still needs, as the service named it
 
@@ -676,3 +676,39 @@ An agent can teach a person a part of the Studio they asked about by writing a [
 - **Checked before it is sent.** `show_in_studio` refuses a tour naming a control the catalogue does not have (with the close ones) and fills in each step's panel, so an agent learns of a wrong id in its call, not from a person watching a tour skip a step. A control that still does not show (a row this project lacks) is passed over as any guide's beat is.
 - **Everywhere an agent reaches the Studio on the same computer.** An outside agent through `moga mcp` (the desktop app's server or `moga serve`, which watch `out/show.json`) and the desktop chat's agent have both operations; the web version's agent now has `show_in_studio` too (the tab's own event stream carries `out/show.json`). A cloud project open on trymoga.app with its agent on another computer, or through the remote MCP (`/mcp/projects`), has no way yet: `out/` is not synced. Carrying a show through the project's room, as presence is, is the next step.
 - **Open.** `press` presses the real control, as the panels' guides do; a tour that presses what deletes or sends would do it. A person's own turn (`yours`: the guide waits for them to do it) is not offered to tours yet, since a tour cannot say what change proves it happened.
+
+## 24. One Agent panel: the built-in agent's conversation with its feedback, or the feedback alone for an outside agent
+
+<a id="agent-panel"></a>_Accepted 2026-12-19 (VeReach, in the project thread)._
+
+The conversation and 批注 were two panels with two rail switches whose icons differed by the lines inside a square, and a
+person working with an agent outside MOGA (Claude Code, Codex over MCP) still had a chat they could not use. Both are
+the same thing, saying what to change to an agent, so they are one panel (`chat`, `studio/features/agent-pane.tsx`) whose
+mode is which agent the person works with (`studio/features/agent-mode.ts`, kept on this computer):
+
+- **Built-in agent**: the conversation, with 批注 beside it, switched in the panel's header (对话 | 批注 n). Its rail switch and header are 对话,
+  a sparkle in a bubble (`chat-spark`).
+- **Outside agent (MCP)**: 批注 alone, with a line over it saying whether one waits in `wait_feedback` now (a plug,
+  green while one waits) or what is handed waits in its inbox. Its switch and header are 批注, a pin on a frame
+  (`feedback-pin`), counting the open feedback.
+
+The first card of the conversation (在 MOGA 里聊天 / 复制 MCP 提示词) sets the mode; after that it is switched only in the
+panel header's agent menu (a sparkle or a plug). The first time an outside agent waits for feedback while the mode is
+the built-in agent, the panel asks once whether to show 批注 alone; it never switches by itself.
+
+批注 has words of its own at its foot (`studio/features/feedback-composer.tsx`): what is written there is kept as one note
+for the batch, about what is picked, else what the preview shows at the playhead, as the toolbar's 批注 keeps it
+(`keepNote` in `studio/features/feedback.ts`); @ names elements, compositions and 素材 as the toolbar's words do. Its send
+key only keeps a note, never hands anything over: 批注 is said to the agent asynchronously, gathered first. Over them,
+folded until opened, the notes kept and not handed yet, drawn as the rows of the list above (which leaves them out until
+they are handed): each handed alone or deleted, and pressed, its words come back into the composer to be reworded in
+place (`edit_held_note`, the person's alone: no agent has seen it, so nothing is rewritten under one). Beside them, the
+one button that hands them to the mode's agent, with what is still typed kept first. A note's thread (replies, the agent's fixes) stays in its card, opened from its row.
+
+A saved layout or rail that had the 批注 panel keeps the Agent panel where it was (`RETIRED` in `studio/panels.tsx`); a
+rail that kept 批注 and took the conversation off starts in the outside agent's mode.
+
+Enforced by: `studio/test/feedback-panel.test.tsx`, `feedback-panel-settle.test.tsx` and `feedback-settle.test.tsx`
+(through `openFeedback` in `studio/test/place.ts`), `studio/test/hand-feedback.test.tsx` (the batch sent to the
+conversation), `studio/test/feedback-composer.test.tsx` (kept, folded, reworded, sent alone, deleted, handed with what is
+typed), `test/wait-feedback.test.ts` (a held note reworded, a handed one not).
