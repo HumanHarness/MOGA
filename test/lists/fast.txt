@@ -103,6 +103,7 @@ test/duck.test.ts
 test/e2ee-live.test.ts
 test/e2ee.test.ts
 test/edit-rpc.test.ts
+test/effect-presets.test.ts
 test/effects-lint.test.ts
 test/element-colors.test.ts
 test/element-history.test.ts
