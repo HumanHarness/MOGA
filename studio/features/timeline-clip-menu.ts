@@ -20,6 +20,7 @@ import { rows, type RowEdit } from './timeline-rows';
 import { errorWords } from './error-words';
 import { libraryRows } from './assets-library';
 import { transcribeEntries } from './transcribe';
+import { clipCaptions } from './captions';
 import { pickLayer } from './feedback';
 import { splitPicked, trimToPlayhead } from './timeline-split';
 import { copyPicked, duplicatePicked } from './timeline-paste';
@@ -161,6 +162,7 @@ export function clipMenu(c: RowClip, locked: boolean, w = here()): MenuEntries {
     ...(c.sound ? soundEntries(c, w) : []),
     // its whole file, once, however many clips are cut from it
     ...(c.sound ? transcribeEntries(fileOf(c), c.element) : []),
+    ...clipCaptions(c, w),
     // its own effects, in a composition written in TSX, where they are nodes inside it
     ...((tag === 'Audio' || tag === 'Video') && composition ? [{ type: 'separator' as const }, ...effectsOf(composition, c.element, w)] : []),
     { type: 'separator' },

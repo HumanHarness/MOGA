@@ -533,6 +533,26 @@ after it answers with its model loaded, for the next of several files; that memo
 whatever needs it ends the process. Whole, that recording went from 9.9 to 11.0 s to 6.5 to 7.8 s, and a 7 s clip after
 another from 2.3 to 3.1 s to 0.6 to 1.3 s; the process peaked at 1.9 GiB with two readers.
 
+<a id="captions"></a>
+**Captions are made from a cut, as ordinary texts.** `add_captions` takes the sounds a composition plays (the compiled
+list, each with its file, its start and the map from its time to the file's), and puts every word of their transcripts
+that is still heard at the time it is heard: an offset, a speed, a freeze or a cut needs no rule of its own, and a word
+cut out has no caption. A word belongs to the clip that plays its middle. Lines break at the end of a sentence, at a
+pause, where the cut jumped, and at what fits one line. They are plain `<Text>`s on a track of their own on top (a group
+in a layer composition), so many are styled at once, an agent edits them in the file, and nothing new is drawn or
+exported. People heard at once get a track each.
+
+After another cut they are made again `into` the same track: the texts are replaced, the look of the first is kept, and
+the Studio asks first, because words typed over are lost. In the Studio it is on a clip's menu (every picked clip) and a
+track's; a file not transcribed yet is transcribed first and the captions follow by themselves. The operation itself
+refuses and names such a file, so an agent transcribes it as a job it can follow. `nest_elements` turns the captions'
+track into one clip, moved, scaled or given an effect as a whole.
+
+Why: a caption element that read the transcript as it drew would follow the cut by itself, but one line could not be
+corrected, moved or styled, and an agent could not see its words in the file.
+
+Enforced by: `test/captions.test.ts`, `test/add-captions.test.ts`, `test/tsx-nest.test.ts`, `studio/test/captions.test.tsx`.
+
 <a id="loudness"></a>
 
 ## 8. Loudness is measured once and written on the composition

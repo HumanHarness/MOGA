@@ -201,6 +201,19 @@ export const contracts = {
     model: 'formal/presence/Remote',
     monkey: 'collaboration-agent',
   },
+  // kept on this computer and never synced: the copies are the processes and windows of one computer
+  consent: {
+    keep: 'What the person accepted for other projects and other extensions. An update keeps what they accepted while it asks for the same.',
+    overwrite: 'Taking access away wins over a call already made, up to the check under the project lock just before its write.',
+    retry: 'Enabling, disabling and installing again answer the same state. A refused call is not run again.',
+    offline: 'Works the same: nothing here is asked of the Hub or sent to it.',
+    permission: 'Read again on each call, under the lock before a write and before a read is answered. Disabling answers once no write can land.',
+    undo: 'Disabling does not undo edits already made. Each keeps its own undo.',
+    recovery: 'Enable it again after reading what it asks for. extensions says why one is off, waiting or incompatible.',
+    journey: 'extensions',
+    model: 'formal/extension/Grant',
+    monkey: 'extension-access',
+  },
 } satisfies Record<string, Contract>;
 
 // Each space-separated name is a deliberate decision, never inferred from a tool filter.
@@ -233,7 +246,7 @@ export const reviewed = {
   // an agent edits the composition's file (issue #1856): the element-by-element edits are the person's, in the Studio
   refactor: { both: 'convert_text', person: 'convert_path edit_tsx move_element' },
   structure: {
-    both: 'nest_elements look_at split_element slip_elements separate_audio bake_control cut',
+    both: 'nest_elements look_at split_element slip_elements separate_audio bake_control cut add_captions',
     person: [
       'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps insert_gap separate_compositions',
       'put_composition new_composition set_format set_label add_adjustment add_sound add_camera add_null',
@@ -276,6 +289,8 @@ export const reviewed = {
   },
   reconnect: {
     person: 'live_sync live_sync_reconnect live_sync_restore live_sync_seen',
+    // what reached the room, redacted, so an agent never says synced while a change waits or is unconfirmed (#2051)
+    both: 'sync_state',
   },
   session: {
     person: 'set_cloud_sync',
@@ -290,6 +305,7 @@ export const reviewed = {
     ].join(' '),
   },
   participants: { person: 'presence presence_set' },
+  consent: { person: 'extensions install_extension enable_extension disable_extension uninstall_extension' },
 } satisfies Record<keyof typeof contracts, Access>;
 
 // Pre-existing operations outside the shared-write workflows. A new feature belongs in reviewed above.
