@@ -9,6 +9,8 @@
 // digits, symbols, cjk) into theirs. Spaces are not units here, so a character's place in the line (which the lock
 // order reads) is its unit's spread across the whole text: exact at both ends. The units are counted from the text (a
 // space between words), as `units` reads 0 here today.
+// prettier-ignore
+export const meta = {"preview":{"duration":3.6}};
 export const params = {
   text: { type: 'string', default: 'ACCESS GRANTED', group: 'Text' },
   glyphs: { type: 'string', default: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', group: 'Look' },

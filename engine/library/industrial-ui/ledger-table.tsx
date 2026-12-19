@@ -2,6 +2,8 @@
 // table ruled in hairlines that draw out row by row, then column by column, its words decoding into each cell from the
 // top left: the first row names the columns (`heads`), the first column the rows; figures in the wide face (`figs`),
 // words in bold Chinese (`words`; each "" where the other draws). Anchored at the top left of its box (`boxW` wide).
+// prettier-ignore
+export const meta = {"preview":{"duration":3}};
 export const params = {
   fig: { type: 'string', default: 'FIG. 01-5 · 示意', group: 'Text' },
   title: { type: 'string', default: '// LEDGER', group: 'Text' },

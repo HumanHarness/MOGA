@@ -81,8 +81,13 @@ fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
 const ref = path.join(dir, 'media', 'reference.mp4');
 if (flag > 0) fs.copyFileSync(process.argv[flag + 1], ref.replace(/\.mp4$/, path.extname(process.argv[flag + 1])));
 else execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration=8', '-pix_fmt', 'yuv420p', ref]);
-// a picture and a sound from the sample project: the library shows the one and plays the other
-for (const f of ['coffee.webp', 'music.mp3']) fs.copyFileSync(path.join(REPO, 'examples/sample/media', f), path.join(dir, 'media', f));
+// a picture and a sound from the sample project: the library shows the one and plays the other. Imported, not copied,
+// so each gets its id and `mix` names them by the src the import answers (a copied file has no id until something
+// asks for it, and a `media:<id>` that names no file is drawn as nothing); one after the other, as each import writes
+// the media table
+const sample = { coffee: '', music: '' };
+for (const f of ['coffee', 'music'] as const)
+  sample[f] = (await run('import_file', { path: path.join(REPO, 'examples/sample/media', f === 'coffee' ? 'coffee.webp' : 'music.mp3') })).src;
 const [r] = await run('list_references', {});
 await run('mark_example', {
   scope: 'reference',
@@ -336,7 +341,7 @@ if (process.argv.includes('--tracks')) {
     '-filter_complex', "[1:a]volume='if(between(t,1.5,2.2)+between(t,3.6,4),0,4+3*sin(t*5))':eval=frame[a]", '-map', '0:v', '-map', '[a]', '-shortest',
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', path.join(dir, 'media', 'talk.mp4')]);
   await run('put_composition', { name: 'voice', composition: voice(L) });
-  await run('put_composition', { name: 'mix', composition: mix(L) });
+  await run('put_composition', { name: 'mix', composition: mix(L, sample) });
 }
 if (process.argv.includes('--units')) {
   const tsx = `export default (

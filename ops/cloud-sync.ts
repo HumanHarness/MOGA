@@ -35,6 +35,7 @@ export const PROJECT_WRITES = new Set([
   'inbox',
   'wait_feedback',
   'hand_feedback',
+  'edit_held_note',
   'mark_read',
   'fetch_media',
   'refetch_media',

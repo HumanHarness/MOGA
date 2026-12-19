@@ -3,6 +3,8 @@
 // Chinese one wiped on instead). Anchored at the top left of its box (`boxW` × `boxH`). The converter splits the
 // stage's `rows` (`LABEL|中文|value`) into `labels` (`LABEL 中文`, an en and a thin space apart) and the values in `vals` or, when Chinese, `cjkVals`
 // ("" in the other), with a tag for each row in `tags`.
+// prettier-ignore
+export const meta = {"preview":{"duration":4.5}};
 export const params = {
   heading: { type: 'string', default: '// BOOT SEQUENCE 进程 · 冷启动', group: 'Text' },
   tags: { type: 'list', default: ['01', '02', '03', '04'], group: 'Text' },
