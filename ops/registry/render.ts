@@ -9,13 +9,14 @@ import { rpcOperation, type Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import { MG, Project, type Target } from '../project.ts';
 import { layerBox } from '../../core/design-features.ts';
-import { ALPHA_CODECS, colourRefusal, videoExt, type Codec, type Crop } from '../encode.ts';
+import { ALPHA_CODECS, audioCodecRefusal, colourRefusal, videoExt, type Codec, type Crop } from '../encode.ts';
 import { groundOf, isClear } from '../../core/ground.ts';
 import type { Job, Progress, VideoResult } from '../render.ts';
 import type { FileCheck, NotedJob, RenderedVideo } from '../../core/render-rpc.ts';
 import { background, range, rel, target } from './inputs.ts';
 import { claimOutputs, writerOf } from '../render-outputs.ts';
 import { PRESENTATION_DECK_OPERATIONS } from './presentation-deck.ts';
+import { EXPORT_SOUND } from './export-sound.ts';
 import { pagesFor } from '../memory.ts';
 import { tsxTarget } from '../tsx-target.ts';
 import { deliveryFor, viewAnswer } from '../colour-views.ts';
@@ -37,7 +38,7 @@ export const RENDER_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR4',
     description:
-      'Render a composition, or one part of it (the time of an element, or from/to), to a video: MP4 (H.264, or H.265), WebM (VP9) or .mov (ProRes), frame-exact, parallel workers. alone=true with element renders that element by itself (a code layer, a component, a nested composition): nothing else of the composition, no sound, the frame cut to its box (its w × h where it rests); one with no size keeps the composition\'s frame. transparent=true leaves out the composition\'s ground and keeps the alpha channel, for motion graphics laid over other footage in an editor: it needs codec vp9 (WebM, the default then; browsers, OBS) or prores (ProRes 4444 .mov; After Effects, Premiere, Final Cut, DaVinci). A composition whose background is "transparent" keeps its alpha in vp9 or prores on its own, and shows black where it is transparent in an MP4. lang picks the language; lang="all" writes one video per language (<name>-<lang>.<ext>). quality "draft" encodes fast at a lower quality; scale renders fewer pixels (0.5: 960×540 for 1080p). What is rendered is the composition as it was when render was called: edits made while it runs do not change it (a pin from `pin` freezes it earlier). view picks the OpenColorIO display and view the film is written through once, after compositing (default: the project\'s delivery view, set_delivery_view; "monitor" matches this computer\'s preview; "none" MOGA\'s own output); the answer names it. For a quick look use preview. Over MCP a render that takes longer than 45 s answers with its job, still running: follow it with jobs { job, wait: true }, never render it again; a second render of a file being written gets that job (same settings) or is refused.',
+      'Render a composition, or one part of it (the time of an element, or from/to), to a video: MP4 (H.264, or H.265), WebM (VP9) or .mov (ProRes), frame-exact, parallel workers. Its sound is AAC in an MP4 or .mov and Opus in a WebM, at encode.audio kbps; encode.audioCodec "pcm" writes 24-bit PCM in a ProRes .mov, "none" leaves the sound out (export_sound writes the sound alone). alone=true with element renders that element by itself (a code layer, a component, a nested composition): nothing else of the composition, no sound, the frame cut to its box (its w × h where it rests); one with no size keeps the composition\'s frame. transparent=true leaves out the composition\'s ground and keeps the alpha channel, for motion graphics laid over other footage in an editor: it needs codec vp9 (WebM, the default then; browsers, OBS) or prores (ProRes 4444 .mov; After Effects, Premiere, Final Cut, DaVinci). A composition whose background is "transparent" keeps its alpha in vp9 or prores on its own, and shows black where it is transparent in an MP4. lang picks the language; lang="all" writes one video per language (<name>-<lang>.<ext>). quality "draft" encodes fast at a lower quality; scale renders fewer pixels (0.5: 960×540 for 1080p). What is rendered is the composition as it was when render was called: edits made while it runs do not change it (a pin from `pin` freezes it earlier). view picks the OpenColorIO display and view the film is written through once, after compositing (default: the project\'s delivery view, set_delivery_view; "monitor" matches this computer\'s preview; "none" MOGA\'s own output); the answer names it. For a quick look use preview. Over MCP a render that takes longer than 45 s answers with its job, still running: follow it with jobs { job, wait: true }, never render it again; a second render of a file being written gets that job (same settings) or is refused.',
     positional: ['composition'],
     run: async (ctx, i) => {
       if (i.alone && !i.element) throw new Error('alone renders one element: name it with element');
@@ -46,6 +47,8 @@ export const RENDER_OPERATIONS: Operation[] = [
         throw new Error(`${codec === 'h265' ? 'H.265' : 'H.264'} keeps no transparency: use codec vp9 (WebM) or prores (ProRes 4444 .mov)`);
       const colour = colourRefusal(i.encode?.colour, codec, !!i.transparent);
       if (colour) throw new Error(colour);
+      const sound = audioCodecRefusal(i.encode?.audioCodec, codec);
+      if (sound) throw new Error(sound);
       if (i.encode?.colour && i.encode.colour !== 'sdr' && (i.alone || (i.scale ?? 1) !== 1))
         throw new Error(`${i.encode.colour} is drawn by MOGA's engine, which renders the whole frame at scale 1: leave out alone and scale`);
       if (i.encode?.colour && i.encode.colour !== 'sdr' && i.lang && i.lang !== ctx.project.sourceLang)
@@ -171,6 +174,7 @@ export const RENDER_OPERATIONS: Operation[] = [
       }
     },
   }),
+  EXPORT_SOUND,
   ...PRESENTATION_DECK_OPERATIONS,
 ];
 

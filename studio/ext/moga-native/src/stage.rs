@@ -232,7 +232,7 @@ enum Ask {
 
 /// Values tuned and not yet written, on what was loaded last: `over` by element id and prop (null: none any more),
 /// `url` the load's own with them, `as_written` when the load is a TSX composition as written (not the converter's).
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, Clone)]
 struct Tune {
     over: Option<JsonValue>,
     url: String,
@@ -763,11 +763,11 @@ pub struct Stage {
     tunes: u64,
     /// the values tuned set in the composition drawn, in place (`Comp::tune`), with what each replaced
     here: Option<Here>,
-    /// the tune set here (`here`) came after the load on its way was asked: that load's source does not carry it, so it
-    /// is set again in what the load draws. One set before was carried by the load's own URL when still held, or was
-    /// let go (written, or undone) by the time it was asked, and setting it again would draw a value the source no
-    /// longer has on top of the one it has (a fit's scale over its written scaleX, an undo never shown)
-    here_after_load: bool,
+    /// `tunes` when the last load was asked: a load carries the Studio's tune as it was then (in its URL, or none once
+    /// what was tuned is written), so only a tune taken after it is set again in what it draws (formal/native-tune)
+    load_tunes: u64,
+    /// the last tune taken, to ask of the loader again when a load drawn cannot hold it (formal/native-tune)
+    last_tune: Option<Tune>,
     /// what is drawn was compiled with values tuned in its source (a load that carried them, or a tune the loader
     /// compiled): a tune is set in place only on a source compiled as written, where taking it off gives the source back
     compiled_tuned: bool,
@@ -913,13 +913,27 @@ impl Stage {
                             // a load that carried values tuned is compiled with them (hash 0)
                             self.compiled_tuned = hash == 0;
                             // values tuned here since the load was asked: set again in what it drew, which a tune
-                            // that cannot be set there leaves to the loader's next answer
+                            // that cannot be set there leaves to the loader's next answer. One from before is the
+                            // load's own business: it carried it, or what was tuned is written (or undone) and the
+                            // source says what to draw
+                            let since = self.tunes > self.load_tunes;
+                            let mut held = false;
                             if let Some(h) = self.here.take()
-                                && std::mem::take(&mut self.here_after_load)
+                                && since
                                 && let Some(comp) = loaded.session.comp.as_mut()
                                 && let Some(tuned) = tune_in_place(comp, &h.over)
                             {
                                 self.here = Some(Here { over: h.over, tuned });
+                                held = true;
+                            }
+                            // a tune taken since that this load cannot hold (one that cannot be set in place, or one
+                            // let go while the load compiled the tune it carried): the loader draws it on the source
+                            if since
+                                && !held
+                                && let Some(t) = &self.last_tune
+                                && (t.over.is_some() || self.compiled_tuned)
+                            {
+                                self.ask(Ask::Tune(t.clone(), self.tunes));
                             }
                             // another composition: what played slow was another's
                             let id = loaded.session.comp.as_ref().map(|c| c.id.clone()).unwrap_or_default();
@@ -1026,7 +1040,6 @@ impl Stage {
             over: over.clone(),
             tuned,
         });
-        self.here_after_load = true;
         true
     }
 
@@ -1174,7 +1187,7 @@ impl GpuRenderer for Stage {
                         url: url.to_owned(),
                         tuned,
                     });
-                    self.here_after_load = false;
+                    self.load_tunes = self.tunes;
                     self.source = Some(load.to_owned());
                 }
                 Some(_) => {}
@@ -1251,6 +1264,7 @@ impl GpuRenderer for Stage {
                 if let Some(t) = value.and_then(|v| serde_json::from_value::<Tune>(v.clone()).ok())
                 {
                     self.tunes += 1;
+                    self.last_tune = Some(t.clone());
                     if self.tune_here(t.over.as_ref()) {
                         self.last = None;
                         self.edited();

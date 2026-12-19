@@ -747,6 +747,13 @@ only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/enco
   `Painter::paint_at`: the frame's matrix scaled, so outlines, strokes, blurs, text, pictures and pages are drawn at
   that size as they are for a scaled layer), and the browser's export asks `planes` at that size. Nothing runs after
   the encoder: no ffmpeg mux, no libx264 resize, no second generation of loss.
+- **Which sound** (`encode.audioCodec`, `export_sound`): an MP4 from the engine carries AAC or no sound
+  (`audioCodec: "none"` skips the mix). On Windows an AAC rate Media Foundation does not take (above 192 kbps, or
+  between its steps) is not snapped to one: the picture is encoded without sound and ffmpeg muxes the mix as AAC at that
+  rate beside it, the video copied (`ops/engine-draw.ts` MF_AAC_KBPS). The sound alone (`export_sound`) is the same mix
+  written by ffmpeg as WAV, FLAC, M4A, MP3 or Opus (`ops/sound-export.ts`), and in the browser by Mediabunny as WAV,
+  M4A or Opus (`web/src/sound-export.ts`). The hardware backends' other codecs (ALAC and HE-AAC on Apple, MP3 and
+  AC-3 in Media Foundation) are not offered yet.
 - Next ([media.md](media.md#backlog-in-order)): `render` through this route, NVENC or Media Foundation on
   Windows (D3D12/Vulkan shared textures), MediaCodec on Android (an `AHardwareBuffer` imported into Vulkan), WebCodecs
   in the browser.

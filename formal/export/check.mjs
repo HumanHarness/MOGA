@@ -26,6 +26,10 @@ const EXPECT = process.env.ONLY
       Cut: 'SoundWhole violated',
       // the newest copy handed over first: frames out of order
       Newest: 'InOrder violated',
+      // Windows at an AAC rate Media Foundation does not take: the picture alone, then the whole mix muxed by ffmpeg
+      Mux: 'pass',
+      // that route with the mix not cut at the film's end
+      MuxUncut: 'SoundWithin violated',
     };
 
 function jar() {

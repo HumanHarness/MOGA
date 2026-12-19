@@ -58,7 +58,7 @@ export const other = {
   'Extensions on this computer': 'install_extension enable_extension disable_extension uninstall_extension open_panel panel_event close_panel',
   'Other projects': 'new_project duplicate_project',
   'Exports and jobs':
-    'pack_folder pack_layer pack_component pack_project_package pack_media export_logs pin cut_still clip_stills render export_frame export_html create_proxy proxy_demand waveform jobs cancel export_project pack_project export_feedback export_item',
+    'pack_folder pack_layer pack_component pack_project_package pack_media export_logs pin cut_still clip_stills render export_frame export_sound export_html create_proxy proxy_demand waveform jobs cancel export_project pack_project export_feedback export_item',
   'Device and Studio': [
     'set_orchestration downloads link e2ee_setup e2ee_unlock set_provider add_model remove_model remove_provider set_memory',
     'record_activity set_analytics set_feedback_text set_price proxy_settings set_monitor_view open_project index_folder reveal move_project forget_project delete_project project_cover show_in_studio',
