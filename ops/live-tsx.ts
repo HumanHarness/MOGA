@@ -109,13 +109,21 @@ export class TsxFiles {
 
   /** What sync takes a file on disk to be. v: the file read (a tree, or its text when it does not parse); room: the
    * room's value as this copy has it. Answers the value, and the canonical bytes to write when the file is a tree
-   * written another way. undefined value: nothing (a new file that never parsed). */
+   * written another way. undefined value: nothing (a new file that never parsed, held while it has text). */
   read(f: string, v: unknown, text: string, room: unknown): { value: unknown; canonical?: string } {
     const tsx = isTsxPath(f);
     const known = this.last.get(f) ?? (tsx ? (isTree(room) ? room : undefined) : room);
     const why = this.broken(f, v, text, known);
     if (why) {
-      if (known === undefined) return { value: undefined };
+      if (known === undefined) {
+        // a new file sync never had whole: nothing of it is sent, and one with something in it that does not parse is
+        // held all the same, so the Studio says which and why (an empty new file is only not sent yet)
+        if (!text.trim()) return { value: undefined };
+        if (!this.from.has(f)) log('warn', 'sync.held', { data: { file: f, why: 'parse' } });
+        this.from.set(f, undefined);
+        this.why.set(f, 'parse');
+        return { value: undefined };
+      }
       if (!this.from.has(f)) {
         // a copy: the room's value may be changed in place as its changes come in, and this is where the edit started
         this.from.set(f, structuredClone(known));

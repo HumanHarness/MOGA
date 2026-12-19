@@ -370,6 +370,23 @@ test("a JSON file cut in half on one device is held: not sent over the others' w
   }
 });
 
+test('a new JSON file that does not parse is held and said why, and syncs once whole', { timeout: 60_000 }, async () => {
+  const { one, two } = await pair({ 'assets/card.json': { type: 'text', text: 'Hello' } });
+  try {
+    cut(one, 'assets/fresh.json', '{"type":"text","te');
+    await settle();
+    assert.equal(fs.existsSync(path.join(two.dir, 'assets/fresh.json')), false);
+    assert.deepEqual(one.status().heldWhy, { 'assets/fresh.json': 'parse' });
+    cut(one, 'assets/fresh.json', JSON.stringify({ type: 'text', text: 'Fresh' }, null, 2) + '\n');
+    await settle();
+    assert.equal(one.status().held, undefined);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(two.dir, 'assets/fresh.json'), 'utf8')), { type: 'text', text: 'Fresh' });
+  } finally {
+    one.stop();
+    two.stop();
+  }
+});
+
 test("a component's tsconfig.json with comments (JSONC) syncs as its text and is never held as a broken file", { timeout: 60_000 }, async () => {
   const TS = 'components/card/tsconfig.json';
   const jsonc = '{\n  // the card\'s own settings\n  "compilerOptions": { "strict": true, },\n}\n';
