@@ -20,7 +20,7 @@ async function boot(hidden?: string[]) {
       'moga.onboarded': '1',
       'moga.setup': 'done',
       'moga.seen-version': '9.9.9',
-      ...(hidden ? { 'moga.rail-hidden': JSON.stringify(hidden) } : {}),
+      ...(hidden ? { 'moga.rail-off': JSON.stringify(hidden) } : {}),
     },
   });
   await app.waitFor('id:rail-preview', { timeout: 30000 });

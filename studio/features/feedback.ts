@@ -675,6 +675,36 @@ export function focusSay() {
   sayInput.focus();
   return true;
 }
+/** The 批注 panel's own words (feedback-composer.tsx): one note kept for the batch, as the toolbar's 批注 keeps it, about
+ * what is picked, else what the tab in front previews at the playhead (as C with nothing picked). The toolbar is left
+ * as it was: open only if it was open. */
+export async function keepNote(text: string, mentions: string[]) {
+  if (!text.trim()) return false;
+  const was = { writing: untracked(writing), subject: untracked(subject), draft: untracked(draft) };
+  const own = !was.subject && !untracked(selection) && keyPicked().size === 0;
+  if (own) {
+    const p = previewed();
+    if (!p) return false;
+    subject.set(p);
+  }
+  wordKeys.set(untracked(pickedKeyInput));
+  wordKeyStretch.set(untracked(keyStretch));
+  writing.set('note');
+  draft.set(text);
+  // the toolbar's own editor keeps its words: submit empties only the draft
+  const input = sayInput;
+  sayInput = null;
+  try {
+    await submit('note', mentions);
+  } finally {
+    sayInput = input;
+  }
+  // what the toolbar was writing stays as it was
+  if (own) subject.set(null);
+  writing.set(was.writing);
+  if (was.writing) draft.set(was.draft);
+  return true;
+}
 /** Comment on what was just picked: the toolbar shows for the pick a turn later, then its words take the focus. */
 export function sayAboutIt() {
   // the keyframes picked when the words open are what they are about, even once another press lets them go

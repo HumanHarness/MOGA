@@ -20,6 +20,7 @@ import { here, onScope, scoped, scopedComputed } from './scope';
 import type { IconName } from './ui/icon';
 import { chatOpen, openPhonePreview, phone, phonePreviewOpen, phoneSectionId, showSection } from './features/phone-mode';
 import { settingsOpen } from './features/settings-open';
+import { modeChosen, setAgentMode } from './features/agent-mode';
 import { t as tr } from 'nsh/i18n';
 
 export type PanelDef = {
@@ -103,15 +104,32 @@ export const railPanels = () => railChoices().filter((p) => !railHidden().includ
 // the switch's right-click menu or the rail's blank space's (which lists every switch, checked while it is on the rail,
 // and puts one back). Taken off, the panel closes too, wherever it shows (a window of its own included); the palette
 // still finds it. Kept on this computer for every window, as the order is. The pinned ones (Settings) always stay.
-const HIDDEN_KEY = 'moga.rail-hidden';
+const HIDDEN_KEY = 'moga.rail-off';
+/** The list kept before the 批注 panel joined the conversation's as the Agent panel (features/agent-pane.tsx), read
+ * once when the list above was never written: a rail that kept 批注 without the conversation keeps that panel, now
+ * the Agent panel with an agent outside MOGA. Its own key, so a conversation taken off since stays off. */
+const BEFORE_AGENT_PANEL = 'moga.rail-hidden';
 export const railHidden = signal<string[]>([]);
-void Storage.getItem(HIDDEN_KEY).then((v) => {
+const strings = (v: string | null) => {
   try {
     const ids = v ? (JSON.parse(v) as unknown) : null;
-    if (Array.isArray(ids)) railHidden.set(ids.filter((x): x is string => typeof x === 'string'));
+    return Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string') : null;
   } catch {
-    /* a broken entry: every switch shows */
+    return null; // a broken entry: every switch shows
   }
+};
+void Storage.getItem(HIDDEN_KEY).then(async (v) => {
+  const now = strings(v);
+  if (now) return railHidden.set(now);
+  let hidden = strings(await Storage.getItem(BEFORE_AGENT_PANEL));
+  if (!hidden) return;
+  if (hidden.includes('chat') && !hidden.includes('feedback')) {
+    hidden = hidden.filter((x) => x !== 'chat');
+    if (!modeChosen()) setAgentMode('mcp');
+  }
+  hidden = hidden.filter((x) => x !== 'feedback');
+  railHidden.set(hidden);
+  void Storage.setItem(HIDDEN_KEY, JSON.stringify(hidden));
 });
 /** Whether panel `id`'s switch is on the rail. */
 export const onRail = (id: string) => !railHidden().includes(id);
@@ -207,9 +225,9 @@ export const floating = scoped<string[]>([]);
 const KEY = 'moga.layout.v2';
 /** Panels that are gone, which a saved layout may still name: the sample project's 参考 plugin (its reference videos
  * and their marks), removed, History (反馈与历史), now a popover in the preview header, and the projects panel (工程),
- * now the start screen. The timeline came back as a panel of tracks (features/timeline-panel.tsx). A place left naming only one of them is an empty place that keeps its
+ * now the start screen. The 批注 panel (feedback) joined the conversation's as the Agent panel (features/agent-pane.tsx). The timeline came back as a panel of tracks (features/timeline-panel.tsx). A place left naming only one of them is an empty place that keeps its
  * room: closing the panel beside it left the column standing, blank. */
-const RETIRED = ['marks', 'history', 'projects'];
+const RETIRED = ['marks', 'history', 'projects', 'feedback'];
 /** Where a window keeps its layout: the first window as it always has, a project's own window under its project. */
 const keyOf = (w = here()) => (w.win === 'main' ? KEY : `${KEY}@${projectId.of(w)()}`);
 /** Reads the window's layout: its own, else the one last saved in the first window (a project's window starts as the

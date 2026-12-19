@@ -1,18 +1,19 @@
-// 批注, a panel beside the conversation (docs/decisions/feedback.md#feedback-bar): every piece of feedback on the
+// 批注, a view of the Agent panel (agent-pane.tsx: beside the conversation with the built-in agent, the whole panel with
+// an agent outside MOGA; docs/decisions/feedback.md#feedback-bar, studio.md#agent-panel): every piece of feedback on the
 // composition in front, in time order, filtered by 未解决 / 已解决 / 已失效 / 全部, by who said it, and to what is
 // picked (feedback-filter.ts). A row opens it as its dot on the feedback bar does (its card over the frame); pointing at
-// a row lights what it is about (feedback-lit.tsx).
+// a row lights what it is about (feedback-lit.tsx). At its foot, its own words (feedback-composer.tsx); with an outside
+// agent, a line over it says whether one waits for feedback now.
 import { computed, Scroll, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { onScope, scoped, scopedComputed } from '../scope';
-import { registerPanel } from '../panels';
+import { scoped, scopedComputed } from '../scope';
 import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
 import { Chip } from '../ui/chip';
 import { ListRow } from '../ui/list';
 import { IconButton } from '../ui/button';
 import { LOOK } from '../ui/labels';
-import type { Tone } from '../ui/icon';
+import { Icon, type Tone } from '../ui/icon';
 import { fmt, selection, timeline } from '../store';
 import { idOfPath } from '../../core/feedback-targets.ts';
 import { noteFocused, picksOf } from './feedback';
@@ -24,6 +25,9 @@ import { settleNote } from '../notes';
 import { lit, litOf } from './feedback-lit';
 import { FILTERS, inFilter, listed, type Filter, type Pick } from './feedback-filter';
 import { KIND } from './playbar-ticks';
+import { builtIn } from './agent-mode';
+import { waiter, waiting } from './hand-feedback';
+import { FeedbackComposer } from './feedback-composer';
 
 const filter = scoped<Filter>('open');
 const who = scoped<string | null>(null);
@@ -35,6 +39,8 @@ const namesOf = (it: Item) => {
   return x?.layers?.length ? x.layers : x?.layer ? [x.layer] : [];
 };
 const all = scopedComputed(() => items({ lapsed: true }).map((it) => ({ ...it, names: namesOf(it) })));
+/** What still waits: the open feedback, on the panel's switch and its 批注 tab. */
+export const openCount = () => all().filter((it) => inFilter(it, 'open')).length;
 
 /** What is picked now: elements, keyframes, a stretch of the ruler. */
 function pickNow(): Pick {
@@ -86,7 +92,7 @@ function badge(it: Item): { box: string; ink: Tone } {
   return { box: KIND[it.kind].box, ink: KIND[it.kind].ink };
 }
 
-function FeedbackPane() {
+export function FeedbackPane() {
   const fps = () => timeline()?.fps ?? 30;
   const count = (f: Filter) => all().filter((it) => inFilter(it, f)).length;
   const authors = computed(() => [...new Map(all().map((it) => [it.who ?? '', it.whoName ?? it.who ?? ''])).entries()].filter(([k]) => k));
@@ -94,6 +100,15 @@ function FeedbackPane() {
   const focused = (it: Item) => !!noteFocused() && noteFocused() === (it.note?.id ?? it.example?.id);
   return (
     <View class="flex-1 gap-(--space-3) p-(--space-3)" testID="feedback-panel">
+      <If when={!builtIn()}>
+        {/* the agent this panel hands feedback to: one outside MOGA, waiting now or not */}
+        <View class="flex-row items-center gap-(--space-2) px-(--space-1)" testID="agent-status">
+          <Icon name="plug" size={16} tone={waiting() ? 'good' : 'muted-foreground'} />
+          <Text class="min-w-0 flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+            {waiting() ? tr('agent_panel.mcp_waiting', { who: waiter() }) : tr('agent_panel.mcp_idle')}
+          </Text>
+        </View>
+      </If>
       <Segmented
         value={filter()}
         items={FILTERS.map((f) => ({ value: f, label: tr(`feedback.filter_${f}`, { n: count(f) }) }))}
@@ -138,21 +153,7 @@ function FeedbackPane() {
           </Text>
         </If>
       </Scroll>
+      <FeedbackComposer />
     </View>
   );
 }
-
-onScope(() => {
-  registerPanel({
-    id: 'feedback',
-    get title() {
-      return tr('panel.feedback');
-    },
-    icon: 'feedback-pin',
-    place: 'side',
-    order: 15,
-    render: () => <FeedbackPane />,
-    // what still waits, on its rail switch
-    badge: () => all().filter((it) => inFilter(it, 'open')).length,
-  });
-});

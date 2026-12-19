@@ -184,7 +184,7 @@ is lit: the frame's fill, the clips not lit dimmed, the keyframes in the primary
 ruler) and `studio/features/said-targets.tsx` (the card's chips). `studio/test/feedback-lit.test.tsx`,
 `studio/test/playbar-ticks.test.tsx`.
 
-Enforced by (F7): the 批注 panel beside the conversation, `studio/features/feedback-panel.tsx` (author chips once two
+Enforced by (F7): 批注 in the Agent panel (beside the conversation with the built-in agent, the whole panel with an outside one: [studio §24](studio.md#agent-panel)), `studio/features/feedback-panel.tsx` (author chips once two
 people or agents have spoken; a row lights its targets and opens its card), its rules in
 `studio/features/feedback-filter.ts` (`test/feedback-filter.test.ts`), and `studio/test/feedback-panel.test.tsx`. A
 good or bad mark is listed with its note's worked-out targets, so a mark whose element is gone lapses as a comment does.

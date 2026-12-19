@@ -8,8 +8,8 @@ _version: 1
 
 panels:
   chat:
-    en: 'Talk to the agent: ask for a film or a change, answer its questions, see what it changed.'
-    zh: '和 Agent 对话：让它做片子或改片子，回答它的提问，看它改了什么。'
+    en: 'The Agent panel. With the built-in agent: talk to it (ask for a film or a change, answer its questions, see what it changed), and the comments in a tab beside it. With an outside agent over MCP: the comments alone, handed to it.'
+    zh: 'Agent 面板。用内置 Agent 时：和它对话（让它做片子或改片子、回答提问、看改动），批注是旁边的一个标签；用外部 Agent（MCP）时：只有批注，写好交给它。'
   library:
     en: 'Everything the project uses: compositions, assets, media and documents, searched, filed in folders and brought in.'
     zh: '工程用到的所有东西：合成、素材、媒体和文档，在这里搜索、整理进文件夹、添加进来。'
@@ -25,9 +25,6 @@ panels:
   exports:
     en: 'Render the composition to a video, export one layer or element, and follow what is rendering.'
     zh: '把合成渲染成视频，导出单个图层或元素，查看正在导出的进度。'
-  feedback:
-    en: 'Every comment on the project, by who wrote it and what it is about.'
-    zh: '工程里的所有批注，按作者和相关内容查看。'
 
 features:
   - id: chat-ask
@@ -62,6 +59,16 @@ features:
     zh: { title: '用自己的 Agent', what: '复制 MCP 提示词，让 Claude Code、Codex 等外部 Agent 来做这个工程。' }
     controls: [chat-copy-mcp]
     keywords: [MCP, Claude Code, Codex]
+  - id: agent-mode
+    panel: chat
+    en:
+      {
+        title: 'Built-in or outside agent',
+        what: 'Switch the panel between the built-in agent (chat, with comments beside it) and an outside agent over MCP (comments only); asked once when an outside agent first waits for comments.',
+      }
+    zh: { title: '内置还是外部 Agent', what: '在内置 Agent（对话，旁边有批注）和外部 MCP Agent（只有批注）之间切换；外部 Agent 第一次等批注时会问一次。' }
+    controls: [agent-mode, agent-view, agent-switch-yes, agent-switch-no]
+    keywords: [MCP, 外部, 内置, 模式]
   - id: chat-context
     panel: chat
     en: { title: 'Context used', what: "See how much of the model's context the conversation takes, and by what." }
@@ -227,10 +234,20 @@ features:
     controls: [export-list, export-stop-*, export-retry-*, export-show-*, export-clear]
 
   - id: feedback-list
-    panel: feedback
+    panel: chat
     en: { title: 'All comments', what: 'Read every comment, by author, or only those about what is picked.' }
     zh: { title: '所有批注', what: '查看所有批注，按作者筛选，或只看和选中内容有关的。' }
     controls: [feedback-list, feedback-filter, feedback-about-pick]
+  - id: feedback-write
+    panel: chat
+    en:
+      {
+        title: 'Write comments in the panel',
+        what: 'Leave a comment on what is picked or on screen, @ elements and assets in it, see the ones not sent yet, and hand them to the agent.',
+      }
+    zh: { title: '在面板里写批注', what: '对选中的或画面上的内容留批注，用 @ 点名元素和素材，查看还没发送的，再交给 Agent。' }
+    controls: [feedback-draft, feedback-at, feedback-keep, feedback-hand, kept-drop-*]
+    keywords: [批注, 留言, 发送]
 
   - id: rail
     en: { title: 'Panels', what: "The rail's switches open each panel; drag one out to put its panel where it lands." }

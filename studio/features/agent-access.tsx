@@ -1,5 +1,5 @@
 // A desktop project uses the running app's MCP server, including when the OS picked its port.
-import { platform, signal, Storage, Text, View } from 'nsh';
+import { platform, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { inApp, projectId, server, SERVED, WEB } from '../api';
 import { info } from '../store';
@@ -7,11 +7,7 @@ import { Button } from '../ui/button';
 import { copy } from './copy';
 import { guide, startGuide } from './guide';
 
-const KEY = 'moga.chat-agent-choice';
-const first = signal(false);
-void Storage.getItem(KEY)
-  .then((value) => first.set(!value))
-  .catch(() => first.set(true));
+import { modeChosen, setAgentMode } from './agent-mode';
 
 export function desktopMcpUrl() {
   if (!platform.desktop || WEB || SERVED || inApp() || !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(server())) return '';
@@ -26,14 +22,12 @@ export async function copyMcpPrompt() {
   if (await copy(prompt, 'MCP')) chosen('mcp');
 }
 
-function chosen(value: 'builtin' | 'mcp') {
-  first.set(false);
-  void Storage.setItem(KEY, value);
-}
+/** The first card's choice is the Agent panel's mode (agent-mode.ts): copying the prompt switches it to 批注. */
+const chosen = setAgentMode;
 
 export function ChatAgentChoice() {
   return (
-    <If when={first() && desktopMcpUrl() && !guide()}>
+    <If when={!modeChosen() && desktopMcpUrl() && !guide()}>
       <View class="gap-(--space-2) px-(--space-3) py-(--space-2)">
         <Text class="text-(length:--type-title-small) text-foreground">{tr('agent_access.choice')}</Text>
         <Text class="text-(length:--type-body-small) text-muted-foreground">{tr('agent_access.external')}</Text>
