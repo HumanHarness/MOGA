@@ -66,8 +66,7 @@ import { clipMenu } from './timeline-clip-menu';
 import { ColumnHeads, query, timelineHeader } from './timeline-header';
 import { trackMenu } from './timeline-track-menu';
 import { FolderStripes, LaneTrack, ROW_GAP } from './timeline-folder';
-import { laneDrop, laneDropProps } from './timeline-drop';
-import { effectDropAt } from './palette-effects';
+import { laneDrop, lanesTake } from './timeline-lane-drops';
 import { NewTrackLine } from './timeline-new-track-line';
 import { rowsUnder } from './timeline-new-track';
 import { magneticOn } from './timeline-gaps';
@@ -202,13 +201,8 @@ function TimelinePane() {
                 class="flex-1 overflow-hidden"
                 onLayout={(e) => lanesRoom.set(e.bounds.size.width)}
                 ref={(v: ViewRef) => laneDrop.set({ ref: v, at: (lx, ly) => ({ t: viewFrom() + lx / pps(), ...rowAt(ly) }) })}
-                // library items carried over the lanes show where a new track would go; files from the computer drop here
-                {...laneDropProps(rowAt)}
-                // an effect card from the palette goes on the layer whose lane it is let go on (palette-effects.ts)
-                {...effectDropAt(
-                  (_x, y) => rowAt(y).row,
-                  () => untracked(laneDrop)?.ref,
-                )}
+                // library items carried over the lanes show where a new track would go; files and effect cards drop here
+                {...lanesTake(rowAt)}
                 testID="timeline-lanes-window"
               >
                 <View class="relative" style={{ width: width(), marginLeft: -scrollPx() }} testID="timeline-lanes">
