@@ -260,7 +260,8 @@ test('the log holds no key, recovery key, session, plaintext or private folder',
   for (const h of Object.values(homes)) {
     const k = path.join(h, 'e2ee.json');
     if (fs.existsSync(k)) {
-      assert.equal(fs.statSync(k).mode & 0o077, 0, 'the key file is the person’s alone');
+      // Windows has no such modes: there the person's own folder keeps others out
+      if (process.platform !== 'win32') assert.equal(fs.statSync(k).mode & 0o077, 0, 'the key file is the person’s alone');
       assert.ok(!text.includes(JSON.parse(fs.readFileSync(k, 'utf8')).secret));
     }
   }
