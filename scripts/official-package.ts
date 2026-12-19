@@ -143,6 +143,31 @@ export const PACKS: Record<string, Pack> = {
   },
 };
 
+/** Packs that ship only from their port (engine/library/<folder>), with no 0.x bundle of their own: `dir` is where their
+ * stage version lives, for reference. */
+Object.assign(PACKS, {
+  components: {
+    dir: 'examples/components',
+    shared: 'shapes.ts',
+    folder: 'components',
+    name: '@moga/ui-motion',
+    tags: ['ui', 'dashboard', 'product-demo'],
+    title: 'UI motion',
+    description:
+      'Interface pieces moved by M3 Expressive springs: a stat tile that springs in while its number counts up and its bar fills, a list whose rows enter one after another and whose selection moves on a spring, and a navigation pill whose indicator stretches as it travels between tabs.',
+  },
+  m3e: {
+    dir: 'packages/m3e/m3e-shape',
+    shared: 'shapes.ts',
+    folder: 'm3e',
+    name: '@moga/m3e-shapes',
+    tags: ['shape', 'm3e', 'material'],
+    title: 'M3 Expressive shapes',
+    description:
+      "The 26 shapes of Material 3 Expressive as layers of their own (circle, cookie, clover, flower, heart, burst, gem, sunny and the rest), each an outline in the scheme's colour at any size, ready to morph into another with <Morph>.",
+  },
+} satisfies Record<string, Pack>);
+
 /** The settings the pack's footage renders with: H.264 at CRF 20, a keyframe every 2 s (so a cut into it decodes fast). */
 export const FOOTAGE_ENCODE = { crf: 20, preset: 'slow', keyframe: 2 };
 
