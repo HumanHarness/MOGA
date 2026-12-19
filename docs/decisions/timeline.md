@@ -528,10 +528,11 @@ seconds; a vertical line shows where.
   On a track composition a clip has a 16 px strip of its colour along its top with its kind's icon, its name and its
   small marks (muted, slipped), and under the strip what it shows, at the height left: a video's stills, an image's
   picture repeated along it (16:9 tiles), a text's words (a literal `text` only) in its colour; a sound's waveform
-  goes there too. A clip with under 20 px left for a body (the small track height) is all strip: 10 px of stills, what
-  a 32 px track left, read as smudges. A track is medium (56 px) unless sized, leaving 36 px, where a still reads.
-  Stills are made in two sizes, 56 px high for a body up to 28 px and 112 px above (twice, for a Retina screen), so
-  dragging a track's height asks again for few. A layer row's clip keeps its flat bar with the stills behind its name.
+  goes there too. Each track height draws its own way, as in the prototype: small (24 px) is all strip, medium (32 px)
+  a thin line of stills under it, large (64 px, a track's own unless sized) stills 44 px high, where they read
+  (_decided 2026-12-19_). Stills are made in two sizes, 56 px high for a body up to 28 px and 112 px above (twice, for
+  a Retina screen), so dragging a track's height asks again for few. A layer row's clip keeps its flat bar with the
+  stills behind its name.
 - **Layer compositions (After Effects).** A composition or video element shows its whole source: the part it plays in
   solid colour, the rest before and after in the same colour translucent, and its edges drag out into it. Past the end
   of what it shows (a nested composition shorter than the element) the bar is clear with hatching: nothing is drawn
@@ -810,7 +811,7 @@ deletes it: at once when empty, after asking (saying how many clips go with it) 
 track cannot be deleted.
 
 A track composition has the layer timeline's tools too (issue 2168). A press on a track's name picks the track (shaded
-`secondary-container`; picking a clip lets it go). A track's height is small, medium or large (24, 56 or 96 px; medium
+`secondary-container`; picking a clip lets it go). A track's height is small, medium or large (24, 32 or 64 px; large
 unless set), from its menu or by dragging its header's bottom edge; it is a view setting kept on this device per
 composition and track, not in the project. A clip's right-click menu has split at the playhead, trim the head or tail
 to the playhead, copy, duplicate, rename, a label, hide or show, open its composition (a nested one), freeze, its
