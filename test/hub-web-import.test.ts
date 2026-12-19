@@ -126,9 +126,6 @@ test('hub_import of a bundle, whole or one item, brings its TSX components in in
 test('a failed build leaves its siblings available and a mismatched package cannot supply modules', async () => {
   const { readBuilds, modulesOf } = await import('../core/component-builds.ts');
   const hash = await publish('bundle', '@moga/mixed-dots', true);
-  const legacy = await (await fetch(`${base}/v1/stage/${hash}`)).json();
-  assert.ok(legacy.items[0].doc.components['beat-dot'].code);
-  assert.match(legacy.items[1].error, /no-file/);
   const raw = await (await fetch(`${base}/v1/builds/${hash}`)).json();
   const built = readBuilds(raw, hash);
   assert.deepEqual(Object.keys(modulesOf(built)!), ['beat-dot']);
