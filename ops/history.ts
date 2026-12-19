@@ -423,8 +423,9 @@ export async function around<T>(
   try {
     out = await beforeReplace.run(keep, run);
   } catch (e) {
-    // a body the store could not take: what the operation replaced before it goes back
-    if (unkept) undo(e);
+    // a body the store could not take, or any later failure (a full disk on the next file's write): what the
+    // operation replaced before it goes back, so an operation that answers an error leaves nothing changed
+    if (unkept || wrote.size) undo(e);
     throw e;
   }
   try {
@@ -445,8 +446,8 @@ const readOrNull = (file: string): Buffer | null => {
   }
 };
 
-/** Puts back the files an operation changed whose change could not be recorded (#2046). Under the project's lock
- * (base given) that is every change since base, from the bodies in memory and in history's store. Without it, only
+/** Puts back the files an operation changed when it failed or its change could not be recorded (#2046). Under the
+ * project's lock (base given) that is every change since base, from the bodies in memory and in history's store. Without it, only
  * the files this operation wrote through writeFileAtomic, as they were just before its first write, and only those
  * the disk still holds this operation's body of: another operation's commit, a live sync apply or a person's edit
  * meanwhile is never undone. A file still holding this operation's body that another wrote over in between cannot be

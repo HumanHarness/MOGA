@@ -247,3 +247,42 @@ test("a temporary file a killed write left beside a project file is not history'
   for (const f of old) assert.equal(fs.existsSync(at(f)), false, `${f} is swept`);
   assert.ok(fs.existsSync(at(fresh)), 'one being written now is left to its writer');
 });
+
+/** writeFileSync of a temporary file beside `name` fails once with a full disk, as writeFileAtomic meets it. */
+function failTempOf(name: string) {
+  const write = fs.writeFileSync;
+  fs.writeFileSync = ((f: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    if (typeof f === 'string' && f.endsWith('.tmp') && path.basename(f).startsWith(name + '.')) {
+      fs.writeFileSync = write;
+      throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    }
+    return (write as (...a: unknown[]) => void)(f, ...rest);
+  }) as typeof fs.writeFileSync;
+  return () => (fs.writeFileSync = write);
+}
+
+for (const locked of [true, false])
+  test(`an operation whose second file's write meets a full disk puts back its first (${locked ? 'locked' : 'unlocked'})`, async () => {
+    const dir = tmpProject();
+    const p = createContext(dir).project;
+    history.checkpoint(p);
+    const at = (f: string) => path.join(dir, f);
+    const read = (f: string) => fs.readFileSync(at(f), 'utf8');
+    const was = { a: read('assets/cardLabel.json'), b: read('assets/ctaButton.json') };
+    const heads = history.commits(p).length;
+    const restore = failTempOf('ctaButton.json');
+    const op = () =>
+      history.around(p, who('put_asset'), () => {
+        writeFileAtomic(at('assets/cardLabel.json'), '{"label":"first"}\n');
+        writeFileAtomic(at('assets/ctaButton.json'), '{"label":"second"}\n');
+      });
+    try {
+      await assert.rejects(locked ? history.exclusive(p, op) : op(), /ENOSPC/);
+    } finally {
+      restore();
+    }
+    assert.equal(read('assets/cardLabel.json'), was.a, 'the first file is put back');
+    assert.equal(read('assets/ctaButton.json'), was.b);
+    assert.equal(history.commits(p).length, heads, 'no commit');
+    assert.notEqual(history.undoState(p).undo?.op, 'outside', 'nothing reads as changed outside MOGA');
+  });
