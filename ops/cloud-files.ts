@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { checkedPath } from './branch-migrate.ts';
+import { liveDownloads } from './cloud-parallel.ts';
 import { sealOf } from './seal.ts';
 
 export type ManifestFile = { size: number; sha256: string; chunks: string[] };
@@ -46,16 +47,39 @@ export function written(dir: string, files: [string, ManifestFile][], cache: Rec
   return cache;
 }
 
+/** How much of a file hereAlready reads at a time: the event loop runs between pieces. A setting, so a test can see
+ * that a file is read in pieces. */
+export const hashRead = { bytes: 1 << 20 };
+
 /** A file's bytes when the file at rel already holds exactly f (its size, then its sha256), else null: a live copy
  * started again asks once more for files its last run had already put in place (its record of what was on its way
- * is from before), and downloaded each of them again. */
-export function hereAlready(dir: string, rel: string, f: ManifestFile): Uint8Array | null {
+ * is from before), and downloaded each of them again. The file is read and hashed a piece at a time in one pass, into
+ * the bytes it gives: read whole and hashed at once, a file of a few GB held the event loop for seconds, and one past
+ * 2 GiB could not be read whole at all, so it was fetched again. The bytes are held as a download's would be, within
+ * the same bound (live-sync.ts liveDownloads). */
+export async function hereAlready(dir: string, rel: string, f: ManifestFile): Promise<Uint8Array | null> {
+  let file: fs.promises.FileHandle | undefined;
   try {
     const abs = checkedPath(dir, ...rel.split('/'));
-    if (fs.statSync(abs).size !== f.size) return null;
-    const bytes = fs.readFileSync(abs);
-    return 'sha256-' + crypto.createHash('sha256').update(bytes).digest('hex') === f.sha256 ? bytes : null;
+    if ((await fs.promises.stat(abs)).size !== f.size) return null;
+    file = await fs.promises.open(abs, 'r');
+    const bytes = Buffer.allocUnsafe(f.size);
+    const hash = crypto.createHash('sha256');
+    for (let at = 0; at < f.size;) {
+      const { bytesRead } = await file.read(bytes, at, Math.min(hashRead.bytes, f.size - at), at);
+      if (!bytesRead) return null; // shorter now: being written
+      hash.update(bytes.subarray(at, at + bytesRead));
+      at += bytesRead;
+    }
+    return 'sha256-' + hash.digest('hex') === f.sha256 ? bytes : null;
   } catch {
     return null;
+  } finally {
+    await file?.close().catch(() => {});
   }
 }
+
+/** A live copy's download of the file at rel (live-sync.ts hubMedia): the bytes already in place when the file holds
+ * them, else fetch's, within every live copy's bound in this process (cloud-parallel.ts liveDownloads). */
+export const liveDownload = (dir: string | undefined, rel: string, f: ManifestFile, fetch: () => Promise<Uint8Array>, halted?: () => boolean) =>
+  liveDownloads(f.size, async () => (dir && (await hereAlready(dir, rel, f))) || fetch(), halted);
