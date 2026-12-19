@@ -58,6 +58,8 @@ export function madeBy(p: Pick<Project, 'dir'>, files: string[], back = 200): Ma
 /** The last commits, oldest first. */
 export const latest = (p: Pick<Project, 'dir'>, back = 200): Commit[] => log(p).list.slice(-back);
 const objFile = (p: Pick<Project, 'dir'>, h: string) => path.join(dirOf(p), 'objects', h);
+/** Where a file's body under this hash is kept (a commit's Change before or after). */
+export const objectFile = objFile;
 // The actual writes of one step in live sync's terms, before any later step in the same send.
 export function commitPatches(dir: string, change: Change): Patch[] {
   const read = (hash: string | null) => (hash ? parseFile(change.path, fs.readFileSync(objFile({ dir }, hash), 'utf8')) : undefined);

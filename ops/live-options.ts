@@ -11,6 +11,10 @@ export type { SyncState };
 /** A chat ask's run here: its conversation, the message it runs under there (the ask's id, or `<id>-r<n>` for a run a
  * person confirmed), and when it started (ISO): commits of that message's turns are the run's, any other is not. */
 export type Run = { chat: string; message: string; since: string };
+/** The person's edits to files a run also changed (live-fence.ts personsEdits): those written back over the room's
+ * version (edits), and, for a file where the person set a whole value (a text or media file, a list without ids) that
+ * already held the run's edit, where the person's version of it is (whole: an absolute path), kept aside instead. */
+export type Persons = { edits: Map<string, Patch[]>; whole: Map<string, string> };
 
 /** What a socket must do for live sync: the browser's WebSocket and Node's are both this. */
 export type Socket = {
@@ -94,8 +98,9 @@ export type LiveSyncOptions = {
   theirs?: (run: Run, files: string[]) => Set<string>;
   /** While a chat ask's run is set aside here: for each of these files, the changes a person (or another conversation)
    * made to it since the run started, oldest first, written back over the room's version so their edit stays where
-   * the run also changed the file (live-fence.ts). */
-  persons?: (run: Run, files: string[]) => Map<string, Patch[]>;
+   * the run also changed the file, and the person's whole versions to keep aside where a whole value they set held the
+   * run's edit (live-fence.ts). */
+  persons?: (run: Run, files: string[]) => Persons;
   /** Records another copy's change in this project's history, inside the lock: `from` is where it came from, absent
    * for the room's own project taken in whole. */
   commit?: (from: Origin | undefined, superseded?: Commit['superseded']) => void;

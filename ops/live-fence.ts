@@ -4,9 +4,9 @@
 // commits that landed under the lease, and that the rest was not written.
 import fs from 'node:fs';
 import path from 'node:path';
-import { applyAll, same, type Ask, type Change as Patch, type Files, type Landed, type LeaseWhy } from '../core/sync-patch.ts';
+import { applyAll, same, touches, type Ask, type Change as Patch, type Files, type Landed, type LeaseWhy } from '../core/sync-patch.ts';
 import * as history from './history.ts';
-import type { Run } from './live-options.ts';
+import type { Persons, Run } from './live-options.ts';
 import { syncedBytes } from './sync-kinds.ts';
 
 /** What a copy (ops/live-copy.ts) lends its fence: its turn of work and its lock, the files changed here (its dirty
@@ -20,7 +20,7 @@ export type FenceCopy = {
   write: (files: string[], values: Files) => void;
   wrote: (rel: string, files: string[]) => void;
   theirs?: (run: Run, files: string[]) => Set<string>;
-  persons?: (run: Run, files: string[]) => Map<string, Patch[]>;
+  persons?: (run: Run, files: string[]) => Persons;
 };
 
 /** The runs of chat asks a copy set aside (SyncStatus.fenced), and setting one aside. */
@@ -50,7 +50,7 @@ export class Fences {
           const kept = setAside(this.dir, ask, shadow, local, theirs, c.persons?.(run, aside));
           c.write(kept.files, kept.back);
           for (const f of kept.files) dirty.delete(f);
-          return { ...kept, chat: noteFenced(this.dir, ask, why, landed, kept) };
+          return { ...kept, chat: noteFenced(this.dir, ask, why, landed, { dir: kept.dir, files: kept.files, person: kept.person }) };
         });
         if (out?.files.length) this.aside.push({ ask: ask.id, chat: ask.chat, files: out.files, dir: out.dir });
         if (out) c.wrote(out.chat, out.files);
@@ -63,28 +63,36 @@ export class Fences {
 /** What a run whose lease ended changed here, set aside: of the files changed here (local: as they are on disk), those
  * that differ from the room's (shadow) and are not a person's own edits (theirs: they sync as usual). Answers them,
  * with the values to write back over them: the room's, with the person's edits to that file since the run started
- * (persons) applied over it, so a file both changed keeps the person's part and loses only the run's. */
+ * (persons.edits) applied over it, so a file both changed keeps the person's part and loses only the run's. A whole
+ * value the person set over the run's edit holds that edit too: it is never written back, the person's version of the
+ * file is kept aside beside the run's, under person/ (persons.whole, answered as person). */
 export function setAside(
   dir: string,
   ask: Ask,
   shadow: Files,
   local: Files,
   theirs: Set<string>,
-  persons: Map<string, Patch[]> = new Map(),
-): { dir: string; files: string[]; back: Files } {
+  persons: Persons = { edits: new Map(), whole: new Map() },
+): { dir: string; files: string[]; back: Files; person: string[] } {
   const kept = keepAside(
     dir,
     ask,
     Object.keys(local).filter((f) => !theirs.has(f) && !same(shadow[f], local[f])),
   );
+  const person = kept.files.filter((f) => persons.whole.has(f));
+  for (const f of person) {
+    const to = path.join(dir, kept.dir, 'person', f);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(persons.whole.get(f)!, to);
+  }
   const back = (f: string) => {
-    const patches = persons.get(f);
+    const patches = persons.edits.get(f);
     if (!patches?.length) return shadow[f];
     const files: Files = { [f]: structuredClone(shadow[f]) };
     applyAll(files, patches);
     return files[f];
   };
-  return { ...kept, back: Object.fromEntries(kept.files.map((f) => [f, back(f)])) };
+  return { ...kept, back: Object.fromEntries(kept.files.map((f) => [f, back(f)])), person };
 }
 
 /** Copies these project files (relative) aside for this ask; answers where (relative, with /) and which. */
@@ -112,7 +120,7 @@ const FENCED: Record<LeaseWhy, [string, string]> = {
 
 /** Writes what happened into the ask's conversation (as the room has it, with the person's message when it is not
  * there); answers the conversation's file (relative). code: its words in the Studio (core/error-code.ts). */
-export function noteFenced(dir: string, ask: Ask, why: LeaseWhy, landed: Landed[], kept: { dir: string; files: string[] }): string {
+export function noteFenced(dir: string, ask: Ask, why: LeaseWhy, landed: Landed[], kept: { dir: string; files: string[]; person?: string[] }): string {
   const rel = `chats/${ask.chat}.json`;
   const abs = path.join(dir, rel);
   let chat: { id: string; messages: Record<string, unknown>[] } = { id: ask.chat, messages: [] };
@@ -131,7 +139,7 @@ export function noteFenced(dir: string, ask: Ask, why: LeaseWhy, landed: Landed[
     error: `this request ran, but ${error}: its result was not written`,
     code,
     ...(landed.length ? { commits: landed } : {}),
-    ...(kept.files.length ? { kept } : {}),
+    ...(kept.files.length ? { kept: { dir: kept.dir, files: kept.files, ...(kept.person?.length ? { person: kept.person } : {}) } } : {}),
   });
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   fs.writeFileSync(abs, JSON.stringify(chat, null, 2) + '\n');
@@ -189,20 +197,40 @@ export function theirEdits(project: { dir: string }, run: Run, files: string[]):
 }
 
 /** For each of these files, the edits of someone else's commits since the run started (runsOwn), oldest first: what is
- * written back over the room's version when the run is set aside (LiveSyncOptions.persons). */
-export function personsEdits(project: { dir: string }, run: Run, files: string[]): Map<string, Patch[]> {
+ * written back over the room's version when the run is set aside (LiveSyncOptions.persons). A whole value (a text or
+ * media file, a list without ids, anything set at once) set over a place the run had already changed holds the run's
+ * edit: that edit, and any later one of the person's in the same place, is left out, and the file's version after the
+ * person's last commit to it is answered in whole, to keep aside. A field set over the run's is the person's alone. */
+export function personsEdits(project: { dir: string }, run: Run, files: string[]): Persons {
   const own = runsOwn(project.dir, run);
-  const out = new Map<string, Patch[]>();
+  const edits = new Map<string, Patch[]>();
+  const whole = new Map<string, string>();
+  const runs: Patch[] = [];
+  const held: Patch[] = [];
+  const patchesOf = (f: string, change: history.Change): Patch[] =>
+    syncedBytes(f)
+      ? [change.after ? { file: f, path: [], value: 'sha256-' + change.after } : { file: f, path: [], del: true }]
+      : history.commitPatches(project.dir, change);
   for (const c of since(project, run)) {
-    if (own(c)) continue;
+    const mine = own(c);
     for (const change of c.changes) {
       const f = change.path;
       if (!files.includes(f)) continue;
-      const patches: Patch[] = syncedBytes(f)
-        ? [change.after ? { file: f, path: [], value: 'sha256-' + change.after } : { file: f, path: [], del: true }]
-        : history.commitPatches(project.dir, change);
-      out.set(f, [...(out.get(f) ?? []), ...patches]);
+      const patches = patchesOf(f, change);
+      if (mine) {
+        runs.push(...patches);
+        continue;
+      }
+      for (const p of patches) {
+        const over = held.some((h) => touches(h, p)) || (wholeValue(p) && runs.some((r) => touches(r, p)));
+        if (over) held.push(p);
+        else edits.set(f, [...(edits.get(f) ?? []), p]);
+      }
+      if (held.some((h) => h.file === f) && change.after) whole.set(f, history.objectFile(project, change.after));
     }
   }
-  return out;
+  return { edits, whole };
 }
+
+/** A change that sets a value at once, whatever was inside it: a whole file, or a list or object set whole. */
+const wholeValue = (p: Patch) => 'value' in p && (!p.path.length || (typeof p.value === 'object' && p.value !== null));

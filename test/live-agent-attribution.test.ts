@@ -6,6 +6,7 @@
 //   node --import ./test/home.ts --test --test-concurrency=1 test/live-agent-attribution.test.ts
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { LiveSync, type Socket } from '../ops/live-copy.ts';
@@ -147,6 +148,60 @@ for (const first of ['the run', 'the person'] as const)
     const aside = JSON.parse(fs.readFileSync(path.join(home.dir, '.moga', 'fenced', ask.id, 'compositions', 'shared.json'), 'utf8'));
     assert.equal(aside.run, 'casks2', "the run's result is kept aside");
   });
+
+// A whole value the person set after the run changed it (a text file, a list without ids) holds the run's edit: it is
+// never written back over the room's, so none of the run's edit reaches the room as the person's; the person's version
+// is kept aside beside the run's. A field the person set over the run's is theirs, and written back.
+test("a whole value the person set over the run's edit is kept aside, not written back; a field set over it is the person's", async () => {
+  const history = await import('../ops/history.ts');
+  const { personsEdits, setAside } = await import('../ops/live-fence.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-fence-'));
+  try {
+    const p = { dir, config: {} } as Parameters<typeof history.record>[0];
+    const put = (f: string, v: unknown) => {
+      fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+      fs.writeFileSync(path.join(dir, f), typeof v === 'string' ? v : JSON.stringify(v, null, 2) + '\n');
+    };
+    const room = { 'TASTE.md': 'base\n', 'compositions/a.json': { title: 't', tags: ['x'] } };
+    put('moga.json', { name: 'fence' });
+    for (const [f, v] of Object.entries(room)) put(f, v);
+    history.record(p, { author: { kind: 'person' }, op: 'start', message: 'start' });
+    await new Promise((r) => setTimeout(r, 5));
+    const run = { chat: 'cf', message: 'ask-f', since: new Date().toISOString() };
+    put('chats/cf.json', {
+      id: 'cf',
+      messages: [
+        { id: 'ask-f', role: 'user' },
+        { id: 'r1', role: 'agent' },
+      ],
+    });
+    put('TASTE.md', 'base\nrun\n');
+    put('compositions/a.json', { title: 'run', tags: ['x', 'run'] });
+    history.record(p, { author: { kind: 'agent', surface: 'mcp', by: { chat: 'cf', message: 'r1' } }, op: 'files', message: 'the run' });
+    const person = { title: 'person', tags: ['x', 'run', 'p'], note: 'p' };
+    put('TASTE.md', 'base\nrun\nperson\n');
+    put('compositions/a.json', person);
+    history.record(p, { author: { kind: 'person', surface: 'studio' }, op: 'edit', message: 'the person' });
+    const files = Object.keys(room);
+    const local = { 'TASTE.md': 'base\nrun\nperson\n', 'compositions/a.json': person };
+    const ask = { id: 'ask-f', chat: 'cf' } as Parameters<typeof setAside>[1];
+    const kept = setAside(dir, ask, room, local, new Set(), personsEdits({ dir }, run, files));
+    assert.deepEqual(kept.files.sort(), files.sort());
+    assert.equal(kept.back['TASTE.md'], 'base\n', "the person's text holds the run's line: the room's stays");
+    assert.deepEqual(
+      kept.back['compositions/a.json'],
+      { title: 'person', tags: ['x'], note: 'p' },
+      "the person's fields stay, the list they set whole does not",
+    );
+    assert.deepEqual(kept.person.sort(), files.sort());
+    const aside = (f: string) => fs.readFileSync(path.join(dir, kept.dir, f), 'utf8');
+    assert.equal(aside('person/TASTE.md'), 'base\nrun\nperson\n', "the person's version is kept aside");
+    assert.deepEqual(JSON.parse(aside('person/compositions/a.json')), person);
+    assert.equal(aside('TASTE.md'), 'base\nrun\nperson\n', 'and what was on disk, as the run left it');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 // The ask's gate is its own turn's: a turn of the person's in the same chat on the home (while the ask waits behind
 // it, or after the ask's turn ended but before its end reached the room, as when the home is offline) is never checked
