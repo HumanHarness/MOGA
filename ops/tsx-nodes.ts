@@ -207,14 +207,26 @@ export function writeTsxAttr(
   attr: string,
   value: string | null,
 ): { path: string; tree: TsxTree; text: string; lines: TsxLines[]; places: GraphFile | null; placesWhy?: string } {
+  return prepareTsxAttr(dir, rel, element, attr, value).write();
+}
+
+/** set_tsx_attr worked out and not yet written: the text it would write, checked by the caller first (a refusal leaves
+ * the file as it was). */
+export function prepareTsxAttr(dir: string, rel: string, element: string, attr: string, value: string | null) {
   const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
   const w = setAttr(tree, element, attr, value);
   if (!w.ok) throw refused(w);
   checkOrientation(w.tree, element, attr);
   const text = printTree(w.tree);
-  const lines = tsxLines(text);
-  writeFileAtomic(path.join(dir, p), text);
-  return { path: p, tree: w.tree, text, lines, places, ...(placesWhy ? { placesWhy } : {}) };
+  return {
+    path: p,
+    text,
+    write() {
+      const lines = tsxLines(text);
+      writeFileAtomic(path.join(dir, p), text);
+      return { path: p, tree: w.tree, text, lines, places, ...(placesWhy ? { placesWhy } : {}) };
+    },
+  };
 }
 
 type AttrSet = { element: string; attr: string; value: string | null };

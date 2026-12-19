@@ -26,6 +26,7 @@ import { LINE } from './wheel-scrub';
 import { cancelCamera, dropCamera, holdCamera, type CameraDrag, type Rigged } from './held-camera';
 import { rows } from './timeline-rows';
 import { errorWords } from './error-words';
+import { frameOwner, inThisWindow } from './frame-owner';
 
 export { cameraTool, type CameraToolName } from './preview-pick';
 const TOOLS: CameraToolName[] = ['select', 'orbit', 'pan', 'dolly'];
@@ -91,6 +92,8 @@ let drag: CameraDrag | null = null;
 /** What holds the drag on now: the left button (the responder), the middle button with Alt, or the wheel. */
 type Hand = 'left' | 'middle' | 'wheel';
 let hand: Hand | null = null;
+/** The drag's number with the frame's arbiter (frame-owner.ts): it has the frame while that is its own. */
+let owns = 0;
 
 /** The rig each drag is reading, for a drag let go before it came. */
 const rigs = new WeakMap<CameraDrag, Promise<Rigged>>();
@@ -115,14 +118,23 @@ function draw(d: CameraDrag) {
 function begin(tool: CameraDrag['tool'], by: Hand, from: [number, number], k: number, width: number): CameraDrag | null {
   const name = untracked(timelineComposition);
   if (untracked(cameraTool) === 'pen' || untracked(cameraTool) === 'shape' || untracked(cameraTool) === 'select' || !name || !untracked(hasCamera)) return null;
-  // a drag still on (the middle button held while the left one presses) ends first, written as drawn: the held value has
-  // one camera entry, and a new drag holding it while the old one does would write the old drag's camera and time with
-  // the new drag's move (formal/camera-gesture, HeldIsDrag)
-  cameraRelease();
+  // the frame taken (frame-gesture.ts): the text being edited finishes, and a gesture still on ends, written as drawn,
+  // whatever it is (the middle button held while the left one presses; a transform box's drag with the tool switched
+  // since): the held value has one camera entry, and a new drag holding it while the old one does would write the old
+  // drag's camera and time with the new drag's move (formal/camera-gesture HeldIsDrag, formal/frame-gesture)
   const at = +Math.max(0, untracked(playhead)).toFixed(4);
   const d: CameraDrag = { composition: name, at, from, k, width, to: null, tool, rig: null, move: null };
+  const n = frameOwner().take(
+    by === 'wheel' ? 'wheel' : by === 'middle' ? 'pan' : 'camera',
+    inThisWindow((how) => {
+      if (drag !== d) return;
+      if (how === 'commit') cameraRelease();
+      else cameraCancel();
+    }),
+  );
   drag = d;
   hand = by;
+  owns = n;
   const w = here();
   const rig = op<Rigged>('camera_rig', { composition: name, at }, w);
   rigs.set(d, rig);
@@ -133,7 +145,11 @@ function begin(tool: CameraDrag['tool'], by: Hand, from: [number, number], k: nu
         // moved before it came: drawn now
         if (drag === d) draw(d);
       }),
-    (err: unknown) => w.run(() => (drag === d && (drag = null), tell(errorWords(err)))),
+    (err: unknown) =>
+      w.run(() => {
+        if (drag === d) over();
+        tell(errorWords(err));
+      }),
   );
   return d;
 }
@@ -212,12 +228,25 @@ export function cameraMove(e: Point): boolean {
   return true;
 }
 
+/** The wheel's rest no longer awaited: its dolly is ended now, by a release or a cancel. */
+function stopWheel() {
+  clearTimeout(wheelRest);
+  wheelRest = undefined;
+}
+
+/** The drag is over: the frame is free again. */
+function over() {
+  drag = null;
+  hand = null;
+  stopWheel();
+  frameOwner().done(owns);
+}
+
 /** Let go: the move written, one change. Whether a camera tool had the drag. */
 export function cameraRelease(): boolean {
   const d = drag;
-  drag = null;
-  hand = null;
   if (!d) return false;
+  over();
   if (d.move) void dropCamera();
   // let go before the rig was read: nothing was drawn, and the camera filming then is moved as the drag said
   else if (d.to) {
@@ -226,7 +255,9 @@ export function cameraRelease(): boolean {
       .get(d)!
       .then((r) => {
         if (r.orient === 'path') throw new Error(tr('timeline.camera_path_edit'));
-        return op('move_camera', { composition: d.composition, at: d.at, ...moveOf(d, r, to) }, w);
+        // the camera the rig read, by name: whichever films at d.at when the write lands may be another by then (an
+        // undo, an agent or an MCP client moved a cut meanwhile; formal/frame-gesture NamedCamera)
+        return op('move_camera', { composition: d.composition, camera: r.camera, at: d.at, ...moveOf(d, r, to) }, w);
       })
       .then(
         () => void w.run(refresh),
@@ -236,11 +267,12 @@ export function cameraRelease(): boolean {
   return true;
 }
 
+/** The drag let go without writing (the responder taken away, Escape): the camera stays where it was. */
 export function cameraCancel() {
   const d = drag;
-  drag = null;
-  hand = null;
-  if (d?.move) cancelCamera();
+  if (!d) return;
+  over();
+  if (d.move) cancelCamera();
 }
 
 /** 摄像机对准所选: the camera filming at the playhead aims at the picked layers, one change (look_at). */

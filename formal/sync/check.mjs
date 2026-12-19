@@ -131,10 +131,24 @@ const LONG_AWAY = {
   LongAwayWitness: 'NoAside violated', // Reachability: the room forgot the copy and it kept its change aside.
 };
 
+// #2046. One file changed by one operation, stopped by a process exit, a full disk or a power cut, then synced.
+const CRASH_WRITE = {
+  CrashWrite: 'pass', // The code: body stored first and flushed before the rename, file and folder flushed, put back by a rename on failure, sync holds what is not whole.
+  CrashExit: 'pass', // Beside-and-rename writes with the process ending only: nothing is cut, even without the rest.
+  CrashInPlace: 'WholeFile violated', // Before: writeJSON in place, cut by a full disk, left half an asset.
+  CrashSendHalf: 'WholeRoom violated', // Before: that half file was sent to the room as its text.
+  CrashNoFlush: 'CommitOnDisk violated', // Before: no fsync of the file, so a power cut left a commit naming a body not on disk.
+  CrashSendEmpty: 'WholeRoom violated', // Before: the empty file a power cut leaves was sent (an empty TSX: every element removed).
+  CrashFailedKept: 'FailedIsNothing violated', // Before: a full disk after the rename answered an error, and the change stayed.
+  CrashPutBackWrite: 'FailedIsNothing violated', // Before: a failed commit put the file back by writing it again, which the full disk refused too.
+  CrashTempNoSync: 'WholeFile violated', // Before: the body was flushed only at the commit, so a power cut after the rename left it empty.
+};
+
 const models = [
   { module: 'Room', expect: EXPECT },
   { module: 'LongAway', expect: LONG_AWAY },
   { module: 'MultiFile', expect: MULTI_FILE },
+  { module: 'CrashWrite', expect: CRASH_WRITE },
   { module: 'Undo', expect: UNDO },
   { module: 'Save', expect: SAVE },
   { module: 'Collections', expect: COLLECTIONS },

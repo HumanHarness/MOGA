@@ -184,7 +184,7 @@ export class LiveSync {
       rev: this.rev,
       ...(this.shadow ? {} : { joining: true }),
       ...this.dropped.status(),
-      ...(this.tsx.held().length ? { held: this.tsx.held() } : {}),
+      ...(this.tsx.held().length ? { held: this.tsx.held(), heldWhy: this.tsx.heldWhy() } : {}),
       ...(this.overs.status(this.o.device) ? { over: this.overs.status(this.o.device) } : {}),
       ...(this.overs.list().length ? { kept: this.overs.list() } : {}),
       ...(this.uploading ? { uploading: this.uploading } : {}),
