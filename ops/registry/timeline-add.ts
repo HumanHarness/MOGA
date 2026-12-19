@@ -7,7 +7,7 @@ import path from 'node:path';
 import { mutateComposition } from './editing.ts';
 import { MG } from '../project.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
-import { isTrackComposition, trackIssues, trackLocked } from '../../core/tracks.ts';
+import { freeTrackId, isTrackComposition, newTrackFor, trackIssues, trackLocked } from '../../core/tracks.ts';
 import { checkBase, find, partId, placeAll, timeOf } from './timeline-edit.ts';
 import { liftFree } from './timeline-paste.ts';
 import { measureMedia } from '../media-info.ts';
@@ -71,6 +71,7 @@ export const TIMELINE_ADD_OPERATIONS: Operation[] = [
       const placed = placeAll(raw, fps, bpm, length);
       if (i.track !== undefined && !tracks) throw new Error('track is for track compositions: in a layer composition give row');
       if (i.row !== undefined && tracks) throw new Error('row is for layer compositions: in a track composition give track');
+      newTrackFor(raw, i);
       if (i.track !== undefined && !trackOf.has(i.track)) throw new Error(`no track "${i.track}" (tracks: ${[...trackOf.keys()].join(', ')})`);
       const row = i.row === undefined ? null : find(placed, i.row);
       if (row && row.list !== raw.elements) throw new Error(`"${row.el.id}" is inside a group: add above the group`);
@@ -128,20 +129,29 @@ export const TIMELINE_ADD_OPERATIONS: Operation[] = [
       const newTracks: string[] = [];
       mutateComposition(ctx, i.composition, (d) => {
         const list = (d.elements ??= []);
-        if (tracks && onto === undefined) {
+        if (tracks && onto === undefined && i.new_track === undefined) {
           d.tracks = [{ id: 'v1' }];
           newTracks.push('v1');
         }
+        // new_track: a new track at that place, or with layout stack one each, the first lowest
+        const own: string[] = [];
+        if (i.new_track !== undefined)
+          for (let k = 0; k < (i.layout === 'stack' ? items.length : 1); k++) {
+            const id = freeTrackId(d);
+            (d.tracks ??= []).splice(i.new_track + k, 0, { id });
+            own.push(id);
+            newTracks.push(id);
+          }
         const taken = new Set(placeAll(d, fps, bpm, length).keys());
         let at = row ? list.findIndex((x) => x.id === row.el.id) + 1 : list.length;
         let next = from;
-        for (const it of items) {
+        for (const [k, it] of items.entries()) {
           const want = it.want.replace(/[^\p{L}\p{N}_-]+/gu, '-') || 'element';
           const id = taken.has(want) ? partId(want, taken)[0] : want;
           taken.add(id);
           const begin = i.layout === 'stack' ? from : next;
           const el = { id, ...structuredClone(it.el), start: timeOf(begin, fps), end: timeOf(begin + it.frames, fps) } as Layer;
-          if (tracks) el.track = onto ?? 'v1';
+          if (tracks) el.track = own[own.length > 1 ? k : 0] ?? onto ?? 'v1';
           list.splice(at++, 0, el);
           if (tracks) {
             const t = liftFree(d, el, fps, bpm, length);

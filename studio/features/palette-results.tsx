@@ -25,8 +25,8 @@ import { ElementCover, elementFrameKey, ElementThumb } from './element-cover';
 
 /** An element as the search operation finds it (search kind element). */
 export type El = Pick<ElementHit, 'composition' | 'id' | 'name' | 'type' | 'in' | 'time' | 'text' | 'shows' | 'group'> & { at?: number };
-/** What the chips narrow by: the library's kinds, and elements. */
-export type ChipKind = Kind | 'element' | 'feedback';
+/** What the chips narrow by: the library's kinds, elements, effects to add and feedback. */
+export type ChipKind = Kind | 'element' | 'effect' | 'feedback';
 export type Entry = {
   key: string;
   chip: ChipKind;
@@ -41,6 +41,8 @@ export type Entry = {
   icon?: IconName;
   ink?: Tone;
   thumb?: string;
+  /** An effect preset's id (core/effect-presets.ts): Enter adds it to the layers picked (palette-effects.ts). */
+  effect?: string;
 };
 export type Group = ChipKind | 'open' | 'recent' | 'now';
 export type Item = { entry: Entry; group: Group };

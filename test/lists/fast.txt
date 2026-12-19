@@ -103,6 +103,7 @@ test/duck.test.ts
 test/e2ee-live.test.ts
 test/e2ee.test.ts
 test/edit-rpc.test.ts
+test/effect-presets.test.ts
 test/effects-lint.test.ts
 test/element-colors.test.ts
 test/element-history.test.ts
@@ -397,6 +398,7 @@ test/timeline-edit.test.ts
 test/timeline-group.test.ts
 test/timeline-land.test.ts
 test/timeline-move.test.ts
+test/timeline-new-track.test.ts
 test/timeline-paste.test.ts
 test/timeline-slip.test.ts
 test/timeline-snap.test.ts
@@ -473,10 +475,12 @@ test/version-grid-time.test.ts
 test/video-sound.test.ts
 test/viewpoint-monkey.test.ts
 test/wait-feedback.test.ts
+test/waveform.test.ts
 test/web-alive.test.ts
 test/web-async-hooks.test.ts
 test/web-crypto.test.ts
 test/web-handles.test.ts
+test/web-local-copy.test.ts
 test/web-resample.test.ts
 test/web.test.ts
 test/wheel-scrub.test.ts

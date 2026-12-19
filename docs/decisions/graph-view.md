@@ -138,10 +138,15 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   picked, so two shapes box-selected become one Subtract in one step. `Units` and `Instances` are left out: each names a
   second node in `of`, which only a wire gives. A particle node added is never put in Draw's list: only an `Instances`
   draws particles.
-- A layer's effects without the graph (VeReach, 2026-12-19). A layer's row in the tab column has a wand that lists the
-  same four effects with the same lines; one chosen is written as the node search writes it (`addKind`), at the end of
-  the chain before Output, and picked, so its values open under the layer. Enforced by:
-  `studio/features/layer-effect-add.tsx`; `studio/test/layer-effect-add.test.tsx`.
+- A layer's effects without the graph (VeReach, 2026-12-19). A layer's row in the tab column has a wand that opens the
+  palette on its 效果 chip: effects ready to add (`core/effect-presets.ts`: blurs, glows, shadows and colour looks, each
+  one of the four effects with its values set), searched by name, what it does and the effect's kind, as the node search
+  searches nodes. The palette's own search finds them too. Enter adds the one highlighted to the wand's layer, else to
+  each layer picked (tab column, timeline or graph); a layer that cannot take a picture effect (a picture, a video, a
+  layer without Draw and Output) is skipped, and one notice says how many were added and which were not. Each add is
+  written as the node search writes it (`addKind`), at the end of the chain before Output; with one layer it is picked,
+  so its values open under the layer. Dragging an effect onto a layer is not done yet. Enforced by:
+  `studio/features/palette-effects.ts`; `test/effect-presets.test.ts`; `studio/test/palette-effects.test.tsx`.
 - A layer of 200 nodes (TB15's monkey, 2026-12-14). A layer's graph is made once per change and shared by every reader,
   and every node's state comes from one pass (`statesOf`), not a scan per node. Boxes and wire labels more than a view
   away are not made, like a map that loads only the tiles near the screen: 200 boxes were about 6,900 elements, now

@@ -130,8 +130,9 @@ function shownIn(f: File, slot: Slot, span: number): string | undefined {
 }
 
 /** The stills of a video clip, drawn across its bar behind its icon and name. `start`/`end` are where the bar is drawn
- * now (a drag moves them), `x` a time's place in the lanes. */
-export function ClipStills(props: { clip: RowClip; x: (t: number) => number; start: () => number; end: () => number }) {
+ * now (a drag moves them), `x` a time's place in the lanes, `height` how tall they are drawn (the bar's, else BAR_PX):
+ * a slot is as wide as a still that high. */
+export function ClipStills(props: { clip: RowClip; x: (t: number) => number; start: () => number; end: () => number; height?: number }) {
   const c = props.clip;
   const plays = c.plays;
   if (!c.src || !plays) return null;
@@ -142,7 +143,7 @@ export function ClipStills(props: { clip: RowClip; x: (t: number) => number; sta
     if (!strip) return { list: [], span: 0 };
     const left = props.x(props.start());
     const width = props.x(props.end()) - left;
-    const slot = Math.max(16, Math.round((BAR_PX * strip.width) / Math.max(1, strip.height)));
+    const slot = Math.max(16, Math.round(((props.height ?? BAR_PX) * strip.width) / Math.max(1, strip.height)));
     const shown: [number, number] = [scrollPx() - left - slot, scrollPx() + lanesRoom() - left + slot];
     const list = slotsOf(strip.ladder, { width, from: plays.from, speed: plays.speed, perPx: per(), slot, shown });
     // what is on screen changed: the queue looks again (it skips what it has)

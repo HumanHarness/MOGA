@@ -128,10 +128,26 @@ export async function syncNow(dir: string, o: { ask?: boolean } = {}): Promise<S
   }
 }
 
-/** What the person sees: whether auto sync is on, whether they are signed in, and this project's cloud save and last sync. */
+/** Where a host keeps a project's files somewhere that may refuse or lose them, what of the project is kept there: the
+ * web version's browser storage (web/src/local-copy.ts, set by web/src/moga.ts). The desktop writes each file to disk
+ * as the operation runs (an operation that cannot write fails), and sets none. */
+export const localCopy: { of?: (dir: string) => LocalCopy } = {};
+/** core/cloud-rpc.ts LocalCopy, as this level may not import it. */
+type LocalCopy = {
+  state: 'stored' | 'unsaved' | 'memory';
+  why?: string;
+  files?: string[];
+  elsewhere?: number;
+  lost?: { name: string; room?: string; maybeOpen?: boolean }[];
+};
+
+/** What the person sees: whether auto sync is on, whether they are signed in, and this project's cloud save and last
+ * sync; in the web version also what of it is only in the tab (local). */
 export function syncStatus(dir: string) {
   const b = bindingOf(dir);
+  const local = localCopy.of?.(dir);
   return {
+    ...(local ? { local } : {}),
     auto: autoSync(),
     liveSync: liveSyncStatus(dir),
     signedIn: !!token(),

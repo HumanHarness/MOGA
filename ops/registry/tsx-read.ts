@@ -461,6 +461,24 @@ export async function tsxUsedIn(ctx: Context, rel: string): Promise<CompositionU
 const UNDRAWN = new Set(['Note', 'Section', 'Marker']);
 /** The layer row switches written as attributes, only when on. */
 const SWITCHES = ['off', 'solo', 'muted', 'locked'] as const;
+
+/** What a clip on a track carries of its element's own switches and colour: hidden alone (off), muted, whether it makes
+ * sound and its label, for its bar and its right-click menu (issue 2168). */
+function clipSwitches(l: TimelineRow['layer']) {
+  return {
+    ...(l?.off ? { off: true } : {}),
+    ...(l?.muted ? { muted: true } : {}),
+    ...(l?.sound ? { sound: true } : {}),
+    ...(l?.label ? { label: l.label } : {}),
+  };
+}
+/** What a track's clip shows under its name (RowClip.picture, RowClip.text): an image's file, a text's words. Only
+ * literal values: a keyed or bound one shows nothing. */
+function previewOf(dir: string, el: TsxEl): Pick<RowClip, 'picture' | 'text'> {
+  const v = el.tag === 'Image' && el.attrs.src ? valueOf(el.attrs.src) : el.tag === 'Text' && el.attrs.text ? valueOf(el.attrs.text) : null;
+  if (v?.kind !== 'text' || !v.text) return {};
+  return el.tag === 'Image' ? { picture: videoPath(dir, v.text) } : { text: v.text.slice(0, 120) };
+}
 /** Tags that play sound. */
 const HEARD = new Set(['Audio', 'Video']);
 
@@ -513,6 +531,19 @@ function playsOf(el: TsxEl): { from: number; speed: number } | undefined {
   const speed = numberOf(el, 'speed') ?? 1;
   const offset = numberOf(el, 'offset') ?? 0;
   return speed === null || offset === null ? undefined : { from: offset, speed };
+}
+
+/** What a sound or a video plays, to draw its waveform (RowClip.wave): its file, offset and speed, and its volume. None
+ * when its speed or time is keyed (its source time is then not a straight line), or it names no file. */
+function waveOf(dir: string, el: TsxEl): RowClip['wave'] | undefined {
+  if ((el.tag !== 'Video' && el.tag !== 'Audio') || el.attrs.time !== undefined || !el.attrs.src) return;
+  const src = valueOf(el.attrs.src);
+  const speed = numberOf(el, 'speed') ?? 1;
+  const offset = numberOf(el, 'offset') ?? 0;
+  if (src.kind !== 'text' || speed === null || offset === null) return;
+  const v = el.attrs.volume === undefined ? null : valueOf(el.attrs.volume);
+  const volume = v?.kind === 'number' ? v.n : v?.kind === 'keys' && v.numeric ? v.stops.map((s) => ({ at: s.at, value: s.value as number })) : undefined;
+  return { src: videoPath(dir, src.text), offset, speed, ...(volume !== undefined && volume !== 1 ? { volume } : {}) };
 }
 
 /** The files the videos at and under `el` play, as their rows read their lengths. */
@@ -580,7 +611,17 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       // a video has a time of its own (format 2.0): its file starts where its row does
       const holds = holdsOf(el, start, span, () => (file ? fileLength(path.resolve(ctx.project.dir, file)) : undefined));
       const plays = file ? playsOf(el) : undefined;
-      const clip = { element: id, ...(file ? { src: file } : {}), type, ...span, ...(holds.length ? { holds } : {}), ...(plays ? { plays } : {}) };
+      const wave = waveOf(ctx.project.dir, el);
+      const clip = {
+        element: id,
+        ...(file ? { src: file } : {}),
+        type,
+        ...span,
+        ...(holds.length ? { holds } : {}),
+        ...(plays ? { plays } : {}),
+        ...previewOf(ctx.project.dir, el),
+        ...(wave ? { wave } : {}),
+      };
       const kids = el.children.filter((k) => !UNDRAWN.has(k.tag));
       const filmed = canSwitchDepth(el);
       const follows = layerRef(el.attrs.parent);
@@ -659,7 +700,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
           ...(on('sync') === false ? { sync: false } : {}),
           clips: rows
             .filter((r) => r.layer?.group === t.id)
-            .flatMap((r) => r.clips.map((clip) => ({ ...clip, ...clipKeys.get(r.id), ...(r.tsx ? { tsx: r.tsx } : {}) })))
+            .flatMap((r) => r.clips.map((clip) => ({ ...clip, ...clipSwitches(r.layer), ...clipKeys.get(r.id), ...(r.tsx ? { tsx: r.tsx } : {}) })))
             .sort((a, b) => a.start - b.start),
         };
       })

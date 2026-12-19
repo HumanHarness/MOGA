@@ -166,13 +166,17 @@ async function startWorker() {
 
 /** MOGA in this page, as before the worker (loaded only then: the page's own script stays small). */
 async function startInPage() {
-  const [{ start, contextOf, registry }, { server }, { flush, PROJECT }, { startAnalytics }] = await Promise.all([
+  const [{ start, contextOf, registry }, { server }, { flush, local, PROJECT }, { startAnalytics }, { pageGuard }] = await Promise.all([
     import('./moga.ts'),
     import('./serve.ts'),
     import('./store.ts'),
     import('../../ops/analytics.ts'),
+    import('./leave-guard.ts'),
   ]);
-  await start((s) => progress?.step(s));
+  // a change only in the tab asks before the tab closes; the mark of what storage keeps stays for the next start
+  const guard = pageGuard();
+  local.onChange((h) => guard.hear(h));
+  await start((s) => progress?.step(s), { kept: guard.kept() });
   ended();
   // events reach PostHog only for a person who said yes (Settings › Diagnostics, or the question on first launch);
   startAnalytics();
