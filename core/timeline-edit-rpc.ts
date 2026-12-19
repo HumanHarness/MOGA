@@ -512,6 +512,8 @@ export type RowClip = {
   composition?: string;
   sound?: boolean;
   muted?: boolean;
+  /** Hidden by itself (its own `off`, set_layers), whatever its track shows. */
+  off?: boolean;
   start: number;
   end: number;
   /** A nested composition's whole length where it would play, in seconds of this one: the part it shows is start to
