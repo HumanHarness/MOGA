@@ -1,5 +1,14 @@
 {
   "extends": "./.nsh/tsconfig.json",
-  "compilerOptions": { "allowImportingTsExtensions": true, "lib": ["ES2023", "ESNext.Disposable", "DOM"] },
-  "include": ["**/*.ts", "**/*.tsx", "../core/view-sdk.ts", "../core/view-start.ts"]
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "lib": ["ES2023", "ESNext.Disposable", "DOM"],
+    "paths": {
+      "@moga/extension": ["../core/view-sdk.ts"],
+      "nsh": ["./.nsh/types/nsh/index.d.ts"],
+      "nsh/*": ["./.nsh/types/nsh/*.d.ts"],
+      "*": ["./.nsh/types/*.d.ts"]
+    }
+  },
+  "include": ["**/*.ts", "**/*.tsx", "../core/view-sdk.ts", "../core/view-start.ts", "../examples/extensions/*/view.tsx"]
 }

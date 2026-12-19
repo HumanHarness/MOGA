@@ -1,0 +1,10 @@
+{
+  "manifest": 1,
+  "id": "@local/handheld",
+  "version": "1.0.0",
+  "title": "Handheld",
+  "moga": ">=0.3.0 <1.0.0",
+  "sdk": 1,
+  "contributes": { "views": [{ "id": "handheld", "title": "Handheld", "entry": "view.tsx" }] },
+  "grants": { "operations": ["read_tsx", "set_tsx_attrs"] }
+}

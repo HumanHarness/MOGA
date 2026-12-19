@@ -67,6 +67,8 @@ const INPUT: Record<Grantable, readonly string[]> = {
   read_tsx: ['path'],
   performance_keys: ['takes', 'channel', 'low', 'high', 'glideMs'],
   set_tsx_attrs: ['path', 'sets', 'expected'],
+  edit_tsx: ['path', 'edit'],
+  write_tsx_nodes: ['path', 'layer', 'edit'],
 };
 type Sets = { path?: unknown; sets?: unknown };
 /** Whether a panel's edit stays on the attributes the person bound, and writes only numbers there. */
@@ -83,6 +85,7 @@ function within(name: Grantable, input: unknown, lease: Lease, dir: string): boo
   if (input === undefined || input === null) return true;
   if (typeof input !== 'object' || !Object.keys(input).every((k) => INPUT[name].includes(k))) return false;
   if (name === 'set_tsx_attrs' && !bound(input as Sets, lease)) return false;
+  if ((name === 'edit_tsx' || name === 'write_tsx_nodes') && lease.reach !== 'compositions') return false;
   const { path: rel } = input as { path?: unknown };
   if (rel === undefined || !INPUT[name].includes('path')) return true;
   if (typeof rel !== 'string' || !/^compositions\/[^\\]+\.tsx$/.test(rel) || rel.split('/').some((s) => s === '' || s === '.' || s === '..')) return false;

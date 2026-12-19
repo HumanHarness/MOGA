@@ -195,5 +195,5 @@ export function ExtensionView(props: { extension: string; view: string }) {
 /** Sends where the person is as it is mounted, and draws nothing. */
 function Tell(props: { context: object; send: (c: object) => void }) {
   props.send(props.context);
-  return <View />;
+  return <View class="absolute" />;
 }

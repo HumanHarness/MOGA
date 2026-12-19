@@ -9,7 +9,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import type { ViewShown } from '../core/view-rpc.ts';
 import type { Context } from '../ops/context.ts';
-import { runOperation, runRpcOperation } from '../ops/operation.ts';
+import { openLease } from '../ops/extension-access.ts';
+import { runAsExtension, runOperation, runRpcOperation } from '../ops/operation.ts';
 import { onPanelChanged } from '../ops/panel/live.ts';
 import { isHere, MAX_ANSWER, send } from '../ops/panel/fetch.ts';
 import { closeViews } from '../ops/panel/view.ts';
@@ -19,6 +20,7 @@ import { registry } from '../ops/registry.ts';
 import { FROM_EXTENSION } from '../ops/local-guard.ts';
 import { listen } from '../ops/stage-server.ts';
 import { createHandler } from '../server/http.ts';
+import { closer, keys, read as readKeys, source as asSource, sway } from '../examples/extensions/handheld/shake.ts';
 import { extension, FILE, manifest, move, project, source } from './extensions-fixture.ts';
 
 const ID = '@local/wind';
@@ -217,4 +219,69 @@ test('a saved version is installed once it drew itself; one that does not leaves
   } finally {
     onPanelChanged.delete(hear);
   }
+});
+
+test('a view may add and delete elements of the compositions, each one undo; a panel may not ask to', async () => {
+  const EDIT = ['read_tsx', 'edit_tsx', 'write_tsx_nodes'];
+  const { ctx, session } = await opened(EDIT);
+  await event(ctx, session, 1, 'ready');
+  const before = source(ctx);
+  const root = ((await runOperation('read_tsx', { path: FILE }, ctx)) as { tree: { root: { id: string }[] } }).tree.root[0]!.id;
+  const add = { edit: 'add', parent: root, at: 0, element: { tag: 'Rect', id: 'mine', attrs: { w: '{10}' } } };
+  await call(ctx, session, 1, 'edit_tsx', { path: FILE, edit: add });
+  assert.match(source(ctx), /<Rect id="mine" w=\{10\} \/>/);
+  await runOperation('undo', {}, ctx);
+  assert.equal(source(ctx), before);
+  for (const input of [
+    { path: '../x.tsx', edit: add },
+    { path: FILE, edit: add, message: 'hidden' },
+  ])
+    await assert.rejects(call(ctx, session, 1, 'edit_tsx', input), /may not do this/);
+  await assert.rejects(call(ctx, session, 1, 'write_tsx_nodes', { path: 'moga.json', layer: null, edit: {} }), /may not do this/);
+
+  const panel = extension({ grants: { operations: EDIT } });
+  await assert.rejects(runRpcOperation('install_extension', { path: panel }, ctx), /is for views/);
+  // one with both: its panel's lease still reaches only what the person bound
+  const lease = openLease(ID, ctx.project.dir);
+  await assert.rejects(runAsExtension(lease, 'edit_tsx', { path: FILE, edit: add }, ctx), /may not do this/);
+});
+
+test('the handheld example starts where the element is, and its camera never shows past the picture’s edge', () => {
+  for (const [amount, speed] of [
+    [0.5, 0.5],
+    [1.6, 1],
+    [6, 2.5],
+  ] as const)
+    for (let seed = 1; seed <= 5; seed++) {
+      const look = { amount, speed, seed };
+      const k = keys(look, { x: 480, y: 270, turn: 3 }, 960, 4);
+      assert.deepEqual(
+        [k.x[0], k.y[0], k.turn[0]],
+        [
+          { at: 0, value: 480 },
+          { at: 0, value: 270 },
+          { at: 0, value: 3 },
+        ],
+      );
+      assert.equal(k.x.at(-1)!.at, 4);
+      assert.deepEqual(readKeys(asSource(k.x), 0), k.x, 'what it wrote is known again');
+      const tall = 540 / 960;
+      const zoom = closer(look, 4, tall);
+      for (let t = 0; t <= 4; t += 1 / 30) {
+        const s = sway(look, t);
+        const r = (s.turn * Math.PI) / 180;
+        for (const [x, y] of [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1],
+        ] as const) {
+          const [cx, cy] = [(x * 0.5) / zoom, (y * 0.5 * tall) / zoom];
+          assert.ok(
+            Math.abs(s.x + cx * Math.cos(r) - cy * Math.sin(r)) <= 0.5 + 2e-3 && Math.abs(s.y + cx * Math.sin(r) + cy * Math.cos(r)) <= tall / 2 + 2e-3,
+          );
+        }
+      }
+    }
+  assert.equal(readKeys('{[{ at: 0, value: 1, ease: "out" }]}', 0), null, 'the person’s own animation is left alone');
 });
