@@ -335,6 +335,8 @@ export type LibraryRow = {
   inline?: { composition: string; parent: string; element: string; start: number };
   /** A media file live sync left in the cloud (the web version): listed, not on this device until played. */
   cloud?: true;
+  /** What is said in it has been written down (transcribe). */
+  transcript?: true;
   /** What kind of 素材 it is: code that moves (motion), or imported media. */
   media?: 'motion' | MediaKind | 'code' | 'web';
   /** A file or folder in a codebase (kind code): what it is for, and whether it is a folder. */

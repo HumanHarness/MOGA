@@ -378,7 +378,7 @@ test('a transcript whose words are out of time order is refused', () => {
   );
 });
 
-test('transcribe asks before downloading the model, says how much, and writes nothing', async (t) => {
+test('transcribe with download: false says how much the model is, and writes nothing', async (t) => {
   const dir = tmpProject();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
@@ -386,9 +386,9 @@ test('transcribe asks before downloading the model, says how much, and writes no
   const ctx = { ...createContext(dir), surface: 'cli' as const };
   const missing = await speechBytesMissing();
   assert.ok(missing > 200e6, 'the model alone is over 200 MB');
-  await assert.rejects(registry.run('transcribe', { media: 'media/talk.wav' }, ctx), (e: Error) => {
+  await assert.rejects(registry.run('transcribe', { media: 'media/talk.wav', download: false }, ctx), (e: Error) => {
     assert.match(e.message, new RegExp(`${Math.round(missing / 1e6)} MB`));
-    assert.match(e.message, /download: true/);
+    assert.match(e.message, /download: false/);
     return true;
   });
   assert.equal(fs.existsSync(path.join(dir, 'transcripts')), false);
