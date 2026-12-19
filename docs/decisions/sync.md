@@ -485,7 +485,7 @@ Some JSON documents are tables: maps keyed by ids, names or source strings, wher
 | `library/folders.json`                    | `items` and `tags`, by item (`folders` is an array)     | `ops/organize.ts`                                     |
 | `moga.json`                               | `packages`, `bundles` and each bundle's `items`         | `ops/packages.ts`, `source-packages.ts`, `bundles.ts` |
 
-Arrays, compositions and the rest of `moga.json` keep their order. A new id-keyed document, or a new writer of one of these, goes through `jsonText` and gets a row here. There is no one-time rewrite: a file still in an older order has the same value, so nothing syncs about it, and it takes the canonical order the next time any copy writes it (a local edit, or a change received from the room). Until then only its bytes differ from another copy's, never its value. `test/live-sync-key-order.test.ts` checks two copies adding offline at once, a live add sorted before existing keys, and translations, byte for byte.
+Arrays, compositions and the rest of `moga.json` keep their order. A new id-keyed document, or a new writer of one of these, goes through `jsonText` and gets a row here. There is no one-time rewrite: a file still in an older order has the same value, so nothing syncs about it, and it takes the canonical order the next time one of the table writers above, or a change received from the room, writes it (other writers of `moga.json` keep the order on disk, which differs only in bytes). Until then only its bytes differ from another copy's, never its value. `test/live-sync-key-order.test.ts` checks two copies adding offline at once, a live add sorted before existing keys, and translations, byte for byte.
 
 <a id="atomic"></a>
 

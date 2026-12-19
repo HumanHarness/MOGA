@@ -1,6 +1,6 @@
-// A JSON document's bytes end the same on every copy (docs/decisions/sync.md): a copy that wrote an object's keys in
-// another order (library/media.json, sorted by its writer, ops/media-ids.ts save) gets the room's order back, even
-// when the values are the same and so no change is ever said about it.
+// An id-keyed JSON table's bytes end the same on every copy (docs/decisions/sync.md#key-order): every writer and the
+// room's own writes put its keys in code-unit order (core/json-tables.ts), so a copy that added a key and one that
+// heard it write the same bytes, although no change is ever said about the order.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -101,9 +101,11 @@ test('media.json: files taken in on two copies offline at once end byte for byte
     fs.writeFileSync(path.join(c.dir, 'media', name), name);
     return identifyMedia(c.dir, `media/${name}`)!.id;
   };
-  // ids whose order by localeCompare is not their order by code unit
-  const a = take(one, 'Zebra.png');
-  const b = take(two, 'apple.png');
+  // ids (lower-cased by newId) whose order by localeCompare is not their order by code unit: é sorts before f by
+  // localeCompare, after it by code unit
+  const a = take(one, 'éclair.png');
+  const b = take(two, 'fig.png');
+  assert.ok(a.localeCompare(b) < 0 && b < a, 'the two orders differ');
   one.start();
   two.start();
   await idle(one, two);
