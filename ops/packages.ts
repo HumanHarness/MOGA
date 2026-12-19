@@ -43,6 +43,7 @@ import { tag as tagItems } from './organize.ts';
 import { describeImported } from './item-tags.ts';
 import { normaliseTags } from './tags.ts';
 import { download, type Download } from './download.ts';
+import { jsonText, sortedKeys } from '../core/json-tables.ts';
 
 export { contentHash, EXT, fileName, readPackage, type Manifest } from './package-format.ts';
 
@@ -159,9 +160,9 @@ export function setRecord(p: Project, tag: string, rec: PackageRecord | undefine
   const all = { ...json.packages };
   if (rec) all[tag] = rec;
   else delete all[tag];
-  if (Object.keys(all).length) json.packages = Object.fromEntries(Object.entries(all).sort(([a], [b]) => a.localeCompare(b)));
+  if (Object.keys(all).length) json.packages = sortedKeys(all);
   else delete json.packages;
-  fs.writeFileSync(file, JSON.stringify(json, null, 2) + '\n');
+  fs.writeFileSync(file, jsonText('moga.json', json));
   (p.config as { packages?: unknown }).packages = json.packages;
 }
 

@@ -290,6 +290,9 @@ pub enum Item {
         stroke: Option<String>,
         #[serde(default)]
         stroke_width: f64,
+        /// its outline drawn behind all its words, so it only shows outside them (CSS paint-order: stroke)
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        stroke_behind: bool,
         /// the characters a unit's `glyph` picks from
         #[serde(default, skip_serializing_if = "Option::is_none")]
         glyphs: Option<String>,

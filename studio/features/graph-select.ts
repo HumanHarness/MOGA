@@ -4,6 +4,8 @@
 // Studio reads (tsx-picked.ts) stays one node: the box pressed last, so the tab column and the panel follow it.
 import { scoped } from '../scope';
 import { pickTsx } from './tsx-picked';
+import { pickedNode } from './node-pick';
+import { selection } from '../store';
 import { t as tr } from 'nsh/i18n';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import type { MenuEntries } from '../ui/menu';
@@ -48,6 +50,14 @@ export function selected(layer: string, node: string | null | undefined): string
   const s = graphSel();
   if (node && s.layer === layer && s.ids.includes(node)) return s.ids;
   return node ? [node] : [];
+}
+
+/** The nodes picked together in the selection's layer (the graph's list holding the Studio's pick), none when no node
+ * is: what a 批注 or 引用 on the pick is about. */
+export function pickedNodes(): string[] {
+  const node = pickedNode(),
+    layer = selection()?.layer;
+  return node && layer ? selected(layer, node) : [];
 }
 
 /** `ids` picked in `layer`: the graph's list, and the Studio's pick on `prefer` when it is among them, else the last

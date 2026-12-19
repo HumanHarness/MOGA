@@ -20,7 +20,7 @@ import { ownTime, Player } from './market-player';
 type BodyWheel = NonNullable<Parameters<typeof Player>[0]['bodyWheel']>;
 
 /** What can play on a stage: a component or a composition (market_preview). */
-export const staged = (i: Pick<HubItem, 'kind'>) => i.kind === 'component' || i.kind === 'composition';
+export const staged = (i: Pick<HubItem, 'kind'>) => i.kind === 'layer' || i.kind === 'component' || i.kind === 'composition';
 
 /** Drawn by the engine natively: on the desktop, as the preview is. */
 const native = () => supportsNativePreview && !handsDoc();
@@ -48,7 +48,8 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
   const own = ownTime();
   const post = (m: object) => web?.postMessage(JSON.stringify(m));
   const w = here();
-  const item = `${props.i.kind}:${props.i.name}`;
+  // a layer is its source package's component, played on its own clock (ops/market-source.ts)
+  const item = `${props.i.kind === 'layer' ? 'component' : props.i.kind}:${props.i.name}`;
   /** the size the engine answered it at (natively, there is no document to read it from) */
   const size = signal<{ width: number; height: number } | null>(null);
   let seq = 0;

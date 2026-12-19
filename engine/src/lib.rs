@@ -368,6 +368,7 @@ pub struct PicturePrim {
     pub dest: [f32; 4],
 }
 
+#[derive(Clone)]
 pub struct PathPrim {
     /// The pixels it may touch: x0, y0, x1, y1.
     pub bounds: [f32; 4],
@@ -1679,6 +1680,7 @@ impl Painter {
                     tabular,
                     stroke,
                     stroke_width,
+                    stroke_behind,
                     glyphs,
                     mark_line,
                     unit_origin_y,
@@ -1735,6 +1737,7 @@ impl Painter {
                         stretch: *stretch,
                         tabular: *tabular,
                         stroke: outlined.map(|c| (c, *stroke_width)),
+                        stroke_behind: *stroke_behind,
                         glyphs: glyphs.as_deref(),
                         mark_line: mark_line.unwrap_or(1.0),
                         unit_origin_y: *unit_origin_y,
@@ -1921,6 +1924,7 @@ impl Painter {
             stretch: *stretch,
             tabular: *tabular,
             stroke: None,
+            stroke_behind: false,
             glyphs: None,
             mark_line: 1.0,
             unit_origin_y: None,
@@ -2036,6 +2040,7 @@ impl Painter {
             stretch: *stretch,
             tabular: *tabular,
             stroke: None,
+            stroke_behind: false,
             glyphs: None,
             mark_line: 1.0,
             unit_origin_y: None,
@@ -2222,6 +2227,26 @@ impl Painter {
         let along = along.map(|(path, offset)| Along::new(path, offset, alignment, box_w, &layout));
         // the blur of the layer the glyphs are going into now (0: none open)
         let mut soft = 0.0f32;
+        // an outline behind the words: every glyph's outline goes down first and the glyphs themselves wait here, so
+        // none covers its neighbour. Faded, the two fade as one picture, or the outline would show through
+        let behind = s.stroke_behind && s.stroke.is_some();
+        let mut faces: Vec<Op> = vec![];
+        let faded = behind && s.mark.is_none() && place.opacity < 1.0;
+        if faded {
+            out.ops.push(Op::Push {
+                opacity: place.opacity as f32,
+                clip: None,
+                grade: None,
+                blend: scene::LayerBlend::Normal,
+                blend_space: None,
+                mask: None,
+                streak: None,
+                blur: 0.0,
+                warp: None,
+                filter: None,
+                displace: [0.0; 2],
+            });
+        }
         for line in layout.lines() {
             // the white space a wrapped line ends with hangs past it, as CSS lets it: not aligned with the line
             let lw = (line.metrics().advance - line.metrics().hanging_advance) as f64;
@@ -2452,7 +2477,7 @@ impl Painter {
                         }
                         None => m * Affine::translate((g.x as f64 + dx + swap_dx, g.y as f64)),
                     };
-                    let mut opacity = place.opacity.min(1.0);
+                    let mut opacity = if faded { 1.0 } else { place.opacity.min(1.0) };
                     if let (Some(n), Some(&(byte, _))) = (typed, starts.get(gi)) {
                         let ci = char_at.get(byte).copied().unwrap_or(0) as f64;
                         if ci >= n.ceil() {
@@ -2517,6 +2542,7 @@ impl Painter {
                     }
                     // glyphs in a row as soft as one another share one blurred layer
                     if blur != soft {
+                        out.ops.append(&mut faces);
                         if soft > 0.0 {
                             out.ops.push(Op::Pop);
                         }
@@ -2698,7 +2724,7 @@ impl Painter {
                     if f.1 == 0 && sk.1 == 0 {
                         continue;
                     }
-                    out.ops.push(Op::Path(PathPrim {
+                    let glyph = PathPrim {
                         paint: glyph_paint,
                         stroke_paint,
                         bounds: bounds_of(&out.segments, &[f, sk]),
@@ -2709,11 +2735,28 @@ impl Painter {
                         opacity: opacity as f32,
                         text: true,
                         matrix: IDENTITY,
-                    }));
+                    };
+                    if behind && f.1 > 0 && sk.1 > 0 {
+                        faces.push(Op::Path(PathPrim {
+                            stroke: (0, 0),
+                            bounds: bounds_of(&out.segments, &[f]),
+                            ..glyph.clone()
+                        }));
+                        out.ops.push(Op::Path(PathPrim {
+                            fill: (0, 0),
+                            ..glyph
+                        }));
+                    } else {
+                        out.ops.push(Op::Path(glyph));
+                    }
                 }
             }
         }
+        out.ops.append(&mut faces);
         if soft > 0.0 {
+            out.ops.push(Op::Pop);
+        }
+        if faded {
             out.ops.push(Op::Pop);
         }
         // the caret (the stage's .caret): 0.07em wide and 1em tall, 0.04em after the text, its foot 0.12em under the
@@ -3039,6 +3082,8 @@ struct TextStyle<'a> {
     tabular: bool,
     /// its outline's colour and width
     stroke: Option<(Rgba, f64)>,
+    /// that outline drawn behind all the words, not over each
+    stroke_behind: bool,
     /// what a unit's `glyph` picks from
     glyphs: Option<&'a str>,
     /// the mark's underline thickness, times its own
@@ -3459,6 +3504,51 @@ mod span_tests {
 #[cfg(test)]
 mod outline_tests {
     use super::*;
+
+    /// Each path a text draws, in order: whether it fills and whether it strokes; and how many layers it opens.
+    fn drawn(attrs: &str) -> (Vec<(bool, bool)>, usize) {
+        let out = crate::format::compile(&format!(
+            r##"export default (<Composition id="film" width={{320}} height={{240}} fps={{30}} duration={{1}}>
+              <Text id="t" text="MOGA" x={{160}} y={{120}} size={{60}} color="#fff" stroke="#000" strokeWidth={{8}} {attrs} />
+            </Composition>);"##
+        ));
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let mut painter = Painter::new(false);
+        let runtime = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+        let faces = fonts::stage_faces(&runtime).unwrap();
+        assert!(fonts::add_used(&mut painter, &faces, "MOGA").unwrap() > 0);
+        let frame = out.comp.unwrap().frame_lay(0.0, &mut painter);
+        let (prims, _) = painter.paint(&frame);
+        let paths = prims
+            .ops
+            .iter()
+            .filter_map(|o| match o {
+                Op::Path(p) => Some((p.fill.1 > 0, p.stroke.1 > 0)),
+                _ => None,
+            })
+            .collect();
+        (
+            paths,
+            prims
+                .ops
+                .iter()
+                .filter(|o| matches!(o, Op::Push { .. }))
+                .count(),
+        )
+    }
+
+    #[test]
+    fn an_outline_behind_a_text_is_under_every_glyph_and_fades_with_them() {
+        assert_eq!(drawn("").0, vec![(true, true); 4]);
+        let (paths, layers) = drawn("strokeBehind");
+        // every outline first, so no letter's covers the one before it
+        assert_eq!(
+            paths,
+            [vec![(false, true); 4], vec![(true, false); 4]].concat()
+        );
+        assert_eq!(layers, 0);
+        assert_eq!(drawn("strokeBehind opacity={0.5}").1, 1);
+    }
 
     /// #1728: an `<Outline>` sampled with the painter is the glyphs it draws, a ring's hole and all, where the text is.
     #[test]
