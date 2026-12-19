@@ -244,7 +244,7 @@ test('closing the tab right after an edit: how often the edit is in storage on r
   assert.match((await source(page)) ?? '', /<Text id="one"/);
 });
 
-test('site data cleared (all of it) while the tab is open: the tab can no longer run operations', { timeout: 120_000 }, async (t) => {
+test('site data cleared (all of it) while the tab is open: operations stop, and the open tab writes its project back', { timeout: 120_000 }, async (t) => {
   const { ctx, page, cdp } = await tab();
   t.after(() => ctx.close());
   await page.goto(base);
@@ -258,9 +258,11 @@ test('site data cleared (all of it) while the tab is open: the tab can no longer
   });
   t.diagnostic(`an operation after the clear: ${JSON.stringify(r)}`);
   assert.notEqual(r.type?.includes('json'), true);
+  // the tab still holds the project: storage found emptied under it, its mirror writes it all back (#2046), so a
+  // clear the browser or the person made while it was open loses nothing that tab had; before, a reload started fresh
   await page.reload();
   await started(page);
-  assert.equal((await op(page, 'read_tsx', { path: TABS })).ok, false, 'the project is gone; a fresh one starts');
+  assert.equal((await op(page, 'read_tsx', { path: TABS })).ok, true, 'the open tab wrote its project back');
 });
 
 test('browser storage evicted while the tab is open: the tab writes the whole project again', { timeout: 120_000 }, async (t) => {
