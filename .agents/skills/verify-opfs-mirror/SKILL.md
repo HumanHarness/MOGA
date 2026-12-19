@@ -67,8 +67,11 @@ tab, and the tab closing at any point. `StorageLoss.cfg` is the code (`web/src/l
 `store.ts` boot and mirror): the tab always starts, a refused write is said (`SaysUnsaved`), what is not in storage is
 in memory and tried again (`Recoverable`), and no close loses a change silently (`NoSilentLoss`: the page asked first, or
 storage holds nothing and the next start says what went). `StorageSilent`, `StorageNoStart`, `StorageEvict` and
-`StorageQuiet` are the code before (ec45ce24c) and must each fail. `test/web-local-copy.test.ts` checks the pieces against
-a fake OPFS with a quota; `test/web-storage-full.test.ts` the real tab in Chromium.
+`StorageQuiet` are the code before (ec45ce24c) and must each fail. `StorageTabs.tla` models two open tabs when storage
+is emptied, one holding a project the other never read: `StorageTabs.cfg` is the code (`web/src/storage-loss.ts`: a
+generation in the mirror's own file, told to the other tabs) and passes; `StorageTabsExists` (the file being there is
+the whole check, 5fa96686c) and `StorageTabsUntold` (no tell) must fail. `test/web-local-copy.test.ts` checks the pieces
+against a fake OPFS with a quota; `test/web-storage-full.test.ts` the real tab in Chromium.
 
 ## A full disk and an account change
 

@@ -96,6 +96,9 @@ export async function start(
   // once only: marked opened on every load, it went to the top of 最近 over the project the person was really in
   if (!listProjects().some((p) => p.id === idOf(PROJECT))) openProject(PROJECT);
   bindEngine({ registry, ctx: (dir) => (dir ? contextOf(dir) : ctx!) });
+  // the start's own writes are made: from now on a write in a tab in memory is a change to lose, and the page keeps
+  // the mark of the stored projects (local-copy.ts)
+  local.started();
   // ?room=<id> opens another copy's synced project here (docs/decisions/sync.md); the link is only good to its owner
   const room = new URLSearchParams(o.search ?? location.search).get('room');
   if (room) setLiveSync(PROJECT, true, room).catch((err) => console.warn('[moga] live sync', err));

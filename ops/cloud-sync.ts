@@ -138,7 +138,7 @@ type LocalCopy = {
   why?: string;
   files?: string[];
   elsewhere?: number;
-  lost?: { name: string; room?: string }[];
+  lost?: { name: string; room?: string; maybeOpen?: boolean }[];
 };
 
 /** What the person sees: whether auto sync is on, whether they are signed in, and this project's cloud save and last

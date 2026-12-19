@@ -49,4 +49,17 @@ check(here, 'OpfsMirror', EXPECT, [
       StorageQuiet: 'SaysUnsaved violated',
     },
   },
+  {
+    // #2046: storage emptied under two open tabs; one writes its memory back first
+    module: 'StorageTabs',
+    expect: {
+      // the code (web/src/storage-loss.ts): a generation in the mirror's own file, told to the other tabs
+      StorageTabs: 'pass',
+      // before: the mirror's own file being there is all a tab checks; the tab that holds a project the first did
+      // not finds it there and never writes that project back
+      StorageTabsExists: 'NoSilentLoss violated',
+      // a generation not told to the other tabs: one with nothing to write closes without looking
+      StorageTabsUntold: 'NoSilentLoss violated',
+    },
+  },
 ]);

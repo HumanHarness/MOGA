@@ -111,8 +111,9 @@ export type LiveSyncStatus = {
  * room, or, in a process that does not sync, its room with a note saying who does. */
 export type LiveState = LiveSyncStatus | { state: 'off'; deleted?: string } | (LiveSyncStatus & { here: false; note: string });
 /** A project browser storage held at the last visit and no longer holds: its name, and its cloud project where it was
- * live-synced (signed in, it opens again from there). */
-export type LostProject = { name: string; room?: string };
+ * live-synced (signed in, it opens again from there). maybeOpen: cleared while this tab was open, and never read into
+ * this tab, so another tab of this site may still have it open, which writes it back (this tab cannot know). */
+export type LostProject = { name: string; room?: string; maybeOpen?: boolean };
 /** What of a project in a browser tab is in the browser's storage (web/src/local-copy.ts, #2046). stored: all of it;
  * unsaved: storage refused some writes (full), so they are only in this tab: files (this project's, relative to it) and
  * elsewhere (how many in other projects or the MOGA home); memory: the tab could not open browser storage at its start

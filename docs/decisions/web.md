@@ -216,16 +216,29 @@ saved here but not uploaded (离线, whose line says it uploads once back online
 with no room for the tab's folder in OPFS (or no OPFS) starts in memory and writes nothing that visit, rather than not
 starting, and never writes a fresh project over one it could not read. A write OPFS refuses is said at once (full
 storage) or once parked (any other error). While a change is pending, refused, or made in a tab in memory, the page asks
-before the tab closes (`web/src/leave-guard.ts`). OPFS emptied under the open tab (the mirror's own file `.moga-kept`
-gone) is written again whole from memory at the next mirror with something to write, or when the tab comes back to the
-foreground; a project only in storage then (not opened this visit) is lost, and said. Emptied between visits, the next
+before the tab closes (`web/src/leave-guard.ts`); a tab in memory asks only for a change made after its start, not for
+the start's own writes. OPFS emptied under the open tab is written again whole from memory at the next mirror with
+something to write, or when the tab comes back to the foreground (`web/src/storage-loss.ts`): the mirror's own file
+`.moga-kept` holds a random generation, each tab keeps the one it read or wrote, and the file gone or holding another
+generation (another tab wrote its memory back first) is storage emptied; a tab that writes a new generation tells the
+other tabs, which look at once and ask before closing until they have (`formal/opfs/StorageTabs.tla`; a check that the
+file exists, the code before, misses the second tab: `StorageTabsExists`). A tab whose generation was never written
+(storage full at its start) takes the start project's `moga.json` gone, which it read or wrote there, for storage
+emptied. A project only in storage then (not opened in this tab) is lost and said, as maybe still open in another tab of
+this site, which writes it back (this tab cannot know which; the notice says so, and the project leaves the list of
+lost ones if one does). A media file whose bytes the tab read from storage is read again where another tab wrote it
+back, left in the cloud where its live-synced project's room has its very bytes (as the storage budget leaves one), and
+otherwise dropped from memory, so its media state says it is missing. A project another tab deleted leaves every tab's
+memory too, not only storage. Emptied between visits, the next
 start says which projects went and which the cloud still has, from the page's mark of the stored projects in
 localStorage (`moga.kept`, which Chromium's eviction of a site's storage leaves); it starts on a fresh project as on a
 first visit, never on a folder without `moga.json`. Checked in `formal/opfs/StorageLoss.tla` (`StorageLoss.cfg`; the
 code before in `StorageSilent`, `StorageNoStart`, `StorageEvict`, `StorageQuiet`), by `test/web-local-copy.test.ts`
 against a fake OPFS with a quota, and in Chromium with a real quota by `test/web-storage-full.test.ts`. Not covered:
-Safari (by hand), a media file whose bytes were read from storage when storage is emptied under the tab (not written
-again), and which of two tabs' edits of one value wins when one tab's write was refused and lands later.
+Safari (by hand), which of two tabs' edits of one value wins when one tab's write was refused and lands later, a tab
+started afresh on storage emptied under another open tab (its empty start project and project list lose to the other
+tab's files, which it writes over them), and a dropped media file of a live-synced project whose bytes the cloud does
+not have (changed here and not uploaded yet): its removal reaches the room as any removal does.
 
 The engine worker reads what it draws straight from OPFS through its own synchronous handles, opened read-only
 (`createSyncAccessHandle({ mode: 'read-only' })`, so several workers and the kernel's mirror can hold one file), a range

@@ -5,7 +5,8 @@
 // (test/web-storage-full.test.ts measures the real one); emptying it is the browser reclaiming the site's storage.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Local, SENTINEL } from '../web/src/local-copy.ts';
+import { Local } from '../web/src/local-copy.ts';
+import { removedFolders, SENTINEL, Sentinel, standIns } from '../web/src/storage-loss.ts';
 import { KEPT_KEY, leaveGuard } from '../web/src/leave-guard.ts';
 
 /** A fake OPFS folder: folders and files by name, every entry and byte counted against one quota. */
@@ -53,6 +54,17 @@ class FakeFile {
   constructor(name: string) {
     this.name = name;
   }
+  async getFile() {
+    return new Blob([this.bytes as unknown as ArrayBuffer]);
+  }
+}
+/** Writes a file at a path under a fake folder, its folders made. */
+async function write(root: FileSystemDirectoryHandle, rel: string, text: string) {
+  let d = root;
+  const parts = rel.split('/');
+  for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p, { create: true });
+  const f = (await d.getFileHandle(parts.at(-1)!, { create: true })) as unknown as FakeFile;
+  f.bytes = new TextEncoder().encode(text);
 }
 const origin = (quota: number) => new FakeDir('', { used: 0, quota });
 
@@ -65,11 +77,11 @@ test('no room for the tab’s folder at the start: the tab opens no storage, run
   assert.deepEqual(local.copy('/moga/project'), { state: 'memory', why: 'QuotaExceededError' });
   // the empty project it starts with is nothing to lose; the first change made in it is
   assert.equal(local.unsaved(), false);
+  local.marks = () => [{ name: 'Mine' }];
+  local.started();
   local.writing(true);
   assert.equal(local.unsaved(), true);
   // nothing is stored, so there is no mark of stored projects to keep for the next start
-  local.marks = () => [{ name: 'Mine' }];
-  local.started();
   assert.equal(local.mark(), undefined);
 });
 
@@ -151,18 +163,124 @@ test('storage emptied between visits: the start says which projects went, and wh
   assert.deepEqual(new Local().lostAtStart('{', false), []);
 });
 
-test('storage emptied under the open tab: the mirror sees its mark gone', async () => {
+test('in memory, what the start writes is not a change: only one made after it makes the page ask before closing', async () => {
   const local = new Local();
-  const top = origin(100);
-  const root = (await local.open(async () => top as unknown as FileSystemDirectoryHandle, 'moga'))!;
-  await root.getFileHandle(SENTINEL, { create: true });
-  assert.equal(await local.emptied(root), false);
+  assert.equal(await local.open(async () => origin(0) as unknown as FileSystemDirectoryHandle, 'moga'), null);
+  // boot's empty start project, then start()'s own writes (the project listed, recents) before it is started
+  local.writing(true);
+  local.writing(false);
+  local.writing(true);
+  local.started();
+  assert.equal(local.unsaved(), false, 'nothing the person made: closing asks nothing');
+  local.writing(false);
+  assert.equal(local.unsaved(), false);
+  local.writing(true);
+  assert.equal(local.unsaved(), true, 'a change after the start is only in memory');
+});
+
+/** A tab's folder in a fake OPFS, and a tab's generation keeper writing to it. */
+async function folder(quota = 100) {
+  const top = origin(quota);
+  const root = (await top.getDirectoryHandle('moga', { create: true })) as unknown as FileSystemDirectoryHandle;
+  return { top, root };
+}
+let ids = 0;
+const tab = () => new Sentinel(() => `g${++ids}`);
+const writer = (root: FileSystemDirectoryHandle) => (data: Uint8Array) => write(root, SENTINEL, new TextDecoder().decode(data));
+
+test('storage emptied under the open tab: the mirror sees its generation gone, writes a new one, and tells the others', async () => {
+  let { top, root } = await folder();
+  const a = tab();
+  assert.equal(await a.keep(root, 'start', writer(root)), true, 'the first tab writes a generation');
+  assert.equal(await a.look(root), 'kept');
   top.empty();
-  const again = await top.getDirectoryHandle('moga', { create: true });
-  assert.equal(await local.emptied(again), true);
-  // the projects only storage held (not read into memory yet) are said as lost
-  local.lose([{ name: 'Unopened' }]);
-  assert.deepEqual(local.copy('/moga/project').lost, [{ name: 'Unopened' }]);
+  root = (await top.getDirectoryHandle('moga', { create: true })) as unknown as FileSystemDirectoryHandle;
+  assert.equal(await a.look(root), 'emptied');
+  const was = a.gen;
+  assert.equal(await a.keep(root, 'repair', writer(root)), true, 'a new generation, told to the other tabs');
+  assert.notEqual(a.gen, was);
+  assert.equal(await a.look(root), 'kept');
+});
+
+test('a second tab sees an emptied storage the first tab already wrote back: the generation changed', async () => {
+  let { top, root } = await folder();
+  const a = tab();
+  const b = tab();
+  await a.keep(root, 'start', writer(root));
+  // the second tab starts on the same storage: it takes the generation there
+  assert.equal(await b.keep(root, 'start', writer(root)), false);
+  assert.equal(b.gen, a.gen);
+  top.empty();
+  root = (await top.getDirectoryHandle('moga', { create: true })) as unknown as FileSystemDirectoryHandle;
+  assert.equal(await a.look(root), 'emptied');
+  await a.keep(root, 'repair', writer(root));
+  // the mirror's own file is there again: a check that it exists (the code before) found nothing wrong here
+  assert.ok(await root.getFileHandle(SENTINEL));
+  assert.equal(await b.look(root), 'repaired', 'the second tab writes its memory back too');
+  assert.equal(await b.keep(root, 'repair', writer(root)), false, 'and takes the first tab’s generation, never a third');
+  assert.equal(b.gen, a.gen);
+  assert.equal(await a.look(root), 'kept', 'so the first tab does not write everything again in turn');
+});
+
+test('a tab started afresh on the emptied storage: the tab that holds the projects writes them over its empty start', async () => {
+  let { top, root } = await folder();
+  const a = tab();
+  await a.keep(root, 'start', writer(root));
+  top.empty();
+  root = (await top.getDirectoryHandle('moga', { create: true })) as unknown as FileSystemDirectoryHandle;
+  const c = tab();
+  await c.keep(root, 'start', writer(root));
+  assert.equal(await a.look(root), 'restarted');
+});
+
+test('storage full at the start (no generation written): a file storage held, gone, is an emptied storage', async () => {
+  let { top, root } = await folder();
+  await write(root, 'project/moga.json', '{"name":"Film"}');
+  const a = tab();
+  assert.equal(a.gen, null);
+  assert.equal(await a.look(root, ['project/moga.json']), 'kept');
+  top.empty();
+  root = (await top.getDirectoryHandle('moga', { create: true })) as unknown as FileSystemDirectoryHandle;
+  assert.equal(await a.look(root, ['project/moga.json']), 'emptied');
+  // with nothing it knows storage held, there is nothing it could have lost
+  assert.equal(await a.look(root, []), 'kept');
+});
+
+test('projects lost under the open tab may be open in another tab: said as such, and taken back when one writes them', () => {
+  const local = new Local();
+  local.lose([
+    { name: 'Unopened', maybeOpen: true, dir: '/moga/home/.moga/projects/u' },
+    { name: 'Synced', room: 'pj1', dir: '/moga/home/.moga/projects/s' },
+  ]);
+  assert.deepEqual(local.copy('/moga/project').lost, [
+    { name: 'Unopened', maybeOpen: true },
+    { name: 'Synced', room: 'pj1' },
+  ]);
+  // another tab had it open and wrote it back
+  local.found('/moga/home/.moga/projects/u');
+  assert.deepEqual(local.copy('/moga/project').lost, [{ name: 'Synced', room: 'pj1' }]);
+});
+
+test('media read from storage when storage was emptied: read again where another tab wrote it back, left in the cloud, or dropped', async () => {
+  const dropped: string[] = [];
+  const r = await standIns(['/m/a.mp4', '/m/b.mp4', '/m/c.mp4'], {
+    stored: async (f) => f === '/m/a.mp4',
+    cloud: async (f) => f === '/m/b.mp4',
+    drop: (f) => void dropped.push(f),
+  });
+  assert.deepEqual(r, { stored: ['/m/a.mp4'], cloud: ['/m/b.mp4'], gone: ['/m/c.mp4'] });
+  assert.deepEqual(dropped, ['/m/c.mp4'], 'only the one nothing has is dropped from memory');
+});
+
+test('a project another tab deleted leaves this tab’s memory too, unless this tab wrote in it since', async () => {
+  const P = '/moga/home/.moga/projects';
+  const held = new Set([`${P}/gone`, `${P}/edited`, `${P}/kept`]);
+  const gone = await removedFolders([`${P}/gone`, `${P}/edited`, `${P}/kept`, `${P}/kept/moga.json`, `${P}/other`], {
+    holds: (abs) => held.has(abs),
+    stored: async (abs) => abs === `${P}/kept`,
+    changed: (abs) => abs === `${P}/edited`,
+  });
+  assert.deepEqual(gone, [`${P}/gone`]);
 });
 
 /** The page: its beforeunload listener, and localStorage. */

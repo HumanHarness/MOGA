@@ -1,0 +1,106 @@
+// Seeing that the browser emptied the tab's folder in browser storage (OPFS) while tabs are open, and what each tab
+// does then (#2046, docs/decisions/web.md#files; checked in formal/opfs/StorageTabs.tla). store.ts mirrors each tab's
+// memory to storage; when storage is emptied under it, every tab that holds projects in memory writes them again.
+//
+// The mirror's own file at the top of the folder (SENTINEL) holds a generation, a random id written once storage opens
+// and again by each tab that writes its memory back. Each tab keeps the generation it read or wrote. Gone, the storage
+// was emptied; another generation, another tab already wrote its memory back (or started afresh on the emptied
+// storage), and this tab writes its own too, which the first tab's check alone (the file being there) missed. A tab
+// that writes a new generation tells the others (tabs.ts tell), so they look at once rather than at their next write.
+// A tab with no generation (storage was full when it started, so the file was never written) looks instead for a file
+// it knows storage held (the start project's moga.json): gone, storage was emptied.
+
+/** The mirror's own file at the top of the tab's folder in browser storage. */
+export const SENTINEL = '.moga-kept';
+
+/** What a look at storage found: kept as this tab last saw it; emptied (nobody wrote back yet); written back by another
+ * tab from its memory (repaired: what it wrote merges as another tab's edits do); or started afresh on it by another
+ * tab (restarted: what it wrote is a new tab's empty start, and this tab's own files win over it). */
+export type Seen = 'kept' | 'emptied' | 'repaired' | 'restarted';
+
+type Dir = Pick<FileSystemDirectoryHandle, 'getDirectoryHandle' | 'getFileHandle'>;
+
+const NOT_THERE = 'NotFoundError';
+
+/** A stored file's text, null when it is not there, undefined when storage would not say (another error). */
+async function text(root: Dir, rel: string): Promise<string | null | undefined> {
+  try {
+    let d = root;
+    const parts = rel.split('/');
+    for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p);
+    return await (await (await d.getFileHandle(parts.at(-1)!)).getFile()).text();
+  } catch (err) {
+    return (err as Error)?.name === NOT_THERE || (err as Error)?.name === 'TypeMismatchError' ? null : undefined;
+  }
+}
+
+export class Sentinel {
+  /** The generation this tab read at its start, wrote, or took from another tab; null while it has none. */
+  gen: string | null = null;
+  private fresh: () => string;
+  constructor(fresh: () => string = () => crypto.randomUUID()) {
+    this.fresh = fresh;
+  }
+
+  /** Whether storage was emptied under this tab since it last looked. `known`: files this tab knows storage holds, by
+   * their path in the tab's folder, for a tab with no generation yet. */
+  async look(root: Dir, known: string[] = []): Promise<Seen> {
+    if (this.gen === null) {
+      for (const rel of known) if ((await text(root, rel)) === null) return 'emptied';
+      return 'kept';
+    }
+    const now = await text(root, SENTINEL);
+    if (now === undefined || now === this.gen) return 'kept';
+    if (now === null) return 'emptied';
+    return now.startsWith('start:') ? 'restarted' : 'repaired';
+  }
+
+  /** Makes sure storage holds a generation this tab knows: another tab's when there is one (taken), else a new one,
+   * written with `write`; `why`: this tab starts, or writes its memory back. True when this tab wrote a new one (the
+   * other tabs are to be told); throws when storage refuses it (the next mirror tries again). */
+  async keep(root: Dir, why: 'start' | 'repair', write: (data: Uint8Array) => Promise<void>): Promise<boolean> {
+    const now = await text(root, SENTINEL);
+    if (now) {
+      this.gen = now;
+      return false;
+    }
+    const gen = `${why}:${this.fresh()}`;
+    await write(new TextEncoder().encode(gen));
+    this.gen = gen;
+    return true;
+  }
+}
+
+/** What becomes of a media file whose bytes the tab read from storage (node/handles.ts), once storage was emptied
+ * under the tab: memory never held its bytes, so it cannot be written back. Another tab may have written it back
+ * (stored: read from storage again); else a live-synced project's cloud may have its very bytes (cloud: left there, as
+ * the storage budget leaves a file, and brought again when played); else it is gone, and its stand-in is dropped from
+ * memory, so the media state says it is missing instead of a file whose reads fail. */
+export async function standIns(
+  files: string[],
+  o: { stored(abs: string): Promise<boolean>; cloud(abs: string): Promise<boolean>; drop(abs: string): void },
+): Promise<{ stored: string[]; cloud: string[]; gone: string[] }> {
+  const out = { stored: [] as string[], cloud: [] as string[], gone: [] as string[] };
+  for (const f of files) {
+    if (await o.stored(f).catch(() => false)) out.stored.push(f);
+    else if (await o.cloud(f).catch(() => false)) out.cloud.push(f);
+    else {
+      o.drop(f);
+      out.gone.push(f);
+    }
+  }
+  return out;
+}
+
+/** Of the paths another tab told it wrote or removed, the project folders it removed (deleted, or moved to the Trash)
+ * that this tab still holds (`holds`: read into memory or not yet): gone from storage, and nothing written in them
+ * here since this tab's last mirror (`changed`). This tab lets them go too, or it would go on listing a project the
+ * person deleted, and write it back at its next mirror. */
+export async function removedFolders(
+  paths: string[],
+  o: { holds(abs: string): boolean; stored(abs: string): Promise<boolean>; changed(abs: string): boolean },
+): Promise<string[]> {
+  const out: string[] = [];
+  for (const abs of paths) if (o.holds(abs) && !o.changed(abs) && !(await o.stored(abs))) out.push(abs);
+  return out;
+}

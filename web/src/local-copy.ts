@@ -8,13 +8,9 @@
 // The status says the first two (cloud_sync_status `local`: the Studio's 未保存到本机); the page asks before the tab
 // closes while any of the three holds (leave-guard.ts). What the browser cleared is said too: since the last visit, from
 // the page's mark of the projects storage held (kept outside OPFS, in localStorage, which a site's storage eviction in
-// Chromium does not take); under the open tab, from the mirror's own file at the top of the folder (SENTINEL) gone.
-// Checked in formal/opfs/StorageLoss.tla.
+// Chromium does not take); under the open tab, from the mirror's own file at the top of the folder (storage-loss.ts).
+// Checked in formal/opfs/StorageLoss.tla and StorageTabs.tla.
 import type { LocalCopy, LostProject } from '../../core/cloud-rpc.ts';
-
-/** A file at the top of the tab's folder in browser storage, written once storage opens: gone, the browser emptied
- * storage under the open tab, and the mirror writes every file in memory again (store.ts). */
-export const SENTINEL = '.moga-kept';
 
 /** What the page hears: whether to ask before the tab closes, and the mark of the stored projects to keep for the next
  * start (none while the tab runs in memory: the last one stays). */
@@ -31,12 +27,15 @@ export class Local {
   describe?: (dir: string) => LostProject;
   /** Each file whose last write storage refused, with the error's name. */
   private refused = new Map<string, string>();
-  private lost: LostProject[] = [];
+  /** With the folder of each project lost under the open tab, to take it back when another tab writes it again. */
+  private lost: (LostProject & { dir?: string })[] = [];
   /** A write since the start the mirror has not stored yet (store.ts). */
   private pending = false;
-  /** In memory: a change was made since the start (the empty project the tab starts with is nothing to lose). */
+  /** In memory: a change was made since the start (the empty project the tab starts with, and what the start itself
+   * writes, listing it among the projects, are nothing to lose). */
   private changed = false;
-  /** The start has read storage: before, the projects are only partly known, and no mark is made. */
+  /** The start is done (moga.ts start): before, the projects are only partly known, no mark is made, and a write in
+   * memory is the start's own. */
   private ready = false;
   private said: string | null = null;
   private listeners = new Set<(h: Heard) => void>();
@@ -67,7 +66,7 @@ export class Local {
   }
   /** Whether a write waits for the mirror. */
   writing(pending: boolean) {
-    if (pending && this.memory) this.changed = true;
+    if (pending && this.memory && this.ready) this.changed = true;
     if (this.pending === pending) return;
     this.pending = pending;
     this.emit();
@@ -79,7 +78,8 @@ export class Local {
       this.emit(true);
   }
 
-  /** The start is done: what the page hears from now on carries the mark. */
+  /** The start is done, its own writes made (moga.ts start): what the page hears from now on carries the mark, and in
+   * memory a write from now on is a change to lose. */
   started() {
     this.ready = true;
     this.emit(true);
@@ -87,12 +87,16 @@ export class Local {
 
   /** Whether the page should ask before the tab closes: a change is only in this tab. */
   unsaved(): boolean {
-    return this.pending || this.refused.size > 0 || (!!this.memory && this.changed);
+    // in memory nothing is ever mirrored: only a change made since the start counts
+    if (this.memory) return this.changed;
+    return this.pending || this.refused.size > 0;
   }
 
   /** What the status says of a project's folder (cloud_sync_status local). */
   copy(dir: string): LocalCopy {
-    const lost = this.lost.length ? { lost: [...this.lost] } : {};
+    const lost = this.lost.length
+      ? { lost: this.lost.map((p) => ({ name: p.name, ...(p.room ? { room: p.room } : {}), ...(p.maybeOpen ? { maybeOpen: true } : {}) })) }
+      : {};
     if (this.memory) return { state: 'memory', why: this.memory, ...lost };
     if (!this.refused.size) return { state: 'stored', ...lost };
     const d = dir.replace(/\/+$/, '');
@@ -111,21 +115,17 @@ export class Local {
     }
     return [...this.lost];
   }
-  /** Projects storage no longer has and memory never read (emptied under the open tab). */
-  lose(projects: LostProject[]) {
+  /** Projects storage no longer has and memory never read (emptied under the open tab), each with its folder. */
+  lose(projects: (LostProject & { dir?: string })[]) {
     if (!projects.length) return;
     this.lost.push(...projects);
     this.emit();
   }
-
-  /** Whether the browser emptied storage under the open tab: the mirror's own file is gone. */
-  async emptied(root: Dir): Promise<boolean> {
-    try {
-      await root.getFileHandle(SENTINEL);
-      return false;
-    } catch (err) {
-      return (err as Error)?.name === 'NotFoundError';
-    }
+  /** A project said as lost under the open tab is in storage again: another tab that had it open wrote it back. */
+  found(dir: string) {
+    const n = this.lost.length;
+    this.lost = this.lost.filter((p) => p.dir !== dir);
+    if (this.lost.length !== n) this.emit();
   }
 
   /** The mark of the projects storage keeps, for the page to keep; none while the tab runs in memory. */
