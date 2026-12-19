@@ -40,6 +40,77 @@ pub struct PreviewBox {
     /// orders them, in the text's unit order; empty for anything else
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub units: Vec<[[f64; 2]; 4]>,
+    /// where it stands in depth, for the preview's axis handles (#2000): none when no camera sees it in perspective
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub depth: Option<Depth>,
+}
+
+/// An element in depth as the preview's axis handles move it (core/axis-handles.ts, #2000): the space it is seen in
+/// (its container's 3D space, where `camera_rig` reads a camera's pose) to the composition's frame, its anchor as drawn
+/// there, and where a step of its own x, y and z takes that anchor.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Depth {
+    /// (x, y, z, 1) of that space to the composition's frame, a projective map row by row (3 × 4): the camera's
+    /// projection after the pushes its container is drawn through; the third row is how far ahead of the eye
+    pub view: [f64; 12],
+    /// its anchor, where its x, y and z put it, in that space
+    pub pivot: [f64; 3],
+    /// where a step of 1 of its own x, y and z moves the anchor in that space (the layers it follows turn and scale it)
+    pub moves: [[f64; 3]; 3],
+    /// its own x, y and z as they are now
+    pub own: [f64; 3],
+    /// the plane it is drawn on runs along these, unit vectors in that space: a point (a, b) of its box from its anchor
+    /// is `pivot + a·plane[0] + b·plane[1]` before its own turn on the plane
+    pub plane: [[f64; 3]; 2],
+    /// who sees it: "camera", the camera filming its container; "own", the 50 mm lens of a layer switched into depth
+    /// where no camera films
+    pub lens: &'static str,
+    /// how it is turned, for the preview's rotation rings; none where its own turn in depth is not drawn (a group with
+    /// a perspective of its own, a layer drawn facing a turned camera)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn: Option<Turn>,
+}
+
+/// How an element in depth is turned (core/axis-rings.ts, #2000): its plane as drawn is `parent · Rx · Ry · Rz` of
+/// its own rotateX, rotateY and rotate, and it turns about `about`, the point its originZ puts in front of its anchor.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Turn {
+    /// its own rotateX, rotateY and rotate (degrees)
+    pub angles: [f64; 3],
+    /// the turn of the layers it follows, as columns (unit vectors in the space it is seen in): where its own x, y and
+    /// z directions go, scale left out
+    pub parent: [[f64; 3]; 3],
+    /// the point it turns about, in that space (its anchor when originZ is 0)
+    pub about: [f64; 3],
+    /// −1 where it is drawn mirrored along its own x or y (a negative scale, its own or a parent's), else 1
+    pub mirror: [f64; 2],
+}
+
+/// What an element seen in depth noted while drawn (`format::Comp::boxes`), the makings of its [`Depth`]: `view` is to
+/// its container's frame, and `at` is the first item it drew, so the pushes before it map that frame to the
+/// composition's.
+#[derive(Debug, Clone)]
+pub struct Stand {
+    pub id: String,
+    pub at: usize,
+    pub view: [f64; 12],
+    pub pivot: [f64; 3],
+    pub moves: [[f64; 3]; 3],
+    pub own: [f64; 3],
+    pub plane: [[f64; 3]; 2],
+    pub lens: &'static str,
+    pub turn: Option<Turn>,
+}
+
+/// A 3 × 3 projective map after a 3 × 4 one, both row by row.
+fn mul34(a: &[f64; 9], b: &[f64; 12]) -> [f64; 12] {
+    let mut out = [0.0; 12];
+    for r in 0..3 {
+        for c in 0..4 {
+            out[r * 4 + c] = (0..3).map(|k| a[r * 3 + k] * b[k * 4 + c]).sum();
+        }
+    }
+    out
 }
 
 /// The items an element drew: `items[start..end]` of the frame.
@@ -263,6 +334,7 @@ fn quad(proj: &[f64; 9], at: Affine, r: Rect) -> [[f64; 2]; 4] {
 pub fn boxes(
     frame: &Frame,
     marks: &[Mark],
+    stands: &[Stand],
     ids: &[&str],
     text: &dyn Fn(&Item) -> [f64; 2],
     units: &dyn Fn(&Item) -> Vec<[f64; 4]>,
@@ -323,6 +395,7 @@ pub fn boxes(
                         drawn: opacity > 0.0,
                         within: vec![],
                         units: vec![],
+                        depth: None,
                     }
                 })
             }
@@ -352,13 +425,33 @@ pub fn boxes(
                     visible: opacity * place.opacity > 0.0 && seen(&q, screen),
                     drawn: opacity * place.opacity > 0.0,
                     within: vec![],
+                    depth: None,
                 })
             }),
         }) else {
             continue;
         };
+        // where it was drawn in depth: noted as it began, just before its run (its own pushes come after)
+        let depth = stands
+            .iter()
+            .filter(|s| s.id == m.id && s.at <= m.start)
+            .max_by_key(|s| s.at)
+            .and_then(|s| {
+                let to = space.get(s.at).map_or(ID3, |p| p.proj);
+                let view = mul34(&to, &s.view);
+                view.iter().all(|v| v.is_finite()).then(|| Depth {
+                    view,
+                    pivot: s.pivot,
+                    moves: s.moves,
+                    own: s.own,
+                    plane: s.plane,
+                    lens: s.lens,
+                    turn: s.turn.clone(),
+                })
+            });
         out.push(PreviewBox {
             within: holding(every, m),
+            depth,
             ..b
         });
     }
@@ -1230,6 +1323,172 @@ export default (
             flat.hit(0.0, 300.0, 270.0, &[], &[], None)
                 .iter()
                 .all(|u| u.point.is_none())
+        );
+    }
+
+    /// A point of the depth's space on the frame, through its view.
+    fn seen_at(d: &super::Depth, p: [f64; 3]) -> [f64; 2] {
+        let v = &d.view;
+        let row =
+            |r: usize| v[r * 4] * p[0] + v[r * 4 + 1] * p[1] + v[r * 4 + 2] * p[2] + v[r * 4 + 3];
+        [row(0) / row(2), row(1) / row(2)]
+    }
+    /// Where the diagonals of a quad cross: the middle of a rectangle seen in perspective.
+    fn middle(q: [[f64; 2]; 4]) -> [f64; 2] {
+        let ([ax, ay], [cx, cy]) = (q[0], q[2]);
+        let ([bx, by], [dx, dy]) = (q[1], q[3]);
+        let den = (ax - cx) * (by - dy) - (ay - cy) * (bx - dx);
+        let t = ((ax - bx) * (by - dy) - (ay - by) * (bx - dx)) / den;
+        [ax + t * (cx - ax), ay + t * (cy - ay)]
+    }
+    fn depth_of(src: &str, t: f64, id: &str) -> (super::PreviewBox, super::Depth) {
+        let b = compile(src).comp.unwrap().boxes(t, &[id], None).remove(0);
+        let d = b
+            .depth
+            .clone()
+            .unwrap_or_else(|| panic!("{id} has no depth: {b:?}"));
+        (b, d)
+    }
+
+    #[test]
+    fn a_box_in_depth_says_how_its_anchor_is_seen_and_moved() {
+        // the filming camera: the anchor (the middle of a square, of a card turned 60°) is drawn where the view puts it
+        let src = SPACE.replace(" CAM", "");
+        for id in ["near", "card", "ground"] {
+            let (b, d) = depth_of(&src, 0.0, id);
+            assert_eq!(d.lens, "camera");
+            let [x, y] = seen_at(&d, d.pivot);
+            let [mx, my] = middle(b.quad);
+            assert!(
+                (x - mx).abs() < 1e-6 && (y - my).abs() < 1e-6,
+                "{id}: {:?} {:?}",
+                [x, y],
+                [mx, my]
+            );
+            assert_eq!(d.moves, [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]);
+        }
+        let (_, d) = depth_of(&src, 0.0, "near");
+        assert_eq!(d.pivot, [540., 270., 200.]);
+        assert_eq!(d.own, [540., 270., 200.]);
+        // fixed on the frame: no depth to move it in
+        let c = compile(&src)
+            .comp
+            .unwrap()
+            .boxes(0.0, &["caption"], None)
+            .remove(0);
+        assert!(c.depth.is_none());
+    }
+
+    #[test]
+    fn a_step_of_its_own_z_moves_its_anchor_by_the_moves_the_box_said() {
+        // a card following a turned and scaled null: a step of its own x, y or z goes where `moves` says
+        let rig = r#"<Null id="rig" x={540} y={270} z={-40} rotateY={35} rotateX={-12} rotate={10} scale={1.5} scaleZ={2} />"#;
+        let src = |x: f64, y: f64, z: f64| {
+            SPACE.replace(" CAM", "").replace(
+                r##"<Rect id="card" threeD x={300} y={270} z={0} w={160} h={220} rotateY={60} fill="#f80" />"##,
+                &format!(r##"{rig}<Rect id="card" threeD parent="rig" x={{{x}}} y={{{y}}} z={{{z}}} w={{160}} h={{220}} rotateY={{60}} originZ={{-30}} fill="#f80" />"##),
+            )
+        };
+        let (_, d) = depth_of(&src(-120., 20., 30.), 0.0, "card");
+        assert_eq!(d.own, [-120., 20., 30.]);
+        for (k, step) in [[10., 0., 0.], [0., -14., 0.], [0., 0., 25.]]
+            .into_iter()
+            .enumerate()
+        {
+            let (_, e) = depth_of(
+                &src(-120. + step[0], 20. + step[1], 30. + step[2]),
+                0.0,
+                "card",
+            );
+            let by = step[k];
+            for i in 0..3 {
+                assert!(
+                    (e.pivot[i] - d.pivot[i] - by * d.moves[k][i]).abs() < 1e-6,
+                    "{k}: {:?} {:?} {:?}",
+                    d.pivot,
+                    e.pivot,
+                    d.moves[k]
+                );
+            }
+        }
+        // turned and scaled by 1.5, stretched in depth by 2: z steps are three times as long as before the turn
+        let len = |v: [f64; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        assert!((len(d.moves[0]) - 1.5).abs() < 1e-9 && (len(d.moves[2]) - 3.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_layer_in_depth_with_no_camera_is_seen_through_its_own_lens() {
+        // no camera films: a layer switched into depth has its 50 mm lens, centred, life size at z 0
+        let src = SPACE.replace(
+            r#"<Camera id="cam" x={540} y={270} z={1200} lens={1200} CAM />"#,
+            "",
+        );
+        let (b, d) = depth_of(&src, 0.0, "card");
+        assert_eq!(d.lens, "own");
+        let [x, y] = seen_at(&d, d.pivot);
+        let [mx, my] = middle(b.quad);
+        assert!((x - mx).abs() < 1e-6 && (y - my).abs() < 1e-6);
+        // at z 0 a point is where its x and y say; nearer, it is pushed out from the middle
+        let [x, y] = seen_at(&d, [300., 270., 0.]);
+        assert!((x - 300.).abs() < 1e-6 && (y - 270.).abs() < 1e-6);
+        assert!(seen_at(&d, [300., 270., 100.])[0] < 300.);
+        // not switched into depth, it has none
+        assert!(
+            compile(&src).comp.unwrap().boxes(0.0, &["near"], None)[0]
+                .depth
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_box_in_depth_says_how_it_is_turned_and_about_what() {
+        // a card following a turned null, itself turned in depth about a point 30 px behind it (originZ)
+        let rig =
+            r#"<Null id="rig" x={540} y={270} z={-40} rotateY={35} rotateX={-12} rotate={10} />"#;
+        let src = SPACE.replace(" CAM", "").replace(
+            r##"<Rect id="card" threeD x={300} y={270} z={0} w={160} h={220} rotateY={60} fill="#f80" />"##,
+            &format!(r##"{rig}<Rect id="card" threeD parent="rig" x={{-120}} y={{20}} z={{30}} w={{160}} h={{220}} rotate={{8}} rotateX={{-20}} rotateY={{60}} originZ={{-30}} scaleX={{-1}} fill="#f80" />"##),
+        );
+        let (_, d) = depth_of(&src, 0.0, "card");
+        let t = d
+            .turn
+            .clone()
+            .expect("a card in depth says how it is turned");
+        assert_eq!(t.angles, [-20., 60., 8.]);
+        assert_eq!(t.mirror, [-1., 1.]);
+        // the rig's turn: its columns are where x, y and z go, unit and square to each other
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        for i in 0..3 {
+            for j in 0..3 {
+                let want = if i == j { 1. } else { 0. };
+                assert!((dot(t.parent[i], t.parent[j]) - want).abs() < 1e-9);
+            }
+        }
+        // Rx · Ry of the card's own angles (its spin leaves z alone), then the rig's turn
+        let (sa, ca) = (-20f64).to_radians().sin_cos();
+        let (sb, cb) = 60f64.to_radians().sin_cos();
+        let own_z = [sb, -sa * cb, ca * cb];
+        let p = |v: [f64; 3]| {
+            [0, 1, 2].map(|r| t.parent[0][r] * v[0] + t.parent[1][r] * v[1] + t.parent[2][r] * v[2])
+        };
+        let normal = p(own_z);
+        // the plane it is drawn on faces that way
+        let [u, v] = d.plane;
+        let n = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        assert!(
+            (0..3).all(|i| (n[i] - normal[i]).abs() < 1e-9),
+            "{n:?} {normal:?}"
+        );
+        // and its anchor as drawn hangs 30 px from the point it turns about, along that normal
+        assert!(
+            (0..3).all(|i| (d.pivot[i] - (t.about[i] - (-30.) * normal[i])).abs() < 1e-9),
+            "{:?} {:?}",
+            d.pivot,
+            t.about
         );
     }
 }

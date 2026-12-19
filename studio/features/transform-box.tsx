@@ -6,6 +6,9 @@ import { previewFormat } from './preview-format';
 // the anchor with ⌘ or Ctrl held moves the anchor alone; several picked elements share one box. While dragging, the stage draws the change
 // (tuned, not written); on release it is written in one change (transform_elements), one undo. The boxes come from the
 // renderer (core/preview-boxes.ts): the WebView stage's today, the wgpu engine's later; the gestures are core/transform-gesture.ts.
+// An element in depth picked alone also shows three arrows from its anchor and three rings about the point it turns
+// about, X red, Y green, Z blue (axis-gizmo.tsx, #2000): a press on one (they come before the box) moves it along that
+// axis or turns it about it, held and written once (held-axis.ts).
 import { Canvas, token, untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { PreviewBox, PreviewBoxes, Pt, Quad } from '../../core/preview-boxes.ts';
@@ -21,6 +24,7 @@ import { drawn, pickAt } from './preview-stage';
 import { followed } from './stage-follow';
 import { rows } from './timeline-rows';
 import { pathCancel, pathMove, pathPress, pathRelease } from './motion-path';
+import { drawGizmo, gizmoCancel, gizmoCursor, gizmoDragging, gizmoMove, gizmoPress, gizmoRelease } from './axis-gizmo';
 
 /** A handle's size and its reach, and how far above the box the turn handle is (screen points). */
 const HANDLE = 8;
@@ -42,7 +46,7 @@ export function pickedBoxes(): PreviewBox[] {
 type Drag = { held: TransformDrag; grab: Grab; from: Pt; others: Quad[]; moved: boolean; guides: Guide[] };
 const dragging = scoped<Drag | null>(null);
 /** Whether the picked elements are being moved, scaled or turned on the frame (the pick toolbar keeps out of the way). */
-export const transforming = () => !!dragging()?.moved;
+export const transforming = () => !!dragging()?.moved || gizmoDragging();
 
 const frameSize = () => ({ w: untracked(previewFormat)?.width ?? 1920, h: untracked(previewFormat)?.height ?? 1080 });
 
@@ -50,6 +54,7 @@ const frameSize = () => ({ w: untracked(previewFormat)?.width ?? 1920, h: untrac
 export function transformPress(e: Point, k: number): boolean {
   // a keyframe's square on the motion path is pressed before the box (motion-path.tsx)
   if (pathPress(e, k)) return true;
+  if (gizmoPress(e, k, pickedBoxes)) return true;
   const boxes = untracked(pickedBoxes);
   // the composition on screen, a TSX tab's by its file's path (the operations take either)
   const name = untracked(timelineComposition);
@@ -85,6 +90,9 @@ export const frameCursor = scoped<Cursor | null>(null);
  * along a handle's axis as the box is turned, the turning shape on the turn handle or just outside a corner, else none
  * (the frame keeps its arrow). */
 export function transformCursor(x: number, y: number, k: number): Cursor | null {
+  // a 3D handle: an arrow the hand, a ring the turning one (closed while held)
+  const held = gizmoCursor(x, y, k, pickedBoxes);
+  if (held) return held;
   const d = untracked(dragging);
   if (d?.moved) return d.grab.kind === 'rotate' ? turnCursor(true) : d.grab.kind === 'scale' ? handleCursor(handleBox(d.held.boxes), d.grab) : null;
   const boxes = untracked(pickedBoxes);
@@ -108,6 +116,7 @@ const middleOf = (b: PreviewBox): Pt => {
 /** The pointer moved: once past the slop the drag is the box's, held (held-transform.ts). Whether it is. */
 export function transformMove(e: Point, k: number): boolean {
   if (pathMove(e, k)) return true;
+  if (gizmoMove(e, k)) return true;
   const d = untracked(dragging);
   if (!d) return false;
   const to: Pt = [e.locationX / k, e.locationY / k];
@@ -121,6 +130,7 @@ export function transformMove(e: Point, k: number): boolean {
 /** The pointer let go: a drag is written, one change. Whether there was one (else the press was a click). */
 export function transformRelease(): boolean {
   if (pathRelease()) return true;
+  if (gizmoRelease()) return true;
   const d = untracked(dragging);
   dragging.set(null);
   if (!d?.moved) return false;
@@ -130,6 +140,7 @@ export function transformRelease(): boolean {
 
 export function transformCancel() {
   pathCancel();
+  gizmoCancel();
   const d = untracked(dragging);
   dragging.set(null);
   if (d?.moved) cancelTransform(d.held);
@@ -222,6 +233,7 @@ export function TransformBox(props: { width: number; area?: { x: number; y: numb
         cx.lineTo(ax, ay + HANDLE);
         cx.lineWidth = 1.5;
         cx.stroke();
+        drawGizmo(cx, s, at, bs);
         cx.restore();
       }}
     />

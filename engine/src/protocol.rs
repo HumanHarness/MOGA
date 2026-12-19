@@ -215,6 +215,8 @@ pub enum Request {
     PixelsList {
         frame: Frame,
     },
+    /// Where the elements named are drawn at `at` (`boxes.rs` PreviewBox); one in depth also says how it is seen and
+    /// moved (`depth`, for the preview's axis handles).
     Boxes {
         at: At,
         ids: Vec<String>,
@@ -456,11 +458,15 @@ fn pixels(
 }
 
 impl Session {
-    /// The identity of what later frames draw ([`crate::frame_cache::identity`]): the composition loaded, with what
-    /// solo and hide leave out. None with no composition.
-    pub fn identity(&self) -> Option<u128> {
+    /// The fingerprint of what later frames draw ([`crate::changed::Fingerprint`]): the composition loaded, with
+    /// what solo and hide leave out. None with no composition.
+    pub fn fingerprint(&self) -> Option<crate::changed::Fingerprint> {
         let comp = self.comp.as_ref()?;
-        Some(crate::frame_cache::identity(comp, &self.solo, &self.hidden))
+        Some(crate::changed::Fingerprint::of(
+            comp,
+            &self.solo,
+            &self.hidden,
+        ))
     }
 
     pub fn new(device_fonts: bool) -> Self {

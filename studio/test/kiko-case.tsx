@@ -783,3 +783,4 @@ export function checkCameraAgent(server: string, colorScheme: 'dark' | 'light', 
 }
 
 export { checkDepth } from './kiko-depth';
+export { checkAxis } from './kiko-axis';

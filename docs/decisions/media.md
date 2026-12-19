@@ -221,12 +221,24 @@ decode average. The decode itself is tuned by the live-or-bake work on `moga-bak
 **Whole frames kept in memory (#2094).** A stretch played once plays again at the film's rate: the Studio's native
 stage and `moga-play --frame-cache` draw each frame through `FrameCache` (`engine/src/frame_cache.rs`). A frame is
 found first by its place (the composition as it stands, the film frame, the view's size and where the frame sits in
-it), with nothing sampled, hashed or painted. The composition as it stands is its identity (`frame_cache::identity`:
+it), with nothing sampled, hashed or painted. The composition as it stands is its identity (`changed::Fingerprint`:
 its description hashed once an edit, with solo and hide, the caches it fills as it draws left out and its maps read in
 order), which the stage hands the cache after a load, a tune or a solo or hide (`FrameCache::set_edit`). Another identity
 puts the places found by and finds those of that identity, so an undo (which compiles the source again into the same
 composition) or a solo turned off finds every frame it had at once: counting edits instead forgot them all, and a
-played stretch had to be drawn again after each undo. The places of the last 32 identities are kept. Else it is found by its content (`content_key`: the frame
+played stretch had to be drawn again after each undo. The places of the last 32 identities are kept. An edit also
+carries over the places of every film frame it did not change (`Fingerprint::changed`): the fingerprint hashes each
+element at the top of the composition apart, with the seconds it is drawn in (its fixed `start` and `duration`, as
+`Node::drawn` bounds it) and the names it mentions, and two fingerprints give the frames of each element that differs,
+before and after, and of each element that names one of them, until no more do, widened by three frames each side (rounding, and a motion blur open up to 720°). An element
+whose own keyed values alone changed draws differently only over the segments that read a key that differs: a
+segment reads the keys at its ends, a smooth or bezier one the keys either side of those too (automatic handles), and
+a spring past the last key the one before it. What applies to every frame (size, rate, colours, component inputs,
+solo), elements put in another order or a camera changes them all. On BEAR-PC, moving the middle of three keys of an
+element drawn the whole 120 frames drew all 120 again, 60 of them exactly as before; now those 60 come from the cache. Playing keeps frames by their place alone, so before this an edit to
+one clip of a track composition drew the whole film again, every other clip's frames included (0 of the frames
+outside the edit found again, BEAR-PC). A test edits each number of the fixtures in turn and checks every frame
+outside those an edit changed draws exactly as before it (`changed::tests`). Else it is found by its content (`content_key`: the frame
 laid out, serialized straight into XXH3-128 with numbers as their bits, the engine's version, the working space and the
 server's stamp for the project's files, `/api/baked-stamp`, fetched with each load; a different stamp lets every frame
 go). Hashing a frame through its `Debug` text, as the web bake's `frame_key` does, took 155 ms on 56,320 stars against
