@@ -547,8 +547,9 @@ test('a file here that cannot be read is never sent as removed, and goes as a ch
     // the room's older versions over them (before, the document went back to "1" and the bytes to a)
     write(one, 'locales/side.json', '{ "n": "1" }\n');
     await until(() => JSON.stringify(saved.files['locales/side.json'] ?? '').includes('"n"'), 'the other file in the room');
+    // the room saved it before its answer reaches the copy: wait for the answer, not only the copy's own work
+    await until(() => one.status().rev === saved.rev, 'the answer applied here');
     await one.idle();
-    assert.equal(one.status().rev, saved.rev, 'the answer applied here');
     assert.equal(readHeld(path.join(oneDir, D)).toString(), '{ "a": "2" }\n', 'the document here stays');
     assert.equal(sha(readHeld(path.join(oneDir, X))), sha(b), 'and so do the bytes');
     assert.ok(!landed(X, undefined, from) && !landed(D, undefined, from), 'never sent as removed');
