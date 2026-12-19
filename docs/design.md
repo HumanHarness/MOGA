@@ -174,6 +174,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-attr.ts`
   - `core/tsx-edits.ts`
   - `core/tsx-values.ts`
+  - `core/camera-focus.ts`
   - `core/tsx-inputs.ts`
   - `core/number-precision.ts`
   - `core/tsx-dependencies.ts`

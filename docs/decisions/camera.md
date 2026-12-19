@@ -199,6 +199,42 @@ means writing `linear(time, 3, 3.6, a, b)` by hand. MOGA keeps the expression an
   the frame's time; timing, eases and handles are unchanged. A live value reading its own camera through another
   element is a cycle and refused, as any.
 
+### 4b. Picking a focus target (issue 2001)
+
+Decided 2026-12-19. Authoring and reading `focusOn` from the Studio, agents and MCP, with nothing new to discover.
+
+- **In the lens group.** The Camera's 镜头 group in its tab shows 对焦目标: a list of the layers it may follow (those
+  of its container and of the groups in it, as the engine finds them; cameras are left out of the list, an agent may
+  still name one), with 无（手动距离） first. Beside a target, 定位目标 picks it on the preview and in the tab, and 清除目标
+  goes back to a distance. Under it, 跟随 kiko or 手动距离 and the distance in focus at the playhead, the engine's own
+  (`camera_rig`). Notes say when the focus cannot show: 光圈为 0 (every depth is drawn sharp, so focus changes
+  nothing on screen) and another camera filming at the playhead.
+- **One operation, no new tool.** `move_camera { camera, at, focus }`, beside orbit, pan and dolly: a layer id follows
+  it, `null` goes back to a distance, a number sets the distance (keyed at `at` when the distance has keys, as every
+  camera move is). It writes only `focusOn`, `focusDistance` and the parked line below, never where the camera stands
+  or looks. `camera_rig` answers `focus` per camera (`cuts: true`, with `camera` even while another films; and in its
+  pose read): `on`, `px` (the distance along that camera's view axis at `at`), how the distance is written, what is
+  parked, `filming` and `notes`. Agents and outside MCP clients already have both (`agent/tools.json`), so tool
+  discovery stays as it was.
+- **A switch that loses nothing and never leaves the file invalid.** The engine refuses `focusOn` with `focusDistance`
+  (`camera-focus-conflict`), so following a target takes the distance off in the same write and parks its source, as
+  written (keys, live keys or an expression), in a comment line right above the camera
+  (`{/* moga-parked focusDistance "…" */}`): it travels with the file through save, sync and reopen. Following
+  another target keeps it parked; clearing the target puts it back exactly and drops the line. With nothing parked,
+  clearing writes the distance it resolves to at `at`, so the frame at the playhead does not change. A number while
+  a target is followed brings back what was parked, then keys it; a distance written as an expression is refused
+  with what to do (`camera/focus_written`). One write is one undo.
+- **Refused with what to do, and nothing written.** The target is checked against the file now (not the list the
+  Studio last read), and the file is compiled before it is written: an unknown layer, the camera itself, or a loop
+  (`measure-cycle`) answers `camera/focus_target` with the layers it may follow and `focus: null`. `camera_rig` on a
+  file whose target was deleted by hand answers the same. Deleting a layer a camera follows is refused (the file would
+  not compile); renaming one renames it in the camera's `focusOn` too (`core/tsx-edits.ts`).
+- **Checked.** `formal/camera-focus` (`pnpm verify:camera-focus`: exclusive modes, atomic writes, undo, stale picks,
+  deletes and loops, each guard with a configuration that breaks it), `test/camera-focus.test.ts` (the read against
+  the view-axis distance of a parented, moving subject with a turned camera, at a cut, an overlap and a gap; an
+  inactive camera edited), the seeded `test/tsx-camera-focus-monkey.test.ts`, and `node scripts/test-kiko.ts --focus`
+  in the native Studio.
+
 ### 5. In depth or flat: the 3D switch
 
 - **A layer is in depth or flat.** In depth, the active camera sees it: it is a plane in the world, placed by its

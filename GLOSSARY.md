@@ -338,6 +338,10 @@ _Avoid_: viewport
 The point in the world or element that a two-node camera looks at as it moves (After Effects' point of interest). A one-node camera uses manual rotation or follows its motion path (`orient="path"`).
 _Avoid_: point of interest, aim, look-at
 
+**Focus target** (对焦目标):
+The layer a camera keeps in focus (`focusOn`): its distance along that camera's own view axis, every frame, as it moves; it never turns or moves the camera. A camera has a focus target or a focus distance (`focusDistance`, px), never both. While it follows a target, a distance it had (keyed or worked out too) is parked whole in the file and comes back when the target is cleared ([decision](docs/decisions/camera.md#4b-picking-a-focus-target-issue-2001)).
+_Avoid_: camera target (where it looks), focus point, link focus
+
 **Null**:
 A layer that is never drawn: a transform for others to be parented to, and controls for others to read. The usual camera rig is a camera parented to a null that turns.
 _Avoid_: dummy, empty, controller
