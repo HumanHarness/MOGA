@@ -10,7 +10,7 @@ export type LinkDraft = { layer: string; from: string; at: XY; target: Target; a
 /** How near (points) a press must come to a wire to pick it. */
 const WIRE_HIT = 7;
 export const isWire = (p: TsxPick, w: Wire) => p.kind === 'wire' && p.from === w.from && p.to === w.to && p.port === w.port;
-type Curve = { wire: Wire; a: { x: number; y: number }; b: { x: number; y: number }; type: PortType | null };
+export type Curve = { wire: Wire; a: { x: number; y: number }; b: { x: number; y: number }; type: PortType | null };
 export function curveOf(w: Wire, boxes: Map<string, Box>): Curve[] {
   const from = boxes.get(w.from);
   const to = boxes.get(w.to);
@@ -26,10 +26,10 @@ export function pointOn(c: Curve, t: number) {
   };
 }
 export const mid = (c: Curve) => pointOn(c, 0.5);
-/** The wire nearest a point, when it passes within WIRE_HIT of it. */
-export function nearestWire(curves: Curve[], x: number, y: number): Curve | null {
+/** The wire nearest a point, when it passes within `hit` points of it (WIRE_HIT, a press). */
+export function nearestWire(curves: Curve[], x: number, y: number, hit = WIRE_HIT): Curve | null {
   let best: Curve | null = null;
-  let d = WIRE_HIT;
+  let d = hit;
   for (const c of curves)
     for (let i = 0; i <= 32; i++) {
       const p = pointOn(c, i / 32);
@@ -51,7 +51,19 @@ export function ghostOf(l: LinkDraft | null, boxes: Map<string, Box>): Ghost | n
   return { a: portAt(from, null), b: l.at, ok: l.ask ? 'edit' in l.ask : null };
 }
 
-export function drawWires(cx: CanvasRenderingContext2D, curves: Curve[], pick: TsxPick, ghost: Ghost | null, stroke: XY[] | null, about: [XY, XY, XY, XY][]) {
+/** How near (points) a held effect's header must come to a wire for letting it go there to put it in the chain. */
+export const DROP_HIT = 18;
+
+export function drawWires(
+  cx: CanvasRenderingContext2D,
+  curves: Curve[],
+  pick: TsxPick,
+  ghost: Ghost | null,
+  stroke: XY[] | null,
+  about: [XY, XY, XY, XY][],
+  /** the wire a held effect would go into if let go now */
+  drop: Wire | null = null,
+) {
   // each note's dashed line to the boxes it is about
   cx.strokeStyle = token('label-amber') as string;
   cx.lineWidth = 1.5;
@@ -64,11 +76,12 @@ export function drawWires(cx: CanvasRenderingContext2D, curves: Curve[], pick: T
   }
   cx.setLineDash([]);
   for (const c of curves) {
-    const on = isWire(pick, c.wire) || (pick.kind === 'node' && (pick.node === c.wire.from || pick.node === c.wire.to));
+    const into = !!drop && drop.from === c.wire.from && drop.to === c.wire.to && drop.port === c.wire.port;
+    const on = into || isWire(pick, c.wire) || (pick.kind === 'node' && (pick.node === c.wire.from || pick.node === c.wire.to));
     const [p0, p1, p2, p3] = controls(c);
-    cx.strokeStyle = (on ? token('primary') : c.type ? token(`label-${TYPE_LABEL[c.type]}`) : token('muted-foreground')) as string;
+    cx.strokeStyle = (into ? token('tertiary') : on ? token('primary') : c.type ? token(`label-${TYPE_LABEL[c.type]}`) : token('muted-foreground')) as string;
     cx.globalAlpha = on ? 1 : 0.75;
-    cx.lineWidth = isWire(pick, c.wire) ? 3.5 : on ? 2.5 : 1.75;
+    cx.lineWidth = into ? 5 : isWire(pick, c.wire) ? 3.5 : on ? 2.5 : 1.75;
     cx.setLineDash(c.wire.through ? [6, 4] : []);
     cx.beginPath();
     cx.moveTo(p0.x, p0.y);

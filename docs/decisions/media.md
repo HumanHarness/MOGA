@@ -785,8 +785,12 @@ until the dip is laid along its time map.
    decoder's own planes (losslessly compressed ones asked for plain) and the GPU turns them into RGB with the clip's
    tagged matrix, untagged BT.601 as ffmpeg (a ProRes clip's matrix from its frame header, as ffmpeg reads it):
    8-bit 4:2:0 in limited range as `Layout::Nv12`, the ffmpeg backend's planes and sums; any other depth, range or
-   subsampling as RGBA with its chroma spread as swscale spreads it (`yuv::Chroma::Held`: pairs share a value, held at
-   8 bits, swscale's bicubic at the pair's centre deeper), which is what the ffmpeg backend sends for those. Worst frame
+   subsampling as RGBA with its chroma spread as swscale spreads it, which is what the ffmpeg backend sends for those.
+   That was first swscale's default (a pair of pixels sharing a value), the one in the table. The ffmpeg backend then
+   went over to chroma at full resolution (`full_chroma_int`, 5bc60cc8d) while this one stayed, and the two were 29–32 dB
+   apart on the test pattern (#2139); both now filter it at every pixel, bicubic, sited as the clip's tags say
+   (`yuv::Chroma::Bicubic`): worst frame by `media-check.ts --against ffmpeg` 63.1 dB for ProRes, 77.5 for HEVC Main 10
+   and 73.7 for full range, the rest exact as before; PQ and HLG HEVC 53 dB in the tests. Worst frame
    on the Mac mini (M2 Pro), `moga-media` over 60–240 stills, against ffmpeg's stills and against the ffmpeg backend
    (`--against ffmpeg`, both turned into RGB as the engine turns them; `engine/media-check.ts --against ffmpeg`), and a
    frame drawn into an sRGB frame by `moga-gpu` with each backend:

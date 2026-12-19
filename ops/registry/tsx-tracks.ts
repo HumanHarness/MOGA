@@ -69,8 +69,13 @@ function others(tree: TsxTree, changed: string[], but: Set<string>, removed: str
 export function trackMove(ctx: Context, rel: string, i: TsxTimelineInput & { elements: string[]; by: number }) {
   const plan = planTrackMove(readTsx(ctx.project.dir, rel).tree, i);
   writeTsxTree(ctx.project.dir, rel, plan.tree);
-  const { tree, ids, changed, removed } = plan;
-  return { elements: timed(tree, ids), ...(removed.length ? { removed } : {}), ...others(tree, changed, ids, removed) };
+  const { tree, ids, changed, removed, added } = plan;
+  return {
+    elements: timed(tree, ids),
+    ...(added !== undefined ? { tracks: [added] } : {}),
+    ...(removed.length ? { removed } : {}),
+    ...others(tree, changed, ids, removed),
+  };
 }
 
 export function trackTrim(ctx: Context, rel: string, i: TsxTimelineInput & { elements: string[]; edge: 'head' | 'tail' }) {

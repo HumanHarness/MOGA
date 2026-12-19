@@ -4,6 +4,7 @@
 import { scoped, scopedComputed } from '../scope';
 import { tsxOpen } from './tsx-open';
 import { NONE, shownPick, type TsxPick } from './tsx-pick';
+import { followTsxPick } from './node-pick';
 
 /** The pick as made, with the file it was made in. */
 const made = scoped<{ path: string; pick: TsxPick } | null>(null);
@@ -20,4 +21,6 @@ export const tsxPick = scopedComputed((): TsxPick => {
 export function pickTsx(pick: TsxPick) {
   const open = tsxOpen();
   made.set(open ? { path: open.path, pick } : null);
+  // a node picked is the Studio's pick too: the pick toolbar and 批注 (node-pick.ts)
+  followTsxPick(open ? pick : { kind: 'none' });
 }

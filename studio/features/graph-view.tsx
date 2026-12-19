@@ -17,7 +17,7 @@ import { Trace, traceLabel, TraceToggle } from './graph-trace';
 import { currentTrace, startTrace, traceSelection } from './trace-state';
 import { InstanceGraph, locateEndpoint } from './graph-inputs';
 import { MappingEditor, canMap, graphMapping } from './graph-mapping';
-import { shortSource, type LinkDraft, curveOf, pointOn, ghostOf, drawWires, isWire, mid, nearestWire } from './graph-wires';
+import { shortSource, type LinkDraft, curveOf, pointOn, ghostOf, drawWires, isWire, mid, nearestWire, type Curve } from './graph-wires';
 export { nearestWire } from './graph-wires';
 import { Canvas, Scroll, computed, Text, View, type KeyEvent } from 'nsh';
 import { Button as Press } from 'nsh/base';
@@ -29,13 +29,15 @@ import { COMP, cutLine, drag, gestureNow, graphSaid, Surface, viewCtl, ZOOM_MAX,
 import { addNote, aboutLines, boxAt, noteLink, NoteView, notePicked } from './graph-note';
 import { crossed, cutWires, fitView, graphHere, graphTool, nearView, relayout, toggleCut, viewRect, type GraphHere } from './graph-tools';
 import { FRAME_HEAD, FrameView, frameDrafts, framePicked } from './graph-frame';
-import { Button, IconButton } from '../ui/button';
+import { Button, Hint, IconButton } from '../ui/button';
 import { dragCursor } from '../ui/cursors';
 import { Icon } from '../ui/icon';
 import { boxIcon, iconTone, TYPE_LABEL } from './node-look';
+import { inWords, outWords, PortDot } from './graph-ports';
 import { RightMenu } from '../ui/menu';
 import { staggered } from '../ui/stagger';
-import { linkAsk, movedTo, newId, unlinkAsk, type Target } from './graph-gesture';
+import { linkAsk, movedTo, newId, targetAt, unlinkAsk } from './graph-gesture';
+import { dropEnd, dropOver, dropWire } from './graph-drop';
 import { NodeFind, openFind } from './graph-search';
 import {
   BOX_W,
@@ -47,12 +49,10 @@ import {
   HEAD_H,
   layerGraph,
   placesFor,
-  listStep,
   portAt,
   ROW_H,
   type Box,
   type LayerGraph,
-  type PortType,
   type Wire,
 } from './graph-model';
 import { cancelPlace, commitPlace, graphHeld, graphHeldMany, holdPlace, placeDraft, unplaced } from './held-graph';
@@ -71,8 +71,6 @@ const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)'
 /** Where a box goes while it is being made: its size, a tonal block (ui/skeleton.tsx's colour). */
 const COMING = 'absolute rounded-(--radius-sm) bg-surface-container-highest';
 
-/** Each type's colour, on its ports and its wires (the mock-up's: Path teal, Vector amber, Pixel green, Points pink). */
-const DOT = 12;
 /** How big an output's dot is to a hand: bigger than drawn, so it is easy to take. */
 const DOT_HIT = 22;
 
@@ -238,7 +236,7 @@ function Crumbs(props: { tracing: boolean; trace: () => void; layer: TsxEl | nul
                 variant="text"
                 icon="plus"
                 label={tr('graph.add')}
-                onPress={() => openFind({ layer: props.layer!.id, at: null, from: null, taking: node()?.id ?? null })}
+                onPress={() => openFind({ layer: props.layer!.id, at: null, from: null, taking: selected(props.layer!.id, node()?.id) })}
                 testID="graph-add"
               />
               <IconButton
@@ -384,25 +382,11 @@ function toolsFor(layer: TsxEl, ctl: ViewCtl): GraphHere {
     fit: () => fitView(ctl, g(), pickedNode(tsxPick()) ? [pickedNode(tsxPick())!] : undefined),
     layout: () => relayout(layer, g(), frame() ? { frame: frame()! } : null),
     note: () => void addNote(layer, pickedNode(tsxPick())),
-    find: () => openFind({ layer: layer.id, at: null, from: null, taking: pickedNode(tsxPick()) ?? null }),
+    find: () => openFind({ layer: layer.id, at: null, from: null, taking: selected(layer.id, pickedNode(tsxPick())) }),
   };
 }
 
 // ---------------------------------------------------------------- a layer's graph
-
-/** The input a wire held at `at` is over: a port's row of a box (its first input when over the box elsewhere), not the
- * box it comes from. */
-function targetAt(boxes: Box[], from: string, at: XY): Target {
-  for (const b of boxes) {
-    if (b.id === from || at.x < b.x - DOT_HIT || at.x > b.x + BOX_W || at.y < b.y || at.y > b.y + boxHeight(b)) continue;
-    for (const p of b.ports) {
-      if (p.through) continue;
-      if (Math.abs(portAt(b, p.name).y - at.y) <= ROW_H / 2) return { node: b.id, port: p.name };
-    }
-    return { node: b.id, port: 'in' };
-  }
-  return null;
-}
 
 function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
   const id = () => props.layer.id;
@@ -494,7 +478,7 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
             },
           }}
           select={sel}
-          menu={(at) => boxAt(graph().boxes, at) ?? openFind({ layer: id(), at, from: null, taking: pickedNode(pick()) ?? null })}
+          menu={(at) => boxAt(graph().boxes, at) ?? openFind({ layer: id(), at, from: null, taking: selected(id(), pickedNode(pick())) })}
           onPress={(at) => {
             const w = nearestWire(curves(), at.x, at.y);
             graphSaid.set(null);
@@ -515,10 +499,10 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
             style={{ pointerEvents: 'none', ...shownRect() }}
             draw={(cx) => {
               cx.translate(-shownRect().left, -shownRect().top);
-              drawWires(cx, curves(), pick(), ghostOf(link(), byId()), cutLine(), [
-                ...aboutLines(graph().notes, byId()),
-                ...(noteLink()?.layer === id() ? [[noteLink()!.a, noteLink()!.a, noteLink()!.at, noteLink()!.at] as [XY, XY, XY, XY]] : []),
-              ]);
+              const notes = aboutLines(graph().notes, byId());
+              const n = noteLink()?.layer === id() ? noteLink()! : null;
+              if (n) notes.push([n.a, n.a, n.at, n.at]);
+              drawWires(cx, curves(), pick(), ghostOf(link(), byId()), cutLine(), notes, dropWire(id()));
             }}
             testID="graph-wires"
           />
@@ -542,6 +526,7 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
                 box={b()}
                 shown={() => placedById().get(b().id) ?? b()}
                 boxes={() => graph().boxes}
+                curves={curves}
                 layer={props.layer}
                 ctl={props.ctl}
                 picked={selected(id(), pickedNode(pick())).includes(b().id)}
@@ -602,6 +587,7 @@ function NodeBox(props: {
   /** Where the box is without a hand on it. */
   shown: () => Box;
   boxes: () => Box[];
+  curves: () => Curve[];
   layer: TsxEl;
   ctl: ViewCtl;
   picked: boolean;
@@ -650,11 +636,16 @@ function NodeBox(props: {
     move: (d) => {
       const g0 = group;
       holdPlace(a, g0 ? Object.fromEntries(Object.entries(g0).map(([i, p]) => [i, movedTo(p, d.x, d.y)])) : movedTo(at0, d.x, d.y));
+      if (!g0) dropOver(props.curves(), props.layer, b().id, movedTo(at0, d.x, d.y));
     },
     end: (moved) => {
+      dropEnd(true);
       if (moved) void commitPlace(a);
     },
-    cancel: () => cancelPlace(a),
+    cancel: () => {
+      dropEnd(false);
+      cancelPlace(a);
+    },
   });
   let from: XY = { x: 0, y: 0 };
   const wire = drag(props.ctl, 'linking', {
@@ -665,14 +656,14 @@ function NodeBox(props: {
     near: () => from,
     move: (d) => {
       const at = { x: from.x + d.x, y: from.y + d.y };
-      const target = targetAt(props.boxes(), b().id, at);
+      const target = targetAt(props.boxes(), b().id, at, DOT_HIT);
       linkDraft.set({ layer: layer(), from: b().id, at, target, ask: linkAsk(props.layer, b().id, target) });
     },
     end: () => {
       const l = linkDraft();
       linkDraft.set(null);
       if (l?.ask && 'edit' in l.ask) void editTsx({ layer: layer(), edit: l.ask.edit });
-      else if (l && !l.target) openFind({ layer: layer(), at: l.at, from: l.from, taking: null });
+      else if (l && !l.target) openFind({ layer: layer(), at: l.at, from: l.from, taking: [] });
     },
     cancel: () => linkDraft.set(null),
   });
@@ -721,6 +712,7 @@ function NodeBox(props: {
             class="rounded-(--radius-full)"
             style={{ width: DOT_HIT, height: DOT_HIT, cursor: 'crosshair' }}
             accessibilityLabel={tr('graph.link_from', { node: b().id })}
+            tooltip={<Hint>{outWords(b().out ?? null)}</Hint>}
             testID={`graph-link-from-${b().id}`}
           />
         </RightMenu>
@@ -731,7 +723,14 @@ function NodeBox(props: {
           const many = () => p().refs.length > 1;
           return (
             <>
-              <PortDot type={p().type} side="in" y={y()} tall={many() ? p().refs.length : 1} id={`graph-in-${b().id}-${p().name}`} />
+              <PortDot
+                type={p().type}
+                side="in"
+                y={y()}
+                tall={many() ? p().refs.length : 1}
+                id={`graph-in-${b().id}-${p().name}`}
+                hint={inWords(p().name, p().type)}
+              />
               <View
                 class="absolute flex-row items-center gap-(--space-2) px-(--space-3)"
                 style={{ left: 0, top: y() - ROW_H / 2, width: BOX_W, height: ROW_H, pointerEvents: 'none' }}
@@ -771,29 +770,3 @@ function NodeBox(props: {
 
 /** A node's state, said after its name; Draw and Output have none. */
 const stateWord = (s: Box['state']) => (s ? ` ${tr(`preview.tsx_state.${s}`)}` : '');
-
-/** A port: its colour and its shape both say its type (Path a circle, Vector a diamond, Pixel a square, Points a
- * pill), so a type reads without colour too. A port that takes a list is as tall as the wires it takes. */
-function PortDot(props: { type: PortType | null; side: 'in' | 'out'; y: number; id: string; tall?: number }) {
-  const bg = () => (props.type ? `bg-label-${TYPE_LABEL[props.type]}` : 'bg-muted-foreground');
-  const t = () => props.type;
-  const h = () => (props.tall && props.tall > 1 ? Math.min(ROW_H - 4, DOT + (props.tall - 1) * listStep(props.tall)) : t() === 'Points' ? DOT - 4 : DOT);
-  const w = () => (t() === 'Points' ? DOT + 4 : t() === 'Vector' ? DOT - 2 : DOT);
-  const round = () =>
-    t() === 'Path' || t() === 'Points' || (props.tall ?? 1) > 1 ? 'rounded-(--radius-full)' : t() === 'Pixel' ? 'rounded-(--radius-xs)' : '';
-  return (
-    <View
-      class={`absolute ${round()} ${bg()}`}
-      style={{
-        left: (props.side === 'in' ? 0 : BOX_W) - w() / 2,
-        top: props.y - h() / 2,
-        width: w(),
-        height: h(),
-        pointerEvents: 'none',
-        transform: t() === 'Vector' && (props.tall ?? 1) <= 1 ? [{ rotate: '45deg' }] : [],
-      }}
-      accessibilityLabel={props.type ?? ''}
-      testID={props.id}
-    />
-  );
-}

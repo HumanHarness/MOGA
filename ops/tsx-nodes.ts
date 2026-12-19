@@ -10,6 +10,7 @@ import {
   deleteNodes,
   editTop,
   linkNodes,
+  chainAfter,
   orderDrawn,
   renameNode,
   setDrawn,
@@ -122,7 +123,7 @@ function apply(layer: TsxEl, e: NodeEdit): Written {
     case 'unlink':
       return unlinkNodes(layer, e.from, e.to);
     case 'order':
-      return orderDrawn(layer, e.node, e.at);
+      return 'after' in e ? chainAfter(layer, e.node, e.after) : orderDrawn(layer, e.node, e.at);
     case 'drawn':
       return setDrawn(layer, e.node, e.drawn);
   }

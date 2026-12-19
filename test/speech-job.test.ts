@@ -158,7 +158,8 @@ test('the process runs below the Studio, and Windows may not throttle it to the 
   const r = spawnSync(process.execPath, [...priorityFlags(), '--input-type=module', '-e', read], { encoding: 'utf8' });
   const said = JSON.parse(r.stdout) as { failed: string | null; priority: number; control?: number; state?: number };
   assert.equal(said.failed, null, r.stderr);
-  assert.ok(said.priority > os.getPriority(), String(said.priority));
+  // below normal, or where this run already is when that is as low (a check started with `nice -n 10`)
+  assert.equal(said.priority, Math.max(os.getPriority(), os.constants.priority.PRIORITY_BELOW_NORMAL));
   if (process.platform === 'win32') assert.deepEqual([said.control, said.state], [1, 0]);
 });
 

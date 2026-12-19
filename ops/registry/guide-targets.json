@@ -575,7 +575,7 @@
         "title": "图层和轨道",
         "what": "搜索图层、重命名、新建。"
       },
-      "controls": ["timeline-search", "timeline-rename-*", "timeline-add"]
+      "controls": ["timeline-search", "timeline-name-*", "timeline-rename-*", "timeline-add"]
     },
     {
       "id": "timeline-time",
@@ -709,6 +709,20 @@
         "what": "语言、默认 Agent、系统通知、界面缩放，重新看新手引导。"
       },
       "controls": ["settings-lang", "settings-engine", "settings-notify", "settings-zoom", "settings-guide"]
+    },
+    {
+      "id": "shortcuts",
+      "panel": null,
+      "en": {
+        "title": "Shortcuts",
+        "what": "Change any shortcut, separately for track compositions, layer compositions and the node graph, or take the keys of DaVinci Resolve, Premiere Pro or After Effects."
+      },
+      "zh": {
+        "title": "快捷键",
+        "what": "改任意快捷键，轨道合成、图层合成和节点图各自一套，或者直接用达芬奇、Premiere、After Effects 的键位预设。"
+      },
+      "controls": ["keys-search", "keys-preset-*", "keys-reset-*", "key-reset-*", "key-taken-*"],
+      "keywords": ["快捷键预设", "键位", "keyboard", "hotkeys", "达芬奇", "DaVinci", "PR", "AE"]
     },
     {
       "id": "projects",
@@ -6007,6 +6021,30 @@
       "file": "studio/features/settings.tsx"
     },
     {
+      "id": "key-reset-*",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "IconButton",
+      "label": {
+        "en": "Reset %{action} to default",
+        "zh": "%{action} 恢复默认"
+      },
+      "file": "studio/features/settings.tsx",
+      "features": ["shortcuts"]
+    },
+    {
+      "id": "key-taken-*",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Text",
+      "label": {
+        "en": "In %{scope} this key does “%{action}”.",
+        "zh": "在%{scope}里，这个键用于「%{action}」。"
+      },
+      "file": "studio/features/settings.tsx",
+      "features": ["shortcuts"]
+    },
+    {
       "id": "key-value",
       "panel": null,
       "panels": ["market", "preview", "timeline"],
@@ -6041,6 +6079,38 @@
         "zh": "恢复原来的值"
       },
       "file": "studio/features/key-popover.tsx"
+    },
+    {
+      "id": "keys-preset-*",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Segmented",
+      "file": "studio/features/settings.tsx",
+      "features": ["shortcuts"]
+    },
+    {
+      "id": "keys-reset-*",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Button",
+      "label": {
+        "en": "Reset to preset",
+        "zh": "恢复为预设"
+      },
+      "file": "studio/features/settings.tsx",
+      "features": ["shortcuts"]
+    },
+    {
+      "id": "keys-search",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "TextField",
+      "label": {
+        "en": "Search shortcuts",
+        "zh": "搜索快捷键"
+      },
+      "file": "studio/features/settings.tsx",
+      "features": ["shortcuts"]
     },
     {
       "id": "kind-*",
@@ -7487,6 +7557,13 @@
       "panels": ["chat", "market", "preview", "timeline"],
       "kind": "Dialog",
       "file": "studio/features/palette.tsx"
+    },
+    {
+      "id": "palette-drill",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/palette-drill.tsx"
     },
     {
       "id": "palette-empty",
@@ -10058,6 +10135,13 @@
       "file": "studio/features/setup.tsx"
     },
     {
+      "id": "setup-editor",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Segmented",
+      "file": "studio/features/setup.tsx"
+    },
+    {
       "id": "setup-lang",
       "panel": null,
       "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
@@ -12599,6 +12683,12 @@
       "features": ["export-render"]
     },
     {
+      "id": "*-hint",
+      "panel": "graph",
+      "kind": "Hint",
+      "file": "studio/features/graph-ports.tsx"
+    },
+    {
       "id": "graph-add",
       "panel": "graph",
       "kind": "Button",
@@ -13044,7 +13134,7 @@
     {
       "id": "graph-link-from-*",
       "panel": "graph",
-      "kind": "View",
+      "kind": "Hint",
       "file": "studio/features/graph-view.tsx"
     },
     {
@@ -15437,8 +15527,8 @@
     {
       "id": "timeline-*-*",
       "panel": "timeline",
-      "kind": "Press",
-      "file": "studio/features/timeline-keys.tsx"
+      "kind": "View",
+      "file": "studio/features/timeline-grip.tsx"
     },
     {
       "id": "timeline-*-col-*",
@@ -15469,6 +15559,18 @@
     },
     {
       "id": "timeline-clip-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-panel.tsx"
+    },
+    {
+      "id": "timeline-clip-body-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-panel.tsx"
+    },
+    {
+      "id": "timeline-clip-head-*",
       "panel": "timeline",
       "kind": "View",
       "file": "studio/features/timeline-panel.tsx"
@@ -15728,7 +15830,18 @@
       "id": "timeline-name-*",
       "panel": "timeline",
       "kind": "Press",
-      "file": "studio/features/timeline-panel.tsx"
+      "label": {
+        "en": "Rename",
+        "zh": "重命名"
+      },
+      "file": "studio/features/timeline-panel.tsx",
+      "features": ["timeline-layers"]
+    },
+    {
+      "id": "timeline-new-track-line",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-new-track-line.tsx"
     },
     {
       "id": "timeline-next-cut",
@@ -15766,6 +15879,12 @@
         "zh": "父级：%{name}"
       },
       "file": "studio/features/timeline-depth.tsx"
+    },
+    {
+      "id": "timeline-picture-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-clip-face.tsx"
     },
     {
       "id": "timeline-playhead",
@@ -15932,6 +16051,12 @@
       "file": "studio/features/timeline-clip-marks.tsx"
     },
     {
+      "id": "timeline-track-foot-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-track-height.tsx"
+    },
+    {
       "id": "timeline-track-number-*",
       "panel": "timeline",
       "kind": "View",
@@ -15960,6 +16085,12 @@
       "panel": "timeline",
       "kind": "View",
       "file": "studio/features/timeline-units.tsx"
+    },
+    {
+      "id": "timeline-words-*",
+      "panel": "timeline",
+      "kind": "Text",
+      "file": "studio/features/timeline-clip-face.tsx"
     },
     {
       "id": "timeline-work-area",
