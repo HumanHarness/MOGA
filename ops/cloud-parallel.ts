@@ -30,23 +30,41 @@ export async function inParallel<T>(
   });
 }
 
-/** One permit per byte of a transfer budget: inParallel's for one list, gate's for transfers asked one by one. */
+/** One permit per byte of a transfer budget, for inParallel's list. */
 const permits = (budget: number) => Semaphore.makeUnsafe(budget);
 
 /** The same bound as inParallel's for transfers asked for one by one rather than as a list (live sync asks for each
  * file it lacks as it hears of it, ops/live-copy.ts fetch): `run(size, work)` waits until `budget` has room for size,
  * counted as at least budget / n() so that no more than n() run at once (one larger than the budget runs alone), then
  * runs work. Before, a copy joining a project started a download of every file at once (234 at once for a 485-file
- * project), each held whole in memory once its chunks were in. halted: the asker stopped while this waited its turn
- * (a live copy stopped: what it fetched would be thrown away), so work is not started and the turn goes to the next. */
+ * project), each held whole in memory once its chunks were in. Turns are taken in the order they were asked: one that
+ * does not fit yet holds back every one asked after it until it runs. Effect's semaphore lets a later, smaller one
+ * overtake it, so while several live copies kept fetching small files a large one could wait for ever. halted: the asker
+ * stopped while this waited its turn (a live copy stopped: what it fetched would be thrown away), so work is not
+ * started and the turn goes to the next. */
 export function gate(budget: number, n: () => number) {
-  const bytes = permits(budget);
-  return <A>(size: number, work: () => Promise<A>, halted?: () => boolean): Promise<A> =>
-    Effect.runPromise(
-      bytes.withPermits(Math.min(budget, Math.max(Math.ceil(budget / Math.max(1, n())), size)))(
-        Effect.tryPromise({ try: () => (halted?.() ? Promise.reject(new Error('stopped')) : work()), catch: (e) => e }),
-      ),
-    );
+  let free = budget;
+  const line: { need: number; go: () => void }[] = [];
+  /** Starts the waiters at the head of the line while they fit; the first that does not stops the line. */
+  const next = () => {
+    while (line.length && line[0]!.need <= free) {
+      const w = line.shift()!;
+      free -= w.need;
+      w.go();
+    }
+  };
+  return async <A>(size: number, work: () => Promise<A>, halted?: () => boolean): Promise<A> => {
+    const need = Math.min(budget, Math.max(Math.ceil(budget / Math.max(1, n())), size));
+    if (!line.length && need <= free) free -= need;
+    else await new Promise<void>((go) => line.push({ need, go }));
+    try {
+      if (halted?.()) throw new Error('stopped');
+      return await work();
+    } finally {
+      free += need;
+      next();
+    }
+  };
 }
 
 /** How many files a project opens with at once. Opening the 224-file sample (12.4 MB) took 7.7 s at 6, 4.6 s at 12,
