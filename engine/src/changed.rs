@@ -153,26 +153,22 @@ impl Fingerprint {
         if self.whole != before.whole || self.fps != before.fps || self.fps <= 0.0 {
             return Frames::All;
         }
-        let unique = |es: &[Element]| {
-            let mut ids: Vec<&str> = es.iter().map(|e| e.id.as_str()).collect();
-            ids.sort_unstable();
-            ids.windows(2).all(|w| w[0] != w[1])
-        };
-        if !unique(&self.elements) || !unique(&before.elements) {
+        // ids to places in each, looked up once an element (a scan for each took 67 ms for 5000 elements, BEAR-PC)
+        let (at_now, at_then) = (index(&self.elements), index(&before.elements));
+        if at_now.len() != self.elements.len() || at_then.len() != before.elements.len() {
             return Frames::All;
         }
-        let find = |es: &[Element], id: &str| es.iter().position(|e| e.id == id);
         // the elements in both, in the same order in both: else what is drawn over what may have changed anywhere
         let kept_now: Vec<&str> = self
             .elements
             .iter()
-            .filter(|e| find(&before.elements, &e.id).is_some())
+            .filter(|e| at_then.get(e.id.as_str()).copied().is_some())
             .map(|e| e.id.as_str())
             .collect();
         let kept_then: Vec<&str> = before
             .elements
             .iter()
-            .filter(|e| find(&self.elements, &e.id).is_some())
+            .filter(|e| at_now.get(e.id.as_str()).copied().is_some())
             .map(|e| e.id.as_str())
             .collect();
         if kept_now != kept_then {
@@ -182,7 +178,7 @@ impl Fingerprint {
         let mut now = vec![false; self.elements.len()];
         let mut then = vec![false; before.elements.len()];
         for (i, e) in self.elements.iter().enumerate() {
-            match find(&before.elements, &e.id) {
+            match at_then.get(e.id.as_str()).copied() {
                 Some(j) => {
                     let b = &before.elements[j];
                     if b.hash != e.hash || b.hidden != e.hidden {
@@ -194,7 +190,7 @@ impl Fingerprint {
             }
         }
         for (j, b) in before.elements.iter().enumerate() {
-            if find(&self.elements, &b.id).is_none() {
+            if at_now.get(b.id.as_str()).copied().is_none() {
                 then[j] = true;
             }
         }
@@ -214,7 +210,7 @@ impl Fingerprint {
                 if !now[i] && names(e) {
                     now[i] = true;
                     more = true;
-                    if let Some(j) = find(&before.elements, &e.id) {
+                    if let Some(j) = at_then.get(e.id.as_str()).copied() {
                         then[j] = true;
                     }
                 }
@@ -223,7 +219,7 @@ impl Fingerprint {
                 if !then[j] && names(b) {
                     then[j] = true;
                     more = true;
-                    if let Some(i) = find(&self.elements, &b.id) {
+                    if let Some(i) = at_now.get(b.id.as_str()).copied() {
                         now[i] = true;
                     }
                 }
@@ -245,9 +241,16 @@ impl Fingerprint {
             let Some((mut from, mut until)) = e.window else {
                 return Frames::All;
             };
-            let other = find(&self.elements, &e.id)
+            let other = at_now
+                .get(e.id.as_str())
+                .copied()
                 .map(|i| &self.elements[i])
-                .zip(find(&before.elements, &e.id).map(|j| &before.elements[j]));
+                .zip(
+                    at_then
+                        .get(e.id.as_str())
+                        .copied()
+                        .map(|j| &before.elements[j]),
+                );
             if let Some((a, b)) = other
                 && a.hash != b.hash
                 && a.hidden == b.hidden
@@ -277,6 +280,14 @@ impl Fingerprint {
         }
         Frames::Some(apart)
     }
+}
+
+/// Each element's place, by its id.
+fn index(es: &[Element]) -> std::collections::HashMap<&str, usize> {
+    es.iter()
+        .enumerate()
+        .map(|(i, e)| (e.id.as_str(), i))
+        .collect()
 }
 
 fn element(n: &Node, hidden: &[String]) -> Element {
