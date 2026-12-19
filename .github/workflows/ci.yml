@@ -435,7 +435,10 @@ jobs:
       # see the Studio's code
       - name: nsh check (Studio)
         working-directory: studio
-        run: nsh check
+        # it checks moga-native too, whose font crates need fontconfig
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libfontconfig1-dev pkg-config
+          nsh check
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6
