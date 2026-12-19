@@ -765,9 +765,10 @@ pub struct Stage {
     /// where playing has got to when the frame drawn is shown, before it is held to a frame's start: where the sound
     /// is then
     heard: f64,
-    /// the speaker's corrections when this play started, and when (logged when it stops: none while the card is the
-    /// clock)
-    play_corrections: Option<(u64, Instant)>,
+    /// the speaker's corrections when this play started (logged when it stops: none while the card is the clock)
+    play_corrections: Option<u64>,
+    /// how evenly this play's film frames reached the screen, logged when it stops
+    stats: crate::play_stats::PlayStats,
     /// the tunes taken (`tune`), numbered: a tune the loader answers after a newer one was set here is not drawn
     tunes: u64,
     /// the values tuned set in the composition drawn, in place (`Comp::tune`), with what each replaced
@@ -1325,18 +1326,24 @@ impl GpuRenderer for Stage {
                 self.playback.playing(),
                 self.behind || self.slowed,
             );
-            // how often the sound had to be moved to the picture over a play (#2227)
-            match (self.playback.playing(), self.play_corrections) {
-                (true, None) => self.play_corrections = Some((speaker.corrections(), rendered)),
-                (false, Some((from, since))) => {
-                    log::info!(
-                        "stage sound: {} corrections over {:.1} s played",
-                        speaker.corrections() - from,
-                        since.elapsed().as_secs_f64()
-                    );
-                    self.play_corrections = None;
-                }
-                _ => {}
+            if self.playback.playing() && self.play_corrections.is_none() {
+                self.play_corrections = Some(speaker.corrections());
+            }
+        }
+        // a play stopped: how evenly its frames reached the screen, and how often the sound had to be moved to the
+        // picture (#2226, #2227)
+        if !self.playback.playing() {
+            let fps = self
+                .shown
+                .as_ref()
+                .map_or(30.0, |s| s.rate.num as f64 / s.rate.den.max(1) as f64);
+            let moved = self
+                .play_corrections
+                .take()
+                .zip(self.speaker.as_ref())
+                .map(|(from, s)| s.corrections() - from);
+            if let Some(line) = self.stats.stopped(fps, moved) {
+                log::info!("{line}");
             }
         }
         let (width, height, format) = (frame.width(), frame.height(), frame.format());
@@ -1418,6 +1425,7 @@ impl GpuRenderer for Stage {
                 }
                 return;
             }
+            self.stats.shown(film, shown_at);
             let mut time = json!({ "t": t, "viewpoint": self.seen_n });
             if !self.follow.is_empty()
                 && let Ok(Step::Done(boxes)) = session.answer(
