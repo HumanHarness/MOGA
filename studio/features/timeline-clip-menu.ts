@@ -4,7 +4,8 @@
 // off), open the composition it nests; its own sound off or on (set_layers muted), a video's sound split off onto an
 // audio clip under it, the video muted (separate_audio), and the frame a video in a TSX composition shows at the
 // playhead held for two seconds (freeze_frame, docs/decisions/media.md#freeze), and an effect or a voice changer put on
-// a TSX clip's sound (sound-menu.ts). One change, one undo each (issue 2168).
+// a TSX clip's sound (sound-menu.ts); in a track composition, the picked clips nested as a track composition
+// (precompose.ts nestClips, issue 2210). One change, one undo each (issue 2168).
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { RowClip } from '../../core/timeline-edit-rpc.ts';
@@ -24,6 +25,7 @@ import { deletePicked } from './delete-elements';
 import { labelOfClip } from './timeline-looks';
 import { layerName } from './labels';
 import { soundEntries as effectsOf } from './sound-menu';
+import { nestable, nestClips } from './precompose';
 
 function write(...[op, input, w = here()]: RowEdit<'freeze_frame' | 'set_layers' | 'separate_audio' | 'edit_elements'>) {
   const name = untracked(timelineComposition);
@@ -133,6 +135,13 @@ export function clipMenu(c: RowClip, locked: boolean, w = here()): MenuEntries {
           onSelect: () => write('set_layers', { elements: [c.element], off: true }, w),
           testID: `menu-clip-hide-${c.element}`,
         },
+    r?.layout === 'tracks' && {
+      label: tr('timeline.clip_nest'),
+      icon: 'layers-plus',
+      shortcut: keysFor('nest-clips'),
+      onSelect: () => void nestClips(nestable(c.element), w),
+      testID: `menu-clip-nest-${c.element}`,
+    },
     c.composition && {
       label: tr('timeline.clip_open'),
       icon: 'layers',

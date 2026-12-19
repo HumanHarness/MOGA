@@ -198,7 +198,24 @@ length, less a pad at each side. Without a level, the level is half way between 
 The answer gives the level used, the noise floor and the speech level, to raise or lower it.
 
 Existing operations kept: `set_param` (one value, one keyframe), `edit_elements` (batch and scripts, names),
-`nest_elements`, `patch_composition`. A migration turns `sequence: true` / `attach` into tracks
+`nest_elements`, `patch_composition`.
+
+<a id="nest-clips"></a>
+
+**Nesting clips** (issue 2210; `ops/registry/tsx-nest.ts` nestClips). On a track composition `nest_elements` takes
+clips (`<clip>` or `<track>/<clip>`), from one track or several, none on a locked track (I7), and moves them into a new
+track composition of the same size, frame rate and theme, as Resolve's compound clip and Premiere's nest. Each picked
+track becomes a track of the same id there, in the same order (the lowest picked one is its track 1), keeping `off`,
+`muted` and `label`; the clips keep their keyframes, and their times shift so it starts at the first of them. One clip
+of it, from the first start to the last end, takes their place on the highest picked track when that track is free
+over that stretch once they are gone, else on a new track right above it (answered as `tracks`). Why the highest:
+what was drawn over the picked clips (a logo, a caption on a higher track) stays over them; a new track on top of all
+would cover it. What it costs: a clip of an unpicked track between the lowest and the highest picked one, at the same
+time, was drawn between them and is now drawn under all of them. The answer adds `track`, the new clip's track. One
+change, one undo. An effect or node on the new clip applies to everything in it, as on any composition clip. The
+Studio offers it on a clip's right-click menu as 嵌套为轨道合成 (for the picked clips when the clip is among them, else
+the clip alone), and as the key action `nest-clips`, unbound in every preset (Premiere's Nest and Resolve's compound
+clip have no default key); the snack bar's 打开 opens the new composition. A migration turns `sequence: true` / `attach` into tracks
 ([document model](document-model.md#tracks)); `timeline_tracks` becomes `asset_uses` and a note's `track` becomes
 `asset`.
 

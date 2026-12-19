@@ -49,7 +49,8 @@
       "insert-gap": null,
       "ripple-trim-head": "q",
       "ripple-trim-tail": "w",
-      "paste-insert": "mod+shift+v"
+      "paste-insert": "mod+shift+v",
+      "nest-clips": null
     }
   }
 }
