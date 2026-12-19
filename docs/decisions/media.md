@@ -266,7 +266,11 @@ last shown before the latest edit, or of another view size, make room for new on
 aside in the ledger once it knows a frame's size (`Ledger::set_aside`): the frame it waits on first, the one it shows,
 and the two the last draws hold beside that one (`HELD_BY_DRAWS`, the largest part held past the budget on 16 tracks of
 4K). Setting aside three, without the one shown, left every reader holding a frame it had no room for: the frame it
-waits on went past the budget each time (`formal/play-ledger`, NoShown; 2–5 % past 1 GiB on 16 tracks of 4K).
+waits on went past the budget each time (`formal/play-ledger`, NoShown). That was not what took 16 tracks of 4K 2–5 %
+past 1 GiB, though: four or five frames set aside peaked the same. A frame still decoding as a looping play went round
+came back after `Reader::enter` let the rest of that run go, and stayed held, far past the clock, until the clock got
+there: 11 such frames at the peak (about 130 MiB). `Reader::live` now lets go of any frame held past what it reads
+from there (`FORWARD` past the clock or the decoder's run), and the peak stayed at 878–957 MiB in eight runs (BEAR-PC).
 The frame it waits on goes there, and
 every other frame, a coming cut's included, waits for room beside every reader's. Letting each reader take that
 frame, and a cut's pinned frames, past a full budget instead took 16 readers of 4K 4–30 % past it, more the slower
