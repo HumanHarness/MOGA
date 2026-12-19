@@ -19,6 +19,7 @@
 
 use super::{Backend, Decoder, Error, Layout, Picture, Surface, Timing, YuvMatrix, err, timing_of};
 use crate::colour::Source;
+use crate::yuv::Chroma;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::AnyObject;
 use objc2_av_foundation::{
@@ -285,7 +286,7 @@ fn open(path: &Path, interpretation: Option<Source>) -> Result<Option<Clip>, Err
     if timing.times.is_empty() {
         return Err(err(format!("{} has no video frames", path.display())));
     }
-    let (colour, matrix, cosited) = tags(&track);
+    let (colour, matrix, chroma) = tags(&track);
     let colour = interpretation.unwrap_or(colour);
     // camera Log is read as its planes, which the renderer reads as code values, never as BGRA AVFoundation converted:
     // a Log clip with no matrix tag is in BT.709's, as cameras record
@@ -310,7 +311,7 @@ fn open(path: &Path, interpretation: Option<Source>) -> Result<Option<Clip>, Err
         timing,
         turn,
         matrix,
-        cosited,
+        chroma,
         colour,
         lit: colour.transfer != crate::colour::Transfer::Pq || colour.peak > 0,
         request,
@@ -322,9 +323,10 @@ fn open(path: &Path, interpretation: Option<Source>) -> Result<Option<Clip>, Err
 /// The clip's colour from its format description's tags (Core Video's names turned into ffmpeg's, read as the ffmpeg
 /// backend reads them), and the matrix its Y′CbCr is in ([`matrix_named`]). A ProRes clip's format description often
 /// carries no tags while each frame's header does, and ffmpeg reads them there: its matrix is then the first frame's
-/// (`Matrix::OfFrame`), which the decoder takes from that header. Last, whether its chroma is sited on a row's first
-/// pixel ("left", as ffmpeg reads it from the tags; untagged H.264 and HEVC are, as their standards default).
-fn tags(track: &AVAssetTrack) -> (Source, Matrix, bool) {
+/// (`Matrix::OfFrame`), which the decoder takes from that header. Last, how its chroma is spread: as
+/// the ffmpeg backend's conversion to RGB spreads it, sited as the tags say (untagged H.264 and HEVC on a row's first
+/// pixel, as their standards default; any other codec's between the pixels it stands for).
+fn tags(track: &AVAssetTrack) -> (Source, Matrix, Chroma) {
     let descriptions = unsafe { track.formatDescriptions() };
     let first = descriptions.firstObject();
     // a CMFormatDescription is a Core Foundation object, held in the array as one
@@ -369,11 +371,17 @@ fn tags(track: &AVAssetTrack) -> (Source, Matrix, bool) {
         data(unsafe { kCMFormatDescriptionExtension_MasteringDisplayColorVolume })
             .and_then(|d| mastering_peak(&d)),
     );
-    let cosited = match tag(unsafe { kCMFormatDescriptionExtension_ChromaLocationTopField }) {
-        Some(at) => matches!(at.as_str(), "Left" | "TopLeft"),
-        None => matches!(&codec.to_be_bytes(), b"avc1" | b"avc3" | b"hvc1" | b"hev1"),
+    let chroma = match tag(unsafe { kCMFormatDescriptionExtension_ChromaLocationTopField }) {
+        Some(at) => Chroma::Bicubic {
+            left: matches!(at.as_str(), "Left" | "TopLeft"),
+            top: matches!(at.as_str(), "Top" | "TopLeft"),
+        },
+        None => Chroma::Bicubic {
+            left: matches!(&codec.to_be_bytes(), b"avc1" | b"avc3" | b"hvc1" | b"hev1"),
+            top: false,
+        },
     };
-    (colour, matrix, cosited)
+    (colour, matrix, chroma)
 }
 
 /// The matrix a Core Video name stands for: as tagged ("YCbCrMatrix#5" is a code Core Video has no name for, as
@@ -532,8 +540,8 @@ struct Clip {
     turn: u8,
     /// the matrix its Y′CbCr is in
     matrix: Matrix,
-    /// whether its chroma is sited on a row's first pixel
-    cosited: bool,
+    /// how its chroma is spread over the pixels, sited as its tags say
+    chroma: Chroma,
     /// its colour from its tags: sRGB is drawn from 8 bits as before (NV12 or RGBA), anything else (HDR, wide gamut)
     /// from 16, its values as the clip encodes them, as the ffmpeg backend sends it
     colour: Source,
@@ -762,10 +770,7 @@ impl Decoder for Clip {
                     matrix,
                     sixteen,
                     full_range,
-                    chroma: crate::yuv::Chroma::Held {
-                        cosited: self.cosited,
-                        filtered: sixteen || !srgb,
-                    },
+                    chroma: self.chroma,
                     codes: false,
                 },
             );
@@ -917,7 +922,8 @@ mod tests {
     }
 
     /// Each clip's frames, from AVFoundation and from ffmpeg, are the same pictures: NV12 to the byte (the same planes,
-    /// the same matrix), anything else within ffmpeg's own rounding (45 dB and more on the test pattern's sharp edges).
+    /// the same matrix), anything else within ffmpeg's own rounding (40 dB and more on the test pattern's sharp edges).
+    /// ProRes is Y′CbCr planes on ffmpeg's side (`media::craft`), compared as the RGB the engine turns them into.
     /// Before, AVFoundation turned every frame into RGB its own way: the untagged clip was 23 dB from ffmpeg's.
     #[test]
     fn frames_are_ffmpegs_whatever_the_clip_is_tagged() {
@@ -986,12 +992,29 @@ mod tests {
             for i in [0, 5] {
                 let (a, f) = (avf.frame(i).unwrap(), ff.frame(i).unwrap());
                 assert_eq!(a.layout, *layout, "{name} frame {i}");
-                assert_eq!(a.layout, f.layout, "{name} frame {i}");
+                let prores = match f.layout {
+                    Layout::Yuv(p) if name == "prores.mov" => Some(p),
+                    _ => {
+                        assert_eq!(a.layout, f.layout, "{name} frame {i}");
+                        None
+                    }
+                };
+                let size = (f.width as usize, f.height as usize);
                 let (a, f) = (a.packed(), f.packed());
                 if let Layout::Nv12(_) = layout {
                     assert!(a == f, "{name} frame {i}: NV12 planes differ");
                     continue;
                 }
+                let f: Vec<u8> = match prores {
+                    Some(p) => crate::yuv::rgba16(p, size, &f)
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|v| (f64::from(u16::from_le_bytes(*v)) / 257.0).round() as u8)
+                        .collect(),
+                    None => f.into_owned(),
+                };
+                assert_eq!(a.len(), f.len(), "{name} frame {i}");
                 let se: f64 = a
                     .iter()
                     .zip(f.iter())
