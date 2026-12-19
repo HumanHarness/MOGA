@@ -402,6 +402,15 @@ test('built-in Chat and external MCP read sync_state, redacted, and it never say
   assert.deepEqual(syncOverview(status({ ...live, pending: ['moga.json'] })).pending, ['moga.json']);
   assert.equal(syncOverview(status({ ...live, pending: ['moga.json'] })).state, 'pending');
   assert.equal(syncOverview(status(live)).state, 'synced');
+  // media held for the project's key (an end-to-end encrypted project, this device without it): not something that goes
+  // by itself, so it says so and what unlocks it, before pending
+  const locked = syncOverview(status({ ...live, pending: ['media/a.mp4', 'moga.json'], locked: ['media/a.mp4'] }));
+  assert.equal(locked.state, 'locked');
+  assert.deepEqual(locked.locked, ['media/a.mp4']);
+  assert.deepEqual(locked.pending, ['moga.json'], 'a locked file is said once, as locked');
+  assert.match(locked.next, /e2ee_unlock/);
+  assert.equal(syncOverview(status({ ...live, unconfirmed: ['moga.json'], locked: ['media/a.mp4'] })).state, 'locked');
+  assert.deepEqual(syncOverview(status(live)).locked, []);
   const odd = syncOverview(status({ ...live, state: 'error', error: 'odd', pending: ['moga.json'] }));
   assert.equal(odd.error, 'other');
   assert.match(odd.next, /cloud panel/, 'an error with no code: the person reads what stopped it in the cloud panel');

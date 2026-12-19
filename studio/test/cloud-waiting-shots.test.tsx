@@ -1,6 +1,6 @@
 // The rail's cloud and its panel while the room has not confirmed this copy's changes (#2051), light and dark, 简体中文,
-// from a set status (no server): a change sent with no answer yet (待确认), files saved here and not sent (待上传), and
-// offline with both. Never 已同步 until the room has every change. And the room's refusal, worded with the next step,
+// from a set status (no server): a change sent with no answer yet (待确认), files saved here and not sent (待上传),
+// offline with both, and media waiting for an encrypted project's key (待解锁). Never 已同步 until the room has every change. And the room's refusal, worded with the next step,
 // with the files it left here named.
 // nsh test --target web test/cloud-waiting-shots.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -13,8 +13,10 @@ const states = {
   access: { ...live, state: 'error', error: 'this project is not yours', code: 'sync/access_ended' },
   refused: { ...live, state: 'error', error: 'this project is not yours', code: 'sync/access_ended', pending: ['compositions/intro.tsx'] },
   offline: { ...live, state: 'offline', unconfirmed: ['compositions/intro.tsx'], pending: ['compositions/outro.tsx', 'TASTE.md'] },
+  // an end-to-end encrypted project's media, with no key on this device: it waits for the key, not 待上传
+  locked: { ...live, pending: ['media/launch.mp4', 'TASTE.md'], locked: ['media/launch.mp4'] },
 };
-const words = { unconfirmed: '待确认', pending: '待上传', access: '出错', refused: '出错', offline: '离线' };
+const words = { unconfirmed: '待确认', pending: '待上传', access: '出错', refused: '出错', offline: '离线', locked: '待解锁' };
 
 for (const [name, liveSync] of Object.entries(states) as [keyof typeof states, object][])
   for (const colorScheme of ['light', 'dark'] as const)
@@ -37,7 +39,8 @@ for (const [name, liveSync] of Object.entries(states) as [keyof typeof states, o
       await app.waitFor('id:cloud-panel', { timeout: 5000 });
       await app.wait(1200);
       await app.screenshot(`../out/pr/cloud-${name}-${colorScheme}.png`);
-      if (name === 'offline' || name === 'refused') expect(app.shows('id:cloud-waiting')).toBe(true);
+      if (name === 'offline' || name === 'refused' || name === 'locked') expect(app.shows('id:cloud-waiting')).toBe(true);
+      if (name === 'locked') expect(app.shows('text:等待加密密钥')).toBe(true);
       // the room's refusal in the person's language, with what to do next, never its English
       if (name === 'access') expect(app.texts().some((t) => t.includes('not yours'))).toBe(false);
     }, 60000);

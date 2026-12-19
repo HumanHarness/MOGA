@@ -1461,6 +1461,16 @@ cloud.rail_pending:
   de: "Upload\nfolgt"
   fr: "À\nenvoyer"
   pt: "A\nenviar"
+cloud.rail_locked:
+  en: "Key\nneeded"
+  zh: '待解锁'
+  zh-Hant: '待解鎖'
+  ja: "鍵\n待ち"
+  ko: "키\n필요"
+  es: "Falta\nla clave"
+  de: "Schlüssel\nfehlt"
+  fr: "Clé\nrequise"
+  pt: "Falta\na chave"
 cloud.rail_unconfirmed:
   en: 'Confirming'
   zh: '待确认'
@@ -1491,6 +1501,26 @@ cloud.pending_body:
   de: 'Auf diesem Gerät gespeichert, geht als Nächstes in die Cloud (%{n}): %{files}'
   fr: 'Enregistré sur cet appareil et envoyé au cloud ensuite (%{n}) : %{files}'
   pt: 'Salvo neste dispositivo e enviado à nuvem em seguida (%{n}): %{files}'
+cloud.locked_title:
+  en: 'Waiting for the encryption key'
+  zh: '等待加密密钥'
+  zh-Hant: '等待加密金鑰'
+  ja: '暗号鍵を待っています'
+  ko: '암호화 키를 기다리는 중'
+  es: 'Esperando la clave de cifrado'
+  de: 'Wartet auf den Schlüssel'
+  fr: 'En attente de la clé de chiffrement'
+  pt: 'Aguardando a chave de criptografia'
+cloud.locked_body:
+  en: 'This project is end-to-end encrypted. Saved on this device and sent to the cloud once this device is unlocked with your recovery key (%{n}): %{files}'
+  zh: '这个工程是端到端加密的。已保存在本机，用恢复密钥解锁这台设备后会上传到云端（%{n} 个）：%{files}'
+  zh-Hant: '這個專案是端對端加密的。已儲存在本機，用復原金鑰解鎖這台裝置後會上傳到雲端（%{n} 個）：%{files}'
+  ja: 'このプロジェクトはエンドツーエンドで暗号化されています。この端末に保存済みで、復元キーでこの端末のロックを解除するとクラウドへ送られます（%{n} 件）：%{files}'
+  ko: '이 프로젝트는 종단 간 암호화되어 있습니다. 이 기기에 저장되어 있으며, 복구 키로 이 기기의 잠금을 해제하면 클라우드로 올라갑니다(%{n}개): %{files}'
+  es: 'Este proyecto tiene cifrado de extremo a extremo. Guardado en este dispositivo y se envía a la nube cuando lo desbloquees con tu clave de recuperación (%{n}): %{files}'
+  de: 'Dieses Projekt ist Ende-zu-Ende-verschlüsselt. Auf diesem Gerät gespeichert, geht in die Cloud, sobald du dieses Gerät mit deinem Wiederherstellungsschlüssel entsperrst (%{n}): %{files}'
+  fr: 'Ce projet est chiffré de bout en bout. Enregistré sur cet appareil et envoyé au cloud dès que vous le déverrouillez avec votre clé de récupération (%{n}) : %{files}'
+  pt: 'Este projeto tem criptografia de ponta a ponta. Salvo neste dispositivo e enviado à nuvem quando você o desbloquear com sua chave de recuperação (%{n}): %{files}'
 cloud.unconfirmed_title:
   en: 'Sent, waiting for the cloud'
   zh: '已发出，等待云端确认'

@@ -107,6 +107,8 @@ export type LiveSyncStatus = {
   pending?: string[];
   /** files of the change sent with no answer from the room yet */
   unconfirmed?: string[];
+  /** media changed here in an end-to-end encrypted project, waiting unsent for this device to hold its key */
+  locked?: string[];
   uploading?: { file: string; done: number; total: number };
   incoming?: Record<string, { done: number; total: number; name?: string }>;
   fetching?: Record<string, { done: number; total: number }>;

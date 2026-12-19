@@ -10,8 +10,10 @@ import { isErrorCode, type ErrorCode } from '../core/error-code.ts';
  * local (never in the cloud), signed-out, conflict (two auto-sync saves met), deleted (its cloud project), elsewhere
  * (this process does not sync it: the app or `moga serve` does while it has it open), error, read-only, offline,
  * paused (offline long enough that it stopped asking: the person reconnects), joining, moving (media up or down),
- * full (the cloud space), held (a file here is not whole), unconfirmed (a change sent, its answer not heard yet),
- * pending (saved here, not sent yet), synced (the room has every change made here). */
+ * full (the cloud space), held (a file here is not whole), locked (media of an end-to-end encrypted project waiting for
+ * this device to hold its key: it goes by itself only once the person unlocks it, so it comes before what does),
+ * unconfirmed (a change sent, its answer not heard yet), pending (saved here, not sent yet), synced (the room has every
+ * change made here). */
 export type SyncWord =
   | 'local'
   | 'signed-out'
@@ -26,6 +28,7 @@ export type SyncWord =
   | 'moving'
   | 'full'
   | 'held'
+  | 'locked'
   | 'unconfirmed'
   | 'pending'
   | 'synced';
@@ -35,8 +38,10 @@ export type SyncOverview = {
   signedIn: boolean;
   /** the project is in the cloud and its copies are kept one (live sync) */
   live: boolean;
-  /** files saved here and not sent yet */
+  /** files saved here and not sent yet (not those under locked) */
   pending: string[];
+  /** media files saved here that wait, unsent, for this device to hold the project's end-to-end encryption key */
+  locked: string[];
   /** files of a change sent whose answer this copy has not heard: whether it landed is known once the room answers */
   unconfirmed: string[];
   /** files not sent because they are not whole here, and why (parse: it does not parse; empty: it was emptied) */
@@ -77,6 +82,8 @@ const NEXT: Record<SyncWord, string> = {
   moving: 'Media on its way; nothing to do.',
   full: 'The cloud space is full: the file stays here until space is freed or the plan grows.',
   held: 'A file here is not whole, so it is not sent: write it whole again, or undo to the version before.',
+  locked:
+    'The project is end-to-end encrypted and this device has no key to it: its new media stays saved here, unsent, until the person unlocks this device with their recovery key (e2ee_unlock); then it goes by itself.',
   unconfirmed: 'Sent; waiting for the room to confirm. Nothing to do: it is never sent twice.',
   pending: 'Saved here; sent as soon as it can be. Nothing to do.',
   synced: 'The room has every change made here.',
@@ -108,6 +115,7 @@ function wordOf(s: CloudSyncStatus, l: On | null): SyncWord {
   if (l.state === 'connecting' || l.joining) return 'joining';
   if (l.full) return 'full';
   if (l.held?.length) return 'held';
+  if (l.locked?.length) return 'locked';
   if (l.unconfirmed?.length) return 'unconfirmed';
   if (l.pending?.length) return 'pending';
   return 'synced';
@@ -121,11 +129,13 @@ export function syncOverview(s: CloudSyncStatus): SyncOverview {
   const state = deleted ? 'deleted' : wordOf(s, l);
   const error = l?.state === 'error' ? (isErrorCode(l.code) ? l.code : 'other') : undefined;
   const unsaved = s.local?.state === 'unsaved' ? (s.local.files ?? []) : undefined;
+  const locked = l?.locked ?? [];
   return {
     state,
     signedIn: s.signedIn,
     live: !!l,
-    pending: l?.pending ?? [],
+    pending: (l?.pending ?? []).filter((f) => !locked.includes(f)),
+    locked,
     unconfirmed: l?.unconfirmed ?? [],
     held: (l?.held ?? []).map((file) => ({ file, why: l?.heldWhy?.[file] ?? 'parse' })),
     moving: { up: l?.uploading ? [l.uploading.file] : [], down: [...new Set([...Object.keys(l?.incoming ?? {}), ...Object.keys(l?.fetching ?? {})])] },

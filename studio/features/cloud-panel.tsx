@@ -79,6 +79,9 @@ function word(s: SyncStatus | null): Word {
   if (l.full || waiting().some((w) => w.only?.why === 'over-quota')) return { label: tr('cloud.rail_full'), icon: 'cloud-alert', warn: true };
   // a file on this copy that is not whole is not sent: the rail says so, its tooltip which and why (lastLine)
   if (l.held?.length) return { label: tr('cloud.rail_held'), icon: 'cloud-alert', warn: true };
+  // media of an end-to-end encrypted project waits for this device to hold its key: it goes only once unlocked, so it
+  // is said before what goes by itself (ops/sync-state.ts locked)
+  if (l.locked?.length) return { label: tr('cloud.rail_locked'), icon: 'lock', warn: true };
   // synced only once the room has every change made here (#2051, formal/sync/Status.tla): one sent and not answered
   // yet, or one saved here and not sent yet, says so
   if (l.unconfirmed?.length) return { label: tr('cloud.rail_unconfirmed'), icon: 'cloud', wait: true };
@@ -494,13 +497,16 @@ const atLimit = () => {
   return !!sp && !sp.org && sp.max != null && (sp.counted ?? 0) >= sp.max;
 };
 
-/** What of this copy's changes the room has not confirmed: sent with no answer yet, then saved here and not sent. */
+/** What of this copy's changes the room has not confirmed: waiting for the project's key, sent with no answer yet, then
+ * saved here and not sent (a file waiting for the key is said only there). */
 function waitingLines(x: Exclude<LiveStatus, { state: 'off' }>): string[] {
   const u = x.unconfirmed ?? [];
-  const p = x.pending ?? [];
+  const k = x.locked ?? [];
   // refused: they stay here and go nowhere until the person can sync again
-  if (x.state === 'error') return p.length ? [tr('cloud.refused_body', { n: p.length, files: named(p) })] : [];
+  if (x.state === 'error') return x.pending?.length ? [tr('cloud.refused_body', { n: x.pending.length, files: named(x.pending) })] : [];
+  const p = (x.pending ?? []).filter((f) => !k.includes(f));
   return [
+    ...(k.length ? [tr('cloud.locked_body', { n: k.length, files: named(k) })] : []),
     ...(u.length ? [tr('cloud.unconfirmed_body', { n: u.length, files: named(u) })] : []),
     ...(p.length ? [tr('cloud.pending_body', { n: p.length, files: named(p) })] : []),
   ];
@@ -520,6 +526,7 @@ function LivePanel() {
     if (x.state === 'connecting' || x.joining) return { icon: 'cloud', title: tr('cloud.status_syncing'), body: tr('cloud.joining_body') };
     if (x.full) return { icon: 'cloud-alert', title: tr('cloud.status_full'), body: tr('cloud.full_body'), tone: 'bad' };
     if (x.read) return { icon: 'eye', title: tr('cloud.read_title'), body: readReason() };
+    if (x.locked?.length) return { icon: 'lock', title: tr('cloud.locked_title'), body: waitingLines(x)[0]!, said: 1 };
     if (x.unconfirmed?.length) return { icon: 'cloud', title: tr('cloud.unconfirmed_title'), body: waitingLines(x)[0]!, said: 1 };
     if (x.pending?.length) return { icon: 'cloud-upload', title: tr('cloud.pending_title'), body: waitingLines(x)[0]!, said: 1 };
     return { icon: 'cloud-check', title: tr('cloud.live_title'), body: tr('cloud.live_body'), tone: 'good' };
@@ -538,7 +545,7 @@ function LivePanel() {
     ].join('\n');
   });
   // what of this copy's changes waits and the head does not say: all of it offline, joining or refused (the files stay
-  // here), the pending files under a head that says the unconfirmed ones
+  // here), the unconfirmed and pending files under a head that says the locked ones, the pending under the unconfirmed
   const rest = () => waitingLines(l()).slice(head().said ?? 0);
   return (
     <View class="gap-(--space-4)">
