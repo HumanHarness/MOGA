@@ -152,8 +152,8 @@ export class RoomCore {
 
   /** A copy said something; answers what to send and to whom ('all', or a copy's id). `who` is who the copy signed in as at
    * hello (the Durable Object keeps it with the socket, so it outlives the room's sleep). `copy` is the copy's name: its socket's
-   * on hello, then the `you` the hello's answer said (its id when it gave one; kept with the socket too). `online`: whether a
-   * device is here (a signed-in hello's counts too); without it the leases stay as they are, as every holder would look away. */
+   * on hello, then the `you` the hello's answer said (its id when it gave one; kept with the socket too). `online`: whether a device
+   * is here (a signed-in hello's too); without it no sweep follows, but a hello or ask message judges leases as if none were. */
   receive(copy: string, who: Who | null, m: ToRoom, online?: (device: string) => boolean, peer: Peer = {}): Promise<Out[]> {
     // one message at a time, start to end. A Durable Object takes the next message while one waits on anything but its own storage
     // (D1, another object): a change that waited there for its media's chunks to be counted would get its revision after one that
