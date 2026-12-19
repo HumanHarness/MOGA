@@ -126,6 +126,7 @@ test/events.test.ts
 test/exchange.test.ts
 test/explicit-layers.test.ts
 test/export-rpc.test.ts
+test/export-sound-monkey.test.ts
 test/export-sound.test.ts
 test/feature-review.test.ts
 test/feedback-carry.test.ts

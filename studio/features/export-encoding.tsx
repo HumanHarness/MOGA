@@ -11,10 +11,11 @@ import { Picker } from '../ui/select';
 import { Switch } from '../ui/switch';
 import { Segmented } from '../ui/tabs';
 import { AUDIO_CODECS_OF, type AudioCodec } from '../../core/sound-formats.ts';
+import { AUDIO_KBPS, encodeSound, soundForCodec, soundPicked, type VideoCodec } from './export-choice.ts';
 
 export const quality = scoped<'final' | 'draft'>('final');
 
-type Codec = 'h264' | 'h265' | 'vp9' | 'prores';
+type Codec = VideoCodec;
 type Preset = NonNullable<NonNullable<RpcInput<'render'>['encode']>['preset']>;
 const PRESETS: Preset[] = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'];
 /** The file a video is written as: MP4 (H.264 or H.265), WebM (VP9) or ProRes .mov; the last two keep transparency. */
@@ -28,8 +29,7 @@ export const pickFormat = (f: Format) => {
   if (f === 'mp4') transparent.set(false);
   const codec = f === 'mp4' && enc().codec === 'h265' ? 'h265' : FORMAT_CODEC[f];
   // each file carries its own sound: a WebM's is Opus, an MP4's AAC
-  const sound = AUDIO_CODECS_OF[codec].includes(enc().sound) ? enc().sound : AUDIO_CODECS_OF[codec][0]!;
-  setEnc({ codec, sound, audio: nearest(KBPS[sound] ?? [], enc().audio) });
+  setEnc({ codec, ...soundForCodec(codec, enc().sound, enc().audio) });
 };
 export const pickTransparent = (on: boolean) => {
   transparent.set(on);
@@ -40,10 +40,6 @@ const DEFAULTS: Record<'final' | 'draft', Enc> = {
   final: { codec: 'h264', rate: 'crf', crf: 18, mbps: 8, preset: 'veryfast', keyframe: 2, sound: 'aac', audio: 192 },
   draft: { codec: 'h264', rate: 'crf', crf: 26, mbps: 3, preset: 'ultrafast', keyframe: 2, sound: 'aac', audio: 128 },
 };
-/** The bitrates offered for each lossy sound codec (kbps): AAC's usual steps, and Opus's, which sounds as good lower. */
-const KBPS: Partial<Record<AudioCodec, number[]>> = { aac: [96, 128, 160, 192, 256, 320], opus: [64, 96, 128, 160, 192, 256] };
-/** The step in `steps` nearest `kbps`. */
-const nearest = (steps: number[], kbps: number) => steps.reduce((a, b) => (Math.abs(b - kbps) < Math.abs(a - kbps) ? b : a), steps[0] ?? kbps);
 const SOUND_NAME: Record<AudioCodec, string> = { aac: 'AAC', opus: 'Opus', pcm: 'PCM', none: '' };
 export const enc = scoped<Enc>({ ...DEFAULTS.final });
 export const advanced = scoped(false);
@@ -53,8 +49,7 @@ const setEnc = (p: Partial<Enc>) => enc.update((e) => ({ ...e, ...p }));
 export const pickQuality = (q: 'final' | 'draft') => {
   quality.set(q);
   const codec = format() === 'mp4' ? DEFAULTS[q].codec : FORMAT_CODEC[format()];
-  const sound = AUDIO_CODECS_OF[codec][0]!;
-  enc.set({ ...DEFAULTS[q], codec, sound, audio: nearest(KBPS[sound] ?? [], DEFAULTS[q].audio) });
+  enc.set({ ...DEFAULTS[q], codec, ...soundPicked(AUDIO_CODECS_OF[codec][0]!, DEFAULTS[q].audio) });
   typed.set({ crf: String(DEFAULTS[q].crf), mbps: String(DEFAULTS[q].mbps), keyframe: String(DEFAULTS[q].keyframe) });
 };
 const numberIn = (t: string, lo: number, hi: number) => {
@@ -72,9 +67,7 @@ export const encodeInput = () => {
     ...(e.codec === 'prores' ? {} : e.rate === 'crf' ? { crf: e.crf } : { bitrate: Math.round(e.mbps * 1000) }),
     preset: e.preset,
     keyframe: e.keyframe,
-    audioCodec: e.sound,
-    // PCM has no bitrate, and no sound none
-    ...(KBPS[e.sound] ? { audio: e.audio } : {}),
+    ...encodeSound(e.sound, e.audio),
   };
 };
 /** The sound in a few words: 音频 AAC 192 kbps, PCM 24 位, 无声音. */
@@ -207,7 +200,7 @@ export function Advanced(props: { label: string; note: string }) {
         <Text class={props.label}>{tr('export.audio_codec')}</Text>
         <Segmented
           value={enc().sound}
-          onChange={(a) => setEnc({ sound: a, audio: nearest(KBPS[a] ?? [], enc().audio) })}
+          onChange={(a) => setEnc(soundPicked(a, enc().audio))}
           items={AUDIO_CODECS_OF[enc().codec].map((a) => ({
             value: a,
             label: a === 'none' ? tr('export.audio_off') : a === 'pcm' ? 'PCM 24-bit' : SOUND_NAME[a],
@@ -216,13 +209,13 @@ export function Advanced(props: { label: string; note: string }) {
         />
         <Text class={props.note}>{tr(`export.audio_${enc().sound}_note`)}</Text>
       </View>
-      <If when={KBPS[enc().sound]}>
+      <If when={AUDIO_KBPS[enc().sound]}>
         <View class="gap-(--space-2)">
           <Text class={props.label}>{tr('export.audio')}</Text>
           <Segmented
             value={String(enc().audio)}
             onChange={(a) => setEnc({ audio: Number(a) })}
-            items={(KBPS[enc().sound] ?? []).map((a) => ({ value: String(a), label: String(a) }))}
+            items={(AUDIO_KBPS[enc().sound] ?? []).map((a) => ({ value: String(a), label: String(a) }))}
             testID="export-audio"
           />
         </View>

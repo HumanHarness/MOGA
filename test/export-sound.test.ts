@@ -67,6 +67,10 @@ test('a sound file is written in the format, rate and depth asked for, and a los
   assert.match(soundFileRefusal({ format: 'mp3', depth: 24 }) ?? '', /lossy/);
   assert.match(soundFileRefusal({ format: 'flac', kbps: 192 }) ?? '', /lossless/);
   assert.match(soundFileRefusal({ format: 'opus', rate: 44_100 }) ?? '', /48 kHz/);
+  // LAME would round 100 to 96 and cut 512 to 320 without a word
+  assert.match(soundFileRefusal({ format: 'mp3', kbps: 100 }) ?? '', /not 100/);
+  assert.match(soundFileRefusal({ format: 'mp3', kbps: 512 }) ?? '', /not 512/);
+  assert.equal(soundFileRefusal({ format: 'mp3', kbps: 224 }), undefined);
   assert.equal(soundFileRefusal({ format: 'm4a', kbps: 128, rate: 44_100 }), undefined);
   // each video's file carries its own sound
   assert.equal(audioCodecRefusal('pcm', 'prores'), undefined);
@@ -113,10 +117,9 @@ test('export_sound writes a TSX composition’s sound by itself in each format, 
 test('a render writes its sound as asked: none leaves it out', engine, async () => {
   const { dir, ctx } = project();
   const none = (await registry.run('render', { composition: 'film', to: 1, encode: { audioCodec: 'none' }, out: 'out/none.mp4' }, ctx)) as { out: string };
-  assert.deepEqual(
-    probe(path.join(dir, none.out)).streams.map((s) => s.codec_type),
-    ['video'],
-  );
+  // no sound track (VideoToolbox's files also carry a timecode track, a data stream)
+  const kinds = probe(path.join(dir, none.out)).streams.map((s) => s.codec_type);
+  assert.ok(kinds.includes('video') && !kinds.includes('audio'), kinds.join());
   const aac = (await registry.run('render', { composition: 'film', to: 1, encode: { audioCodec: 'aac', audio: 128 }, out: 'out/aac.mp4' }, ctx)) as {
     out: string;
   };

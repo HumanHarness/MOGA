@@ -5,39 +5,24 @@ import { Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { WEB } from '../api';
 import type { RpcInput } from '../../core/operation-rpc.ts';
-import { LOSSLESS_SOUND, SOUND_DEFAULTS, type SoundFormat } from '../../core/sound-formats.ts';
+import type { SoundFormat } from '../../core/sound-formats.ts';
+import { losslessSound, SOUND_KBPS, SOUND_START, soundFormatPicked, soundFormats, soundRateFixed, soundRequest, type SoundChoice } from './export-choice.ts';
 import { scoped } from '../scope';
 import { Segmented } from '../ui/tabs';
 
-const FORMATS: SoundFormat[] = WEB ? ['wav', 'm4a', 'opus'] : ['wav', 'flac', 'm4a', 'mp3', 'opus'];
+const FORMATS = soundFormats(WEB);
 const LABEL: Record<SoundFormat, string> = { wav: 'WAV', flac: 'FLAC', m4a: 'M4A', mp3: 'MP3', opus: 'Opus' };
-/** The bitrates offered for each lossy format (kbps). */
-const KBPS: Partial<Record<SoundFormat, number[]>> = {
-  m4a: [128, 192, 256, 320],
-  mp3: [128, 192, 256, 320],
-  opus: [64, 96, 128, 192],
-};
-type Sound = { format: SoundFormat; kbps: number; depth: 16 | 24; rate: 44_100 | 48_000 };
-const START: Sound = { format: 'wav', kbps: 192, depth: SOUND_DEFAULTS.depth, rate: SOUND_DEFAULTS.rate };
-export const sound = scoped<Sound>({ ...START });
-export const resetSound = () => sound.set({ ...START });
-const lossless = () => LOSSLESS_SOUND.includes(sound().format);
-const set = (p: Partial<Sound>) => sound.update((s) => ({ ...s, ...p }));
-const pickFormat = (format: SoundFormat) => set({ format, ...(KBPS[format] ? { kbps: SOUND_DEFAULTS.kbps[format as keyof typeof SOUND_DEFAULTS.kbps] } : {}) });
-/** Opus is always 48 kHz, and so is the web version's mix. */
-const rateFixed = () => WEB || sound().format === 'opus';
+export const sound = scoped<SoundChoice>({ ...SOUND_START });
+export const resetSound = () => sound.set({ ...SOUND_START });
+const lossless = () => losslessSound(sound());
+const set = (p: Partial<SoundChoice>) => sound.update((s) => ({ ...s, ...p }));
+const pickFormat = (format: SoundFormat) => sound.update((s) => soundFormatPicked(s, format));
+const rateFixed = () => soundRateFixed(sound(), WEB);
 
 /** The file's extension: its format. */
 export const soundExt = () => sound().format;
 /** What export_sound takes besides the composition, its part and out. */
-export const soundInput = (): Pick<RpcInput<'export_sound'>, 'format' | 'kbps' | 'depth' | 'rate'> => {
-  const s = sound();
-  return {
-    format: s.format,
-    ...(lossless() ? { depth: s.depth } : { kbps: s.kbps }),
-    ...(rateFixed() ? {} : { rate: s.rate }),
-  };
-};
+export const soundInput = (): Pick<RpcInput<'export_sound'>, 'format' | 'kbps' | 'depth' | 'rate'> => soundRequest(sound(), WEB);
 /** The file in a line: WAV · 24 位 · 48 kHz, MP3 · 192 kbps · 44.1 kHz. */
 export const soundLine = () => {
   const s = sound();
@@ -73,7 +58,7 @@ export function SoundOptions(props: { label: string; note: string; seconds: numb
           <Segmented
             value={String(sound().kbps)}
             onChange={(k) => set({ kbps: Number(k) })}
-            items={(KBPS[sound().format] ?? []).map((k) => ({ value: String(k), label: `${k} kbps` }))}
+            items={(SOUND_KBPS[sound().format] ?? []).map((k) => ({ value: String(k), label: `${k} kbps` }))}
             testID="export-sound-kbps"
           />
         </View>

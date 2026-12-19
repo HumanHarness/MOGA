@@ -12,7 +12,7 @@ export const EXPORT_SOUND = rpcOperation('export_sound', {
   idempotent: true,
   fr: 'FR4',
   description:
-    "Write the sound of a composition, or one part of it (the time of an element, or from/to), by itself as a sound file: its audio elements and its videos' own sound mixed as render mixes them under the picture, through the composition's master (normalize_loudness). format wav (default) or flac is lossless, at depth 16 or 24 bits (default 24); m4a (AAC), mp3 and opus (in Ogg) are lossy, at kbps (default 192; opus 128). rate is 48000 (default, the mix's) or 44100 (CD; opus is always 48000). out names the file (default out/<composition>[-part].<format>). Answers its length and the mix's loudness. Fails when nothing sounds in the stretch. To keep the sound with the picture, render with encode.audioCodec and encode.audio instead.",
+    "Write the sound of a composition, or one part of it (the time of an element, or from/to), by itself as a sound file: its audio elements and its videos' own sound mixed as render mixes them under the picture, through the composition's master (normalize_loudness). format wav (default) or flac is lossless, at depth 16 or 24 bits (default 24); m4a (AAC), mp3 and opus (in Ogg) are lossy, at kbps (default 192; opus 128; an mp3 at one of its steps, 32 to 320). rate is 48000 (default, the mix's) or 44100 (CD; opus is always 48000). out names the file (default out/<composition>[-part].<format>). Answers its length and the mix's loudness. Fails when nothing sounds in the stretch. To keep the sound with the picture, render with encode.audioCodec and encode.audio instead.",
   positional: ['composition'],
   run: async (ctx, i) => {
     const format = i.format ?? 'wav';

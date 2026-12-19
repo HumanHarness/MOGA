@@ -118,7 +118,12 @@ export const renderInputs = {
         description:
           'wav and flac: lossless (depth 16 or 24 bits); m4a (AAC), mp3 and opus (Ogg): lossy, at a bitrate. The web version writes wav, m4a and opus',
       },
-      kbps: { type: 'number', minimum: 32, maximum: 512, description: 'm4a, mp3 and opus: the bitrate (default 192; opus 128)' },
+      kbps: {
+        type: 'number',
+        minimum: 32,
+        maximum: 512,
+        description: 'm4a, mp3 and opus: the bitrate (default 192; opus 128). An mp3 takes 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256 or 320',
+      },
       depth: { enum: [16, 24], description: 'wav and flac: bits a sample (default 24)' },
       rate: { enum: [44100, 48000], description: 'Samples a second (default 48000, the mix’s; opus is always 48000; the web version writes 48000)' },
       out: { type: 'string', description: "Where to write it, its extension the format's. Default: out/<composition>[-part].<format>" },
