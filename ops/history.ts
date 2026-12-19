@@ -321,9 +321,9 @@ export async function recoverIfPending(dir: string) {
 
 /** `exclusiveDir` for work that only follows changes (live sync): a timer or a callback set while a change ran carries
  * that change's hold on the lock, and would run inside it, seeing its files half written. This waits for the change to
- * end instead. */
+ * end instead, and what it writes is not kept as that change's (around's beforeReplace). */
 export function exclusiveAfter<T>(projectDir: string, fn: () => T | Promise<T>): Promise<T> {
-  return holding.exit(() => exclusiveDir(projectDir, fn));
+  return holding.exit(() => beforeReplace.exit(() => exclusiveDir(projectDir, fn)));
 }
 /** `exclusive` by the project's folder, for a write that has no Project at hand (an agent's own file tools). */
 export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<T>): Promise<T> {

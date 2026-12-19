@@ -9,7 +9,8 @@ import path from 'node:path';
 import { tmpProject } from './helpers.ts';
 import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
-import { writeFileAtomic } from '../ops/write-atomic.ts';
+import { atomicWrites, writeFileAtomic } from '../ops/write-atomic.ts';
+import crypto from 'node:crypto';
 
 test('a commit log line another process is still appending is not read, and nothing fails on it', () => {
   const dir = tmpProject();
@@ -192,4 +193,34 @@ test("an unlocked operation whose commit fails puts back only what it wrote, nev
   assert.equal(read('assets/ctaButton.json'), body('person'), "the person's edit after the turn's write stays");
   assert.equal(read('assets/cardLabel.json'), was.a, "the turn's own write, unchanged since, is put back");
   assert.equal(history.commits(p).at(-1)!.op, 'put_asset');
+});
+
+test("a write after an operation ended, from a timer its writes set (live sync's apply), is not kept as that operation's", async () => {
+  const dir = tmpProject();
+  const p = createContext(dir).project;
+  history.checkpoint(p);
+  const at = (f: string) => path.join(dir, f);
+  const later: Promise<void>[] = [];
+  // live sync hears each write and answers later: an apply from the room, by a timer, and one under exclusiveAfter
+  const hear = (file: string) => {
+    if (!file.endsWith('cardLabel.json')) return;
+    later.push(new Promise((ok) => setTimeout(() => (writeFileAtomic(at('assets/remote-timer.json'), '{"from":"timer"}\n'), ok()), 20)));
+  };
+  // and a callback the operation itself set, which follows changes through exclusiveAfter
+  const follow = () =>
+    later.push(
+      new Promise((ok) =>
+        setTimeout(() => void history.exclusiveAfter(dir, () => writeFileAtomic(at('assets/remote-locked.json'), '{"from":"locked"}\n')).then(ok), 20),
+      ),
+    );
+  atomicWrites.add(hear);
+  try {
+    await history.exclusive(p, () => history.around(p, who('put_asset'), () => (writeFileAtomic(at('assets/cardLabel.json'), '{"label":"x"}\n'), follow())));
+    await Promise.all(later);
+  } finally {
+    atomicWrites.delete(hear);
+  }
+  const stored = (b: string) => fs.existsSync(path.join(dir, 'history', 'objects', crypto.createHash('sha256').update(b).digest('hex')));
+  assert.equal(stored('{"from":"timer"}\n'), false, "the ended operation's keep heard the timer's write");
+  assert.equal(stored('{"from":"locked"}\n'), false, "the ended operation's keep heard the write under exclusiveAfter");
 });

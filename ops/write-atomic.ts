@@ -17,7 +17,11 @@ export const beforeReplace = new AsyncLocalStorage<(file: string, data: string |
 
 export function writeFileAtomic(file: string, data: string | Buffer, options: { mode?: number } = {}) {
   write(file, data, options);
-  for (const f of atomicWrites) f(file);
+  // a listener's timers and callbacks are not part of the change that wrote: a write they make after it ended is not
+  // kept as its own (ops/history.ts around)
+  beforeReplace.exit(() => {
+    for (const f of atomicWrites) f(file);
+  });
 }
 function write(file: string, data: string | Buffer, options: { mode?: number }) {
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
