@@ -73,9 +73,21 @@ async function choose(layer: TsxEl, ctl: ViewCtl, o: FindOpen, f: Found) {
   fitView(ctl, layerGraph(layer, placesFor(tsxState().places, layer.id)), [f.node]);
 }
 
+/** What an effect is and does in the Studio's language (发光：让亮处向外晕开), shown under its row and searched. */
+const EFFECT_WORDS: Record<string, () => string> = {
+  Blur: () => tr('graph.effect_Blur'),
+  Glow: () => tr('graph.effect_Glow'),
+  Shadow: () => tr('graph.effect_Shadow'),
+  Grade: () => tr('graph.effect_Grade'),
+};
+const named = (f: Found) => (f.kind === 'new' && EFFECT_WORDS[f.tag] ? [EFFECT_WORDS[f.tag]!()] : []);
+
 function rowWords(f: Found) {
   if (f.kind === 'new')
-    return { title: tr('graph.find_add', { kind: f.tag }), detail: f.why ?? (f.inputs.length ? tr('graph.find_taking', { node: f.inputs.join(', ') }) : '') };
+    return {
+      title: tr('graph.find_add', { kind: f.tag }),
+      detail: f.why ?? (f.inputs.length ? tr('graph.find_taking', { node: f.inputs.join(', ') }) : (EFFECT_WORDS[f.tag]?.() ?? '')),
+    };
   if (f.kind === 'wire') return { title: tr('graph.find_wire', { node: f.node, port: f.port }), detail: f.tag };
   return { title: tr('graph.find_go', { node: f.node }), detail: f.tag };
 }
@@ -84,7 +96,7 @@ export function NodeFind(props: { layer: TsxEl; ctl: ViewCtl; boxes: () => Box[]
   const open = () => (nodeFind()?.layer === props.layer.id ? nodeFind() : null);
   const rows = () => {
     const o = open();
-    return o ? findMatch(findRows(props.layer, props.boxes(), o), query(), chips()) : [];
+    return o ? findMatch(findRows(props.layer, props.boxes(), o), query(), chips(), named) : [];
   };
   const at = () => {
     const o = open();

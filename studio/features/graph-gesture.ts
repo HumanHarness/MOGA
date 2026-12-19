@@ -79,6 +79,11 @@ export const STARTS: Record<string, Record<string, string>> = {
   Repeat: { count: '{3}', gap: '{40}' },
   Row: { gap: '{16}' },
   Column: { gap: '{16}' },
+  // effects start where a change shows at once and can be tuned down
+  Blur: { radius: '{8}' },
+  Glow: { radius: '{16}', opacity: '{0.6}' },
+  Shadow: { blur: '{16}', y: '{8}', opacity: '{0.4}' },
+  Grade: { contrast: '{0.1}', saturation: '{1.1}' },
 };
 
 /** A new node's id: its kind's name with the next free number (`rect1`, `rect2`), as graph-view.md says. */

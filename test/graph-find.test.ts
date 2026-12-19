@@ -8,7 +8,7 @@ import path from 'node:path';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { addNode, linkNodes, setDrawn, type NodeEdit } from '../core/node-edits.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
-import { FIND_KINDS, findMatch, findRows, type Found } from '../studio/features/graph-find.ts';
+import { FIND_EFFECTS, FIND_KINDS, findMatch, findRows, type Found } from '../studio/features/graph-find.ts';
 import { newId, STARTS } from '../studio/features/graph-gesture.ts';
 import { layerGraph } from '../studio/features/graph-model.ts';
 
@@ -118,4 +118,42 @@ test('words and chips narrow the list; what cannot be added now comes last', () 
   assert.ok(firstOff > 0 && all.slice(firstOff).every((f) => f.kind === 'new' && !!f.why));
   // an exact kind before one it only starts
   assert.equal(findMatch(rows, 'row', ['new'])[0]!.tag, 'Row');
+});
+
+test('effects: listed by a person, added into the chain after the picture picked, and found by the words a person calls them', () => {
+  const { l } = layers.find((x) => x.name.endsWith(' title'))!;
+  const g = layerGraph(l, null);
+  const draw = l.children.find((c) => c.tag === 'Draw')!.id;
+  const output = () => l.children.find((c) => c.tag === 'Output')!;
+  const rows = findRows(l, g.boxes, { from: null, taking: null });
+  for (const tag of FIND_EFFECTS) {
+    const f = rows.find((x) => x.kind === 'new' && x.tag === tag) as Extract<Found, { kind: 'new' }>;
+    assert.equal(f.why, undefined, tag);
+    assert.equal(f.gives, 'Pixel');
+  }
+  // with Draw picked, a new effect takes Draw, and what took Draw takes the new effect
+  const picked = findRows(l, g.boxes, { from: null, taking: draw });
+  const glow = picked.find((f) => f.kind === 'new' && f.tag === 'Glow') as Extract<Found, { kind: 'new' }>;
+  assert.deepEqual(glow.inputs, [draw]);
+  const w = addNode(l, { id: 'glow9', tag: 'Glow', attrs: STARTS.Glow }, glow.inputs);
+  assert.ok(w.ok);
+  if (w.ok) {
+    const added = w.layer.children.find((c) => c.id === 'glow9')!;
+    assert.match(added.attrs.in!, new RegExp(`ref\\(['"]${draw}['"]\\)`));
+    const took = w.layer.children.filter((c) => c.id !== 'glow9' && /ref\(['"]glow9['"]\)/.test(c.attrs.in ?? ''));
+    assert.equal(took.length, 1);
+  }
+  // a vector node picked is not a picture: the effect goes at the end of the chain, after what Output shows
+  const rect = g.boxes.find((b) => b.tag === 'Rect');
+  if (rect) {
+    const f = findRows(l, g.boxes, { from: null, taking: rect.id }).find((x) => x.kind === 'new' && x.tag === 'Blur') as Extract<Found, { kind: 'new' }>;
+    assert.deepEqual(f.inputs, []);
+  }
+  assert.ok(output());
+  // 发光 finds the Glow by the words the Studio calls it
+  const named = (f: Found) => (f.kind === 'new' && f.tag === 'Glow' ? ['发光：让画面向外晕开光'] : []);
+  assert.deepEqual(
+    findMatch(rows, '发光', ['new'], named).map((f) => f.tag),
+    ['Glow'],
+  );
 });

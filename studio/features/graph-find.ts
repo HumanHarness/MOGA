@@ -5,13 +5,17 @@
 // takes others takes the node picked, when there is one) and the nodes in the graph, to go to. Words narrow the list by
 // kind, id, input and type; chips narrow it by the type a row gives out and by new or already there. Whether a new node
 // can take what is asked of it is the core's own answer (addNode), so the list never offers what would be refused. Pure.
-import { addNode, takesIn, type NodeEdit } from '../../core/node-edits.ts';
+import { addNode, isEffect, takesIn, type NodeEdit } from '../../core/node-edits.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { newId, STARTS, wireChoices } from './graph-gesture.ts';
 import { outType, type Box, type PortType } from './graph-model.ts';
 
-/** The kinds a new node can be, in the order listed: shapes and text, then what takes others. */
-export const FIND_KINDS = ['Rect', 'Ellipse', 'Star', 'Polygon', 'Text', 'Union', 'Subtract', 'Intersect', 'Xor', 'Repeat', 'Row', 'Column'];
+/** The effects a new node can be (nodes.md, node catalogue): each takes one picture and is written into the chain from
+ * Draw to Output by the core (addNode). `Displace` is left out: it also takes a map, a second picture only a wire gives. */
+export const FIND_EFFECTS = ['Blur', 'Glow', 'Shadow', 'Grade'];
+/** The kinds a new node can be, in the order listed: shapes and text, then what takes others, then the effects. */
+export const FIND_KINDS = ['Rect', 'Ellipse', 'Star', 'Polygon', 'Text', 'Union', 'Subtract', 'Intersect', 'Xor', 'Repeat', 'Row', 'Column', ...FIND_EFFECTS];
+const isFindEffect = (tag: string) => FIND_EFFECTS.includes(tag);
 
 /** A row: a new node of a kind (taking `inputs`; `why` when it cannot be added now), an input of a node in the graph
  * that a wire from `from` goes to, or a node in the graph to go to. `gives` is the type it gives out. */
@@ -34,9 +38,11 @@ export function findRows(layer: TsxEl, boxes: Box[], at: FindFrom): Found[] {
   for (const tag of FIND_KINDS) {
     const id = newId(tag, ids);
     const attrs = STARTS[tag] ?? {};
-    const inputs = at.from ? [at.from] : at.taking && takesIn(tag) ? [at.taking] : [];
+    // an effect picked from elsewhere goes after the picture picked (Draw or an effect), else at the end of the chain
+    const inputs = at.from ? [at.from] : at.taking && (takesIn(tag) || (isFindEffect(tag) && pictureOf(layer, at.taking))) ? [at.taking] : [];
     const w = addNode(layer, { id, tag, attrs }, inputs);
-    const gives = outType({ id, tag, attrs, children: [] });
+    // a Grade is an effect, and gives a picture, once it takes one
+    const gives = isFindEffect(tag) ? 'Pixel' : outType({ id, tag, attrs, children: [] });
     if (w.ok) out.push({ key: `new-${tag}`, kind: 'new', tag, gives, inputs });
     // from a wire only what takes it; elsewhere a kind that takes others is listed, and says what it needs
     else if (!at.from) out.push({ key: `new-${tag}`, kind: 'new', tag, gives, inputs, why: w.why });
@@ -50,13 +56,21 @@ export function findRows(layer: TsxEl, boxes: Box[], at: FindFrom): Found[] {
   return out;
 }
 
+/** Whether `id` is a picture of the layer an effect can take: its Draw or one of its effects. */
+function pictureOf(layer: TsxEl, id: string) {
+  const c = layer.children.find((x) => x.id === id);
+  return !!c && (c.tag === 'Draw' || isEffect(c));
+}
+
 const norm = (s: string) => s.normalize('NFKC').toLowerCase().trim();
 /** The words a row is found by: its kind, its node's id and input, its type. */
 export const wordsOf = (f: Found) => [f.tag, f.kind === 'new' ? '' : f.node, f.kind === 'wire' ? f.port : '', f.gives ?? ''].filter(Boolean);
 
 /** The rows every word matches (the start of one of its words first), and the chips let through: a type chip lets a
- * row through by what it gives out, a new/here chip by where it is; chips of one kind widen, of both kinds narrow. */
-export function findMatch(rows: Found[], q: string, chips: FindChip[]): Found[] {
+ * row through by what it gives out, a new/here chip by where it is; chips of one kind widen, of both kinds narrow.
+ * `named` gives the words a person calls a row's kind by in the Studio's language (an effect's name and what it does),
+ * so 发光 finds a Glow. */
+export function findMatch(rows: Found[], q: string, chips: FindChip[], named: (f: Found) => string[] = () => []): Found[] {
   const types = chips.filter((c): c is PortType => c !== 'new' && c !== 'here');
   const where = chips.filter((c) => c === 'new' || c === 'here');
   const words = norm(q).split(/\s+/).filter(Boolean);
@@ -66,7 +80,7 @@ export function findMatch(rows: Found[], q: string, chips: FindChip[]): Found[] 
     if (where.length && !where.includes(f.kind === 'new' ? 'new' : 'here')) return;
     let s = 0;
     for (const w of words) {
-      const best = Math.max(0, ...wordsOf(f).map((x) => (norm(x) === w ? 3 : norm(x).startsWith(w) ? 2 : norm(x).includes(w) ? 1 : 0)));
+      const best = Math.max(0, ...[...wordsOf(f), ...named(f)].map((x) => (norm(x) === w ? 3 : norm(x).startsWith(w) ? 2 : norm(x).includes(w) ? 1 : 0)));
       if (!best) return;
       s += best;
     }
