@@ -237,6 +237,17 @@ features:
     controls: [preview-view-pick, preview-view-lost]
     keywords: [OCIO, 色彩, 显示器]
 
+  - id: extension-panel
+    en:
+      {
+        title: 'Extension panels',
+        what: "Experimental, and shown only where extensions are turned on: an installed extension's own panel. Put the last recorded gesture on other values, clear the recording, or open a panel again after it stopped.",
+      }
+    zh:
+      { title: '扩展面板', what: '实验功能，开启扩展后才会出现：已安装扩展自带的面板。可以把上次录制的手势换到别的数值上、清除录制，或在面板停止后重新打开。' }
+    controls: [extension-remap, extension-forget, extension-reopen]
+    keywords: [插件, plugin, extension]
+
   - id: graph-edit
     panel: graph
     en: { title: 'Edit nodes', what: 'Add and find nodes, wire and unwire them, group them and leave notes on them.' }
@@ -285,6 +296,20 @@ features:
     en: { title: 'Layers and tracks', what: "Search the layers, rename them, add one; set a tall track's volume in decibels, dragged or typed." }
     zh: { title: '图层和轨道', what: '搜索图层、重命名、新建；在调高的轨道上拖动或输入分贝数，调整整条轨道的音量。' }
     controls: [timeline-search, timeline-name-*, timeline-rename-*, timeline-add, timeline-volume-*]
+  - id: timeline-captions
+    panel: timeline
+    en:
+      {
+        title: 'Captions from speech',
+        what: "Right-click a track (or the clips you picked) to put what is said in them on the timeline as texts, at the times they are heard however they were cut; made again after another cut, they keep their look. Nest the captions' track as a track composition to move, scale or add an effect to all of them at once.",
+      }
+    zh:
+      {
+        title: '从语音生成字幕',
+        what: '右键轨道（或选中的片段），把里面说的话按听到的时间放到时间线上，剪得再碎也对得上；改了剪辑后重新生成，样式会保留。把字幕轨道嵌套为轨道合成，就能整体移动、缩放或加效果。',
+      }
+    controls: [timeline-track-number-*]
+    keywords: [字幕, captions, subtitles, 生成字幕]
   - id: timeline-time
     panel: timeline
     en: { title: 'Move through time', what: 'Drag on the ruler to scrub, with snapping.' }

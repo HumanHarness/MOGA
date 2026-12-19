@@ -1,0 +1,64 @@
+// A test-only entry: a cut track's and a clip's menu over rows read already. F5 ends the recording's transcription, F6
+// fails it, F7 puts captions on the timeline (captions.test.tsx).
+import { keymap, mount, Text, View } from 'nsh';
+import { setLocale } from 'nsh/i18n';
+import type { RowClip, TimelineRow } from '../../core/timeline-edit-rpc.ts';
+import { clipCaptions, trackCaptions } from '../features/captions';
+import { rows } from '../features/timeline-rows';
+import { heardTranscription } from '../features/transcribe';
+import { notice, openTab, selection } from '../store';
+import { AskFirst } from '../ui/ask';
+import { RightMenu } from '../ui/menu';
+
+setLocale('zh-CN');
+
+const clip = (id: string, start: number, more: Partial<RowClip> = {}): RowClip => ({
+  element: `main/${id}`,
+  type: 'Video',
+  sound: true,
+  start,
+  end: start + 2,
+  src: 'media/talk.mp4',
+  ...more,
+});
+const main: TimelineRow = { id: 'main', label: 'main', clips: [clip('a', 0), clip('b', 2), clip('quiet', 4, { muted: true })] };
+const pictures: TimelineRow = { id: 'pictures', label: 'pictures', clips: [clip('p', 0, { type: 'Image', sound: false, src: 'media/p.png' })] };
+const captions: TimelineRow = { id: 'captions', label: 'captions', clips: [clip('caption', 0, { type: 'Text', sound: false, src: undefined })] };
+const job = {
+  id: 'transcribe-1',
+  kind: 'transcribe',
+  input: { media: 'media:talk', src: 'media/talk.mp4' },
+  done: 0,
+  total: 0,
+  started: '2026-12-20',
+} as const;
+const put = (r: TimelineRow[]) => rows.set({ version: null, layout: 'tracks', fps: 30, duration: 6, rows: r });
+keymap.bind(
+  {
+    f5: () => heardTranscription({ ...job, status: 'done' }),
+    f6: () => heardTranscription({ ...job, status: 'failed', error: 'no sound in it' }),
+    f7: () => put([captions, main, pictures]),
+  },
+  { when: 'always' },
+);
+
+mount(() => {
+  openTab({ kind: 'tsx', name: 'compositions/film.tsx' });
+  selection.set(null);
+  put([main, pictures]);
+  return (
+    <View class="flex-1 gap-(--space-4) bg-background p-(--space-4)">
+      <RightMenu items={() => [{ label: 'main', icon: 'layers' }, ...trackCaptions(main)]}>
+        <Text testID="track">main</Text>
+      </RightMenu>
+      <RightMenu items={() => [{ label: 'pictures', icon: 'layers' }, ...trackCaptions(pictures)]}>
+        <Text testID="pictures">pictures</Text>
+      </RightMenu>
+      <RightMenu items={() => [{ label: 'a', icon: 'layers' }, ...clipCaptions(main.clips[0]!)]}>
+        <Text testID="clip">a</Text>
+      </RightMenu>
+      <Text testID="notice">{notice()?.text ?? ''}</Text>
+      <AskFirst />
+    </View>
+  );
+});

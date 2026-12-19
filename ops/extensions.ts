@@ -4,6 +4,7 @@
 //   extensions/files/<hash>/            a version's files, by their content
 //   extensions/installed/<id>.json      where it came from and the versions kept, newest last
 //   extensions/grants/<id>/<project>.json   what the person accepted, for one project
+//   extensions/takes/<id>/<project>/        the last take written on each element, as it was recorded
 //
 // Every MOGA process reads these on each call an extension makes (ops/extension-access.ts), so a grant taken away in one
 // is gone in all. A grant is only ever written by enabling and removed by disabling: an update works out from the
@@ -29,12 +30,41 @@ const root = () => path.join(home(), 'extensions');
 const recordFile = (id: string) => path.join(root(), 'installed', sha(id) + '.json');
 const filesDir = (hash: string) => path.join(root(), 'files', hash);
 const grantsDir = (id: string) => path.join(root(), 'grants', sha(id));
+/** The takes kept for mapping again (ops/panel/takes.ts). */
+export const takesDir = (id: string) => path.join(root(), 'takes', sha(id));
 const grantFile = (id: string, project: string) => path.join(grantsDir(id), project + '.json');
 
 /** Heard after what an extension may do has changed, so the leases it ends in this process end at once
  * (ops/extension-access.ts). */
 export const onAccessChanged = new Set<() => void>();
 const changed = () => onAccessChanged.forEach((f) => f());
+
+const followers = new Set<() => void>();
+let watching: fs.FSWatcher | undefined;
+/** Hears every change of what is installed and granted, whichever process made it (the CLI's beside an open Studio). A
+ * lease it ended ends here too, before the extension's next call. Answers how to stop. */
+export function followExtensions(hear: () => void): () => void {
+  followers.add(hear);
+  if (!watching) {
+    for (const d of ['installed', 'grants']) fs.mkdirSync(path.join(root(), d), { recursive: true });
+    let soon: NodeJS.Timeout | undefined;
+    watching = fs.watch(root(), { recursive: true }, (_, f) => {
+      if (!f || !/^(installed|grants)\b/.test(f)) return;
+      clearTimeout(soon);
+      soon = setTimeout(() => {
+        changed();
+        followers.forEach((h) => h());
+      }, 60);
+    });
+    watching.on('error', () => {});
+  }
+  return () => {
+    followers.delete(hear);
+    if (followers.size) return;
+    watching?.close();
+    watching = undefined;
+  };
+}
 
 /** A project as a grant names it: its folder, through any link to it. A copy or a moved project asks again. */
 export function projectKey(dir: string): string {
@@ -98,7 +128,7 @@ export function listExtensions(dir: string): ExtensionState[] {
 
 /** The extension's files, read once: what is hashed is what is kept. Names starting with a dot and node_modules are left
  * out; a symbolic link anywhere else refuses the folder. */
-function readFolder(dir: string): Map<string, Buffer> {
+export function readFolder(dir: string): Map<string, Buffer> {
   const files = new Map<string, Buffer>();
   let bytes = 0;
   const walk = (rel: string) => {
@@ -122,9 +152,13 @@ function readFolder(dir: string): Map<string, Buffer> {
   return files;
 }
 
+export const filesHash = (files: Map<string, Buffer>) => contentHash(Object.fromEntries([...files].map(([p, b]) => [p, sha(b)])));
+/** The files of a version that is installed. */
+export const installedFiles = (hash: string) => readFolder(filesDir(hash));
+
 /** Keeps the files under their hash: written beside and renamed, so a folder there is always whole. */
 function keep(files: Map<string, Buffer>): string {
-  const hash = contentHash(Object.fromEntries([...files].map(([p, b]) => [p, sha(b)])));
+  const hash = filesHash(files);
   const to = filesDir(hash);
   if (fs.existsSync(to)) return hash;
   const tmp = `${to}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
@@ -207,7 +241,7 @@ export function uninstallExtension(id: string): { id: string } {
   // the record first: without it no grant counts
   fs.rmSync(recordFile(id), { force: true });
   changed();
-  fs.rmSync(grantsDir(id), { recursive: true, force: true });
+  for (const dir of [grantsDir(id), takesDir(id)]) fs.rmSync(dir, { recursive: true, force: true });
   for (const v of installed.versions) fs.rmSync(filesDir(v.hash), { recursive: true, force: true });
   return { id };
 }

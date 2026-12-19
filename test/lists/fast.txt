@@ -3,6 +3,7 @@ test/about.test.ts
 test/account-packages-rpc.test.ts
 test/account-rpc.test.ts
 test/activity.test.ts
+test/add-captions.test.ts
 test/agent-search-page.test.ts
 test/agent-surface.test.ts
 test/agent-tools.test.ts
@@ -34,6 +35,7 @@ test/camera-follow.test.ts
 test/camera-pad.test.ts
 test/camera-tools-monkey.test.ts
 test/camera-view.test.ts
+test/captions.test.ts
 test/carry-over.test.ts
 test/cef-download.test.ts
 test/change-lock.test.ts
@@ -46,6 +48,7 @@ test/chat-turn-rpc.test.ts
 test/chat.test.ts
 test/clip-stills.test.ts
 test/cloud-cover.test.ts
+test/cloud-files.test.ts
 test/cloud-parallel.test.ts
 test/cloud-projects-rpc.test.ts
 test/cloud-renders-rpc.test.ts
@@ -127,6 +130,8 @@ test/exchange.test.ts
 test/explicit-layers.test.ts
 test/export-rpc.test.ts
 test/extension-access.test.ts
+test/extension-panel-schedule.test.ts
+test/extension-panel.test.ts
 test/extensions.test.ts
 test/feature-review.test.ts
 test/feedback-carry.test.ts
@@ -212,6 +217,7 @@ test/key-shape.test.ts
 test/keyframe-sync.test.ts
 test/kinetic-type.test.ts
 test/labels.test.ts
+test/large-project-sync.test.ts
 test/launch.test.ts
 test/layer-cst.test.ts
 test/layer-log.test.ts
@@ -299,6 +305,7 @@ test/packages.test.ts
 test/page-bake.test.ts
 test/page-frames.test.ts
 test/pages-relay.test.ts
+test/panel-events.test.ts
 test/param-looks.test.ts
 test/params-sync.test.ts
 test/params.test.ts
@@ -373,6 +380,7 @@ test/separate-compositions.test.ts
 test/sequence.test.ts
 test/server-unblocked.test.ts
 test/settings-rpc.test.ts
+test/setup-nsh.test.ts
 test/sfx.test.ts
 test/shapes.test.ts
 test/share-rpc.test.ts

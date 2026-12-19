@@ -246,7 +246,7 @@ export const reviewed = {
   // an agent edits the composition's file (issue #1856): the element-by-element edits are the person's, in the Studio
   refactor: { both: 'convert_text', person: 'convert_path edit_tsx move_element' },
   structure: {
-    both: 'nest_elements look_at split_element slip_elements separate_audio bake_control cut',
+    both: 'nest_elements look_at split_element slip_elements separate_audio bake_control cut add_captions',
     person: [
       'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps insert_gap separate_compositions',
       'put_composition new_composition set_format set_label add_adjustment add_sound add_camera add_null',
@@ -305,7 +305,7 @@ export const reviewed = {
     ].join(' '),
   },
   participants: { person: 'presence presence_set' },
-  consent: { person: 'extensions install_extension enable_extension disable_extension uninstall_extension' },
+  consent: { person: 'extensions install_extension enable_extension disable_extension uninstall_extension open_panel panel_event close_panel' },
 } satisfies Record<keyof typeof contracts, Access>;
 
 // Pre-existing operations outside the shared-write workflows. A new feature belongs in reviewed above.

@@ -6,6 +6,8 @@ import type { TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import { afterYes } from '../ui/ask';
 import type { MenuEntries } from '../ui/menu';
 import { rows, type RowEdit } from './timeline-rows';
+import { trackCaptions } from './captions';
+import { nestClips } from './precompose';
 import { closeGaps, gapAt } from './timeline-gaps';
 import { setTrackHeight, TRACK_HEIGHTS, trackSize, type TrackSize } from './timeline-track-height';
 
@@ -60,6 +62,14 @@ export function trackMenu(r: TimelineRow, write: (...args: RowEdit<'add_track' |
       disabled: !!r.locked || !hasGap,
       onSelect: () => void closeGaps(r.id),
       testID: `menu-timeline-close-gaps-${r.id}`,
+    },
+    ...trackCaptions(r),
+    {
+      label: tr('timeline.clip_nest'),
+      icon: 'layers-plus',
+      disabled: !!r.locked || !r.clips.length,
+      onSelect: () => void nestClips([r.id]),
+      testID: `menu-timeline-nest-${r.id}`,
     },
     { type: 'separator' },
     {

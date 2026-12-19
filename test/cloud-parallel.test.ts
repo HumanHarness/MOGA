@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Effect } from 'effect';
-import { hubTime, inParallel, Transient, withRetry } from '../ops/cloud-parallel.ts';
+import { gate, hubTime, inParallel, Transient, withRetry } from '../ops/cloud-parallel.ts';
 
 /** A transfer that takes `ms` unless its signal stops it first; says which way it ended. */
 const transfer = (ms: number, ended: string[], name: string) => (signal: AbortSignal) =>
@@ -73,6 +73,33 @@ test('at most n at once and at most the budget of sizes at once; one past the bu
   );
   assert.equal(most, 2, 'two of 4 fit in 10, a third does not');
   assert.equal(mostHeld, 30, 'the large one alone');
+});
+
+test('one by one, a transfer that needs the whole budget gets its turn behind a stream of small ones: none asked after it starts before it', async () => {
+  // as live sync asks: several copies each fetching one small file after another, and one copy asking for a file that
+  // needs the whole budget. Each small one holds a tenth of it while it runs.
+  const run = gate(100, () => 10);
+  const started: string[] = [];
+  let bigDone = false;
+  const pause = () => new Promise((r) => setTimeout(r, 2));
+  const feed = async (copy: number) => {
+    // bounded, so that a gate that lets the large one starve ends the test instead of hanging it
+    for (let i = 0; i < 100 && !bigDone; i++)
+      await run(1, async () => {
+        started.push(`s${copy}.${i}`);
+        await pause();
+      });
+  };
+  const feeders = [0, 1, 2, 3, 4].map(feed);
+  await pause();
+  const asked = started.length;
+  const big = run(100, async () => {
+    started.push('big');
+    bigDone = true;
+  });
+  await Promise.all([big, ...feeders]);
+  const turn = started.indexOf('big');
+  assert.deepEqual(started.slice(asked, turn), [], 'small transfers asked after the large one started before it');
 });
 
 test('a chunk upload retries a Transient failure, and fails at once on another', async () => {

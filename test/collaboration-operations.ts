@@ -17,7 +17,7 @@ export const outputs = {
     'delete_keyframes ease_keyframes set_track add_track move_track delete_track close_gaps insert_gap group_elements ungroup_elements set_group paste_elements slip_elements',
     'separate_audio add_elements transform_elements delete_composition write_tsx_nodes set_tsx_attr set_tsx_attrs edit_tsx convert_text convert_path apply_preset apply_take',
     'apply_tool_console apply_tool_gesture bake_control bake_expression edit_change review_change restore undo redo revert adopt_branch use_template',
-    'add_camera add_null link_value set_parent move_camera look_at set_speed freeze_frame cut normalize_loudness add_sound_effect add_voice_preset duck_music',
+    'add_camera add_null link_value set_parent move_camera look_at set_speed freeze_frame cut add_captions normalize_loudness add_sound_effect add_voice_preset duck_music',
   ].join(' '),
   'compositions/main.graph.json': 'place_nodes',
   'pages/card.html pages/card/style.css pages/card/data.json pages/card/icon.png': 'add_code convert_project',
@@ -55,7 +55,7 @@ export const other = {
   'Market and packages': 'open_pack hub_publish hub_yank hub_request_public hub_creator hub_review hub_trust',
   'Account plans': 'hub_plan hub_checkout hub_cancel_plan hub_test_checkout hub_test_change hub_test_cancel',
   'Services and diagnostics': 'share_feedback beta_redeem beta_apply beta_invites beta_sign_out save_curve_preset delete_curve_preset doctor track',
-  'Extensions on this computer': 'install_extension enable_extension disable_extension uninstall_extension',
+  'Extensions on this computer': 'install_extension enable_extension disable_extension uninstall_extension open_panel panel_event close_panel',
   'Other projects': 'new_project duplicate_project',
   'Exports and jobs':
     'pack_folder pack_layer pack_component pack_project_package pack_media export_logs pin cut_still clip_stills render export_frame export_html create_proxy proxy_demand waveform jobs cancel export_project pack_project export_feedback export_item',
