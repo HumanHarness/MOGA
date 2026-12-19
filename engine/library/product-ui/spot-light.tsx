@@ -7,6 +7,8 @@
 // `spotX`, `spotY`, `spotW`, `spotH` (`renamed` in engine/convert.ts). The dim fades up over 0.3 s and, with the ring,
 // fades out over the element's last 0.4 s. The scrim is black, so the stage's dim (blended in sRGB) darkens what is
 // under it by 1 − dim, which in linear light is an opacity of 1 − (1 − dim)^2.2.
+// prettier-ignore
+export const meta = {"preview":{"duration":2.8}};
 export const params = {
   spotX: { type: 'number', default: 960, group: 'Target' },
   spotY: { type: 'number', default: 540, group: 'Target' },

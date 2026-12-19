@@ -234,3 +234,17 @@ test('the Marketplace lists a published layer under 图层 with its length, and 
   await run(user, 'hub_import', { name: it.import });
   assert.ok((await run(user, 'hub_items', { kind: 'layer', query: 'listed' })).items[0].imported);
 });
+test("an official pack's layers each say their own length and what they are", async () => {
+  const { packSource } = await import('../ops/source-packages.ts');
+  const { itemsOf, readAny } = await import('../ops/package-format.ts');
+  const { bytes } = packSource(path.join(import.meta.dirname, '../engine/library/callouts'), {
+    name: '@moga/callouts',
+    version: '2.0.0',
+    title: 'Callouts',
+    description: '',
+  });
+  const { manifest, files } = readAny(bytes);
+  const note = itemsOf(manifest, files).find((i) => i.name === 'arrow-note')!;
+  assert.deepEqual([note.kind, note.layer], ['layer', { duration: 3, fps: 30 }]);
+  assert.match(note.description, /^a note and a hand-drawn arrow/);
+});

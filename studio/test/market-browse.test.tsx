@@ -1,4 +1,4 @@
-// Browsing the Marketplace, light and dark: the kind chips as on trymoga.app (全部 lists components and bundles, 工程
+// Browsing the Marketplace, light and dark: the kind chips as on trymoga.app (全部 lists every kind but 0.x components, 工程
 // projects, 图层 shared layers one by one), a search that runs on Enter only and a cleared field that lists everything again.
 // Against a running `moga serve --project <a copy of examples/sample>` whose MOGA_HUB_URL is `pnpm hub:local`
 // (`--projects` puts projects in 工程).
@@ -28,17 +28,17 @@ for (const colorScheme of ['light', 'dark'] as const)
 
     // typing alone asks nothing; Enter searches
     const before = searches();
-    await app.type('id:market-search', 'stat');
+    await app.type('id:market-search', 'chart');
     await app.wait(800);
     expect(searches()).toBe(before);
-    expect(app.shows('id:online-@moga/expressive-shape')).toBe(true);
+    expect(app.shows('id:online-@moga/callouts')).toBe(true);
     await app.submit('id:market-search');
-    await app.waitUntil(() => !app.shows('id:online-@moga/expressive-shape'), { timeout: 10000 });
-    expect(app.shows('id:online-@moga/stat-tile')).toBe(true);
+    await app.waitUntil(() => !app.shows('id:online-@moga/callouts'), { timeout: 10000 });
+    expect(app.shows('id:online-@moga/data-motion')).toBe(true);
 
     // a cleared field lists everything again
     await app.clear('id:market-search');
-    await app.waitFor('id:online-@moga/expressive-shape', { timeout: 10000 });
+    await app.waitFor('id:online-@moga/callouts', { timeout: 10000 });
 
     // one kind at a time: 图层 lists shared layers one by one, each with its length (the official packs' layers)
     expect(app.shows('id:market-kind-component')).toBe(false);
