@@ -199,11 +199,7 @@ features:
     controls: [follow-toggle]
   - id: preview-monitor-view
     panel: preview
-    en:
-      {
-        title: 'Monitor view',
-        what: "Choose which display and view of the project's colour configuration this computer's preview shows.",
-      }
+    en: { title: 'Monitor view', what: "Choose which display and view of the project's colour configuration this computer's preview shows." }
     zh: { title: '监看视图', what: '选择这台电脑的预览用工程色彩配置里的哪个显示设备和视图。' }
     controls: [preview-view-pick, preview-view-lost]
     keywords: [OCIO, 色彩, 显示器]
@@ -308,5 +304,14 @@ features:
         what: "In project settings, use MOGA's own colour management or an OpenColorIO config, its working space, and the view deliveries go through.",
       }
     zh: { title: '色彩管理', what: '在工程设置里选择 MOGA 自带的色彩管理或 OpenColorIO 配置、工作色彩空间，以及交付用的视图。' }
-    controls: [project-colour-mode, project-colour-choose, project-colour-path, project-colour-use, project-colour-reset, project-colour-working, project-colour-delivery]
+    controls:
+      [
+        project-colour-mode,
+        project-colour-choose,
+        project-colour-path,
+        project-colour-use,
+        project-colour-reset,
+        project-colour-working,
+        project-colour-delivery,
+      ]
     keywords: [OCIO, ACES, 色彩空间, 交付视图]
