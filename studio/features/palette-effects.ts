@@ -9,7 +9,7 @@
 import { t as tr } from 'nsh/i18n';
 import { EFFECT_PRESETS, presetFits } from '../../core/effect-presets.ts';
 import { tell } from '../store';
-import { scoped } from '../scope';
+import { here, scoped, type Win } from '../scope';
 import { newId } from './graph-gesture';
 import { KIND_WORDS } from './graph-search';
 import { nodeIcon } from './node-look';
@@ -134,26 +134,94 @@ export async function applyEffect(id: string, targets: string[] = effectTargets(
   );
 }
 
-// ---- dragging an effect card onto a layer (VeReach, 2026-12-20): the card carries its preset, a layer's row in the tab
-// column takes it and the effect goes on that layer alone, whatever is picked; a sound card goes on a sound clip's row.
+// ---- dragging an effect card (VeReach, 2026-12-20): once a card is carried the palette steps aside (palette.tsx), so
+// what is under it takes the card: a layer's row in the tab column, the layer's lane in the timeline, or what is drawn
+// under the hand in the preview (preview-effect-drop.ts). The effect goes there alone, whatever is picked; a sound card
+// goes on a sound clip. Let go over nothing, or Escape, and the palette comes back as it was.
+//
+// nsh tells a drag's source nothing when it starts or ends, but it asks every destination whether it takes the value
+// as the drag starts (`canDrop`), and tells the one under the hand when the hand comes and goes (`onDragEnter`,
+// `onDragLeave`, also when the drag ends there). The palette's backdrop fills the window and takes any card, so while a
+// card is carried the hand is always over some destination: when none has it for a moment, the drag is over.
 type EffectDrag = { effect: string };
 const isEffectDrag = (v: unknown): v is EffectDrag => typeof v === 'object' && v !== null && typeof (v as EffectDrag).effect === 'string';
 /** What a card is dragged with. */
 export const effectDrag = (id: string): EffectDrag => ({ effect: id });
+/** A card is being carried: the palette is out of the way (palette.tsx). */
+export const effectDragging = scoped(false);
+/** How many destinations have the hand now (an enter and the leave before it can come in either order). */
+let over = 0;
+/** How long no destination has the hand before the drag counts as over: the leave of one and the enter of the next come
+ * in the same turn, so a little is plenty. */
+const ENDED_MS = 80;
 /** The palette's close, which a drop calls before it writes (palette.tsx sets it). */
 const closing = scoped<() => void>(() => {});
 export const onEffectDropped = (close: () => void) => closing.set(close);
+/** How a new node is shown open where it is, for drops away from the tab column (palette.tsx sets it to its reveal). */
+const showing = scoped<Show>(() => {});
+export const onEffectShown = (show: Show) => showing.set(show);
+
+/** What every destination of a carried card listens to: the drag seen starting, the hand coming and going. */
+function carried(w: Win, takes: (d: EffectDrag) => boolean) {
+  return {
+    canDrop: (v: unknown) => {
+      if (!isEffectDrag(v)) return false;
+      w.run(() => effectDragging.set(true));
+      return takes(v);
+    },
+    onDragEnter: () => void over++,
+    onDragLeave: () => {
+      over = Math.max(0, over - 1);
+      setTimeout(() => over || w.run(() => effectDragging.set(false)), ENDED_MS);
+    },
+  };
+}
+
+/** A card let go: the drag is over, and the palette closes before the effect is written. */
+function dropped(w: Win, effect: string, target: string | null, show?: Show) {
+  over = 0;
+  w.run(() => {
+    effectDragging.set(false);
+    closing()();
+    if (target) void applyEffect(effect, [target], show ?? showing());
+    else tell(tr('effects.drop_nothing'));
+  });
+}
+
+/** The palette's backdrop: it takes any card, so a card let go over nothing ends the drag there and the palette is back. */
+export function effectCatchAll() {
+  const w = here();
+  return {
+    ...carried(w, () => true),
+    onDrop: () => {
+      over = 0;
+      w.run(() => effectDragging.set(false));
+    },
+  };
+}
+
 /** A row as a place to drop an effect on: lit while a card is over it. A `<Layer>` takes a picture effect, a clip that
  * makes sound a sound effect. */
 export function effectDrop(layer: TsxEl, show: Show) {
   if (layer.tag !== 'Layer' && !takesSound(layer)) return {};
+  const w = here();
   return {
-    canDrop: (v: unknown) => isEffectDrag(v) && isSoundEffect(v.effect) === takesSound(layer),
-    onDrop: (e: { value: unknown }) => {
-      if (!isEffectDrag(e.value)) return;
-      closing()();
-      void applyEffect(e.value.effect, [layer.id], show);
-    },
+    ...carried(w, (d) => isSoundEffect(d.effect) === takesSound(layer)),
+    onDrop: (e: { value: unknown }) => isEffectDrag(e.value) && dropped(w, e.value.effect, layer.id, show),
     class: 'rounded-(--radius-md) data-drag-over:bg-primary/20',
+  };
+}
+
+/** A place where what a card goes on is found from where it is let go (the timeline's lanes, the preview's frame):
+ * `at` names the element there, or null; one that cannot take it is skipped with the usual notice. */
+export function effectDropAt(at: (x: number, y: number) => Promise<string | null> | string | null) {
+  const w = here();
+  return {
+    ...carried(w, () => true),
+    onDrop: (e: { value: unknown; x: number; y: number }) => {
+      const v = e.value;
+      if (!isEffectDrag(v)) return;
+      void Promise.resolve(at(e.x, e.y)).then((target) => dropped(w, v.effect, target));
+    },
   };
 }

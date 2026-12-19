@@ -73,6 +73,7 @@ import { pointerTake, TakeBar, TakeButton, TakePad } from './take-pad';
 import { PenOverlay, penPress, penMove, penRelease, resetPen } from './pen-tool';
 import { tsxShown } from './stage-page';
 import { canvasHover } from './element-hover';
+import { frameEffectDrop } from './preview-effect-drop';
 import { SLOW_MS, copyDiagnosis, failed, hit, loadProgress, post, ready, retry, slow, st, stageHtml, trace, pickAt, stageOwner } from './preview-stage';
 import { clickTarget, enterTarget, pickedNow } from './frame-pick';
 import { editTextAt, finishTextEdit, TextEditor } from './text-edit';
@@ -405,6 +406,8 @@ function Canvas(props: {
           endPress('cancel');
         }}
         accessibilityLabel={tr('preview.inspector')}
+        // an effect card from the palette goes on what is drawn where it is let go (preview-effect-drop.ts)
+        {...frameEffectDrop((x, y) => ({ x: (x + ax()) / k(), y: (y + ay()) / k() }))}
         testID="inspector"
       >
         <PenOverlay k={k()} ax={ax()} ay={ay()} />

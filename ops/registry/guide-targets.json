@@ -7670,7 +7670,14 @@
       "id": "palette",
       "panel": null,
       "panels": ["chat", "market", "preview", "timeline"],
-      "kind": "Dialog",
+      "kind": "View",
+      "file": "studio/features/palette.tsx"
+    },
+    {
+      "id": "palette-backdrop",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "View",
       "file": "studio/features/palette.tsx"
     },
     {

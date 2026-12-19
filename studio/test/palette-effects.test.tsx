@@ -64,7 +64,18 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('mod+z');
     await app.waitUntil(() => !app.shows('id:tsx-node-grade1'), { timeout: 5000 });
 
-    // dragged onto a layer under the cards: the effect goes on that layer alone, whatever is picked
+    // carried out of the palette, the palette steps aside; let go over nothing it comes back as it was
+    await app.press('id:rail-search');
+    await app.waitFor('id:palette-input', { timeout: 3000 });
+    await app.type('id:palette-input', '金色');
+    await app.waitFor('id:palette-row-effect:glow-gold', { timeout: 5000 });
+    await app.drag('id:palette-row-effect:glow-gold', 'id:rail-chat');
+    await app.wait(400);
+    expect(app.shows('id:palette-row-effect:glow-gold')).toBe(true);
+    await app.keyboard.press('escape');
+    await app.waitUntil(() => !app.shows('id:palette'), { timeout: 3000 });
+
+    // dragged onto a layer's row in the tab column, under the palette: the effect goes on that layer alone
     await app.press('id:rail-search');
     await app.waitFor('id:palette-input', { timeout: 3000 });
     await app.type('id:palette-input', '金色');
@@ -72,7 +83,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:palette-effect-target-photo')).toBe(true);
     await app.wait(300);
     await app.screenshot(out(`palette-effects-targets-${colorScheme}`));
-    await app.drag('id:palette-row-effect:glow-gold', 'id:palette-effect-target-dots');
+    await app.drag('id:palette-row-effect:glow-gold', 'id:tsx-layer-dots');
     await app.waitUntil(() => app.texts().some((t: string) => t.includes('已给 1 个图层加上「金色光晕」')), { timeout: 10000 });
     expect(app.shows('id:palette')).toBe(false);
     await app.wait(300);

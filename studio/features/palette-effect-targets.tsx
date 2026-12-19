@@ -1,13 +1,12 @@
-// The layers an effect can go on, in the palette under its effect cards (VeReach, 2026-12-20: with nothing picked, drag
-// an effect onto a layer): a card dragged onto one, or a press on one, adds the highlighted effect to that layer alone.
-// They are here, not only in the tab column, because the palette is a modal sheet: a drag stays in the root view it
-// started in (nsh core/drag.rs), so the tab column under the sheet never takes it. One that cannot take the effect (a
+// The layers an effect can go on, in the palette under its effect cards (VeReach, 2026-12-20: with nothing picked, add
+// an effect to one layer): a press on one adds the highlighted effect to that layer alone, as a card dragged onto the
+// layer in the tab column, the timeline or the preview does (palette-effects.ts). One that cannot take the effect (a
 // picture or a video for a picture effect, anything but a sound clip for a sound effect) is shown faded and says why.
 import { Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { Chip } from '../ui/chip';
-import { effectDrop, effectFits, applyEffect } from './palette-effects';
+import { effectFits, applyEffect } from './palette-effects';
 import { isSoundEffect } from './palette-sounds';
 import { nodeIcon } from './node-look';
 import { tsxOpen } from './tsx-open';
@@ -34,22 +33,20 @@ export function EffectTargets(props: { effect: () => string | undefined; done: (
         {sound() ? tr('effects.sound_targets') : tr('effects.targets')}
       </Text>
       {layers().map((l) => (
-        <View {...effectDrop(l, reveal)}>
-          <Chip
-            label={l.id}
-            icon={l.tag === 'Layer' ? 'layers' : nodeIcon(l)}
-            size="sm"
-            gone={!takes(l)}
-            hint={takes(l) ? tr('effects.target_hint', { layer: l.id }) : sound() ? tr('effects.sound_target_cannot') : tr('effects.target_cannot')}
-            onPress={() => {
-              const id = props.effect();
-              if (!id || !takes(l)) return;
-              props.done();
-              void applyEffect(id, [l.id], reveal);
-            }}
-            testID={`palette-effect-target-${l.id}`}
-          />
-        </View>
+        <Chip
+          label={l.id}
+          icon={l.tag === 'Layer' ? 'layers' : nodeIcon(l)}
+          size="sm"
+          gone={!takes(l)}
+          hint={takes(l) ? tr('effects.target_hint', { layer: l.id }) : sound() ? tr('effects.sound_target_cannot') : tr('effects.target_cannot')}
+          onPress={() => {
+            const id = props.effect();
+            if (!id || !takes(l)) return;
+            props.done();
+            void applyEffect(id, [l.id], reveal);
+          }}
+          testID={`palette-effect-target-${l.id}`}
+        />
       ))}
     </View>
   );

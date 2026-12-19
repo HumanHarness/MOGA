@@ -671,3 +671,13 @@ effects.sound_target_cannot:
   de: 'Kein Ton: Ein Klangeffekt gehört auf einen Audio- oder Videoclip'
   fr: 'Sans son : un effet sonore va sur un clip audio ou vidéo'
   pt: 'Sem som: um efeito sonoro vai em um clipe de áudio ou vídeo'
+effects.drop_nothing:
+  en: 'Nothing there takes an effect: let go over a layer'
+  zh: '这里没有能加效果的图层：松手时对准一个图层'
+  zh-Hant: '這裡沒有能加效果的圖層：放開時對準一個圖層'
+  ja: 'そこにはエフェクトを付けられるものがありません：レイヤーの上で離してください'
+  ko: '거기에는 효과를 넣을 대상이 없습니다: 레이어 위에서 놓으세요'
+  es: 'Ahí no hay nada que acepte un efecto: suéltalo sobre una capa'
+  de: 'Dort nimmt nichts einen Effekt an: über einer Ebene loslassen'
+  fr: 'Rien là ne prend d’effet : lâchez sur un calque'
+  pt: 'Ali não há nada que aceite um efeito: solte sobre uma camada'
