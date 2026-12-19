@@ -96,3 +96,8 @@ export function cameraCuts() {
 
 /** A menu supplies the operation and its own arguments. The row adds the composition and its current version. */
 export type RowEdit<N extends RpcName> = { [K in N]: [op: K, input: Omit<RpcInput<K>, 'composition' | 'base'>, window?: ReturnType<typeof here>] }[N];
+
+/** Whether the element picked is this clip on this row: the preview names a clip on a track by its own id (`title`, as
+ * the stage draws it), the timeline by its track's path (`v4/title`). */
+export const pickedClip = (picked: string | undefined, row: string, element: string) =>
+  picked === element || (!!picked && !picked.includes('/') && element === `${row}/${picked}`);

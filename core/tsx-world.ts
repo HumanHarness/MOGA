@@ -6,6 +6,7 @@ import type { ElementNow } from './feedback-place.ts';
 import type { TsxEl, TsxTree } from './tsx-tree.ts';
 import { hasTime, isFolder, spanOf } from './tsx-time.ts';
 import { valueOf } from './tsx-values.ts';
+import { findElement } from './tsx-attr.ts';
 
 /** The tree of the composition file at a project path, or undefined when it is not there or does not read. */
 export type ReadTree = (rel: string) => TsxTree | undefined;
@@ -41,6 +42,17 @@ function importsOf(rel: string, tree: TsxTree): Map<string, string> {
  * (from, end). */
 type Clock = { at: number; rate: number; from: number; end: number };
 
+/** An element's path of ids from the composition's children, however it is named: a path from them (`card/plate`,
+ * `intro/hero`), or as the TSX operations take it (core/tsx-attr.ts findElement), an id found once in the file. The
+ * stage and the preview name a clip on a track composition's track by its own id (`title`, where the timeline says
+ * `v4/title`: the tracks are unfolded when compiled), so a note on what was picked there finds it. */
+function homePath(tree: TsxTree, root: TsxEl, path: string): string[] {
+  const ids = path.split('/');
+  if (root.children.some((e) => e.id === ids[0])) return ids;
+  const at = findElement(tree, path);
+  return 'why' in at || at.path[0] !== root.id ? ids : at.path.slice(1);
+}
+
 /** The composition as feedback finds its elements in it, or undefined when its file is not there. */
 export function tsxWorld(
   read: ReadTree,
@@ -59,7 +71,7 @@ export function tsxWorld(
     let els = root.children;
     let clock: Clock = { at: 0, rate: 1, from: 0, end: duration };
     let found: ElementNow | undefined;
-    const ids = path.split('/');
+    const ids = homePath(tree, root, path);
     for (const [k, id] of ids.entries()) {
       const el = els.find((e) => e.id === id);
       if (!el) return undefined;
