@@ -237,7 +237,7 @@ export const reviewed = {
   media: {
     person: [
       'hub_import import_item update_original set_media_info link_reference relink_reference refetch_media',
-      'add_font clip_height clean interpret_media colour_hint import_package move_media delete_reference set_project_colour reset_project_colour set_delivery_view',
+      'add_font clip_height clip_stills clean interpret_media colour_hint import_package move_media delete_reference set_project_colour reset_project_colour set_delivery_view',
     ].join(' '),
     both: 'fetch_media relink_media import_file',
   },
@@ -254,6 +254,7 @@ export const reviewed = {
       'set_track add_track move_track delete_track group_elements ungroup_elements set_group paste_elements',
       'add_elements delete_composition apply_preset apply_tool_console',
       'apply_tool_gesture place_nodes nest_composition use_template bake_expression expression_bake_target',
+      'normalize_loudness measure_loudness add_sound_effect add_voice_preset list_sound_effects duck_music',
     ].join(' '),
   },
   keyframes: {

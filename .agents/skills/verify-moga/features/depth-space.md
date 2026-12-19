@@ -29,6 +29,20 @@ Ask the agent for a shot that flies through depth, or edit the camera from the C
 7. Add `lens={600} aperture={40} focusOn={ref("subject")}` and move the subject in depth. Compare its edges
    to the sharp frame with aperture zero and turn the camera to check view-axis distance. Check the compiler
    rejects a missing subject, a cycle and a simultaneous `focusDistance`. Run `cargo test --manifest-path engine/Cargo.toml -p moga-format --test camera_frame` and `cargo test --manifest-path engine/Cargo.toml --test camera_focus`.
+8. Pick a focus target (issue 2001). In a copy of `engine/fixture/projects/kiko`, open `depth`, pick the `detail`
+   camera and open its 镜头 group: choose `card` under 对焦目标, check 跟随 card and the distance at the playhead,
+   定位目标, then 无（手动距离）. A keyed `focusDistance` is parked in a `moga-parked` comment while a target is
+   followed and comes back whole. Over CLI, HTTP and MCP: `move_camera { composition, camera, focus: "card" | null | 900 }`
+   and `camera_rig { composition, cuts: true, camera, at }` (`focus.px`, `notes`). The camera's `world` never changes.
+   Repeatable: `node scripts/test-kiko.ts --focus` (also `--dark`), `node scripts/tests.ts fast test/camera-focus-surfaces.test.ts`,
+   `pnpm verify:camera-focus`.
+9. Camera follow (issue 627): give a 640 × 360 composition a moving `<Rect id="carrier">` and `<Camera id="cam" lens={600} />`.
+   `move_camera { composition, camera: "cam", follow: { on: "carrier", bounce: 0.2, duration: 0.6 } }`, then
+   `camera_rig { composition, cuts: true, at }` at several times: `follow.eye` = `follow.point` + `offsetNow`, at rest on
+   the carrier at the start, trailing it while it moves, settling after it stops; the same in any order of `at`.
+   `follow: null` brings the camera's earlier place back. Run `pnpm verify:camera-follow`,
+   `node scripts/tests.ts fast test/camera-follow.test.ts test/camera-follow-monkey.test.ts test/camera-follow-surfaces.test.ts`,
+   `cargo test --manifest-path engine/Cargo.toml -p moga-format --lib follow`, and `node scripts/test-kiko.ts --follow` (and `--dark`).
 
 ## Gotchas
 

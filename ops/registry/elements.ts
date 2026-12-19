@@ -27,6 +27,7 @@ import { anchorValue } from '../../core/placement.ts';
 import { paramLayerOf } from '../../core/compiled-layers.ts';
 import { rpcOperation, runInside, type In, type Operation } from '../operation.ts';
 import { TIMELINE_EDIT_OPERATIONS } from './timeline-edit.ts';
+import { CLIP_STILLS } from './clip-stills.ts';
 import { TIMELINE_TRACK_OPERATIONS } from './timeline-tracks-edit.ts';
 import { TIMELINE_GROUP_OPERATIONS } from './timeline-group.ts';
 import { TIMELINE_PASTE_OPERATIONS } from './timeline-paste.ts';
@@ -503,6 +504,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
   // ------------------------------------------------------------------ review (HITL)
   // the timeline's operations (trim_elements and the ones to come), listed with the elements' own
   ...TIMELINE_EDIT_OPERATIONS,
+  CLIP_STILLS,
   ...TIMELINE_TRACK_OPERATIONS,
   ...TIMELINE_GROUP_OPERATIONS,
   ...TIMELINE_PASTE_OPERATIONS,

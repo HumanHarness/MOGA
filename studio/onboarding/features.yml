@@ -261,7 +261,7 @@ features:
     panel: timeline
     en: { title: 'Layers and tracks', what: 'Search the layers, rename them, add one.' }
     zh: { title: '图层和轨道', what: '搜索图层、重命名、新建。' }
-    controls: [timeline-search, timeline-rename-*, timeline-add]
+    controls: [timeline-search, timeline-name-*, timeline-rename-*, timeline-add]
   - id: timeline-time
     panel: timeline
     en: { title: 'Move through time', what: 'Drag on the ruler to scrub, with snapping.' }
@@ -279,6 +279,16 @@ features:
     zh: { title: '渲染视频', what: '把合成渲染成 MP4、WebM 或 ProRes，可以调设置。' }
     controls: [exports-render, export-offer-render-now, export-offer-settings]
     keywords: [导出, render, mp4]
+  - id: export-loudness
+    panel: exports
+    en:
+      {
+        title: 'Loudness',
+        what: 'Bring the film to a loudness target in one press (streaming, podcast, broadcast); the preview hears it at once and the render writes the same.',
+      }
+    zh: { title: '响度标准化', what: '一键把整片响度调到目标（流媒体、播客、广播），预览立刻听到，导出写入同样的增益。' }
+    controls: [export-loudness-preset, export-loudness-apply]
+    keywords: [响度, LUFS, normalize, loudness]
   - id: export-part
     panel: exports
     en: { title: 'Export a part', what: 'Export one layer as a transparent video, an element, or a code layer as a package.' }
@@ -309,6 +319,15 @@ features:
     en: { title: 'Settings', what: 'Language, the default agent, notifications, the zoom of the interface, the onboarding again.' }
     zh: { title: '设置', what: '语言、默认 Agent、系统通知、界面缩放，重新看新手引导。' }
     controls: [settings-lang, settings-engine, settings-notify, settings-zoom, settings-guide]
+  - id: shortcuts
+    en:
+      {
+        title: 'Shortcuts',
+        what: 'Change any shortcut, separately for track compositions, layer compositions and the node graph, or take the keys of DaVinci Resolve, Premiere Pro or After Effects.',
+      }
+    zh: { title: '快捷键', what: '改任意快捷键，轨道合成、图层合成和节点图各自一套，或者直接用达芬奇、Premiere、After Effects 的键位预设。' }
+    controls: [keys-search, keys-preset-*, keys-reset-*, key-reset-*, key-taken-*]
+    keywords: [快捷键预设, 键位, keyboard, hotkeys, 达芬奇, DaVinci, PR, AE]
   - id: projects
     en: { title: 'Projects', what: 'Open a project folder or a .moga package, or go back to a recent project.' }
     zh: { title: '工程', what: '打开工程文件夹或 .moga 工程包，回到最近的工程。' }
