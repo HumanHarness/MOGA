@@ -28,6 +28,9 @@ test/call-touches.test.ts
 test/callouts.test.ts
 test/camera-focus-surfaces.test.ts
 test/camera-focus.test.ts
+test/camera-follow-monkey.test.ts
+test/camera-follow-surfaces.test.ts
+test/camera-follow.test.ts
 test/camera-pad.test.ts
 test/camera-tools-monkey.test.ts
 test/camera-view.test.ts

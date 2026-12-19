@@ -2340,6 +2340,13 @@
       "file": "studio/features/camera.tsx"
     },
     {
+      "id": "camera-follow-*-*",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "NumberField",
+      "file": "studio/features/camera-follow.tsx"
+    },
+    {
       "id": "camera-mirror",
       "panel": null,
       "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
