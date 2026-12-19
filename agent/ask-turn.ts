@@ -110,9 +110,10 @@ export async function runAsk(
   if (id) await turnEnded(chat, () => undefined, id);
 }
 
-/** The gate of a turn in this chat when it runs another device's ask: a refusal is logged and stops the turn. */
-export function askGate(dir: string, scope: { chat: string; turn: string }, stop: () => void): { gate?: Gate } {
-  const gate = turnGates.of(dir, scope.chat);
+/** The gate of a turn in this chat when it runs another device's ask (message: the person's message the turn answers,
+ * the ask's id when it is the ask's): a refusal is logged and stops the turn. Any other turn has none. */
+export function askGate(dir: string, scope: { chat: string; turn: string }, message: string, stop: () => void): { gate?: Gate } {
+  const gate = turnGates.of(dir, scope.chat, message);
   if (!gate) return {};
   return {
     gate: async (tool) => {

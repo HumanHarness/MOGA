@@ -13,18 +13,22 @@
 // argv[2]: JSON { dir, state, device, gates }. gates lists the stages at which a run waits for the parent's `go`:
 //   'took'      the turn started (chat_send saved the message), before any tool ran
 //   'executed'  the tool ran and its edit is written (an external effect), before the turn ends
+//   'late'      (only when listed) after 'executed', the run's tool writes again, merging { run: <chat> } into
+//               compositions/shared.json, then waits
 //   'written'   the turn ended and its conversation is written, before the run returns (and so before `done`)
 // Messages to the parent: { t: 'stage', stage, chat, text, pid } at each stage ('refused' with why when the gate said
 // no), { t: 'send', id, text }, { t: 'connect', id }, { t: 'state', state }. From the parent: { t: 'open' | 'msg' |
-// 'close', id, data? }, { t: 'go' }, { t: 'edit', file, value } (the person edits a file here with a MOGA operation),
-// { t: 'say', chat, text } (the person sends a message of their own to a chat here).
+// 'close', id, data? }, { t: 'go' }, { t: 'edit', file, value, merge?, by? } (the person edits a file here with a MOGA
+// operation; merge: into the JSON there; by: a conversation's turn { chat, message } wrote it with its own file tools),
+// { t: 'say', chat, text } (the person sends a message of their own to a chat here). The run's tool records its writes
+// as its turn's (by its chat and reply), as a conversation's file tools do.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { LiveSync, type Socket } from '../ops/live-copy.ts';
 import type { Agreed, CopyRecord } from '../ops/live-options.ts';
 import { adopt } from '../ops/live-sync.ts';
-import { theirEdits } from '../ops/live-fence.ts';
+import { personsEdits, theirEdits } from '../ops/live-fence.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext, type Context } from '../ops/context.ts';
 import { ENGINES } from '../agent/engines.ts';
@@ -66,9 +70,12 @@ process.on('message', (m: { t: string; id?: string; data?: string }) => {
     return;
   }
   if (m.t === 'edit') {
-    const e = m as unknown as { file: string; value: unknown };
+    const e = m as unknown as { file: string; value: unknown; merge?: boolean; by?: { chat: string; message: string } };
+    const c = e.by
+      ? { author: { kind: 'agent' as const, surface: 'mcp', by: e.by }, op: 'files', message: 'a conversation writes' }
+      : { author: { kind: 'person' as const, surface: 'studio' }, op: 'edit', message: 'the person edits' };
     void history
-      .around(context().project, { author: { kind: 'person', surface: 'studio' }, op: 'edit', message: 'the person edits' }, () => writeFile(e.file, e.value))
+      .around(context().project, c, () => writeFile(e.file, e.merge ? { ...readJson(e.file), ...(e.value as object) } : e.value))
       .catch((err: Error) => console.error('edit failed', err));
     return;
   }
@@ -86,6 +93,16 @@ async function stage(stage: string, chat: string, text: string) {
   send({ t: 'stage', stage, chat, text, pid: process.pid });
   if (!args.gates.includes(stage)) return;
   await new Promise<void>((resolve) => (waiting = resolve));
+}
+
+function readJson(rel: string): Record<string, unknown> {
+  const p = path.join(args.dir, rel);
+  return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : {};
+}
+/** A write of the turn's own file tool, recorded as its turn's (agent/files.ts recordWrite). */
+function toolWrite(chat: string, turn: string | undefined, rel: string, v: unknown) {
+  const by = { chat, message: turn ?? '' };
+  return history.around(context().project, { author: { kind: 'agent', surface: 'mcp', by }, op: 'files', message: 'the tool writes' }, () => writeFile(rel, v));
 }
 
 function writeFile(rel: string, v: unknown) {
@@ -125,7 +142,8 @@ const sync: LiveSync = new LiveSync(args.dir, 'agents', {
   },
   onState: (s) => send({ t: 'state', state: s.state }),
   // as the app tells a person's own edits from the run's (live-sync.ts begin)
-  theirs: (chat, files) => theirEdits({ dir: args.dir }, chat, files),
+  theirs: (run, files) => theirEdits({ dir: args.dir }, run, files),
+  persons: (run, files) => personsEdits({ dir: args.dir }, run, files),
   // the app's run of an ask (cli/moga.ts asks.run, the same runAsk)
   run: async (chat, input, id) => {
     const ctx = context();
@@ -165,8 +183,12 @@ ENGINES.claude = {
     }
     const ledger = path.join(args.dir, 'compositions', `${chat}.json`);
     const before = fs.existsSync(ledger) ? (JSON.parse(fs.readFileSync(ledger, 'utf8')) as { runs: number }).runs : 0;
-    writeFile(`compositions/${chat}.json`, { runs: before + 1 });
+    await toolWrite(chat, i.turn, `compositions/${chat}.json`, { runs: before + 1 });
     await stage('executed', chat, i.prompt);
+    if (args.gates.includes('late')) {
+      await toolWrite(chat, i.turn, 'compositions/shared.json', { ...readJson('compositions/shared.json'), run: chat });
+      await stage('late', chat, i.prompt);
+    }
     // the reply names the process that wrote it: a stale turn's reply in the room is seen by it
     on({ kind: 'text', text: `done by ${process.pid}` });
     return { text: `done by ${process.pid}`, tools: [] };

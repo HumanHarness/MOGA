@@ -750,3 +750,37 @@ test("another device's ask keeps its id: sent again it runs no second turn, and 
     turnGates.of = realGate;
   }
 });
+
+test("a turn is gated by another device's ask only when it answers the ask's message, not a message of the person's", async () => {
+  const { ENGINES } = await import('../agent/engines.ts');
+  const { turnGates } = await import('../ops/live-sync.ts');
+  const real = ENGINES.claude;
+  const realGate = turnGates.of;
+  const asked: string[] = [];
+  let refused: string | null = null;
+  ENGINES.claude = {
+    ...real,
+    available: () => ({ ok: true, detail: 'stub' }),
+    async turn(i, on) {
+      refused = (await i.gate?.('note')) ?? null;
+      if (refused) throw new Error(refused);
+      on({ kind: 'text', text: 'ok' });
+      return { text: 'ok', tools: [] };
+    },
+  };
+  try {
+    const chat = await run('new_chat', { engine: 'claude' });
+    // as live sync answers: a gate only for the turn of the ask's own message (live-asks.ts gate)
+    turnGates.of = (_dir, _chat, message) => (asked.push(message), message === 'ask-9' ? async () => 'stopped: this request was cancelled' : undefined);
+    await run('chat_send', { chat: chat.id, text: 'mine' });
+    assert.equal(refused, null, "the person's own message runs ungated");
+    await run('chat_send', { chat: chat.id, text: 'theirs', message: 'ask-9' });
+    assert.match(String(refused), /cancelled/);
+    assert.equal(asked.length, 2);
+    assert.notEqual(asked[0], 'ask-9');
+    assert.equal(asked[1], 'ask-9', 'the gate is asked for by the message the turn answers');
+  } finally {
+    ENGINES.claude = real;
+    turnGates.of = realGate;
+  }
+});

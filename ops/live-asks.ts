@@ -8,7 +8,7 @@
 // A room from before leases (its asks say no state) runs them as before, and the status says so.
 import crypto from 'node:crypto';
 import type { Applied, Ask, AskState, Device, FromRoom, Landed, Lease, LeaseWhy, ToRoom } from '../core/sync-patch.ts';
-import type { LiveSyncOptions } from './live-options.ts';
+import type { LiveSyncOptions, Run } from './live-options.ts';
 
 /** A chat message as live sync shows it before the home device's turn is in the conversation. */
 export type Shown = { id: string; role: 'user' | 'agent'; text: string; at: string; status?: 'running' | 'error'; later?: 'queued'; [k: string]: unknown };
@@ -26,7 +26,7 @@ type AskLink = {
   /** The copy record: which asks this device ran (kept across a restart), and keeping that it ran one. */
   kept: () => { hasRun(id: string): boolean; keepRan(id: string): Promise<void> };
   /** Keeps aside what the run wrote after its lease ended, and writes what happened into the conversation. */
-  fence: (ask: Ask, why: LeaseWhy, landed: Landed[]) => Promise<void>;
+  fence: (ask: Ask, why: LeaseWhy, landed: Landed[], run: Run) => Promise<void>;
 };
 
 type Known = {
@@ -38,7 +38,22 @@ type Known = {
   commits?: Landed[];
   confirmed?: number;
 };
-type Running = { ask: Ask; complete: boolean; epoch?: number; confirmed?: number; lost?: LeaseWhy; landed: Landed[]; checked?: number; checks: number };
+type Running = {
+  ask: Ask;
+  complete: boolean;
+  epoch?: number;
+  confirmed?: number;
+  lost?: LeaseWhy;
+  landed: Landed[];
+  checked?: number;
+  checks: number;
+  /** when it started (ISO) */
+  since: string;
+};
+/** The message a run runs under in its conversation: the person's, keeping the ask's id; a run they confirmed after an
+ * unknown outcome is a message of its own, so it is never taken for the first one, already answered. */
+const messageOf = (r: Pick<Running, 'ask' | 'confirmed'>) => (r.confirmed ? `${r.ask.id}-r${r.confirmed}` : r.ask.id);
+const runOf = (r: Running): Run => ({ chat: r.ask.chat, message: messageOf(r), since: r.since });
 /** Why a tool may not run: the room refused or ended the lease (LeaseWhy), or the room could not be reached to ask
  * within CHECK_WAIT_MS (unreached: the lease is not lost, and the run's changes still go under it once back). */
 export type Refusal = LeaseWhy | 'unreached';
@@ -327,22 +342,24 @@ export class LiveAsks {
     const r = this.running;
     return r && r.epoch !== undefined && !r.lost ? { ask: r.ask.id, epoch: r.epoch } : undefined;
   }
-  /** The chat of the ask running here under a lease (lost or not), until its end is told. */
-  runs(): string | undefined {
-    return this.running?.epoch === undefined ? undefined : this.running.ask.chat;
+  /** The ask running here under a lease (lost or not), until its end is told. */
+  runs(): Run | undefined {
+    return this.running?.epoch === undefined ? undefined : runOf(this.running);
   }
   /** The run in progress lost its lease: what changes here is kept aside once it ends, not sent. */
   fencing(): boolean {
     return !!this.running?.lost;
   }
 
-  /** Before a tool of the turn running in this chat: null when it may run (the room says the lease holds and its asker
-   * may still edit, or said so a moment ago), else why not. Undefined when no ask of this chat runs here. Offline, the
-   * check waits for this copy to join again (sent again then) up to CHECK_WAIT_MS: a network drop is never a refusal,
-   * only the room's answer is (formal/agent/Takeover.tla Drop). */
-  gate(chat: string): ((tool: string) => Promise<Refusal | null>) | undefined {
+  /** Before a tool of a turn for this message in this chat: null when it may run (the room says the lease holds and its
+   * asker may still edit, or said so a moment ago), else why not. Undefined unless the ask running here under a lease
+   * runs under this message and its turn has not ended: a turn of the person's own in the same chat (before the ask's,
+   * or after it while its end is not told yet) is theirs, never checked against the ask's lease. Offline, the check
+   * waits for this copy to join again (sent again then) up to CHECK_WAIT_MS: a network drop is never a refusal, only
+   * the room's answer is (formal/agent/Takeover.tla Drop). */
+  gate(chat: string, message: string): ((tool: string) => Promise<Refusal | null>) | undefined {
     const r = this.running;
-    if (!r || r.ask.chat !== chat || r.epoch === undefined) return undefined;
+    if (!r || r.complete || r.ask.chat !== chat || r.epoch === undefined || messageOf(r) !== message) return undefined;
     return async () => {
       if (r.lost) return r.lost;
       if (r.checked && Date.now() - r.checked < CHECK_FRESH_MS && r.checks < CHECK_REUSE) {
@@ -409,7 +426,7 @@ export class LiveAsks {
       }
       if (r.lost) {
         const { ask, lost, landed } = r;
-        void this.link.fence(ask, lost, landed);
+        void this.link.fence(ask, lost, landed, runOf(r));
       } else this.link.send({ t: 'done', id: r.ask.id, ...(r.epoch !== undefined ? { epoch: r.epoch } : {}) });
     }
     if (this.taking) return;
@@ -435,7 +452,15 @@ export class LiveAsks {
   }
 
   private start(ask: Ask, epoch: number | undefined, confirmed?: number) {
-    const run: Running = { ask, complete: false, landed: [], checks: 0, ...(epoch !== undefined ? { epoch } : {}), ...(confirmed ? { confirmed } : {}) };
+    const run: Running = {
+      ask,
+      complete: false,
+      landed: [],
+      checks: 0,
+      since: new Date().toISOString(),
+      ...(epoch !== undefined ? { epoch } : {}),
+      ...(confirmed ? { confirmed } : {}),
+    };
     this.running = run;
     void this.runAsk(run);
   }
@@ -444,7 +469,7 @@ export class LiveAsks {
     try {
       // the person's message keeps the ask's id; a run they confirmed after an unknown outcome is a message of its own
       // (the first one's conversation stays as it was), so it is never taken for that one already answered
-      await this.o.run!(run.ask.chat, run.ask.input, run.confirmed ? `${run.ask.id}-r${run.confirmed}` : run.ask.id);
+      await this.o.run!(run.ask.chat, run.ask.input, messageOf(run));
     } catch {}
     this.link.finished(() => {
       run.complete = true;

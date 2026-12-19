@@ -55,6 +55,8 @@ export function madeBy(p: Pick<Project, 'dir'>, files: string[], back = 200): Ma
     }),
   );
 }
+/** The last commits, oldest first. */
+export const latest = (p: Pick<Project, 'dir'>, back = 200): Commit[] => log(p).list.slice(-back);
 const objFile = (p: Pick<Project, 'dir'>, h: string) => path.join(dirOf(p), 'objects', h);
 // The actual writes of one step in live sync's terms, before any later step in the same send.
 export function commitPatches(dir: string, change: Change): Patch[] {

@@ -44,7 +44,7 @@ import { onWritten, WRITTEN } from './write-signal.ts';
 import { putBackKept, restorable } from './live-over.ts';
 import { LiveSync, type Agreed, type CopyRecord, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
 import type { Refusal } from './live-asks.ts';
-import { theirEdits } from './live-fence.ts';
+import { personsEdits, theirEdits } from './live-fence.ts';
 import { presenceLink, type PresenceLink } from './presence-live.ts';
 import { dropFramesOfGoneNotes } from './note-frame-files.ts';
 import { keptLink, linkOf, markUnmade, moveLink, unmade, type LinkState } from './project-link.ts';
@@ -192,8 +192,8 @@ const GATE_WORDS: Record<Refusal, string> = {
 /** The gate of a chat's turn (agent/turn.ts TurnInput.gate) when it runs another device's ask: the room is asked
  * before each tool (live-asks.ts gate), a fresh answer reused for the next few; none for any other turn. */
 export const turnGates = {
-  of(dir: string, chat: string): ((tool: string) => Promise<string | null>) | undefined {
-    const g = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync.asks.gate(chat);
+  of(dir: string, chat: string, message: string): ((tool: string) => Promise<string | null>) | undefined {
+    const g = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync.asks.gate(chat, message);
     return (
       g &&
       (async (tool) => {
@@ -420,7 +420,8 @@ function begin(dir: string, room: string): LiveSync {
       }
       return { device: thisDevice(), commits: commits.map((c) => ({ op: c.op, message: c.message, author: c.author })) };
     },
-    theirs: (chat, files) => theirEdits(project, chat, files),
+    theirs: (run, files) => theirEdits(project, run, files),
+    persons: (run, files) => personsEdits(project, run, files),
     commit: (from, superseded) => {
       // a copy that has no history yet (one that just joined) starts it with the project as it came, so what changes
       // from here on is recorded, with its device

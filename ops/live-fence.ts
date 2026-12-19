@@ -4,8 +4,10 @@
 // commits that landed under the lease, and that the rest was not written.
 import fs from 'node:fs';
 import path from 'node:path';
-import { same, type Ask, type Files, type Landed, type LeaseWhy } from '../core/sync-patch.ts';
+import { applyAll, same, type Ask, type Change as Patch, type Files, type Landed, type LeaseWhy } from '../core/sync-patch.ts';
 import * as history from './history.ts';
+import type { Run } from './live-options.ts';
+import { syncedBytes } from './sync-kinds.ts';
 
 /** What a copy (ops/live-copy.ts) lends its fence: its turn of work and its lock, the files changed here (its dirty
  * set, stamps looked at), the room's files (shadow), reading and writing files, and telling of a file written. */
@@ -17,7 +19,8 @@ export type FenceCopy = {
   read: (files: string[]) => Files;
   write: (files: string[], values: Files) => void;
   wrote: (rel: string, files: string[]) => void;
-  theirs?: (chat: string, files: string[]) => Set<string>;
+  theirs?: (run: Run, files: string[]) => Set<string>;
+  persons?: (run: Run, files: string[]) => Map<string, Patch[]>;
 };
 
 /** The runs of chat asks a copy set aside (SyncStatus.fenced), and setting one aside. */
@@ -29,9 +32,10 @@ export class Fences {
     this.dir = dir;
     this.copy = copy;
   }
-  /** A run lost its lease: what it changed here meanwhile is kept aside, its files go back to the room's, and the
-   * conversation says so; the person's own edits stay and sync as usual. In the copy's turn, under its lock. */
-  set(ask: Ask, why: LeaseWhy, landed: Landed[]): Promise<void> {
+  /** A run lost its lease: what it changed here meanwhile is kept aside, its files go back to the room's (with the
+   * person's edits to them since the run started), and the conversation says so; the person's own edits stay and sync
+   * as usual. In the copy's turn, under its lock. */
+  set(ask: Ask, why: LeaseWhy, landed: Landed[], run: Run): Promise<void> {
     const c = this.copy;
     return new Promise<void>((resolve) =>
       c.queue(async () => {
@@ -40,7 +44,10 @@ export class Fences {
           if (!shadow) return null;
           const dirty = c.changed();
           const changed = [...dirty];
-          const kept = setAside(this.dir, ask, shadow, c.read(changed), c.theirs?.(ask.chat, changed) ?? new Set());
+          const theirs = c.theirs?.(run, changed) ?? new Set<string>();
+          const local = c.read(changed);
+          const aside = changed.filter((f) => !theirs.has(f) && !same(shadow[f], local[f]));
+          const kept = setAside(this.dir, ask, shadow, local, theirs, c.persons?.(run, aside));
           c.write(kept.files, kept.back);
           for (const f of kept.files) dirty.delete(f);
           return { ...kept, chat: noteFenced(this.dir, ask, why, landed, kept) };
@@ -55,14 +62,29 @@ export class Fences {
 
 /** What a run whose lease ended changed here, set aside: of the files changed here (local: as they are on disk), those
  * that differ from the room's (shadow) and are not a person's own edits (theirs: they sync as usual). Answers them,
- * with the room's values to write back over them. */
-export function setAside(dir: string, ask: Ask, shadow: Files, local: Files, theirs: Set<string>): { dir: string; files: string[]; back: Files } {
+ * with the values to write back over them: the room's, with the person's edits to that file since the run started
+ * (persons) applied over it, so a file both changed keeps the person's part and loses only the run's. */
+export function setAside(
+  dir: string,
+  ask: Ask,
+  shadow: Files,
+  local: Files,
+  theirs: Set<string>,
+  persons: Map<string, Patch[]> = new Map(),
+): { dir: string; files: string[]; back: Files } {
   const kept = keepAside(
     dir,
     ask,
     Object.keys(local).filter((f) => !theirs.has(f) && !same(shadow[f], local[f])),
   );
-  return { ...kept, back: Object.fromEntries(kept.files.map((f) => [f, shadow[f]])) };
+  const back = (f: string) => {
+    const patches = persons.get(f);
+    if (!patches?.length) return shadow[f];
+    const files: Files = { [f]: structuredClone(shadow[f]) };
+    applyAll(files, patches);
+    return files[f];
+  };
+  return { ...kept, back: Object.fromEntries(kept.files.map((f) => [f, back(f)])) };
 }
 
 /** Copies these project files (relative) aside for this ask; answers where (relative, with /) and which. */
@@ -116,11 +138,71 @@ export function noteFenced(dir: string, ask: Ask, why: LeaseWhy, landed: Landed[
   return rel;
 }
 
-/** Of these files changed while a chat ask runs here: those whose last change is an operation of someone else's (a
- * person in the Studio, another conversation), none of the run's since (LiveSyncOptions.theirs). An edit no operation
- * recorded (an agent's own file tools, an editor) is the run's: kept aside if its lease ends, never sent as a person's. */
-export function theirEdits(project: { dir: string }, chat: string, files: string[]): Set<string> {
+/** Whether a commit is the run's: made by a turn that answered the run's message in its conversation. Any other is
+ * someone else's: the person in the Studio or an editor (`outside`), another conversation (its operations, or its own
+ * file tools: `files`), an outside agent, or a turn of the person's own in the same conversation. */
+function runsOwn(dir: string, run: Run): (c: history.Commit) => boolean {
+  const turns = turnsOf(dir, run);
+  return (c) => c.author.by?.chat === run.chat && (turns === null || turns.has(c.author.by.message));
+}
+
+/** The turns that answered the run's message: the conversation's replies after it, up to the person's next message.
+ * null when the conversation cannot be read or has no such message: then every turn of that conversation counts. */
+function turnsOf(dir: string, run: Run): Set<string> | null {
+  let messages: { id?: unknown; role?: unknown }[];
+  try {
+    messages = JSON.parse(fs.readFileSync(path.join(dir, 'chats', `${run.chat}.json`), 'utf8')).messages;
+  } catch {
+    return null;
+  }
+  const at = Array.isArray(messages) ? messages.findIndex((m) => m?.id === run.message && m.role === 'user') : -1;
+  if (at < 0) return null;
+  const out = new Set<string>();
+  for (const m of messages.slice(at + 1)) {
+    if (m?.role === 'user') break;
+    if (m?.role === 'agent' && typeof m.id === 'string') out.add(m.id);
+  }
+  return out;
+}
+
+/** The commits made here since the run started that are not from another copy, oldest first. */
+const since = (project: { dir: string }, run: Run) => history.latest(project).filter((c) => !c.synced && c.at >= run.since);
+
+/** Of these files changed while a chat ask runs here: those whose last change is someone else's (runsOwn), that
+ * nothing changed since, and that the run itself did not change since it started (LiveSyncOptions.theirs). An edit no
+ * commit recorded yet (an agent's own file tools before its turn records them) is the run's, and so is a file both
+ * changed: kept aside if its lease ends, the person's part written back over it (personsEdits), never sent as theirs. */
+export function theirEdits(project: { dir: string }, run: Run, files: string[]): Set<string> {
+  const own = runsOwn(project.dir, run);
   const by = history.madeBy(project, files);
-  const other = (c: history.Commit | null) => !!c && !c.synced && c.op !== 'outside' && c.op !== 'files' && c.author.by?.chat !== chat;
-  return new Set(files.filter((f) => other(by.get(f) ?? null)));
+  const touched = new Set(
+    since(project, run)
+      .filter(own)
+      .flatMap((c) => c.changes.map((x) => x.path)),
+  );
+  return new Set(
+    files.filter((f) => {
+      const c = by.get(f);
+      return !!c && !c.synced && !own(c) && !touched.has(f);
+    }),
+  );
+}
+
+/** For each of these files, the edits of someone else's commits since the run started (runsOwn), oldest first: what is
+ * written back over the room's version when the run is set aside (LiveSyncOptions.persons). */
+export function personsEdits(project: { dir: string }, run: Run, files: string[]): Map<string, Patch[]> {
+  const own = runsOwn(project.dir, run);
+  const out = new Map<string, Patch[]>();
+  for (const c of since(project, run)) {
+    if (own(c)) continue;
+    for (const change of c.changes) {
+      const f = change.path;
+      if (!files.includes(f)) continue;
+      const patches: Patch[] = syncedBytes(f)
+        ? [change.after ? { file: f, path: [], value: 'sha256-' + change.after } : { file: f, path: [], del: true }]
+        : history.commitPatches(project.dir, change);
+      out.set(f, [...(out.get(f) ?? []), ...patches]);
+    }
+  }
+  return out;
 }

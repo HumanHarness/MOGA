@@ -735,7 +735,7 @@ export class Chats {
             ...(c.provider ? { provider: c.provider } : {}),
             ...(c.thinking ? { thinking: c.thinking } : {}),
             ...turnWrites(this.project, this.checks, { chat: c.id, message: reply.id }),
-            ...askGate(this.project.dir, scope, () => this.stop(c.id)),
+            ...askGate(this.project.dir, scope, user.id, () => this.stop(c.id)),
             steer: () => {
               const ms = this.held.take(c);
               if (ms.length) flush(true);

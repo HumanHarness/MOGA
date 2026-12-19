@@ -125,7 +125,7 @@ export class LiveSync {
       },
       you: () => this.you,
       kept: () => this.kept,
-      fence: (ask, why, landed) => this.fences.set(ask, why, landed),
+      fence: (ask, why, landed, run) => this.fences.set(ask, why, landed, run),
     });
     this.fences = new Fences(dir, {
       queue: (fn) => this.queue(fn),
@@ -136,6 +136,7 @@ export class LiveSync {
       write: (files, values) => this.writeLocal(new Set(files), values, false, undefined, []),
       wrote: (rel, files) => (this.noteWrite(path.join(dir, rel)), this.o.onRemote?.([rel, ...files]), this.emit()),
       theirs: o.theirs,
+      persons: o.persons,
     });
     this.kept = new CopyKeep(o.copy, o.keep);
     this.undo = new LiveUndo(dir, o.agreed?.undo);
