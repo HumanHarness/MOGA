@@ -421,6 +421,16 @@ op.add_sound_effect:
   de: 'Audioeffekt hinzugefügt'
   fr: 'Effet audio ajouté'
   pt: 'Efeito de áudio adicionado'
+op.add_voice_preset:
+  en: 'Changed voice'
+  zh: '变声'
+  zh-Hant: '變聲'
+  ja: 'ボイスチェンジ'
+  ko: '음성 변조'
+  es: 'Voz cambiada'
+  de: 'Stimme verändert'
+  fr: 'Voix changée'
+  pt: 'Voz alterada'
 op.duck_music:
   en: 'Ducked music under speech'
   zh: '人声时压低音乐'
