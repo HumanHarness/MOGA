@@ -68,9 +68,9 @@ timeline row is drawn dashed.
 | Generic      | `Layer`                      | vector        | 内容, 效果, 变换                    | every vector node, every effect |
 | Text         | `Text`                       | vector        | 文字, 效果, 变换                    | effects                         |
 | Image        | `Image`                      | pixel         | 效果, 变换 (source not keyed)       | effects                         |
-| Video        | `Video`                      | pixel         | 效果, 变换, 音频                    | effects                         |
+| Video        | `Video`                      | pixel         | 效果, 变换, 音频                    | effects; sound effects          |
 | Composition  | its import's tag (`<Intro>`) | pixel         | 效果, 变换, its own parameters      | effects                         |
-| Audio        | `Audio`                      | sound         | 音频                                | none in 1.0                     |
+| Audio        | `Audio`                      | sound         | 音频                                | sound effects, in order         |
 | Adjustment   | an image effect at the top   | none          | that effect's values, `to`          | none (it is the effect)         |
 | Web content  | `Html`                       | pixel         | 效果, 变换, its plugin's parameters | effects                         |
 | Null, Camera | `Null`, `Camera`             | none          | 变换 (a camera: its lens too)       | none                            |
@@ -112,6 +112,11 @@ only its type; `Path` is an outline with no paint, `Vector` paint that is still 
 | `Shader` filter             | 3     | `in`: Pixel, exactly 1                                                   | Pixel                             | its declared uniforms                                                                                                                                                                                                                      |
 | A shader file's instance    | 3     | `in`: Pixel, exactly 1                                                   | Pixel                             | its file's `params`                                                                                                                                                                                                                        |
 | `Output`                    | 6     | `in`: Pixel, exactly 1                                                   | the layer                         | the layer's transform, matte, blend                                                                                                                                                                                                        |
+
+A sound's effects (`Denoise`, `HighPass`, `LowPass`, `Eq`, `Compressor`, `Gate`, `DeEsser`, `DeHum`, `Limiter`, `Reverb`, `PitchShift`, `RingModulator`, `Echo`, `Distortion`) are written
+inside its `<Audio>` or `<Video>` and run on its samples in the order written, before its volume and fades; they take
+no wires. Each value is keyable unless its effect says otherwise (`list_sound_effects`; [media](media.md#sound-effects)).
+A `Denoise` works on the whole file before the others run, so it comes first ([media](media.md#denoise)).
 
 Every wire is written; nothing is implicit ([layers and nodes](tsx-expressions.md#layers-and-nodes)). A vector
 layer holds one `Draw` and one `Output`; a pixel layer with effects holds one `Output`; a layer with no nodes is its

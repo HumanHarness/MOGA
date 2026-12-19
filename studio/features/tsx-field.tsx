@@ -174,7 +174,9 @@ export function Field(props: {
         testID={`${props.id}-switch`}
       />
     );
-  if ((props.param?.type === 'choice' || (SPACE_ATTRS.includes(name) && v.kind === 'text')) && choices[name])
+  // a choice the value's own table lists (a sound effect's: an Eq's shape), else the format's for its name
+  const listed = props.param?.type === 'choice' ? props.param.options : undefined;
+  if ((props.param?.type === 'choice' || (SPACE_ATTRS.includes(name) && v.kind === 'text')) && (listed || choices[name]))
     return (
       <Picker
         label={name}
@@ -185,7 +187,7 @@ export function Field(props: {
           ? logChoices
           : name === 'cstSource' || name === 'cstTarget'
             ? (now: string) => cstChoices(name, now)
-            : (now: string) => withCurrent(choices[name]!, now))(!props.param && v.kind === 'text' ? v.text : String(read())).map((value) => ({
+            : (now: string) => withCurrent(listed ?? choices[name]!, now))(!props.param && v.kind === 'text' ? v.text : String(read())).map((value) => ({
           title: name === 'logPreset' ? logTitle(props.at.node, value) : SPACE_ATTRS.includes(name) ? spaceTitle(value) : value,
           // the button names the curve and gamut alone, the menu its maker too
           short: name === 'cstSource' || name === 'cstTarget' ? (interpretation(value)?.name ?? undefined) : undefined,

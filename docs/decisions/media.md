@@ -29,6 +29,13 @@ and shuffled.
 | Android    | MediaCodec (`android.rs`)                  | stub; mobile is paused                                                                                                                  |
 | the web    | WebCodecs in the page (`web.rs`)           | the page hands frames in (`Media::insert`)                                                                                              |
 
+<a id="ffmpeg-fallback"></a>
+On a desktop Mac ffmpeg takes over a clip AVFoundation cannot read, and one it fails on after `isDecodable` said yes, as
+it opens or from the frame that fails (#2137: H.264 of a profile past High 48 pixels high or less, a damaged stretch of
+a file). The two are matched by time, and a clip AVFoundation drew before goes back to it past the damage: ffmpeg leaves out a
+frame whose data is gone, so the ones it sends after come early. A video no decoder draws is left out of the preview's frame, and fails whatever
+is written to a file (an export, a still), which names the file, the frame and both reasons.
+
 Why not ffmpeg everywhere: a phone cannot start a process, and the platform's decoder writes into GPU-shareable memory
 that ffmpeg's pipe never can.
 
@@ -205,7 +212,7 @@ A missing or invalid cache entry leaves playback on the original.
 A jump within a clip that stays in view (a seek, a scrub) never waits: the frame shown stays while the reader seeks, so the drawing thread never waits 150–250 ms on Media Foundation's seek to a keyframe. Only frames the caller let go are decoded again; one still decoding is never started twice (the first Windows run of this decoded a frame twice on every cut and made a film of cuts export 2.5× slower). A clip coming back into view after a cut (not asked for on the frame drawn before, `Media::next_frame`) waits for its own frame instead: the one it showed last time is from elsewhere in it and flashed up wrong for 2 to 7 frames on BEAR-PC. That wait (one seek, up to about 250 ms with Media Foundation) is taken ahead of time: a player (`moga-play`, the Studio's native stage) plays through `Playback` (`engine/src/playback.rs`: the play's clock, exact playing's hold, cueing a play and reading ahead), whose `read_ahead` samples the film at half-second intervals up to 1.5 seconds ahead (every frame in the stage, every other frame in `moga-play`) and hands the clips it shows to `Painter::preroll`, which pins the cut's first three frames in the clip's reader (`Media::preroll`). Pinned frames are read behind the ones asked for (first, for a clip out of view), kept through going back, and let go once shown; a clip read ahead before it is ever shown is opened then, on a thread of its own, so neither its first appearance nor the drawing thread waits on opening it. Samples slide past a cut before it comes (the first one to see it may already be a frame in), so pins made for a cut are kept rather than replaced by later samples of it, and the frame before the one sampled is pinned too. (The first BEAR-PC run replaced pins each sample: the cut's first frame was never pinned, and asking for it after the next one was a seek back, so most cuts still waited 50–180 ms.) On the second run the film of cuts played at 109 fps against 84 before, with a cut's median wait on the drawing thread about 1 ms. Pins are kept for up to two seconds of the clip (the first cuts of a run, with decoders still cold, had lost theirs after 12 frames). A sample can also land far past a cut: after the drawing thread stalls (opening the film's first clip, a cut that waited), the first one to see a cut may be 10 frames into it, and with a 2 s GOP the cut's first frame is a seek back of 40–50 frames (126–145 ms on BEAR-PC, the worst cut of every build). So `Painter::preroll_from` finds where a cut it sees begins, sampling the time between the frame drawn and the one sampled (a few samples, once a cut), and pins from that frame. Exports read cuts ahead the same way (`moga-gpu` pre-rolls the frame half a second on): a film of cuts exports about 20 % faster in the container, frame for frame the same. `Pace::Asked` (the default, `moga-media`) decodes
 
 <a id="real-time"></a>
-**Real time and exact (#1534).** That wait is right for a layer composition, which is After Effects' kind of film: every frame shows every clip at its own frame, and playback falls behind the clock rather than show anything else. A track composition is an editor's film (Resolve, Premiere): the clock goes on and a track that cannot keep up holds its picture. On BEAR-PC eight 4K H.264 clips (six on the GPU, `GPU_CLIPS`, two in software at 3–4 cores) left a cut's pinned first frame undecoded, and the wait stopped all eight tracks for about 11 frames (8-track original cuts 17–18 % late, the cut's first sample p95 410–428 ms; the 720p proxy and two tracks 0 %). So a live preview has two modes (`Media::set_real_time`; `moga-play --real-time`). Exact, the default, waits as above. Real time never waits on a clip coming into view: `Reader::enter` urges the frame it came in at and answers at once, the element draws nothing of its own until a frame from there is back (never one from before it), and its track (`<Video track>`, written by the converter for a track composition) shows the picture it showed in the draw before (`Painter`). A video on no track holds only its own picture, so one new in view shows when its frame comes. While a clip waits so, clips playing on ask for no more than the frame they show next, so the decoders go to the clip cut to first, and a clip not open yet is opened off the drawing thread, as a coming cut's is. Seats: the 16 live readers bound the decoders at work, retiring ones included (a retiring reader finishes the frame it is decoding, a seek from a key frame included). Past them a clip drawn is decoded on the drawing thread in exact, as before, and waits for a seat in real time, its track holding. Letting a clip drawn past the seats instead put some 50 decoders on the Mac mini's one 4K hardware decoder with eight tracks of cuts, and every track froze; what to decode first is a scheduler's job (#1542): decodes take turns (`Turns`, per backend through `Backend::turns`), due first, and a reader that goes cancels the seek its decoder is in (`Decoder::cancel_with`). Scheduling cannot make up for throughput, though. Eight 4K tracks cutting every 0.77 s ask the Mac mini for about 590 4K frames a second (240 to play on, about 34 from a key frame for each cut) where its decoder gives about 300 (ffmpeg VideoToolbox, saturated at four streams); fewer turns at once (2, 4 or 8) only moved decoding between the tracks playing on and the clips cut to, and 92–95 of 104 segments never showed a frame of their own. So a live preview plays a 4K original from its proxy, in either mode: preview's `auto` setting (the default) proxies any source over 1280 px (`ops/proxy.ts`), and a live reader opens a ready proxy in its place (`proxy::select`); 8-track 720p is fully fresh in both modes. Exports read the originals and are exact whatever the mode. In the Studio the native stage (`studio/ext/moga-native/src/stage.rs`) plays a composition whose videos are on tracks in real time and any other exact, and the play bar's switch (`play-options.tsx`, kept per thing shown for the session) overrides it either way (`realTime`). Exact there plays every frame: past the frame after the one last drawn, the film's start moves on by as much and it falls behind the clock rather than skip, and the stage says so (`waiting`), the hook its sound will mute on once the native stage plays sound.
+**Real time and exact (#1534).** That wait is right for a layer composition, which is After Effects' kind of film: every frame shows every clip at its own frame, and playback falls behind the clock rather than show anything else. A track composition is an editor's film (Resolve, Premiere): the clock goes on and a track that cannot keep up holds its picture. On BEAR-PC eight 4K H.264 clips (six on the GPU, `GPU_CLIPS`, two in software at 3–4 cores) left a cut's pinned first frame undecoded, and the wait stopped all eight tracks for about 11 frames (8-track original cuts 17–18 % late, the cut's first sample p95 410–428 ms; the 720p proxy and two tracks 0 %). So a live preview has two modes (`Media::set_real_time`; `moga-play --real-time`). Exact, the default, waits as above. Real time never waits on a clip coming into view: `Reader::enter` urges the frame it came in at and answers at once, the element draws nothing of its own until a frame from there is back (never one from before it), and its track (`<Video track>`, written by the converter for a track composition) shows the picture it showed in the draw before (`Painter`). A video on no track holds only its own picture, so one new in view shows when its frame comes. While a clip waits so, clips playing on ask for no more than the frame they show next, so the decoders go to the clip cut to first, and a clip not open yet is opened off the drawing thread, as a coming cut's is. Seats: the 16 live readers bound the decoders at work, retiring ones included (a retiring reader finishes the frame it is decoding, a seek from a key frame included). Past them a clip drawn is decoded on the drawing thread in exact, as before, and waits for a seat in real time, its track holding. Letting a clip drawn past the seats instead put some 50 decoders on the Mac mini's one 4K hardware decoder with eight tracks of cuts, and every track froze; what to decode first is a scheduler's job (#1542): decodes take turns (`Turns`, per backend through `Backend::turns`), due first, and a reader that goes cancels the seek its decoder is in (`Decoder::cancel_with`). Scheduling cannot make up for throughput, though. Eight 4K tracks cutting every 0.77 s ask the Mac mini for about 590 4K frames a second (240 to play on, about 34 from a key frame for each cut) where its decoder gives about 300 (ffmpeg VideoToolbox, saturated at four streams); fewer turns at once (2, 4 or 8) only moved decoding between the tracks playing on and the clips cut to, and 92–95 of 104 segments never showed a frame of their own. So a live preview plays a 4K original from its proxy, in either mode: preview's `auto` setting (the default) proxies any source over 1280 px (`ops/proxy.ts`), and a live reader opens a ready proxy in its place (`proxy::select`); 8-track 720p is fully fresh in both modes. Exports read the originals and are exact whatever the mode. In the Studio the native stage (`studio/ext/moga-native/src/stage.rs`) plays a composition whose videos are on tracks in real time and any other exact, and the play bar's switch (`play-options.tsx`, kept per thing shown for the session) overrides it either way (`realTime`). Exact there plays every frame: past the frame after the one last drawn, the film's start moves on by as much and it falls behind the clock rather than skip, and the stage says so (`waiting`), the hook its sound will mute on once the native stage plays sound. A film whose frames take longer than one each does not run at full rate between holds (#2093): its pace (`Playback::aim_pace`, a fraction of its rate between an eighth and the whole) follows, over half a second (`pace_for`, EffectCraft's), the rate at which the next half second of frames can be shown: `FrameCosts` keeps what a frame drawn and a frame found in the frame cache have cost lately, and the frames ahead count each as one or the other, as EffectCraft paces by the frames its prefetch has ready. A frame's cost is its render's time, or, when the next frame was behind, the time until that next one began (the GPU's share and the wait for the display included). So a stretch the cache kept plays at full rate, and one it has to draw slows evenly; the hold is left for what the pace did not see coming. While slowed the stage says `waiting` too and its sound mutes, as it does while held: sound slowed with it would drop in pitch. In a host simulation of frames costing 40–50 ms at 30 fps, both play at the same 45 ms a frame with the same spread (3.1 ms), and the paced one holds 1 frame against 69, each hold having stopped the sound.
 on the caller's thread as before. On the web the page decodes, so there is no thread.
 
 The same reader plays the Studio's baked preview frames (`media/baked.rs`): a clip the host names with
@@ -241,7 +248,11 @@ outside the edit found again, BEAR-PC). A test edits each number of the fixtures
 outside those an edit changed draws exactly as before it (`changed::tests`). Else it is found by its content (`content_key`: the frame
 laid out, serialized straight into XXH3-128 with numbers as their bits, the engine's version, the working space and the
 server's stamp for the project's files, `/api/baked-stamp`, fetched with each load; a different stamp lets every frame
-go). Hashing a frame through its `Debug` text, as the web bake's `frame_key` does, took 155 ms on 56,320 stars against
+go; of media it stamps only the files the composition names, `changed::files_named`, so a clip added to the project or
+replaced there that it does not use keeps every frame, where any file in `media/` let them all go before. The server's
+file watch tells the Studio of a file in `media/` changed from outside MOGA, which draws again what uses it and so
+fetches the stamp again: before, a clip replaced under its name went on showing the old one, cache or not, until the
+next edit). Hashing a frame through its `Debug` text, as the web bake's `frame_key` does, took 155 ms on 56,320 stars against
 30 ms to sample it on BEAR-PC, and made such a composition 3.5 times slower with the cache on; serialized it still
 took 65 ms there, against 46 ms to draw the whole frame, so playing keeps frames under their place alone
 (`place_key`) and only a paused frame is hashed for its content. A hold keeps its content key, so it is kept once;
@@ -276,8 +287,28 @@ every other frame, a coming cut's included, waits for room beside every reader's
 frame, and a cut's pinned frames, past a full budget instead took 16 readers of 4K 4–30 % past it, more the slower
 they decoded, and 50–90 % with the cache on as a looping play came round. Kept frames are counted in the same ledger as decoded
 frames although a discrete GPU holds them in its own memory, until the GPU has a ledger of its own (#2104). Exports
-never make one. A full cache helps only the stretch it holds; longer stretches need the disk tier under
-`out/baked/engine/` (#2095).
+never make one.
+
+**Whole frames kept on disk (#2095).** Every frame the cache keeps is also written as MOG2 (`frame_cache::disk`,
+`FrameCache::keep_on_disk`), named by its key in the cache, the server's stamp for the project's files and the view's
+size and format, so a clip or picture replaced under its name names new frames and an old one is never shown; the
+file's checksum makes a damaged one a miss. The Studio's native stage keeps them through the project's server in
+`out/baked/engine/` (`PUT`/`GET /baked/engine/<name>`, `ops/engine-baked.ts`), the folder and budget the web version's
+baked frames already have (the preview's bake budget, `ops/disk-budget.ts`): past it the files used longest ago go,
+down to four fifths, a read counting as a use. Playing, the stage asks for the next half second of frames not held in
+memory (`FrameCache::want`); a thread reads and decodes them (`baked::decode_bands`, the chunks on several threads) and
+the next draw takes them into the cache (`FrameCache::tend`) where there is room, so they count as kept when exact
+playing paces itself (#2093). Places are keyed by the composition's identity, which is its description hashed with its
+maps in order, so they name the same frames after the project is opened again. Writing never holds up the drawing
+thread: the copy back from the GPU is waited for and the frame encoded and handed over on a thread of its own, and at
+most three frames (`IN_FLIGHT`, 33 MB each at 4K) are on their way; one kept while that many are is written the
+next time it is shown from memory. `moga-play` and tests keep them in a folder of their own (`disk::Folder`). While the preview rests, the stage
+fills the frames of the seconds that played slow, nearest the playhead first, as the web version bakes them
+(`playback::Heavy`): a second is heavy when more than a tenth of its frames took longer than their time (exact) or
+were skipped by the clock (real time). It waits 0.6 s of rest (`REST`), draws one frame a draw into the cache, not
+the view (`FrameCache::fill`), and so to disk, and stops when anything is asked of the preview, when the cache has no
+room, or after 30 fills that kept nothing; it fills only once the frame shown is kept, so filling never moves the
+clips away from a frame still to be drawn.
 
 Two models check this design with TLC. `formal/play-clock` plays a film exact and in real time against a clock, with
 edits and undos between draws: a frame shown from the cache is the frame as it would draw now, a draw is kept under the
@@ -461,6 +492,198 @@ file per fingerprint and language asked (`ops/speech/runs.ts`), written whole at
 that much) and removed when the run ends well; one nobody picks up within two weeks is swept then. It is the device's
 state, never synced. The tab keeps none: its files are in memory.
 
+<a id="loudness"></a>
+
+## 8. Loudness is measured once and written on the composition
+
+A composition's mix is brought to a loudness target the way editors do it in DaVinci Resolve (Normalize Audio Levels)
+and Premiere (Auto Match): measure once, write a gain, hear it at once, touch it again only after the sound changes.
+`normalize_loudness` (the Studio's 标准化 button in the export dialog) mixes the composition, measures it to ITU-R
+BS.1770-5 / EBU R128 (integrated, LRA per EBU Tech 3342, true peak at 4× oversampling, max momentary and short-term;
+the `ebur128` crate, MIT, pure Rust) and writes three attributes on `<Composition>`: `loudnessGain` (dB),
+`truePeak` (the ceiling, dBTP) and `loudness`, the integrated loudness reached. Writing what was reached rather than the
+target keeps a gain capped at +20 dB from reading as drift later. `measure_loudness` measures the mix through what is
+written and reports drift when it is more than 1 LU from `loudness`, which is the hint to press again after the sound
+changed. `off` removes the three attributes.
+
+The export dialog measures each normalized composition when it opens and says when it has drifted, with the loudness
+now and the one it was brought to.
+
+A sound can be brought to a level alone as well: `normalize_loudness` with `elements` measures each named `<Audio>` (or
+a `<Video>`'s own sound) as it plays there, over the stretch it is heard, and scales its `volume` (every key of a keyed
+volume by the one gain, so its shape stays), which is how dialogue clips are matched to one level before the mix is
+normalized. No limiter holds a single sound, so its gain stops where its true peak meets the ceiling, and says so.
+
+Presets: streaming −14 LUFS / −1 dBTP (Spotify, YouTube), Apple −16 / −1, podcast −16 / −1, broadcast −23 / −1 (EBU
+R128), ATSC A/85 −24 / −2. Below 128 kbps the ceiling drops a further 1 dB, since lossy encoding adds inter-sample
+peaks.
+
+The gain and ceiling form the composition's master (`sounds::Master`, on the sound track beside its sounds), applied
+after the mix and before the listening volume everywhere the track is heard. The ceiling is held by one look-ahead
+limiter (`engine/src/loudness.rs`, 3 ms look-ahead, 100 ms release): each frame's gain need comes from 4× oversampled
+peaks, a sliding minimum over the look-ahead and a box average in front of it never let the gain exceed the need, so
+no true peak passes the ceiling. It runs frame by frame, so the native preview (cpal, studio/ext/moga-native) and the
+engine's mix for export and the web version's export run the same code and the same samples, delayed by its look-ahead.
+Normalizing loops up to four times, adding back what the limiter took, so a loud target still lands within 0.5 LU.
+
+Two places approximate it. The browser tab's live preview (runtime/sound.ts) plays through a GainNode and a
+DynamicsCompressor at the ceiling (ratio 20, 3 ms attack, 100 ms release), which holds sample peaks rather than true
+peaks; the export from the same tab uses the engine's limiter. The ffmpeg fallback mix (no engine) applies the gain
+with `volume` and the ceiling with `alimiter`, and measures with ffmpeg's `ebur128` filter.
+
+<a id="sound-effects"></a>
+
+## 9. A sound's effects are nodes inside it, run by the engine wherever it is heard
+
+A sound is changed as a picture is: by nodes inside its layer. `<HighPass>`, `<LowPass>`, `<Eq>` (one band: peak,
+lowShelf, highShelf or notch), `<Compressor>`, `<Gate>`, `<DeEsser>`, `<DeHum>`, `<Limiter>` and `<Reverb>` are written inside an
+`<Audio>` or a `<Video>` (for its own sound) and run on its samples in the order written, before its volume and fades,
+as a channel strip's inserts come before its fader. They are written in Rust in the engine (`engine/src/effects.rs`), and
+the same code runs in every place the sound is heard: the engine's mix for a render, the native preview a buffer at a
+time (studio/ext/moga-native), and the browser through the engine's Wasm build a window at a time (runtime/engine-sound.ts,
+as a sound at another speed is). No plugin host is involved.
+
+Each effect's values, with their names, ranges, units and defaults, are one table (`engine/format/src/sound_effects.rs`)
+that the format checks a node against (an unknown value, one out of range, or keys on a value that holds one for the
+whole sound are refused) and that `list_sound_effects` answers in the fields of a Web Audio Modules parameter
+descriptor, so an agent reads them as a plugin host reads a plugin's. Nothing depends on WAM. A value is keyed like any
+node's (`set_param` on the effect's id); the track samples a keyed one 60 times a second, and a filter takes its
+coefficients again every 32 samples while one moves.
+
+The filters are the Audio EQ Cookbook's second-order sections (Butterworth for the high- and low-pass, 12 dB/oct a
+section). The dynamics follow a stereo-linked peak level smoothed by attack and release (a feed-forward design, as in
+Giannoulis, Massberg and Reiss 2012); the compressor has a soft knee and makeup gain; the gate holds open for `hold`
+after the level falls; the de-esser turns a high shelf down by as much as the band above its frequency passes its
+threshold (a dynamic EQ, so the rest of the voice is untouched); de-hum notches the mains frequency and its harmonics.
+The limiter is the master's true-peak limiter, so a sound with one is late by its look-ahead, which the mixer reads
+ahead for: nothing moves later. The reverb is Freeverb's design (Jezar at Dreampoint, public domain: eight damped
+feedback combs into four all-passes per side, the right side's delays a little longer), its lengths taken to 48 kHz;
+`size` sets the combs' feedback, `damping` their low-pass, `width` how much each side hears the other, `mix` the share
+of the room, and `predelay` how long before the room answers. Its tail rings on past the end of its sound, as a
+channel's reverb insert does in a mixer: the sound is heard for as long again as its largest room takes to fall 80 dB
+after its pre-delay (`ring` in engine/format sound_effects.rs, which the track writes on the sound as `tail`), at the
+level it ended with, so a fade-out fades the room with it. The export's mix, the native preview and the browser's all
+play that long.
+
+A preview starts in the middle of a sound: a window in the browser, a seek natively. Each runs the sound's effects from
+a second before (`PREROLL`), or, with a reverb, as long before as its room takes to fall 80 dB (`preroll`: some 9 s for
+the largest), so a filter's ring and a compressor's release are as the whole mix has them there; tests
+hold a window and a seek to the whole mix within 1e-4. A mix without the engine (the ffmpeg fallback) refuses a sound
+with effects rather than leave them out.
+
+<a id="voice-effects"></a>
+
+**Effects that change how a voice sounds, for a line that should stand out.** A talking-head edit often makes one line
+funny or loud: higher, lower, a robot, over a telephone or a megaphone, echoing. These are four more effects of the same
+chain (`engine/src/voice.rs`), so they are keyed, previewed and rendered as the others: `<PitchShift>` moves the pitch
+by `semitones` (±24) and keeps the speed, by the studio harmonizer's delay-line design (two heads sweeping a 40 ms
+window, faded in and out with sin², each lined up with the other by correlation over 10 ms when it starts again, as
+WSOLA lines grains up, so they do not cancel); it moves formants with the pitch, which is the chipmunk or giant voice
+wanted here, and costs two reads a frame. `<RingModulator>` multiplies the sound by a sine at `frequency` (the Daleks'
+30 Hz robot). `<Echo>` repeats it `time` later, each `feedback` as loud, and rings on past the sound's end as a reverb
+does (`ring`). `<Distortion>` drives it `drive` dB into a tanh soft clip, brought back down by half the drive. A
+telephone or a megaphone is the band a cheap speaker passes (`<HighPass>` and `<LowPass>`, 24 dB/oct) with a
+distortion; `add_sound_effect` lists these recipes. To change one line, the sound is split there first, so only that
+piece carries them. A formant-keeping shift (a voice an octave up that is still a person) and a vocoder's robot need a
+spectral model and are left for later.
+
+**Picked by name, on the clip, without a mixer panel or a wire.** Most people want a voice, not a recipe, so the six
+voices (chipmunk, giant, robot, telephone, megaphone, a hall's echo) are named once, in `core/voice-presets.ts`, and put
+on a sound in one edit, one undo: `add_voice_preset` for an agent, a clip's right-click menu (变声, and 添加音效 for any one
+effect) in the timeline and in the tab column for a person (`studio/features/sound-menu.ts`). What a person then tunes is
+the clip's own rows: each effect under its clip, as a layer's nodes are under it, opened on every value it turns at
+its default, with the range and unit of its table as a slider, a keyframe button where it keys, and a menu that takes
+it away. There is no separate mixer: a sound's effects belong to the clip, as its volume does, and a line made funny is
+a clip split off and given a voice, its values keyed like any other property. Agents and people read the same table
+(`list_sound_effects`), so an effect added to the engine reaches the menu, the rows and the agent with nothing copied.
+
+<a id="denoise"></a>
+
+## 10. Noise is taken out once for a whole file, by a speech model
+
+`<Denoise>` takes a voice's noise out with a model trained on speech: DeepFilterNet3 (Schröter, Escalante-B., Rosenkranz
+and Maier 2023; MIT or Apache-2.0, code and weights), a full-band deep filter that keeps a voice's highs, by default;
+or RNNoise (Valin 2018, BSD-3-Clause), a small recurrent network, as the light one. Both run in Rust on the CPU:
+DeepFilterNet3 through tract (`deep-filter-rt`, its inference with current dependencies), RNNoise through
+`nnnoiseless`, in `moga-denoise` (engine/denoise), a program apart from moga-gpu so the engine and the app's two builds
+of it carry no model runtime.
+
+It is not run as the sound plays. A model looks ahead (DeepFilterNet3 30 ms, RNNoise 10 ms) and costs far more than a
+filter, and a voice's noise does not change from one preview to the next, so it is worked out once on the conformed
+sound and kept beside it (`out/footage/<file>.pcm/denoise-<model>-<reduce>.f32`, in the footage cache's budget), its
+delay taken off so it lines up with the file, as iZotope RX and Resolve's Voice Isolation render a clip before it is
+mixed. Everything that mixes the sound reads those samples: a render and the loudness meter (ops/denoise.ts
+`soundSamples`), the native preview and the desktop Studio's browser preview through the stage server
+(`/sound?src=…&denoise=<model>:<reduce>`). So it comes first in a sound, before the effects that run as it plays; the
+format refuses it elsewhere. `reduce` (dB) limits how far anything is lowered, keeping that share of the input, which
+sounds less processed than taking all of it. DeepFilterNet3's ONNX files (8 MB, pinned by size and sha256) are
+fetched the first time it runs, from MOGA's copy of upstream's bytes on download.trymoga.app, into `<home>/denoise/`;
+RNNoise is built into the program. The web version runs the same Rust in the tab (below).
+
+**A long file is never held whole, and runs on the cores it is lent.** The program reads and writes a second at a
+time, so it holds its model and a few seconds of sound whatever the file's length. It takes the file out in blocks of
+5 minutes, each run in from 2 s before its start with a fresh model (so it sounds there as mid-file) and faded into the
+next over 10 ms, on as many threads as the caller lends it (`--threads`); the blocks are the file's, not the cores',
+so the result is the same, byte for byte, on any computer and any count. A block's frames are written in place, and
+it is done once its seam frames are kept aside (`<out>.part.seams/<k>`), so a run that is stopped picks up from the
+blocks it finished. A block whose two channels are the same throughout (a mono recording conformed to stereo) runs
+the model once for both: the same result, at half the work for RNNoise and two thirds for DeepFilterNet3, which
+batches its channels. Blocks of a minute ran a fresh model too often: DeepFilterNet3 takes tens of seconds to lower
+the quietest stretches as far as it does mid-file (their lowest tenth 4 dB higher over a 10-minute file), and running
+in from 10 s instead of 2 did not close that; at 5 minutes the file's quietest stretches end where one pass leaves
+them (−61.9 against −62.6 dB). On this container (4 cores) a 10-minute stereo recording with noise took:
+
+|                | One pass (before) | Mono-alike channels run once | Blocks, 2 threads |
+| -------------- | ----------------- | ---------------------------- | ----------------- |
+| DeepFilterNet3 | 44.5 s, 47 MB     | 32.5 s                       | 23.2 s, 72 MB     |
+| RNNoise        | 7.0 s, 13 MB      | 3.6 s                        | 3.6 s, 14 MB      |
+
+**It is a job, lent memory and threads by who waits on it (ops/denoise-job.ts, docs/decisions/resources.md).** A
+render, an export's mix and the loudness meter need the sound now: they borrow its memory as part of that work
+(`asked`) and take no place in the heavy-job queue, which a render holds. A preview does not wait: the stage server's
+`/sound` answers the sound as recorded (as long, frame for frame) with `x-moga-denoise: making`, and starts the job
+in the queue proxies and transcriptions share (`later`), so it never starts during a render or a gesture and gives
+its memory back when a more pressing borrowing asks, stopping after the block it is on. The native preview asks again
+every 2 s and reads its windows again once it is done; the browser preview fetches it again 3 s on. A render that
+comes to need a sound a preview's job is working on waits on that job, which from then on is the render's. The
+program runs below the Studio in priority, its threads lowered as the engine's decoders are (engine/cpu, shared by
+both), and is given two threads, what a job of that queue is counted for, until #2103 sizes it from the device's
+share.
+
+**The web version takes it out in the tab, the same way (web/src/denoise-job.ts).** The tab decodes a sound itself
+(web/src/sound-decode.ts, WebCodecs through mediabunny, as the speech model reads it) a stretch at a time into browser
+storage, never whole in memory (an hour is 1.4 GB), and its stage server answers `/sound` from there as the desktop's
+does. The denoiser's Wasm build (engine/denoise/pkg, `node scripts/engine-wasm.ts denoise`, its matrix kernels in Wasm
+SIMD) runs in a worker of its own, so MOGA's worker, which answers the Studio and the stage, is never held while a
+network works; MOGA's worker reads the conformed sound a second at a time, hands it over, and writes what comes back in
+place in browser storage, block by block as the program does, and lets the worker go a minute after its last run. A
+tab has no processes or proxies to share the computer with, so there are no accounts: one sound at a time, in the
+order asked. The samples are moga-denoise's to float rounding (below −90 dB, test/web-denoise.test.ts), the preview
+plays the sound as recorded until they are done, and the tab's export mixes them as the desktop's does. The Wasm is
+fetched the first time a sound is taken out (4.6 MB compressed), and DeepFilterNet3's files are kept in the browser's
+cache (`moga-denoise`). On this container, in Node's V8 on one thread, a 10-minute stereo recording took 110 s with
+DeepFilterNet3 (2.5× the program's one pass, a second's work at most 0.26 s) and 7.5 s with RNNoise.
+
+<a id="ducking"></a>
+
+## 11. Music ducked under speech is written into its volume
+
+`duck_music` lowers music while someone speaks by writing keys into the music's own `volume`, not by a sidechain that
+runs while it plays. A mix is balanced once and then left alone, so the dip is a curve a person sees on the timeline,
+moves a key of, and hears the same in the preview and every render, as Premiere's Auto Ducking and Resolve's
+Fairlight ducking write keyframes. Where the voice speaks comes from its transcript's segments when it has one, or from
+its level: the stretches above half way between its noise floor and its speech (core/quiet.ts, as `find_silence`
+finds pauses), pauses under 0.3 s joined and clicks under 0.1 s left out. The music goes down `by` dB (default −12)
+over `attack` (0.15 s) ending where speech starts, stays down `hold` (0.3 s) after it stops, and comes back up over
+`release` (0.4 s); speech closer than a full fall and rise stays under one dip, so the music does not pump in short
+pauses (core/duck.ts).
+
+The dip multiplies the volume the music had, key by key, so a fade or swell under it is kept. That volume is kept in
+`duckedFrom` on the element, which nothing plays: ducking again (another depth, another voice) starts from it rather
+than dipping a dip, and `off` puts it back. The keys are written on the clock the volume is read on, the music's
+parent's: the compiled sound carries that clock's film second at 0 (`clock`), and a sound at another speed is refused
+until the dip is laid along its time map.
+
 ## Ownership
 
 - This work owns `engine/src/media`, `engine/src/encode`, `engine/src/apple_surface.rs`, `engine/src/pictures.wgsl`
@@ -562,8 +785,12 @@ state, never synced. The tab keeps none: its files are in memory.
    decoder's own planes (losslessly compressed ones asked for plain) and the GPU turns them into RGB with the clip's
    tagged matrix, untagged BT.601 as ffmpeg (a ProRes clip's matrix from its frame header, as ffmpeg reads it):
    8-bit 4:2:0 in limited range as `Layout::Nv12`, the ffmpeg backend's planes and sums; any other depth, range or
-   subsampling as RGBA with its chroma spread as swscale spreads it (`yuv::Chroma::Held`: pairs share a value, held at
-   8 bits, swscale's bicubic at the pair's centre deeper), which is what the ffmpeg backend sends for those. Worst frame
+   subsampling as RGBA with its chroma spread as swscale spreads it, which is what the ffmpeg backend sends for those.
+   That was first swscale's default (a pair of pixels sharing a value), the one in the table. The ffmpeg backend then
+   went over to chroma at full resolution (`full_chroma_int`, 5bc60cc8d) while this one stayed, and the two were 29–32 dB
+   apart on the test pattern (#2139); both now filter it at every pixel, bicubic, sited as the clip's tags say
+   (`yuv::Chroma::Bicubic`): worst frame by `media-check.ts --against ffmpeg` 63.1 dB for ProRes, 77.5 for HEVC Main 10
+   and 73.7 for full range, the rest exact as before; PQ and HLG HEVC 53 dB in the tests. Worst frame
    on the Mac mini (M2 Pro), `moga-media` over 60–240 stills, against ffmpeg's stills and against the ffmpeg backend
    (`--against ffmpeg`, both turned into RGB as the engine turns them; `engine/media-check.ts --against ffmpeg`), and a
    frame drawn into an sRGB frame by `moga-gpu` with each backend:

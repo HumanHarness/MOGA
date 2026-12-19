@@ -1176,6 +1176,15 @@ impl Media {
             .map_err(|e| err(format!("cannot read original video {src}: {e}")))
     }
 
+    /// Whether `e`, the answer for a frame of video `src`, says no decoder draws it: not that its file is gone, nor that
+    /// its frame is still to come (a host decoding for the engine says what it cannot decode itself).
+    pub(crate) fn undecoded(&self, src: &str, e: &Error) -> bool {
+        !self.host_decodes()
+            && e.0 != PENDING
+            && !e.cancelled()
+            && self.require_original(src).is_ok()
+    }
+
     /// What `src` was recorded in when its tags do not say (a colour interpretation, `colour::camera`), or None to go
     /// by its tags again: its clips and picture open again with it, and frames the host decodes take it. The host says
     /// it for each file the project interprets, by any src that names the file (`media/x.mov`, `/media/x.mov`).

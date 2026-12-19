@@ -45,6 +45,26 @@ test('a composition’s media: in, still to come, and what its preview waits on'
   assert.equal(s[song].phase, 'coming');
 });
 
+test('a TSX composition’s media, still to come included', async () => {
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'cut.tsx'),
+    `export default (
+  <Composition id="cut" width={320} height={180} fps={30} duration={2}>
+    <Video id="v" src="/${clip}" />
+    <Image id="i" src="media/coffee.webp" w={40} h={40} />
+  </Composition>
+);`,
+  );
+  try {
+    const s = by(await run('media_state', { composition: 'cut' }));
+    assert.deepEqual(Object.keys(s).sort(), [clip, 'media/coffee.webp']);
+    assert.equal(s[clip].phase, 'coming');
+    assert.equal(s['media/coffee.webp'].phase, 'ready');
+  } finally {
+    fs.rmSync(path.join(dir, 'compositions', 'cut.tsx'));
+  }
+});
+
 test('with nothing named, the files still to come', async () => {
   assert.deepEqual((await run('media_state', {})).map((s: { path: string }) => s.path).sort(), [clip, song]);
 });

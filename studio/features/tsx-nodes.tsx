@@ -1,5 +1,7 @@
 import { RightMenu } from '../ui/menu';
 import { layerMenu } from './layer-menu';
+import { isSoundEffect, soundEntries, soundKinds } from './sound-menu';
+import { EffectRow } from './effect-rows';
 // Navigation and property disclosure are independent. Every editor reads the same file and draft.
 import { nearbyRows, RangeHeader } from './tab-range-header';
 import { seek } from './feedback';
@@ -482,11 +484,24 @@ function LayerRow(props: { layer: TsxEl }) {
           (x) => x.stops?.length && (x.owner === props.layer.id || (x.name.split('/').length === 2 && x.name.startsWith(props.layer.id + '/'))),
         )
       : opened().has(groupKey(props.layer.id));
-  const nodes = () => (props.layer.tag === 'Layer' ? props.layer.children : []);
+  // a clip's sound effects are its rows as a layer's nodes are (sound-menu.ts)
+  const sound = () => props.layer.tag === 'Audio' || props.layer.tag === 'Video';
+  const nodes = () =>
+    props.layer.tag === 'Layer' ? props.layer.children : sound() ? props.layer.children.filter((c) => isSoundEffect(c.tag, soundKinds())) : [];
   const visible = computed(() => (keys() ? nodes().filter((n) => count(props.layer.id + '/' + n.id)) : nodes()));
+  const composition = () => /^compositions\/(.+)\.tsx$/.exec(tsxState().path ?? '')?.[1];
+  // by its path where its id is also another's (the composition's own, often)
+  const clipName = () => {
+    const tree = tsxState().tree;
+    return tree && 'why' in findElement(tree, props.layer.id) ? `${tree.root[0]!.id}/${props.layer.id}` : props.layer.id;
+  };
+  const menu = () => [
+    ...layerMenu(props.layer.id),
+    ...(sound() && composition() && !viewOnlyNow() ? [{ type: 'separator' as const }, ...soundEntries(composition()!, clipName())] : []),
+  ];
   return (
     <View>
-      <RightMenu items={() => layerMenu(props.layer.id)}>
+      <RightMenu items={menu}>
         <Row
           icon={props.layer.tag === 'Layer' ? 'layers' : nodeIcon(props.layer)}
           tone={props.layer.tag === 'Camera' ? cameraMark.tone : undefined}
@@ -550,6 +565,17 @@ function LayerRow(props: { layer: TsxEl }) {
         <List viewport="parent" each={visible()} keyExtractor={(n: TsxEl) => n.id} estimatedItemSize={NODE_HEIGHT}>
           {(n: () => TsxEl) => {
             const key = () => `${props.layer.id}/${n().id}`;
+            if (sound())
+              return (
+                <EffectRow
+                  clip={props.layer}
+                  effect={n()}
+                  last={visible().at(-1)?.id === n().id}
+                  only={keys()}
+                  tree={{ opened: (k) => opened().has(k), toggle, count, keysOnly: only, showKeys }}
+                  row={ValueRow}
+                />
+              );
             return (
               <Branch last={visible().at(-1)?.id === n().id}>
                 <Row
@@ -659,13 +685,13 @@ function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: 
   );
 }
 
-export function ValueRow(props: RowProps & { graph?: boolean }) {
+export function ValueRow(props: RowProps & { graph?: boolean; nested?: boolean }) {
   const v = computed(() => (props.src === '' ? { kind: 'ref' as const, ids: [], list: false } : valueOf(props.src)));
   const id = () => `${props.graph ? 'graph' : 'tsx'}-value-${props.node}-${props.name}`;
   const at = { layer: props.layer, node: props.node, attr: props.name };
   const element = () => (props.layer ? props.layer + '/' + props.node : props.node);
-  const control = computed(() => propertyControl(tsxState().tree, element(), props.tag, props.name, v()));
   const x = () => byName().get(element() + '/' + props.name);
+  const control = computed(() => propertyControl(tsxState().tree, element(), props.tag, props.name, v(), x()));
   const state = rows(),
     key = [props.graph && 'graph', props.layer, props.node, props.name].filter(Boolean).join('/');
   let ref: ViewRef | undefined;
@@ -688,7 +714,7 @@ export function ValueRow(props: RowProps & { graph?: boolean }) {
         : { layer: props.layer, edit: { edit: 'value', node: props.node, attr: props.name, value: src } },
     );
   return (
-    <Branch nested={!!props.layer} last={props.last}>
+    <Branch nested={props.nested ?? !!props.layer} last={props.last}>
       <View
         class={(props.step ? 'ml-(--space-12)' : 'ml-(--space-8)') + ' py-(--space-1)'}
         ref={(r) => {

@@ -2,8 +2,9 @@
 // read back once, kept losslessly as MOG2 (engine/src/baked.rs) under its key (the engine's `key`, an XXH3-128 of
 // everything it draws and the project's files), and shown from there the next time it plays. They live in
 // out/baked/engine/, this computer's cache (in OPFS on the web), kept to the preview's bake budget: past it, the
-// frames written longest ago go first. The preview reads them as files (/baked/engine/<key>.rgba.z) and writes them
-// here (PUT); `bakedStamp` is the word for the project's files that every key includes.
+// frames used (written or read) longest ago go first. The preview, and the desktop's native stage (the engine's frame
+// cache, engine/src/frame_cache/disk.rs), read them as files (/baked/engine/<key>.rgba.z) and write them here (PUT);
+// `bakedStamp` is the word for the project's files that every key includes.
 //
 // The frames `<Html>` pages gave are kept the same way in out/baked/pages/ (kind `pages`), named by the engine
 // (engine/src/outside/mod.rs `frame_name`), as the desktop's engine keeps them itself (cache.rs): one store, wherever
@@ -53,7 +54,17 @@ export function putBakedFrame(projectDir: string, name: string, bytes: Uint8Arra
   noteHeld(out, as, pruneBakedFrames(projectDir, within(out, as, budgetOf(kind, inTab)), kind).bytes);
 }
 
-/** Removes the frames written longest ago until their folder is within `budget`, then to a fifth under it. */
+/** A baked frame was read: its time is now, so the frames used longest ago go first past the budget. */
+export function usedBakedFrame(file: string): void {
+  const now = new Date();
+  try {
+    fs.utimesSync(file, now, now);
+  } catch {
+    // gone since it was read: nothing to keep
+  }
+}
+
+/** Removes the frames used longest ago until their folder is within `budget`, then to a fifth under it. */
 export function pruneBakedFrames(projectDir: string, budget: number, kind: BakedKind = 'engine'): { bytes: number; removed: number } {
   const dir = path.join(projectDir, FOLDER[kind]);
   if (!fs.existsSync(dir)) return { bytes: 0, removed: 0 };
@@ -79,12 +90,17 @@ export function pruneBakedFrames(projectDir: string, budget: number, kind: Baked
 
 // The folders whose files a frame names without holding them: clips and pictures, faces, `<Html>` pages' sites
 const NAMED = ['media', 'fonts', 'sites'];
-let stamped: { dir: string; at: number; stamp: string } | null = null;
+let stamped: { dir: string; asked: string | null; at: number; stamp: string } | null = null;
 
 /** The project's files as a baked frame's key takes them: a hash of every file a frame can name (its path, size and
- * time), so a clip replaced under the same name bakes its frames again. Worked out at most once a second. */
-export function bakedStamp(projectDir: string): string {
-  if (stamped && stamped.dir === projectDir && Date.now() - stamped.at < 1000) return stamped.stamp;
+ * time), so a clip replaced under the same name bakes its frames again. With `files` (the paths a composition names,
+ * relative to the project), media is only those: a clip it does not use, added or replaced, leaves its frames as they
+ * were; fonts and sites are walked whole either way. Worked out at most once a second for the same ask. */
+export function bakedStamp(projectDir: string, files?: string[]): string {
+  const asked = files ? [...new Set(files)].sort().join('\n') : null;
+  // only the whole walk is kept for a second: a stage asks for the files it names each time one of them changes, and a
+  // file copied in slowly changes several times within a second, the last of which a kept stamp would not see
+  if (asked === null && stamped && stamped.dir === projectDir && stamped.asked === null && Date.now() - stamped.at < 1000) return stamped.stamp;
   const h = crypto.createHash('sha256');
   const walk = (rel: string) => {
     const abs = path.join(projectDir, rel);
@@ -103,8 +119,22 @@ export function bakedStamp(projectDir: string): string {
       else h.update(`${r}\0${st.size}\0${Math.round(st.mtimeMs)}\n`);
     }
   };
-  for (const d of NAMED) walk(d);
+  if (asked !== null) {
+    h.update('named\n');
+    const root = path.resolve(projectDir) + path.sep;
+    for (const f of asked.split('\n').filter(Boolean)) {
+      const abs = path.resolve(projectDir, f);
+      // a name outside the project is no file of its own
+      if (!abs.startsWith(root)) continue;
+      const st = fs.statSync(abs, { throwIfNoEntry: false });
+      // a folder named, or a numbered sequence's pattern (`{n}`, `%04d`, `*`), is walked whole
+      if (st?.isDirectory()) walk(path.relative(projectDir, abs));
+      else if (!st && /[{}%*]/.test(f)) walk(path.relative(projectDir, path.dirname(abs)));
+      else h.update(st ? `${f}\0${st.size}\0${Math.round(st.mtimeMs)}\n` : `${f}\0missing\n`);
+    }
+  }
+  for (const d of asked === null ? NAMED : NAMED.filter((d) => d !== 'media')) walk(d);
   const stamp = h.digest('hex').slice(0, 32);
-  stamped = { dir: projectDir, at: Date.now(), stamp };
+  stamped = { dir: projectDir, asked, at: Date.now(), stamp };
   return stamp;
 }

@@ -33,9 +33,7 @@ import { downloadRefused, type Project } from './project.ts';
 import { tagged } from './organize.ts';
 import { normaliseTags, packageTags } from './tags.ts';
 import { openFiles, type ProjectEntry } from './projects.ts';
-import { mediaUsed } from './media-used.ts';
-import { tsxReader } from '../core/tsx-reader.ts';
-import { mediaNamed } from '../core/tsx-values.ts';
+import { mediaUsed, tsxMediaNamed } from './media-used.ts';
 import { addLater } from './media-later.ts';
 import { coded } from '../core/error-code.ts';
 
@@ -88,12 +86,8 @@ const tsxCompositionNames = (dir: string) =>
         .sort()
     : [];
 
-/** The media files a TSX composition names that the project holds. Every composition is read, so those it imports
- * bring their own. */
-const tsxMediaUsed = (dir: string, name: string) =>
-  mediaNamed(tsxReader().tree(fs.readFileSync(path.join(dir, 'compositions', `${name}.tsx`), 'utf8')).root).filter((m) =>
-    fs.statSync(path.join(dir, m), { throwIfNoEntry: false })?.isFile(),
-  );
+/** The media files a TSX composition names that the project holds. */
+const tsxMediaUsed = (dir: string, name: string) => tsxMediaNamed(dir, name).filter((m) => fs.statSync(path.join(dir, m), { throwIfNoEntry: false })?.isFile());
 
 /** What a project package of this project would hold (by path), its compositions (the cover's first), and what it
  * leaves out with why. */

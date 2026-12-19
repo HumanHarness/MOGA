@@ -142,6 +142,13 @@ A pick (elements on the frame or the timeline, clips, keyframes, a stretch of ti
 the actions of that pick (调整, hide, crop; for keyframes the ease, 曲线, copy and delete; for a stretch alone, loop) and
 then 批注 (C) and 引用 (⇧C). Nothing else opens on a pick.
 
+- **A node** (_added 2026-12-19_, VeReach). A node pressed in the graph view is a pick too: the same toolbar shows
+  under the hand with 批注 and 引用 only (hide, focus, crop and 调整 are its layer's), and the words say what they are
+  about as `layer › node` in the node's icon and colour. What is sent is `add_note { element, node }`, kept as the
+  layer's element target, whose time the note follows, then a node target (`<composition>/<layer>/<node>`), gone once
+  the node is deleted. One mechanism with the frame and the timeline, never a panel of its own.
+  Enforced by: `studio/features/node-pick.ts` (the TSX pick followed into the selection), `add_note`'s `node`,
+  `core/tsx-world.ts` `node`; `test/feedback-targets.test.ts`, `studio/test/graph-node-note.test.tsx`.
 - **Where it sits** (_changed 2026-12-16_, #1653). Picked on the frame, it sits under the picked box (over it when there
   is no room below), never where the pointer let go, so it never covers a handle; it follows the box as the stage draws
   it, and hides while the box is moved, scaled or turned, coming back when the hand lets go. Picked anywhere else (the
@@ -418,6 +425,17 @@ reaches each engine as text. The note's page shows its pictures under its words.
 same field, kept at the panel's foot where the new note's field is, and its reply keeps its own mentions, so a
 follow-up can ask for a skill or bring a picture as the note did.
 
+<a id="mention-node"></a>
+
+**@ goes down into a layer** (_added 2026-12-19_, VeReach: progressive disclosure). @ lists layers first, never their
+nodes. A layer of the composition in TSX open in front that has nodes says `→ 展开节点` on its card; → lists its nodes,
+→ on a node its values, ← goes back up, and the path shows above the cards. A node or a value picked is a mention of
+its layer that names it: `element:<composition>/<layer>#node/<node>`, or `#node/<node>/<value>`. A reader that does not
+know the suffix still has the layer. In the chat, the same Ref (`node`, `param`) is said on the element the agent is
+handed (`node="…" param="…"`).
+Enforced by: `studio/features/palette-drill.tsx`, `mentionOf` in `studio/features/say-mentions.tsx`, `tsxElementRef` in
+`agent/tsx-pointed.ts`; `studio/test/palette-drill.test.tsx`.
+
 Enforced by: `NoteField` in `studio/features/note-field.tsx` (反馈's new note and follow-up), `mentionEditor` in
 `studio/features/say-mentions.tsx` (those and the selection toolbar's words), `Pictures` in
 `studio/features/thread-message.tsx`, `agent/note-asks.ts` (what the built-in agent is handed), `noteMentions` in
@@ -479,7 +497,7 @@ model where noted.
 | F8  | 引用 with targets into the chat; the prompt's `<keys>`; `add_note { targets, time }` and lists over MCP                                                | `test/chat.test.ts`, MCP test                                                                                                                                      |
 | F9  | Resolve and reopen hide and show; lapsed resolved in one press; the rebuilt mark cleared when opened                                                   | web test                                                                                                                                                           |
 
-Later: feedback on a node's own graph view, once the node panel exists; region targets that follow an element.
+Later: region targets that follow an element.
 
 ## 16. Checks a person approves for TSX compositions
 
