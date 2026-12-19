@@ -251,7 +251,7 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   the playhead, Shift/⌘/Ctrl adds it or takes it out, a press on an empty lane drops them); picked ones are drawn larger
   in the primary colour. Delete takes them out (`delete_keyframes`), a drag moves them all by whole frames
   (`move_keyframes`, the `picked` adapter of the held values in `studio/features/held-picked.ts`: drawn while held,
-  written once against the rows' version, never earlier than the element's start). Both operations refuse a locked
+  written once against the rows' version, before the element's start or past its end too: §7.11). Both operations refuse a locked
   element and a keyframe that is not there, and `move_keyframes` one that would land on a keyframe of its value that
   stays. A composition written with a media path is now named by id as it is written, as it is on read
   (`ops/project.ts` put), so an undo that brings such a path back is not rewritten behind the history's back, which
@@ -784,7 +784,8 @@ desktop preview is now drawn natively by the engine, so the bar went with the DO
   shows 2–3 s solid at 4–5 s, and B's 0–2 s and 3–10 s translucent either side).
 - **Keyframes outside the layer.** Allowed, before its start and after its end, and at negative times of the
   composition: they shape the curve into what plays (as in After Effects) and `I3` keeps them. They are drawn faded
-  and are moved and picked like any other.
+  and are moved, pasted and picked like any other, on a layer as on a track's clip (`move_keyframes` and
+  `paste_keyframes` take them there; no keyframe is added at a cut or at the start for them).
 - **Sticky name.** When a bar's head is scrolled off the left of the lane, its name (and type icon) stays at the lane's
   left edge, inside the bar, until the bar's tail pushes it out (as Notion's timeline does).
 
