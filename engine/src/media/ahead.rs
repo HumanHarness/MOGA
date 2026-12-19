@@ -632,8 +632,8 @@ impl Reader {
 
     /// Holds room in the ledger for each of `frames` (asked for, not back) as it is asked for, so that readers asking
     /// at once never each count on the same room; the frames past what the budget holds are not asked for yet. The
-    /// first is always asked for, and the frames pinned for a coming cut are counted but never left out, so a cut
-    /// still waits on nothing. Room held for frames no longer asked for and not being decoded goes back.
+    /// first is always asked for, and so is the first frame pinned for a coming cut, so a cut still waits on nothing
+    /// as long as the budget holds one frame for it. Room held for frames no longer asked for and not being decoded goes back.
     /// Counting a frame only once it was decoded let 16 readers of 4K, each behind, ask for the same room: 30 % past
     /// the budget on BEAR-PC.
     fn reserve(&mut self, frames: &mut Vec<usize>) {
@@ -656,9 +656,11 @@ impl Reader {
             if self.reserved.contains_key(&i) {
                 return true;
             }
-            let pinned = self.pinned.contains(&i);
+            // the first of a coming cut's frames: the rest wait for room like any other (16 readers each pinning
+            // four 4K frames at once as a looping play came round took the ledger 50–90 % past its budget, BEAR-PC)
+            let cut = self.pinned.first() == Some(&i);
             full = full || (!first && !ledger.room_for(Class::Ahead, each));
-            if full && !pinned {
+            if full && !cut {
                 return false;
             }
             self.reserved.insert(i, ledger.charge(Class::Ahead, each));

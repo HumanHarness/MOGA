@@ -115,20 +115,6 @@ const KEY_VERSION: &str = "moga-baked-frame-1";
 /// The key a baked copy of `frame` is kept under (`key`): everything it draws, the engine that draws it and the host's
 /// stamp for the project's files, which a frame names but does not hold (a clip, a picture, a page, a face).
 pub fn frame_key(frame: &Frame, stamp: &str, working: &crate::colour::Working) -> String {
-    format!("{:032x}", frame_hash(frame, stamp, working))
-}
-
-/// [`frame_key`] as a number: what a preview keeps a whole frame in memory under (crate::frame_cache).
-pub fn frame_hash(frame: &Frame, stamp: &str, working: &crate::colour::Working) -> u128 {
-    use std::fmt::Write;
-    /// The frame's description goes into the hash as it is written, not through a string as long as the frame.
-    struct Hashing<'a>(&'a mut xxhash_rust::xxh3::Xxh3Default);
-    impl Write for Hashing<'_> {
-        fn write_str(&mut self, s: &str) -> std::fmt::Result {
-            self.0.update(s.as_bytes());
-            Ok(())
-        }
-    }
     let mut h = xxhash_rust::xxh3::Xxh3Default::new();
     for part in [KEY_VERSION, env!("CARGO_PKG_VERSION"), stamp] {
         h.update(part.as_bytes());
@@ -136,11 +122,11 @@ pub fn frame_hash(frame: &Frame, stamp: &str, working: &crate::colour::Working) 
     }
     // a project's own working space draws every frame differently; BT.709's adds nothing, so keys kept before stay
     if !working.is_bt709() {
-        let _ = write!(Hashing(&mut h), "{:?}", working.from_bt709);
+        h.update(format!("{:?}", working.from_bt709).as_bytes());
         h.update(&[0]);
     }
-    let _ = write!(Hashing(&mut h), "{frame:?}");
-    h.digest128()
+    h.update(format!("{frame:?}").as_bytes());
+    format!("{:032x}", h.digest128())
 }
 
 /// Frame `frame` of a film at `rate`.

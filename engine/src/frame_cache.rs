@@ -2,26 +2,66 @@
 //! (docs/decisions/media.md#frame-cache): a stretch played once plays again at the film's rate however heavy its
 //! layers or its clips are.
 //!
-//! A frame is named by [`crate::protocol::frame_hash`], the key the web's baked frames use: everything the frame
-//! draws, the engine's version and the host's stamp for the project's files. A frame that does not change (a hold)
-//! keeps its key and is kept once; an edit changes only the keys of the frames it changes. Only a frame drawn whole
-//! is kept: every clip at its own frame, every picture there, every page at its time ([`FrameCache::draw`]).
+//! Two keys find a frame:
 //!
-//! What it keeps is charged to the memory ledger as [`Class::Later`]: it fills what the clips' read-ahead leaves, and
-//! gives it back, least recently shown first, as soon as the ledger is over its budget ([`FrameCache::give_way`]).
-//! Exports never use it: only a preview makes one.
+//! - its place: the host's number for the composition as it stands, the film frame and where it is in the view
+//!   ([`FrameCache::show_place`]). Found so, nothing is sampled, hashed or painted. A host gives the composition a new
+//!   number whenever an edit could change what it draws ([`FrameCache::new_edit`]).
+//! - its content ([`content_key`]): everything the frame draws, the engine's version and the host's stamp for the
+//!   project's files. A frame that does not change (a hold) keeps its key and is kept once; after an edit, a frame it
+//!   did not change is found again by its content.
+//!
+//! Only a frame drawn whole is kept: every clip at its own frame, every picture there, every page at its time
+//! ([`FrameCache::draw`]).
+//!
+//! What it keeps is charged to the memory ledger as [`Class::Later`], up to [`HEADROOM`] short of its budget, so the
+//! clips' read-ahead finds room before the cache gives any back. Past the budget it gives back, least recently shown
+//! first ([`FrameCache::give_way`]). Once full it keeps what it has rather than let each new frame push out an older
+//! one: a looping play longer than the cache otherwise let every frame go just before it came round again, and the
+//! second round found none (4K, BEAR-PC). Frames last shown before the latest edit, or of another view size, make room
+//! for new ones. Exports never use it: only a preview makes one.
 
 use std::collections::HashMap;
 use std::sync::Arc;
+
+mod hash;
 
 use crate::Prims;
 use crate::gpu::Renderer;
 use crate::memory::{Charge, Class, Ledger};
 
-/// A frame kept: its texture, when it was last shown and what it costs.
+/// The part of the ledger's budget the cache leaves to the clips' read-ahead: readers count what the cache holds as
+/// room and take it before the cache gives it back at the next draw, which took a full cache 56–64 MiB past a 1 GiB
+/// budget (BEAR-PC).
+pub const HEADROOM: u64 = 8;
+
+/// What a kept frame's content key covers beyond the frame: raise it when the same frame would draw differently.
+const KEY_VERSION: &str = "moga-frame-cache-1";
+
+/// A frame's content key: what it draws (`frame`, the composition's frame laid out in the view), the engine that draws
+/// it, the host's `stamp` for the project's files and the working space.
+pub fn content_key(
+    frame: &crate::scene::Frame,
+    stamp: &str,
+    working: &crate::colour::Working,
+) -> u128 {
+    use serde::Serialize;
+    let mut h = xxhash_rust::xxh3::Xxh3Default::new();
+    for part in [KEY_VERSION, env!("CARGO_PKG_VERSION"), stamp] {
+        h.update(part.as_bytes());
+        h.update(&[0]);
+    }
+    let mut hasher = hash::Hasher(&mut h);
+    let _ = working.from_bt709.serialize(&mut hasher);
+    let _ = frame.serialize(&mut hasher);
+    h.digest128()
+}
+
+/// A frame kept: its texture, when it was last shown, in which edit, and what it costs.
 struct Kept {
     texture: wgpu::Texture,
     shown: u64,
+    edit: u64,
     charge: Charge,
 }
 
@@ -30,7 +70,7 @@ struct Kept {
 pub struct CacheStats {
     /// frames drawn from the cache
     pub hits: u64,
-    /// frames painted
+    /// frames painted ([`FrameCache::draw`])
     pub misses: u64,
     /// frames painted and kept (the rest were not drawn whole, or found no room)
     pub kept: u64,
@@ -48,6 +88,10 @@ pub struct FrameCache {
     spare: Option<wgpu::Texture>,
     /// counts the frames looked up: when each kept one was last shown
     clock: u64,
+    /// content keys by place ([`FrameCache::show_place`]), for the edit they were found in
+    places: HashMap<u64, u128>,
+    /// counts the edits ([`FrameCache::new_edit`])
+    edit: u64,
     /// the pass that copies a kept frame to a view, by the view's format
     copies: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     stats: CacheStats,
@@ -60,6 +104,8 @@ impl FrameCache {
             kept: HashMap::new(),
             spare: None,
             clock: 0,
+            places: HashMap::new(),
+            edit: 0,
             copies: HashMap::new(),
             stats: CacheStats::default(),
         }
@@ -77,6 +123,27 @@ impl FrameCache {
     pub fn clear(&mut self) {
         self.stats.evicted += self.kept.len() as u64;
         self.kept.clear();
+        self.places.clear();
+    }
+
+    /// The composition changed: places found before may show something else now. Frames are still found by their
+    /// content, and those not shown again make room for new ones.
+    pub fn new_edit(&mut self) {
+        self.edit += 1;
+        self.places.clear();
+    }
+
+    /// Draws the frame found at `place` into `view` and answers true, or answers false (look it up by its content).
+    /// A miss here is not counted: the lookup by content follows.
+    pub fn show_place(&mut self, gpu: &mut Renderer, place: u64, view: &wgpu::TextureView) -> bool {
+        let Some(&key) = self.places.get(&place) else {
+            return false;
+        };
+        if self.show(gpu, key, None, view) {
+            return true;
+        }
+        self.places.remove(&place);
+        false
     }
 
     /// Whether a frame is kept under `key`.
@@ -84,19 +151,35 @@ impl FrameCache {
         self.kept.contains_key(&key)
     }
 
-    /// Draws the frame kept under `key` into `view` and answers true, or answers false when none is kept (the caller
-    /// paints it and hands it to [`FrameCache::draw`]).
-    pub fn show(&mut self, gpu: &mut Renderer, key: u128, view: &wgpu::TextureView) -> bool {
+    /// Whether a frame is found at `place`.
+    pub fn holds_place(&self, place: u64) -> bool {
+        self.places
+            .get(&place)
+            .is_some_and(|k| self.kept.contains_key(k))
+    }
+
+    /// Draws the frame kept under `key` into `view` and answers true, remembering it at `place`, or answers false
+    /// when none is kept (the caller paints it and hands it to [`FrameCache::draw`]).
+    pub fn show(
+        &mut self,
+        gpu: &mut Renderer,
+        key: u128,
+        place: Option<u64>,
+        view: &wgpu::TextureView,
+    ) -> bool {
         self.clock += 1;
         let fits = |t: &wgpu::Texture| {
             let v = view.texture();
             t.width() == v.width() && t.height() == v.height() && t.format() == v.format()
         };
         let Some(kept) = self.kept.get_mut(&key).filter(|k| fits(&k.texture)) else {
-            self.stats.misses += 1;
             return false;
         };
         kept.shown = self.clock;
+        kept.edit = self.edit;
+        if let Some(place) = place {
+            self.places.insert(place, key);
+        }
         let texture = kept.texture.clone();
         self.stats.hits += 1;
         self.copy(gpu, &texture, view);
@@ -109,10 +192,12 @@ impl FrameCache {
         &mut self,
         gpu: &mut Renderer,
         key: u128,
+        place: Option<u64>,
         prims: &Prims,
         whole: bool,
         view: &wgpu::TextureView,
     ) {
+        self.stats.misses += 1;
         let (width, height, format) = {
             let v = view.texture();
             (v.width(), v.height(), v.format())
@@ -143,14 +228,18 @@ impl FrameCache {
         let bytes = u64::from(width)
             * u64::from(height)
             * u64::from(format.block_copy_size(None).unwrap_or(4));
-        if whole && self.room(bytes) {
+        if whole && self.room(bytes, (width, height, format)) {
             let charge = self.ledger.charge(Class::Later, bytes);
             self.stats.kept += 1;
+            if let Some(place) = place {
+                self.places.insert(place, key);
+            }
             self.kept.insert(
                 key,
                 Kept {
                     texture,
                     shown: self.clock,
+                    edit: self.edit,
                     charge,
                 },
             );
@@ -162,29 +251,42 @@ impl FrameCache {
     /// Gives back, least recently shown first, what the ledger holds past its budget: the clips' read-ahead comes
     /// first. A host calls it once a frame.
     pub fn give_way(&mut self) {
-        while self.ledger.over() && self.evict() {}
+        while self.ledger.over() && self.evict(|_| true) {}
     }
 
-    /// Makes room for `bytes` more by letting the least recently shown frames go; false when what the classes above
-    /// hold leaves none.
-    fn room(&mut self, bytes: u64) -> bool {
+    /// The most the cache fills the ledger to: [`HEADROOM`] short of its budget.
+    fn limit(&self) -> u64 {
+        let budget = self.ledger.budget();
+        budget - budget / HEADROOM
+    }
+
+    /// Makes room for a frame of `bytes` in a view of `size` by letting go of frames that will not be shown again as
+    /// they are (last shown before the latest edit, or of another view size), least recently shown first; false when
+    /// that does not make enough.
+    fn room(&mut self, bytes: u64, size: (u32, u32, wgpu::TextureFormat)) -> bool {
+        let limit = self.limit();
         let others = self.ledger.used() - self.ledger.held(Class::Later).min(self.ledger.used());
-        if others + bytes > self.ledger.budget() {
+        if others + bytes > limit {
             return false;
         }
-        while self.ledger.used() + bytes > self.ledger.budget() {
-            if !self.evict() {
+        let edit = self.edit;
+        while self.ledger.used() + bytes > limit {
+            let stale = |k: &Kept| {
+                k.edit < edit || (k.texture.width(), k.texture.height(), k.texture.format()) != size
+            };
+            if !self.evict(stale) {
                 return false;
             }
         }
         true
     }
 
-    /// Lets the least recently shown frame go; false when none is kept.
-    fn evict(&mut self) -> bool {
+    /// Lets go of the least recently shown frame of those `may` allows; false when there is none.
+    fn evict(&mut self, may: impl Fn(&Kept) -> bool) -> bool {
         let Some(&key) = self
             .kept
             .iter()
+            .filter(|(_, k)| may(k))
             .min_by_key(|(_, k)| k.shown)
             .map(|(key, _)| key)
         else {
@@ -298,9 +400,10 @@ pub fn painted_whole(painter: &crate::Painter, prims: &Prims) -> bool {
 // the GPU tests need a native device
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
+    use super::content_key;
     use super::*;
     use crate::gpu::device;
-    use crate::protocol::{Copy, frame_hash};
+    use crate::protocol::Copy;
     use crate::scene::Frame;
     use serde_json::json;
 
@@ -327,14 +430,14 @@ mod tests {
         painter: &mut crate::Painter,
         frame: &Frame,
     ) -> (bool, Vec<u8>) {
-        let key = frame_hash(frame, "", &painter.working);
+        let key = content_key(frame, "", &painter.working);
         let target = gpu.target(16, 8);
         let view = target.create_view(&Default::default());
-        let hit = cache.show(gpu, key, &view);
+        let hit = cache.show(gpu, key, None, &view);
         if !hit {
             let (prims, _) = painter.paint(frame);
             let whole = painted_whole(painter, &prims);
-            cache.draw(gpu, key, &prims, whole, &view);
+            cache.draw(gpu, key, None, &prims, whole, &view);
         }
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         let copy = Copy::new(&gpu.device, &mut enc, &[(&target, 4)]);
@@ -374,28 +477,60 @@ mod tests {
     }
 
     #[test]
-    fn past_its_budget_the_frame_shown_longest_ago_goes_first() {
+    fn a_full_cache_keeps_what_it_has_until_an_edit_leaves_it_behind() {
         let mut gpu = renderer();
         let mut painter = crate::Painter::new(false);
-        // 16 × 8 × 4 bytes a frame: room for two
-        let ledger = Arc::new(Ledger::new(2 * 16 * 8 * 4));
+        // 16 × 8 × 4 bytes a frame: room for two below the headroom
+        let each = 16 * 8 * 4;
+        let ledger = Arc::new(Ledger::new(2 * each * HEADROOM / (HEADROOM - 1) + 1));
         let mut cache = FrameCache::new(ledger.clone());
         let [a, b, c] = ["#ff0000", "#00ff00", "#0000ff"].map(|c| frame(c, None));
         through(&mut cache, &mut gpu, &mut painter, &a);
         through(&mut cache, &mut gpu, &mut painter, &b);
-        // a shown again: b is now the one shown longest ago
-        assert!(through(&mut cache, &mut gpu, &mut painter, &a).0);
+        // full: a new frame does not push out one that will come round again
         through(&mut cache, &mut gpu, &mut painter, &c);
         assert!(through(&mut cache, &mut gpu, &mut painter, &a).0);
+        assert!(through(&mut cache, &mut gpu, &mut painter, &b).0);
+        assert!(!through(&mut cache, &mut gpu, &mut painter, &c).0);
+        // after an edit, a shown again is current; b, not shown since, makes room for c
+        cache.new_edit();
+        assert!(through(&mut cache, &mut gpu, &mut painter, &a).0);
+        through(&mut cache, &mut gpu, &mut painter, &c);
         assert!(through(&mut cache, &mut gpu, &mut painter, &c).0);
+        assert!(through(&mut cache, &mut gpu, &mut painter, &a).0);
         assert!(!through(&mut cache, &mut gpu, &mut painter, &b).0);
         assert!(ledger.peak() <= ledger.budget());
-        // the clips' read-ahead takes what the cache holds: it gives way
-        let ahead = ledger.charge(Class::Ahead, 16 * 8 * 4);
+        // the clips' read-ahead takes what the cache holds: it gives way, least recently shown first
+        let ahead = ledger.charge(Class::Ahead, ledger.budget() - each);
         cache.give_way();
         assert!(!ledger.over());
         assert_eq!(cache.stats().frames, 1);
+        assert!(through(&mut cache, &mut gpu, &mut painter, &a).0);
         drop((ahead, cache));
         assert_eq!(ledger.used(), 0);
+    }
+
+    /// A frame found by its place is drawn with nothing hashed; an edit forgets places, and the frame is found again
+    /// by its content.
+    #[test]
+    fn a_place_finds_its_frame_until_an_edit() {
+        let mut gpu = renderer();
+        let mut painter = crate::Painter::new(false);
+        let mut cache = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
+        let red = frame("#ff0000", None);
+        let key = content_key(&red, "", &painter.working);
+        let target = gpu.target(16, 8);
+        let view = target.create_view(&Default::default());
+        assert!(!cache.show_place(&mut gpu, 7, &view));
+        assert!(!cache.show(&mut gpu, key, Some(7), &view));
+        let (prims, _) = painter.paint(&red);
+        cache.draw(&mut gpu, key, Some(7), &prims, true, &view);
+        assert!(cache.show_place(&mut gpu, 7, &view));
+        cache.new_edit();
+        assert!(!cache.show_place(&mut gpu, 7, &view));
+        assert!(cache.show(&mut gpu, key, Some(7), &view));
+        assert!(cache.show_place(&mut gpu, 7, &view));
+        let s = cache.stats();
+        assert_eq!((s.hits, s.misses), (3, 1));
     }
 }

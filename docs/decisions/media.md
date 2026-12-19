@@ -219,19 +219,29 @@ decode average. The decode itself is tuned by the live-or-bake work on `moga-bak
 
 <a id="frame-cache"></a>
 **Whole frames kept in memory (#2094).** A stretch played once plays again at the film's rate: the Studio's native
-stage and `moga-play --frame-cache` draw each frame through `FrameCache` (`engine/src/frame_cache.rs`). A frame is named
-by `protocol::frame_hash`, the key the web's baked frames use (XXH3-128 of everything the frame draws, the engine's
-version and the server's stamp for the project's files, `/api/baked-stamp`, fetched with each load; a different stamp
-lets every frame go). A hold keeps its key, so it is kept once; an edit misses only the frames it changed. A frame
-found is copied into the view, texel for texel, and nothing is painted, sampled or read for it; one not found is
-painted into a texture of the view's size and format, copied into the view, and kept only when it was drawn whole
-(`painted_whole`: nothing missing, every clip at its own frame; every page at its time). Kept frames live on the GPU
-(no read back, so a hit costs one full-view copy) and are charged to the memory ledger as `later`: they fill what the
-clips' read-ahead leaves and give it back, least recently shown first, as soon as the ledger is over its budget
-(`give_way`, each frame); a reader counts what they hold as room (`Ledger::room_for`). They are counted in the same
-ledger as decoded frames although a discrete GPU holds them in its own memory, until the GPU has a ledger of its own
-(#2104). Exports never make one. Kept frames are at the view's size: a resize or another placement misses until the
-stretch has played again. The disk tier under `out/baked/engine/` follows (#2095).
+stage and `moga-play --frame-cache` draw each frame through `FrameCache` (`engine/src/frame_cache.rs`). A frame is
+found first by its place (the composition as it stands, the film frame, the view's size and where the frame sits in
+it), with nothing sampled, hashed or painted; the stage starts a new edit whenever the composition may draw something
+else (a load, a tune, solo and hide), which forgets places. Else it is found by its content (`content_key`: the frame
+laid out, serialized straight into XXH3-128 with numbers as their bits, the engine's version, the working space and the
+server's stamp for the project's files, `/api/baked-stamp`, fetched with each load; a different stamp lets every frame
+go). Hashing a frame through its `Debug` text, as the web bake's `frame_key` does, took 155 ms on 56,320 stars against
+30 ms to sample it on BEAR-PC, and made such a composition 3.5 times slower with the cache on. A hold keeps its
+content key, so it is kept once; after an edit a frame it did not change is found again by its content. A frame found
+is copied into the view, texel for texel; one not found is painted into a texture of the view's size and format,
+copied into the view, and kept only when it was drawn whole (`painted_whole`: nothing missing, every clip at its own
+frame; every page at its time). Kept frames live on the GPU (no read back, so a hit costs one full-view copy) and are
+charged to the memory ledger as `later`, up to an eighth short of its budget (`HEADROOM`: readers count what the cache
+holds as room and take it before the cache gives it back, which took a full cache 56–64 MiB past 1 GiB). Past the
+budget the cache gives back, least recently shown first (`give_way`, each frame). Once full it keeps what it has
+rather than let a new frame push out an older one: a looping play longer than the cache otherwise let each frame go
+just before it came round again, and on 4K, where 1 GiB holds about 31 frames, the second round found none. Frames
+last shown before the latest edit, or of another view size, make room for new ones. A coming cut's frames past the
+first wait for room like any other frame read ahead: 16 readers each pinning four 4K frames as a looping play came
+round took the ledger 50–90 % past its budget with the cache on. Kept frames are counted in the same ledger as decoded
+frames although a discrete GPU holds them in its own memory, until the GPU has a ledger of its own (#2104). Exports
+never make one. A full cache helps only the stretch it holds; longer stretches need the disk tier under
+`out/baked/engine/` (#2095).
 
 ## 4. Export: the engine draws, the platform's hardware encoder writes
 

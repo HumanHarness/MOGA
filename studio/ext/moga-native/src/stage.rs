@@ -40,10 +40,10 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use moga_gpu::format::{self, Comp};
-use moga_gpu::frame_cache::{FrameCache, painted_whole};
+use moga_gpu::frame_cache::{FrameCache, content_key, painted_whole};
 use moga_gpu::gpu::Renderer;
 use moga_gpu::playback::{Playback, frame_start};
-use moga_gpu::protocol::{At, RateIn, Request, Session, Step, frame_hash};
+use moga_gpu::protocol::{At, RateIn, Request, Session, Step};
 use moga_gpu::scene::Item;
 use moga_gpu::time::Rate;
 
@@ -59,6 +59,17 @@ struct Placed {
     x: f64,
     y: f64,
     width: f64,
+}
+
+/// Where a frame is drawn, as the frame cache finds it ([`FrameCache::show_place`]): the film frame, the view's size
+/// and where the Studio puts the frame in it. What the composition is, the cache's edits count.
+fn place_of(film: i64, view: (u32, u32), placed: Option<Placed>) -> u64 {
+    let mut h = DefaultHasher::new();
+    (film, view).hash(&mut h);
+    placed
+        .map(|p| [p.x, p.y, p.width].map(f64::to_bits))
+        .hash(&mut h);
+    h.finish()
 }
 
 /// The matrix that draws a frame of `film` (width, height) into a view of `view` pixels: where `placed` says, or fitted
@@ -672,6 +683,13 @@ impl Stage {
         Self::default()
     }
 
+    /// What is drawn changed: frames kept are found again by what they show, not by where they were.
+    fn edited(&mut self) {
+        if let Some(cache) = &mut self.cache {
+            cache.new_edit();
+        }
+    }
+
     /// The sounds of what is drawn, played from now on (none: whatever played stops).
     fn play_sounds(&mut self, sounds: &[moga_gpu::mix::Sound]) {
         if self.speaker.is_none() && !sounds.is_empty() && !self.mute {
@@ -739,6 +757,7 @@ impl Stage {
                             self.pickable = pickable;
                             self.playback.cue_again();
                             self.last = None;
+                            self.edited();
                             self.drawn = hash;
                             self.loaded(events);
                         }
@@ -794,6 +813,7 @@ impl Stage {
                     // what is drawn is no longer a source the loader compiled whole
                     self.drawn = 0;
                     self.last = None;
+                    self.edited();
                     events.push(("tuned", json!({})));
                 }
                 Fetched::Untuned(message, _) => events.push(("tuned", json!({ "error": message }))),
@@ -873,6 +893,9 @@ impl Stage {
             self.answered = *id;
             // what solo and hide leave out may have changed: the frame is drawn again
             self.last = None;
+            if let Some(cache) = &mut self.cache {
+                cache.new_edit();
+            }
             let answered = serde_json::from_value::<Request>(ask.clone())
                 .map_err(|e| format!("request: {e}"))
                 .and_then(|req| shown.session.answer(req, None))
@@ -1010,6 +1033,7 @@ impl GpuRenderer for Stage {
                     self.tunes += 1;
                     if self.tune_here(t.over.as_ref()) {
                         self.last = None;
+                        self.edited();
                         self.tuned_here = true;
                     } else {
                         self.ask(Ask::Tune(t, self.tunes));
@@ -1142,53 +1166,60 @@ impl GpuRenderer for Stage {
             let until = std::time::Instant::now() + Duration::from_millis(500);
             self.playback.cue(&mut session.painter, comp, t, until);
         }
-        let mut drawn = match session.frame_at(at) {
-            Ok(drawn) => drawn,
-            Err(message) => {
-                events.push(("error", json!({ "message": message })));
-                for (name, data) in events {
-                    frame.emit(name, data);
-                }
-                return;
-            }
-        };
-        // drawn at the view's size: the composition where the Studio's canvas puts it, or fitted and centred
-        let (w, h) = (width as f64, height as f64);
-        let matrix = placing((drawn.width, drawn.height), (w, h), self.placed);
-        drawn.items.insert(
-            0,
-            Item::Push {
-                streak: None,
-                blur: 0.0,
-                matrix,
-                opacity: 1.0,
-                clip: None,
-                corners: None,
-                grade: None,
-                filter: None,
-                blend: Default::default(),
-                blend_space: None,
-                mask: None,
-                warp: None,
-                displace: None,
-            },
-        );
-        drawn.items.push(Item::Pop);
-        drawn.width = w;
-        drawn.height = h;
-        // a frame drawn whole before is drawn from the cache: nothing painted, sampled or read for it
+        // a frame drawn whole before is drawn from the cache: found where it was (the composition as it stands, the
+        // film frame, its place in the view), nothing is sampled, hashed or painted for it; else found by what it
+        // shows, nothing painted
         let cache = self
             .cache
             .get_or_insert_with(|| FrameCache::new(moga_gpu::memory::Ledger::shared()));
         cache.give_way();
-        let key = frame_hash(&drawn, &self.stamp, &session.painter.working);
-        let prims = if cache.show(gpu, key, frame.target()) {
+        let place = place_of(film, (width, height), self.placed);
+        let prims = if cache.show_place(gpu, place, frame.target()) {
             None
         } else {
-            let (prims, _) = session.painter.paint(&drawn);
-            let whole = painted_whole(&session.painter, &prims);
-            cache.draw(gpu, key, &prims, whole, frame.target());
-            Some(prims)
+            let mut drawn = match session.frame_at(at) {
+                Ok(drawn) => drawn,
+                Err(message) => {
+                    events.push(("error", json!({ "message": message })));
+                    for (name, data) in events {
+                        frame.emit(name, data);
+                    }
+                    return;
+                }
+            };
+            // drawn at the view's size: the composition where the Studio's canvas puts it, or fitted and centred
+            let (w, h) = (width as f64, height as f64);
+            let matrix = placing((drawn.width, drawn.height), (w, h), self.placed);
+            drawn.items.insert(
+                0,
+                Item::Push {
+                    streak: None,
+                    blur: 0.0,
+                    matrix,
+                    opacity: 1.0,
+                    clip: None,
+                    corners: None,
+                    grade: None,
+                    filter: None,
+                    blend: Default::default(),
+                    blend_space: None,
+                    mask: None,
+                    warp: None,
+                    displace: None,
+                },
+            );
+            drawn.items.push(Item::Pop);
+            drawn.width = w;
+            drawn.height = h;
+            let key = content_key(&drawn, &self.stamp, &session.painter.working);
+            if cache.show(gpu, key, Some(place), frame.target()) {
+                None
+            } else {
+                let (prims, _) = session.painter.paint(&drawn);
+                let whole = painted_whole(&session.painter, &prims);
+                cache.draw(gpu, key, Some(place), &prims, whole, frame.target());
+                Some(prims)
+            }
         };
         if prims.is_some()
             && !self.playback.playing()

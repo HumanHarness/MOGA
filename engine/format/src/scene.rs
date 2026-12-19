@@ -4,7 +4,7 @@
 
 use serde::Deserialize;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, serde::Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Frame {
     pub width: f64,
@@ -22,7 +22,7 @@ pub struct Frame {
 
 /// Where a point in the current drawing was at shutter open, in its container's pixels.
 /// Keep the two-number display list form for a uniform displacement.
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, serde::Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Streak {
     Move([f64; 2]),
@@ -52,7 +52,7 @@ impl Streak {
 
 /// Where an element stands, as the stage's CSS places a `.layer`: its box's anchor (its centre unless `anchorX`/`anchorY`
 /// say otherwise, in px of its own box) at (`x`, `y`), turned by `rotate` degrees and scaled by `scale` about it.
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, serde::Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Place {
     pub x: f64,
@@ -105,7 +105,7 @@ impl PathOffset {
 }
 
 /// Per-placement camera decoding. An absent preset follows the project's media table.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, Deserialize)]
 pub struct Log {
     pub preset: Option<String>,
     pub strength: f64,
@@ -123,14 +123,14 @@ impl Default for Log {
 /// A placement's colour space transform (colour.md, "A colour space transform on a layer"): the picture, read as
 /// `source` (`working`, a camera Log space as code values, or `ocio:<name>`), converted to `target`, and returned to
 /// the working space; `strength` (0 to 1) mixes the untouched and the converted picture in linear working light.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, Deserialize)]
 pub struct Cst {
     pub source: String,
     pub target: String,
     pub strength: f64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, serde::Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Item {
     /// A box: `fill` under a `stroke` drawn inside its edge, its corners rounded by `radius` (CSS border-box).
@@ -439,7 +439,7 @@ pub enum Item {
 
 /// A filter's shader at a time: its source, the seconds into its element, and each uniform it declares (by name; a
 /// colour as straight sRGB 0–1), as [`Item::Shader`] gives them.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
 pub struct Filter {
     pub frag: String,
     #[serde(default)]
@@ -452,7 +452,7 @@ pub struct Filter {
 /// saturation against Rec. 709 luma, back to display values, then levels, the master curve, a threshold, a gradient map
 /// and the LUT (.cube, display values in), and `mix` (the element's opacity) mixes the graded picture over the untouched
 /// one. Neutral values change nothing.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Grade {
     #[serde(default)]
@@ -495,7 +495,7 @@ pub struct Grade {
     pub gradient_map: Vec<(f64, [f32; 4])>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BlendSpace {
     #[default]
@@ -503,7 +503,7 @@ pub enum BlendSpace {
     Srgb,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LayerBlend {
     #[default]
@@ -558,7 +558,7 @@ impl LayerBlend {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MaskMode {
     /// shown where the mask is opaque

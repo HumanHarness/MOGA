@@ -23,7 +23,8 @@
 //!
 //! `--frame-cache` keeps whole frames drawn in memory and draws them again from there, as the Studio's preview does
 //! (moga_gpu::frame_cache): `plays` gives the frames a second of each play round the composition, `frameCache` its
-//! hits and misses. Frames drawn from it are not counted in `videoFresh` and the counts after it.
+//! hits and misses. Frames drawn from it are not counted in `videoFresh` and the counts after it. Each draw samples the
+//! start of the film frame the clock is in, as the Studio's stage does, so a round draws the same frames as the last.
 //!
 //! `--hdr` presents the working colour space itself (engine/src/colour.rs Output::ExtendedLinear) on a 16-bit float
 //! surface, which the system maps to the display: EDR in extended linear sRGB on macOS, scRGB on Windows, Vulkan's
@@ -282,7 +283,9 @@ impl App {
         let at = self
             .playback
             .now(now - self.epoch, self.comp.duration, None);
-        let t = at.t;
+        // whole film frames, as the Studio's stage draws them: the same frame each round, so a kept one is found
+        let film = (at.t * self.comp.fps + 1e-6).floor();
+        let t = film / self.comp.fps;
         if let Some(last) = self.last.replace(now) {
             self.frame_ms.push((now - last).as_secs_f64() * 1e3);
             if at.wrapped {
@@ -292,45 +295,57 @@ impl App {
                 }
             }
         }
-        let painter = &mut self.painter;
-        let mut frame = self.comp.frame_lay(t, &mut *painter);
-        // drawn at the window's size: the composition scaled to fit
-        let k = (r.config.width as f64 / frame.width).min(r.config.height as f64 / frame.height);
-        frame.items.insert(
-            0,
-            moga_gpu::scene::Item::Push {
-                streak: None,
-                blur: 0.0,
-                matrix: [k, 0.0, 0.0, k, 0.0, 0.0],
-                opacity: 1.0,
-                clip: None,
-                corners: None,
-                grade: None,
-                filter: None,
-                blend: Default::default(),
-                blend_space: None,
-                mask: None,
-                warp: None,
-                displace: None,
-            },
-        );
-        frame.items.push(moga_gpu::scene::Item::Pop);
-        frame.width = r.config.width as f64;
-        frame.height = r.config.height as f64;
-        // a frame kept whole before is drawn from memory: nothing painted, sampled or read for it
-        let key = self.cache.as_mut().map(|c| {
+        // a frame kept whole before is drawn from memory: found by its film frame (the window's size and the
+        // composition never change here), nothing is sampled, hashed or painted for it
+        let place = film as u64;
+        if let Some(c) = &mut self.cache {
             c.give_way();
-            moga_gpu::protocol::frame_hash(&frame, "", &self.painter.working)
-        });
-        let cached = self
-            .cache
-            .as_ref()
-            .zip(key)
-            .is_some_and(|(c, k)| c.holds(k));
-        let prims = if cached {
-            moga_gpu::Prims::default()
+        }
+        let by_place = self.cache.as_ref().is_some_and(|c| c.holds_place(place));
+        let (frame, key) = if by_place {
+            (None, None)
         } else {
-            self.painter.paint(&frame).0
+            let painter = &mut self.painter;
+            let mut frame = self.comp.frame_lay(t, &mut *painter);
+            // drawn at the window's size: the composition scaled to fit
+            let k =
+                (r.config.width as f64 / frame.width).min(r.config.height as f64 / frame.height);
+            frame.items.insert(
+                0,
+                moga_gpu::scene::Item::Push {
+                    streak: None,
+                    blur: 0.0,
+                    matrix: [k, 0.0, 0.0, k, 0.0, 0.0],
+                    opacity: 1.0,
+                    clip: None,
+                    corners: None,
+                    grade: None,
+                    filter: None,
+                    blend: Default::default(),
+                    blend_space: None,
+                    mask: None,
+                    warp: None,
+                    displace: None,
+                },
+            );
+            frame.items.push(moga_gpu::scene::Item::Pop);
+            frame.width = r.config.width as f64;
+            frame.height = r.config.height as f64;
+            let key = self
+                .cache
+                .as_ref()
+                .map(|_| moga_gpu::frame_cache::content_key(&frame, "", &self.painter.working));
+            (Some(frame), key)
+        };
+        let cached = by_place
+            || self
+                .cache
+                .as_ref()
+                .zip(key)
+                .is_some_and(|(c, k)| c.holds(k));
+        let prims = match &frame {
+            Some(frame) if !cached => self.painter.paint(frame).0,
+            _ => moga_gpu::Prims::default(),
         };
         // A cold open and a seek can span more than one short shot. Keep sampling
         // the nearer cuts as well, so looking farther ahead never skips one.
@@ -339,7 +354,7 @@ impl App {
         }
         let sample_ms = now.elapsed().as_secs_f64() * 1e3;
         self.cpu_ms.push(sample_ms);
-        let due = (t * self.comp.fps).floor() as usize;
+        let due = film as usize;
         // a film frame counts as on time when, at some draw while it was due, every clip drawn showed its own frame
         if let Some(m) = self.painter.media.as_ref().filter(|_| !cached) {
             let got = m.timeliness();
@@ -399,12 +414,15 @@ impl App {
             .create_view(&wgpu::TextureViewDescriptor::default());
         let encode = Instant::now();
         match (&mut self.cache, key) {
+            (Some(cache), _) if by_place => {
+                cache.show_place(&mut r.gpu, place, &view);
+            }
             (Some(cache), Some(key)) if cached => {
-                cache.show(&mut r.gpu, key, &view);
+                cache.show(&mut r.gpu, key, Some(place), &view);
             }
             (Some(cache), Some(key)) => {
                 let whole = moga_gpu::frame_cache::painted_whole(&self.painter, &prims);
-                cache.draw(&mut r.gpu, key, &prims, whole, &view);
+                cache.draw(&mut r.gpu, key, Some(place), &prims, whole, &view);
             }
             _ => r.gpu.draw(&prims, &view),
         }
