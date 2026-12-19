@@ -654,28 +654,29 @@ _Accepted (#2164)._
 
 <a id="keys"></a>
 
-| Key                   | Does                                                  |
-| --------------------- | ----------------------------------------------------- |
-| Space                 | Play, pause                                           |
-| ← → / Shift           | One frame / ten                                       |
-| ↑ ↓                   | Previous, next edit point                             |
-| J K L                 | Back, stop, forward                                   |
-| B                     | Split at the playhead                                 |
-| Delete / Shift+Delete | Delete / ripple delete (tracks)                       |
-| ⌘/Ctrl+D, C, V        | Duplicate, copy, paste                                |
-| ⌘/Ctrl+Z, Shift+Z     | Undo, redo                                            |
-| ⌘/Ctrl+G, Shift+G     | Group, ungroup layers                                 |
-| S                     | Snapping                                              |
-| N                     | Magnetic main track (tracks)                          |
-| I, O                  | Work area in, out                                     |
-| = - \                 | Zoom in, out, fit                                     |
-| Alt+[ / ]             | Trim the picked elements' head / tail to the playhead |
-| [ / ]                 | Move the picked elements' start / end to the playhead |
-| Esc                   | Cancel the gesture, then let the pick go              |
-| A / Shift+A           | Pick everything from the playhead on / on this track  |
-| Alt+← → / Shift       | Nudge what is picked a frame / ten                    |
-| ⌘/Ctrl+Shift+[ / ]    | Ripple trim the picked clip's head / tail (tracks)    |
-| ⌘/Ctrl+Shift+V        | Paste and insert at the playhead (tracks)             |
+| Key                   | Does                                                     |
+| --------------------- | -------------------------------------------------------- |
+| Space                 | Play, pause                                              |
+| ← → / Shift           | One frame / ten                                          |
+| ↑ ↓                   | Previous, next edit point                                |
+| J K L                 | Back, stop, forward                                      |
+| B                     | Split at the playhead                                    |
+| Delete / Shift+Delete | Delete / ripple delete (tracks)                          |
+| ⌘/Ctrl+D, C, V        | Duplicate, copy, paste                                   |
+| ⌘/Ctrl+Z, Shift+Z     | Undo, redo                                               |
+| ⌘/Ctrl+G, Shift+G     | Group, ungroup layers                                    |
+| S                     | Snapping                                                 |
+| N                     | Magnetic main track (tracks)                             |
+| I, O                  | Work area in, out                                        |
+| = - \                 | Zoom in, out, fit                                        |
+| Alt+[ / ]             | Trim the picked elements' head / tail to the playhead    |
+| [ / ]                 | Move the picked elements' start / end to the playhead    |
+| Esc                   | Cancel the gesture, then let the pick go                 |
+| A / Shift+A           | Pick everything from the playhead on / on this track     |
+| Alt+← → / Shift       | Nudge what is picked a frame / ten                       |
+| ⌘/Ctrl+Shift+[ / ]    | Ripple trim the picked clip's head / tail (tracks)       |
+| ⌘/Ctrl+Shift+V        | Paste and insert at the playhead (tracks)                |
+| E / X / T             | Select, Blade, Ripple trim tool (tracks, [§7.8](#tools)) |
 
 Whoever has the focus keeps its own keys (`studio/shortcuts.ts`). The table is MOGA's own preset.
 
@@ -762,19 +763,21 @@ header renames with a double press and cuts its name in the middle as a layer's 
 tools and then the actions (`studio/features/timeline-tools.tsx`); a layer composition keeps its own header. One tool is
 on; it says what a press or a drag on a clip does, and the pointer over a clip shows it ([§7.9](#cursors)):
 
-| Tool         | A press or drag on a clip                                                                   | Premiere Pro | DaVinci Resolve |
-| ------------ | ------------------------------------------------------------------------------------------- | ------------ | --------------- |
-| Select       | moves and trims, as before; a held Alt slips, Ctrl/⌘ inserts or ripples, for that drag only | V            | A               |
-| Blade        | splits the clip where it is pressed (`split_element`)                                       | C            | B               |
-| Ripple trim  | an edge drag ripples what comes after on the tracks that sync                               | B            | T               |
-| Slip         | a sideways drag moves the clip's source under it                                            | Y            | —               |
-| Pick forward | picks every clip from where it is pressed on; Shift: that track only                        | A            | —               |
+| Tool         | A press or drag on a clip                                                                   | MOGA | Premiere Pro | DaVinci Resolve |
+| ------------ | ------------------------------------------------------------------------------------------- | ---- | ------------ | --------------- |
+| Select       | moves and trims, as before; a held Alt slips, Ctrl/⌘ inserts or ripples, for that drag only | E    | V            | A               |
+| Blade        | splits the clip where it is pressed (`split_element`)                                       | X    | C            | B               |
+| Ripple trim  | an edge drag ripples what comes after on the tracks that sync                               | T    | B            | T               |
+| Slip         | a sideways drag moves the clip's source under it                                            | —    | Y            | —               |
+| Pick forward | picks every clip from where it is pressed on; Shift: that track only                        | —    | A            | —               |
 
-The actions after them work on the picked clips or at the playhead: split, ripple delete, insert a gap
-(`insert_gap`, [§7.6](#keys)) and split a video's own sound off (`separate_audio`). Each tool and action is a key action
-the presets bind; MOGA's own preset leaves the tools without keys, since its single letters already mean other things.
-When the header is narrow the actions fold into More first, then the tools. Roll and slide are not tools yet: they need
-an operation that moves the cut between two clips.
+The actions after them work on the picked clips or at the playhead: split, ripple delete and insert a gap
+(`insert_gap`, [§7.6](#keys)). The header keeps to these common tools and edits (_VeReach, 2026-12-20_): Slip and Pick
+forward show there only while one is on (its key turned it on), and splitting a video's sound off stays in the clip's
+menu and its key action. Each tool and action says on hover what it does and its keys: a tool's are the keys that switch
+to it, and one without keys says where to set some. MOGA's preset gives the three common tools letters no other action
+uses there (A and B already pick forward and split). When the header is narrow the actions fold into More first, then
+the tools. Roll and slide are left out: they move the cut between two clips, an edit few people reach for.
 
 ### 7.9 Pointer shapes
 
