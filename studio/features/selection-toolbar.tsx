@@ -53,7 +53,7 @@ import { Chip } from '../ui/chip';
 import { KIND_ICON } from './assets-library';
 import { isSound } from './tab-look';
 import { comparing } from './compare';
-import { nodeLook } from './node-pick';
+import { nodeLook, pickedNode } from './node-pick';
 import { settingsOpen } from './settings-open';
 import { t as tr } from 'nsh/i18n';
 
@@ -162,7 +162,7 @@ export function SelectionToolbar() {
   const wide = signal(false);
   // no path of levels: what is picked is its cards, and its time the range bar. Only when no element is picked (批注's
   // subject, a frame, a nested composition, a track, the whole film) does one chip say what it is about
-  const picksNone = computed(() => !!subject() || !!selection()?.node || !elementsOf(selection()).length);
+  const picksNone = computed(() => !!subject() || !!pickedNode() || !elementsOf(selection()).length);
   const about = computed(() => (picksNone() ? levels().find((l) => !TIME_LEVELS.has(l.key)) : undefined));
   let words: ViewRef | undefined;
   // @ in the words opens the palette to pick what it names, which goes in as chips (say-mentions.tsx); the send key says
@@ -246,7 +246,7 @@ export function SelectionToolbar() {
                     <TimeChips id="toolbar-range" />
                   </If>
                 </View>
-                <If when={!subject() && !selection()?.node && pickedTracks().length}>
+                <If when={!subject() && !pickedNode() && pickedTracks().length}>
                   <IconButton
                     // what a press does, as play shows pause while it plays: hide (eye crossed out), or show again
                     icon={pickedHidden() ? 'eye' : 'eye-off'}
@@ -257,7 +257,7 @@ export function SelectionToolbar() {
                     testID="toolbar-hide"
                   />
                 </If>
-                <If when={!subject() && !selection()?.node && (selection()?.layer || pickedTracks().length)}>
+                <If when={!subject() && !pickedNode() && (selection()?.layer || pickedTracks().length)}>
                   <IconButton
                     icon="scan-eye"
                     label={`${isFocused() ? tr('preview.see_all') : tr('preview.solo')} (F)`}

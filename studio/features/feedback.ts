@@ -43,6 +43,7 @@ export { hiddenTracks, solo, soloTracks };
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed, scopedLinked, scopeEffect } from '../scope';
 import { layerName } from './labels';
+import { pickedNode } from './node-pick';
 
 /** The note open on the timeline, under its lane. */
 export const noteFocused = scoped<string | null>(null);
@@ -367,10 +368,9 @@ export const levels = scopedComputed((): Level[] => {
   const s = selection();
   // a node picked in the graph view: its layer › the node, the one thing its 批注 is about (a composition in TSX, which
   // has no timeline rows of its own here)
-  if (s?.scope === 'layer' && s.layer && s.node)
-    return [
-      { key: 'node', label: `${layerName(s.layer)} › ${s.node}`, detail: tr('pick.node_word'), active: true, go: () => {}, element: s.layer, node: s.node },
-    ];
+  const node = pickedNode();
+  if (s?.scope === 'layer' && s.layer && node)
+    return [{ key: 'node', label: `${layerName(s.layer)} › ${node}`, detail: tr('pick.node_word'), active: true, go: () => {}, element: s.layer, node }];
   const tl = timeline();
   // a part circled on a picture: the picture, whole (it has no frame or elements around the part)
   const on = noteOn();
@@ -638,7 +638,7 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
             // on an item (an asset, a video): about the item at its moment or in its circled part, not its elements
             ...(item ? {} : { layer: about ? about.element : (s.layer ?? (s.scope === 'scene' ? s.scene : undefined)) }),
             // a node picked in the graph view: the note is about it too, after its layer
-            ...(!item && !about && s.layer && s.node ? { node: s.node } : {}),
+            ...(!item && !about && s.layer && pickedNode() ? { node: pickedNode() } : {}),
             ...(!about && s.region ? { region: s.region } : {}),
             ...(!item && (layers.length > 1 || (layers.length && !s.layer)) ? { layers } : {}),
             ...(!item && s.scope === 'track' && s.track ? { track: s.track } : {}),

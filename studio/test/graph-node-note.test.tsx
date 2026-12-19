@@ -71,7 +71,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:pick-comment');
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     await app.waitFor('id:level-node', { timeout: 5000 });
-    expect(app.texts('id:level-node').join(' ')).toContain('title-glow');
+    expect(app.texts().some((t: string) => t.includes('title › title-glow'))).toBe(true);
     expect(app.shows('id:toolbar-focus')).toBe(false);
     const text = `光太散 ${colorScheme}`;
     await app.type('id:toolbar-draft', text);

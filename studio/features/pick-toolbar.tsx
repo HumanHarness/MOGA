@@ -21,6 +21,7 @@ import { settingsOpen } from './settings-open';
 import { KeyActions } from './key-actions';
 import { looping } from './preview-stage';
 import { pickedBoxes, transforming } from './transform-box';
+import { pickedNode } from './node-pick';
 import { textEdit } from './text-edit';
 
 /** Where the hand last let go, in the window's points (not a signal: a press on the toolbar itself must not move it). */
@@ -166,7 +167,7 @@ export function PickToolbar() {
             else={
               <>
                 {/* a node of a layer's graph: 批注 and 引用 only, its layer's own actions are the layer's */}
-                <If when={!selection()?.node}>
+                <If when={!pickedNode()}>
                   <If when={pickedTracks().length}>
                     <IconButton
                       icon={pickedHidden() ? 'eye' : 'eye-off'}
