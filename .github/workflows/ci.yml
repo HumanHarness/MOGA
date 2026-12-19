@@ -435,9 +435,9 @@ jobs:
       # see the Studio's code
       - name: nsh check (Studio)
         working-directory: studio
-        # it checks moga-native too, whose font crates need fontconfig
+        # it checks moga-native too, whose font and sound crates need fontconfig and ALSA (Wayland is opened at run time)
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libfontconfig1-dev pkg-config
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libfontconfig1-dev libasound2-dev pkg-config
           nsh check
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
