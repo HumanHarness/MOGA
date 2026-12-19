@@ -12,6 +12,7 @@ import { sourcePackageFile, PACKAGE_BYTES } from '../core/source-package-file.ts
 import { SOURCE_KINDS } from './sync-source-kinds.ts';
 import type { ProjectSupport } from '../core/sync-patch.ts';
 import { BRANCH_FILE } from '../core/branch-file.ts';
+import { ATOMIC_TEMP } from '../core/atomic-temp.ts';
 
 export type SyncRead = 'json' | 'tsx' | 'text' | 'bytes' | 'log';
 export type SyncWhen = 'live' | 'local' | `#${number}`;
@@ -22,11 +23,6 @@ const PROJECT_SOURCES: SyncKind[] = [
   { pattern: /^fonts\/fonts\.css$/, projectFiles: true, read: 'text', when: 'live', what: 'the project font sheet' },
   { pattern: /^fonts\/[^./][^/]*\.(ttf|otf|woff2?)$/i, projectFiles: true, read: 'bytes', when: 'live', what: 'project fonts' },
 ];
-
-/** A body written beside its file before it is renamed over it, which a killed write leaves behind: ops/write-atomic.ts
- * `<file>.<pid>.<random>.tmp`, and history's store `<hash>.<pid>-<hex>.tmp` (ops/history.ts putObject). Never a
- * project's file: not synced, not recorded, and swept once it is a minute old (ops/history.ts sweepTemps). */
-export const ATOMIC_TEMP = /\.\d+\.[a-z0-9]+\.tmp$|\.\d+-[0-9a-f]{6}\.tmp$/;
 
 export const SYNC_KINDS: SyncKind[] = [
   // never: what this computer makes for itself

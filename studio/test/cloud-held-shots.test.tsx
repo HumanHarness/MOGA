@@ -22,7 +22,13 @@ const status = {
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`cloud held line ${colorScheme}`, async () => {
-    const app = await open('./cloud-held-entry.tsx', { locale: 'zh-CN', width: 1100, height: 240, colorScheme, network: { ['POST ' + editor + 'cloud_sync_status']: { body: { ok: true, result: status } } } });
+    const app = await open('./cloud-held-entry.tsx', {
+      locale: 'zh-CN',
+      width: 1100,
+      height: 240,
+      colorScheme,
+      network: { ['POST ' + editor + 'cloud_sync_status']: { body: { ok: true, result: status } } },
+    });
     await app.waitFor('id:rail-cloud', { timeout: 20000 });
     // the window's first ask answered
     await app.wait(2500);

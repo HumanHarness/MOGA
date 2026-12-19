@@ -146,7 +146,7 @@ test('a read outside a change never writes back over a file another process wrot
 
 // ---- an operation whose commit fails puts back only its own writes (#2046 review)
 
-const who = (op: string) => ({ author: { kind: 'agent' as const, by: 'a' }, op, message: op });
+const who = (op: string) => ({ author: { kind: 'agent' as const, by: { chat: 'c1', message: 'm1' } }, op, message: op });
 /** appendFileSync on the commit log fails once with a full disk, as the record step meets it. */
 function failNextCommit() {
   const append = fs.appendFileSync;

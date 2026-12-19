@@ -33,7 +33,8 @@ import { isTree, isTsxPath } from '../core/tsx-tree.ts';
 import { signalWrite } from './write-signal.ts';
 import { beforeReplace, writeFileAtomic } from './write-atomic.ts';
 import { flushFiles, syncFolder, writeDurable } from './history-flush.ts';
-import { ATOMIC_TEMP } from './sync-kinds.ts';
+import { keeps, pagePath, sweepTemps, tracked } from './history-files.ts';
+export { tracked } from './history-files.ts';
 
 /** A file's JSON as it is read today: a composition written before version 2 (scenes) as elements and compositions. */
 export const current = (file: string, v: unknown): unknown => (/^compositions\/.+\.json$/.test(file) && v && typeof v === 'object' ? migrate(v) : v);
@@ -70,77 +71,6 @@ function putObject(p: Pick<Project, 'dir'>, h: string, b: Buffer): boolean {
     fs.rmSync(tmp, { force: true });
     throw e;
   }
-}
-
-/** The files history keeps, relative to the project. */
-export function tracked(p: Project): string[] {
-  const inDir = (d: string, ext: string) => {
-    const abs = path.join(p.dir, d);
-    return fs.existsSync(abs)
-      ? fs
-          .readdirSync(abs)
-          .filter((f) => f.endsWith(ext))
-          .map((f) => `${d}/${f}`)
-      : [];
-  };
-  const one = (f: string) => (fs.existsSync(path.join(p.dir, f)) ? [f] : []);
-  return [
-    ...one('moga.json'),
-    ...one('TASTE.md'),
-    // the project's own tokens (moga.json "tokens"), when they are a file inside the project
-    ...ownTokens(p),
-    ...inDir('compositions', '.json'),
-    // compositions written in TSX, in folders too, and where the graph view draws their nodes (graph.json beside each)
-    ...tsxFiles(p),
-    ...(fs.lstatSync(path.join(p.dir, 'pages'), { throwIfNoEntry: false })?.isDirectory() ? inDir('pages', '.html').filter((file) => pagePath(p, file)) : []),
-    ...inDir('assets', '.json'),
-    ...inDir('library/templates', '.json'),
-    ...one('library/composition-note-addresses.json'),
-    ...inDir('locales', '.json'),
-    // the project's own rules written as code, and its own skills: files an agent edits with its own tools
-    ...inDir('lint', '.ts'),
-    ...one('lint/rules.json'),
-    ...(fs.existsSync(path.join(p.dir, 'skills'))
-      ? fs
-          .readdirSync(path.join(p.dir, 'skills'))
-          .filter((n) => fs.existsSync(path.join(p.dir, 'skills', n, 'SKILL.md')))
-          .map((n) => `skills/${n}/SKILL.md`)
-      : []),
-    // the project's own components (components.ts): their source, the files it imports, and their props
-    ...(fs.existsSync(path.join(p.dir, 'components'))
-      ? (fs.readdirSync(path.join(p.dir, 'components'), { recursive: true }) as string[])
-          .map((f) => `components/${f.split(path.sep).join('/')}`)
-          .filter((f) => !/\/(node_modules|\.[^/]*)(\/|$)/.test(f) && !ATOMIC_TEMP.test(f) && fs.statSync(path.join(p.dir, f)).isFile())
-      : []),
-  ].sort();
-}
-
-// add_code writes pages/<id>.html beside the composition. Neither the folder nor the page may lead elsewhere,
-// including when a link has taken its place since the version we are restoring.
-function pagePath(p: Project, file: string) {
-  if (!/^pages\/[^./\\][^/\\]*\.html$/.test(file)) return false;
-  const dir = fs.lstatSync(path.join(p.dir, 'pages'), { throwIfNoEntry: false });
-  if (!dir) return true;
-  if (!dir.isDirectory()) return false;
-  const page = fs.lstatSync(path.join(p.dir, file), { throwIfNoEntry: false });
-  return !page || page.isFile();
-}
-
-/** The project's compositions written in TSX (any .tsx under compositions/, as core/tsx-tree.ts isTsxPath names them) and
- * each one's graph.json. */
-function tsxFiles(p: Project): string[] {
-  const root = path.join(p.dir, 'compositions');
-  if (!fs.existsSync(root)) return [];
-  return (fs.readdirSync(root, { recursive: true }) as string[])
-    .map((f) => `compositions/${f.split(path.sep).join('/')}`)
-    .filter((f) => (isTsxPath(f) || (f.endsWith('.graph.json') && f.includes('/', 'compositions/'.length))) && fs.statSync(path.join(p.dir, f)).isFile());
-}
-
-/** The project's own tokens file (moga.json "tokens"), when it lies inside the project. */
-function ownTokens(p: Project, there = true): string[] {
-  if (!p.config.tokens) return [];
-  const rel = path.relative(p.dir, path.resolve(p.dir, p.config.tokens));
-  return rel.startsWith('..') || path.isAbsolute(rel) || (there && !fs.existsSync(path.join(p.dir, rel))) ? [] : [rel.split(path.sep).join('/')];
 }
 
 const hash = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
@@ -368,36 +298,6 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
     signalWrite(projectDir);
   }
 }
-/** The projects this process has swept already. */
-const swept = new Set<string>();
-/** Removes, once per process and project, the bodies killed writes left beside the project's files and in history's
- * store (ATOMIC_TEMP), a minute old or more: a write in progress renames its own within milliseconds. Under the lock,
- * and not where only this computer's tools live. */
-function sweepTemps(projectDir: string) {
-  if (swept.has(projectDir)) return;
-  swept.add(projectDir);
-  const old = Date.now() - 60_000;
-  const walk = (d: string) => {
-    let list: fs.Dirent[];
-    try {
-      list = fs.readdirSync(d, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of list) {
-      const abs = path.join(d, e.name);
-      if (e.isDirectory()) {
-        if (e.name !== 'node_modules' && e.name !== '.git' && !(d === projectDir && e.name === 'out')) walk(abs);
-      } else if (e.isFile() && ATOMIC_TEMP.test(e.name))
-        try {
-          if (fs.statSync(abs).mtimeMs < old) fs.rmSync(abs, { force: true });
-        } catch {
-          // gone meanwhile
-        }
-    }
-  };
-  walk(projectDir);
-}
 /** Who holds a lock: its process, the computer it runs on (a project in a shared folder is locked from several), and a
  * token of that one hold. The computer is its MOGA home's lasting random id (ops/device.ts): a host name is shared by
  * WSL and the Windows it runs in, by cloned machines and by two Macs both called "MacBook-Pro" on one shared folder,
@@ -581,24 +481,6 @@ function putBack(
     if (cause instanceof Error)
       cause.message += ` (and ${files.join(', ')} could not be put back as they were: ${(e as Error).message}; undo takes the change back)`;
   }
-}
-
-/** Whether history keeps a file at this path (relative): tracked() lists the files there are, this says of one about
- * to be written whether its body belongs in the store. Only when a body is stored depends on it, never what a commit
- * records. */
-function keeps(p: Project, f: string): boolean {
-  const parts = f.split('/');
-  const [top] = parts;
-  const one = parts.length === 2;
-  if (f === 'moga.json' || f === 'TASTE.md' || ownTokens(p, false).includes(f)) return true;
-  if (top === 'compositions') return (one && f.endsWith('.json')) || isTsxPath(f) || (f.endsWith('.graph.json') && f.includes('/', 'compositions/'.length));
-  if (top === 'assets' || top === 'locales') return one && f.endsWith('.json');
-  if (top === 'pages') return one && f.endsWith('.html') && pagePath(p, f);
-  if (top === 'library') return f === 'library/composition-note-addresses.json' || (parts.length === 3 && parts[1] === 'templates' && f.endsWith('.json'));
-  if (top === 'lint') return one && (f.endsWith('.ts') || f === 'lint/rules.json');
-  if (top === 'skills') return parts.length === 3 && parts[2] === 'SKILL.md';
-  if (top === 'components') return !/\/(node_modules|\.[^/]*)(\/|$)/.test(f) && !ATOMIC_TEMP.test(f);
-  return false;
 }
 
 /**
