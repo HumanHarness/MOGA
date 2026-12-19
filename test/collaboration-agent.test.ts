@@ -395,6 +395,8 @@ test('built-in Chat and external MCP read sync_state, redacted, and it never say
   assert.equal(skipped.state, 'synced');
   assert.equal(skipped.dropped, undefined);
   assert.match(skipped.next, /version history/, 'it says where the value the undo meant to bring back is');
+  // listed for the session on every read, so it says so: an agent reading it again is not told of a new one
+  assert.match(skipped.next, /^The room has every change made here\..*since this copy started.*nothing is waiting/i);
   // a change sent with no answer, then one saved and not sent: neither is synced
   assert.equal(syncOverview(status({ ...live, unconfirmed: ['compositions/main.tsx'] })).state, 'unconfirmed');
   assert.deepEqual(syncOverview(status({ ...live, pending: ['moga.json'] })).pending, ['moga.json']);

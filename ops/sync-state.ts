@@ -52,9 +52,10 @@ export type SyncOverview = {
   /** edits made here that had no place left: another device deleted or moved what they changed (the files they were made
    * in here copied aside under .moga/dropped/). An undo that did not take is not one of these (undoSkipped). */
   dropped?: number;
-  /** the latest undos and redos that did not take because another device had changed those values since: the file and
-   * where in it (a TSX element by its path of ids, `layer/bar`, or a JSON path). The values they meant to bring back
-   * are versions in the history. */
+  /** the undos and redos that did not take because another device had changed those values since, the latest 20 since
+   * this copy started: the file and where in it (a TSX element by its path of ids, `layer/bar`, or a JSON path). The
+   * values they meant to bring back are versions in the history. Kept for the session, not cleared once read: the
+   * Studio and any agent each read it, and none of them can tell whether the person has been told. */
   undoSkipped?: { file: string; at?: string }[];
   /** web version only: files only in this tab, since browser storage refused them */
   unsaved?: string[];
@@ -82,7 +83,7 @@ const NEXT: Record<SyncWord, string> = {
 };
 /** Said after the next step when an undo or redo did not take (undoSkipped). */
 const UNDO_SKIPPED_NEXT =
-  ' Some undos or redos did not take: another device had changed those values since, and its values stay. Nothing was lost: the values they meant to bring back are in the version history, where the person can restore them.';
+  ' Since this copy started, some undos or redos did not take (undoSkipped; the same list on every read until it restarts, not new each time): another device had changed those values since, and its values stay. Nothing was lost and nothing is waiting: the values they meant to bring back are in the version history, should the person want them.';
 /** Said after the next step when edits had no place left (dropped). */
 const DROPPED_NEXT =
   ' Some edits had no place left (another device deleted or moved what they changed): they stay in the version history, and the files they were made in here are copied under .moga/dropped/.';

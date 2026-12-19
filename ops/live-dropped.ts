@@ -66,16 +66,12 @@ export class Dropped {
     };
   }
 
-  /** The room's answer to this copy's change (sent: that change as sent, which its indexes name): the reversals it
-   * skipped (`skipped`) are said as such, and the rest it could not apply (no place left) counted. A room from before
-   * names none, so all are counted. */
-  answered(m: { rev: number; dropped?: number; skipped?: number[] }, sent: Change[]): void {
-    const skipped = new Set(m.skipped ?? []);
-    this.undone(
-      sent.filter((_, i) => skipped.has(i)),
-      m.rev,
-    );
-    this.count((m.dropped ?? 0) - skipped.size);
+  /** The room's answer to this copy's change: of what it could not apply, the reversals it skipped (`skipped`) are not
+   * counted, and those of them still this copy's latest at their place (lost, LiveUndo.heard) are said; the rest had no
+   * place left and are counted. A room from before names none, so all are counted. */
+  answered(m: { rev: number; dropped?: number; skipped?: number[] }, lost: Change[]): void {
+    this.undone(lost, m.rev);
+    this.count((m.dropped ?? 0) - (m.skipped?.length ?? 0));
   }
 
   /** Reversals of this copy's the room skipped at revision rev (its answer, or the state that said what it skipped). */

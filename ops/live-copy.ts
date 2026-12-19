@@ -600,7 +600,7 @@ export class LiveSync {
       if (this.link !== l) return;
       took = true;
       const sent = (flight && this.overlays.get(flight.changes)) || flight?.changes || [];
-      const reversed = this.undo.observe(this.rev, answered ? sent : []);
+      const { reversed, lost } = this.undo.heard(this.rev, answered ? sent : [], flight?.changes, answered ? m.skipped : undefined);
       this.writes.touch(this.looked()); // else a write no operation said it made is overwritten
       const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
       const files = new Set([...here, ...m.changes.map((c) => c.file)]);
@@ -617,7 +617,7 @@ export class LiveSync {
         if (flight?.lease) this.asks.landed(flight.lease, m);
         for (const c of sent) this.snapshot.pending.delete(c.file);
         this.link = move(this.link, l.s === 'catching' ? { s: 'catching' } : { s: 'idle' });
-        this.dropped.answered(m, flight?.changes ?? []);
+        this.dropped.answered(m, lost);
       } else if (flight) {
         let overlay = m.moved ? followMove(sent, m, this.undo.ordinary(sent)) : sent;
         if (flight.refactor) overlay = projectMove(shadow, overlay, flight.refactor).changes;
