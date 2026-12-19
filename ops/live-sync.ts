@@ -664,14 +664,15 @@ function pause(dir: string) {
   r.paused = true;
   queueMicrotask(() => r.sync.stop());
 }
-/** 重新连接: a link that stopped asking (paused) starts again, with a fresh LINK_GIVE_UP_MS. */
+/** 重新连接: a link that stopped asking (paused) starts again, with a fresh LINK_GIVE_UP_MS; one its room turned away
+ * asks it again at once (LiveSync.rejoin: a member added back to the organization). */
 export function reconnectLiveSync(dir: string) {
   const r = running.get(path.resolve(dir)) ?? running.get(dir);
   if (r?.paused && !r.switched) {
     r.paused = false;
     r.resumed = Date.now();
     r.sync.start();
-  }
+  } else if (r && !r.switched) r.sync.rejoin();
   return liveSyncStatus(dir);
 }
 

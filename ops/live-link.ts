@@ -6,6 +6,10 @@
 //        │                     a catchup's changes apply)       ▼                             │
 //   offline{unsure?} ◀────────── the socket drops, from any state but error ◀─────────────────┘
 //
+//   error{unsure?}: the room turned this copy away (from any state but offline); rejoin (live_sync_reconnect, or the
+//   backoff of live-rejoin.ts after an access refusal) says hello again: connecting{unsure?}. The change on its way
+//   stays unsure through the refusal, as through a drop, so the hello's answer still says whether it landed.
+//
 // A change on its way when the socket drops is unsure: the room may or may not have applied it. This copy has an id for
 // as long as it runs and numbers its changes; its hello says both, and the room's answer says the last number it
 // applied from it (`last`), after which the room ignores every number up to the hello's. So the copy knows: applied, it
@@ -31,7 +35,7 @@ export type Link =
   | { s: 'idle' }
   | { s: 'uploading'; flight: Flight }
   | { s: 'sending'; flight: Flight }
-  | { s: 'error' };
+  | { s: 'error'; unsure?: Flight };
 /** Where the link may go from each state: the drawing at the top as a table. */
 export const LINK: Record<Link['s'], Link['s'][]> = {
   connecting: ['connecting', 'catching', 'idle', 'offline', 'error'],
@@ -50,6 +54,12 @@ export const flightOf = (l: Link): Flight | undefined => (l.s === 'uploading' ||
  * unsure from an earlier drop. One uploading was never sent. */
 export const unsureOf = (l: Link): Flight | undefined =>
   l.s === 'sending' || l.s === 'catching' ? l.flight : l.s === 'connecting' || l.s === 'offline' ? l.unsure : undefined;
+
+/** What stays unsure when the room turns this copy away: the change on its way, or the one unsure from before. */
+export const refusedOf = (l: Link): Link => {
+  const unsure = l.s === 'error' ? l.unsure : unsureOf(l);
+  return { s: 'error', ...(unsure ? { unsure } : {}) };
+};
 
 const machineOf = machine('live sync: the link', LINK);
 /** The link's next state; a move not in LINK is a bug. */

@@ -97,7 +97,7 @@ const DROPPED_NEXT =
 /** The next step for an error the room said with a code. */
 const ERROR_NEXT: Partial<Record<ErrorCode, string>> = {
   'sync/access_ended':
-    'This person has no access to sync the project (never given it, removed from its organization, or someone else’s). Its files stay here: they keep working on this device, or ask the owner to add them.',
+    'This person has no access to sync the project (never given it, removed from its organization, or someone else’s). Its files stay here: they keep working on this device, or ask the owner to add them. Once added back, it syncs again by itself within 10 minutes, or at once when the person presses Reconnect in the cloud panel (live_sync_reconnect); what changed here meanwhile then syncs.',
   'sync/upgrade': 'This version of MOGA cannot read every file of the project: the person updates MOGA, and it syncs again.',
 };
 

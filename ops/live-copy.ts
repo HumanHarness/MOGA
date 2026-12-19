@@ -11,10 +11,10 @@ import { keepView, needsProjectFiles, syncedBytes, syncedNow } from './sync-kind
 import { keepLegacy, skipLegacyWrite } from './sync-source-kinds.ts';
 import { TsxFiles } from './live-tsx.ts';
 import type { Cached } from './cloud.ts';
-import { FetchStamps, holds, KeyWait, livePointer, sameOnDisk } from './live-sealed.ts';
+import { FetchStamps, KeyWait, livePointer, sameOnDisk } from './live-sealed.ts';
 import { dropLater } from './media-later.ts';
 import { namesWithCopies } from './media-ids.ts';
-import { flightOf, move, stateOf, unsureOf, type Link } from './live-link.ts';
+import { flightOf, move, refusedOf, stateOf, unsureOf, type Link } from './live-link.ts';
 import { agreement, CopyKeep, resumeFiles, support } from './live-keep.ts';
 import { TurnStream } from './live-turn.ts';
 import type { LiveSyncOptions, Socket, SyncState, SyncStatus } from './live-options.ts';
@@ -29,6 +29,8 @@ import { FileStamps } from './live-stamps.ts';
 import { Dropped } from './live-dropped.ts';
 import { moving, refused, roomErrorCode, spaceFull, unconfirmedOf, Writes } from './live-report.ts';
 import { Arrived, Unread } from './live-unread.ts';
+import { Rejoin } from './live-rejoin.ts';
+import * as lazy from './live-lazy.ts';
 
 export type { Agreed, CopyRecord, LiveSyncOptions, MediaMover, Socket, SyncState, SyncStatus } from './live-options.ts';
 
@@ -93,6 +95,7 @@ export class LiveSync {
   /** What chat asks' runs wrote here after their lease ended, kept aside (live-fence.ts). */
   private fences: Fences;
   private turns = new TurnStream();
+  /** The next hello while the room turned this copy away for access (live-rejoin.ts). */ private rejoining: Rejoin;
   error?: string;
   /** the room's refusal as a code the Studio words (live-report.ts) */ private code: ReturnType<typeof roomErrorCode>;
 
@@ -104,6 +107,7 @@ export class LiveSync {
     this.dir = dir;
     this.room = room;
     this.o = o;
+    this.rejoining = new Rejoin(() => this.rejoin(), o.recheck);
     // the files this copy brings in get ids no other copy can give (media-ids.ts)
     if (!o.share) namesWithCopies(dir);
     this.asks = new LiveAsks(o, {
@@ -164,6 +168,7 @@ export class LiveSync {
   }
   stop() {
     this.stopped = true;
+    this.rejoining.clear();
     this.stamps.stop();
     this.key.stop();
     this.fences.stop();
@@ -341,7 +346,8 @@ export class LiveSync {
 
   private open() {
     const l = this.link;
-    this.link = move(this.link, { s: 'connecting', ...(l.s === 'offline' || l.s === 'connecting' ? (l.unsure ? { unsure: l.unsure } : {}) : {}) });
+    const unsure = l.s === 'offline' || l.s === 'connecting' || l.s === 'error' ? l.unsure : undefined;
+    this.link = move(this.link, { s: 'connecting', ...(unsure ? { unsure } : {}) });
     this.emit();
     const s = this.o.connect();
     this.socket = s;
@@ -362,6 +368,16 @@ export class LiveSync {
     };
     s.onerror = () => {};
     s.onclose = () => this.lost(s);
+  }
+
+  /** Asks the room again after it turned this copy away (live_sync_reconnect, or the backoff in live-rejoin.ts). */
+  rejoin() {
+    if (this.stopped || this.link.s !== 'error') return;
+    this.rejoining.clear();
+    const s = this.socket;
+    this.socket = null;
+    s?.close();
+    this.open();
   }
 
   /** The socket is lost (close: let go here, the room having applied none of the change on its way, `retry`, or never
@@ -433,9 +449,11 @@ export class LiveSync {
     if (m.t === 'error') {
       // the change on its way (or unsure since a drop) may not have landed: its files wait here again (pending)
       this.writes.touch(unconfirmedOf(this.link));
-      this.link = move(this.link, { s: 'error' });
+      this.link = move(this.link, refusedOf(this.link));
       this.error = m.error;
       this.code = roomErrorCode(m.code);
+      // a member let go may be added back, and nothing tells this copy: it asks again, less and less often
+      if (m.code === 'access') this.rejoining.refused();
       this.emit();
       this.socket?.close();
       return;
@@ -499,6 +517,7 @@ export class LiveSync {
       this.kept.heard(m.last);
       await this.kept.settle(this.link);
       this.error = this.code = undefined;
+      this.rejoining.joined();
       if (l.s === 'connecting') this.asks.joined();
       this.emit();
       this.agreed();
@@ -560,6 +579,7 @@ export class LiveSync {
       }
       this.link = move(this.link, { s: 'idle' });
       this.error = this.code = undefined;
+      this.rejoining.joined();
       this.asks.joined();
       this.emit();
       this.agreed();
@@ -708,38 +728,17 @@ export class LiveSync {
     return job;
   }
 
-  /** Gets a file a lazy copy left in the cloud (to play or export it); true once it is here. */
-  async bring(rel: string): Promise<boolean> {
-    const want = this.away.get(rel) ?? this.fetching.get(rel);
-    if (want && this.o.media) {
-      this.away.delete(rel);
-      await this.fetch(rel, want, this.fetching.has(rel) ? undefined : null);
-    }
-    return fs.existsSync(path.join(this.dir, rel));
-  }
-
-  /** Lets a file go from this device, a lazy copy's (the web version, short of storage): only while its bytes here are
-   * the very ones the room names, which the cloud has whole (sync.md#media-quota, MediaQuota.tla BEvicts), and nothing
-   * here changed it since. Then it is left in the cloud as another device's file is, and brought again when played.
-   * True when it went. */
-  async evict(rel: string): Promise<boolean> {
-    if (!this.o.media?.lazy || !this.shadow || needsProjectFiles(rel)) return false;
-    return this.lock(() => {
-      const want = this.shadow?.[rel];
-      const p = liveFile(this.dir, rel);
-      if (!p || !isBytes(want) || this.dirty.has(rel) || this.fetching.has(rel) || !fs.existsSync(p)) return false;
-      if (!holds(this.dir, rel, this.hashes, want)) return false;
-      this.away.set(rel, want);
-      this.writing = true;
-      try {
-        fs.rmSync(p, { force: true });
-      } finally {
-        this.writing = false;
-      }
-      this.emit();
-      return true;
-    });
-  }
+  /** A lazy copy's file left in the cloud brought here (true once it is), or let go from here (live-lazy.ts). */
+  bring = (rel: string) => lazy.bring(this.lazyFiles, rel);
+  evict = (rel: string) => lazy.evict(this.lazyFiles, rel);
+  private readonly lazyFiles: lazy.LazyHost = {
+    copy: () => [this.dir, this.o.media, this.shadow] as const,
+    maps: () => ({ away: this.away, fetching: this.fetching, dirty: this.dirty, hashes: this.hashes }),
+    lock: (fn) => this.lock(fn),
+    fetch: (rel, want, from) => this.fetch(rel, want, from),
+    writing: (on) => void (this.writing = on),
+    emit: () => this.emit(),
+  };
 
   /** Makes these paths on disk what `want` says (absent: removed), touching only those that differ; one commit from `from` when `record`. */
   private writeLocal(files: Set<string>, want: Files, record: boolean, from?: Origin, theirs: Change[] = [], lost: Change[] = []) {
