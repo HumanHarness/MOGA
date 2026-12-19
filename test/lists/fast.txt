@@ -196,6 +196,7 @@ test/infra-cost.test.ts
 test/input-space-sync.test.ts
 test/isolate.test.ts
 test/key-pick.test.ts
+test/key-presets.test.ts
 test/key-shape.test.ts
 test/keyframe-sync.test.ts
 test/kinetic-type.test.ts
@@ -470,4 +471,3 @@ test/web-resample.test.ts
 test/web.test.ts
 test/wheel-scrub.test.ts
 test/write-signal.test.ts
-test/key-presets.test.ts
