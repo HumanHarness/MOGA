@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { d1, r2, serve } from '../hub/local.ts';
+import { d1, r2, rooms, serve } from '../hub/local.ts';
 import type { Env } from '../hub/worker.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
@@ -25,6 +25,13 @@ const as = (h: keyof typeof homes) => (process.env.MOGA_HOME = homes[h]);
 as('laptop');
 delete process.env.MOGA_HUB_TOKEN;
 const env: Env = { DB: d1(), BLOBS: r2(), HUB_ADMIN_TOKEN: 'secret' };
+/** What a test says a project's room holds now (Room /view), as a copy joined with it on another device left it. */
+const views = new Map<string, unknown>();
+env.ROOMS = rooms((name) => {
+  const v = views.get(name);
+  if (v instanceof Error) throw v;
+  return v ?? null;
+}, env);
 const { server, url } = await serve(env);
 process.env.MOGA_HUB_URL = url;
 after(() => server.close());
@@ -56,6 +63,13 @@ const hashes = (dir: string, rels: string[]) => Object.fromEntries(rels.map((r) 
 const projectsDir = (h: keyof typeof homes) => path.join(homes[h], 'projects');
 const opened = (h: keyof typeof homes) => (fs.existsSync(projectsDir(h)) ? fs.readdirSync(projectsDir(h)) : []);
 const latest = async (id: string) => ((await projectInfo(id)) as OwnCard).latest;
+
+/** A room holding `dir`'s files as they are now (moga.json as given), newer than any save. */
+const roomHolding = (dir: string, config?: unknown) => ({
+  rev: 3,
+  at: new Date(Date.now() + 60_000).toISOString(),
+  files: { 'moga.json': config ?? JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) },
+});
 
 const laptop = tmpProject();
 const footage = crypto.randomBytes(150_000);
@@ -193,12 +207,14 @@ test('named by its cloud id, a folder here joined with its room now says more th
   // turned off here, where the copy is joined with its room (so the room has it so); the newest save still sealed
   await run(laptop, 'e2ee_project', { on: false });
   const forget = adopt(laptop, { status: () => ({ state: 'live' }) } as unknown as LiveSync);
+  views.set(cloud, roomHolding(laptop));
   try {
     const link = await run(laptop, 'cloud_share', { id: cloud });
     assert.match(link.url, /\/s\/sh_/);
     await run(laptop, 'cloud_unshare', { id: cloud });
   } finally {
     forget();
+    views.delete(cloud);
     await run(laptop, 'e2ee_project', { on: true });
   }
 });
@@ -210,6 +226,30 @@ test('named by its cloud id, a folder bound to it but not syncing now never says
     await assert.rejects(run(laptop, 'cloud_share', { id: cloud }), /end-to-end encrypted \(as its newest cloud save says\)/);
   } finally {
     await run(laptop, 'e2ee_project', { on: true });
+  }
+});
+
+test('named by its cloud id, a project its room says is sealed is refused, though its newest save and a stale folder here say not', async () => {
+  // another device joined with the room turned encryption on (e2ee_project writes moga.json, which reaches the room and
+  // makes no save); here the folder bound to it is not syncing and still has the plain moga.json it was saved with
+  const stale = tmpProject();
+  const id = (await run(stale, 'cloud_save')).project;
+  const config = JSON.parse(fs.readFileSync(path.join(stale, 'moga.json'), 'utf8'));
+  views.set(id, roomHolding(stale, { ...config, e2ee: { key: 'k1', salt: '00' } }));
+  try {
+    await assert.rejects(run(stale, 'cloud_share', { id }), /end-to-end encrypted \(as its room says\)/);
+    await assert.rejects(run(tmpProject(), 'cloud_share', { id }), /end-to-end encrypted \(as its room says\)/);
+    await assert.rejects(run(stale, 'cloud_share'), /end-to-end encrypted \(as its room says\)/);
+    assert.equal((await run(stale, 'cloud_share_info')).shared, false, 'no link was made');
+    // a room that does not answer says nothing either way: no link
+    views.set(id, new Error('the room is down'));
+    await assert.rejects(run(stale, 'cloud_share', { id }), /cannot tell whether/);
+    // the room says it is plain again: shared
+    views.set(id, roomHolding(stale, config));
+    assert.match((await run(stale, 'cloud_share', { id })).url, /\/s\/sh_/);
+    await run(stale, 'cloud_unshare', { id });
+  } finally {
+    views.delete(id);
   }
 });
 

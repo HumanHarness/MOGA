@@ -17,7 +17,9 @@ const sealed = (by: string) =>
  * it; null when none does. A folder here joined with its room now has the room's moga.json, newer than any save, and
  * decides alone. Any other folder bound to it may be older than its newest save (not opened since another device
  * sealed it), so either one saying it is sealed refuses. Throws when nothing can be read: a link is made only for a
- * project known not to be sealed. */
+ * project known not to be sealed. Only a first answer, in this computer's words: a device joined with the room may have
+ * sealed it since the newest save and every folder here, so the Hub decides again by the room's moga.json as it is now
+ * and refuses a sealed project's link itself (hub/shares.ts sealedNow). */
 async function sealedBy(dir: string, id: string): Promise<string | null> {
   const here = [dir, ...listProjects().flatMap((p) => (p.missing ? [] : [p.dir]))].filter((d) => roomOf(d) === id);
   const live = here.filter((d) => joinedHere(d));
