@@ -194,7 +194,10 @@ impl Clip {
                     sixteen: true,
                     full_range,
                     // as the ffmpeg process's conversion spread it: the look these clips had before
-                    chroma: Chroma::Bicubic,
+                    chroma: Chroma::Bicubic {
+                        left: false,
+                        top: false,
+                    },
                     codes: false,
                 },
                 sampling: f.sampling,

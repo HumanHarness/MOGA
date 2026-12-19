@@ -20,6 +20,7 @@ import { bring } from './media-state';
 import { size } from './imports';
 import { myOrgs } from './org-data';
 import { spot } from '../ui/spot';
+import { localLine, localWord } from './local-copy';
 import { busy, cloudStatusNow, keepMine, lastLine, openTheirs, syncAction, syncStatus, type LiveStatus, type SyncStatus } from './cloud-sync';
 import { movedNow, readReason, toPlan } from './read-only';
 import { errorWords } from './error-words';
@@ -55,6 +56,9 @@ function moving(s: SyncStatus | null): number | null {
 const spoken = (label: string) => label.replace('\n', /^(zh|ja|ko)\b/.test(uiLocale()) ? '' : ' ');
 /** The word under the rail's cloud: short, as the other switches' names are. */
 function word(s: SyncStatus | null): { label: string; icon: IconName; bad?: boolean; warn?: boolean } {
+  // a change only in this browser tab (full storage) comes first, signed in or not: closing the tab loses it
+  const tab = localWord(s);
+  if (tab) return tab;
   if (!s || !s.signedIn) return { label: tr('cloud.rail_cloud'), icon: 'cloud' };
   const l = s.liveSync;
   if (s.last?.state === 'conflict' && !on(l)) return { label: tr('cloud.rail_conflict'), icon: 'cloud-alert', bad: true };
@@ -265,6 +269,7 @@ function onlyLine(w: Waiting, full?: string): string {
   if (!o) return full === w.path ? tr('cloud.only_here_full') : w.phase === 'failed' ? tr('cloud.file_failed') : tr('cloud.file_coming');
   if (o.why === 'kept') return tr('cloud.only_kept', { device: o.from });
   if (o.why === 'paused') return tr('cloud.only_paused', { device: o.from });
+  if (o.why === 'locked') return tr('cloud.only_locked', { device: o.from });
   return o.need ? tr('cloud.only_full_need', { device: o.from, need: size(o.need) }) : tr('cloud.only_full', { device: o.from });
 }
 
@@ -397,6 +402,9 @@ function CloudPanel() {
         <Text class="flex-1 text-(length:--type-title-medium) leading-(--type-title-medium-line) font-medium text-foreground">{tr('cloud.panel_title')}</Text>
         <Button label={tr('cloud.all_projects')} variant="text" size="sm" onPress={() => (open.set(false), showLauncher())} testID="cloud-all-projects" />
       </View>
+      <If when={localLine(s())}>
+        <Head icon="cloud-alert" tone="bad" title={tr('cloud.local_title')} body={localLine(s()) ?? ''} />
+      </If>
       {mode() === 'signed-out' ? (
         // signed out: what the cloud is for, and the way in
         <View class="gap-(--space-4)">

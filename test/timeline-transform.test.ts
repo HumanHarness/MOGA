@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 import { apply, inQuad, invert, multiply, placementMatrix, quadOf, type PreviewBox } from '../core/preview-boxes.ts';
-import { changed, dragTo, grab, handleBox, handles, placementOf, turnHandle } from '../core/transform-gesture.ts';
+import { centreMove, changed, dragTo, grab, handleBox, handles, placementOf, turnHandle } from '../core/transform-gesture.ts';
 import type { Doc } from '../core/types.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -147,6 +147,19 @@ test('transform box gestures: what a press takes hold of, and what a drag change
   const m = dragTo([a], { kind: 'move' }, [100, 50], [117, 50], {}, [], frame, 4);
   assert.deepEqual(m.change.move, { x: 20, y: 0 });
   assert.ok(m.guides.some((g) => g.axis === 'x' && g.at === 100));
+  // with snapping off (the magnet, or ⌘/Ctrl held) the same move goes where the pointer does, with no line
+  const free = dragTo([a], { kind: 'move' }, [100, 50], [117, 50], { snap: false }, [], frame, 4);
+  assert.deepEqual(free.change.move, { x: 17, y: 0 });
+  assert.deepEqual(free.guides, []);
+  // centred on the frame (200 × 100): the box as drawn, across, down or both
+  const off = box('off', 30, 20);
+  assert.deepEqual(centreMove([off], frame).move, { x: 70, y: 30 });
+  assert.deepEqual(centreMove([off], frame, 'x').move, { x: 70, y: 0 });
+  assert.deepEqual(centreMove([off], frame, 'y').move, { x: 0, y: 30 });
+  const [mid] = changed([turned], centreMove([turned], frame));
+  const tb = mid!.quad;
+  near((Math.min(...tb.map((q) => q[0])) + Math.max(...tb.map((q) => q[0]))) / 2, 100);
+  near((Math.min(...tb.map((q) => q[1])) + Math.max(...tb.map((q) => q[1]))) / 2, 50);
   // Shift keeps to the axis moved along more
   assert.equal(dragTo([a], { kind: 'move' }, [100, 50], [130, 57], { shift: true }, [], frame, 1).change.move!.y, 0);
   // the bottom-right handle dragged twice as far from the top-left: scale 2 around the top-left (80, 40)

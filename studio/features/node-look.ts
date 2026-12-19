@@ -51,6 +51,21 @@ const ICON = {
   Emitter: 'sparkles',
   Solver: 'sparkles',
   Instances: 'sparkles',
+  // a sound's effects (docs/decisions/media.md#sound-effects)
+  Denoise: 'mic',
+  HighPass: 'list-filter',
+  LowPass: 'list-filter',
+  Eq: 'sliders-horizontal',
+  Compressor: 'gauge',
+  Gate: 'gauge',
+  DeEsser: 'list-filter',
+  DeHum: 'list-filter',
+  Limiter: 'gauge',
+  Reverb: 'music',
+  PitchShift: 'arrow-up-narrow-wide',
+  RingModulator: 'bot',
+  Echo: 'repeat',
+  Distortion: 'zap',
 } as const satisfies Record<string, string>;
 
 /** A kind's icon: its own, else that of its family (an effect, a path operation), else a box. */

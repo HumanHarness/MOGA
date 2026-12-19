@@ -5,6 +5,9 @@ import { MEDIA_REF, pathOf } from '../media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { GRADE_OPERATIONS } from './grade.ts';
+import { LOUDNESS_OPERATIONS } from './loudness.ts';
+import { SOUND_EFFECT_OPERATIONS } from './sound-effects.ts';
+import { DUCK_OPERATIONS } from './duck.ts';
 import { CAMERA, cameraEdit, cardsStayBeside, elementOf, evenSides, formatSize, listOf, mediaRef, mutateComposition } from './editing.ts';
 import { S } from './inputs.ts';
 import { MG } from '../project.ts';
@@ -47,16 +50,14 @@ function attachedAt(d: Doc, at: number, dur: number | undefined): Pick<Layer, 'a
 }
 
 export const COMPOSITION_OPERATIONS: Operation[] = [
-  {
-    name: 'separate_compositions',
+  rpcOperation('separate_compositions', {
     fr: 'FR1',
     description:
       'Upgrade the project to independent composition files. Each former inline composition becomes a named file. Its parent places an instance by reference. Repeating the operation leaves existing files alone.',
     mutates: true,
     idempotent: true,
-    input: { type: 'object', properties: {} },
     run: (ctx) => upgradeCompositions(ctx.project),
-  },
+  }),
   {
     name: 'put_asset',
     idempotent: true,
@@ -339,6 +340,9 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     },
   },
   ...GRADE_OPERATIONS,
+  ...LOUDNESS_OPERATIONS,
+  ...SOUND_EFFECT_OPERATIONS,
+  ...DUCK_OPERATIONS,
   {
     name: 'add_sound',
     fr: 'FR1',

@@ -93,7 +93,7 @@ function info(rel: string, text: string, known: Set<string>): FileInfo {
   return { rel, text, root, local, imports, exported, parent };
 }
 
-/** The operation a call names, when it is `op('name', …)` or `op<T>('name', …)`. */
+/** The operation a call names, when it is `op('name', …)`, `op<T>('name', …)` or `rpc('name', …)`. */
 function opName(n: Node): string | null {
   if (n.type !== 'CallExpression' || !['op', 'rpc'].includes(nameOf(n.callee) ?? '')) return null;
   const a = (n.arguments as Node[])[0];
@@ -341,7 +341,10 @@ export function checkHeldWrites(files: { rel: string; text: string }[], mutating
         }
       }
       if (n.type === 'ObjectExpression' && properties.some((p) => nameOf(p.key) === 'undraw') && properties.some((p) => nameOf(p.key) === 'frame')) {
-        if (file.rel === 'studio/features/held-graph.ts') return;
+        // an adapter whose frame says why the picture does not change while it is held (`{ not: … }`: a graph box, a
+        // track's level) has nothing to tune; one that says `tuned` must tune the stage and let it go
+        const frame = properties.find((p) => nameOf(p.key) === 'frame')?.value;
+        if (isNode(frame) && frame.type === 'ObjectExpression') return;
         for (const method of ['draw', 'settle', 'undraw']) {
           const fn = properties.find((p) => nameOf(p.key) === method)?.value;
           if (isNode(fn) && reaches(file, fn, method === 'draw' ? 'draw' : 'release')) continue;

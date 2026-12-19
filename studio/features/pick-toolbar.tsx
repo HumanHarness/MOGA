@@ -1,6 +1,6 @@
 import { previewFormat } from './preview-format';
 // A pick shows a small toolbar (docs/decisions/feedback.md#pick-toolbar): the actions of that pick and then 批注 (C)
-// and 引用 (⇧C). Elements: hide, focus, crop, 调整; keyframes: ease, 曲线, copy, delete; a stretch of time alone: loop.
+// and 引用 (⇧C). Elements: hide, focus, centre on the frame, crop, 调整; keyframes: ease, 曲线, copy, delete; a stretch of time alone: loop.
 // Nothing else opens on a pick: 批注 opens the words (selection-toolbar.tsx) on what is picked, 引用 puts it in the
 // chat's composer. Picked on the frame, it sits under the picked box (over it when there is no room below), never over
 // a handle, and keeps out of the way while the box is moved, scaled or turned; picked anywhere else, it sits under where
@@ -20,7 +20,11 @@ import { comparing } from './compare';
 import { settingsOpen } from './settings-open';
 import { KeyActions } from './key-actions';
 import { looping } from './preview-stage';
-import { pickedBoxes, transforming } from './transform-box';
+import { centrePicked, pickedBoxes, transforming } from './transform-box';
+import { keyLabel } from '../shortcuts';
+import { pickedNode } from './node-pick';
+import { isOpen } from '../panels';
+import { lookingAt, toggleLook } from './held-mapping';
 import { textEdit } from './text-edit';
 
 /** Where the hand last let go, in the window's points (not a signal: a press on the toolbar itself must not move it). */
@@ -137,7 +141,9 @@ export function PickToolbar() {
     !subject() &&
     !launching() &&
     !settingsOpen() &&
-    !comparing();
+    !comparing() &&
+    // a node is picked where the graph shows it: with the graph hidden there is nothing for its toolbar to sit by
+    !(pickedNode() && !isOpen('graph'));
   const place = () => {
     const a = area();
     const s = size();
@@ -165,53 +171,69 @@ export function PickToolbar() {
             when={keys()}
             else={
               <>
-                <If when={pickedTracks().length}>
-                  <IconButton
-                    icon={pickedHidden() ? 'eye' : 'eye-off'}
-                    label={`${pickedHidden() ? tr('timeline.show', { name: pickedTracks().join(tr('common.list_sep')) }) : tr('timeline.hide', { name: pickedTracks().join(tr('common.list_sep')) })} (H)`}
-                    size={SIZE}
-                    selected={pickedHidden()}
-                    onPress={toggleHide}
-                    testID="pick-hide"
-                  />
+                {/* a node of a layer's graph: its layer's own actions are the layer's */}
+                <If when={!pickedNode()}>
+                  <If when={pickedTracks().length}>
+                    <IconButton
+                      icon={pickedHidden() ? 'eye' : 'eye-off'}
+                      label={`${pickedHidden() ? tr('timeline.show', { name: pickedTracks().join(tr('common.list_sep')) }) : tr('timeline.hide', { name: pickedTracks().join(tr('common.list_sep')) })} (H)`}
+                      size={SIZE}
+                      selected={pickedHidden()}
+                      onPress={toggleHide}
+                      testID="pick-hide"
+                    />
+                  </If>
+                  <If when={selection()?.layer || pickedTracks().length}>
+                    <IconButton
+                      icon="scan-eye"
+                      label={`${isFocused() ? tr('preview.see_all') : tr('preview.solo')} (F)`}
+                      size={SIZE}
+                      selected={isFocused()}
+                      onPress={toggleFocus}
+                      testID="pick-focus"
+                    />
+                  </If>
+                  {/* a stretch alone: play it over and over (the work area, docs/decisions/timeline.md §7.5) */}
+                  <If when={stretchAlone()}>
+                    <IconButton
+                      icon="repeat"
+                      label={looping() ? tr('preview.loop_off') : tr('preview.loop_on')}
+                      size={SIZE}
+                      selected={looping()}
+                      onPress={() => looping.set(!looping())}
+                      testID="pick-loop"
+                    />
+                  </If>
+                  {/* an element on the frame: back to the frame's middle (⌘ / Ctrl + Home) */}
+                  <If when={selection()?.layer && pickedBoxes().length}>
+                    <IconButton
+                      icon="crosshair"
+                      label={keyLabel('centre') ? `${tr('shortcut.centre')} (${keyLabel('centre')})` : tr('shortcut.centre')}
+                      size={SIZE}
+                      onPress={() => centrePicked('both')}
+                      testID="pick-centre"
+                    />
+                  </If>
+                  <CropToggle />
+                  <AdjustToggle size={SIZE} />
                 </If>
-                <If when={selection()?.layer || pickedTracks().length}>
+                {/* a node: the preview shows the layer only up to it (只看这一步) */}
+                <If when={pickedNode()}>
                   <IconButton
                     icon="scan-eye"
-                    label={`${isFocused() ? tr('preview.see_all') : tr('preview.solo')} (F)`}
+                    label={lookingAt()?.node === pickedNode() ? tr('preview.see_all') : tr('pick.look_step')}
                     size={SIZE}
-                    selected={isFocused()}
-                    onPress={toggleFocus}
-                    testID="pick-focus"
+                    selected={lookingAt()?.node === pickedNode()}
+                    onPress={toggleLook}
+                    testID="pick-look"
                   />
                 </If>
-                {/* a stretch alone: play it over and over (the work area, docs/decisions/timeline.md §7.5) */}
-                <If when={stretchAlone()}>
-                  <IconButton
-                    icon="repeat"
-                    label={looping() ? tr('preview.loop_off') : tr('preview.loop_on')}
-                    size={SIZE}
-                    selected={looping()}
-                    onPress={() => looping.set(!looping())}
-                    testID="pick-loop"
-                  />
-                </If>
-                <CropToggle />
-                <AdjustToggle size={SIZE} />
               </>
             }
           >
             <KeyActions size={SIZE} />
           </If>
-          <Button
-            label={tr('pick.comment')}
-            icon="message-square-plus"
-            size={SIZE}
-            variant="tonal"
-            shortcut="C"
-            onPress={() => sayAboutIt()}
-            testID="pick-comment"
-          />
+          <Button label={tr('pick.comment')} icon="feedback-pin" size={SIZE} variant="tonal" shortcut="C" onPress={() => sayAboutIt()} testID="pick-comment" />
           <IconButton icon="quote" label={`${tr('pick.quote')} (⇧C)`} size={SIZE} onPress={() => quoteSelection(selection())} testID="pick-quote" />
           <IconButton
             icon="x"

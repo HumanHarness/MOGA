@@ -41,6 +41,8 @@ import { missingMediaInputs, type MissingMediaResults } from './missing-media-rp
 import { applyTakeInput, type AppliedTake } from './performance-rpc.ts';
 import { curvePresetInputs, type CurvePresetResults } from './curve-preset-rpc.ts';
 import { proxyInputs, type ProxyResults } from './proxy-rpc.ts';
+import { transcriptInputs, type TranscriptResults } from './transcript-rpc.ts';
+import { waveformInputs, type WaveformResults } from './waveform-rpc.ts';
 import { renderInputs, type RenderResults } from './render-rpc.ts';
 import { accountInputs, type AccountResults } from './account-rpc.ts';
 import { betaInputs, type BetaResults } from './beta-rpc.ts';
@@ -55,6 +57,7 @@ import { publishInputs, type PublishResults } from './publish-rpc.ts';
 import { exportInputs, type ExportResults } from './export-rpc.ts';
 import { diagnosticsInputs, type DiagnosticsResults } from './diagnostics-rpc.ts';
 import { compositionInputs, type CompositionResults } from './composition-rpc.ts';
+import { loudnessInputs, type LoudnessResults } from './loudness-rpc.ts';
 import { editInputs, type EditResults } from './edit-rpc.ts';
 import { frameInputs, type FrameResults } from './frame-rpc.ts';
 import { chatStoreInputs, type ChatStoreResults } from './chat-rpc.ts';
@@ -135,6 +138,8 @@ export const rpcInputs = {
   ...curvePresetInputs,
   ...renderInputs,
   ...proxyInputs,
+  ...transcriptInputs,
+  ...waveformInputs,
   ...accountInputs,
   ...betaInputs,
   ...cloudInputs,
@@ -148,6 +153,7 @@ export const rpcInputs = {
   ...exportInputs,
   ...diagnosticsInputs,
   ...compositionInputs,
+  ...loudnessInputs,
   ...editInputs,
   ...frameInputs,
   ...chatStoreInputs,
@@ -379,6 +385,8 @@ export type RpcResults = CurvePresetResults &
   TimelineEditResults &
   RenderResults &
   ProxyResults &
+  TranscriptResults &
+  WaveformResults &
   AccountResults &
   BetaResults &
   CloudResults &
@@ -392,6 +400,7 @@ export type RpcResults = CurvePresetResults &
   ExportResults &
   DiagnosticsResults &
   CompositionResults &
+  LoudnessResults &
   EditResults &
   FrameResults &
   ChatStoreResults &
@@ -456,6 +465,7 @@ export type RpcResults = CurvePresetResults &
     add_note: Note;
     feedback_state: { waiting: { client?: string }[]; read: string[] };
     hand_feedback: { handed: number; ids: string[] };
+    edit_held_note: { id: string };
     mark_example: Omit<JudgedExample, 'snapshot' | 'address'>;
     remove_example: { removed: string };
     list_examples: ExampleSummary[];

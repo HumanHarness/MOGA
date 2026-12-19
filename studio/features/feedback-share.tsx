@@ -27,7 +27,7 @@ export function askShare(id: string | undefined) {
 
 /** The two things that may go with each piece of feedback, as switches. */
 export function ShareOptions(props: { value: Share; onChange: (v: Share) => void; disabled?: boolean; testID?: string }) {
-  const row = (k: keyof Share, icon: 'message-square' | 'image') => (
+  const row = (k: keyof Share, icon: 'chat-spark' | 'image') => (
     <View class="flex-row items-start gap-(--space-3)" testID={`${props.testID}-${k}`}>
       <Icon name={icon} size={18} tone="muted-foreground" />
       <View class="flex-1 gap-(--space-1)">
@@ -45,7 +45,7 @@ export function ShareOptions(props: { value: Share; onChange: (v: Share) => void
   );
   return (
     <View class="gap-(--space-3)" testID={props.testID}>
-      {row('session', 'message-square')}
+      {row('session', 'chat-spark')}
       {row('screenshot', 'image')}
     </View>
   );

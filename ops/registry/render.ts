@@ -1,6 +1,7 @@
 // Rendering a composition to a video file (FR4): the whole of it or a part, in every language, as MP4, WebM or
 // ProRes, one element alone and with or without its ground. Part of the operation registry (DP6).
 import { PROXY_OPERATIONS } from './proxy.ts';
+import { WAVEFORM_OPERATIONS } from './waveform.ts';
 import { CUT_STILL_OPERATIONS } from './cut-still.ts';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -232,6 +233,7 @@ export async function asJob<R = unknown>(ctx: Context, job: Job, ms = MCP_WAIT_M
 /** Following and stopping the jobs render and preview start. */
 export const JOB_OPERATIONS: Operation[] = [
   ...PROXY_OPERATIONS,
+  ...WAVEFORM_OPERATIONS,
   rpcOperation('jobs', {
     writes: true,
     fr: 'FR4',

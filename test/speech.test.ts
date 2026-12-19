@@ -8,13 +8,16 @@ import path from 'node:path';
 import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { SPEECH_FILES, speechBytesMissing, speechDir, speechFile } from '../ops/speech/files.ts';
+import { SPEECH_FILES, SPEECH_MODEL, speechBytesMissing, speechDir, speechFile } from '../ops/speech/files.ts';
 import { RATE, fbank } from '../ops/speech/fbank.ts';
 import { segmentsOf } from '../ops/speech/vad.ts';
 import { wordsOf } from '../ops/speech/words.ts';
-import { RUN_VERSION, Stretches, type TranscribeRun } from '../ops/speech/transcribe.ts';
+import { EventEmitter } from 'node:events';
+import type { Worker } from 'node:worker_threads';
+import { RUN_VERSION, Stretches, transcribeFile, type TranscribeRun } from '../ops/speech/transcribe.ts';
+import { Crew, type CrewAsk } from '../ops/speech/crew.ts';
 import { forgetRun, keeper, readRun, runFile } from '../ops/speech/runs.ts';
-import { ctcPath } from '../ops/speech/sense-voice.ts';
+import { ctcPath, type Recogniser } from '../ops/speech/sense-voice.ts';
 import { parseTranscript, TRANSCRIPT_VERSION } from '../core/transcript.ts';
 
 const STEP = 512 / RATE;
@@ -97,6 +100,134 @@ test('stretches of a sound read as a stream are the samples the whole sound has 
   stopped = false;
   await early.close();
   assert.ok(stopped);
+});
+
+test('segments read several at once give the same transcript, and the same runs to pick up, as read in turn', async (t) => {
+  const dir = fs.mkdtempSync(path.join(process.env.TMPDIR!, 'speech-order-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // 24 s whose every sample says when it is, so a reader that only has the sound knows the stretch it was given
+  const seconds = 24;
+  const pcm = Int16Array.from({ length: seconds * RATE }, (_, i) => Math.floor(i / 16));
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0);
+  head.writeUInt32LE(36 + pcm.byteLength, 4);
+  head.write('WAVEfmt ', 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(RATE, 24);
+  head.writeUInt32LE(RATE * 2, 28);
+  head.writeUInt16LE(2, 32);
+  head.writeUInt16LE(16, 34);
+  head.write('data', 36);
+  head.writeUInt32LE(pcm.byteLength, 40);
+  const wav = path.join(dir, 'ramp.wav');
+  fs.writeFileSync(wav, Buffer.concat([head, Buffer.from(pcm.buffer)]));
+  // segments 0.1 s apart, so a word in one's margin moves where the next is read from
+  const spans = () => Array.from({ length: 12 }, (_, i) => ({ start: i * 2, end: i * 2 + 1.9 }));
+  const read = async (size: number) => {
+    let busy = 0;
+    let most = 0;
+    let calls = 0;
+    const recogniser: Recogniser = {
+      size,
+      async recognise(samples) {
+        const n = calls++;
+        most = Math.max(most, ++busy);
+        await new Promise((r) => setTimeout(r, ((n * 7) % 5) * 4));
+        busy--;
+        const from = Math.round(samples[0]! * 32768) / 1000;
+        const length = samples.length / RATE;
+        // every third stretch ends in a word heard within its margin
+        const late = Math.floor(from / 2) % 3 === 0 ? [{ text: '▁late', t: length - 0.04 }] : [];
+        return { lang: 'en', tokens: [{ text: `▁${from.toFixed(2)}`, t: 0.1 }, { text: `▁${length.toFixed(2)}`, t: 1 }, ...late] };
+      },
+      release: async () => {},
+    };
+    const runs: string[] = [];
+    const resume: TranscribeRun = {
+      version: RUN_VERSION,
+      by: SPEECH_MODEL,
+      asked: 'auto',
+      duration: seconds,
+      segments: spans(),
+      read: 0,
+      words: [],
+      langs: [],
+    };
+    const said = await transcribeFile(wav, { recogniser, resume, kept: (r) => runs.push(JSON.stringify(r)) });
+    return { said, runs, most, calls };
+  };
+  const inTurn = await read(1);
+  const together = await read(3);
+  assert.equal(inTurn.most, 1);
+  assert.ok(together.most > 1);
+  assert.ok(together.calls > 12, 'a stretch whose start moved is read again');
+  assert.equal(inTurn.calls, 12);
+  assert.deepEqual(together.said, inTurn.said);
+  assert.deepEqual(together.runs, inTurn.runs);
+});
+
+/** A stand-in for a speech worker: it is ready when told, and answers when told. */
+class FakeWorker extends EventEmitter {
+  asked: CrewAsk[] = [];
+  ended = false;
+  postMessage(a: CrewAsk) {
+    this.asked.push(a);
+  }
+  async terminate() {
+    this.ended = true;
+    return 1;
+  }
+  ready = () => this.emit('message', { ready: true });
+  answer = (text: string) => this.emit('message', { heard: { lang: 'en', tokens: [{ text, t: 0 }] } });
+}
+
+test('a reader leaves between two segments, and one that fails gives its segment to another', async () => {
+  const workers: FakeWorker[] = [];
+  let left = 0;
+  const crew = new Crew(
+    () => {
+      const w = new FakeWorker();
+      workers.push(w);
+      return w as unknown as Worker;
+    },
+    () => left++,
+  );
+  const text = async (n: number) => (await crew.recognise(new Float32Array(n))).tokens[0]!.text;
+  workers[0]!.ready();
+  crew.resize(2);
+  const heard = [text(1), text(2), text(3)];
+  assert.equal(workers[0]!.asked.length, 1);
+  workers[1]!.ready();
+  assert.equal(workers[1]!.asked.length, 1);
+  // asked to be one again: the first to finish goes, and only then
+  crew.resize(1);
+  assert.ok(!workers[0]!.ended && !workers[1]!.ended);
+  workers[1]!.answer('two');
+  assert.ok(workers[1]!.ended);
+  workers[0]!.answer('one');
+  workers[0]!.answer('three');
+  assert.deepEqual(await Promise.all(heard), ['one', 'two', 'three']);
+  assert.equal(left, 1);
+
+  crew.resize(2);
+  workers[2]!.ready();
+  const more = [text(4), text(5)];
+  workers[2]!.emit('error', new Error('out of memory'));
+  assert.equal(crew.size, 1);
+  workers[0]!.answer('four');
+  assert.equal(workers[0]!.asked.at(-1)!.samples.length, 5);
+  workers[0]!.answer('five');
+  assert.deepEqual(await Promise.all(more), ['four', 'five']);
+  // the last one failing fails what waits, with its reason; the next file starts another
+  const lost = text(6);
+  workers[0]!.emit('error', new Error('no model'));
+  await assert.rejects(lost, /no model/);
+  const again = text(7);
+  workers[3]!.ready();
+  workers[3]!.answer('seven');
+  assert.equal(await again, 'seven');
 });
 
 test('a run is kept whole now and then, read back as it was, and forgotten once it ends or is old (#2084)', async (t) => {
@@ -247,7 +378,7 @@ test('a transcript whose words are out of time order is refused', () => {
   );
 });
 
-test('transcribe asks before downloading the model, says how much, and writes nothing', async (t) => {
+test('transcribe with download: false says how much the model is, and writes nothing', async (t) => {
   const dir = tmpProject();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
@@ -255,9 +386,9 @@ test('transcribe asks before downloading the model, says how much, and writes no
   const ctx = { ...createContext(dir), surface: 'cli' as const };
   const missing = await speechBytesMissing();
   assert.ok(missing > 200e6, 'the model alone is over 200 MB');
-  await assert.rejects(registry.run('transcribe', { media: 'media/talk.wav' }, ctx), (e: Error) => {
+  await assert.rejects(registry.run('transcribe', { media: 'media/talk.wav', download: false }, ctx), (e: Error) => {
     assert.match(e.message, new RegExp(`${Math.round(missing / 1e6)} MB`));
-    assert.match(e.message, /download: true/);
+    assert.match(e.message, /download: false/);
     return true;
   });
   assert.equal(fs.existsSync(path.join(dir, 'transcripts')), false);

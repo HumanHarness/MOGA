@@ -5,6 +5,8 @@
 // sizes in frame pixels are times `resolution`, as the stage's canvas pixels are. `speed` is `flow` here (a group's own
 // attribute is named speed).
 // `ink` is a colour; the converter turns the stage's role name into its token.
+// prettier-ignore
+export const meta = {"preview":{"duration":5}};
 export const params = {
   field: { type: 'string', default: 'clouds', group: 'Look' },
   cell: { type: 'number', default: 22, min: 6, max: 120, group: 'Look' },

@@ -43,6 +43,8 @@ export { hiddenTracks, solo, soloTracks };
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed, scopedLinked, scopeEffect } from '../scope';
 import { layerName } from './labels';
+import { carryNodePick, pickedNode } from './node-pick';
+import { pickedNodes } from './graph-select';
 
 /** The note open on the timeline, under its lane. */
 export const noteFocused = scoped<string | null>(null);
@@ -334,7 +336,7 @@ function markedOf(p: Subject): Selection {
 
 /** The levels around a selection, from the component out to the whole video: the breadcrumb a person climbs. */
 /** One level of what the toolbar is about: a moment or stretch, an element, a nested composition, the film, an item. */
-type Level = { key: string; label: string; detail: string; active: boolean; go: () => void; element?: string; on?: string };
+type Level = { key: string; label: string; detail: string; active: boolean; go: () => void; element?: string; on?: string; node?: string };
 export const levels = scopedComputed((): Level[] => {
   // 批注's subject: its moment (or stretch), then the object, whole
   const about = subject();
@@ -365,6 +367,13 @@ export const levels = scopedComputed((): Level[] => {
     ];
   }
   const s = selection();
+  // a node picked in the graph view: its layer › the node, the one thing its 批注 is about (a composition in TSX, which
+  // has no timeline rows of its own here)
+  const node = pickedNode();
+  if (s?.scope === 'layer' && s.layer && node) {
+    const label = `${layerName(s.layer)} › ${pickedNodes().join(tr('common.list_sep'))}`;
+    return [{ key: 'node', label, detail: tr('pick.node_word'), active: true, go: () => {}, element: s.layer, node }];
+  }
   const tl = timeline();
   // a part circled on a picture: the picture, whole (it has no frame or elements around the part)
   const on = noteOn();
@@ -452,8 +461,11 @@ export function setSpan(from: number, to: number, at = from) {
   }
   // a circled region keeps its region as it stretches over time; what is in it then follows (PreviewPane)
   if (s?.scope === 'frame' && s.region) selection.set({ ...s, t: next.from, ...next });
-  else if (s && s.scope !== 'frame') selection.set({ ...s, ...next });
-  else if (ranged) selection.set({ scope: 'range', ...next, label: tr('pick.range') });
+  else if (s && s.scope !== 'frame') {
+    const n = { ...s, ...next };
+    selection.set(n);
+    carryNodePick(s, n);
+  } else if (ranged) selection.set({ scope: 'range', ...next, label: tr('pick.range') });
   else selection.set({ scope: 'frame', t: next.from, label: tr('scope.frame') });
   seek(at0(at));
 }
@@ -631,6 +643,8 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
             // a nested composition picked whole: the note is on it, not on the film
             // on an item (an asset, a video): about the item at its moment or in its circled part, not its elements
             ...(item ? {} : { layer: about ? about.element : (s.layer ?? (s.scope === 'scene' ? s.scene : undefined)) }),
+            // nodes picked in the graph view: the note is about them too, after their layer
+            ...(!item && !about && s.layer && pickedNodes().length ? { nodes: pickedNodes() } : {}),
             ...(!about && s.region ? { region: s.region } : {}),
             ...(!item && (layers.length > 1 || (layers.length && !s.layer)) ? { layers } : {}),
             ...(!item && s.scope === 'track' && s.track ? { track: s.track } : {}),
@@ -679,6 +693,8 @@ export function quoteSelection(s: Selection | null) {
     ...(to !== undefined ? { to: +to.toFixed(3) } : {}),
     ...(s?.region ? { region: s.region } : {}),
     ...(layers.length ? { layers } : {}),
+    // nodes picked in the graph view: the quote is about them, in their layer
+    ...(s?.layer && pickedNodes().length ? { nodes: pickedNodes().map((n) => `${s.layer}/${n}`) } : {}),
     ...(s?.scope === 'track' && s.track ? { track: s.track } : {}),
     ...(keys.size ? { keys: [...keys.values()] } : {}),
   });

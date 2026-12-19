@@ -29,6 +29,13 @@ and shuffled.
 | Android    | MediaCodec (`android.rs`)                  | stub; mobile is paused                                                                                                                  |
 | the web    | WebCodecs in the page (`web.rs`)           | the page hands frames in (`Media::insert`)                                                                                              |
 
+<a id="ffmpeg-fallback"></a>
+On a desktop Mac ffmpeg takes over a clip AVFoundation cannot read, and one it fails on after `isDecodable` said yes, as
+it opens or from the frame that fails (#2137: H.264 of a profile past High 48 pixels high or less, a damaged stretch of
+a file). The two are matched by time, and a clip AVFoundation drew before goes back to it past the damage: ffmpeg leaves out a
+frame whose data is gone, so the ones it sends after come early. A video no decoder draws is left out of the preview's frame, and fails whatever
+is written to a file (an export, a still), which names the file, the frame and both reasons.
+
 Why not ffmpeg everywhere: a phone cannot start a process, and the platform's decoder writes into GPU-shareable memory
 that ffmpeg's pipe never can.
 
@@ -437,11 +444,20 @@ a file under `media/` would itself be listed as media). The file's hash is kept 
 and `transcribe` runs again instead of reusing it. It is a background job on both surfaces, with download, read,
 find-speech and transcribe steps.
 
+**It is work done once on a file, asked for by people and agents alike.** It is not a layer, a node or an effect: a
+person asks for it from the file's menu in the library (all that are picked, a job each) or from a clip's on the
+timeline (its whole file, once, however many clips are cut from it), and an agent calls the same operation. A file being transcribed is
+one job whoever asks, so a second ask follows it. The library shows each job: the model's download in bytes, what it is
+queued behind, how much is written down, or why it failed with a way to go on. The jobs are the server's, so one an
+agent started shows there too. A later tool of the same kind (one pass over a file, with an end, that may fail) takes
+this shape: a job of the runner, a line in the library, an entry in the file's menu.
+
 The model is SenseVoice-Small (FunAudioLLM, 2024-07-17, int8 ONNX, 239 MB) with Silero VAD v5 to find speech. On 40
 FLEURS sentences per language it heard zh 8.9 % CER, ja 8.0 %, en 6.6 % WER at about a thirtieth of real time on 4 CPU
 cores in native sherpa-onnx, ahead of Whisper small on all three and of Whisper turbo on Chinese at a tenth of its cost (#1860). Nothing
-ships in the installer, and nothing is fetched unasked: `transcribe` first answers how many megabytes the model needs
-and runs only when called again with `download: true`, which downloads the three files by size and sha256 through the one download module
+ships in the installer: the first transcription on a device fetches the model as part of its job and says so (everything
+asked for meanwhile waits for the one download), and `download: false` answers how many megabytes it needs instead. It
+fetches the three files by size and sha256 through the one download module
 (`ops/download.ts`: progress, retries, resume, cancel), from MOGA's own copy on download.trymoga.app (R2), into
 `<home>/speech/` on desktop and Cache Storage in the browser (`MOGA_SPEECH_MIRROR` points at another copy).
 
@@ -484,6 +500,211 @@ words are the same as one run's, word for word. On desktop the speech process ke
 file per fingerprint and language asked (`ops/speech/runs.ts`), written whole at most every 15 s (a stop loses at most
 that much) and removed when the run ends well; one nobody picks up within two weeks is swept then. It is the device's
 state, never synced. The tab keeps none: its files are in memory.
+
+**A transcription takes a second reader while nothing else wants the room (#2011).** The WASM runtime reads one segment
+at a time per loaded model, so reading several at once loads the model again for each. On BEAR-PC (6 performance cores)
+the 32 segments of a 160 s recording took 6.8 s with one reader, 4.6 s with two and 3.8 s with three, about 1 GiB more
+for each; one reader with 6 threads instead of 4 took 6.1 s. So the most is two, the queue's two places. The second is
+an extra place (`holdPlace` with `class: 'extra'`): it ranks after every job that waits, borrows as `later`, is asked for
+only with at least 6 segments left, and gives its place back, after the segment it has, when the Studio plays, draws
+under a gesture or renders, or another job or a more pressing borrowing wants the room. The readers are worker threads of
+the speech process (`ops/speech/crew.ts`). Their segments are taken in order, and one whose start moved with the end of
+the one before it is read again, so words, times and the runs kept are those of reading in turn. The process stays 30 s
+after it answers with its model loaded, for the next of several files; that memory is borrowed as `later` too, so
+whatever needs it ends the process. Whole, that recording went from 9.9 to 11.0 s to 6.5 to 7.8 s, and a 7 s clip after
+another from 2.3 to 3.1 s to 0.6 to 1.3 s; the process peaked at 1.9 GiB with two readers.
+
+<a id="loudness"></a>
+
+## 8. Loudness is measured once and written on the composition
+
+A composition's mix is brought to a loudness target the way editors do it in DaVinci Resolve (Normalize Audio Levels)
+and Premiere (Auto Match): measure once, write a gain, hear it at once, touch it again only after the sound changes.
+`normalize_loudness` (the Studio's 标准化 button in the export dialog) mixes the composition, measures it to ITU-R
+BS.1770-5 / EBU R128 (integrated, LRA per EBU Tech 3342, true peak at 4× oversampling, max momentary and short-term;
+the `ebur128` crate, MIT, pure Rust) and writes three attributes on `<Composition>`: `loudnessGain` (dB),
+`truePeak` (the ceiling, dBTP) and `loudness`, the integrated loudness reached. Writing what was reached rather than the
+target keeps a gain capped at +20 dB from reading as drift later. `measure_loudness` measures the mix through what is
+written and reports drift when it is more than 1 LU from `loudness`, which is the hint to press again after the sound
+changed. `off` removes the three attributes.
+
+The export dialog measures each normalized composition when it opens and says when it has drifted, with the loudness
+now and the one it was brought to.
+
+A sound can be brought to a level alone as well: `normalize_loudness` with `elements` measures each named `<Audio>` (or
+a `<Video>`'s own sound) as it plays there, over the stretch it is heard, and scales its `volume` (every key of a keyed
+volume by the one gain, so its shape stays), which is how dialogue clips are matched to one level before the mix is
+normalized. No limiter holds a single sound, so its gain stops where its true peak meets the ceiling, and says so.
+
+Presets: streaming −14 LUFS / −1 dBTP (Spotify, YouTube), Apple −16 / −1, podcast −16 / −1, broadcast −23 / −1 (EBU
+R128), ATSC A/85 −24 / −2. Below 128 kbps the ceiling drops a further 1 dB, since lossy encoding adds inter-sample
+peaks.
+
+The gain and ceiling form the composition's master (`sounds::Master`, on the sound track beside its sounds), applied
+after the mix and before the listening volume everywhere the track is heard. The ceiling is held by one look-ahead
+limiter (`engine/src/loudness.rs`, 3 ms look-ahead, 100 ms release): each frame's gain need comes from 4× oversampled
+peaks, a sliding minimum over the look-ahead and a box average in front of it never let the gain exceed the need, so
+no true peak passes the ceiling. It runs frame by frame, so the native preview (cpal, studio/ext/moga-native) and the
+engine's mix for export and the web version's export run the same code and the same samples, delayed by its look-ahead.
+Normalizing loops up to four times, adding back what the limiter took, so a loud target still lands within 0.5 LU.
+
+Two places approximate it. The browser tab's live preview (runtime/sound.ts) plays through a GainNode and a
+DynamicsCompressor at the ceiling (ratio 20, 3 ms attack, 100 ms release), which holds sample peaks rather than true
+peaks; the export from the same tab uses the engine's limiter. The ffmpeg fallback mix (no engine) applies the gain
+with `volume` and the ceiling with `alimiter`, and measures with ffmpeg's `ebur128` filter.
+
+<a id="sound-effects"></a>
+
+## 9. A sound's effects are nodes inside it, run by the engine wherever it is heard
+
+A sound is changed as a picture is: by nodes inside its layer. `<HighPass>`, `<LowPass>`, `<Eq>` (one band: peak,
+lowShelf, highShelf or notch), `<Compressor>`, `<Gate>`, `<DeEsser>`, `<DeHum>`, `<Limiter>` and `<Reverb>` are written inside an
+`<Audio>` or a `<Video>` (for its own sound) and run on its samples in the order written, before its volume and fades,
+as a channel strip's inserts come before its fader. They are written in Rust in the engine (`engine/src/effects.rs`), and
+the same code runs in every place the sound is heard: the engine's mix for a render, the native preview a buffer at a
+time (studio/ext/moga-native), and the browser through the engine's Wasm build a window at a time (runtime/engine-sound.ts,
+as a sound at another speed is). No plugin host is involved.
+
+Each effect's values, with their names, ranges, units and defaults, are one table (`engine/format/src/sound_effects.rs`)
+that the format checks a node against (an unknown value, one out of range, or keys on a value that holds one for the
+whole sound are refused) and that `list_sound_effects` answers in the fields of a Web Audio Modules parameter
+descriptor, so an agent reads them as a plugin host reads a plugin's. Nothing depends on WAM. A value is keyed like any
+node's (`set_param` on the effect's id); the track samples a keyed one 60 times a second, and a filter takes its
+coefficients again every 32 samples while one moves.
+
+The filters are the Audio EQ Cookbook's second-order sections (Butterworth for the high- and low-pass, 12 dB/oct a
+section). The dynamics follow a stereo-linked peak level smoothed by attack and release (a feed-forward design, as in
+Giannoulis, Massberg and Reiss 2012); the compressor has a soft knee and makeup gain; the gate holds open for `hold`
+after the level falls; the de-esser turns a high shelf down by as much as the band above its frequency passes its
+threshold (a dynamic EQ, so the rest of the voice is untouched); de-hum notches the mains frequency and its harmonics.
+The limiter is the master's true-peak limiter, so a sound with one is late by its look-ahead, which the mixer reads
+ahead for: nothing moves later. The reverb is Freeverb's design (Jezar at Dreampoint, public domain: eight damped
+feedback combs into four all-passes per side, the right side's delays a little longer), its lengths taken to 48 kHz;
+`size` sets the combs' feedback, `damping` their low-pass, `width` how much each side hears the other, `mix` the share
+of the room, and `predelay` how long before the room answers. Its tail rings on past the end of its sound, as a
+channel's reverb insert does in a mixer: the sound is heard for as long again as its largest room takes to fall 80 dB
+after its pre-delay (`ring` in engine/format sound_effects.rs, which the track writes on the sound as `tail`), at the
+level it ended with, so a fade-out fades the room with it. The export's mix, the native preview and the browser's all
+play that long.
+
+A preview starts in the middle of a sound: a window in the browser, a seek natively. Each runs the sound's effects from
+a second before (`PREROLL`), or, with a reverb, as long before as its room takes to fall 80 dB (`preroll`: some 9 s for
+the largest), so a filter's ring and a compressor's release are as the whole mix has them there; tests
+hold a window and a seek to the whole mix within 1e-4. A mix without the engine (the ffmpeg fallback) refuses a sound
+with effects rather than leave them out.
+
+<a id="voice-effects"></a>
+
+**Effects that change how a voice sounds, for a line that should stand out.** A talking-head edit often makes one line
+funny or loud: higher, lower, a robot, over a telephone or a megaphone, echoing. These are four more effects of the same
+chain (`engine/src/voice.rs`), so they are keyed, previewed and rendered as the others: `<PitchShift>` moves the pitch
+by `semitones` (±24) and keeps the speed, by the studio harmonizer's delay-line design (two heads sweeping a 40 ms
+window, faded in and out with sin², each lined up with the other by correlation over 10 ms when it starts again, as
+WSOLA lines grains up, so they do not cancel); it moves formants with the pitch, which is the chipmunk or giant voice
+wanted here, and costs two reads a frame. `<RingModulator>` multiplies the sound by a sine at `frequency` (the Daleks'
+30 Hz robot). `<Echo>` repeats it `time` later, each `feedback` as loud, and rings on past the sound's end as a reverb
+does (`ring`). `<Distortion>` drives it `drive` dB into a tanh soft clip, brought back down by half the drive. A
+telephone or a megaphone is the band a cheap speaker passes (`<HighPass>` and `<LowPass>`, 24 dB/oct) with a
+distortion; `add_sound_effect` lists these recipes. To change one line, the sound is split there first, so only that
+piece carries them. A formant-keeping shift (a voice an octave up that is still a person) and a vocoder's robot need a
+spectral model and are left for later.
+
+**Picked by name, on the clip, without a mixer panel or a wire.** Most people want a voice, not a recipe, so the six
+voices (chipmunk, giant, robot, telephone, megaphone, a hall's echo) are named once, in `core/voice-presets.ts`, and put
+on a sound in one edit, one undo: `add_voice_preset` for an agent, a clip's right-click menu (变声, and 添加音效 for any one
+effect) in the timeline and in the tab column for a person (`studio/features/sound-menu.ts`). What a person then tunes is
+the clip's own rows: each effect under its clip, as a layer's nodes are under it, opened on every value it turns at
+its default, with the range and unit of its table as a slider, a keyframe button where it keys, and a menu that takes
+it away. There is no separate mixer: a sound's effects belong to the clip, as its volume does, and a line made funny is
+a clip split off and given a voice, its values keyed like any other property. Agents and people read the same table
+(`list_sound_effects`), so an effect added to the engine reaches the menu, the rows and the agent with nothing copied.
+
+<a id="denoise"></a>
+
+## 10. Noise is taken out once for a whole file, by a speech model
+
+`<Denoise>` takes a voice's noise out with a model trained on speech: DeepFilterNet3 (Schröter, Escalante-B., Rosenkranz
+and Maier 2023; MIT or Apache-2.0, code and weights), a full-band deep filter that keeps a voice's highs, by default;
+or RNNoise (Valin 2018, BSD-3-Clause), a small recurrent network, as the light one. Both run in Rust on the CPU:
+DeepFilterNet3 through tract (`deep-filter-rt`, its inference with current dependencies), RNNoise through
+`nnnoiseless`, in `moga-denoise` (engine/denoise), a program apart from moga-gpu so the engine and the app's two builds
+of it carry no model runtime.
+
+It is not run as the sound plays. A model looks ahead (DeepFilterNet3 30 ms, RNNoise 10 ms) and costs far more than a
+filter, and a voice's noise does not change from one preview to the next, so it is worked out once on the conformed
+sound and kept beside it (`out/footage/<file>.pcm/denoise-<model>-<reduce>.f32`, in the footage cache's budget), its
+delay taken off so it lines up with the file, as iZotope RX and Resolve's Voice Isolation render a clip before it is
+mixed. Everything that mixes the sound reads those samples: a render and the loudness meter (ops/denoise.ts
+`soundSamples`), the native preview and the desktop Studio's browser preview through the stage server
+(`/sound?src=…&denoise=<model>:<reduce>`). So it comes first in a sound, before the effects that run as it plays; the
+format refuses it elsewhere. `reduce` (dB) limits how far anything is lowered, keeping that share of the input, which
+sounds less processed than taking all of it. DeepFilterNet3's ONNX files (8 MB, pinned by size and sha256) are
+fetched the first time it runs, from MOGA's copy of upstream's bytes on download.trymoga.app, into `<home>/denoise/`;
+RNNoise is built into the program. The web version runs the same Rust in the tab (below).
+
+**A long file is never held whole, and runs on the cores it is lent.** The program reads and writes a second at a
+time, so it holds its model and a few seconds of sound whatever the file's length. It takes the file out in blocks of
+5 minutes, each run in from 2 s before its start with a fresh model (so it sounds there as mid-file) and faded into the
+next over 10 ms, on as many threads as the caller lends it (`--threads`); the blocks are the file's, not the cores',
+so the result is the same, byte for byte, on any computer and any count. A block's frames are written in place, and
+it is done once its seam frames are kept aside (`<out>.part.seams/<k>`), so a run that is stopped picks up from the
+blocks it finished. A block whose two channels are the same throughout (a mono recording conformed to stereo) runs
+the model once for both: the same result, at half the work for RNNoise and two thirds for DeepFilterNet3, which
+batches its channels. Blocks of a minute ran a fresh model too often: DeepFilterNet3 takes tens of seconds to lower
+the quietest stretches as far as it does mid-file (their lowest tenth 4 dB higher over a 10-minute file), and running
+in from 10 s instead of 2 did not close that; at 5 minutes the file's quietest stretches end where one pass leaves
+them (−61.9 against −62.6 dB). On this container (4 cores) a 10-minute stereo recording with noise took:
+
+|                | One pass (before) | Mono-alike channels run once | Blocks, 2 threads |
+| -------------- | ----------------- | ---------------------------- | ----------------- |
+| DeepFilterNet3 | 44.5 s, 47 MB     | 32.5 s                       | 23.2 s, 72 MB     |
+| RNNoise        | 7.0 s, 13 MB      | 3.6 s                        | 3.6 s, 14 MB      |
+
+**It is a job, lent memory and threads by who waits on it (ops/denoise-job.ts, docs/decisions/resources.md).** A
+render, an export's mix and the loudness meter need the sound now: they borrow its memory as part of that work
+(`asked`) and take no place in the heavy-job queue, which a render holds. A preview does not wait: the stage server's
+`/sound` answers the sound as recorded (as long, frame for frame) with `x-moga-denoise: making`, and starts the job
+in the queue proxies and transcriptions share (`later`), so it never starts during a render or a gesture and gives
+its memory back when a more pressing borrowing asks, stopping after the block it is on. The native preview asks again
+every 2 s and reads its windows again once it is done; the browser preview fetches it again 3 s on. A render that
+comes to need a sound a preview's job is working on waits on that job, which from then on is the render's. The
+program runs below the Studio in priority, its threads lowered as the engine's decoders are (engine/cpu, shared by
+both), and is given two threads, what a job of that queue is counted for, until #2103 sizes it from the device's
+share.
+
+**The web version takes it out in the tab, the same way (web/src/denoise-job.ts).** The tab decodes a sound itself
+(web/src/sound-decode.ts, WebCodecs through mediabunny, as the speech model reads it) a stretch at a time into browser
+storage, never whole in memory (an hour is 1.4 GB), and its stage server answers `/sound` from there as the desktop's
+does. The denoiser's Wasm build (engine/denoise/pkg, `node scripts/engine-wasm.ts denoise`, its matrix kernels in Wasm
+SIMD) runs in a worker of its own, so MOGA's worker, which answers the Studio and the stage, is never held while a
+network works; MOGA's worker reads the conformed sound a second at a time, hands it over, and writes what comes back in
+place in browser storage, block by block as the program does, and lets the worker go a minute after its last run. A
+tab has no processes or proxies to share the computer with, so there are no accounts: one sound at a time, in the
+order asked. The samples are moga-denoise's to float rounding (below −90 dB, test/web-denoise.test.ts), the preview
+plays the sound as recorded until they are done, and the tab's export mixes them as the desktop's does. The Wasm is
+fetched the first time a sound is taken out (4.6 MB compressed), and DeepFilterNet3's files are kept in the browser's
+cache (`moga-denoise`). On this container, in Node's V8 on one thread, a 10-minute stereo recording took 110 s with
+DeepFilterNet3 (2.5× the program's one pass, a second's work at most 0.26 s) and 7.5 s with RNNoise.
+
+<a id="ducking"></a>
+
+## 11. Music ducked under speech is written into its volume
+
+`duck_music` lowers music while someone speaks by writing keys into the music's own `volume`, not by a sidechain that
+runs while it plays. A mix is balanced once and then left alone, so the dip is a curve a person sees on the timeline,
+moves a key of, and hears the same in the preview and every render, as Premiere's Auto Ducking and Resolve's
+Fairlight ducking write keyframes. Where the voice speaks comes from its transcript's segments when it has one, or from
+its level: the stretches above half way between its noise floor and its speech (core/quiet.ts, as `find_silence`
+finds pauses), pauses under 0.3 s joined and clicks under 0.1 s left out. The music goes down `by` dB (default −12)
+over `attack` (0.15 s) ending where speech starts, stays down `hold` (0.3 s) after it stops, and comes back up over
+`release` (0.4 s); speech closer than a full fall and rise stays under one dip, so the music does not pump in short
+pauses (core/duck.ts).
+
+The dip multiplies the volume the music had, key by key, so a fade or swell under it is kept. That volume is kept in
+`duckedFrom` on the element, which nothing plays: ducking again (another depth, another voice) starts from it rather
+than dipping a dip, and `off` puts it back. The keys are written on the clock the volume is read on, the music's
+parent's: the compiled sound carries that clock's film second at 0 (`clock`), and a sound at another speed is refused
+until the dip is laid along its time map.
 
 ## Ownership
 
@@ -586,8 +807,12 @@ state, never synced. The tab keeps none: its files are in memory.
    decoder's own planes (losslessly compressed ones asked for plain) and the GPU turns them into RGB with the clip's
    tagged matrix, untagged BT.601 as ffmpeg (a ProRes clip's matrix from its frame header, as ffmpeg reads it):
    8-bit 4:2:0 in limited range as `Layout::Nv12`, the ffmpeg backend's planes and sums; any other depth, range or
-   subsampling as RGBA with its chroma spread as swscale spreads it (`yuv::Chroma::Held`: pairs share a value, held at
-   8 bits, swscale's bicubic at the pair's centre deeper), which is what the ffmpeg backend sends for those. Worst frame
+   subsampling as RGBA with its chroma spread as swscale spreads it, which is what the ffmpeg backend sends for those.
+   That was first swscale's default (a pair of pixels sharing a value), the one in the table. The ffmpeg backend then
+   went over to chroma at full resolution (`full_chroma_int`, 5bc60cc8d) while this one stayed, and the two were 29–32 dB
+   apart on the test pattern (#2139); both now filter it at every pixel, bicubic, sited as the clip's tags say
+   (`yuv::Chroma::Bicubic`): worst frame by `media-check.ts --against ffmpeg` 63.1 dB for ProRes, 77.5 for HEVC Main 10
+   and 73.7 for full range, the rest exact as before; PQ and HLG HEVC 53 dB in the tests. Worst frame
    on the Mac mini (M2 Pro), `moga-media` over 60–240 stills, against ffmpeg's stills and against the ffmpeg backend
    (`--against ffmpeg`, both turned into RGB as the engine turns them; `engine/media-check.ts --against ffmpeg`), and a
    frame drawn into an sRGB frame by `moga-gpu` with each backend:

@@ -166,6 +166,8 @@ export function playedIn(el: TsxEl, attrs: Record<string, string>, by: number): 
  * holds stays at its time. A layer's nodes, and what has no start written, have their keyframes moved instead. */
 function shiftChildren(el: TsxEl, by: number): TsxEl[] {
   if (playsIn(el) && el.tag !== 'Video' && el.tag !== 'Audio' && el.tag !== 'Html') return el.children;
+  // a remapped time says the second its children play at, and its keys move with it: they stay where they are on it
+  if (el.attrs.time !== undefined) return el.children;
   return el.children.map((c) => {
     const s = numberOf(c, 'start');
     if (el.tag === 'Layer' || (s === undefined && c.attrs.duration === undefined && !playsIn(c))) {
@@ -287,7 +289,6 @@ function keys(tree: TsxTree, e: Extract<TimeEdit, { edit: 'keys' }>): AttrWritte
     const by = e.move;
     stops = v.stops.map((s) => (picked(s) ? { ...s, at: v.numeric ? round(s.at + by) : s.at + by } : s));
     if (e.copy) stops.push(...v.stops.filter(picked));
-    if (stops.some((s) => s.at < -SAME)) return refuse('a keyframe would go before the element starts');
     const times = stops.map((s) => s.at).sort((a, b) => a - b);
     if (times.some((t, k) => k > 0 && t - times[k - 1]! < SAME)) return refuse('two keyframes would be at the same time');
     stops.sort((a, b) => a.at - b.at);

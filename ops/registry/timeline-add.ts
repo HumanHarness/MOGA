@@ -7,7 +7,7 @@ import path from 'node:path';
 import { mutateComposition } from './editing.ts';
 import { MG } from '../project.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
-import { isTrackComposition, trackIssues, trackLocked } from '../../core/tracks.ts';
+import { freeTrackId, isTrackComposition, newTrackFor, trackIssues, trackLocked } from '../../core/tracks.ts';
 import { checkBase, find, partId, placeAll, timeOf } from './timeline-edit.ts';
 import { liftFree } from './timeline-paste.ts';
 import { measureMedia } from '../media-info.ts';
@@ -20,7 +20,7 @@ import { coded } from '../../core/error-code.ts';
 /** How long a new element, a picture or a component lasts unless told (docs/decisions/timeline.md §7.3: 3 s). */
 export const LASTS = 3;
 
-type Item = { kind?: string; media?: string; composition?: string };
+type Item = { kind?: string; media?: string; composition?: string; package?: string };
 
 /** A media file of the project: its element (fitted in the frame, centred) and how long it plays (seconds, null: 3 s). */
 export async function mediaElement(dir: string, id: string, w: number, h: number): Promise<{ el: Omit<Layer, 'id'>; seconds: number | null }> {
@@ -57,7 +57,7 @@ export const TIMELINE_ADD_OPERATIONS: Operation[] = [
   rpcOperation('add_elements', {
     fr: 'FR1',
     description:
-      "Add elements as the timeline's ＋ and a drop from the library do, in one change. Each item is a kind (a text, centred; a shape, a rectangle a quarter of the frame; an adjustment element, grading what is drawn under it; or an empty composition, made at this one's size and frame rate and nested), a media id (a video or a picture fitted in the frame and centred, or a sound; a video or sound plays its whole file, a picture lasts 3 s) or a composition to nest (its own length). They start at start (seconds): layout after (default) puts each where the one before ends, stack all at start. A kind lasts to end, default 3 s. Track compositions: on track (default the top track); one that lands on another goes up to the nearest track free over its time, onto a new track on top when none is, covering nothing. Layer compositions: just above row (an element id; default on top), each above the one before. base: the version it was worked out on. Answers each new element's window (and the compositions made, the tracks added).",
+      "Add elements as the timeline's ＋ and a drop from the library do, in one change. Each item is a package (a shared layer from an imported layer package, \"@scope/name\": it plays for its own length with its keyframes; TSX compositions), a kind (a text, centred; a shape, a rectangle a quarter of the frame; an adjustment element, grading what is drawn under it; or an empty composition, made at this one's size and frame rate and nested), a media id (a video or a picture fitted in the frame and centred, or a sound; a video or sound plays its whole file, a picture lasts 3 s) or a composition to nest (its own length). They start at start (seconds): layout after (default) puts each where the one before ends, stack all at start. A kind lasts to end, default 3 s. Track compositions: on track (default the top track); one that lands on another goes up to the nearest track free over its time, onto a new track on top when none is, covering nothing. Layer compositions: just above row (an element id; default on top), each above the one before. base: the version it was worked out on. Answers each new element's window (and the compositions made, the tracks added).",
     mutates: true,
     async run(ctx, i) {
       if (i.overwrite || i.insert) throw new Error('overwrite and insert are for a TSX track composition: this one is in JSON');
@@ -71,6 +71,7 @@ export const TIMELINE_ADD_OPERATIONS: Operation[] = [
       const placed = placeAll(raw, fps, bpm, length);
       if (i.track !== undefined && !tracks) throw new Error('track is for track compositions: in a layer composition give row');
       if (i.row !== undefined && tracks) throw new Error('row is for layer compositions: in a track composition give track');
+      newTrackFor(raw, i);
       if (i.track !== undefined && !trackOf.has(i.track)) throw new Error(`no track "${i.track}" (tracks: ${[...trackOf.keys()].join(', ')})`);
       const row = i.row === undefined ? null : find(placed, i.row);
       if (row && row.list !== raw.elements) throw new Error(`"${row.el.id}" is inside a group: add above the group`);
@@ -86,8 +87,9 @@ export const TIMELINE_ADD_OPERATIONS: Operation[] = [
       // each item: its element (no id yet), the id it would like, and how many frames it lasts
       const items = await Promise.all(
         (i.items as Item[]).map(async (it) => {
-          const given = [it.kind, it.media, it.composition].filter((x) => x !== undefined).length;
-          if (given !== 1) throw new Error('an item is one of kind, media or composition');
+          const given = [it.kind, it.media, it.composition, it.package].filter((x) => x !== undefined).length;
+          if (given !== 1) throw new Error('an item is one of kind, media, composition or package');
+          if (it.package !== undefined) throw new Error('a shared layer goes into a TSX composition: this one is in JSON (convert_project)');
           if (it.media !== undefined) {
             const m = await mediaElement(ctx.project.dir, it.media, width, height);
             return { el: m.el, want: it.media, frames: m.seconds ? Math.max(1, Math.round(m.seconds * fps)) : LASTS * fps };
@@ -128,20 +130,29 @@ export const TIMELINE_ADD_OPERATIONS: Operation[] = [
       const newTracks: string[] = [];
       mutateComposition(ctx, i.composition, (d) => {
         const list = (d.elements ??= []);
-        if (tracks && onto === undefined) {
+        if (tracks && onto === undefined && i.new_track === undefined) {
           d.tracks = [{ id: 'v1' }];
           newTracks.push('v1');
         }
+        // new_track: a new track at that place, or with layout stack one each, the first lowest
+        const own: string[] = [];
+        if (i.new_track !== undefined)
+          for (let k = 0; k < (i.layout === 'stack' ? items.length : 1); k++) {
+            const id = freeTrackId(d);
+            (d.tracks ??= []).splice(i.new_track + k, 0, { id });
+            own.push(id);
+            newTracks.push(id);
+          }
         const taken = new Set(placeAll(d, fps, bpm, length).keys());
         let at = row ? list.findIndex((x) => x.id === row.el.id) + 1 : list.length;
         let next = from;
-        for (const it of items) {
+        for (const [k, it] of items.entries()) {
           const want = it.want.replace(/[^\p{L}\p{N}_-]+/gu, '-') || 'element';
           const id = taken.has(want) ? partId(want, taken)[0] : want;
           taken.add(id);
           const begin = i.layout === 'stack' ? from : next;
           const el = { id, ...structuredClone(it.el), start: timeOf(begin, fps), end: timeOf(begin + it.frames, fps) } as Layer;
-          if (tracks) el.track = onto ?? 'v1';
+          if (tracks) el.track = own[own.length > 1 ? k : 0] ?? onto ?? 'v1';
           list.splice(at++, 0, el);
           if (tracks) {
             const t = liftFree(d, el, fps, bpm, length);

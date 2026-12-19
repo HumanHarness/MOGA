@@ -24,7 +24,7 @@
 //! `{ width, height, fps, rate, duration, pickable, tracks }` (`tracks`: its videos are on tracks) once a source is drawn, `error` `{ message }` when one cannot be,
 //! `shown` `{ request, t }` once a frame is drawn for a request, `time` `{ t, boxes? }` each film frame drawn while
 //! playing (at the composition's rate, not the display's), `waiting` `{ waiting }` when exact playing starts or stops
-//! falling behind the clock for a frame not drawn in time or running slower than its rate, paced by what its frames cost (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, `tuned` `{}` or `{ error }` once a tune is drawn or cannot be, and `ended`.
+//! falling behind the clock for a frame not drawn in time or running slower than its rate, paced by what its frames cost (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, `tuned` `{}` or `{ error }` once a tune is drawn or cannot be, `unplayable` `{ src, message, html, failed }` for an `<Html>` page the page server could not draw (or the page server itself, `src` empty: crate::pages), and `ended`.
 //!
 //! The engine's protocol `Session` keeps what the web's engine worker keeps (the composition, its faces and clips,
 //! solo and hide), so a request is answered here as it is there: one protocol on every platform (docs/decisions/web.md,
@@ -138,6 +138,8 @@ struct Compiled {
     dir: String,
     pickable: JsonValue,
     sounds: Vec<moga_gpu::mix::Sound>,
+    /// what is done to their mix as a whole (docs/decisions/media.md#loudness)
+    master: moga_gpu::sounds::Master,
     working: moga_gpu::colour::Working,
 }
 
@@ -262,6 +264,8 @@ impl Loader {
                 let mut untuned: Option<Untuned> = None;
                 // the files the composition compiled last names ([`files_named`]): None, every file
                 let mut named: Option<Vec<String>> = None;
+                // the stamp of those files told last
+                let mut stamped = String::new();
                 // ends once the stage lets its loader go
                 while let Ok(first) = asked.recv() {
                     // of those waiting, the newest load and the newest tune after it: a tune before a load is of
@@ -278,12 +282,29 @@ impl Loader {
                     }
                     let mut answered = vec![];
                     if let Some((url, tuned)) = load {
+                        let origin = url
+                            .split_once("/api/engine-source")
+                            .map(|(o, _)| o.to_owned());
+                        let mut stamp_now = None;
                         let drawn = match fetch(&url) {
                             Ok(body) => {
                                 let hash = hash_of(&body);
-                                if hash == last && !tuned {
+                                // the same source naming files that stand as they did: nothing to open again. A file
+                                // it names replaced is opened again (a new `Media`), as the clips already open read
+                                // on from the file they opened, and drew the old clip again under the new stamp
+                                let same = hash == last && !tuned && {
+                                    let now = origin
+                                        .as_deref()
+                                        .map(|o| stamp(o, named.as_deref()))
+                                        .unwrap_or_default();
+                                    let same = now == stamped;
+                                    stamp_now = Some(now);
+                                    same
+                                };
+                                if same {
                                     Fetched::Unchanged(hash)
                                 } else {
+                                    stamp_now = None;
                                     match compile(&body) {
                                         Ok((compiled, base)) => {
                                             last = if tuned { 0 } else { hash };
@@ -298,8 +319,9 @@ impl Loader {
                             Err(message) => Fetched::Failed(message),
                         };
                         // the stamp of the files it names, before it is drawn: frames are kept under the stamp
-                        if let Some((origin, _)) = url.split_once("/api/engine-source") {
-                            answered.push(Fetched::Stamp(stamp(origin, named.as_deref())));
+                        if let Some(origin) = &origin {
+                            stamped = stamp_now.unwrap_or_else(|| stamp(origin, named.as_deref()));
+                            answered.push(Fetched::Stamp(stamped.clone()));
                         }
                         answered.push(drawn);
                     }
@@ -571,11 +593,13 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
     errors_of(&compiled)?;
     let comp = compiled.comp.take().ok_or("nothing compiled")?;
     // the composition's sound track as an export mixes it (moga_format::sounds), played on the stage's clock (sound.rs)
-    let sounds = moga_gpu::sounds::track(&comp)
+    let track = moga_gpu::sounds::track(&comp);
+    let sounds = track
         .sounds
         .iter()
         .map(moga_gpu::mix::Sound::from)
         .collect();
+    let master = track.master;
     let dir = got.dir.unwrap_or_else(|| {
         std::path::Path::new(&entry)
             .parent()
@@ -602,6 +626,7 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
             dir,
             pickable: got.pickable.unwrap_or_else(|| json!({})),
             sounds,
+            master,
             working,
         },
         base,
@@ -755,6 +780,10 @@ pub struct Stage {
     seen_n: u64,
     /// the viewpoint last drawn from, told with `viewpoint` once a frame is drawn from a new one
     seen_told: u64,
+    /// the `<Html>` pages the frames drawn want, asked of the server's page server (made with the first that has any)
+    pages: Option<crate::pages::Pages>,
+    /// the session whose pages the renderer draws (`Session::handed`, by address): set again for each one loaded
+    attached: usize,
 }
 
 /// The Studio's viewpoint (`viewpoint`), with its number.
@@ -820,7 +849,7 @@ impl Stage {
     }
 
     /// The sounds of what is drawn, played from now on (none: whatever played stops).
-    fn play_sounds(&mut self, sounds: &[moga_gpu::mix::Sound]) {
+    fn play_sounds(&mut self, sounds: &[moga_gpu::mix::Sound], master: &moga_gpu::sounds::Master) {
         if self.speaker.is_none() && !sounds.is_empty() && !self.mute {
             self.speaker = Speaker::new();
             self.mute = self.speaker.is_none();
@@ -829,7 +858,7 @@ impl Stage {
             }
         }
         if let Some(speaker) = &self.speaker {
-            speaker.sounds(sounds, &self.origin);
+            speaker.sounds(sounds, master, &self.origin);
         }
     }
 
@@ -872,9 +901,10 @@ impl Stage {
                 Fetched::Compiled(hash, mut compiled) => {
                     let pickable = std::mem::take(&mut compiled.pickable);
                     let sounds = std::mem::take(&mut compiled.sounds);
+                    let master = std::mem::take(&mut compiled.master);
                     match compiled.open(self.real_time) {
                         Ok(mut loaded) => {
-                            self.play_sounds(&sounds);
+                            self.play_sounds(&sounds, &master);
                             // a load that carried values tuned is compiled with them (hash 0)
                             self.compiled_tuned = hash == 0;
                             // values tuned here since the load was asked: set again in what it drew, which a tune
@@ -892,6 +922,9 @@ impl Stage {
                                 self.heavy_of = id;
                             }
                             self.shown = Some(loaded);
+                            if let Some(pages) = &mut self.pages {
+                                pages.reset();
+                            }
                             self.see();
                             self.pickable = pickable;
                             self.playback.cue_again();
@@ -999,6 +1032,9 @@ impl Stage {
         events.push((
             "loaded",
             json!({
+                // the media files it names, as compiled (imports, constants and component inputs followed); null when
+                // they cannot all be told: the Studio draws it again when one of them changes
+                "media": files_named(c),
                 "width": c.width,
                 "height": c.height,
                 "fps": c.fps,
@@ -1298,6 +1334,18 @@ impl GpuRenderer for Stage {
             return;
         };
         let Loaded { session, rate, .. } = shown;
+        // <Html> pages: drawn by the page server and handed in (crate::pages), into the session the renderer draws
+        // them from
+        let handed = std::rc::Rc::as_ptr(&session.handed) as usize;
+        if gpu.outside.is_none() || self.attached != handed {
+            gpu.outside = Some(Box::new(moga_gpu::outside::handed::HandedRenderer(
+                session.handed.clone(),
+            )));
+            self.attached = handed;
+        }
+        if let Some(pages) = &mut self.pages {
+            pages.take(&session.handed, &mut events);
+        }
         let film = (t * rate.num as f64 / rate.den.max(1) as f64 + 1e-6).floor() as i64;
         let at = At {
             frame: film,
@@ -1396,13 +1444,26 @@ impl GpuRenderer for Stage {
                 None
             } else {
                 let (prims, _) = session.painter.paint(&drawn);
-                // a frame with no key is drawn and not kept
-                let whole = key.is_some() && painted_whole(&session.painter, &prims);
+                // a frame with no key is drawn and not kept, nor one with <Html> pages: they come later, from the page
+                // server, which keeps their frames itself
+                let whole = key.is_some()
+                    && painted_whole(&session.painter, &prims)
+                    && prims.outside.is_empty();
                 let key = key.unwrap_or_default();
                 cache.draw(gpu, key, Some(place), &prims, whole, frame.target());
                 Some(prims)
             }
         };
+        // the pages this frame wanted, asked of the page server; the frame is drawn again when they land
+        if prims.as_ref().is_some_and(|p| !p.outside.is_empty()) {
+            let wanted = session.handed.borrow_mut().take_wanted();
+            if self.pages.is_none() {
+                self.pages = crate::pages::Pages::new(self.waker.clone());
+            }
+            if let Some(pages) = &mut self.pages {
+                pages.want(&self.origin, wanted, film, self.playback.playing());
+            }
+        }
         // shown from the cache in real time: the clips still follow the clock (`Painter::follow_clips`)
         if prims.is_none()
             && session
@@ -1513,14 +1574,19 @@ impl GpuRenderer for Stage {
                     lay_out(&mut drawn, (width, height), placed);
                     let (prims, _) = session.painter.paint(&drawn);
                     let whole = painted_whole(&session.painter, &prims);
-                    let kept = cache.fill(
-                        gpu,
-                        place_of(f, (width, height), placed, seen),
-                        &prims,
-                        whole,
-                        size,
-                    );
-                    if kept {
+                    // a frame with <Html> pages is never kept (above), so none is filled: drawing one would ask its
+                    // pages of the renderer, in place of the frame shown's
+                    let kept = prims.outside.is_empty()
+                        && cache.fill(
+                            gpu,
+                            place_of(f, (width, height), placed, seen),
+                            &prims,
+                            whole,
+                            size,
+                        );
+                    if !prims.outside.is_empty() {
+                        self.fill_failures = FILL_TRIES;
+                    } else if kept {
                         self.fill_failures = 0;
                         if let Some(waker) = &self.waker {
                             waker.wake();

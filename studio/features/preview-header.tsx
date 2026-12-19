@@ -28,6 +28,8 @@ import { seeing, viewable } from './viewpoint';
 import { ViewpointChip } from './viewpoint-view';
 import { t as tr } from 'nsh/i18n';
 import { MediaChip } from './preview-media';
+import { LookNote } from './graph-look';
+import { lookingAt } from './held-mapping';
 import { tsxShown } from './stage-page';
 import { failed, refreshSlow, ready } from './preview-stage';
 
@@ -103,6 +105,7 @@ export function Toolbar(props: { still: () => boolean }) {
           compact: { width: 32, render: () => <MediaChip compact /> },
         },
         { leading: true, priority: 3, when: () => !!followedNow(), render: () => <FollowChip /> },
+        { leading: true, pinned: true, priority: 18, when: () => !!lookingAt(), render: () => <LookNote /> },
         { leading: true, priority: 11, when: readerNow, render: () => <ReadOnlyChip />, compact: { width: 32, render: () => <ReadOnlyChip compact /> } },
         { priority: 10, when: () => !!activeSource()?.colour, render: () => <HoldOriginal /> },
         { priority: 9, when: () => !!activeSource(), render: () => <ColourPicker /> },

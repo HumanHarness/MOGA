@@ -9,6 +9,7 @@
 
 import { curveSpan, mergeCurve, separate } from './keyframe-merge.ts';
 import { inPackage } from './source-package-file.ts';
+import { jsonText } from './json-tables.ts';
 import { branchHash } from './branch-file.ts';
 import { freeId, isTree, isTsxPath, printTree, type TsxTree } from './tsx-tree.ts';
 import type { Ask, AskState, Device, Landed, Lease, LeaseWhy } from './sync-ask.ts';
@@ -790,9 +791,9 @@ export function parseFile(path: string, text: string): unknown {
   }
 }
 
-/** A file's bytes from its value, written as MOGA writes JSON (ops/project.ts), a tree printed canonically. A file
- * whose value is text did not parse, and is written as it was. */
-export function formatFile(_path: string, v: unknown): string {
+/** A file's bytes from its value: JSON as MOGA writes it, id-keyed tables in key order (core/json-tables.ts), a tree
+ * printed canonically. A file whose value is text did not parse, and is written as it was. */
+export function formatFile(path: string, v: unknown): string {
   if (isTree(v)) return printTree(v);
-  return typeof v === 'string' ? v : JSON.stringify(v, (k, x: unknown) => (k === BORN ? undefined : x), 2) + '\n';
+  return typeof v === 'string' ? v : jsonText(path, v, (k, x: unknown) => (k === BORN ? undefined : x));
 }

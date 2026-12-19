@@ -19,6 +19,7 @@ import { checked } from './tsx-ops.ts';
 import { reparent, type Place, type Vec } from '../../core/parent-space.ts';
 import { S } from './inputs.ts';
 import { coded, refused } from '../../core/error-code.ts';
+import { layerOnly } from '../../core/tsx-tracks.ts';
 
 const PLACED = ['x', 'y', 'z', 'rotate', 'scale', 'rotateX', 'rotateY', 'scaleZ'] as const;
 const DEFAULT: Place = { x: 0, y: 0, z: 0, rotate: 0, scale: 1, rotateX: 0, rotateY: 0, scaleZ: 1 };
@@ -48,6 +49,7 @@ type Timed = { at?: number; dur?: number };
 /** A layer added on top of the composition's root, with its time when given (start, duration in seconds). */
 function addLayer(ctx: Context, rel: string, tag: string, want: string, id: string | undefined, attrs: Record<string, unknown>, time: Timed) {
   let tree: TsxTree = readTsx(ctx.project.dir, rel).tree;
+  layerOnly(tree, `a ${want}`);
   const root = tree.root[0]!;
   const taken = new Set(root.children.map((c) => c.id));
   if (id !== undefined && taken.has(id)) throw coded('element/taken', { id }, `there is already an element "${id}"`);

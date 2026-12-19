@@ -1,7 +1,7 @@
 // A text's rows on the timeline when it is opened (docs/decisions/text-animators.md §2): its own values, then its
 // animator as one group: the group's header (UNITS_HEAD, a row of its own) and its unit values under it, named in words
 // and in the catalogue's order (core/text-animator.ts). The header is there while the text is opened with all its
-// values (to add the first one) or while one of its unit values is listed. timeline-keys.tsx keyRowsOf lists them; the
+// values (to add the first one) or while one of its unit values is listed. timeline-keys.tsx keyItemsOf lists them; the
 // text's values under its row in a composition's tab (param-rows.tsx) are grouped the same way.
 import { t as tr } from 'nsh/i18n';
 import type { ElementParams } from '../../core/params.ts';
