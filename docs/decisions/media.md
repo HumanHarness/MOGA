@@ -29,6 +29,13 @@ and shuffled.
 | Android    | MediaCodec (`android.rs`)                  | stub; mobile is paused                                                                                                                  |
 | the web    | WebCodecs in the page (`web.rs`)           | the page hands frames in (`Media::insert`)                                                                                              |
 
+<a id="ffmpeg-fallback"></a>
+On a desktop Mac ffmpeg takes over a clip AVFoundation cannot read, and one it fails on after `isDecodable` said yes, as
+it opens or from the frame that fails (#2137: H.264 of a profile past High 48 pixels high or less, a damaged stretch of
+a file). The two are matched by time, and a clip AVFoundation drew before goes back to it past the damage: ffmpeg leaves out a
+frame whose data is gone, so the ones it sends after come early. A video no decoder draws is left out of the preview's frame, and fails whatever
+is written to a file (an export, a still), which names the file, the frame and both reasons.
+
 Why not ffmpeg everywhere: a phone cannot start a process, and the platform's decoder writes into GPU-shareable memory
 that ffmpeg's pipe never can.
 
