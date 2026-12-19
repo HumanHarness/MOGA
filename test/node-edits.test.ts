@@ -19,6 +19,7 @@ import {
   graphOf,
   isEffect,
   linkNodes,
+  lookAt,
   newLayer,
   orderDrawn,
   refsOf,
@@ -395,4 +396,30 @@ test('an effect added goes after the last picture and Output shows it; one given
   );
   assert.ok(!addNode(glow.layer, { id: 'x', tag: 'Glow' }, ['bg']).ok, 'a shape is no picture an effect takes');
   assert.ok(!addNode(glow.layer, { id: 'x', tag: 'Glow' }, ['soft', 'shine']).ok, 'an effect takes one picture');
+});
+
+test('a step looked at alone: a node drawn by itself, or the chain cut after an effect, with nothing else changed', () => {
+  const title = layers.find((l) => l.id === 'title')!;
+  const before = JSON.stringify(title);
+  const ids = (l: TsxEl) => l.children.map((c) => c.id);
+  const inOf = (l: TsxEl, id: string) => refsOf(l.children.find((c) => c.id === id)!.attrs.in);
+  const plate = lookAt(title, 'plate');
+  assert.ok(plate.ok);
+  assert.deepEqual(ids(plate.layer), ['plate', 'words', 'title-draw', 'title-out']);
+  assert.deepEqual(inOf(plate.layer, 'title-draw'), ['plate']);
+  assert.deepEqual(inOf(plate.layer, 'title-out'), ['title-draw']);
+  const shadow = lookAt(title, 'title-shadow');
+  assert.ok(shadow.ok);
+  assert.deepEqual(ids(shadow.layer), ['plate', 'words', 'title-draw', 'title-shadow', 'title-out']);
+  assert.deepEqual(inOf(shadow.layer, 'title-out'), ['title-shadow']);
+  const draw = lookAt(title, 'title-draw');
+  assert.ok(draw.ok);
+  assert.deepEqual(inOf(draw.layer, 'title-out'), ['title-draw']);
+  assert.ok(!draw.layer.children.some((c) => c.id === 'title-glow'));
+  // what is not drawn is left out as by choice (N5): the rest holds
+  const all = new Set(ids(title));
+  for (const l of [plate.layer, shadow.layer, draw.layer]) assert.deepEqual(broken(l, all), []);
+  assert.equal(lookAt(title, 'nope').ok, false);
+  assert.equal(lookAt(title, 'title-out').ok, false);
+  assert.equal(JSON.stringify(title), before); // the layer given is not changed
 });

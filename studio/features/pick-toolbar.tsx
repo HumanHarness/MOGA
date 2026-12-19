@@ -22,6 +22,7 @@ import { KeyActions } from './key-actions';
 import { looping } from './preview-stage';
 import { pickedBoxes, transforming } from './transform-box';
 import { pickedNode } from './node-pick';
+import { lookingAt, toggleLook } from './held-mapping';
 import { textEdit } from './text-edit';
 
 /** Where the hand last let go, in the window's points (not a signal: a press on the toolbar itself must not move it). */
@@ -166,7 +167,7 @@ export function PickToolbar() {
             when={keys()}
             else={
               <>
-                {/* a node of a layer's graph: 批注 and 引用 only, its layer's own actions are the layer's */}
+                {/* a node of a layer's graph: its layer's own actions are the layer's */}
                 <If when={!pickedNode()}>
                   <If when={pickedTracks().length}>
                     <IconButton
@@ -201,6 +202,17 @@ export function PickToolbar() {
                   </If>
                   <CropToggle />
                   <AdjustToggle size={SIZE} />
+                </If>
+                {/* a node: the preview shows the layer only up to it (只看这一步) */}
+                <If when={pickedNode()}>
+                  <IconButton
+                    icon="scan-eye"
+                    label={lookingAt() ? tr('preview.see_all') : tr('pick.look_step')}
+                    size={SIZE}
+                    selected={!!lookingAt()}
+                    onPress={toggleLook}
+                    testID="pick-look"
+                  />
                 </If>
               </>
             }

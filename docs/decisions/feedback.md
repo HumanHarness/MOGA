@@ -149,6 +149,14 @@ then 批注 (C) and 引用 (⇧C). Nothing else opens on a pick.
   the node is deleted. One mechanism with the frame and the timeline, never a panel of its own.
   Enforced by: `studio/features/node-pick.ts` (the TSX pick followed into the selection), `add_note`'s `node`,
   `core/tsx-world.ts` `node`; `test/feedback-targets.test.ts`, `studio/test/graph-node-note.test.tsx`.
+- **Only this step** (_added 2026-12-19_, VeReach). A node's toolbar also has 只看这一步: the preview shows its layer
+  up to that node and leaves every other layer out, while the node stays picked (another pick, Esc or another tab shows
+  the whole picture again). A node before Draw is drawn alone; Draw or an effect is what Output shows, with the effects
+  after it left out. Nothing is written: the step is held over the file as written, as a held control mapping is, and a
+  value tuned meanwhile keeps it. Particles have no picture of their own and are not shown alone.
+  Enforced by: `core/node-edits.ts` `lookAt`, `ops/engine-preview.ts` `lookOnly` (`$look`),
+  `studio/features/held-mapping.ts` `lookingAt`; `test/node-edits.test.ts`, `test/engine-tune.test.ts`,
+  `studio/test/graph-node-look.test.tsx`.
 - **Where it sits** (_changed 2026-12-16_, #1653). Picked on the frame, it sits under the picked box (over it when there
   is no room below), never where the pointer let go, so it never covers a handle; it follows the box as the stage draws
   it, and hides while the box is moved, scaled or turned, coming back when the hand lets go. Picked anywhere else (the

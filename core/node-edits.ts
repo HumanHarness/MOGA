@@ -481,6 +481,25 @@ export function setDrawn(layer: TsxEl, id: string, drawn: boolean): Written {
   return { ok: true, layer: rebuild(layer, g.nodes, drawn ? [...g.drawn, id] : g.drawn.filter((x) => x !== id)) };
 }
 
+/** The layer as it looks at one of its steps (the Studio's 只看这一步, never written): a node before Draw drawn alone,
+ * with none of the effects; Draw or an effect is what Output shows, with the effects after it left out. Particles are
+ * drawn only by an `<Instances>`, so they have no picture of their own to show. */
+export function lookAt(layer: TsxEl, id: string): Written {
+  const g = graphOf(layer);
+  const node = g.nodes.find((n) => n.id === id);
+  if (node) {
+    if (isPoints(node.tag)) return refuse(`\`${id}\` gives particles, which only an <Instances> draws`);
+    const draw = { id: g.draw?.id ?? `${layer.id}-draw`, tag: 'Draw', attrs: { in: refList([id]) }, children: [] };
+    const out = { ...(g.output ?? { id: `${layer.id}-out`, tag: 'Output', children: [] }), attrs: { in: refOne(draw.id) } };
+    return { ok: true, layer: { ...layer, children: [...g.nodes, draw, out] } };
+  }
+  const at = g.effects.findIndex((e) => e.id === id);
+  if (at < 0 && g.draw?.id !== id) return refuse(`\`${id}\` is not a step of layer \`${layer.id}\``);
+  const kept = g.effects.slice(0, at + 1);
+  const out = { ...(g.output ?? { id: `${layer.id}-out`, tag: 'Output', children: [] }), attrs: { in: refOne(id) } };
+  return { ok: true, layer: { ...layer, children: [...g.nodes, ...(g.draw ? [g.draw] : []), ...kept, out] } };
+}
+
 /** What breaks nodes.md's invariants in a layer, each said as lint says it; `chosen` are the nodes the person took out
  * of Draw's list (unused by choice, N5). Empty when the layer holds. */
 export function broken(layer: TsxEl, chosen: Set<string> = new Set()): string[] {
