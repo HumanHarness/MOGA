@@ -35,7 +35,7 @@ import { EASES, easeName, stepOf } from './param-rows';
 import { Picker } from '../ui/select';
 import { togglesOne } from '../ui/held';
 import { inContent } from '../ui/zoom';
-import { clampMove, keyId, keyOf, keysInBox, pressed, type LaneSlot } from './key-pick';
+import { keyId, keyOf, keysInBox, pressed, type LaneSlot } from './key-pick';
 import { cancelPicked, deletePickedKeys, dropPicked, easePicked, holdPicked, keyBox, keyCopying, keyPicked, keyShift, type PickedDrag } from './held-picked';
 import { DRAG_PX } from './param-looks';
 import { moveDraft } from './held-timing';
@@ -347,6 +347,7 @@ export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: numbe
           per={props.per}
           fps={fps()}
           shape={keyShape(stops(), k)}
+          outside={shown(s.t) < -1e-6 || shown(s.t) > p().end - p().start + 1e-6}
           testID={`timeline-key-${props.row.id}-${props.param.name}-${k}`}
         />
       ))}
@@ -355,8 +356,20 @@ export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: numbe
 }
 
 /** One keyframe on a key row, shaped by how the value moves through it: a press picks it, leaving the playhead (Shift, ⌘ or Ctrl adds it or takes it out); held
- * and dragged sideways, it moves the picked ones by whole frames, once let go (held-picked.ts); with Alt it copies them. */
-function Diamond(props: { id: string; left: number; locked: boolean; top: () => number; per: () => number; fps: number; shape: KeyShape; testID: string }) {
+ * and dragged sideways, it moves the picked ones by whole frames, once let go (held-picked.ts), before the element's
+ * start or past its end too (`outside`: drawn faded, still shaping the value inside, as in After Effects); with Alt it
+ * copies them. */
+function Diamond(props: {
+  id: string;
+  left: number;
+  locked: boolean;
+  top: () => number;
+  per: () => number;
+  fps: number;
+  shape: KeyShape;
+  outside: boolean;
+  testID: string;
+}) {
   const on = () => keyPicked().has(props.id);
   let rest: ReturnType<typeof setTimeout> | undefined;
   let x0 = 0;
@@ -367,7 +380,7 @@ function Diamond(props: { id: string; left: number; locked: boolean; top: () => 
   let moments: number[] = [];
   return (
     <View
-      class="absolute items-center justify-center"
+      class={`absolute items-center justify-center ${props.outside && !on() ? 'opacity-40' : ''}`}
       style={{ left: props.left - HIT / 2, top: (KEY_ROW - HIT) / 2, width: HIT, height: HIT }}
       onStartShouldSetResponder={() => true}
       onMouseEnter={() => {
@@ -404,9 +417,9 @@ function Diamond(props: { id: string; left: number; locked: boolean; top: () => 
           moments = panelMoments({ playhead: playhead(), skipKeys: drag.picked });
         }
         const s = snapBy(froms, Math.round(dx * props.per() * props.fps), props.fps, moments, SNAP_PX * props.per());
-        const by = clampMove(drag.picked, s.by);
-        snapLine.set(by === s.by ? s.at : null);
-        holdPicked(drag, by);
+        // as in After Effects, they go before the element's start or past its end too: they still shape its value there
+        snapLine.set(s.at);
+        holdPicked(drag, s.by);
       }}
       onResponderRelease={() => {
         if (drag) void dropPicked(drag);

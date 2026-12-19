@@ -119,7 +119,7 @@ export function tsxPreview(
           });
           for (const e of edits) if (e.insert) stops = keyAt(stops, e.at, e.value);
           stops.sort((a, b) => a.at - b.at);
-          if (!stops.some((s, i) => s.at < 0 || (i > 0 && s.at - stops[i - 1]!.at < SAME))) el.attrs[prop] = sourceOf({ ...v, stops });
+          if (!stops.some((s, i) => i > 0 && s.at - stops[i - 1]!.at < SAME)) el.attrs[prop] = sourceOf({ ...v, stops });
         } else if (value && typeof value === 'object' && '$mapping' in value && 'expected' in value) {
           if ((el.attrs[prop] ?? null) === value.expected) el.attrs[prop] = mapSource(value.$mapping as Mapping);
         } else if (value !== undefined) el.attrs[prop] = attrSource(value);
