@@ -13,8 +13,8 @@ struct Matrix {
   k: vec4f,
   // Y′'s offset and span, Cb and Cr's offset and span, in code values
   range: vec4f,
-  // how chroma is spread (0 linear, 1 held, 2 filtered, 3 bicubic: yuv.rs Chroma), how far past a sample a pair of
-  // pixels lies
+  // how chroma is spread (0 linear, 1 bicubic: yuv.rs Chroma), how far past its centre sited place a pixel lies, in
+  // chroma samples along the row and down
   spread: vec4f,
 };
 
@@ -48,31 +48,17 @@ fn rgb_fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     if m.spread.x > 0.5 {
         let csize = vec2f(textureDimensions(uv_plane));
         let s = csize / size;
-        let p = floor(at.xy);
         let last = vec2i(csize) - 1;
-        if m.spread.x < 1.5 {
-            c = textureLoad(uv_plane, vec2i(floor(p * s)), 0).rg;
-        } else {
-            var f = vec2f(floor(p.x * s.x), p.y);
-            if s.x < 1.0 {
-                f.x += m.spread.y;
-                // bicubic: at the pixel's own place along the row, not its pair's
-                if m.spread.x > 2.5 {
-                    f.x = at.x * s.x - 0.5;
-                }
-            }
-            if s.y < 1.0 {
-                f.y = at.y * s.y - 0.5;
-            }
-            let o = floor(f);
-            c = vec2f(0.0);
-            for (var j = -1; j <= 2; j++) {
-                let wy = cubic(f.y - (o.y + f32(j)));
-                for (var i = -1; i <= 2; i++) {
-                    let wt = wy * cubic(f.x - (o.x + f32(i)));
-                    let q = clamp(vec2i(o) + vec2i(i, j), vec2i(0), last);
-                    c += wt * textureLoad(uv_plane, q, 0).rg;
-                }
+        // the pixel's own place among the samples; a plane at full size is read as it is
+        let f = select(floor(at.xy), at.xy * s - 0.5 + m.spread.yz, s < vec2f(1.0));
+        let o = floor(f);
+        c = vec2f(0.0);
+        for (var j = -1; j <= 2; j++) {
+            let wy = cubic(f.y - (o.y + f32(j)));
+            for (var i = -1; i <= 2; i++) {
+                let wt = wy * cubic(f.x - (o.x + f32(i)));
+                let q = clamp(vec2i(o) + vec2i(i, j), vec2i(0), last);
+                c += wt * textureLoad(uv_plane, q, 0).rg;
             }
         }
     }

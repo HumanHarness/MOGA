@@ -146,10 +146,20 @@ export function tsxPointed(
 }
 
 /** An @-mention of one element of a TSX composition: its file, lines, stretch and source. */
-export function tsxElementRef(w: TsxWhere, name: string, tag: string, composition: string, style: PointStyle = POINT_STYLE): string | null {
+export function tsxElementRef(
+  w: TsxWhere,
+  name: string,
+  tag: string,
+  composition: string,
+  style: PointStyle = POINT_STYLE,
+  /** One node of the layer's graph the person named in @ (and one of its values), said on the element's tag. */
+  part: { node?: string; param?: string } = {},
+): string | null {
   const e = tsxPlaceOf(w, name);
   if (!e) return null;
-  return `<${tag} kind="element" composition="${composition}" file="${w.file}" id="${e.name}" tag="${e.tag}"${e.src ? ` from="${e.src}"` : ''} lines="${linesAttr(e)}" time="${e.start}–${e.end}s">\n${sourceOf(w, e, style)}\n</${tag}>`;
+  const q = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const named = `${part.node ? ` node="${q(part.node)}"` : ''}${part.node && part.param ? ` param="${q(part.param)}"` : ''}`;
+  return `<${tag} kind="element" composition="${composition}" file="${w.file}" id="${e.name}"${named} tag="${e.tag}"${e.src ? ` from="${e.src}"` : ''} lines="${linesAttr(e)}" time="${e.start}–${e.end}s">\n${sourceOf(w, e, style)}\n</${tag}>`;
 }
 
 /** What the pictures and clips among these elements show, as described (ops/descriptions.ts shownIn for JSON). */

@@ -4,7 +4,7 @@
 // the rows were read at, so a change made meanwhile elsewhere is refused and said, never written over. The rows keep the
 // dragged edge until they have read the trim back. Modelled in formal/timeline-held/TimelineHeld.tla.
 // A clip's body dragged moves it the same way (`move`): drawn over (and, in a track composition, onto the track under
-// the hand) while held, one move_elements when let go.
+// the hand, or a new track on the line between two) while held, one move_elements when let go.
 // Design: docs/decisions/timeline.md#held.
 import { untracked } from 'nsh';
 import { rpc } from '../api';
@@ -95,13 +95,24 @@ export type MoveDrag = { composition: string; element: string; members?: string[
 /** Where a clip is held: `by` seconds along, and onto `track` (null: its own), drawn `dy` points down to that lane: in a
  * track composition a track, pushing what it lands on later (insert, Ctrl/⌘ held); in a layer composition the row of
  * that element, which it takes in draw order (move_elements row). */
-export type MoveTo = { by: number; track: string | null; dy: number; insert?: boolean };
+export type MoveTo = {
+  by: number;
+  track: string | null;
+  dy: number;
+  insert?: boolean;
+  /** A new track at this place (counted from the bottom) takes it, drawn as a line `line` points down the lanes. */
+  newTrack?: number;
+  line?: number;
+  /** It leaves the magnetic main track, closing the gap it leaves there (move_elements ripple). */
+  ripple?: boolean;
+};
 
 /** Where a clip is drawn while it is held or being written, from where the document has it; null: where it is. */
 export const moveDraft = scoped<({ element: string; members?: string[] } & MoveTo) | null>(null);
 
 const STAY: MoveTo = { by: 0, track: null, dy: 0 };
-const same = (a: MoveTo, b: MoveTo) => a.by === b.by && a.track === b.track && a.dy === b.dy && !!a.insert === !!b.insert;
+const same = (a: MoveTo, b: MoveTo) =>
+  a.by === b.by && a.track === b.track && a.dy === b.dy && !!a.insert === !!b.insert && a.newTrack === b.newTrack && !!a.ripple === !!b.ripple;
 
 /** The `move` adapter: the clip drawn that far over (and onto that track) while held, one move_elements by whole frames
  * when let go, the rows keeping it there until they have read the move back. The playhead stays where it is. */
@@ -119,14 +130,16 @@ export function moveHeld(d: MoveDrag): Adapter {
       const by = frameOf(move.by, d.fps);
       w.run(() =>
         tuneAll(
-          by || move.track
+          by || move.track || move.newTrack !== undefined
             ? {
                 $timeline: {
                   edit: 'move',
                   elements: d.members ?? [d.element],
                   by,
                   ...(move.track ? (d.tracks ? { track: move.track } : { row: move.track }) : {}),
+                  ...(d.tracks && move.newTrack !== undefined ? { new_track: move.newTrack } : {}),
                   insert: d.tracks && move.insert,
+                  ripple: d.tracks && move.ripple,
                 },
               }
             : {},
@@ -134,9 +147,10 @@ export function moveHeld(d: MoveDrag): Adapter {
       );
     },
     write: (to) => {
-      const { by, track, insert } = to as MoveTo;
+      const { by, track, insert, newTrack, ripple } = to as MoveTo;
       const frames = frameOf(by, d.fps);
-      if (!frames && !track) return Promise.resolve(true);
+      const fresh = d.tracks && newTrack !== undefined;
+      if (!frames && !track && !fresh) return Promise.resolve(true);
       return rpc(
         'move_elements',
         {
@@ -144,7 +158,9 @@ export function moveHeld(d: MoveDrag): Adapter {
           elements: d.members ?? [d.element],
           by: frames,
           ...(track ? (d.tracks ? { track } : { row: track }) : {}),
+          ...(fresh ? { new_track: newTrack } : {}),
           ...(d.tracks && insert ? { insert: true } : {}),
+          ...(d.tracks && ripple && (track || fresh) ? { ripple: true } : {}),
           ...(d.version ? { base: d.version } : {}),
         },
         w,

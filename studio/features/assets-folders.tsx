@@ -11,7 +11,7 @@ import { beforeProject } from '../before-project';
 import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped, scopeEffect } from '../scope';
 import { browse, folder, items, keyOf, listing, newName, picked, renaming, scope, type Row } from './assets-library';
-import { dropOnTimeline } from './timeline-drop';
+import { dropHint, dropOnTimeline, libraryCarried } from './timeline-drop';
 import { errorWords } from './error-words';
 
 export const enter = (f: string) => {
@@ -210,12 +210,14 @@ export const dragProps = (r: Row) => ({
     const many = picked().includes(keyOf(r)) ? pickedRows().filter((x) => !x.project) : [];
     if (many.some((x) => x.inline)) return;
     carrying.set(many.length > 1 ? many : [r]);
+    libraryCarried.set(true);
   },
   onPanEnd: (e: PanEvent) => {
     const rows = carrying();
     carrying.set(null);
+    libraryCarried.set(false);
     dropOn.set(null);
-    if (!rows || e.cancelled) return;
+    if (!rows || e.cancelled) return void dropHint.set(null);
     const w = here();
     const p = unzoom({ x: e.origin.x + e.translation.x, y: e.origin.y + e.translation.y });
     // let go over the timeline's lanes, they go into the composition there; else over a folder, they are filed

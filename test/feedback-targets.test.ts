@@ -6,6 +6,8 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { Library } from '../ops/library.ts';
 import { feedbackShape, idOfPath, ownClockStart, pathOf, targetPath } from '../core/feedback-targets.ts';
+import fs from 'node:fs';
+import path from 'node:path';
 import { tmpProject } from './helpers.ts';
 
 test('a record from before: its element, the elements picked and a region become targets; time follows the first', () => {
@@ -89,4 +91,30 @@ test('a record saved before targets existed is listed with them', async () => {
   assert.deepEqual(listed.targets, [{ element: 'teaser/logo', kind: 'text' }]);
   assert.equal(listed.time.from, 0);
   assert.equal(lib.example('nold01').targets, undefined, 'reading writes nothing');
+});
+
+test('add_note about a node of a layer keeps it after the layer, follows the layer, and says when the node is gone', async () => {
+  const d = tmpProject();
+  fs.copyFileSync(path.join(import.meta.dirname, '../engine/fixture/source/layers.tsx'), path.join(d, 'compositions/layers.tsx'));
+  const c = createContext(d);
+  const at = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, c);
+  const n = await at('add_note', { composition: 'layers', t: 1, element: 'title', node: 'title-glow', text: '光太散' });
+  assert.deepEqual(
+    n.targets.map((g: Record<string, unknown>) => ('node' in g ? g : { element: g.element })),
+    [{ element: 'layers/title' }, { node: 'layers/title/title-glow' }],
+  );
+  assert.equal(n.time.from, 0, 'its time follows the layer');
+  const listed = async () => (await at('list_notes', { composition: 'layers' })).find((x: any) => x.id === n.id);
+  assert.deepEqual(
+    (await listed()).placed.targets.map((g: any) => !!g.gone),
+    [false, false],
+    'the layer and its node are there',
+  );
+  await at('write_tsx_nodes', { path: 'compositions/layers.tsx', layer: 'title', edit: { edit: 'delete', nodes: ['title-glow'] } });
+  assert.deepEqual(
+    (await listed()).placed.targets.map((g: any) => !!g.gone),
+    [false, true],
+    'the node deleted is gone, its layer is not',
+  );
+  await assert.rejects(at('add_note', { composition: 'layers', t: 1, node: 'title-glow', text: 'x' }), /give element/);
 });

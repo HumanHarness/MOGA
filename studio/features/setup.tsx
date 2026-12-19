@@ -16,6 +16,7 @@ import { appearance, mode, saveSettings, scheme, setMode, uiLangTag, UI_LANGUAGE
 import themes from '../themes.json';
 import { PRESETS, applyPreset, preset, type Preset } from '../panels';
 import { t as tr } from 'nsh/i18n';
+import { choosePreset, chosen } from '../key-store';
 
 export const APPEARANCES: { value: Appearance; label: string }[] = [
   {
@@ -210,6 +211,38 @@ export function PresetPick() {
   );
 }
 
+/** The editor a person comes from, for the keys (docs/decisions/timeline.md#key-scopes): DaVinci Resolve's on track
+ * compositions, Premiere Pro's there with After Effects' on layer compositions, After Effects' on layer compositions
+ * only, or MOGA's own. Changed later in Settings › 快捷键. */
+const EDITORS = {
+  moga: { tracks: 'moga', layers: 'moga' },
+  resolve: { tracks: 'resolve', layers: 'moga' },
+  premiere: { tracks: 'premiere', layers: 'aftereffects' },
+  aftereffects: { tracks: 'moga', layers: 'aftereffects' },
+} as const;
+type Editor = keyof typeof EDITORS;
+export function EditorPick() {
+  const now = (): Editor =>
+    (Object.keys(EDITORS) as Editor[]).find((e) => EDITORS[e].tracks === (chosen().tracks ?? 'moga') && EDITORS[e].layers === (chosen().layers ?? 'moga')) ??
+    'moga';
+  return (
+    <Segmented
+      value={now()}
+      onChange={(e) => {
+        choosePreset('tracks', EDITORS[e].tracks);
+        choosePreset('layers', EDITORS[e].layers);
+      }}
+      items={[
+        { value: 'moga', label: 'MOGA' },
+        { value: 'resolve', label: 'DaVinci Resolve' },
+        { value: 'premiere', label: 'Premiere Pro' },
+        { value: 'aftereffects', label: 'After Effects' },
+      ]}
+      testID="setup-editor"
+    />
+  );
+}
+
 /** How the window looks and which panels it starts with are asked the first time a project opens, not before: by then
  * the person knows what they came to make. Two steps in one dialog: the look (light or dark, the colour), then the
  * layout. `moga.setup` is `done` once answered (a Studio that asked on the start screen wrote it there, and is not asked
@@ -278,6 +311,10 @@ export function LayoutDialog() {
       <If when={!look()}>
         <View class="gap-(--space-4)">
           <PresetPick />
+          <View class={`gap-(--space-3) ${CARD}`}>
+            <Text class={LABEL}>{tr('preset.editor')}</Text>
+            <EditorPick />
+          </View>
           <View class="flex-row justify-between pt-(--space-3)">
             <Button label={tr('preset.back')} icon="chevron-left" variant="text" onPress={() => step.set('look')} testID="setup-back" />
             <Button label={tr('preset.ask_go')} icon="check" onPress={() => (applyPreset(preset()), doneSetup())} testID="layout-go" />

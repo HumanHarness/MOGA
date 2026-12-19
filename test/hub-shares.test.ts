@@ -277,8 +277,8 @@ test('a signed-in visitor may copy what a link shows, when its owner lets them',
 test("an organization's policy decides: off by default, admins only, or any member; tightening it pauses its links", async () => {
   const org = 'org_studio';
   await orgAsk(env, org, { op: 'org', set: { name: 'Studio A', owner: 'user_ana', seats: 2, quota: null, created: '', plan: 'team' } });
-  await orgAsk(env, org, { op: 'member', user: 'user_ana', role: 'admin' });
-  await orgAsk(env, org, { op: 'member', user: 'user_bo', role: 'member' });
+  await orgAsk(env, org, { op: 'member', user: 'user_ana', role: 'admin', add: true });
+  await orgAsk(env, org, { op: 'member', user: 'user_bo', role: 'member', add: true });
   await orgAsk(env, 'user_ana', { op: 'orgs', set: { [org]: 'owner' } });
   await orgAsk(env, 'user_bo', { op: 'orgs', set: { [org]: 'member' } });
 

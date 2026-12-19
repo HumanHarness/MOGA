@@ -113,6 +113,8 @@ pub struct Comp {
     pub theme: Theme,
     pub background: Option<String>,
     pub blend_space: Option<BlendSpace>,
+    /// its sound's master: `loudness`, `loudnessGain` and `truePeak` as written
+    pub master: crate::sounds::Master,
     pub nodes: Vec<Node>,
     /// Component inputs retained for inspection, separate from the enclosing group's attributes.
     pub instance_inputs: HashMap<String, Props>,
@@ -122,6 +124,8 @@ pub struct Comp {
     /// standard library paths, keyed by their element and parameter values (not by any text), so a thousand stars of
     /// three sizes are built three times
     pub paths: PathCache,
+    /// the Studio's viewpoint (#1769): drawn from it in place of the composition's own cameras; none for a render
+    pub viewpoint: Option<Viewpoint>,
 }
 
 /// An element's parameters by name. Read many times a frame (every element, every parameter), so hashed with FxHash's
@@ -531,6 +535,38 @@ pub enum Kind {
     /// a page or a component an outside renderer draws (gpu-engine.md, "Browser content"): a w × h picture at the
     /// element's own time; for now its frames baked ahead, `frames` naming each by its number (`{n}`)
     Html,
+    /// an effect of a sound (`<HighPass>`, `<Compressor>`…, inside an `<Audio>` or a `<Video>`), which one held as its
+    /// `effect` prop (a tag of [`crate::sound_effects::KINDS`]); heard, never drawn: crate::sounds writes it on the
+    /// sound's track. Last, so the other kinds keep the numbers frame keys are made of.
+    SoundEffect,
+}
+
+/// What carries a track clip's time: the clip itself, or, for a group with no time of its own, the one element inside it
+/// that has one, through groups with none. A nested composition put on a track is such a wrapping (its box, its fit, a
+/// crop, then the clock that plays it: engine/convert-core.ts `composition`), and the timeline reads and writes its time
+/// there (core/tsx-tracks.ts `clockPath`).
+fn clock(clip: &Node) -> &Node {
+    fn timed(n: &Node) -> bool {
+        n.props.contains_key("start") || n.props.contains_key("duration")
+    }
+    fn walk<'a>(n: &'a Node, found: &mut Vec<&'a Node>) {
+        for c in &n.children {
+            if timed(c) {
+                found.push(c);
+            } else if c.kind == Kind::Group {
+                walk(c, found);
+            }
+        }
+    }
+    if clip.kind != Kind::Group || timed(clip) {
+        return clip;
+    }
+    let mut found = vec![];
+    walk(clip, &mut found);
+    match found[..] {
+        [one] => one,
+        _ => clip,
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -550,6 +586,7 @@ mod box_shadow;
 mod camera_path;
 mod cameras;
 mod controls;
+mod follow;
 mod layout;
 mod motion;
 mod motion_path;
@@ -557,6 +594,8 @@ mod particle_forces;
 mod particle_limit;
 mod repeat;
 mod text_marks;
+mod viewpoint;
+pub use viewpoint::{CameraPoses, Pose, Poses, Viewpoint};
 
 impl Compiler<'_, '_> {
     /// A `<Draw>` or `<Output>`: its id and the nodes its `in` names, `ref("id")` each.
@@ -642,6 +681,101 @@ impl Compiler<'_, '_> {
     }
 
     /// An effect's `in`: the one picture it takes, a `<Draw>` or another effect of its layer.
+    /// A sound effect's tag kept as its `effect`, each attribute it is written with checked against what its kind
+    /// takes (`crate::sound_effects`), and its place: inside an `<Audio>` or a `<Video>`.
+    fn sound_effect(&mut self, el: &JSXElement, tag: &str, id: &str, props: &mut Props) {
+        let Some(k) = crate::sound_effects::kind(tag) else {
+            return;
+        };
+        if !self.in_sound {
+            self.error(
+                "node-stage",
+                &format!("<{tag}> `{id}` is a sound effect: it changes a sound, so it is held by an <Audio> or a <Video>"),
+                el.opening_element.span,
+                Some(id),
+                None,
+                Some(format!("put it inside the <Audio> or <Video> whose sound it changes: <Audio src=…><{tag} /></Audio>")),
+            );
+        }
+        props.insert("effect", Param::Fixed(Value::Str(k.tag.to_owned())));
+        for a in &el.opening_element.attributes {
+            let JSXAttributeItem::Attribute(a) = a else {
+                continue;
+            };
+            let name = attr_name(a);
+            if name == "id" {
+                continue;
+            }
+            let choice = k.choice.filter(|c| c.id == name);
+            let Some(p) = k.params.iter().find(|p| p.id == name) else {
+                if let Some(c) = choice {
+                    if let Some(Param::Fixed(Value::Str(v))) = props.get(c.id)
+                        && !c.values.contains(&v.as_str())
+                    {
+                        let v = v.clone();
+                        self.error(
+                            "out-of-range",
+                            &format!(
+                                "<{tag}> `{}` is one of {}; not \"{v}\"",
+                                c.id,
+                                c.values.join(", ")
+                            ),
+                            a.span,
+                            Some(id),
+                            Some(c.id),
+                            closest(&v, c.values).map(|n| format!("did you mean \"{n}\"?")),
+                        );
+                    }
+                } else {
+                    let names: Vec<&str> = k
+                        .params
+                        .iter()
+                        .map(|p| p.id)
+                        .chain(k.choice.map(|c| c.id))
+                        .collect();
+                    self.error(
+                        "unknown-prop",
+                        &format!("<{tag}> takes {}; not `{name}`", names.join(", ")),
+                        a.span,
+                        Some(id),
+                        Some(&name),
+                        closest(&name, &names).map(|n| format!("did you mean `{n}`?")),
+                    );
+                }
+                continue;
+            };
+            if !p.keys && !matches!(props.get(p.id), Some(Param::Fixed(_)) | None) {
+                self.error(
+                    "not-keyable",
+                    &format!(
+                        "<{tag}> `{}` holds one value for the whole sound; it takes no keyframes",
+                        p.id
+                    ),
+                    a.span,
+                    Some(id),
+                    Some(p.id),
+                    Some(format!("{}={{{}}}", p.id, p.default_value)),
+                );
+            }
+            if let Some(Param::Fixed(Value::Num(v))) = props.get(p.id)
+                && !(p.min_value..=p.max_value).contains(v)
+            {
+                let v = *v;
+                self.error(
+                    "out-of-range",
+                    &format!(
+                        "<{tag}> `{}` is from {} to {} {}; not {v}",
+                        p.id, p.min_value, p.max_value, p.units
+                    ),
+                    a.span,
+                    Some(id),
+                    Some(p.id),
+                    None,
+                );
+            }
+        }
+    }
+
     fn effect_in(&mut self, el: &JSXElement, tag: &str, id: &str) {
         let Some(layer) = self.layer.clone() else {
             self.error(
@@ -1985,6 +2119,11 @@ pub enum Value {
     },
     Marks(Arc<Vec<(String, String)>>),
     Pixels(f64),
+    /// a spring by its stiffness and damping ratio (`followSpring={{ bounce: 0.2, duration: 0.6 }}`)
+    Spring {
+        k: f64,
+        z: f64,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -3809,6 +3948,8 @@ pub enum Type {
     Seed,
     /// how a scheme spreads from its seed, one of `eval::tokens::VARIANTS`
     Variant,
+    /// a spring, as a key's `spring` writes it: `{ bounce, duration }`, `{ stiffness, damping }` or a spring token
+    Spring,
 }
 
 #[derive(Clone, Copy)]
@@ -4111,6 +4252,7 @@ const VIDEO: &[Spec] = &[
     p("pitch", Type::Pitch, false, None),
     // its own sound's level and fades, as an `<Audio>`'s (sounds.rs reads them on any element it hears)
     p("volume", Type::Number, true, Some((0.0, 10.0))),
+    p("duckedFrom", Type::Number, true, Some((0.0, 10.0))),
     p("fadeIn", Type::Number, false, Some((0.0, 1e4))),
     p("fadeOut", Type::Number, false, Some((0.0, 1e4))),
     // the track composition's track it is on: what a real-time preview holds while it is not decoded yet
@@ -4221,6 +4363,11 @@ const COMP: &[Spec] = &[
     p("variant", Type::Variant, false, None),
     // "tracks": an editing composition whose clips sit on `<Track>`s (timeline.md, two kinds of composition)
     p("timeline", Type::String, false, None),
+    // its sound's master (media.md#loudness): the integrated loudness it was brought to (LUFS), the gain that took it
+    // there (dB, written by normalize_loudness), and the true-peak ceiling its limiter holds (dBTP)
+    p("loudness", Type::Number, false, Some((-70.0, 0.0))),
+    p("loudnessGain", Type::Number, false, Some((-60.0, 20.0))),
+    p("truePeak", Type::Number, false, Some((-20.0, 0.0))),
 ];
 /// a track of a track composition: a folder of clips with the track's switches, and nothing drawn or timed of its own
 /// (timeline.md, state); `sync` says whether a ripple moves it, for the operations only
@@ -4336,6 +4483,10 @@ const CAMERA: &[Spec] = &[
     // the distance in focus, px from the eye along the view axis (After Effects' Focus Distance; default `lens`)
     p("focusDistance", Type::Number, true, Some((0.0, 1e7))),
     p("focusOn", Type::Reference, false, None),
+    // the layer its eye follows, through `followSpring`; its own x, y, z are then an offset from that layer's centre
+    // (docs/decisions/camera.md §4c)
+    p("follow", Type::Reference, false, None),
+    p("followSpring", Type::Spring, false, None),
     // motion blur for everything it sees: how long the shutter is open, in degrees of a frame (180: half a frame)
     p("shutter", Type::Number, false, Some((0.0, 720.0))),
 ];
@@ -4433,6 +4584,9 @@ const SHADOW: &[Spec] = &[
 const AUDIO: &[Spec] = &[
     p("src", Type::String, false, None),
     p("volume", Type::Number, true, Some((0.0, 10.0))),
+    // its volume before duck_music laid a dip over it (ops/registry/duck.ts): kept so ducking again starts from it
+    // and taking the dip away puts it back; nothing plays it
+    p("duckedFrom", Type::Number, true, Some((0.0, 10.0))),
     p("start", Type::Number, false, None),
     p("offset", Type::Number, false, Some((0.0, 1e6))),
     p("fadeIn", Type::Number, false, Some((0.0, 1e4))),
@@ -4465,6 +4619,23 @@ pub fn node_attributes(tag: &str) -> String {
     let Some(kind) = tag_kind(tag) else {
         return "null".into();
     };
+    // a sound effect: its own values, each in its own range, with its unit and default
+    if let Some(k) = crate::sound_effects::kind(tag).filter(|_| kind == Kind::SoundEffect) {
+        let mut params = serde_json::Map::new();
+        for p in k.params {
+            params.insert(
+                p.id.to_owned(),
+                serde_json::json!({"type": "number", "keyable": p.keys, "range": [p.min_value, p.max_value], "unit": p.units, "default": p.default_value}),
+            );
+        }
+        if let Some(c) = k.choice {
+            params.insert(
+                c.id.into(),
+                serde_json::json!({"type": "string", "keyable": false, "choices": c.values}),
+            );
+        }
+        return serde_json::Value::Object(params).to_string();
+    }
     let mut params = serde_json::Map::new();
     for spec in specs(Some(kind)) {
         let mut property = serde_json::json!({"type":spec.ty,"keyable":spec.keys});
@@ -4507,6 +4678,7 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Solver) => SOLVER,
         Some(Kind::Instances) => INSTANCES,
         Some(Kind::Shadow) => SHADOW,
+        Some(Kind::SoundEffect) => sound_effect_specs(),
     };
     // Trim has its own start, end and offset. All path makers share the same paint.
     let (draw, ops): (&[Spec], &[Spec]) = match kind {
@@ -4612,6 +4784,42 @@ fn tag_kind(tag: &str) -> Option<Kind> {
     TAGS.iter()
         .find(|(name, _)| *name == tag)
         .map(|(_, kind)| *kind)
+        .or_else(|| {
+            crate::sound_effects::kind(tag)
+                .filter(|k| k.tag == tag)
+                .map(|_| Kind::SoundEffect)
+        })
+}
+
+/// What a sound effect takes, as the format reads it: every value of every kind, each in the widest range any kind
+/// gives it, and an `<Eq>`'s `shape`. Which of them one effect takes, and its own range, are checked where its tag is
+/// known (`Compiler::sound_effect`); the engine keeps each value in its kind's range.
+fn sound_effect_specs() -> &'static [Spec] {
+    static SPECS: std::sync::LazyLock<Vec<Spec>> = std::sync::LazyLock::new(|| {
+        let mut all: Vec<Spec> = vec![];
+        for p in crate::sound_effects::KINDS.iter().flat_map(|k| k.params) {
+            match all.iter_mut().find(|s| s.name == p.id) {
+                Some(s) => {
+                    let (lo, hi) = s.range.unwrap_or((p.min_value, p.max_value));
+                    s.range = Some((lo.min(p.min_value), hi.max(p.max_value)));
+                    s.keys |= p.keys;
+                }
+                None => all.push(self::p(
+                    p.id,
+                    Type::Number,
+                    p.keys,
+                    Some((p.min_value, p.max_value)),
+                )),
+            }
+        }
+        for c in crate::sound_effects::KINDS.iter().filter_map(|k| k.choice) {
+            if !all.iter().any(|s| s.name == c.id) {
+                all.push(self::p(c.id, Type::String, false, None));
+            }
+        }
+        all
+    });
+    &SPECS
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -4845,6 +5053,7 @@ fn compile_file(
         scope: vec![],
         in_component: false,
         shader_root: false,
+        in_sound: false,
         filter_instance: false,
         locals: vec![],
         controls: HashMap::new(),
@@ -5023,6 +5232,8 @@ struct Compiler<'s, 'r> {
     shader_root: bool,
     /// reading the attributes of a shader file's instance, which takes `in` as an effect does
     filter_instance: bool,
+    /// reading what an `<Audio>` or a `<Video>` holds: its sound's effects, and nothing else
+    in_sound: bool,
     /// an expression's own `const` names, innermost last, each as what it computes
     locals: Vec<(String, Expr)>,
     /// the keyframes under the expression being compiled (`{ keys, expr: (value, t) => … }`): `value`, and what
@@ -5816,6 +6027,10 @@ impl Compiler<'_, '_> {
             Some(Param::Fixed(Value::Str(s))) => Some(s.as_str()),
             _ => None,
         };
+        let opt = |k: &str| match props.get(k) {
+            Some(Param::Fixed(Value::Num(v))) => Some(*v),
+            _ => None,
+        };
         let scheme = Scheme::named(word("seed"), word("variant")).unwrap_or_default();
         let theme = word("theme").and_then(Theme::named).unwrap_or_default();
         self.top = id.clone().unwrap_or_else(|| "composition".into());
@@ -5863,16 +6078,22 @@ impl Compiler<'_, '_> {
             }),
             scheme,
             theme,
+            master: crate::sounds::Master {
+                loudness: opt("loudness"),
+                gain: opt("loudnessGain"),
+                true_peak: opt("truePeak"),
+            },
             nodes,
             instance_inputs: std::mem::take(&mut self.instance_inputs),
             nested: std::mem::take(&mut self.nested),
             paths: PathCache::default(),
+            viewpoint: None,
         })
     }
 
     /// A focus target must be reachable by `within` from this camera. Check the qualified
     /// ids after component expansion, then include the reference in cycle detection.
-    fn check_focus(&mut self, c: &Node, id: &str, siblings: &[Node]) {
+    fn check_focus(&mut self, c: &Node, id: &str, siblings: &[Node], param: &'static str) {
         fn reachable(nodes: &[Node], id: &str) -> bool {
             nodes
                 .iter()
@@ -5880,7 +6101,7 @@ impl Compiler<'_, '_> {
         }
         let span = self
             .reference_spans
-            .get(&format!("{}/focusOn", c.id))
+            .get(&format!("{}/{param}", c.id))
             .copied()
             .unwrap_or_default();
         if !reachable(siblings, id) {
@@ -5889,14 +6110,25 @@ impl Compiler<'_, '_> {
                 &format!("no element named \"{id}\" in this camera's container"),
                 span,
                 Some(&c.id),
-                Some("focusOn"),
+                Some(param),
+                None,
+            );
+            return;
+        }
+        if param == "follow" && id == c.id {
+            self.error(
+                "measure-cycle",
+                &format!("Camera \"{id}\" cannot follow itself"),
+                span,
+                Some(&c.id),
+                Some(param),
                 None,
             );
             return;
         }
         self.measures.push(Measured {
             el: c.id.clone(),
-            param: "focusOn",
+            param,
             id: Arc::from(id),
             depth: false,
             layout: false,
@@ -5930,7 +6162,8 @@ impl Compiler<'_, '_> {
             .map(|n| n.id.as_str())
             .collect();
         // Measures of camera pose depend only on these parameters. Explicit focusOn references also form edges.
-        const POSE: [&str; 9] = [
+        const POSE: [&str; 10] = [
+            "follow",
             "motionProgress",
             "x",
             "y",
@@ -6058,8 +6291,10 @@ impl Compiler<'_, '_> {
             self.settle(&mut n.children, width);
         }
         for c in nodes.iter().filter(|n| n.kind == Kind::Camera) {
-            if let Some(Param::Fixed(Value::Str(id))) = c.props.get("focusOn") {
-                self.check_focus(c, id, nodes);
+            for param in ["focusOn", "follow"] {
+                if let Some(Param::Fixed(Value::Str(id))) = c.props.get(param) {
+                    self.check_focus(c, id, nodes, param);
+                }
             }
         }
         self.bind_siblings(nodes);
@@ -6217,10 +6452,11 @@ impl Compiler<'_, '_> {
             Some(Param::Fixed(Value::Num(v))) => Some(*v),
             _ => None,
         };
-        // each clip's frames, from its start to its end (its container's when it has no duration)
+        // each clip's frames, from its start to its end (its container's when it has no duration), read where its time is
         let times: Vec<(i64, i64)> = clips
             .iter()
             .map(|(_, n)| {
+                let n = clock(n);
                 let start = fixed(n, "start").unwrap_or(0.0);
                 let stop = fixed(n, "duration").map_or(end, |d| shifted(start, d, self.rate.fps()));
                 (frame(start), frame(stop))
@@ -6409,6 +6645,9 @@ impl Compiler<'_, '_> {
         if kind == Kind::Html {
             self.page_check(el, &id);
         }
+        if kind == Kind::SoundEffect {
+            self.sound_effect(el, &tag, &id, &mut props);
+        }
         if is_effect(kind, el) {
             self.effect_in(el, &tag, &id);
         }
@@ -6567,6 +6806,44 @@ impl Compiler<'_, '_> {
                 }
             }
             children
+        } else if matches!(kind, Kind::Audio | Kind::Video) {
+            // a sound's effects, in the order they run
+            let outer = std::mem::replace(&mut self.in_sound, true);
+            let held = self.children(el, &id);
+            self.in_sound = outer;
+            // worked out for the whole file before anything runs on it, so nothing comes before it
+            for ch in held.iter().skip(1).filter(|c| {
+                matches!(c.props.get("effect"), Some(Param::Fixed(Value::Str(e))) if e == crate::sound_effects::OFFLINE)
+            }) {
+                self.error(
+                    "node-order",
+                    &format!(
+                        "<{}> `{}` works on the whole file before the sound's other effects run: it comes first in `{id}`",
+                        crate::sound_effects::OFFLINE,
+                        ch.id
+                    ),
+                    el.opening_element.span,
+                    Some(&ch.id),
+                    None,
+                    Some(format!("move <{}> to be the first thing inside `{id}`", crate::sound_effects::OFFLINE)),
+                );
+            }
+            for ch in held.iter().filter(|c| c.kind != Kind::SoundEffect) {
+                self.error(
+                    "node-type",
+                    &format!(
+                        "<{tag}> `{id}` holds only its sound's effects; `{}` is not one",
+                        ch.id
+                    ),
+                    el.opening_element.span,
+                    Some(&id),
+                    None,
+                    Some("put it beside this layer, in the composition".into()),
+                );
+            }
+            held.into_iter()
+                .filter(|c| c.kind == Kind::SoundEffect)
+                .collect()
         } else {
             if el
                 .children
@@ -7352,6 +7629,43 @@ impl Compiler<'_, '_> {
                 None,
             );
         }
+        if kind == Some(Kind::Camera) && props.contains_key("follow") {
+            for (other, why) in [
+                (
+                    "parent",
+                    "a Camera that follows a layer is carried by it already; remove parent, or follow the layer parent named",
+                ),
+                (
+                    "orient",
+                    "a Camera that follows a layer cannot also turn along its own path; remove orient, or aim it with target",
+                ),
+            ] {
+                if props.contains_key(other) {
+                    self.error(
+                        "camera-follow-conflict",
+                        why,
+                        e.opening_element.span,
+                        id.as_deref(),
+                        Some("follow"),
+                        None,
+                    );
+                }
+            }
+        }
+        if kind == Some(Kind::Camera)
+            && props.contains_key("followSpring")
+            && !props.contains_key("follow")
+        {
+            let mut d = self.diag(
+                Severity::Warning,
+                "follow-spring-unused",
+                "followSpring springs only a Camera that follows a layer: add follow={ref(\"id\")}, or remove it".into(),
+                e.opening_element.span,
+            );
+            d.element = id.clone();
+            d.param = Some("followSpring".into());
+            self.out.diagnostics.push(d);
+        }
         if kind == Some(Kind::Camera)
             && props.contains_key("orient")
             && props.contains_key("target")
@@ -7425,7 +7739,7 @@ impl Compiler<'_, '_> {
         }
         // where a reference to a sibling is written, for what `settle` finds wrong with it
         self.check_motion(&props, e.opening_element.span, id.as_deref());
-        for name in ["parent", "focusOn", "motionPath"] {
+        for name in ["parent", "focusOn", "follow", "motionPath"] {
             if let Some(Param::Fixed(Value::Str(_))) = props.get(name) {
                 let span = e.opening_element.attributes.iter().find_map(|a| match a {
                     JSXAttributeItem::Attribute(a) if attr_name(a) == name => Some(a.span),
@@ -7587,6 +7901,20 @@ impl Compiler<'_, '_> {
                 self.error("bad-color", &format!("`{v}` is not a colour"), span, Some(el), Some(spec.name), Some("a CSS colour: #b0bff4, rgb(176 191 244), oklch(…), or a name such as white".into()));
                 None
             }
+            Type::Spring => match Ease::token(v) {
+                Some(Ease::Spring { k, z }) => Some(Param::Fixed(Value::Spring { k, z })),
+                _ => {
+                    self.error(
+                        "unknown-ease",
+                        &format!("there is no spring token \"{v}\""),
+                        span,
+                        Some(el),
+                        Some(spec.name),
+                        Some("{ bounce: 0.2, duration: 0.6 } or \"{md.sys.motion.spring.expressive.spatial.default}\"".into()),
+                    );
+                    None
+                }
+            },
             Type::Curve => match Ease::token(v).or_else(|| Ease::named(v)) {
                 Some(Ease::Linear | Ease::Curve(_) | Ease::CubicBezier(_)) => {
                     Some(Param::Fixed(Value::Str(v.to_owned())))
@@ -7852,6 +8180,12 @@ impl Compiler<'_, '_> {
         }
         if spec.ty == Type::Transition {
             return self.transition(x, spec, el, path);
+        }
+        if spec.ty == Type::Spring {
+            return match self.spring(unparen(x), el, spec, path)? {
+                Ease::Spring { k, z } => Some(Param::Fixed(Value::Spring { k, z })),
+                _ => None,
+            };
         }
         if let Expression::CallExpression(call) = x
             && let Some((id, attr)) = controls::read(call)
@@ -10747,6 +11081,7 @@ fn type_name(t: Type) -> &'static str {
         Type::Theme => "theme",
         Type::Seed => "seed colour",
         Type::Variant => "scheme variant",
+        Type::Spring => "a spring { bounce, duration }",
     }
 }
 
@@ -11020,7 +11355,8 @@ impl Comp {
             measure,
         };
         let _drawing = Drawing::enter(&cx);
-        contents(&self.nodes, at, false, &cx, &mut items);
+        let view = self.viewpoint.map(|v| v.cam(at.size));
+        contents(&self.nodes, at, false, &cx, &mut items, view);
         Frame {
             width: self.width,
             height: self.height,
@@ -11828,7 +12164,7 @@ impl Node {
             // Settle resolves references among the qualified ids of this instance.
             Param::Fixed(Value::Str(id))
                 if (matches!(k, "parent" | "motionPath")
-                    || (self.kind == Kind::Camera && k == "focusOn"))
+                    || (self.kind == Kind::Camera && matches!(k, "focusOn" | "follow")))
                     && !id.is_empty() =>
             {
                 Param::Fixed(Value::Str(format!("{prefix}/{id}")))
@@ -11961,7 +12297,8 @@ impl Node {
                     let v = match v {
                         Param::Fixed(Value::Str(id))
                             if (*k == "motionPath"
-                                || (self.kind == Kind::Camera && *k == "focusOn"))
+                                || (self.kind == Kind::Camera
+                                    && matches!(*k, "focusOn" | "follow")))
                                 && own.contains(id) =>
                         {
                             Param::Fixed(Value::Str(format!("{id}-{n}")))
@@ -12124,6 +12461,7 @@ impl Node {
             Kind::Camera
                 | Kind::Null
                 | Kind::Audio
+                | Kind::SoundEffect
                 | Kind::Grade
                 | Kind::Blur
                 | Kind::Glow
@@ -13685,6 +14023,7 @@ impl Node {
                 Kind::Camera
                     | Kind::Null
                     | Kind::Audio
+                    | Kind::SoundEffect
                     | Kind::Grade
                     | Kind::Blur
                     | Kind::Glow
@@ -14021,6 +14360,7 @@ impl Node {
             Kind::Camera
             | Kind::Null
             | Kind::Audio
+            | Kind::SoundEffect
             | Kind::Grade
             | Kind::Blur
             | Kind::Glow
@@ -14112,7 +14452,7 @@ impl Node {
                         exposure: None,
                         ..t
                     };
-                    contents(std::slice::from_ref(ch), at, false, cx, items);
+                    contents(std::slice::from_ref(ch), at, false, cx, items, None);
                 }
                 if child_clip {
                     items.push(Item::Pop);
@@ -14196,7 +14536,7 @@ impl Node {
                     depth: through.and(local.depth),
                     ..t
                 };
-                contents(&self.children, inner, mask.is_some(), cx, items);
+                contents(&self.children, inner, mask.is_some(), cx, items, None);
                 items.push(Item::Pop);
             }
             Kind::Instances => {
@@ -14775,34 +15115,48 @@ mod wind {
     }
 }
 
-/// A container's elements at its own time: seen through its last camera, ordered by depth, the first one the mask
-/// when it is masked.
-fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut Vec<Item>) {
+/// A container's elements at its own time: seen through its last camera (or the Studio's viewpoint, `view`, for the
+/// composition itself), ordered by depth, the first one the mask when it is masked.
+fn contents(
+    children: &[Node],
+    mut inner: At,
+    masked: bool,
+    cx: &Cx,
+    items: &mut Vec<Item>,
+    view: Option<Cam>,
+) {
     let _scope = Scope::enter(children, inner);
+    // a viewpoint sees the whole space in perspective, at every time, with no blur of its own
+    if view.is_some() {
+        inner.cam = view;
+        inner.exposure = None;
+    }
     // the last camera in it sees its children: with perspective each is placed where its depth projects;
     // flat, the whole group is moved, turned and zoomed about the frame's centre
-    let flat = filming(children, inner).and_then(|c| {
-        let cam = camera(c, children, inner);
-        // Sample the same camera even at a cut.
-        inner.exposure = (cam.shutter > 0. && inner.fps > 0.).then(|| {
-            let seconds = cam.shutter / 360. / inner.fps;
-            let before = camera(
-                c,
-                children,
-                At {
-                    t: inner.t - seconds,
-                    ..inner
-                },
-            );
-            cam.exposure(before, seconds)
+    let flat = filming(children, inner)
+        .filter(|_| view.is_none())
+        .and_then(|c| {
+            let cam = camera(c, children, inner);
+            // Sample the same camera even at a cut.
+            inner.exposure = (cam.shutter > 0. && inner.fps > 0.).then(|| {
+                let seconds = cam.shutter / 360. / inner.fps;
+                let before = camera(
+                    c,
+                    children,
+                    At {
+                        t: inner.t - seconds,
+                        ..inner
+                    },
+                );
+                cam.exposure(before, seconds)
+            });
+            if cam.lens > 0.0 {
+                inner.cam = Some(cam);
+                None
+            } else {
+                Some(cam)
+            }
         });
-        if cam.lens > 0.0 {
-            inner.cam = Some(cam);
-            None
-        } else {
-            Some(cam)
-        }
-    });
     // the outermost container drawn is the composition: its camera is the one a hit says points in
     SURFACES.with(|s| {
         if let Some(s) = s.borrow_mut().as_mut() {
@@ -14834,7 +15188,8 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
     let mut keys: Vec<(u8, i64, usize, usize)> = vec![];
     let mut any = false;
     for (n, c) in children.iter().enumerate() {
-        if !c.drawn(inner) {
+        // what is kept on the frame is the camera's: a viewpoint leaves it out
+        if !c.drawn(inner) || (view.is_some() && c.fixed()) {
             continue;
         }
         let inner = c.view(inner, flat);
@@ -15338,6 +15693,8 @@ fn eye_at(c: &Node, t: At) -> [f64; 3] {
 
 fn pose(c: &Node, siblings: &[Node], t: At) -> ([f64; 3], [[f64; 3]; 3]) {
     let eye = eye_at(c, t);
+    // a camera that follows a layer: its own x, y, z are an offset from where the spring has carried it
+    let eye = follow::eye(c, siblings, t, eye).unwrap_or(eye);
     let target = match c.props.get("target") {
         Some(Param::Path(m)) => Some(sample_path(&m.keys, t.t)),
         _ => None,
@@ -20995,6 +21352,49 @@ export default (
         let out = compile(&swapped);
         assert_eq!(codes(&swapped), [("track/order", "a".to_string())]);
         assert_eq!(out.fixed.as_deref(), Some(TRACKS));
+    }
+
+    #[test]
+    fn a_wrapped_clip_is_on_its_track_for_the_time_inside_it() {
+        // a nested composition put on a track: groups with no time of their own around the clock that has one
+        let wrapped = |a: &str, b: &str| {
+            format!(
+                r##"export default (
+  <Composition id="c" timeline="tracks" width={{100}} height={{100}} duration={{4}}>
+    <Track id="main">
+      <Rect id="ground" w={{100}} h={{100}} fill="#000" />
+    </Track>
+    <Track id="over">
+      <Group id="nest" x={{50}} y={{50}}>
+        <Group id="fit" x={{-50}} y={{-50}}>
+          <Group id="clock" {a}>
+            <Rect id="r" w={{10}} h={{10}} fill="#f00" />
+          </Group>
+        </Group>
+      </Group>
+      <Group id="nest-2" x={{50}} y={{50}}>
+        <Group id="fit" x={{-50}} y={{-50}}>
+          <Group id="clock" {b}>
+            <Rect id="r" w={{10}} h={{10}} fill="#0f0" />
+          </Group>
+        </Group>
+      </Group>
+    </Track>
+  </Composition>
+);"##
+            )
+        };
+        let codes = |src: &str| {
+            compile(src)
+                .diagnostics
+                .iter()
+                .map(|d| (d.code, d.element.clone().unwrap_or_default()))
+                .collect::<Vec<_>>()
+        };
+        let apart = wrapped("start={0.5} duration={1}", "start={2} duration={1}");
+        assert!(codes(&apart).is_empty(), "{:?}", codes(&apart));
+        let over = wrapped("start={0.5} duration={2}", "start={2} duration={1}");
+        assert_eq!(codes(&over), [("track/overlap", "nest-2".to_string())]);
     }
 
     #[test]

@@ -142,8 +142,9 @@ Decided 2026-12-19: the desktop keeps whole frames again, inside the engine, in 
 RAM preview and disk cache do, so a layer composition too heavy to draw at the film's rate plays at it the second time.
 The memory tier is in: the native stage draws every frame through the engine's frame cache, keyed as the web's baked
 frames are, charged to the preview's memory ledger and given back first when clips need the room
-([media §3](media.md#frame-cache), #2094). The disk tier (MOG2 files in `out/baked/engine/`, as the web keeps them) is
-#2095. The web version's engine preview keeps its own bake of the frames it cannot draw in time
+([media §3](media.md#frame-cache), #2094). So is the disk tier: the frames it keeps are written as MOG2 to
+`out/baked/engine/`, where the web keeps its own, within the same budget, and read back ahead of the frames played
+next (#2095). The web version's engine preview keeps its own bake of the frames it cannot draw in time
 (`runtime/engine-bake.ts`, `ops/engine-baked.ts`, [web §7](web.md#baked-frames)).
 
 ## 9. No effects to sync state
