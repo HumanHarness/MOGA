@@ -241,7 +241,7 @@ features:
     panel: timeline
     en: { title: 'Layers and tracks', what: 'Search the layers, rename them, add one.' }
     zh: { title: '图层和轨道', what: '搜索图层、重命名、新建。' }
-    controls: [timeline-search, timeline-rename-*, timeline-add]
+    controls: [timeline-search, timeline-name-*, timeline-rename-*, timeline-add]
   - id: timeline-time
     panel: timeline
     en: { title: 'Move through time', what: 'Drag on the ruler to scrub, with snapping.' }

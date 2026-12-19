@@ -8,8 +8,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describedRef, descriptionOf } from './descriptions.ts';
 import { colourAt, givenOf, idOf } from './media-ids.ts';
-import { probeMedia, samplesOf, soundClip, stillOf, stripOf } from './media-read.ts';
-import { checkMediaInfo, encodePeaks, mediaTypeOf, PEAKS, type MediaInfo } from './media-meta.ts';
+import { probeMedia, soundClip, stillOf, stripOf } from './media-read.ts';
+import { streamPyramid, summary } from './peaks.ts';
+import { checkMediaInfo, mediaTypeOf, PEAKS, type MediaInfo } from './media-meta.ts';
 import { isMediaName, type ManifestItem } from './package-format.ts';
 import type { Project } from './project.ts';
 
@@ -39,24 +40,11 @@ export async function measureMedia(file: string): Promise<MediaInfo> {
   return out;
 }
 
-/** A sound's waveform: PEAKS min/max pairs across it, from its samples mixed to one channel at 8 kHz. */
+/** A sound's waveform: PEAKS min/max pairs across it, from its pyramid of peaks (ops/waveform.ts), read as the sound is
+ * decoded so a long recording takes no more memory than a short one. */
 export async function peaksOf(file: string): Promise<string | undefined> {
-  const pcm = await samplesOf(file, { rate: 8000, channels: 1 }).catch(() => undefined);
-  if (!pcm?.length) return undefined;
-  const n = Math.min(PEAKS, pcm.length);
-  const pairs: [number, number][] = [];
-  for (let k = 0; k < n; k++) {
-    const [from, to] = [Math.floor((k * pcm.length) / n), Math.floor(((k + 1) * pcm.length) / n)];
-    let lo = 0,
-      hi = 0;
-    for (let j = from; j < to; j++) {
-      const v = pcm[j] / 32768;
-      if (v < lo) lo = v;
-      if (v > hi) hi = v;
-    }
-    pairs.push([lo, hi]);
-  }
-  return encodePeaks(pairs);
+  const p = await streamPyramid(file).catch(() => undefined);
+  return p?.levels[0]?.min.length ? summary(p, PEAKS) : undefined;
 }
 
 export type MediaPreviews = {

@@ -575,7 +575,7 @@
         "title": "图层和轨道",
         "what": "搜索图层、重命名、新建。"
       },
-      "controls": ["timeline-search", "timeline-rename-*", "timeline-add"]
+      "controls": ["timeline-search", "timeline-name-*", "timeline-rename-*", "timeline-add"]
     },
     {
       "id": "timeline-time",
@@ -15561,8 +15561,8 @@
     {
       "id": "timeline-*-*",
       "panel": "timeline",
-      "kind": "Press",
-      "file": "studio/features/timeline-keys.tsx"
+      "kind": "View",
+      "file": "studio/features/timeline-grip.tsx"
     },
     {
       "id": "timeline-*-col-*",
@@ -15593,6 +15593,18 @@
     },
     {
       "id": "timeline-clip-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-panel.tsx"
+    },
+    {
+      "id": "timeline-clip-body-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-panel.tsx"
+    },
+    {
+      "id": "timeline-clip-head-*",
       "panel": "timeline",
       "kind": "View",
       "file": "studio/features/timeline-panel.tsx"
@@ -15852,7 +15864,18 @@
       "id": "timeline-name-*",
       "panel": "timeline",
       "kind": "Press",
-      "file": "studio/features/timeline-panel.tsx"
+      "label": {
+        "en": "Rename",
+        "zh": "重命名"
+      },
+      "file": "studio/features/timeline-panel.tsx",
+      "features": ["timeline-layers"]
+    },
+    {
+      "id": "timeline-new-track-line",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-new-track-line.tsx"
     },
     {
       "id": "timeline-next-cut",
@@ -15890,6 +15913,12 @@
         "zh": "父级：%{name}"
       },
       "file": "studio/features/timeline-depth.tsx"
+    },
+    {
+      "id": "timeline-picture-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-clip-face.tsx"
     },
     {
       "id": "timeline-playhead",
@@ -16056,6 +16085,12 @@
       "file": "studio/features/timeline-clip-marks.tsx"
     },
     {
+      "id": "timeline-track-foot-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-track-height.tsx"
+    },
+    {
       "id": "timeline-track-number-*",
       "panel": "timeline",
       "kind": "View",
@@ -16084,6 +16119,18 @@
       "panel": "timeline",
       "kind": "View",
       "file": "studio/features/timeline-units.tsx"
+    },
+    {
+      "id": "timeline-wave-**",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-wave.tsx"
+    },
+    {
+      "id": "timeline-words-*",
+      "panel": "timeline",
+      "kind": "Text",
+      "file": "studio/features/timeline-clip-face.tsx"
     },
     {
       "id": "timeline-work-area",
