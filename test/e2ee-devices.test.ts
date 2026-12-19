@@ -174,6 +174,20 @@ test('a public link of a sealed project is refused, named by the open folder or 
   await assert.rejects(run(laptop, 'cloud_share', { id: cloud }), /end-to-end encrypted/);
 });
 
+test('named by its cloud id from another folder, a sealed project is refused too, and one nothing here can read is not shared', async () => {
+  // a plain project open, the sealed one named by id: its newest cloud save's moga.json says it is sealed
+  const plain = tmpProject();
+  await assert.rejects(run(plain, 'cloud_share', { id: cloud }), /end-to-end encrypted/);
+  // a cloud project with no save and no folder here: nothing says whether it is sealed, so no link
+  const made = await fetch(`${url}/v1/projects`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${tokens[0]}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Unread' }),
+  });
+  const id = ((await made.json()) as { id: string }).id;
+  await assert.rejects(run(plain, 'cloud_share', { id }), /cannot tell whether/);
+});
+
 test('the log holds no key, recovery key, session, plaintext or private folder', () => {
   const text = JSON.stringify(log);
   for (const s of [recovery, recovery.replace(/-/g, ''), note, ...tokens, ...Object.values(homes), laptop])

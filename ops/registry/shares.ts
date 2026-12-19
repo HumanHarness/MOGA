@@ -5,7 +5,27 @@ import { rpcOperation, type Operation } from '../operation.ts';
 import * as shares from '../cloud-share.ts';
 import { reportTo } from '../download.ts';
 import { projectE2ee } from '../seal.ts';
-import { bindingOf } from '../cloud.ts';
+import { fetchFile, projectInfo, type Manifest, type OwnCard } from '../cloud.ts';
+import { authed, call, token } from '../hub.ts';
+import { listProjects } from '../projects.ts';
+import { roomOf } from '../live-sync.ts';
+
+const SEALED = 'this project is end-to-end encrypted, so a public link could not show its media: turn that off first (e2ee_project { on: false })';
+
+/** Whether the cloud project `id` is end-to-end encrypted, by its moga.json (never sealed) as this computer can read it:
+ * a folder here that syncs with it, and its newest cloud save. Throws when neither can be read: a link is made only for
+ * a project known not to be sealed. */
+async function sealedInCloud(dir: string, id: string): Promise<boolean> {
+  const here = [dir, ...listProjects().flatMap((p) => (p.missing ? [] : [p.dir]))].filter((d) => roomOf(d) === id);
+  if (here.some((d) => projectE2ee(d))) return true;
+  const latest = ((await projectInfo(id)) as Partial<OwnCard>).latest;
+  const config = latest && (await call<Manifest>(`/v1/projects/${encodeURIComponent(id)}/snapshots/${latest}`, { headers: authed() })).files['moga.json'];
+  if (config) return !!(JSON.parse(new TextDecoder().decode(await fetchFile(id, 'moga.json', config, {}))) as { e2ee?: unknown }).e2ee;
+  if (here.length) return false;
+  throw new Error(
+    'cannot tell whether this cloud project is end-to-end encrypted: it has no cloud save and no folder here syncs with it. Open it here (cloud_open) or save it (cloud_save) first',
+  );
+}
 
 export const SHARE_OPERATIONS: Operation[] = [
   rpcOperation('cloud_share_info', {
@@ -21,11 +41,12 @@ export const SHARE_OPERATIONS: Operation[] = [
     fr: 'FR1',
     description:
       "Share this cloud project publicly, or change what its link shows: a read-only link (url) anyone opens in a browser without an account, showing the project as it is now (its live-synced room, else its newest cloud save), as a view link in Figma does. Its work always; chats, version history, documents and feedback only when named in include. Plus, Pro and Studio only (the trial too); an organization's project only when its policy allows (hub_org_share_policy). The token stays the same as options change; cloud_share_reset makes a new one. Save the project to the cloud first (cloud_save).",
-    run: (ctx, i) => {
-      // a link's visitors hold no key: an end-to-end encrypted project's media would not open (ops/seal.ts); named by
-      // its own cloud id (the start screen's cloud list) it is the same project
-      if ((!i.id || i.id === bindingOf(ctx.project.dir)?.project) && projectE2ee(ctx.project.dir))
-        throw new Error('this project is end-to-end encrypted, so a public link could not show its media: turn that off first (e2ee_project { on: false })');
+    run: async (ctx, i) => {
+      // a link's visitors hold no key: an end-to-end encrypted project's media would not open (ops/seal.ts); one named
+      // by its cloud id (the start screen's cloud list) is read wherever it is, whichever folder is open (signed out,
+      // share refuses first)
+      if (!i.id && projectE2ee(ctx.project.dir)) throw new Error(SEALED);
+      if (i.id && token() && (await sealedInCloud(ctx.project.dir, i.id))) throw new Error(SEALED);
       return shares.share(ctx.project.dir, { include: i.include, allow_copy: i.allow_copy, allow_download: i.allow_download, start: i.start, id: i.id });
     },
   }),
