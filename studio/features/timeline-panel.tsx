@@ -19,7 +19,6 @@ import { registerPanel } from '../panels';
 import { bind, here, onScope, scoped } from '../scope';
 import { playhead, refresh, selection, tell, timelineComposition } from '../store';
 import { IconButton, RowSwitch } from '../ui/button';
-import { TRIM } from '../ui/cursors';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import type { IconName } from '../ui/icons';
@@ -32,19 +31,15 @@ import { inContent } from '../ui/zoom';
 import { secondPress } from './double-press';
 import { toggleLayer } from './feedback';
 import {
-  cancelEdge,
   cancelMove,
   cancelSlip,
-  dropEdge,
   dropMove,
   dropSlip,
   edgeDraft,
-  holdEdge,
   holdMove,
   holdSlip,
   moveDraft,
   slipDraft,
-  type EdgeDrag,
   type MoveDrag,
   type MoveTo,
   type SlipDrag,
@@ -57,6 +52,9 @@ import { WorkAreaBand } from './timeline-range';
 import { drawnBox, laneBoxGesture } from './timeline-lane-box';
 import { opened, rows, type RowEdit } from './timeline-rows';
 import { ClipMarks, LANE, PickedClipName } from './timeline-clip-marks';
+import { laneHeight, TrackFoot } from './timeline-track-height';
+import { Grip } from './timeline-grip';
+import { pickedTrack, pickTrack } from './timeline-track-pick';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear, stopAtNeighbours } from './timeline-snap';
 import { sweptRows, type Slot } from './switch-sweep';
@@ -70,7 +68,8 @@ import { FolderStripes, LaneTrack, ROW_GAP } from './timeline-folder';
 import { laneDrop, laneDropProps } from './timeline-drop';
 import { NewTrackLine } from './timeline-new-track-line';
 import { rowsUnder } from './timeline-new-track';
-import { magneticOn, trackOfElement } from './timeline-gaps';
+import { magneticOn } from './timeline-gaps';
+import { layerName } from './labels';
 import { GapMark } from './timeline-gap-mark';
 import { DRAG_PX } from './param-looks';
 import { arrange, GroupHeader, GroupLane, type PanelRow } from './timeline-group';
@@ -79,6 +78,7 @@ import { TREE_STEP } from './timeline-tree';
 import { SourceSpans } from './timeline-source';
 import { HoldSpans } from './timeline-hold';
 import { ClipName, ClipStills } from './timeline-stills';
+import { ClipBody, faceOf } from './timeline-clip-face';
 import { lit } from './feedback-lit';
 import { TimelineFoot } from './timeline-foot';
 import { columnShown } from './timeline-columns';
@@ -86,8 +86,6 @@ import { lanesRoom, pps, scrollPx, scrollTimeBy, shownLength, timeLength, timeWh
 import { errorWords } from './error-words';
 
 export const TIMELINE = 'timeline';
-/** How wide the grip at each end of a clip is. */
-const GRIP = 6;
 /** A label colour's dot, picked from in place of a row's name. */
 const DOT = 14;
 
@@ -126,14 +124,15 @@ function TimelinePane() {
   const shown = (): PanelRow[] => {
     const q = query().trim().toLowerCase();
     // group layers' rows over their layers (timeline-group.tsx); a search lists the layers alone
-    return q ? (rows()?.rows ?? []).filter((r) => nameOf(r).toLowerCase().includes(q)) : arrange(rows());
+    // on a track composition the tracks stay and the clips that do not match are dimmed (§7.8)
+    return q && rows()?.layout !== 'tracks' ? (rows()?.rows ?? []).filter((r) => nameOf(r).toLowerCase().includes(q)) : arrange(rows());
   };
   // the rows top first as the headers lay them out, for a drag down a switch column
-  const slots = (): Slot[] => shown().flatMap((r) => [{ id: r.band ? null : r.id, h: LANE }, ...keyRowsOf(r).map(() => ({ id: null, h: KEY_ROW }))]);
+  const slots = (): Slot[] => shown().flatMap((r) => [{ id: r.band ? null : r.id, h: laneHeight(r) }, ...keyRowsOf(r).map(() => ({ id: null, h: KEY_ROW }))]);
   // the same rows as a box drawn over the lanes reads them, with each keyframe row's keyframes
   const lanes = (): LaneSlot[] =>
     shown().flatMap((r) => [
-      { h: LANE, row: r.id, clips: r.clips },
+      { h: laneHeight(r), row: r.id, clips: r.clips },
       ...keyRowsOf(r).map((k) => (typeof k === 'string' ? { h: KEY_ROW } : laneSlotOf(r, k, KEY_ROW))),
     ]);
   const per = () => 1 / pps();
@@ -142,12 +141,13 @@ function TimelinePane() {
     let y = 0;
     return shown().map((r) => {
       const top = y;
-      y += LANE + keyRowsOf(r).length * KEY_ROW;
-      return { id: r.id, top, bottom: y, locked: !!r.locked, layerLocked: !!r.layer?.locked, track: rows()?.layout === 'tracks' && !r.layer && !r.band };
+      const h = laneHeight(r);
+      y += h + keyRowsOf(r).length * KEY_ROW;
+      return { id: r.id, top, h, bottom: y, locked: !!r.locked, layerLocked: !!r.layer?.locked, track: rows()?.layout === 'tracks' && !r.layer && !r.band };
     });
   };
   // a clip dragged up or down onto a track, a row or a new track; the row under a point, for a drop (timeline-new-track.ts)
-  const { trackAt, rowAt } = rowsUnder(tops, LANE);
+  const { trackAt, rowAt } = rowsUnder(tops);
   // a moment the lanes' window shows
   const inView = (t: number) => t >= viewFrom() && t <= viewFrom() + shownLength();
   const wheel = (e: WheelEvent, at: number) => {
@@ -276,7 +276,7 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
   const w = here();
   const look = () => lookOfRow(r);
   // picked: its name on its label's container; under the pointer, paler; else no colour behind it
-  const picked = () => !track && selection()?.layer === r.id;
+  const picked = () => (track ? pickedTrack() === r.id : selection()?.layer === r.id);
   const write = (...[op, input]: RowEdit<'set_track' | 'set_layers' | 'edit_elements' | 'add_track' | 'delete_track' | 'move_track'>) => {
     const v = rows()?.version;
     return rpc(op, { composition: timelineComposition(), ...input, ...(v ? { base: v } : {}) }, w).then(
@@ -374,9 +374,9 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
   );
   return (
     <RightMenu items={menu}>
-      <View class="justify-center" style={{ height: LANE, paddingTop: ROW_GAP / 2, paddingBottom: ROW_GAP / 2 }} testID={`timeline-head-row-${r.id}`}>
+      <View class="justify-center" style={{ height: laneHeight(r), paddingTop: ROW_GAP / 2, paddingBottom: ROW_GAP / 2 }} testID={`timeline-head-row-${r.id}`}>
         <View
-          class={`flex-1 flex-row items-center gap-(--space-1) rounded-(--radius-sm) ${r.layer?.off || r.off ? 'opacity-60' : ''} ${picked() ? look().fill : track ? '' : look().hover}`}
+          class={`flex-1 flex-row items-center gap-(--space-1) rounded-(--radius-sm) ${r.layer?.off || r.off ? 'opacity-60' : ''} ${picked() ? (track ? 'bg-secondary-container' : look().fill) : track ? 'hover:bg-surface-container-high' : look().hover}`}
         >
           {states}
           {/* a composition in TSX: a step in for each element it is in (timeline-tree.ts); a group layer's members one step */}
@@ -419,6 +419,8 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
                   <Press
                     class="flex-1 flex-row"
                     onPress={(e?: { clickCount?: number }) => {
+                      // a track's name pressed once picks the track (§7.1)
+                      if (track) pickTrack(r.id);
                       if ((e?.clickCount ?? 1) > 0 && (secondPress(`timeline-name:${r.id}`) || (e?.clickCount ?? 0) >= 2)) startRename();
                     }}
                     testID={`timeline-name-${r.id}`}
@@ -481,6 +483,7 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
             <DepthSwitches row={r} />
           </If>
         </View>
+        <TrackFoot row={r} />
       </View>
     </RightMenu>
   );
@@ -509,7 +512,7 @@ function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => nu
     <RightMenu items={menu} onOpenChange={(open) => open && menuClip.set(pointed())}>
       <View
         class={`relative ${dim() ? 'opacity-50' : ''}`}
-        style={{ height: LANE, zIndex: lifted() ? 10 : 0 }}
+        style={{ height: laneHeight(props.row), zIndex: lifted() ? 10 : 0 }}
         {...props.box}
         testID={`timeline-row-${props.row.id}`}
       >
@@ -529,6 +532,7 @@ function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => nu
             per={props.per}
             trackAt={(dy) => props.trackAt(props.row.id, dy)}
             row={props.row.id}
+            lane={props.row.layer ? undefined : laneHeight(props.row)}
           />
         ))}
         {/* a track's clips' keyframes, closed: small diamonds along each one's foot */}
@@ -541,6 +545,12 @@ function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => nu
     </RightMenu>
   );
 }
+
+/** A clip a search on a track composition misses: its name does not hold what is typed (§7.8). */
+const missed = (c: RowClip) => {
+  const q = query().trim().toLowerCase();
+  return !!q && rows()?.layout === 'tracks' && !(c.name ?? layerName(c.element)).toLowerCase().includes(q);
+};
 
 /** The clip the pointer is over, for its lane's right-click menu. */
 const pointed = scoped<string | null>(null);
@@ -561,6 +571,8 @@ function Clip(props: {
   trackAt: (dy: number) => Pick<MoveTo, 'track' | 'dy' | 'newTrack' | 'line'>;
   /** The row (track) it is on. */
   row: string;
+  /** On a track: its lane's height (px), for its title strip and what shows under it (timeline-clip-face.tsx). */
+  lane?: number;
 }) {
   const c = props.clip;
   const w = here();
@@ -662,6 +674,7 @@ function Clip(props: {
     else if (shiftHeld) toggleLayer('', c.element);
     else {
       pickClip(c.element, !!props.filming);
+      pickedTrack.set(null);
       // a folder's bar pressed twice folds or opens it, as its chevron does
       if (props.folder && secondPress(`timeline-folder:${props.row}`)) toggleOpen(props.row, 'all', w);
     }
@@ -680,9 +693,36 @@ function Clip(props: {
   };
   const picked = () => selection()?.layer === c.element;
   const look = () => props.look;
+  // dimmed: an agent's change lights others, a search on a track composition misses it (§7.8), or it is hidden alone
+  const dimmed = () => (lit()?.elements.size && !lit()!.elements.has(c.element)) || missed(c) || c.off;
+  // on a track: a strip of its colour along its top with its name, and its stills, picture or words under it
+  const face = () => (props.lane === undefined ? null : faceOf(props.lane));
+  const fill = () => (picked() ? look().solid : pointed() === c.element || lit()?.elements.has(c.element) ? look().fill : look().fillSoft);
+  const name = () => (
+    <>
+      {/* a clip that starts left of the shown stretch keeps its icon and name at the lanes' left edge (timeline-view.ts) */}
+      <View style={{ width: Math.max(0, Math.min(scrollPx() - props.x(start()), props.x(end()) - props.x(start()) - LABEL_KEEP)) }} />
+      <ClipName clip={c} icon={props.icon} look={look()} picked={picked()} />
+      {/* its own sound turned off (set_layers muted): a crossed speaker at its right end */}
+      <If when={c.muted}>
+        <View class="pl-(--space-1)" accessibilityLabel={tr('timeline.clip_muted')} testID={`timeline-clip-muted-${c.element}`}>
+          <Icon name="volume-x" size={12} tone={picked() ? 'background' : look().onTone} />
+        </View>
+      </If>
+      {/* while slipped: how far its source moved, in seconds */}
+      <If when={slipped() !== null}>
+        <Text
+          class={`pl-(--space-1) text-(length:--type-label-small) leading-(--type-label-small-line) font-medium tabular-nums ${look().on}`}
+          testID={`timeline-slip-${c.element}`}
+        >
+          {tr('timeline.slip_by', { by: `${slipped()! > 0 ? '+' : ''}${slipped()!.toFixed(2)}` })}
+        </Text>
+      </If>
+    </>
+  );
   return (
     <View
-      class={`absolute flex-row items-center overflow-hidden rounded-(--radius-xs) px-(--space-2) ${picked() ? look().solid : pointed() === c.element || lit()?.elements.has(c.element) ? look().fill : look().fillSoft} ${lit()?.elements.size && !lit()!.elements.has(c.element) ? 'opacity-40' : ''}`}
+      class={`absolute overflow-hidden rounded-(--radius-xs) ${face() ? `flex-col ${look().fillSoft}` : `flex-row items-center px-(--space-2) ${fill()}`} ${dimmed() ? 'opacity-40' : ''}`}
       style={{
         top: ROW_GAP / 2,
         bottom: ROW_GAP / 2,
@@ -699,29 +739,32 @@ function Clip(props: {
       onResponderTerminate={terminate}
       testID={`timeline-clip-${c.element}`}
     >
-      {/* a video's stills along it, behind its icon and name; flat colour until they come (timeline-stills.tsx) */}
-      <ClipStills clip={c} x={props.x} start={start} end={end} />
-      {/* a clip that starts left of the shown stretch keeps its icon and name at the lanes' left edge (timeline-view.ts) */}
-      <View style={{ width: Math.max(0, Math.min(scrollPx() - props.x(start()), props.x(end()) - props.x(start()) - LABEL_KEEP)) }} />
-      <ClipName clip={c} icon={props.icon} look={look()} picked={picked()} />
+      <If
+        when={face()}
+        else={
+          <>
+            {/* a video's stills along it, behind its icon and name; flat colour until they come (timeline-stills.tsx) */}
+            <ClipStills clip={c} x={props.x} start={start} end={end} />
+            {name()}
+          </>
+        }
+      >
+        {(f) => (
+          <>
+            <View class={`flex-row items-center px-(--space-2) ${fill()}`} style={{ height: f().head }} testID={`timeline-clip-head-${c.element}`}>
+              {name()}
+            </View>
+            <If when={f().body > 0}>
+              <View class="relative flex-1 overflow-hidden" testID={`timeline-clip-body-${c.element}`}>
+                <ClipBody clip={c} x={props.x} start={start} end={end} height={f().body} look={look()} picked={picked()} />
+              </View>
+            </If>
+          </>
+        )}
+      </If>
       <CameraShade clip={c} filming={props.filming} x={props.x} />
       <HoldSpans clip={c} x={props.x} look={look()} picked={picked()} />
       <If when={props.folder}>{(f) => <FolderStripes folder={f()} x={props.x} from={c.start} />}</If>
-      {/* its own sound turned off (set_layers muted): a crossed speaker at its right end */}
-      <If when={c.muted}>
-        <View class="pl-(--space-1)" accessibilityLabel={tr('timeline.clip_muted')} testID={`timeline-clip-muted-${c.element}`}>
-          <Icon name="volume-x" size={12} tone={look().onTone} />
-        </View>
-      </If>
-      {/* while slipped: how far its source moved, in seconds */}
-      <If when={slipped() !== null}>
-        <Text
-          class={`pl-(--space-1) text-(length:--type-label-small) leading-(--type-label-small-line) font-medium tabular-nums ${look().on}`}
-          testID={`timeline-slip-${c.element}`}
-        >
-          {tr('timeline.slip_by', { by: `${slipped()! > 0 ? '+' : ''}${slipped()!.toFixed(2)}` })}
-        </Text>
-      </If>
       {/* a composition nested inline trims only at its tail (trim_elements) */}
       <If when={!props.locked}>
         <If when={!props.inline}>
@@ -730,64 +773,5 @@ function Clip(props: {
         <Grip clip={c} edge="tail" per={props.per} />
       </If>
     </View>
-  );
-}
-
-/** A clip's edge, dragged to trim it: the playhead shows the frame at that edge while it is held, and comes back after. */
-function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => number }) {
-  const c = props.clip;
-  let x0 = 0;
-  let at = 0;
-  let drag: EdgeDrag | null = null;
-  let moments: number[] = [];
-  const done = () => {
-    if (drag) playhead.set(at);
-    drag = null;
-    snapLine.set(null);
-  };
-  const f = () => 1 / (rows()?.fps ?? 30);
-  return (
-    <View
-      class={`absolute top-0 bottom-0 ${props.edge === 'head' ? 'left-0' : 'right-0'} hover:bg-foreground/20`}
-      style={{ width: GRIP, cursor: TRIM }}
-      onStartShouldSetResponder={() => true}
-      onResponderGrant={(e: GestureResponderEvent) => {
-        const r = rows();
-        if (!r) return;
-        x0 = inContent(e).pageX;
-        at = playhead();
-        drag = {
-          composition: timelineComposition(),
-          element: c.element,
-          edge: props.edge,
-          at: props.edge === 'head' ? c.start : c.end,
-          fps: r.fps,
-          version: r.version,
-        };
-        // the playhead as it was (the drag moves it to the edge) and the other clips' edges
-        moments = panelMoments({ playhead: at, skipClip: c.element });
-      }}
-      onResponderMove={(e: GestureResponderEvent) => {
-        if (!drag) return;
-        const raw = drag.at + (inContent(e).pageX - x0) * props.per();
-        // caught by a moment near it, else on whole frames; never shorter than one
-        const near = snapNear(raw, moments, SNAP_PX * props.per());
-        snapLine.set(near);
-        const snapped = Math.round((near ?? raw) * drag.fps) / drag.fps;
-        const to = props.edge === 'head' ? Math.max(0, Math.min(c.end - f(), snapped)) : Math.max(c.start + f(), snapped);
-        // in a track composition, Ctrl/⌘ held (or the magnetic main track) ripples: what comes after moves with the edge
-        drag.ripple = rows()?.layout === 'tracks' && (togglesOne(e.modifiers) || magneticOn(trackOfElement(c.element)));
-        holdEdge(drag, to);
-      }}
-      onResponderRelease={() => {
-        if (drag) void dropEdge(drag);
-        done();
-      }}
-      onResponderTerminate={() => {
-        if (drag) cancelEdge(drag);
-        done();
-      }}
-      testID={`timeline-${props.edge}-${c.element}`}
-    />
   );
 }

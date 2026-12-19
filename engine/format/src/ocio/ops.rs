@@ -8,6 +8,8 @@
 //! under the BSD-3-Clause licence (<https://github.com/AcademySoftwareFoundation/OpenColorIO/blob/main/LICENSE>),
 //! credited in the Studio's licences (scripts/studio-licenses.ts).
 
+use super::config::Fixed;
+use super::fixed::{Curve, GamutComp13, Surround};
 use super::{Error, ErrorCode};
 use std::sync::Arc;
 
@@ -49,6 +51,17 @@ pub(crate) enum Op {
         lut: Lut3d,
         tetrahedral: bool,
     },
+    /// A built-in curve ([`Curve`]) per channel.
+    Curve {
+        curve: Curve,
+        inverse: bool,
+        /// [`Curve::ends`]
+        ends: [f32; 2],
+    },
+    /// The ACES 1.3 reference gamut compression.
+    GamutComp13(GamutComp13),
+    /// BT.2100's surround: RGB gained by its luminance to a power.
+    Surround(Surround),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -612,6 +625,19 @@ impl Op {
         }))
     }
 
+    /// A built-in transform's curve or fixed function.
+    pub(crate) fn fixed(function: Fixed, inverse: bool) -> Op {
+        match function {
+            Fixed::Curve(curve) => Op::Curve {
+                curve,
+                inverse,
+                ends: curve.ends(),
+            },
+            Fixed::GamutComp13(params) => Op::GamutComp13(GamutComp13::new(params, inverse)),
+            Fixed::Surround(gamma) => Op::Surround(Surround::new(gamma, inverse)),
+        }
+    }
+
     /// The op applied to one colour (red, green, blue; alpha is never touched).
     #[inline]
     pub(crate) fn apply(&self, p: &mut [f32; 3]) {
@@ -741,6 +767,17 @@ impl Op {
             Op::Lut1d(l) => *p = [l.at(0, p[0]), l.at(1, p[1]), l.at(2, p[2])],
             Op::Lut1dInverse(l) => *p = [l.at(0, p[0]), l.at(1, p[1]), l.at(2, p[2])],
             Op::Lut3d { lut, tetrahedral } => lut.apply(p, *tetrahedral),
+            Op::Curve {
+                curve,
+                inverse,
+                ends,
+            } => {
+                for v in p.iter_mut() {
+                    *v = curve.apply(*v, *inverse, *ends);
+                }
+            }
+            Op::GamutComp13(g) => g.apply(p),
+            Op::Surround(s) => s.apply(p),
         }
     }
 }
@@ -826,6 +863,9 @@ pub(crate) mod kind {
     pub const LUT1D: f32 = 7.0;
     pub const LUT1D_INVERSE: f32 = 8.0;
     pub const LUT3D: f32 = 9.0;
+    pub const CURVE: f32 = 10.0;
+    pub const GAMUT_COMP_13: f32 = 11.0;
+    pub const SURROUND: f32 = 12.0;
 }
 
 impl Op {
@@ -950,6 +990,36 @@ impl Op {
                     .iter()
                     .map(|v| [v[0], v[1], v[2], 0.0])
                     .collect(),
+            ),
+            // flags: the curve's number, doubled, plus 1 for its inverse; its ends, then its constants four to a texel
+            Op::Curve {
+                curve,
+                inverse,
+                ends,
+            } => op(
+                kind::CURVE,
+                (curve.id() * 2 + *inverse as u32) as f32,
+                0.0,
+                std::iter::once([ends[0], ends[1], 0.0, 0.0])
+                    .chain(
+                        curve
+                            .constants()
+                            .chunks(4)
+                            .map(|c| std::array::from_fn(|i| c.get(i).copied().unwrap_or(0.0))),
+                    )
+                    .collect(),
+            ),
+            Op::GamutComp13(g) => op(
+                kind::GAMUT_COMP_13,
+                g.inverse as u8 as f32,
+                g.power,
+                vec![v3(g.threshold), v3(g.scale)],
+            ),
+            Op::Surround(s) => op(
+                kind::SURROUND,
+                0.0,
+                s.exponent,
+                vec![[s.min_luminance, 0.0, 0.0, 0.0]],
             ),
         }
     }
