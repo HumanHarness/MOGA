@@ -209,10 +209,14 @@ export function logLook(file: string, look: Look, before: string): string {
         ].join(':')
       : '';
   const srgb = 'maxval*if(lte(val/maxval,0.0031308),12.92*val/maxval,1.055*pow(val/maxval,1/2.4)-0.055)';
+  const relabel = ycbcr ? `setparams=range=pc:colorspace=${matrix}` : yuv && !STILL.test(file) ? `setparams=colorspace=${matrix}` : '';
   return [
     // a camera's codes read whole; a video by its own range, with the matrix the engine takes (BT.709 untagged); a
-    // picture as its decoder reads it
-    ...(ycbcr ? [`setparams=range=pc:colorspace=${matrix}`] : yuv && !STILL.test(file) ? [`setparams=colorspace=${matrix}`] : []),
+    // picture as its decoder reads it. The decoded format is pinned ahead of the relabel: format negotiation may
+    // otherwise put the Y′CbCr-to-RGB conversion before it, where the range and matrix are still the file's; it does
+    // whenever -ss seeks (ffmpeg 6.1), which read a video's frame at a time expanded by its range, and an untagged one
+    // as BT.601
+    ...(relabel ? [...(v?.format ? [`format=${v.format}`] : []), relabel] : []),
     before,
     'format=gbrpf32le',
     ...(widen ? [widen] : []),

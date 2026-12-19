@@ -59,6 +59,7 @@ import { handSoundTo, hear, setVolume } from './sound.ts';
 import { everyEl, onMounted } from './window-dom.ts';
 import { onFrame, picks, touches, type Box, type Outline } from './region.ts';
 import { previewDocument } from '../core/preview-document.ts';
+import type { PageLook } from '../core/colour-interpretations.ts';
 import { groundsLast, nearestOver } from '../core/near.ts';
 import { elementColors } from '../core/element-colors.ts';
 import { quietMenu } from './quiet-menu.ts';
@@ -84,7 +85,8 @@ type Msg = {
   composition?: string;
   asset?: string;
   reference?: string;
-  colour?: string;
+  /** the reference's colour interpretation: a built-in one's id, or a config space's look (media_look) */
+  colour?: string | PageLook;
   held?: boolean;
   /** The reference's bytes, as a data: URL (the web, where the stage's frame has no origin to fetch from). */
   src?: string;
@@ -310,7 +312,7 @@ function withFiles<T>(v: T): T {
 // a reference video, shown in place of the stage: frames are its own, picking finds no layers
 let video: HTMLVideoElement | null = null;
 let interpreted: HTMLCanvasElement | undefined;
-type ReferenceLook = (video: HTMLVideoElement, id: string, canvas: HTMLCanvasElement, signal: AbortSignal) => Promise<void>;
+type ReferenceLook = (video: HTMLVideoElement, look: string | PageLook, canvas: HTMLCanvasElement, signal: AbortSignal) => Promise<void>;
 /** Stops the reference's sound following the listening volume. */
 let unhear = () => {};
 function showVideo(on: boolean) {
@@ -324,7 +326,7 @@ function showVideo(on: boolean) {
     video = null;
   }
 }
-async function loadReference(ref: string, signal: AbortSignal, src?: string, seq?: number, colour?: string) {
+async function loadReference(ref: string, signal: AbortSignal, src?: string, seq?: number, colour?: string | PageLook) {
   const clip = await prepareReference(ref, src, signal, filesIn, files, ownUrl, () => {
     showVideo(true);
     if (!video) {
