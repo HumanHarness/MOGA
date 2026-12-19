@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LiveSync, type Agreed, type CopyRecord, type Socket } from '../ops/live-sync.ts';
+import { LiveSync, type Agreed, type CopyRecord, type Socket, type SyncStatus } from '../ops/live-sync.ts';
 import { F, memoryRoom, project, settle, write } from './live-room.ts';
 
 const start = { meta: { title: 'Launch' }, scenes: [{ id: 's1', layers: [] as unknown[] }] };
@@ -155,4 +155,67 @@ test('a kept record older than what the room applied from that id: the copy numb
   assert.equal(read(one).meta.title, 'Three', 'its next change lands, not fenced as an old number');
   one.stop();
   again.stop();
+});
+
+// What the status says of edits made while the copy was not running (#2051): which files changed is kept only in
+// memory, so a copy that starts again measures its files against what it agreed with the room. The edited file waits
+// (pending), the others do not, offline too; and online it never says synced before the room has the edit
+// (formal/sync/Status.tla Restart; StatusRestartBefore.cfg is the copy before, which took nothing measured as written).
+test('edited while it was not running and started again offline: the edit is pending, the rest not; online it is never synced before the room has it', async (t) => {
+  const room = memoryRoom();
+  const dir = project({ 'moga.json': { name: 'P' }, [F]: start });
+  let agreed: Agreed | null = null;
+  let online = true;
+  /** every status the copy said, and whether the room had the edit then */
+  const seen: { s: SyncStatus; has: boolean }[] = [];
+  const offline = (): Socket => {
+    const s: Socket = { send: () => {}, close: () => {}, onopen: null, onmessage: null, onclose: null, onerror: null };
+    setTimeout(() => s.onclose?.(), 0);
+    return s;
+  };
+  const runs: LiveSync[] = [];
+  t.after(() => runs.forEach((r) => r.stop()));
+  const run = () => {
+    const sync = new LiveSync(dir, 'restart-offline', {
+      token: () => 'good',
+      connect: () => (online ? room.connect('good') : offline()),
+      gather: 0,
+      agreed: structuredClone(agreed),
+      onAgreed: (a) => (agreed = structuredClone(a)),
+      onState: (s) => seen.push({ s: structuredClone(s), has: applications(room, 'Away') > 0 }),
+    });
+    runs.push(sync);
+    return sync.start();
+  };
+  const first = run();
+  await idle(first);
+  assert.equal(first.status().state, 'live');
+  first.stop();
+  // edited while MOGA was closed, then started again with no network
+  fs.writeFileSync(path.join(dir, F), JSON.stringify({ ...start, meta: { title: 'Away' } }, null, 2) + '\n');
+  online = false;
+  const away = run();
+  await idle(away);
+  assert.equal(away.status().state, 'offline');
+  assert.deepEqual(away.status().pending, [F], 'the file edited while closed waits; moga.json, unchanged, does not');
+  away.stop();
+  // and again, online: every status it says before the room has the edit names it as waiting
+  online = true;
+  seen.length = 0;
+  const back = run();
+  await idle(back);
+  assert.equal(applications(room, 'Away'), 1);
+  assert.equal(back.status().pending, undefined);
+  assert.equal(back.status().unconfirmed, undefined);
+  const synced = seen.filter(({ s }) => s.state === 'live' && !s.pending && !s.unconfirmed);
+  assert.ok(synced.length, 'it says synced once the room has it');
+  assert.ok(
+    synced.every(({ has }) => has),
+    'never synced before the room has the edit',
+  );
+  assert.ok(
+    seen.some(({ s, has }) => !has && s.state === 'live' && s.pending?.includes(F)),
+    'joined, the edit is said waiting until sent',
+  );
+  back.stop();
 });

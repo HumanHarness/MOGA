@@ -339,3 +339,71 @@ schedules('a chat turn’s pins show what it wrote, whatever another writer does
   for (const c of commitsAfter(p, base)) assert.ok(c.changes.length > 0, `commit ${c.id} (${c.op}) records a change`);
   for (const pin of pins) assert.equal(show(p, pin.version, `compositions/${pin.composition}.tsx`), pin.text);
 });
+
+// #2051. Whether the person's edits reached the cloud is read by built-in Chat and an outside MCP client alike, through
+// sync_state: one word, the files it names relative to the project, a code for an error and the next step, never device
+// names, error text or absolute paths; and never synced while a change waits to go or waits for the room's answer.
+test('built-in Chat and external MCP read sync_state, redacted, and it never says synced before the room confirmed', async (t) => {
+  const dir = project({ 'moga.json': { name: 'Sync state' } });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ctx = createContext(dir);
+  t.after(() => ctx.renderer.close());
+  const conversation = ctx.chats.create('api', 'main').id;
+  const input = { repo: REPO, projectDir: dir, conversation, system: '', prompt: '' };
+  const chat = mcpTools({ ...input, turn: 'm1' });
+  const external = mcpTools(input);
+  t.after(() => (chat.close(), external.close()));
+  assert.ok(toolset(await chat.list()).has('sync_state'), 'built-in Chat has it');
+  assert.ok((await external.list()).find((f) => f.name === 'load_tools')!.description!.includes('sync_state'), 'outside MCP finds it');
+  for (const client of [chat, external]) {
+    const r = await client.call('run', { name: 'sync_state', input: {} });
+    assert.ok(r.ok, r.text);
+    const s = JSON.parse(r.text);
+    assert.ok(['local', 'signed-out'].includes(s.state), s.state);
+    assert.equal(typeof s.next, 'string');
+    assert.ok(!r.text.includes(dir), 'no absolute path');
+  }
+  const { syncOverview } = await import('../ops/sync-state.ts');
+  const live = { room: 'pj-secret-room', state: 'live' as const, rev: 7 };
+  const status = (liveSync: object) =>
+    ({ auto: false, signedIn: true, project: 'pj-secret-room', snapshot: null, last: null, syncing: false, liveSync }) as never;
+  const told = syncOverview(
+    status({
+      ...live,
+      state: 'error',
+      error: 'this project is not yours',
+      code: 'sync/access_ended',
+      over: { n: 2, by: ['Ada’s MacBook'], mine: false },
+      incoming: { 'media/a.mp4': { done: 1, total: 2, name: 'Ada’s MacBook' } },
+      aside: [{ rev: 3, dir: path.join(dir, '.moga/dropped/3'), files: ['compositions/main.tsx'] }],
+      fenced: [{ ask: 'a', chat: 'c', files: [], dir: path.join(dir, '.moga/fenced') }],
+      dropped: 1,
+      undoSkipped: [{ file: 'compositions/main.tsx', at: 'layer/bar', rev: 6 }],
+    }),
+  );
+  const text = JSON.stringify(told);
+  for (const secret of ['MacBook', 'not yours', dir, 'pj-secret-room']) assert.ok(!text.includes(secret), secret);
+  assert.equal(told.state, 'error');
+  assert.equal(told.error, 'sync/access_ended');
+  assert.match(told.next, /owner/);
+  assert.deepEqual(told.overwritten, { n: 2, mine: false });
+  assert.deepEqual(told.moving.down, ['media/a.mp4']);
+  // an undo the room skipped (another device changed the value since) is said apart from an edit with no place left
+  assert.equal(told.dropped, 1);
+  assert.deepEqual(told.undoSkipped, [{ file: 'compositions/main.tsx', at: 'layer/bar' }]);
+  const skipped = syncOverview(status({ ...live, undoSkipped: [{ file: 'moga.json', at: '/title', rev: 6 }] }));
+  assert.equal(skipped.state, 'synced');
+  assert.equal(skipped.dropped, undefined);
+  assert.match(skipped.next, /version history/, 'it says where the value the undo meant to bring back is');
+  // listed for the session on every read, so it says so: an agent reading it again is not told of a new one
+  assert.match(skipped.next, /^The room has every change made here\..*since this copy started.*nothing is waiting/i);
+  // a change sent with no answer, then one saved and not sent: neither is synced
+  assert.equal(syncOverview(status({ ...live, unconfirmed: ['compositions/main.tsx'] })).state, 'unconfirmed');
+  assert.deepEqual(syncOverview(status({ ...live, pending: ['moga.json'] })).pending, ['moga.json']);
+  assert.equal(syncOverview(status({ ...live, pending: ['moga.json'] })).state, 'pending');
+  assert.equal(syncOverview(status(live)).state, 'synced');
+  const odd = syncOverview(status({ ...live, state: 'error', error: 'odd', pending: ['moga.json'] }));
+  assert.equal(odd.error, 'other');
+  assert.match(odd.next, /cloud panel/, 'an error with no code: the person reads what stopped it in the cloud panel');
+  assert.deepEqual(odd.pending, ['moga.json'], 'a refused change is still named as waiting');
+});

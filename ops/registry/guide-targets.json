@@ -3032,6 +3032,12 @@
       "file": "studio/features/cloud-panel.tsx"
     },
     {
+      "id": "cloud-waiting",
+      "panel": null,
+      "kind": "View",
+      "file": "studio/features/cloud-panel.tsx"
+    },
+    {
       "id": "collapse-hint",
       "panel": null,
       "panels": ["chat", "exports", "library", "market", "preview", "timeline"],

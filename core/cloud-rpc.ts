@@ -3,6 +3,7 @@
 // copy stands; live sync turned on, reconnected and its overwritten values put back; one's cloud projects listed,
 // opened, moved to another space and deleted. The inputs the operation registry and the Studio's Hono client share, and what each answers.
 import type { ProjectEntry } from './project-info.ts';
+import type { ErrorCode } from './error-code.ts';
 
 export const cloudInputs = {
   cloud_save: {
@@ -94,10 +95,18 @@ export type LiveSyncStatus = {
   state: SyncState;
   rev: number;
   joining?: true;
+  /** this copy's edits with no place left: another device deleted or moved what they changed (files kept under .moga/dropped/) */
   dropped?: number;
+  /** the latest undos and redos that did not take, since another device had changed those values since: the file, where
+   * in it (a TSX element's path of ids, `layer/bar`, or a JSON path) and the room's revision; not counted in dropped */
+  undoSkipped?: { file: string; at?: string; rev: number }[];
   /** files held on this copy, not sent until they are whole again: one that does not parse, or empty where it was not */
   held?: string[];
   heldWhy?: Record<string, 'parse' | 'empty'>;
+  /** files written here, not sent yet */
+  pending?: string[];
+  /** files of the change sent with no answer from the room yet */
+  unconfirmed?: string[];
   uploading?: { file: string; done: number; total: number };
   incoming?: Record<string, { done: number; total: number; name?: string }>;
   fetching?: Record<string, { done: number; total: number }>;
@@ -105,6 +114,8 @@ export type LiveSyncStatus = {
   away?: Record<string, number>;
   full?: string;
   error?: string;
+  /** the room's refusal as a code (core/error-code.ts) */
+  code?: ErrorCode;
   /** past the plan's limit: this copy only views the project and changes nothing, notes included */
   read?: string;
   /** values overwritten on reconnect: n of them, whose device names; mine: this device's values another copy overwrote */

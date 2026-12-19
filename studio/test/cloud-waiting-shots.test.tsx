@@ -1,0 +1,66 @@
+// The rail's cloud and its panel while the room has not confirmed this copy's changes (#2051), light and dark, 简体中文,
+// from a set status (no server): a change sent with no answer yet (待确认), files saved here and not sent (待上传), and
+// offline with both. Never 已同步 until the room has every change. And the room's refusal, worded with the next step,
+// with the files it left here named.
+// nsh test --target web test/cloud-waiting-shots.test.tsx
+import { expect, open, test } from 'nsh/test';
+
+const editor = 'http://127.0.0.1:8790/p/editor/api/ops/';
+const live = { room: 'pj-wait', state: 'live', rev: 42 };
+const states = {
+  unconfirmed: { ...live, unconfirmed: ['compositions/intro.tsx'] },
+  pending: { ...live, pending: ['compositions/intro.tsx', 'moga.json'] },
+  access: { ...live, state: 'error', error: 'this project is not yours', code: 'sync/access_ended' },
+  refused: { ...live, state: 'error', error: 'this project is not yours', code: 'sync/access_ended', pending: ['compositions/intro.tsx'] },
+  offline: { ...live, state: 'offline', unconfirmed: ['compositions/intro.tsx'], pending: ['compositions/outro.tsx', 'TASTE.md'] },
+};
+const words = { unconfirmed: '待确认', pending: '待上传', access: '出错', refused: '出错', offline: '离线' };
+
+for (const [name, liveSync] of Object.entries(states) as [keyof typeof states, object][])
+  for (const colorScheme of ['light', 'dark'] as const)
+    test(`cloud ${name} ${colorScheme}`, async () => {
+      const status = { auto: true, signedIn: true, project: 'pj-wait', snapshot: null, last: null, syncing: false, liveSync };
+      const app = await open('./cloud-waiting-entry.tsx', {
+        locale: 'zh-CN',
+        width: 1100,
+        height: 520,
+        colorScheme,
+        network: {
+          ['POST ' + editor + 'cloud_sync_status']: { body: { ok: true, result: status } },
+          ['POST ' + editor + 'media_state']: { body: { ok: true, result: [] } },
+          ['POST ' + editor + 'cloud_projects']: { body: { ok: true, result: { projects: [], used: 0, quota: null } } },
+        },
+      });
+      await app.waitFor(`id:rail-cloud >> text:${words[name]}`, { timeout: 20000 });
+      expect(app.shows('text:已同步')).toBe(false);
+      await app.press('id:rail-cloud');
+      await app.waitFor('id:cloud-panel', { timeout: 5000 });
+      await app.wait(1200);
+      await app.screenshot(`../out/pr/cloud-${name}-${colorScheme}.png`);
+      if (name === 'offline' || name === 'refused') expect(app.shows('id:cloud-waiting')).toBe(true);
+      // the room's refusal in the person's language, with what to do next, never its English
+      if (name === 'access') expect(app.texts().some((t) => t.includes('not yours'))).toBe(false);
+    }, 60000);
+
+// An undo the room skipped, since another device had changed the value since (#2051): said as such, naming the element
+// and pointing to the version history, never as an edit lost to a deletion (离线时改的内容已在另一台设备上删除).
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`cloud undo skipped ${colorScheme}`, async () => {
+    const liveSync = { ...live, undoSkipped: [{ file: 'compositions/intro.tsx', at: 'title/headline', rev: 41 }] };
+    const status = { auto: true, signedIn: true, project: 'pj-wait', snapshot: null, last: null, syncing: false, liveSync };
+    const app = await open('./cloud-waiting-entry.tsx', {
+      locale: 'zh-CN',
+      width: 1100,
+      height: 520,
+      colorScheme,
+      network: {
+        ['POST ' + editor + 'cloud_sync_status']: { body: { ok: true, result: status } },
+        ['POST ' + editor + 'media_state']: { body: { ok: true, result: [] } },
+        ['POST ' + editor + 'cloud_projects']: { body: { ok: true, result: { projects: [], used: 0, quota: null } } },
+      },
+    });
+    await app.waitFor('text:撤回没有生效：另一台设备已改过 compositions/intro.tsx 里的 headline，保留了它的改动。可在版本历史里找回。', { timeout: 20000 });
+    expect(app.texts().some((t) => t.includes('删除'))).toBe(false);
+    await app.wait(600);
+    await app.screenshot(`../out/pr/cloud-undo-skipped-${colorScheme}.png`);
+  }, 60000);

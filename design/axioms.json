@@ -729,6 +729,7 @@
         "ops/tsx-definitions.ts",
         "ops/tsx-presets.ts",
         "ops/live-link.ts",
+        "ops/live-report.ts",
         "ops/live-answer.ts",
         "ops/live-files.ts",
         "ops/live-sealed.ts",
@@ -742,7 +743,8 @@
         "ops/presence.ts",
         "ops/presence-live.ts",
         "ops/project-link.ts",
-        "ops/cloud-sync.ts"
+        "ops/cloud-sync.ts",
+        "ops/sync-state.ts"
       ]
     },
     {
