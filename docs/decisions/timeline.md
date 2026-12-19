@@ -484,8 +484,9 @@ One pick, shared with the frame, and the same pick mode switch (default one at a
 
 <a id="snapping"></a>
 
-On by default, S toggles. Edges and the playhead snap to the playhead, other elements' edges, keyframes and whole
-seconds; a vertical line shows where.
+On by default, S toggles (also the magnet on the play bar, and on the canvas's zoom chip). Edges and the playhead snap
+to the playhead, other elements' edges, keyframes and whole seconds; a vertical line shows where. The same switch governs
+an element moved on the frame ([§7.19](#transform-box)).
 
 ### 7.3 Dropping things in
 
@@ -928,7 +929,9 @@ The keyframe value popover ([§7.13](#keyframe-rows)) and the floating toolbar o
 The picked elements are changed on the frame as After Effects' selection tool changes layers. One picked element shows
 its own box as drawn (turned and scaled with it, through a camera too), eight scale handles and its anchor; several
 share one box around them all, with their own boxes drawn thin inside. A drag on an element moves it, snapping its
-edges and middle to the frame's and to the other elements' (a dashed line shows each), Shift keeping to one axis; a
+edges and middle to the frame's and to the other elements' (a dashed line shows each) while snapping is on
+([§7.2](#snapping), one switch for time and space as in After Effects), ⌘ or Ctrl held as the move begins doing the other
+for that drag (After Effects and Photoshop flip snapping with it), Shift keeping to one axis; a
 corner handle scales evenly from the one across from it (`scale`; Alt: from the middle), Shift on it freely (both
 stretches, `scaleX` and `scaleY`), and a side handle stretches that one axis (`scaleX` or `scaleY`), along the element's
 own axes (several picked: each along its own); the turn handle (a ring on a stem 24 pt above the middle of the top edge,
@@ -937,6 +940,11 @@ outside a corner turns it around its anchor, several around their box's middle (
 anchor moves the anchor alone (Pan Behind), so nothing moves on the frame. A thin box (a line of text) drops the handles
 too near its middle, so a drag on it still moves it. While dragging, the stage draws the change tuned, not written
 ([§6](#held)); letting go writes one `transform_elements` at the playhead, one undo.
+
+The picked elements go back to the frame's middle with ⌘ / Ctrl + Home (After Effects' Center In View) or the pick
+toolbar's crosshair, across alone with Alt + H and down alone with Alt + V (Figma's align, which with one element picked
+aligns to the frame). Their box as drawn is centred, so a turned or scaled element looks centred, and it is written as a
+drag would be: one `transform_elements` move at the playhead (`centreMove`), one undo.
 
 What the box is drawn from is the preview renderer's, behind one interface (`core/preview-boxes.ts`): `boxes(t, ids)`
 answers each element's local box, anchor, `matrix` (local pixels to frame pixels; only the best fit under perspective,

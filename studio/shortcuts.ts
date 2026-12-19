@@ -52,6 +52,7 @@ import { finishPen, undoPoint } from './features/pen-tool';
 import { cancelGesture } from './features/frame-owner';
 import { nextCameraTool, selectTool } from './features/camera-tool';
 import { setParamsView, snapping } from './features/params';
+import { centrePicked } from './features/transform-box';
 import { fitTime, zoomTimeIn, zoomTimeOut } from './features/timeline-view';
 import { canvasZoom, spaceOverPreview } from './features/preview-zoom';
 import { spaceOverGraph } from './features/graph-select';
@@ -337,6 +338,29 @@ export const ACTIONS: Action[] = [
     },
     run: toggleHide,
   },
+  // the picked elements to the middle of the frame (transform-box.tsx): both ways as After Effects' Center In View, across
+  // or down as Figma's align with one element picked
+  {
+    id: 'centre',
+    get label() {
+      return tr('shortcut.centre');
+    },
+    run: () => centrePicked('both'),
+  },
+  {
+    id: 'centre-x',
+    get label() {
+      return tr('shortcut.centre_x');
+    },
+    run: () => centrePicked('x'),
+  },
+  {
+    id: 'centre-y',
+    get label() {
+      return tr('shortcut.centre_y');
+    },
+    run: () => centrePicked('y'),
+  },
   {
     id: 'canvas-fit',
     get label() {
@@ -357,7 +381,8 @@ export const ACTIONS: Action[] = [
     get label() {
       return tr('shortcut.snap');
     },
-    // the magnet (the play bar's and the timeline's): drags stop at the playhead, edges, keyframes and whole seconds
+    // the magnet (the play bar's, the timeline's and the canvas's): drags stop at the playhead, edges, keyframes and whole
+    // seconds, and an element moved on the frame at the frame's and the other elements' edges and centres
     run: () => setParamsView({ snap: !snapping() }),
   },
   // the timeline's time zoom (timeline-view.ts), as the keys of §7.6: = in, - out, \ the whole composition
