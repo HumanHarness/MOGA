@@ -30,11 +30,24 @@ for (const colorScheme of ['light', 'dark'] as const)
     // the timeline reads the project, not the preview's stage, so a machine without a GPU runs this too
     await app.waitFor('id:rail-timeline', { timeout: 30000 });
     await openComposition(app, 'cut', 'v1/shot-a');
-    for (const id of ['select', 'blade', 'ripple', 'slip', 'pick']) expect(app.shows(`id:timeline-tool-${id}`)).toBe(true);
-    for (const id of ['split', 'ripple-delete', 'insert-gap', 'separate']) expect(app.shows(`id:timeline-action-${id}`)).toBe(true);
+    // the header keeps to the common tools and edits; the rare ones have keys and menus
+    for (const id of ['select', 'blade', 'ripple']) expect(app.shows(`id:timeline-tool-${id}`)).toBe(true);
+    for (const id of ['slip', 'pick']) expect(app.shows(`id:timeline-tool-${id}`)).toBe(false);
+    for (const id of ['split', 'ripple-delete', 'insert-gap']) expect(app.shows(`id:timeline-action-${id}`)).toBe(true);
+    expect(app.shows('id:timeline-action-separate')).toBe(false);
 
-    // the Blade splits shot-a where it is pressed, and Select is back for the next drag
-    await app.press('id:timeline-tool-blade');
+    // a hover says what each does and its keys
+    await app.hover('id:timeline-tool-blade');
+    await app.waitUntil(() => app.texts().some((t) => t.includes('切换到这个工具：X')), { timeout: 3000 });
+    await app.screenshot(out(`timeline-tools-hint-tool-${colorScheme}`));
+    await app.hover('id:timeline-action-insert-gap');
+    await app.waitUntil(() => app.texts().some((t) => t.includes('还没有，可在')), { timeout: 3000 });
+    await app.screenshot(out(`timeline-tools-hint-action-${colorScheme}`));
+    await app.hover('id:timeline-ruler');
+
+    // X (MOGA's key for the Blade) turns it on; it splits shot-a where it is pressed
+    await app.keyboard.press('x');
+    await app.waitUntil(() => app.accessibility('id:timeline-tool-blade')?.selected === true, { timeout: 3000 });
     await app.wait(300);
     await app.screenshot(out(`timeline-tools-blade-${colorScheme}`));
     const clip = app.layout('id:timeline-clip-v1/shot-a')!;
