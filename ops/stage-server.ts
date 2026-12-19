@@ -16,6 +16,7 @@ import path from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
 import type { IncomingMessage, ServerResponse, RequestListener, Server } from 'node:http';
 import { listenFree } from './ports.ts';
+import { guarded } from './local-guard.ts';
 import { REPO, type Project } from './project.ts';
 import { stageDocAt } from './review.ts';
 
@@ -63,10 +64,18 @@ function sendTs(res: Res, f: string) {
   const mtime = fs.statSync(f).mtimeMs;
   let hit = stripped.get(f);
   if (!hit || hit.mtime !== mtime) {
-    hit = { mtime, js: quietly(() => stripTypeScriptTypes(fs.readFileSync(f, 'utf8'))) };
+    hit = {
+      mtime,
+      js: quietly(() => stripTypeScriptTypes(fs.readFileSync(f, 'utf8'))),
+    };
     stripped.set(f, hit);
   }
-  res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }).end(hit.js);
+  res
+    .writeHead(200, {
+      'content-type': 'text/javascript',
+      'cache-control': 'no-store',
+    })
+    .end(hit.js);
 }
 
 export function sendFile(res: Res, f: string, range?: string, cors = false): boolean {
@@ -98,7 +107,13 @@ export function sendFile(res: Res, f: string, range?: string, cors = false): boo
     fs.createReadStream(f, { start, end }).pipe(res);
     return true;
   }
-  res.writeHead(200, { ...open, 'content-type': type, 'cache-control': 'no-store', 'accept-ranges': 'bytes', 'content-length': fs.statSync(f).size });
+  res.writeHead(200, {
+    ...open,
+    'content-type': type,
+    'cache-control': 'no-store',
+    'accept-ranges': 'bytes',
+    'content-length': fs.statSync(f).size,
+  });
   fs.createReadStream(f).pipe(res);
   return true;
 }
@@ -119,7 +134,11 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
     let doc;
     try {
       doc = version
-        ? stageDocAt(project, version, { ...(asset ? { asset } : { composition }), lang, ...only })
+        ? stageDocAt(project, version, {
+            ...(asset ? { asset } : { composition }),
+            lang,
+            ...only,
+          })
         : asset
           ? project.assetDoc(asset, lang)
           : project.stageDoc(composition, lang);
@@ -128,7 +147,10 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
       json(res, 404, { error: (e as Error).message });
       return true;
     }
-    json(res, 200, { doc, tokens: version || asset ? project.tokens() : project.tokensFor(composition) });
+    json(res, 200, {
+      doc,
+      tokens: version || asset ? project.tokens() : project.tokensFor(composition),
+    });
     return true;
   }
   // a reference video, inside the project or linked from elsewhere on disk (only the ones the project names)
@@ -188,7 +210,12 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
           res.setHeader('x-moga-denoise', 'making');
         }
         return u.searchParams.has('meta')
-          ? json(res, 200, { frames: c.frames, rate: c.rate, channels: c.channels, making: !ready })
+          ? json(res, 200, {
+              frames: c.frames,
+              rate: c.rate,
+              channels: c.channels,
+              making: !ready,
+            })
           : sendFile(res, c.file, req.headers.range);
       },
       (e: Error) => json(res, 500, { ok: false, error: e.message }),
@@ -232,8 +259,9 @@ export function createStageHandler(project: Project): RequestListener {
   };
 }
 
+/** Serves `handler` on loopback, to the callers ops/local-guard.ts lets in: any web page can reach 127.0.0.1 too. */
 export function listen(handler: RequestListener, port = 0, host = '127.0.0.1'): Promise<Server> {
-  const srv = http.createServer(handler);
+  const srv = http.createServer(guarded(handler));
   if (!port) return listenFree(srv, host).then(() => srv);
   return new Promise((resolve, reject) => {
     srv.once('error', reject);
