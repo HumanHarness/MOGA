@@ -729,6 +729,25 @@ header renames with a double press and cuts its name in the middle as a layer's 
 - **Self-explaining.** No line on the panel says what a gesture does (松手写入 and the like). A control says what it is
   by its icon and its tooltip, and what it does by doing it; anything more opens on hover or press (progressive disclosure).
 
+<a id="tools"></a>
+**Editing tools** (_2026-12-19_, #2169). On a track composition the panel header holds, after the search field, the
+tools and then the actions (`studio/features/timeline-tools.tsx`); a layer composition keeps its own header. One tool is
+on; it says what a press or a drag on a clip does, and the pointer over a clip shows it ([§7.9](#cursors)):
+
+| Tool         | A press or drag on a clip                                                                   | Premiere Pro | DaVinci Resolve |
+| ------------ | ------------------------------------------------------------------------------------------- | ------------ | --------------- |
+| Select       | moves and trims, as before; a held Alt slips, Ctrl/⌘ inserts or ripples, for that drag only | V            | A               |
+| Blade        | splits the clip where it is pressed (`split_element`)                                       | C            | B               |
+| Ripple trim  | an edge drag ripples what comes after on the tracks that sync                               | B            | T               |
+| Slip         | a sideways drag moves the clip's source under it                                            | Y            | —               |
+| Pick forward | picks every clip from where it is pressed on; Shift: that track only                        | A            | —               |
+
+The actions after them work on the picked clips or at the playhead: split, ripple delete, insert a gap
+(`insert_gap`, [§7.6](#keys)) and split a video's own sound off (`separate_audio`). Each tool and action is a key action
+the presets bind; MOGA's own preset leaves the tools without keys, since its single letters already mean other things.
+When the header is narrow the actions fold into More first, then the tools. Roll and slide are not tools yet: they need
+an operation that moves the cut between two clips.
+
 ### 7.9 Pointer shapes
 
 <a id="cursors"></a>

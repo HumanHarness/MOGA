@@ -222,6 +222,12 @@ import move3d from '../icons/move-3d.svg';
 import arrowRightLeft from '../icons/arrow-right-left.svg';
 import shuffle from '../icons/shuffle.svg';
 import chartSpline from '../icons/chart-spline.svg';
+import unfoldHorizontal from '../icons/unfold-horizontal.svg';
+import moveHorizontal from '../icons/move-horizontal.svg';
+import chevronsRight from '../icons/chevrons-right.svg';
+import squareSplitHorizontal from '../icons/square-split-horizontal.svg';
+import foldHorizontal from '../icons/fold-horizontal.svg';
+import betweenHorizontalStart from '../icons/between-horizontal-start.svg';
 import trackComposition from '../icons/track-composition.svg';
 import trackRow from '../icons/track-row.svg';
 import starFilled from '../icons/star-filled.svg';
@@ -469,6 +475,12 @@ export const ICONS = {
   'arrow-right-left': arrowRightLeft,
   shuffle: shuffle,
   'chart-spline': chartSpline,
+  'unfold-horizontal': unfoldHorizontal,
+  'move-horizontal': moveHorizontal,
+  'chevrons-right': chevronsRight,
+  'square-split-horizontal': squareSplitHorizontal,
+  'fold-horizontal': foldHorizontal,
+  'between-horizontal-start': betweenHorizontalStart,
   'track-composition': trackComposition,
   'track-row': trackRow,
   'star-filled': starFilled,

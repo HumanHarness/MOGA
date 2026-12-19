@@ -565,6 +565,20 @@
       "controls": ["timeline-zoom", "timeline-zoom-in", "timeline-zoom-out", "timeline-zoom-fit", "timeline-prev-cut", "timeline-next-cut"]
     },
     {
+      "id": "timeline-tools",
+      "panel": "timeline",
+      "en": {
+        "title": "Editing tools",
+        "what": "Pick a tool for the track timeline (select, blade, ripple, slip, pick forward), and split, ripple delete, insert a gap or separate audio in one click."
+      },
+      "zh": {
+        "title": "剪辑工具",
+        "what": "为轨道时间线选择工具（选择、刀片、波纹、滑移、向前全选），一键分割、波纹删除、插入空隙或分离音频。"
+      },
+      "controls": ["timeline-tool-*", "timeline-action-*"],
+      "keywords": ["blade", "刀片", "ripple", "波纹", "slip", "滑移"]
+    },
+    {
       "id": "timeline-keys",
       "panel": "timeline",
       "en": {
@@ -11000,6 +11014,21 @@
       "file": "studio/features/playbar-ticks.tsx"
     },
     {
+      "id": "timeline-action-*",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "IconButton",
+      "file": "studio/features/timeline-tools.tsx",
+      "features": ["timeline-tools"]
+    },
+    {
+      "id": "timeline-actions",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/timeline-tools.tsx"
+    },
+    {
       "id": "timeline-group-*-*",
       "panel": null,
       "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
@@ -11055,6 +11084,21 @@
       "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/timeline-group.tsx"
+    },
+    {
+      "id": "timeline-tool-*",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "IconButton",
+      "file": "studio/features/timeline-tools.tsx",
+      "features": ["timeline-tools"]
+    },
+    {
+      "id": "timeline-tools",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/timeline-tools.tsx"
     },
     {
       "id": "token-*",
