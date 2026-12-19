@@ -265,6 +265,7 @@ test/media-state.test.ts
 test/memo.test.ts
 test/memory-lease.test.ts
 test/memory-ledger.test.ts
+test/cores.test.ts
 test/memory.test.ts
 test/migrate.test.ts
 test/missing-media.test.ts

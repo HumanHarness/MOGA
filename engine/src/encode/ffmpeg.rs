@@ -228,7 +228,11 @@ impl Ffmpeg {
         match (s.codec, &hardware) {
             (Codec::ProRes, _) => {}
             (_, None) => {
-                args.extend(["-c:v", lib, "-preset", "veryfast", "-g", &g].map(String::from))
+                args.extend(["-c:v", lib, "-preset", "veryfast", "-g", &g].map(String::from));
+                // sched: asked via cores
+                if let Some(n) = s.threads {
+                    args.extend(["-threads".into(), n.to_string()]);
+                }
             }
             // NVENC's slowest presets cost it little on a whole GPU engine; p5 with the hq tune is NVIDIA's advice for
             // quality where speed still matters

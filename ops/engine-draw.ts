@@ -12,6 +12,7 @@ import { Effect } from 'effect';
 import { ENCODE_DEFAULTS } from './encode.ts';
 import { engineCommand, engineEncodeArgs, hasPages } from './engine-render.ts';
 import { projectWorking } from './project-working.ts';
+import { holdCores, shareOf } from './cores.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { heardFor, type PlacedSound } from '../core/sound-track.ts';
 import { soundReport, type SoundMaster } from '../core/sound-track.ts';
@@ -168,6 +169,8 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
   const partial = path.join(path.dirname(o.out), `.${path.basename(o.out, '.mp4')}.${process.pid}.engine.mp4`);
   const total = range.toFrame - range.fromFrame;
   fs.mkdirSync(path.dirname(o.out), { recursive: true });
+  // a software encoder runs on the export's share of the cores, not libx264's 1.5 a core (ops/cores.ts)
+  const cores = holdCores(shareOf());
   try {
     const r = await gpu(
       [
@@ -183,6 +186,8 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
         partial,
         '--encoder',
         'auto',
+        '--threads',
+        String(cores.n),
         ...engineEncodeArgs(e, o.fast),
         ...workingArgs(dir),
         ...viewArgs(o.view),
@@ -212,6 +217,8 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
             `scale=${size.w}:${size.h}`,
             '-c:v',
             codec === 'h265' ? 'libx265' : 'libx264',
+            '-threads',
+            String(cores.n),
             '-crf',
             String(e.crf ?? d.crf),
             small,
@@ -249,6 +256,7 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
       ...(sound && { sound }),
     };
   } finally {
+    cores.release();
     fs.rmSync(partial, { force: true });
     fs.rmSync(partial.replace(/\.mp4$/, '.small.mp4'), { force: true });
   }

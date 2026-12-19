@@ -8,6 +8,7 @@ import { fork, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { log } from '../core/log.ts';
+import { holdCores, shareOf } from './cores.ts';
 import { holdMemory } from './memory-lease.ts';
 import { holdPlace } from './proxy-jobs.ts';
 import type { QueueReason } from './render-jobs.ts';
@@ -113,8 +114,22 @@ export async function transcribe({ file, lang, hash, signal, progress, queued, p
     speech?.stop();
     throw e;
   }
+  leave = alongCores(leave);
   if (!speech?.alive) speech = new SpeechProcess(runs);
   return speech.run(ask, { signal, leave, ...(progress ? { progress } : {}) });
+}
+
+/** Threads a speech process (and each reader beside it) reads on: four, within one heavy job's share of the cores. */
+export const speechThreads = (): number => Math.min(4, shareOf());
+
+/** A place's leave that also gives back the threads its speech process reads on (ops/cores.ts), taken as it starts, so
+ * an export starting beside it sizes its encoder to what is left. */
+function alongCores(leave: () => void): () => void {
+  const cores = holdCores(speechThreads());
+  return () => {
+    cores.release();
+    leave();
+  };
 }
 
 /** The process kept for the next file, if there is one. */
@@ -148,7 +163,12 @@ class SpeechProcess {
 
   constructor(program: string) {
     this.program = program;
-    this.p = fork(program, [], { execArgv: priorityFlags(), stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+    this.p = fork(program, [], {
+      execArgv: priorityFlags(),
+      // its readers' threads (ops/speech/runtime.ts), as many as each reader holds of the cores (alongCores)
+      env: { ...process.env, MOGA_SPEECH_THREADS: String(speechThreads()) },
+      stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+    });
     this.p.stderr!.setEncoding('utf8').on('data', (d: string) => (this.err = (this.err + d).slice(-4096)));
     this.p.on('message', (m: SpeechSays) => this.heard(m));
     this.p.on('error', (e) => (this.failed ??= e.message));
@@ -220,6 +240,7 @@ class SpeechProcess {
     } catch {
       return; // the transcription ended first
     }
+    reader.leave = alongCores(reader.leave);
     job.hiring = false;
     if (this.job !== job || !this.alive) return reader.leave();
     this.readers.add(reader);
