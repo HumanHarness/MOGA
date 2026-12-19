@@ -158,8 +158,9 @@ export class RoomCore {
     // one message at a time, start to end. A Durable Object takes the next message while one waits on anything but its
     // own storage (D1, another object): a change that waited there for its media's chunks to be counted would get its
     // revision after one that came later but changed the files first, and every copy would apply the two in the other
-    // order than the room did, ending different from it (docs/decisions/sync.md#atomic)
-    const run = this.turn.then(() => this.answer(copy, who, m, online, peer));
+    // order than the room did, ending different from it (docs/decisions/sync.md#atomic). Each also ends the leases of
+    // holders away too long (room-asks.ts expire; the room keeps no alarm), a signed-in hello's device counted as here
+    const run = this.turn.then(async () => [...(await this.answer(copy, who, m, online, peer)), ...(await this.asks.expire(online, who ? m : undefined))]);
     this.turn = run.catch(() => {});
     return run;
   }
@@ -718,7 +719,7 @@ export class Room {
       const pinged = this.state.getWebSocketAutoResponseTimestamp?.(ws)?.getTime() ?? 0;
       if (alive(Math.max(x.seen ?? x.joined ?? Date.now(), pinged))) out.push({ ...x, ws });
       else {
-        ws.serializeAttachment({ ...x, who: null });
+        ws.serializeAttachment({ ...x, who: null, departed: true });
         ws.close(4408, 'silent too long');
       }
     }
@@ -780,7 +781,7 @@ export class Room {
     ws.close();
     // its device's place may be free now: a reader takes it, in turn with the room's other messages
     const x = ws.deserializeAttachment() as Attachment;
-    ws.serializeAttachment({ ...x, who: null });
+    ws.serializeAttachment({ ...x, who: null, departed: false });
     // the others drop who was on the project through it
     // (unless the copy is back already on a new socket, the old one closing late)
     if (!x.who && !x.departed) return;

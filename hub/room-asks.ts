@@ -182,15 +182,18 @@ export class RoomAsks {
     return next;
   }
 
-  /** Leases whose holder has been away LEASE_MS end (lapse): looked at with every ask message, as the room keeps no
-   * alarm of its own for them (a hello of the holder's device ends them too: pending). A holder seen here again is no
-   * longer away; one away with no time noted (the room started again without its socket's close) is away from now. */
-  private async expire(online: (device: string) => boolean): Promise<Out[]> {
+  /** Leases whose holder has been away LEASE_MS end (lapse): looked at with every message the room receives (RoomCore
+   * receive), hellos included, as the room keeps no alarm of its own for them (a hello of the holder's device ends them
+   * too: pending). A holder seen here again is no longer away; one away with no time noted (the room started again
+   * without its socket's close, or closed a silent socket) is away from now. said: the message, when its sender signed
+   * in: a hello's device is here. */
+  async expire(online: (device: string) => boolean, said?: ToRoom): Promise<Out[]> {
+    const here = said?.t === 'hello' ? said.device?.id : undefined;
     const out: Out[] = [];
     for (const a of this.asks.values()) {
       const t = a.taken;
       if (a.state !== 'taken' || !t) continue;
-      if (online(t.device)) {
+      if (t.device === here || online(t.device)) {
         if (t.away !== undefined) await this.back(a);
       } else if (t.away === undefined) await this.put({ ...a, taken: { ...t, away: Date.now() } });
       else if (gone(t)) out.push({ to: 'all', msg: this.told(await this.lapse(a), online(a.home.id)) });

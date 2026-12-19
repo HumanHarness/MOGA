@@ -44,7 +44,8 @@ export type Attachment = ProjectSupport & {
   read?: boolean;
   /** a reader because the same sign-in took it over from another network (room-seat.ts takenOver), not the plan */
   moved?: boolean;
-  /** Access ended. Close still needs to clear presence and free the seat. */
+  /** Access ended, or the room closed it as silent too long: its close still clears presence, frees the seat and starts
+   * the time away of the leases its device holds. */
   departed?: boolean;
 };
 
