@@ -49,8 +49,8 @@ async function project(): Promise<Ctx> {
   fs.writeFileSync(path.join(media, 'codes.png'), PNG.sync.write(codes()));
   // the same codes as a video, nearly lossless (chroma at the lowest qp), so only the Y′CbCr matrix's and 4:2:0's
   // rounding comes between: the bands are 16 rows, so chroma upsampling around a point reads its own band only. High
-  // profile 4:2:0, which every platform's decoder reads; 4:4:4 or lossless (qp 0) is High 4:4:4 Predictive, which
-  // VideoToolbox does not decode, so macOS drew the clip black
+  // profile 4:2:0, which every platform's decoder reads at any size: VideoToolbox fails on H.264 of other profiles
+  // (4:4:4, 4:2:2, lossless) 48 pixels high or less, as this clip once was, and ffmpeg would decode it instead
   const v = spawnSync(ffmpeg(), [
     '-v',
     'error',
@@ -123,7 +123,10 @@ for (const colour of ['ocio:Camera Log', 'ocio:sRGB Encoded', 'slog3-sgamut3'])
     const seen: Record<string, number> = {};
 
     // a picture: the engine's frame against the still every picture surface is drawn from
-    await run(ctx, 'export_frame', { composition: 'picture', out: 'out/picture.png' });
+    await run(ctx, 'export_frame', {
+      composition: 'picture',
+      out: 'out/picture.png',
+    });
     const engine = read(fs.readFileSync(path.join(dir, 'out/picture.png')));
     const still = read(Buffer.from(await stillOf({ file: path.join(dir, 'media/codes.png') }, { format: 'png', look })));
     let d = apart(engine, still);
@@ -133,7 +136,10 @@ for (const colour of ['ocio:Camera Log', 'ocio:sRGB Encoded', 'slog3-sgamut3'])
     if (look.camera) assert.ok(apart(engine, codes()).worst > 8, 'the export is the space read, not the codes');
 
     // a video: the engine's frame, its still, and the reference frame a mark is judged on
-    await run(ctx, 'export_frame', { composition: 'clip', out: 'out/clip.png' });
+    await run(ctx, 'export_frame', {
+      composition: 'clip',
+      out: 'out/clip.png',
+    });
     const videoEngine = read(fs.readFileSync(path.join(dir, 'out/clip.png')));
     const videoStill = read(Buffer.from(await stillOf({ file: path.join(dir, 'media/codes.mp4') }, { at: 0.1, format: 'png', look })));
     const ref = read(fs.readFileSync(await referenceFrame(dir, 'media/codes.mp4', 0.1, path.join(dir, 'out/ref.png'))));

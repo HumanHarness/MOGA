@@ -11,6 +11,8 @@ import { execFileSync } from 'node:child_process';
 import { Effect, Fiber } from 'effect';
 import { PNG } from 'pngjs';
 import { tmpProject } from './helpers.ts';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
 import { sessionStills } from '../ops/engine-session.ts';
 import { engineStills } from '../ops/engine-draw.ts';
 import { engineBinary } from '../ops/engine-render.ts';
@@ -81,7 +83,12 @@ test('stills of a project are drawn by one engine kept running', { skip }, async
 
 test('a still asked at a width is shrunk on the GPU, in proportion', { skip }, async () => {
   const dir = project();
-  const [s] = (await Effect.runPromise(sessionStills(dir, 'compositions/film.tsx', [60], { outDir: out(), width: 160 })))!;
+  const [s] = (await Effect.runPromise(
+    sessionStills(dir, 'compositions/film.tsx', [60], {
+      outDir: out(),
+      width: 160,
+    }),
+  ))!;
   const p = read(s!.file);
   assert.deepEqual([p.width, p.height], [160, 90]);
   const i = (45 * 160 + 80) * 4;
@@ -94,7 +101,12 @@ test('a still stopped part way leaves the next one its own answers, and an ended
   const fiber = Effect.runFork(sessionStills(dir, 'compositions/film.tsx', frames, { outDir: out() }));
   await new Promise((r) => setTimeout(r, 30));
   await Effect.runPromise(Fiber.interrupt(fiber));
-  const [s] = (await Effect.runPromise(sessionStills(dir, 'compositions/film.tsx', [0], { outDir: out(), width: 160 })))!;
+  const [s] = (await Effect.runPromise(
+    sessionStills(dir, 'compositions/film.tsx', [0], {
+      outDir: out(),
+      width: 160,
+    }),
+  ))!;
   assert.equal(read(s!.file).width, 160, 'the answer read is the one asked');
 
   for (const pid of serving(dir)) process.kill(pid, 'SIGKILL');
@@ -118,11 +130,25 @@ test('a still from the engine kept running is the one the command line draws', {
   const prev = process.env.MOGA_GPU;
   process.env.MOGA_GPU = real;
   try {
-    const [cli] = await engineStills(dir, 'compositions/film.tsx', [75], { outDir: out() });
+    const [cli] = await engineStills(dir, 'compositions/film.tsx', [75], {
+      outDir: out(),
+    });
     const [kept] = (await Effect.runPromise(sessionStills(dir, 'compositions/film.tsx', [75], { outDir: out() })))!;
     assert.ok(read(cli!.file).data.equals(read(kept!.file).data), 'the same pixels, text included');
   } finally {
     if (prev === undefined) delete process.env.MOGA_GPU;
     else process.env.MOGA_GPU = prev;
   }
+});
+
+test('a still with a video no decoder draws fails and names it', { skip }, async () => {
+  const dir = project(
+    `export default (<Composition id="film" width={128} height={64} fps={25} duration={1}><Video id="v" src="media/broken.mp4" x={64} y={32} w={128} h={64} /></Composition>);\n`,
+  );
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'media', 'broken.mp4'), 'not a video');
+  const ctx = createContext(dir);
+  await assert.rejects(registry.run('export_frame', { composition: 'film', out: 'out/f.png' }, ctx), /frame 0: .*media\/broken\.mp4/);
+  assert.equal(fs.existsSync(path.join(dir, 'out/f.png')), false);
+  await ctx.renderer.close();
 });

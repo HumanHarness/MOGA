@@ -961,6 +961,7 @@ pub async fn read(
     width: Option<u32>,
 ) -> Result<(u32, u32, Vec<u8>), String> {
     let (prims, _) = painter.paint(frame);
+    prims.whole()?;
     let (w, h) = (prims.width, prims.height);
     let target = gpu.target(w, h);
     gpu.draw_target(
@@ -994,6 +995,7 @@ pub async fn planes(
 ) -> Result<(u32, u32, Vec<u8>), String> {
     use crate::encode::{Convert, Layout, Planes};
     let (prims, _) = painter.paint(frame);
+    prims.whole()?;
     let (w, h) = (prims.width, prims.height);
     if !w.is_multiple_of(2) || !h.is_multiple_of(2) {
         return Err(format!(

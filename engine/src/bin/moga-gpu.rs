@@ -606,6 +606,11 @@ fn run() -> Result<(), String> {
         for m in &prims.missing {
             eprintln!("moga-gpu: frame {}: not drawn: {m}", line.n);
         }
+        if out.is_some() {
+            prims
+                .whole()
+                .map_err(|e| format!("frame {}: {e}", line.n))?;
+        }
         for ch in painter.no_glyph().chars() {
             if !no_glyph.contains(ch) {
                 no_glyph.push(ch);
@@ -905,6 +910,7 @@ impl Export {
             let base = *first.get_or_insert(n);
             let a = Instant::now();
             let (prims, _) = painter.paint(frame);
+            prims.whole().map_err(|e| format!("frame {n}: {e}"))?;
             if let Some(&(_, soon)) = frames.get(i + lead) {
                 painter.preroll(soon);
             }
