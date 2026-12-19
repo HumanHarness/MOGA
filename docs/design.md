@@ -310,6 +310,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/place-link.ts`
   - `core/element-colors.ts`
   - `ops/stage-server.ts`
+  - `ops/local-guard.ts`
   - `ops/ports.ts`
   - `ops/preview-rgba.ts`
   - `ops/frame-decode.ts`
@@ -498,6 +499,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `hub/space-personal.ts`
   - `hub/people.ts`
   - `hub/space-audit.ts`
+  - `hub/space-orgs.ts`
   - `hub/legacy.ts`
   - `hub/ledger.ts`
   - `hub/billing.ts`

@@ -36,20 +36,13 @@ pub enum Chroma {
     /// sampled bilinearly between the samples a pixel lies among, centre sited: how the engine turns NV12 on every
     /// platform
     Linear,
-    /// as ffmpeg's own conversion to RGB (swscale's default, no full chroma interpolation) spreads it, which is what
-    /// the ffmpeg backend sends for any picture but NV12 and what the stage's stills show; the Apple backend's other
-    /// Y′CbCr pictures are spread so, to land on ffmpeg's. Two neighbouring pixels of a row share one chroma value.
-    /// From 8 bits to 8 (swscale's unscaled converter) it is the sample they lie on, held down the picture too;
-    /// otherwise, `filtered` (its scaler: deeper planes, or 16-bit RGB out), it is filtered from the samples around,
-    /// bicubic (B 0, C 0.6, swscale's), along the row at the pair's centre (a quarter sample past the sample when the
-    /// chroma is `cosited` with the row's first pixel, as H.264 and HEVC site it) and down the picture at the row's
-    /// centre.
-    Held { cosited: bool, filtered: bool },
     /// as ffmpeg's scaler spreads it when told to interpolate chroma at full resolution (`full_chroma_int`, which the
-    /// ffmpeg backend's conversion asked for): filtered from the samples around each pixel, bicubic (swscale's),
-    /// centre sited along the row and down the picture alike. Every pixel gets its own chroma. ProRes and DNx planes
-    /// are spread so (`media::craft`), to look as they did when that conversion made their RGB.
-    Bicubic,
+    /// ffmpeg backend's conversion to RGB asks for): filtered from the samples around each pixel, bicubic (B 0, C 0.6,
+    /// swscale's). Every pixel gets its own chroma. A sample at half width lies on its pair's first pixel when the
+    /// chroma is sited `left` (H.264's and HEVC's default), else between the two; one at half height on its pair's
+    /// upper row when sited `top`, else between the two. The Apple backend's pictures other than NV12 are spread so,
+    /// sited as their clip says, and ProRes and DNx planes (`media::craft`), centre sited.
+    Bicubic { left: bool, top: bool },
 }
 
 impl Planes {
@@ -73,9 +66,9 @@ impl Planes {
     }
 
     /// The constants `yuv.wgsl` reads: Kr, Kb, the factor turning a sampled value (0 to 1) into code values, 0; Y′'s
-    /// offset and span and Cb, Cr's offset and span in those code values; how chroma is spread (0 linear, 1 held, 2
-    /// filtered, 3 bicubic) and how far past a sample a pair of pixels lies, in samples, 0, 0. Limited range is 16–235 and
-    /// 16–240 whatever the depth (a 10-bit value in the top bits of 16, or a 16-bit one, is read in 8-bit steps of
+    /// offset and span and Cb, Cr's offset and span in those code values; how chroma is spread (0 linear, 1 bicubic)
+    /// and how far past its centre sited place a pixel lies, in samples along the row and down, 0. Limited range is
+    /// 16–235 and 16–240 whatever the depth (a 10-bit value in the top bits of 16, or a 16-bit one, is read in 8-bit steps of
     /// 256); full range is 0–255 or 0–1023, chroma centred on 128 or 512. Read as [`Planes::codes`], Y′ runs from
     /// code 0 to 1023 (0 to 255.75 in 8-bit steps: an 8-bit sample is a 10-bit code's top bits) and chroma's span grows
     /// by as much as Y′'s, so the matrix sums the same colour.
@@ -96,16 +89,15 @@ impl Planes {
             c[1] *= span / y[1];
             y = [0.0, span];
         }
-        let (spread, past) = match self.chroma {
-            Chroma::Linear => (0.0, 0.0),
-            Chroma::Held {
-                filtered: false, ..
-            } => (1.0, 0.0),
-            Chroma::Held { cosited, .. } => (2.0, if cosited { 0.25 } else { 0.0 }),
-            Chroma::Bicubic => (3.0, 0.0),
+        // a sample on its pair's first pixel lies half a pixel before the middle of the two, a quarter of the distance
+        // between samples: every pixel is that much further along
+        let past = |sited: bool| if sited { 0.25 } else { 0.0 };
+        let [spread, x, y_past] = match self.chroma {
+            Chroma::Linear => [0.0; 3],
+            Chroma::Bicubic { left, top } => [1.0, past(left), past(top)],
         };
         [
-            kr as f32, kb as f32, scale, 0.0, y[0], y[1], c[0], c[1], spread, past, 0.0, 0.0,
+            kr as f32, kb as f32, scale, 0.0, y[0], y[1], c[0], c[1], spread, x, y_past, 0.0,
         ]
     }
 
@@ -177,8 +169,8 @@ fn cubic(t: f64) -> f64 {
 
 /// A Y′CbCr picture's pixels as R′G′B′ on the CPU, as the GPU turns them: `luma(x, y)` and `chroma(x, y)` read a
 /// plane's value (0 to 1) at a sample, the chroma plane being `cw` × `ch`, spread as `planes.chroma` says (linearly,
-/// centre sited and edges clamped, as the GPU's linear sampler does; or as ffmpeg spreads it). `put` is handed each
-/// pixel.
+/// centre sited and edges clamped, as the GPU's linear sampler does; or bicubic, as ffmpeg's scaler does). `put` is
+/// handed each pixel.
 pub fn to_rgb(
     planes: Planes,
     (w, h): (usize, usize),
@@ -195,10 +187,10 @@ pub fn to_rgb(
         )
     };
     let k = planes.constants();
-    let (spread, past) = (k[8], k[9] as f64);
+    let (bicubic, right, down) = (k[8] > 0.5, k[9] as f64, k[10] as f64);
     for y in 0..h {
         for x in 0..w {
-            let c = if spread == 0.0 {
+            let c = if !bicubic {
                 let fx = (x as f64 + 0.5) * sx - 0.5;
                 let fy = (y as f64 + 0.5) * sy - 0.5;
                 let (x0, tx) = (fx.floor(), fx - fx.floor());
@@ -211,21 +203,16 @@ pub fn to_rgb(
                     top * (1.0 - ty) + bottom * ty
                 };
                 [mix(0), mix(1)]
-            } else if spread == 1.0 {
-                at((x as f64 * sx).floor(), (y as f64 * sy).floor())
             } else {
-                // between the samples around: a pair's (held, filtered) or the pixel's own place (bicubic) along the
-                // row, the row's place down the picture
-                let fx = if spread == 3.0 && sx < 1.0 {
-                    (x as f64 + 0.5) * sx - 0.5
-                } else {
-                    (x as f64 * sx).floor() + if sx < 1.0 { past } else { 0.0 }
+                // between the samples around the pixel's own place
+                let place = |at: usize, s: f64, past: f64| {
+                    if s < 1.0 {
+                        (at as f64 + 0.5) * s - 0.5 + past
+                    } else {
+                        at as f64
+                    }
                 };
-                let fy = if sy < 1.0 {
-                    (y as f64 + 0.5) * sy - 0.5
-                } else {
-                    y as f64
-                };
+                let (fx, fy) = (place(x, sx, right), place(y, sy, down));
                 let (x0, y0) = (fx.floor(), fy.floor());
                 let mut c = [0.0; 2];
                 for j in -1..=2 {
