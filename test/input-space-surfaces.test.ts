@@ -2,7 +2,7 @@
 // drawn by every surface that shows it: the engine's export (export_frame), the stills that thumbnails, covers, `look`
 // and placeholders are drawn from (ops/media-read.ts stillOf), and a reference video's frame (reference_frame). Each
 // draws the file through the config's own conversion once, so they agree within the 37-point table the stills read
-// and the 8-bit and 4:4:4 video rounding. A camera space (rolled off in SDR), a texture's space (not) and a built-in
+// and the 8-bit and 4:2:0 video rounding. A camera space (rolled off in SDR), a texture's space (not) and a built-in
 // camera are checked; a video is read at a time, as its stills, filmstrips and reference frames are (ffmpeg -ss).
 // Needs moga-gpu built (cd engine && cargo build --release --bin moga-gpu, or MOGA_GPU) and ffmpeg.
 import { test } from 'node:test';
@@ -26,28 +26,31 @@ type Ctx = ReturnType<typeof createContext>;
 const run = (ctx: Ctx, name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, ctx);
 
 const W = 128,
-  H = 32;
-/** Codes across the frame: a grey ramp on top, a red, green and blue ramp below, each band 8 rows. */
+  H = 64;
+/** Codes across the frame: a grey ramp on top, a red, green and blue ramp below, each band 16 rows. */
 function codes(): PNG {
   const png = new PNG({ width: W, height: H });
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const v = Math.round((x / (W - 1)) * 255);
-      const band = Math.floor(y / 8);
+      const band = Math.floor(y / 16);
       const rgb = band === 0 ? [v, v, v] : [band === 1 ? v : 40, band === 2 ? v : 40, band === 3 ? v : 40];
       png.data.set([...rgb, 255], (y * W + x) * 4);
     }
   return png;
 }
 /** Where each surface is read: the middle of each band, every 8th column away from the ends. */
-const POINTS = [4, 12, 20, 28].flatMap((y) => Array.from({ length: 14 }, (_, k) => [8 + 8 * k, y] as const));
+const POINTS = [8, 24, 40, 56].flatMap((y) => Array.from({ length: 14 }, (_, k) => [8 + 8 * k, y] as const));
 
 async function project(): Promise<Ctx> {
   const dir = tmpProject();
   const media = path.join(dir, 'media');
   fs.mkdirSync(media, { recursive: true });
   fs.writeFileSync(path.join(media, 'codes.png'), PNG.sync.write(codes()));
-  // the same codes as a video, 4:4:4 and lossless, so only the Y′CbCr matrix's rounding comes between
+  // the same codes as a video, nearly lossless (chroma at the lowest qp), so only the Y′CbCr matrix's and 4:2:0's
+  // rounding comes between: the bands are 16 rows, so chroma upsampling around a point reads its own band only. High
+  // profile 4:2:0, which every platform's decoder reads; 4:4:4 or lossless (qp 0) is High 4:4:4 Predictive, which
+  // VideoToolbox does not decode, so macOS drew the clip black
   const v = spawnSync(ffmpeg(), [
     '-v',
     'error',
@@ -62,10 +65,14 @@ async function project(): Promise<Ctx> {
     '25',
     '-c:v',
     'libx264',
+    '-profile:v',
+    'high',
     '-qp',
-    '0',
+    '1',
+    '-x264-params',
+    'chroma-qp-offset=-12:no-deblock=1',
     '-pix_fmt',
-    'yuv444p',
+    'yuv420p',
     '-vf',
     'scale=out_color_matrix=bt709:out_range=tv',
     '-color_primaries',

@@ -6,7 +6,7 @@
 //! (crate::colour); anything else as 8-bit RGBA, exactly the stage's stills.
 
 use super::{Backend, Decoder, Error, Layout, Picture, Pool, Timing, YuvMatrix, err, timing_of};
-use crate::yuv::{Chroma, Packed, Planes, Sampling};
+use crate::yuv::Sampling;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
@@ -173,24 +173,9 @@ impl Backend for Ffmpeg {
                 Some("bt2020nc" | "bt2020c") => YuvMatrix::Bt2020,
                 _ => matrix.unwrap_or(YuvMatrix::Bt709),
             };
-            let sampling = if pix_fmt.contains("444") {
-                Sampling::S444
-            } else if pix_fmt.contains("422") && even {
-                Sampling::S422
-            } else {
-                Sampling::S420
-            };
-            Some(Layout::Yuv(Packed {
-                planes: Planes {
-                    matrix,
-                    sixteen: true,
-                    full_range,
-                    chroma: Chroma::Linear,
-                    codes: false,
-                },
-                sampling,
-                alpha: false,
-            }))
+            Some(Layout::Yuv(super::log_planes(
+                pix_fmt, even, matrix, full_range,
+            )))
         } else {
             matrix
                 .filter(|_| {
@@ -346,10 +331,13 @@ impl Clip {
                 .arg(match self.layout() {
                     Layout::Rgba16 => "rgba64le",
                     Layout::Nv12(_) => "nv12",
-                    Layout::Yuv(p) => match p.sampling {
-                        Sampling::S420 => "p016le",
-                        Sampling::S422 => "p216le",
-                        Sampling::S444 => "p416le",
+                    Layout::Yuv(p) => match (p.sampling, p.planes.sixteen) {
+                        (Sampling::S420, true) => "p016le",
+                        (Sampling::S422, true) => "p216le",
+                        (Sampling::S444, true) => "p416le",
+                        (Sampling::S420, false) => "nv12",
+                        (Sampling::S422, false) => "nv16",
+                        (Sampling::S444, false) => "nv24",
                     },
                     _ => "rgba",
                 })
@@ -507,6 +495,46 @@ mod tests {
         let mut tagged = Ffmpeg::default().open_clip(&path, None).unwrap();
         assert!(tagged.frame(0).unwrap().colour.is_srgb());
         drop((clip, tagged));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// An 8-bit 4:2:0 clip in camera Log reads its codes as stored, its neutral greys neutral: handed on in 8 bits,
+    /// where swscale's widening to 16 (v·257) would put chroma half a code off its centre.
+    #[test]
+    fn an_eight_bit_log_clip_keeps_its_greys_neutral() {
+        let dir = std::env::temp_dir().join(format!("moga-log-8bit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("log.mp4");
+        let made = Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("nullsrc=s=64x16:r=25:d=0.2,geq=lum=16+3*X:cb=128:cr=128,format=yuv420p")
+            .args(["-c:v", "libx264", "-qp", "0", "-colorspace", "bt709"])
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let log = crate::colour::Source::interpret("slog3-sgamut3cine").unwrap();
+        let mut clip = Ffmpeg::default().open_clip(&path, Some(log)).unwrap();
+        let p = clip.frame(0).unwrap();
+        let Layout::Yuv(packed) = p.layout else {
+            panic!("{:?}", p.layout)
+        };
+        assert!(!packed.planes.sixteen, "8-bit planes stay 8-bit");
+        let rgba = crate::yuv::rgba16(p.yuv().unwrap(), (64, 16), &p.packed());
+        let at = |x: usize, c: usize| {
+            u16::from_le_bytes([rgba[x * 8 + c * 2], rgba[x * 8 + c * 2 + 1]]) as f64 / 65535.0
+        };
+        for x in [0usize, 20, 40, 63] {
+            let want = (16 + 3 * x) as f64 * 4.0 / 1023.0;
+            for c in 0..3 {
+                assert!(
+                    (at(x, c) - want).abs() < 0.5 / 1023.0,
+                    "x {x} channel {c}: {} for {want}",
+                    at(x, c)
+                );
+            }
+        }
+        drop(clip);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
