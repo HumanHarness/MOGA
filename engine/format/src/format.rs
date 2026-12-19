@@ -21428,7 +21428,10 @@ export default (
             .collect();
         assert_eq!(
             said,
-            [(Severity::Warning, "warm".into()), (Severity::Warning, "cam".into())]
+            [
+                (Severity::Warning, "warm".into()),
+                (Severity::Warning, "cam".into())
+            ]
         );
         // still drawn as written: nothing is lost
         assert!(out.comp.is_some());
