@@ -51,6 +51,8 @@ export type SyncStatus = {
   /** files a lazy copy left in the cloud, by size: brought when played or exported */
   away?: Record<string, number>;
   full?: string;
+  /** media changed here in an end-to-end encrypted project that wait, unsent, for this device to hold its key (e2ee_unlock) */
+  locked?: string[];
   error?: string;
   /** past the plan's limit: this copy only views the project and changes nothing, notes included (readOnly) */
   read?: string;

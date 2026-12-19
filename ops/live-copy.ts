@@ -28,9 +28,9 @@ import { tsxIntent, followMove, projectMove, retryMove, type Retry } from '../co
 import { keepView, needsProjectFiles, syncedBytes, syncedNow } from './sync-kinds.ts';
 import { keepLegacy, skipLegacyWrite } from './sync-source-kinds.ts';
 import { TsxFiles } from './live-tsx.ts';
-import { hashFile, livePointer, type Cached } from './cloud.ts';
+import type { Cached } from './cloud.ts';
 import { hubStatus } from './hub.ts';
-import { trySealOf } from './seal.ts';
+import { holds, KeyWait, livePointer } from './live-sealed.ts';
 import { dropLater } from './media-later.ts';
 import { namesWithCopies } from './media-ids.ts';
 import { flightOf, move, stateOf, unsureOf, type Link } from './live-link.ts';
@@ -87,6 +87,7 @@ export class LiveSync {
   private fetches = new Set<Promise<void>>();
   private active = new Map<string, Promise<void>>();
   private hashes: Record<string, Cached> = {};
+  /** Media changed here that wait for the project's key (live-sealed.ts). */ private readonly key = new KeyWait();
   private uploading: SyncStatus['uploading'];
   private incoming: Record<string, { done: number; total: number; name?: string }> = {};
   private received = new Map<string, number>();
@@ -191,6 +192,7 @@ export class LiveSync {
         : {}),
       ...(this.away.size ? { away: Object.fromEntries([...this.away].map(([f, b]) => [f, b.$bytes.size])) } : {}),
       ...(this.full ? { full: this.full } : {}),
+      ...(this.key.files.size ? { locked: [...this.key.files] } : {}),
       ...(this.error || this.branches.error ? { error: this.error ?? this.branches.error } : {}),
       ...(this.reading !== null ? { read: readOnly(this.reading.limit, this.reading.moved) } : {}),
       ...(this.asks.legacy ? { asks: 'unleased' as const } : {}),
@@ -294,7 +296,7 @@ export class LiveSync {
     if (!ready.length) return;
     const out = await this.lock(() => {
       const local = this.read(ready);
-      const all = diffFiles(shadow, local, ready, { keys: this.keys });
+      const all = this.key.hold(this.dir, diffFiles(shadow, local, ready, { keys: this.keys }), () => !this.stopped && this.schedule());
       for (const f of ready) if (same(shadow[f], local[f])) this.dirty.delete(f);
       this.undo.observe(this.rev);
       const { changes, from: current } = this.kept.batch(all, this.o, this.snapshot.pending, run === undefined ? undefined : ready);
@@ -731,13 +733,7 @@ export class LiveSync {
       const want = this.shadow?.[rel];
       const p = liveFile(this.dir, rel);
       if (!p || !isBytes(want) || this.dirty.has(rel) || this.fetching.has(rel) || !fs.existsSync(p)) return false;
-      let here: { size: number; sha256: string };
-      try {
-        here = hashFile(p, rel, this.hashes, trySealOf(this.dir));
-      } catch {
-        return false;
-      }
-      if (here.size !== want.$bytes.size || here.sha256 !== want.$bytes.sha256) return false;
+      if (!holds(this.dir, rel, this.hashes, want)) return false;
       this.away.set(rel, want);
       this.writing = true;
       try {

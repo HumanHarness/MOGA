@@ -35,7 +35,7 @@ import {
   type Progress,
 } from './cloud.ts';
 import { home, idOf, onMoved } from './projects.ts';
-import { sealOf, trySealOf } from './seal.ts';
+import { projectE2ee, sealOf, trySealOf } from './seal.ts';
 import { Project, viewOnly, type ShareView } from './project.ts';
 import * as history from './history.ts';
 import { atomicWrites, writeFileAtomic } from './write-atomic.ts';
@@ -261,6 +261,9 @@ export function hubMedia(
       let done = 0;
       const onBytes = (n: number) => progress?.((done += n));
       const seal = dir ? trySealOf(dir) : null;
+      // a sealed project's chunks do not open without its key: none fetched until it is here (each try would fetch
+      // the whole file again for nothing); the copy keeps it on its way and tries again (live-copy.ts fetch)
+      if (dir && !seal && projectE2ee(dir)) return Promise.reject(new Error(`${rel} is end-to-end encrypted and this device has no key for it`));
       // a shared view reads by its link's token, not the person's own access to the room
       return share ? fetchFile(`share=${share}`, rel, f, { onBytes, seal }) : fetchBytes(room, rel, f, { onBytes, seal });
     },
