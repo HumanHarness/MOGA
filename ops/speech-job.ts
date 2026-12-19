@@ -48,11 +48,52 @@ export type SpeechJob = Omit<SpeechAsk, 'keep'> & {
   program?: string;
 };
 
+/** The model on its way, and who waits for it: every file asked for meanwhile waits for the same download, which stops
+ * once none of them does (one cancelled leaves it going for the others). */
+let stopping: Promise<unknown> | undefined;
+let fetching: { done: Promise<void>; stop: AbortController; waiting: Set<(done: number, total: number) => void> } | undefined;
+export async function fetchModel(signal: AbortSignal, told: (done: number, total: number) => void, files = Object.values(SPEECH_FILES)): Promise<void> {
+  signal.throwIfAborted();
+  if (!fetching) {
+    const stop = new AbortController();
+    const waiting = new Set<(done: number, total: number) => void>();
+    const total = files.reduce((n, f) => n + f.size, 0);
+    const last = stopping;
+    const get = async () => {
+      // one just stopped lets go of its part first
+      await last?.catch(() => {});
+      let before = 0;
+      for (const f of files) {
+        await speechFile(f, { signal: stop.signal, onProgress: (d) => waiting.forEach((tell) => tell(before + d.received, total)) });
+        before += f.size;
+      }
+    };
+    const mine = { stop, waiting, done: get().finally(() => fetching === mine && (fetching = undefined)) };
+    mine.done.catch(() => {}); // told to each that waits
+    fetching = mine;
+  }
+  const { done, stop, waiting } = fetching;
+  // its own, so that two waiting with one function are two
+  const tell = (n: number, of: number) => told(n, of);
+  waiting.add(tell);
+  let left!: () => void;
+  try {
+    await Promise.race([done, new Promise<never>((_, no) => signal.addEventListener('abort', (left = () => no(signal.reason as Error)), { once: true }))]);
+  } finally {
+    signal.removeEventListener('abort', left);
+    waiting.delete(tell);
+    if (!waiting.size) {
+      // the next to ask starts again
+      if (fetching?.stop === stop) fetching = undefined;
+      stopping = done;
+      stop.abort();
+    }
+  }
+}
+
 export async function transcribe({ file, lang, hash, signal, progress, queued, program }: SpeechJob): Promise<Transcribed> {
   // fetched here, before it takes a place: a download is the network's work, not the computer's
-  if (!program && (await speechBytesMissing()) > 0)
-    for (const [k, f] of Object.entries(SPEECH_FILES))
-      await speechFile(f, { signal, onProgress: (d) => k === 'model' && progress?.('fetch', d.received, d.total ?? f.size) });
+  if (!program && (await speechBytesMissing()) > 0) await fetchModel(signal, (done, total) => progress?.('fetch', done, total));
   const ask: SpeechAsk = { file, ...(lang ? { lang } : {}), ...(hash ? { keep: runFile(hash, lang) } : {}) };
   const runs = program ?? speechProgram();
   let speech = kept?.take(runs);

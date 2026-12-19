@@ -108,6 +108,20 @@ features:
     zh: { title: '添加素材', what: '从电脑里选文件，或直接拖进素材里。' }
     controls: [import, library-drop]
     keywords: [导入, import, 上传]
+  - id: library-transcribe
+    panel: library
+    en:
+      {
+        title: 'Transcribe speech',
+        what: "Right-click videos or sounds in the library (or a clip on the timeline) to write down what is said in them, on this computer; follow, stop or go on with each one above the list, and copy the words from the file's menu.",
+      }
+    zh:
+      {
+        title: '转写语音',
+        what: '在素材库里右键视频或声音（或时间线上的片段），就在这台电脑上写下里面说的话；列表上方能看每个文件的进度，停止或继续，转写完可以从右键菜单复制文字稿。',
+      }
+    controls: [transcribe-count, transcribe-stop-all, transcribe-retry-*]
+    keywords: [转写, 字幕, 语音转文字, transcript, speech to text, captions]
   - id: library-folders
     panel: library
     en: { title: 'Folders', what: 'Make folders and move items into them.' }
