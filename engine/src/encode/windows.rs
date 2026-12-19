@@ -1,10 +1,11 @@
 //! Media Foundation's sink writer (Windows): H.264 or HEVC through the GPU's own encoder (NVENC, Quick Sync or AMF,
 //! each a hardware MFT), muxed into an MP4 with the film's sound as AAC.
 //!
-//! The planes are read back and handed over as system-memory samples ([`super::readback`]); the encoder copies them to
-//! the GPU again. Sharing a D3D texture with wgpu instead (zero-copy) is the next step (docs/decisions/media.md,
-//! backlog item 6). A computer whose only encoder is Microsoft's software one is left to ffmpeg: libx264 is the better
-//! software encoder.
+//! Where wgpu's device is on the GPU of the decoders' D3D11 device, the planes are D3D11 textures handed to the
+//! encoder where they lie, through that device's DXGI device manager ([`super::d3d11`]). Elsewhere (another GPU, a
+//! renderer that cannot open shared textures, `MOGA_ZERO_COPY=off`) they are read back and handed over as
+//! system-memory samples ([`super::readback`]), which the encoder copies to the GPU again. A computer whose only encoder
+//! is Microsoft's software one is left to ffmpeg: libx264 is the better software encoder.
 //!
 //! Quality: the encoder's quality mode ([`CODECAPI_AVEncCommonQuality`], 0 to 100) from the CRF
 //! ([`quality_for_crf`]); an encoder without a quality mode takes a bitrate instead.
@@ -19,12 +20,13 @@ use windows::Win32::Media::MediaFoundation::{
     MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE,
     MF_MT_MPEG2_PROFILE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION,
     MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_VIDEO_PRIMARIES, MF_MT_YUV_MATRIX,
-    MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SINK_WRITER_DISABLE_THROTTLING,
-    MF_SOURCE_READER_FIRST_AUDIO_STREAM, MF_SOURCE_READERF_ENDOFSTREAM, MFAudioFormat_AAC,
-    MFAudioFormat_PCM, MFCreateAttributes, MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample,
-    MFCreateSinkWriterFromURL, MFCreateSourceReaderFromURL, MFMediaType_Audio, MFMediaType_Video,
-    MFNominalRange_16_235, MFT_ENUM_HARDWARE_URL_Attribute, MFVideoFormat_H264, MFVideoFormat_HEVC,
-    MFVideoFormat_NV12, MFVideoFormat_P010, MFVideoInterlace_Progressive, MFVideoPrimaries_BT709,
+    MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SINK_WRITER_D3D_MANAGER,
+    MF_SINK_WRITER_DISABLE_THROTTLING, MF_SOURCE_READER_FIRST_AUDIO_STREAM,
+    MF_SOURCE_READERF_ENDOFSTREAM, MFAudioFormat_AAC, MFAudioFormat_PCM, MFCreateAttributes,
+    MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample, MFCreateSinkWriterFromURL,
+    MFCreateSourceReaderFromURL, MFMediaType_Audio, MFMediaType_Video, MFNominalRange_16_235,
+    MFT_ENUM_HARDWARE_URL_Attribute, MFVideoFormat_H264, MFVideoFormat_HEVC, MFVideoFormat_NV12,
+    MFVideoFormat_P010, MFVideoInterlace_Progressive, MFVideoPrimaries_BT709,
     MFVideoPrimaries_BT2020, MFVideoTransFunc_709, MFVideoTransFunc_2084, MFVideoTransFunc_HLG,
     MFVideoTransferMatrix_BT709, MFVideoTransferMatrix_BT2020_10,
     eAVEncCommonRateControlMode_Quality, eAVEncH264VProfile_High, eAVEncH265VProfile_Main_420_8,
@@ -32,6 +34,7 @@ use windows::Win32::Media::MediaFoundation::{
 };
 use windows::core::{GUID, HSTRING, Interface};
 
+use super::d3d11::GpuPlanes;
 use super::readback::Readback;
 use super::sound::Step;
 use super::{Backend, Codec, Layout, Planes, Rate, Settings, Summary};
@@ -44,8 +47,14 @@ const MF_VIDEO_PRIMARIES_DISPLAY_P3: i32 = 13;
 const TICKS: u64 = 10_000_000;
 const AUDIO_RATE: u32 = 48_000;
 const AUDIO_CHANNELS: u32 = 2;
-/// AAC at 192 kbps, as the ffmpeg path writes it (bytes a second)
-const AAC_BYTES: u32 = 24_000;
+/// What Media Foundation's AAC encoder takes as MF_MT_AUDIO_AVG_BYTES_PER_SECOND: 96, 128, 160 and 192 kbps.
+const AAC_BYTES: [u32; 4] = [12_000, 16_000, 20_000, 24_000];
+
+/// The rate of those nearest `kbps`, in bytes a second.
+fn aac_bytes(kbps: u32) -> u32 {
+    let want = kbps.saturating_mul(125);
+    *AAC_BYTES.iter().min_by_key(|b| b.abs_diff(want)).unwrap()
+}
 
 /// The encoder's quality (0 to 100) for an x264 CRF: the one whose VMAF equals libx264's at that CRF. Fitted on
 /// BEAR-PC (RTX 3090, NVIDIA's H.264 MFT) over engine/fixture/source/film.tsx and a film of cuts, each against its own
@@ -62,7 +71,7 @@ fn mf(what: &str) -> impl Fn(windows::core::Error) -> String + '_ {
 
 pub struct MediaFoundation {
     writer: IMFSinkWriter,
-    planes: Readback,
+    planes: Input,
     s: Settings,
     rate: crate::time::Rate,
     sound: Option<Sound>,
@@ -71,6 +80,14 @@ pub struct MediaFoundation {
     /// how its rate is set ("quality 70", "8000 kbps")
     by: String,
     frames: u64,
+}
+
+/// Where the encoder's frames come from.
+enum Input {
+    /// D3D11 textures, handed over on the GPU
+    Gpu(GpuPlanes),
+    /// planes read back into memory
+    Memory(Readback),
 }
 
 /// The film's sound, read as PCM and written as it goes, up to the frame written last.
@@ -147,6 +164,7 @@ impl MediaFoundation {
         };
         let path = crate::media::windows::plain(&s.path);
         let _ = std::fs::remove_file(&path);
+        let gpu = super::d3d11::available(device, layout);
         unsafe {
             let mut attrs: Option<IMFAttributes> = None;
             MFCreateAttributes(&mut attrs, 3).map_err(mf("attributes"))?;
@@ -157,6 +175,12 @@ impl MediaFoundation {
             attrs
                 .SetUINT32(&MF_SINK_WRITER_DISABLE_THROTTLING, 1)
                 .map_err(mf("attributes"))?;
+            // the encoder on the decoders' device, which takes the planes there as they are
+            if let Some((_, manager)) = &gpu {
+                attrs
+                    .SetUnknown(&MF_SINK_WRITER_D3D_MANAGER, manager)
+                    .map_err(mf("attributes"))?;
+            }
             // (MF_MPEG4SINK_MOOV_BEFORE_MDAT fails the file at Finalize, 0x80070005: the sink writer's own byte stream
             // is write-only, and one opened for reading and writing ends corrupt. The index is moved after, by
             // `super::faststart`.)
@@ -235,13 +259,25 @@ impl MediaFoundation {
             };
             let encoder = encoder_of(&writer, stream)?;
             let sound = match &s.sound {
-                Some(file) => Some(Sound::open(&writer, file)?),
+                Some(file) => Some(Sound::open(&writer, file, s.audio_kbps)?),
                 None => None,
+            };
+            // a writer given the device manager takes samples in memory too: what an export the GPU path refuses
+            // gets
+            let planes = match gpu.map(|(d3d, manager)| {
+                GpuPlanes::new(device, queue, &d3d, &manager, &input, layout, (w, h), usage)
+            }) {
+                Some(Ok(p)) => Input::Gpu(p),
+                Some(Err(e)) => {
+                    eprintln!("moga-gpu: the encoder's frames are read back ({e})");
+                    Input::Memory(Readback::new(device, queue, layout, w, h, usage))
+                }
+                None => Input::Memory(Readback::new(device, queue, layout, w, h, usage)),
             };
             writer.BeginWriting().map_err(mf("starting the file"))?;
             Ok(Self {
                 writer,
-                planes: Readback::new(device, queue, layout, w, h, usage),
+                planes,
                 s: s.clone(),
                 rate,
                 sound,
@@ -267,9 +303,8 @@ fn write_frame(
     frame: &[u8],
     frames: &mut u64,
 ) -> Result<(), String> {
-    let (start, next) = (at(rate, n), at(rate, n + 1));
     let len = frame.len() as u32;
-    unsafe {
+    let sample = unsafe {
         let buffer = MFCreateMemoryBuffer(len).map_err(mf("a frame"))?;
         let mut data: *mut u8 = std::ptr::null_mut();
         buffer.Lock(&mut data, None, None).map_err(mf("a frame"))?;
@@ -278,12 +313,28 @@ fn write_frame(
         buffer.SetCurrentLength(len).map_err(mf("a frame"))?;
         let sample = MFCreateSample().map_err(mf("a frame"))?;
         sample.AddBuffer(&buffer).map_err(mf("a frame"))?;
+        sample
+    };
+    write_sample(writer, sound, rate, n, &sample, frames)
+}
+
+/// Frame `n` (`sample`, its picture) into the file at its time, and the sound up to its end.
+fn write_sample(
+    writer: &IMFSinkWriter,
+    sound: &mut Option<Sound>,
+    rate: crate::time::Rate,
+    n: u64,
+    sample: &IMFSample,
+    frames: &mut u64,
+) -> Result<(), String> {
+    let (start, next) = (at(rate, n), at(rate, n + 1));
+    unsafe {
         sample.SetSampleTime(start).map_err(mf("a frame"))?;
         sample
             .SetSampleDuration(next - start)
             .map_err(mf("a frame"))?;
         writer
-            .WriteSample(0, &sample)
+            .WriteSample(0, sample)
             .map_err(|e| format!("Media Foundation: frame {n}: {e}"))?;
     }
     if let Some(sound) = sound {
@@ -338,8 +389,9 @@ fn string(attrs: &IMFAttributes, key: &GUID) -> Option<String> {
 }
 
 impl Sound {
-    /// The sound's first audio track as 16-bit PCM, 48 kHz stereo, and an AAC stream for it in `writer`.
-    fn open(writer: &IMFSinkWriter, file: &Path) -> Result<Self, String> {
+    /// The sound's first audio track as 16-bit PCM, 48 kHz stereo (the AAC encoder takes no other), and an AAC stream
+    /// for it in `writer` at about `kbps`.
+    fn open(writer: &IMFSinkWriter, file: &Path, kbps: u32) -> Result<Self, String> {
         let first = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
         unsafe {
             let path = crate::media::windows::plain(file);
@@ -367,7 +419,7 @@ impl Sound {
                 t.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
                 t.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, AUDIO_RATE)?;
                 t.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, AUDIO_CHANNELS)?;
-                t.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, AAC_BYTES)?;
+                t.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, aac_bytes(kbps))?;
                 t.SetUINT32(&MF_MT_AAC_PAYLOAD_TYPE, 0)
             })?;
             let stream = writer.AddStream(&aac).map_err(mf("the sound's stream"))?;
@@ -446,16 +498,28 @@ impl Backend for MediaFoundation {
             Codec::Hevc if self.s.layout() == Ok(Layout::P010) => "HEVC Main 10",
             _ => "HEVC",
         };
+        let from = match self.planes {
+            Input::Gpu(_) => "from the GPU",
+            Input::Memory(_) => "read back",
+        };
         format!(
-            "Media Foundation {codec}, {} at {} (hardware)",
+            "Media Foundation {codec}, {} at {} (hardware, {from})",
             self.encoder, self.by
         )
     }
 
     fn planes(&mut self) -> Result<Planes, String> {
-        Ok(self.planes.planes())
+        let (writer, sound, rate, frames) =
+            (&self.writer, &mut self.sound, self.rate, &mut self.frames);
+        match &mut self.planes {
+            Input::Gpu(p) => {
+                p.planes(|n, sample| write_sample(writer, sound, rate, n, &sample, frames))
+            }
+            Input::Memory(p) => Ok(p.planes()),
+        }
     }
 
+    // both keep frames in flight on the queue and wait only for the oldest
     fn waits_for_planes(&self) -> bool {
         false
     }
@@ -463,19 +527,26 @@ impl Backend for MediaFoundation {
     fn submit(&mut self, n: u64) -> Result<(), String> {
         let (writer, sound, rate, frames) =
             (&self.writer, &mut self.sound, self.rate, &mut self.frames);
-        self.planes.push(n, |n, frame| {
-            write_frame(writer, sound, rate, n, frame, frames)
-        })
+        match &mut self.planes {
+            Input::Gpu(p) => p.push(n),
+            Input::Memory(p) => p.push(n, |n, frame| {
+                write_frame(writer, sound, rate, n, frame, frames)
+            }),
+        }
     }
 
     fn finish(mut self: Box<Self>) -> Result<Summary, String> {
         let name = self.name();
         let (writer, sound, rate, frames) =
             (&self.writer, &mut self.sound, self.rate, &mut self.frames);
-        while self
-            .planes
-            .pop(|n, frame| write_frame(writer, sound, rate, n, frame, frames))?
-        {}
+        match &mut self.planes {
+            Input::Gpu(p) => {
+                while p.pop(|n, sample| write_sample(writer, sound, rate, n, &sample, frames))? {}
+            }
+            Input::Memory(p) => {
+                while p.pop(|n, frame| write_frame(writer, sound, rate, n, frame, frames))? {}
+            }
+        }
         let end = at(self.rate, self.frames);
         if let Some(sound) = &mut self.sound {
             sound.write(&self.writer, end, end)?;

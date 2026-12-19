@@ -381,6 +381,16 @@ op.nest_elements:
   de: 'Vorkomponiert'
   fr: 'Précomposé'
   pt: 'Pré-composto'
+op.add_captions:
+  en: 'Made captions'
+  zh: '生成字幕'
+  zh-Hant: '產生字幕'
+  ja: '字幕を作成'
+  ko: '자막 만들기'
+  es: 'Subtítulos creados'
+  de: 'Untertitel erstellt'
+  fr: 'Sous-titres créés'
+  pt: 'Legendas criadas'
 op.add_code:
   en: 'Added code element'
   zh: '添加代码图层'
@@ -611,6 +621,16 @@ op.close_gaps:
   de: 'Lücken geschlossen'
   fr: 'Vides fermés'
   pt: 'Lacunas fechadas'
+op.insert_gap:
+  en: 'Inserted a gap'
+  zh: '插入空隙'
+  zh-Hant: '插入空隙'
+  ja: '隙間を挿入した'
+  ko: '빈 곳 넣음'
+  es: 'Hueco insertado'
+  de: 'Lücke eingefügt'
+  fr: 'Vide inséré'
+  pt: 'Lacuna inserida'
 op.delete_track:
   en: 'Deleted track'
   zh: '删除轨道'

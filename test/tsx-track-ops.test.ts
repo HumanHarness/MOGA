@@ -159,6 +159,27 @@ test('closing every gap of a track is one ripple, refused when it would run a cl
   p.kept();
 });
 
+test('a gap inserted at a time cuts what it falls inside and pushes the rest later on the tracks that sync (#1890)', async () => {
+  const p = project();
+  await p.refused('insert_gap', { at: 2, length: 0 }, /at least one frame/);
+  const r = (await p.run('insert_gap', { at: 2, length: 1 })) as { moved: { element: string }[] };
+  assert.deepEqual(r.moved.map((m) => m.element).sort(), ['a', 'a-2', 'b', 'c', 'vo']);
+  const w = p.where();
+  assert.deepEqual(
+    [w.a, w['a-2'], w.b, w.c, w.vo, w.t1, w.m],
+    [
+      ['main', 0, 2],
+      ['main', 3, 5],
+      ['main', 5, 9],
+      ['main', 9, 11],
+      ['voice', 7, 9],
+      ['titles', 5, 7],
+      ['music', 0, 12],
+    ],
+  );
+  p.kept();
+});
+
 test('insert cuts what it lands inside and pushes the rest later on the tracks that sync', async () => {
   const p = project();
   const r = (await p.run('move_elements', { elements: ['c'], by: -180, insert: true })) as { elements: { element: string; start: number; end: number }[] };
@@ -293,6 +314,84 @@ test('add_elements lands on a track: up to a free one, or inserting', async () =
   p.kept();
 });
 
+test('a clip moved onto a new track: the track added at that place and the move, one change and one undo (issue 2166)', async () => {
+  const p = project();
+  const before = p.read();
+  const out = (await p.run('move_elements', { elements: ['t1'], by: 0, new_track: 1 })) as { tracks: string[] };
+  assert.equal(out.tracks.length, 1);
+  const id = out.tracks[0]!;
+  // between main and titles, counted from the bottom
+  assert.deepEqual(
+    lanes(parseTsx(p.read())).map((l) => l.id),
+    ['main', id, 'titles', 'music', 'voice'],
+  );
+  assert.deepEqual(p.where().t1, [id, 5, 7]);
+  // titles is left empty and kept
+  assert.deepEqual(p.order('titles'), []);
+  p.kept();
+  await p.run('undo', {});
+  assert.equal(p.read(), before);
+  // on top of every track
+  await p.run('move_elements', { elements: ['vo'], by: 30, new_track: 4 });
+  assert.equal(lanes(parseTsx(p.read())).at(-1)!.clips[0]!.id, 'vo');
+  assert.deepEqual(p.where().vo.slice(1), [7, 9]);
+  await p.refused('move_elements', { elements: ['a'], by: 0, new_track: 1, track: 'titles' }, /one of them/);
+  await p.refused('move_elements', { elements: ['a'], by: 0, new_track: 9 }, /not a place/);
+});
+
+test('a clip moved off the main track with ripple closes the gap it leaves there and on the tracks that sync (issue 2166)', async () => {
+  const p = project();
+  await p.run('move_elements', { elements: ['b'], by: 0, new_track: 1, ripple: true });
+  const w = p.where();
+  // b (4 to 8) left main: c comes back 4 s; vo starts inside b's stretch and stays, and titles (sync off) does not move
+  assert.deepEqual(
+    [w.a, w.c, w.vo, w.t1],
+    [
+      ['main', 0, 4],
+      ['main', 4, 6],
+      ['voice', 6, 8],
+      ['titles', 5, 7],
+    ],
+  );
+  assert.deepEqual(w.b.slice(1), [4, 8]);
+  p.kept();
+  // a ripple on a move within its own track changes nothing more
+  await p.run('move_elements', { elements: ['c'], by: 30, ripple: true });
+  assert.deepEqual(p.where().c, ['main', 5, 7]);
+});
+
+test('add_elements onto a new track, and with stack one new track each (issue 2166)', async () => {
+  const p = project();
+  const one = (await p.run('add_elements', { items: [{ kind: 'shape' }, { kind: 'text' }], start: 1, end: 2, new_track: 0 })) as {
+    elements: { element: string }[];
+    tracks: string[];
+  };
+  assert.equal(one.tracks.length, 1);
+  assert.equal(lanes(parseTsx(p.read()))[0]!.id, one.tracks[0]);
+  assert.deepEqual(
+    one.elements.map((e) => p.where()[e.element]),
+    [
+      [one.tracks[0], 1, 2],
+      [one.tracks[0], 2, 3],
+    ],
+  );
+  const many = (await p.run('add_elements', { items: [{ kind: 'shape' }, { kind: 'text' }], start: 1, end: 2, layout: 'stack', new_track: 2 })) as {
+    elements: { element: string }[];
+    tracks: string[];
+  };
+  assert.equal(many.tracks.length, 2);
+  const ids = lanes(parseTsx(p.read())).map((l) => l.id);
+  assert.deepEqual(ids.slice(2, 4), many.tracks);
+  assert.deepEqual(
+    many.elements.map((e) => p.where()[e.element]),
+    [
+      [many.tracks[0], 1, 2],
+      [many.tracks[1], 1, 2],
+    ],
+  );
+  p.kept();
+});
+
 test('paste_elements onto a track: refused over another, up to a free track, or inserting', async () => {
   const p = project();
   await p.refused('paste_elements', { elements: ['c'], at: 0 }, /would overlap/);
@@ -325,6 +424,25 @@ test('tracks are added, moved, set and deleted, and a locked or last one is kept
   await p.refused('delete_track', { track: 'music' }, /locked/);
   assert.deepEqual(await p.run('delete_track', { track: 'voice' }), { tracks: ['main', 'cutaways', 'titles', 'music'], removed: ['vo'] });
   await p.refused('add_track', { name: '旁白' }, /called by its id/);
+});
+
+test("a track's fader is written as its volume, read back on its row, and 1 takes it out", async () => {
+  const p = project();
+  await p.run('set_track', { tracks: ['music'], volume: 0.5 });
+  const music = () => parseTsx(p.read()).root[0]!.children.find((t) => t.id === 'music')!;
+  assert.equal(music().attrs.volume, '{0.5}');
+  const rows = (await p.run('timeline_rows', {})) as TimelineRows;
+  assert.equal(rows.rows.find((r) => r.id === 'music')!.volume, 0.5);
+  await p.refused('set_track', { tracks: ['music'], volume: 3 }, /volume must be <= 2/);
+  await p.run('set_track', { tracks: ['music'], volume: 1 });
+  assert.equal(music().attrs.volume, undefined);
+});
+
+test('a camera, a null or an adjustment is refused in a track composition: it is fixed 2D, for cutting', async () => {
+  const p = project();
+  await p.refused('add_camera', {}, /a camera is for a layer composition/);
+  await p.refused('add_null', {}, /a null is for a layer composition/);
+  await p.refused('add_adjustment', {}, /an adjustment \(grade\) is for a layer composition/);
 });
 
 test("separate_audio puts a video's sound on a new track under it and mutes the video", async () => {

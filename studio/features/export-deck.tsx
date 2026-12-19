@@ -10,7 +10,7 @@ import { deliverExport } from './export-delivery';
 import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
 
-export const exportKind = scoped<'video' | 'image' | 'deck'>('video');
+export const exportKind = scoped<'video' | 'sound' | 'image' | 'deck'>('video');
 export const deckBusy = scoped(false);
 const trusted = scoped(false);
 
@@ -31,6 +31,7 @@ export function ExportKind(props: { label: string }) {
         }}
         items={[
           { value: 'video' as const, label: tr('export.kind_video') },
+          { value: 'sound' as const, label: tr('export.kind_sound') },
           { value: 'image' as const, label: tr('export.kind_image') },
           // a presentation download is the web version's
           ...(WEB ? [{ value: 'deck' as const, label: tr('export.kind_deck') }] : []),

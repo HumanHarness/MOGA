@@ -201,6 +201,19 @@ export const contracts = {
     model: 'formal/presence/Remote',
     monkey: 'collaboration-agent',
   },
+  // kept on this computer and never synced: the copies are the processes and windows of one computer
+  consent: {
+    keep: 'What the person accepted for other projects and other extensions. An update keeps what they accepted while it asks for the same.',
+    overwrite: 'Taking access away wins over a call already made, up to the check under the project lock just before its write.',
+    retry: 'Enabling, disabling and installing again answer the same state. A refused call is not run again.',
+    offline: 'Works the same: nothing here is asked of the Hub or sent to it.',
+    permission: 'Read again on each call, under the lock before a write and before a read is answered. Disabling answers once no write can land.',
+    undo: 'Disabling does not undo edits already made. Each keeps its own undo.',
+    recovery: 'Enable it again after reading what it asks for. extensions says why one is off, waiting or incompatible.',
+    journey: 'extensions',
+    model: 'formal/extension/Grant',
+    monkey: 'extension-access',
+  },
 } satisfies Record<string, Contract>;
 
 // Each space-separated name is a deliberate decision, never inferred from a tool filter.
@@ -214,9 +227,9 @@ export const reviewed = {
       'guard_example promote_example add_site ci layer_dependencies pack_layer rename_project project_settings',
       'set_cover e2ee_project unlink_codebase delete_token add_code convert_project put_asset delete_asset',
       'delete_lint_rule folder make_folder move_to_folder rename_folder remove_folder tag remove remove_example',
-      'delete_site delete_document transcribe transcript',
+      'delete_site delete_document',
     ].join(' '),
-    both: 'save_preset describe',
+    both: 'save_preset describe transcribe transcript',
   },
   save: {
     person: 'cloud_pull snapshot cloud_save cloud_sync cloud_open',
@@ -233,9 +246,9 @@ export const reviewed = {
   // an agent edits the composition's file (issue #1856): the element-by-element edits are the person's, in the Studio
   refactor: { both: 'convert_text', person: 'convert_path edit_tsx move_element' },
   structure: {
-    both: 'nest_elements look_at split_element slip_elements separate_audio bake_control cut',
+    both: 'nest_elements look_at split_element slip_elements separate_audio bake_control cut add_captions',
     person: [
-      'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps separate_compositions',
+      'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps insert_gap separate_compositions',
       'put_composition new_composition set_format set_label add_adjustment add_sound add_camera add_null',
       'link_value set_parent set_speed freeze_frame trim_elements move_elements delete_elements set_layers',
       'set_track add_track move_track delete_track group_elements ungroup_elements set_group paste_elements',
@@ -260,7 +273,10 @@ export const reviewed = {
   feedback: {
     external: 'inbox wait_feedback',
     both: 'note',
-    person: ['hand_feedback set_note_status tag_note seen_rebuilt judge_feedback review_note mark_read add_note', 'resolve_note reply_note'].join(' '),
+    person: [
+      'hand_feedback edit_held_note set_note_status tag_note seen_rebuilt judge_feedback review_note mark_read add_note',
+      'resolve_note reply_note',
+    ].join(' '),
   },
   chat: {
     person: [
@@ -273,6 +289,8 @@ export const reviewed = {
   },
   reconnect: {
     person: 'live_sync live_sync_reconnect live_sync_restore live_sync_seen',
+    // what reached the room, redacted, so an agent never says synced while a change waits or is unconfirmed (#2051)
+    both: 'sync_state',
   },
   session: {
     person: 'set_cloud_sync',
@@ -287,15 +305,16 @@ export const reviewed = {
     ].join(' '),
   },
   participants: { person: 'presence presence_set' },
+  consent: { person: 'extensions install_extension enable_extension disable_extension uninstall_extension open_panel panel_event close_panel' },
 } satisfies Record<keyof typeof contracts, Access>;
 
 // Pre-existing operations outside the shared-write workflows. A new feature belongs in reviewed above.
 // The access checks also cover this finite list. It cannot exempt a project writer.
 export const prior = {
   person: [
-    'pin export_html export_item downloads market_preview curve_presets list_branches lookup',
+    'pin export_html export_sound export_item downloads market_preview curve_presets list_branches lookup',
     'list_feedback_tags features cases distill check_lint_rule media_credits source_uses missing_media taste',
-    'tool_panel motion profile compare cut_still proxy_demand export_project pack_project open_project',
+    'tool_panel motion profile compare cut_still proxy_demand waveform export_project pack_project open_project',
     'chat_context wait_assignments list_assignments read_assignment pending_changes upload_part list_fonts',
     'timeline_rows list_skills logs working_projects prompt_preview open_pack hub_publish hub_yank',
     'hub_checkout hub_cancel_plan hub_test_checkout hub_test_change hub_test_cancel share_feedback',

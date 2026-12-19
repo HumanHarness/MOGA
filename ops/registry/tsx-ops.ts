@@ -23,7 +23,19 @@ import { tsxAddAdjustment, tsxAddCode, tsxAddSound } from './tsx-add-more.ts';
 import { newTsxOf, putTsxOf, tsxNewComposition, tsxPutComposition } from './tsx-new.ts';
 import { tsxPasteElements, tsxPasteKeyframes, tsxSlipElements } from './tsx-paste.ts';
 import { tsxGroupElements, tsxMoveElement, tsxSetKeyframe, tsxUngroupElements } from './tsx-arrange.ts';
-import { tsxAddTrack, tsxCloseGaps, tsxDelete, tsxDeleteTrack, tsxMove, tsxMoveTrack, tsxSeparateAudio, tsxSetTrack, tsxSplit, tsxTrim } from './tsx-tracks.ts';
+import {
+  tsxAddTrack,
+  tsxCloseGaps,
+  tsxInsertGap,
+  tsxDelete,
+  tsxDeleteTrack,
+  tsxMove,
+  tsxMoveTrack,
+  tsxSeparateAudio,
+  tsxSetTrack,
+  tsxSplit,
+  tsxTrim,
+} from './tsx-tracks.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { isTrackTree, lanes, trackName } from '../../core/tsx-tracks.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
@@ -66,6 +78,7 @@ const ROUTES: Routes = {
   move_track: { run: tsxMoveTrack },
   delete_track: { run: tsxDeleteTrack },
   close_gaps: { run: tsxCloseGaps },
+  insert_gap: { run: tsxInsertGap },
   set_track: { run: tsxSetTrack },
   separate_audio: { run: tsxSeparateAudio },
   // element edits (step 4, batch 2)

@@ -45,7 +45,9 @@ function child(args: string[], env: Record<string, string> = {}) {
     timeout: 120_000,
   });
   const line = r.stdout.trim().split('\n').at(-1) ?? '';
-  return { killed: r.signal === 'SIGKILL', out: line ? JSON.parse(line) : null, stderr: r.stderr };
+  // Windows has no signals: a process killed ends with code 1 and no answer
+  const killed = process.platform === 'win32' ? r.status === 1 && !line : r.signal === 'SIGKILL';
+  return { killed, out: line ? JSON.parse(line) : null, stderr: r.stderr };
 }
 
 /** A project with one TSX composition committed, as the Studio leaves it. */
@@ -496,7 +498,7 @@ test("a project's first change: the bodies it starts from are in history's folde
   assert.ok(start >= 0 && objects >= 0, calls.join('\n'));
   assert.ok(objects < start, 'the start bodies are flushed before the start commit');
   // history/ was made for this change: the project's folder names it, and is flushed before the start commit too
-  const project = calls.findIndex((l) => l === `fsyncSync ${dir}`);
+  const project = calls.findIndex((l) => l === `fsyncSync ${dir.replaceAll(path.sep, '/')}`);
   assert.ok(project >= 0 && project < start, `the project's folder is flushed before the start commit:\n${calls.join('\n')}`);
   assert.deepEqual(
     fs

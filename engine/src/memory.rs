@@ -17,6 +17,10 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
+/// What this process holds, said to the device's other MOGA processes, and its budget sized to what they leave.
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+pub mod device;
+
 /// The budget of a ledger nobody sized: what the video readers held ahead before there was a ledger.
 // sched: ahead via ledger
 pub const DEFAULT_BUDGET: u64 = 1 << 30;
@@ -32,11 +36,13 @@ pub enum Class {
     Asked,
     /// work for later: filling a frame cache
     Later,
+    /// held elements' layers kept between frames (`layer_cache`): what a frame cache gives a frame first
+    Layers,
     /// sweeps and indexing
     Upkeep,
 }
 
-const CLASSES: usize = 5;
+const CLASSES: usize = 6;
 
 #[derive(Debug)]
 pub struct Ledger {
@@ -115,10 +121,14 @@ impl Ledger {
     /// Whether `bytes` more of `class` fit, counting what the classes below it hold as room: they give it back as
     /// they next look ([`Ledger::over`]).
     pub fn room_for(&self, class: Class, bytes: u64) -> bool {
-        let below: u64 = (class as usize + 1..CLASSES)
+        self.used().saturating_sub(self.below(class)) + bytes <= self.budget()
+    }
+
+    /// Bytes the classes below `class` hold: room for it, given back as their holders next look.
+    pub fn below(&self, class: Class) -> u64 {
+        (class as usize + 1..CLASSES)
             .map(|c| self.by_class[c].load(Ordering::Relaxed))
-            .sum();
-        self.used().saturating_sub(below) + bytes <= self.budget()
+            .sum()
     }
 
     /// Sets `bytes` of the budget aside for as long as the guard lives: room every reader playing keeps for the one

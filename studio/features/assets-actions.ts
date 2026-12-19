@@ -29,6 +29,7 @@ import { importFromProject } from './imports';
 import { exportVia, outOf } from './library-export';
 import { kindOf, openTokens } from './tokens';
 import { errorWords } from './error-words';
+import { transcribeEntries } from './transcribe';
 
 /** What a double click (or 打开) does: compositions, assets and references open in a tab; a mark opens its video. */
 /** Puts a row into the conversation's message: a skill as the /skill it asks for, anything else as a reference. */
@@ -160,6 +161,7 @@ export const menuOf = (r: Row) => (): MenuEntries => {
   // the project's cover: a composition's frame, or a picture or a video kept with it
   if (!many && !r.missing && !r.inline && (r.kind === 'composition' || (r.kind === 'media' && (r.media === 'image' || r.media === 'video'))))
     out.push(coverEntry(r.kind === 'composition' ? { composition: r.name } : { media: r.name }, r.title, `menu-cover-${r.kind}-${r.name}`));
+  out.push(...transcribeEntries(rows, `${r.kind}-${r.name}`));
   const cited = rows.filter((x) => x.kind === 'skill' || refOf(x));
   if (cited.length)
     out.push({

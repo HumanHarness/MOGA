@@ -39,7 +39,7 @@ const CARD_EDGE = 12;
 export { openSaid };
 
 export const KIND: Record<Kind, { icon: IconName; box: string; ink: Tone; text: string }> = {
-  comment: { icon: 'message-square', box: 'bg-secondary-container', ink: 'on-secondary-container', text: 'text-on-secondary-container' },
+  comment: { icon: 'feedback-pin', box: 'bg-secondary-container', ink: 'on-secondary-container', text: 'text-on-secondary-container' },
   good: { icon: 'thumbs-up', box: 'bg-good', ink: 'good-foreground', text: 'text-good-foreground' },
   bad: { icon: 'thumbs-down', box: 'bg-bad', ink: 'bad-foreground', text: 'text-bad-foreground' },
 };

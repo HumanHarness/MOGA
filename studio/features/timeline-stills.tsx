@@ -19,9 +19,11 @@ import { playhead } from '../store';
 import { layerName } from './labels';
 import { lanesRoom, scrollPx } from './timeline-view';
 
-/** How high a still is drawn (the clip's bar), and how high it is made: twice, for a Retina screen. */
+/** How high a still is drawn by default (a medium track's clip under its strip). */
 const BAR_PX = 28;
-export const STILL_PX = 2 * BAR_PX;
+/** How high a still drawn `h` px high is made: twice, for a Retina screen, in two sizes only, so a track resized by its
+ * foot asks again for none of the stills it has (a still of 56 px drawn up to 28, of 112 above). */
+export const stillPx = (h: number) => (h <= BAR_PX ? 2 * BAR_PX : 4 * BAR_PX);
 /** The most stills one ask carries (ops/clip-stills.ts makes at most that many before it lets others go first). */
 const ASK = 12;
 /** How long the queue rests between asks, and how often it looks again while stills are owed. */
@@ -39,17 +41,19 @@ type File = {
   scope: Win;
   base: string;
   src: string;
+  /** how high its stills are made */
+  px: number;
 };
 const files = new Map<string, File>();
 /** What each clip on screen wants now, nearest the playhead first (read when the queue picks its next ask). */
-const wanting = new Map<symbol, { file: File; want: () => Asked[] }>();
+const wanting = new Map<symbol, { file: () => File; want: () => Asked[] }>();
 
-function fileOf(src: string): File {
+function fileOf(src: string, px: number): File {
   const b = untracked(base);
-  const k = JSON.stringify([b, src]);
+  const k = JSON.stringify([b, src, px]);
   let f = files.get(k);
   if (f) return f;
-  f = { strip: signal<Strip | null | undefined>(undefined), stills: signal({ urls: new Map(), times: [] }), tries: new Map(), scope: here(), base: b, src };
+  f = { strip: signal<Strip | null | undefined>(undefined), stills: signal({ urls: new Map(), times: [] }), tries: new Map(), scope: here(), base: b, src, px };
   files.set(k, f);
   const file = f;
   rpc('clip_stills', { src }, file.scope)
@@ -78,10 +82,11 @@ function nudge(delay = REST_MS) {
  * file's owed stills, key frames first, each clip's nearest the playhead first. */
 async function next() {
   const owed = new Map<File, Asked[]>();
-  for (const { file, want } of wanting.values()) {
+  for (const entry of wanting.values()) {
+    const file = untracked(entry.file);
     if (file.scope.closed) continue;
     const list = owed.get(file) ?? [];
-    owed.set(file, list.concat(untracked(want)));
+    owed.set(file, list.concat(untracked(entry.want)));
   }
   let pick: [File, Asked[]] | undefined;
   for (const [file, list] of owed) {
@@ -101,7 +106,7 @@ async function next() {
     .slice(0, ASK);
   asking = true;
   try {
-    const r = await rpc('clip_stills', { src: file.src, height: STILL_PX, stills: batch }, file.scope);
+    const r = await rpc('clip_stills', { src: file.src, height: file.px, stills: batch }, file.scope);
     const got = new Set(r.stills.map((s) => msOf(s.t)));
     for (const a of batch) if (!got.has(msOf(a.t))) file.tries.set(msOf(a.t), (file.tries.get(msOf(a.t)) ?? 0) + 1);
     if (r.stills.length) {
@@ -130,19 +135,21 @@ function shownIn(f: File, slot: Slot, span: number): string | undefined {
 }
 
 /** The stills of a video clip, drawn across its bar behind its icon and name. `start`/`end` are where the bar is drawn
- * now (a drag moves them), `x` a time's place in the lanes. */
-export function ClipStills(props: { clip: RowClip; x: (t: number) => number; start: () => number; end: () => number }) {
+ * now (a drag moves them), `x` a time's place in the lanes, `height` how tall they are drawn (the bar's, else BAR_PX):
+ * a slot is as wide as a still that high. */
+export function ClipStills(props: { clip: RowClip; x: (t: number) => number; start: () => number; end: () => number; height?: number }) {
   const c = props.clip;
   const plays = c.plays;
   if (!c.src || !plays) return null;
-  const file = fileOf(c.src);
+  // a track resized past a still size reads the other size's stills
+  const fileNow = computed(() => fileOf(c.src!, stillPx(props.height ?? BAR_PX)));
   const per = () => (props.end() - props.start()) / Math.max(1e-6, props.x(props.end()) - props.x(props.start()));
   const slots = computed((): { list: Slot[]; span: number } => {
-    const strip = file.strip();
+    const strip = fileNow().strip();
     if (!strip) return { list: [], span: 0 };
     const left = props.x(props.start());
     const width = props.x(props.end()) - left;
-    const slot = Math.max(16, Math.round((BAR_PX * strip.width) / Math.max(1, strip.height)));
+    const slot = Math.max(16, Math.round(((props.height ?? BAR_PX) * strip.width) / Math.max(1, strip.height)));
     const shown: [number, number] = [scrollPx() - left - slot, scrollPx() + lanesRoom() - left + slot];
     const list = slotsOf(strip.ladder, { width, from: plays.from, speed: plays.speed, perPx: per(), slot, shown });
     // what is on screen changed: the queue looks again (it skips what it has)
@@ -151,9 +158,10 @@ export function ClipStills(props: { clip: RowClip; x: (t: number) => number; sta
   });
   const me = Symbol(c.element);
   wanting.set(me, {
-    file,
+    file: fileNow,
     // read by the queue, not while drawing: the playhead orders what is asked, never what is drawn
     want: () => {
+      const file = fileNow();
       const s = file.stills();
       const left = props.x(props.start());
       const at = props.x(playhead()) - left;
@@ -168,7 +176,7 @@ export function ClipStills(props: { clip: RowClip; x: (t: number) => number; sta
   return (
     <View class="absolute top-0 bottom-0 left-0 right-0 overflow-hidden" style={{ pointerEvents: 'none' }} testID={`timeline-stills-${c.element}`}>
       {slots().list.map((slot) => {
-        const url = shownIn(file, slot, untracked(slots).span);
+        const url = shownIn(fileNow(), slot, untracked(slots).span);
         return url ? (
           <Image
             src={viewable(url)}

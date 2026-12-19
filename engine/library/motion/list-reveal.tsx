@@ -8,6 +8,8 @@
 // is when it starts. Each expression repeats the list's timeline: the heading `delay` seconds in, the first item half a
 // second later; it holds to read the list again (or `hold` seconds), then leaves top first so it is gone at the
 // element's end.
+// prettier-ignore
+export const meta = {"preview":{"duration":7.5}};
 export const params = {
   items: { type: 'list', default: ['Place one element', 'Key what it exposes', 'Tweak it from feedback'], group: 'Text' },
   title: { type: 'string', default: '', group: 'Text' },

@@ -344,6 +344,7 @@ impl App {
                 .as_ref()
                 .zip(key)
                 .is_some_and(|(c, k)| c.holds(k));
+        self.painter.draws_with(&r.gpu);
         let prims = match &frame {
             Some(frame) if !cached => self.painter.paint(frame).0,
             _ => moga_gpu::Prims::default(),
