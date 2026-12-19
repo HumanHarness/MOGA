@@ -10,18 +10,22 @@ import { authed, call, token } from '../hub.ts';
 import { listProjects } from '../projects.ts';
 import { roomOf } from '../live-sync.ts';
 
-const SEALED = 'this project is end-to-end encrypted, so a public link could not show its media: turn that off first (e2ee_project { on: false })';
+const sealed = (by: string) =>
+  `this project is end-to-end encrypted (${by}), so a public link could not show its media: turn that off first (e2ee_project { on: false })`;
 
-/** Whether the cloud project `id` is end-to-end encrypted, by its moga.json (never sealed) as this computer can read it:
- * a folder here that syncs with it, and its newest cloud save. Throws when neither can be read: a link is made only for
- * a project known not to be sealed. */
-async function sealedInCloud(dir: string, id: string): Promise<boolean> {
+/** Who says the cloud project `id` is end-to-end encrypted, by its moga.json (never sealed) as this computer can read
+ * it: a folder here that live-syncs with it, whose moga.json is the room's and so newer than any save, else its newest
+ * cloud save; null when that one says it is not. Throws when neither can be read: a link is made only for a project
+ * known not to be sealed. */
+async function sealedBy(dir: string, id: string): Promise<string | null> {
   const here = [dir, ...listProjects().flatMap((p) => (p.missing ? [] : [p.dir]))].filter((d) => roomOf(d) === id);
-  if (here.some((d) => projectE2ee(d))) return true;
+  if (here.length) return here.some((d) => projectE2ee(d)) ? 'as the folder here that live-syncs with it says' : null;
   const latest = ((await projectInfo(id)) as Partial<OwnCard>).latest;
   const config = latest && (await call<Manifest>(`/v1/projects/${encodeURIComponent(id)}/snapshots/${latest}`, { headers: authed() })).files['moga.json'];
-  if (config) return !!(JSON.parse(new TextDecoder().decode(await fetchFile(id, 'moga.json', config, {}))) as { e2ee?: unknown }).e2ee;
-  if (here.length) return false;
+  if (config)
+    return (JSON.parse(new TextDecoder().decode(await fetchFile(id, 'moga.json', config, {}))) as { e2ee?: unknown }).e2ee
+      ? 'as its newest cloud save says'
+      : null;
   throw new Error(
     'cannot tell whether this cloud project is end-to-end encrypted: it has no cloud save and no folder here syncs with it. Open it here (cloud_open) or save it (cloud_save) first',
   );
@@ -45,8 +49,9 @@ export const SHARE_OPERATIONS: Operation[] = [
       // a link's visitors hold no key: an end-to-end encrypted project's media would not open (ops/seal.ts); one named
       // by its cloud id (the start screen's cloud list) is read wherever it is, whichever folder is open (signed out,
       // share refuses first)
-      if (!i.id && projectE2ee(ctx.project.dir)) throw new Error(SEALED);
-      if (i.id && token() && (await sealedInCloud(ctx.project.dir, i.id))) throw new Error(SEALED);
+      if (!i.id && projectE2ee(ctx.project.dir)) throw new Error(sealed('as its moga.json here says'));
+      const by = i.id && token() ? await sealedBy(ctx.project.dir, i.id) : null;
+      if (by) throw new Error(sealed(by));
       return shares.share(ctx.project.dir, { include: i.include, allow_copy: i.allow_copy, allow_download: i.allow_download, start: i.start, id: i.id });
     },
   }),

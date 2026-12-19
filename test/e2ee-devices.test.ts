@@ -171,13 +171,13 @@ test('no recovery material: a device with neither key nor recovery key never ope
 
 test('a public link of a sealed project is refused, named by the open folder or by its own cloud id', async () => {
   await assert.rejects(run(laptop, 'cloud_share'), /end-to-end encrypted/);
-  await assert.rejects(run(laptop, 'cloud_share', { id: cloud }), /end-to-end encrypted/);
+  await assert.rejects(run(laptop, 'cloud_share', { id: cloud }), /end-to-end encrypted \(as the folder here that live-syncs with it says\)/);
 });
 
 test('named by its cloud id from another folder, a sealed project is refused too, and one nothing here can read is not shared', async () => {
   // a plain project open, the sealed one named by id: its newest cloud save's moga.json says it is sealed
   const plain = tmpProject();
-  await assert.rejects(run(plain, 'cloud_share', { id: cloud }), /end-to-end encrypted/);
+  await assert.rejects(run(plain, 'cloud_share', { id: cloud }), /end-to-end encrypted \(as its newest cloud save says\)/);
   // a cloud project with no save and no folder here: nothing says whether it is sealed, so no link
   const made = await fetch(`${url}/v1/projects`, {
     method: 'POST',
@@ -186,6 +186,16 @@ test('named by its cloud id from another folder, a sealed project is refused too
   });
   const id = ((await made.json()) as { id: string }).id;
   await assert.rejects(run(plain, 'cloud_share', { id }), /cannot tell whether/);
+});
+
+test('named by its cloud id, a folder here that live-syncs with it says more than an older cloud save', async () => {
+  // turned off here (the room has it so), the newest save still sealed: the folder is the newer word
+  await run(laptop, 'e2ee_project', { on: false });
+  try {
+    await run(laptop, 'cloud_share', { id: cloud }).catch((e: Error) => assert.doesNotMatch(e.message, /end-to-end encrypted/));
+  } finally {
+    await run(laptop, 'e2ee_project', { on: true });
+  }
 });
 
 test('the log holds no key, recovery key, session, plaintext or private folder', () => {
