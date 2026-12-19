@@ -208,6 +208,8 @@ for (const pending of ['rename', 'attribute'])
       await ready(room, both, 4);
       verify(formatFile(file, room.saved.files[file]));
       for (const m of both) verify(fs.readFileSync(path.join(m.dir, file), 'utf8'));
+      // the move retried in place: nothing of it dropped, and no file kept aside (ops/live-dropped.ts moved)
+      assert.deepEqual([writer.sync.status().dropped, writer.sync.status().aside], [undefined, undefined]);
     });
 
 test('a pending rename restored from a full state retains the latest attributes', async (t) => {

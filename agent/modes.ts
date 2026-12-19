@@ -17,7 +17,7 @@ export type ChatMode = (typeof MODES)[number];
 /** Computing a pose needs the engine. Author the layers and their keys together in the composition. */
 export const MODE_CAMERA = ['camera_rig', 'move_camera', 'look_at'];
 export const CAMERA_GUIDE =
-  'For a camera move, read the subject and Camera ids in the TSX. For an orbit, in one edit place a Null at the subject, key its rotateY and give the Camera parent="rig" (use the Null id), local x/y zero and z equal to lens in px. Load camera_rig for pose.eye at a few times (composition, camera id, at in seconds), move_camera for orbit/pan/dolly or focus (a layer id follows it, null back to a distance), look_at to aim. Use link {composition,element,attr:"rotateY",t} on the Null or attr:"lens" on the Camera and share the returned link.';
+  'For a camera move, read the subject and Camera ids in the TSX. For an orbit, in one edit place a Null at the subject, key its rotateY and give the Camera parent="rig" (use the Null id), local x/y zero and z equal to lens in px. Load camera_rig for pose.eye at a few times (composition, camera id, at in seconds), move_camera for orbit/pan/dolly or focus (a layer id follows it, null back to a distance) or follow (a layer through a spring the engine works out; never bake a follow into keys), look_at to aim. Use link {composition,element,attr:"rotateY",t} on the Null or attr:"lens" on the Camera and share the returned link.';
 /** The tools sent up front, besides discovery. File tools stay local to the agent. */
 export const MODE_TOOLS = ['read', 'edit', 'write', 'element_params', 'link'];
 

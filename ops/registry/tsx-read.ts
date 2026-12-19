@@ -31,7 +31,8 @@ import { parseTsx } from '../tsx-parse.ts';
 import { geometry } from './place.ts';
 import type { Lint } from '../../core/chat-rpc.ts';
 import type { ItemText } from '../../core/edit-rpc.ts';
-import type { LayerSwitches, TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
+import type { LayerSwitches, RowClip, TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
+import { keyMarks } from '../../core/key-shape.ts';
 import type { ElementParams, ParamType } from '../../core/params.ts';
 import type { CompositionUse, PlacedFrame, PlacedStretch, TimelineOverview, TimelineResult, TsxElementInfo } from '../../core/timeline-rpc.ts';
 import { refused } from '../../core/error-code.ts';
@@ -482,6 +483,17 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
   const rows: TimelineRow[] = [];
   const groups: NonNullable<TimelineRows['groups']> = [];
   const keyed = (el: TsxEl) => Object.values(el.attrs).some((src) => valueOf(src).kind === 'keys');
+  // a track's clip's keyframes: its keyframe chip's counts and the marks along its foot (RowClip keys, marks)
+  const clipKeys = new Map<string, Pick<RowClip, 'keys' | 'marks'>>();
+  const keysOf = (el: TsxEl): Pick<RowClip, 'keys' | 'marks'> => {
+    const lists = Object.values(el.attrs).flatMap((src) => {
+      const v = valueOf(src);
+      return v.kind === 'keys' ? [v.stops.map((k) => ({ t: k.at, ease: k.ease }))] : [];
+    });
+    if (!lists.length) return {};
+    const frames = lists.reduce((n, l) => n + new Set(l.map((k) => Math.round(k.t * c.fps))).size, 0);
+    return { keys: { values: lists.length, frames }, marks: keyMarks(lists, c.fps) };
+  };
   // the layer row switches and label, as set_layers writes them (docs/decisions/tsx-format.md#switches)
   const switches = (el: TsxEl): LayerSwitches => {
     const out: LayerSwitches = {};
@@ -532,6 +544,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
               own: camera ? camera.local.shutter > 0 : !!angle && Number(angle.slice(1, -1)) !== 0,
             }
           : null;
+      if (up.length === 2 && tracked) clipKeys.set(id, keysOf(el));
       rows.push({
         id,
         label: el.id,
@@ -586,7 +599,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
           ...(on('sync') === false ? { sync: false } : {}),
           clips: rows
             .filter((r) => r.layer?.group === t.id)
-            .flatMap((r) => r.clips)
+            .flatMap((r) => r.clips.map((clip) => ({ ...clip, ...clipKeys.get(r.id), ...(r.tsx ? { tsx: r.tsx } : {}) })))
             .sort((a, b) => a.start - b.start),
         };
       })

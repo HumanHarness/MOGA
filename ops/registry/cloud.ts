@@ -151,7 +151,7 @@ export const CLOUD_OPERATIONS: Operation[] = [
     name: 'live_sync_status',
     fr: 'FR1',
     description:
-      "How this project's live sync is doing: off, or its room, state (connecting, live, offline, error) and revision; joining while this copy is still getting the project.",
+      "How this project's live sync is doing: off, or its room, state (connecting, live, offline, error) and revision; joining while this copy is still getting the project. After coming back from offline: dropped counts edits made here that had no place left (another device deleted or renamed what they changed), and aside names the files they were in, copied as they were here under .moga/dropped/<rev>/ (not synced); over and kept say which values one device's edits replaced on another (live_sync_restore puts them back).",
     input: { type: 'object', properties: {} },
     run: (ctx) => live.liveSyncStatus(ctx.project.dir),
   },
