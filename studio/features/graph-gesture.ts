@@ -8,9 +8,9 @@
 // pointer, and writes nothing. Pure: graph-view.tsx draws and sends.
 import { machine } from '../../core/machine.ts';
 import { layerRef as refOf } from '../../core/tsx-values.ts';
-import { linkNodes, setDrawn, type NodeEdit } from '../../core/node-edits.ts';
+import { chainAfter, graphOf, linkNodes, setDrawn, type NodeEdit } from '../../core/node-edits.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
-import { BOX_W, boxHeight, type Box } from './graph-model.ts';
+import { BOX_W, boxHeight, portAt, ROW_H, type Box } from './graph-model.ts';
 
 export type Gesture = 'idle' | 'panning' | 'moving' | 'linking' | 'framing' | 'cutting' | 'selecting';
 
@@ -51,6 +51,18 @@ export function unlinkAsk(layer: TsxEl, w: { from: string; to: string; port: str
   if (to?.tag === 'Draw') return { edit: { edit: 'drawn', node: w.from, drawn: false } };
   if (w.port !== 'in' || to?.tag === 'Output') return { why: `\`${w.to}\`'s ${w.port} is written in the file` };
   return { edit: { edit: 'unlink', from: w.from, to: w.to } };
+}
+
+/** What letting a held effect's box go over wire `w` writes: the effect moved into the chain there, after the picture
+ * the wire comes from (Blender and Nuke splice a node dropped on a wire the same way). Only a wire of the chain from
+ * Draw to Output takes one, and not a wire into or out of the effect itself; null when this wire takes none. */
+export function insertAsk(layer: TsxEl, node: string, w: { from: string; to: string; port: string }): { edit: NodeEdit } | null {
+  const g = graphOf(layer);
+  if (w.port !== 'in' || w.from === node || w.to === node || !g.effects.some((e) => e.id === node)) return null;
+  const pictures = new Set([g.draw?.id, ...g.effects.map((e) => e.id)]);
+  const takers = new Set([g.output?.id, ...g.effects.map((e) => e.id)]);
+  if (!pictures.has(w.from) || !takers.has(w.to)) return null;
+  return chainAfter(layer, node, w.from).ok ? { edit: { edit: 'order', node, after: w.from } } : null;
 }
 
 /** A box held and moved by (dx, dy) from where it was, kept on the canvas's own grid of whole points. */
@@ -200,4 +212,18 @@ export function wireChoices(layer: TsxEl, boxes: Box[], from: string): { node: s
       }),
     }))
     .filter((c) => c.ports.length > 0);
+}
+
+/** The input a wire held at `at` is over: a port's row of a box (its first input when over the box elsewhere), not the
+ * box it comes from. `hit` is how far left of a box a hand still counts, the reach of an output's dot. */
+export function targetAt(boxes: Box[], from: string, at: { x: number; y: number }, hit: number): Target {
+  for (const b of boxes) {
+    if (b.id === from || at.x < b.x - hit || at.x > b.x + BOX_W || at.y < b.y || at.y > b.y + boxHeight(b)) continue;
+    for (const p of b.ports) {
+      if (p.through) continue;
+      if (Math.abs(portAt(b, p.name).y - at.y) <= ROW_H / 2) return { node: b.id, port: p.name };
+    }
+    return { node: b.id, port: 'in' };
+  }
+  return null;
 }

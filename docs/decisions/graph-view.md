@@ -103,6 +103,10 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   picked boxes; N adds a note. Built (issue 1246): a box drawn on empty space picks what it touches, Shift adds and
   ⌘/Ctrl toggles a box pressed, Space held or the hand button pans, the picked boxes move together in one place_nodes,
   and an output's right-click menu lists each box and input that takes it.
+  An effect's box let go over a wire of the chain from Draw to Output goes into the chain there, after the picture the
+  wire comes from, as Blender and Nuke splice a node dropped on a wire: the wire lights up while it would take it, and
+  the move is one `write_tsx_nodes` `order` edit with `after` (`core/node-edits.ts` chainAfter), so a person reorders
+  effects without cutting and drawing wires.
 - Several layers (issue 1243, nodes.md TB13). In the composition's graph a box drawn on empty space picks the layers it
   touches, and Shift or ⌘/Ctrl on a layer adds it or takes it out (the same keys on a layer's row in the layer list);
   a press alone still opens a layer's graph. The composition's graph stays open on them, the picked boxes marked. The
