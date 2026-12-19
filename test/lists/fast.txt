@@ -268,6 +268,7 @@ test/number-precision.test.ts
 test/operation-words.test.ts
 test/ops-motion.test.ts
 test/ops.test.ts
+test/orbit-under-cursor.test.ts
 test/orchestrate.test.ts
 test/org-life.test.ts
 test/org-rpc.test.ts

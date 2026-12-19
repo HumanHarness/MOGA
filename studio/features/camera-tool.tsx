@@ -1,7 +1,9 @@
 // The preview's camera tools (docs/decisions/camera.md §10; issue 1639), as After Effects' orbit, pan and dolly: on a
 // composition with a camera, the preview header has 选择 / 环绕 / 平移 / 推拉, and Shift+V steps through them (C stays
 // 评论). With one of the three on, a drag on the frame moves the camera filming at the playhead: left and right turns it
-// round the plane drawn at life size (or round its target), up and down over it; a pan drags the scene under the
+// round the point of the scene under the pointer where it pressed (#1768: asked of the stage once per press, by the hit a
+// click picks by; the plane drawn at life size when nothing is there; its target for a two-node camera), up and down
+// over it; a pan drags the scene under the
 // pointer; a dolly moves it forward as the pointer goes up or right, by a share of how far it stands from what it frames,
 // so it never passes through. With any of them on and Alt held, a middle-button drag pans and the wheel dollies, as
 // After Effects' unified camera tool; without Alt the wheel and the middle button stay the preview's canvas (a right
@@ -12,7 +14,9 @@
 import { untracked, type MouseEvent, type WheelEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { dollyBy, type Move } from '../../core/camera-moves.ts';
+import type { Point3 } from '../../core/pick-under.ts';
 import { op } from '../api';
+import { pointAt } from './point-under';
 
 import { ShapeMenu } from './shape-menu';
 import { canDraw, finishPen } from './pen-tool';
@@ -97,11 +101,17 @@ let owns = 0;
 
 /** The rig each drag is reading, for a drag let go before it came. */
 const rigs = new WeakMap<CameraDrag, Promise<Rigged>>();
+/** The point each orbit is asking about, for a drag let go before it came. */
+const abouts = new WeakMap<CameraDrag, Promise<Point3 | null>>();
 
 /** The move the drag to `d.to` makes with `d.tool` on the camera as `r` stands. */
 function moveOf(d: CameraDrag, r: Rigged, [x, y]: [number, number]): Move {
   const [dx, dy] = [x - d.from[0], y - d.from[1]];
-  if (d.tool === 'orbit') return { orbit: { x: -dx * TURN_PER_POINT, y: -dy * TURN_PER_POINT } };
+  if (d.tool === 'orbit') {
+    // about the scene under the press; a two-node camera turns about its target whatever it is given
+    const about = d.about !== 'asking' && !r.pose.target ? d.about : null;
+    return { orbit: { x: -dx * TURN_PER_POINT, y: -dy * TURN_PER_POINT }, ...(about ? { about } : {}) };
+  }
   // the scene follows the pointer on the plane drawn at life size, so the camera goes the other way
   if (d.tool === 'pan') return { pan: { x: -dx / d.k, y: -dy / d.k } };
   return { dolly: dollyBy(r, ((dx - dy) / d.width) * DOLLY_PER_FRAME) };
@@ -109,7 +119,8 @@ function moveOf(d: CameraDrag, r: Rigged, [x, y]: [number, number]): Move {
 
 /** The drag drawn as it stands, once the rig is read. */
 function draw(d: CameraDrag) {
-  if (!d.rig || !d.to || d.rig.orient === 'path') return;
+  // an orbit waits for its point too, so it never turns about one point and then jumps to another
+  if (!d.rig || !d.to || d.about === 'asking' || d.rig.orient === 'path') return;
   d.move = moveOf(d, d.rig, d.to);
   holdCamera(d, d.move);
 }
@@ -123,7 +134,8 @@ function begin(tool: CameraDrag['tool'], by: Hand, from: [number, number], k: nu
   // since): the held value has one camera entry, and a new drag holding it while the old one does would write the old
   // drag's camera and time with the new drag's move (formal/camera-gesture HeldIsDrag, formal/frame-gesture)
   const at = +Math.max(0, untracked(playhead)).toFixed(4);
-  const d: CameraDrag = { composition: name, at, from, k, width, to: null, tool, rig: null, move: null };
+  const orbits = tool === 'orbit' && by === 'left';
+  const d: CameraDrag = { composition: name, at, from, k, width, to: null, tool, rig: null, about: orbits ? 'asking' : null, move: null };
   const n = frameOwner().take(
     by === 'wheel' ? 'wheel' : by === 'middle' ? 'pan' : 'camera',
     inThisWindow((how) => {
@@ -151,6 +163,18 @@ function begin(tool: CameraDrag['tool'], by: Hand, from: [number, number], k: nu
         tell(errorWords(err));
       }),
   );
+  if (orbits) {
+    // the scene under the press, asked once (#1768): its answer is this drag's, and draws only while this drag has the
+    // frame, so one that comes late or after another's never turns another drag (formal/frame-gesture AboutIsOwn)
+    const asked = pointAt(from[0] / k, from[1] / k, at).catch(() => null);
+    abouts.set(d, asked);
+    void asked.then((p) =>
+      w.run(() => {
+        d.about = p;
+        if (drag === d && frameOwner().mine(n)) draw(d);
+      }),
+    );
+  }
   return d;
 }
 
@@ -251,13 +275,13 @@ export function cameraRelease(): boolean {
   // let go before the rig was read: nothing was drawn, and the camera filming then is moved as the drag said
   else if (d.to) {
     const [w, to] = [here(), d.to];
-    rigs
-      .get(d)!
-      .then((r) => {
+    Promise.all([rigs.get(d)!, abouts.get(d) ?? null])
+      .then(([r, about]) => {
         if (r.orient === 'path') throw new Error(tr('timeline.camera_path_edit'));
         // the camera the rig read, by name: whichever films at d.at when the write lands may be another by then (an
-        // undo, an agent or an MCP client moved a cut meanwhile; formal/frame-gesture NamedCamera)
-        return op('move_camera', { composition: d.composition, camera: r.camera, at: d.at, ...moveOf(d, r, to) }, w);
+        // undo, an agent or an MCP client moved a cut meanwhile; formal/frame-gesture NamedCamera), about this drag's
+        // own point
+        return op('move_camera', { composition: d.composition, camera: r.camera, at: d.at, ...moveOf({ ...d, about }, r, to) }, w);
       })
       .then(
         () => void w.run(refresh),
