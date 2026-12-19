@@ -37,6 +37,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(1500);
     await app.press('id:rail-timeline');
     await app.waitFor('id:timeline-clip-sub1/line1', { timeout: 10000 });
+    await app.keyboard.press('f7');
     await app.wait(600);
     await shot(app, out(`timeline-nest-clips-before-${colorScheme}`));
 
@@ -67,6 +68,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:timeline-clip-sub2/line2')).toBe(true);
     expect(app.shows('id:timeline-clip-sub3/line3')).toBe(true);
     expect(app.shows('id:timeline-clip-main/ground')).toBe(false);
+    // it opens in a tab of the kind it is, a TSX file's, so the preview finds it
+    expect(app.shows('id:tab-tsx-compositions/line1.tsx')).toBe(true);
+    expect(app.shows('id:tab-composition-line1')).toBe(false);
     await app.wait(800);
     await shot(app, out(`timeline-nest-clips-inside-${colorScheme}`));
 

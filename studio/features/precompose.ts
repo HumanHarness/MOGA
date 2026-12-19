@@ -8,10 +8,11 @@ import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { rpc } from '../api';
 import { here } from '../scope';
-import { composition, info, loadProject, openComposition, refresh, selection, tell, tellError, timelineComposition } from '../store';
+import { composition, info, loadProject, refresh, selection, tell, tellError, timelineComposition } from '../store';
 import { picksOf } from './feedback';
 import { clearHover } from './element-hover';
 import { errorWords } from './error-words';
+import { openComposition } from './open-composition';
 
 /** The element ids 预合成 would move: the picked elements, when every one is the composition's own. */
 export function precomposable(): string[] {
