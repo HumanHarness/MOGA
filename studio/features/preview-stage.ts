@@ -542,7 +542,7 @@ export function onMessage(data: string) {
       return;
     }
     const b = (m as { boxes?: FollowedBox[] }).boxes;
-    if (b) onBoxes(b);
+    if (b) onBoxes(b, untracked(drawnRevision), (m as { viewpoint?: number }).viewpoint);
     // Sample the take before throttling Studio redraws.
     own.lastT = t;
     if (at - own.headAt < HEAD_MS) return;
@@ -564,7 +564,7 @@ export function onMessage(data: string) {
     }
   } else if (m.type === 'perf') {
     stageTally(m as unknown as StageSecond & { t: number });
-  } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
+  } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? [], untracked(drawnRevision), (m as { viewpoint?: number }).viewpoint);
   else if (m.type === 'ended') {
     if (st().record?.(duration(), true)) return;
     const from = layerSpan()?.from ?? (looping() ? (workArea()?.from ?? 0) : null);
@@ -575,7 +575,7 @@ export function onMessage(data: string) {
     }
     playhead.set(from);
     post({ type: 'play', t: from });
-  } else if (m.type === 'hit' || m.type === 'near' || m.type === 'drawn' || m.type === 'values') st().geometry.receive(m as GeometryReply);
+  } else if (['hit', 'near', 'drawn', 'values', 'point', 'poses'].includes(m.type)) st().geometry.receive(m as GeometryReply);
   else if (m.type === 'colors') colorsOf.set((m as { colors?: Record<string, string[]> }).colors ?? {});
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
@@ -761,7 +761,7 @@ export function stageOwner() {
   const view = own.queryView;
   return () => !w.closed && own.web === page && own.loadSeq === load && own.queryView === view && base.of(w)() === source;
 }
-export function measure(type: 'pick' | 'hit' | 'near' | 'drawn' | 'values', args: object) {
+export function measure(type: 'pick' | 'hit' | 'near' | 'drawn' | 'values' | 'point' | 'poses', args: object) {
   const w = here();
   const own = st();
   const current = stageOwner();

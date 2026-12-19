@@ -5,9 +5,11 @@
 //    value table (held-value.ts), with the preview's glue as camera-tool.tsx, preview.tsx, text-edit.tsx, store.ts show
 //    and preview-stage.ts's load carry it (camera drags left, middle and wheel with its rest, the transform box's drag,
 //    a click and a double click on a text that opens a field, typing, Escape, the responder taken away, the tool
-//    switched, another tab to the front, rig and pick answers in any order, writes coming back late, and an outside
-//    write: undo, an agent or an MCP client moving a cut so another camera films). After every step the model's
-//    promises are checked. The same walk with the arbiter taken out (the code before #1801) must break one.
+//    switched, another tab to the front, rig and pick answers in any order, an orbit's point under its press (#1768)
+//    answered late, out of order or for a load no longer on, writes coming back late, and an outside write: undo, an
+//    agent or an MCP client moving a cut so another camera films). After every step the model's promises are checked.
+//    The same walk with the arbiter taken out (the code before #1801) must break one, and with a point answer taken by
+//    whichever drag is on (not the press that asked) must break AboutIsOwn.
 //      FRAME_SEED=7 FRAME_STEPS=400 FRAME_TRACE=1 node scripts/tests.ts fast test/frame-gesture.test.ts
 //      FRAME_SEEDS=500 node scripts/tests.ts fast test/frame-gesture.test.ts
 // 2. The operations under it on a copy of Kiko's `depth` (orbit at 0 s, detail from 2 s): a cut moved by an outside
@@ -26,8 +28,10 @@ import { registry } from '../ops/registry.ts';
 
 type Comp = 'A' | 'B';
 type Cam = 'c1' | 'c2';
-type Write = { key: string; by: number; v: number; comp: Comp; cam: Cam | null };
-type Drag = { id: number; kind: 'left' | 'middle' | 'wheel'; comp: Comp; rig: Cam | null; moved: boolean; token: number };
+/** ab: the press whose point an orbit turns about (0: the camera's own point). */
+type Write = { key: string; by: number; v: number; comp: Comp; cam: Cam | null; ab: number };
+/** about: as camera-tool.tsx's CameraDrag, the point it turns about by the press that asked for it, until answered. */
+type Drag = { id: number; kind: 'left' | 'middle' | 'wheel'; comp: Comp; rig: Cam | null; moved: boolean; token: number; about: number | 'asking' };
 type Box = { id: number; comp: Comp; moved: boolean };
 type Field = { id: number; comp: Comp; typed: boolean; landed: boolean };
 
@@ -50,7 +54,7 @@ const none = (): FrameGestures => {
 };
 
 /** One walk: the steps it took and the first promise broken, if any. */
-async function walk(seed: number, steps: number, arbiter: () => FrameGestures, tuneByLoad = true) {
+async function walk(seed: number, steps: number, arbiter: () => FrameGestures, tuneByLoad = true, ownAbout = true) {
   const r = rng(seed);
   const pick = <T>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
   const owner = arbiter();
@@ -80,7 +84,11 @@ async function walk(seed: number, steps: number, arbiter: () => FrameGestures, t
   let shown: Comp | null = null;
   const back: (() => void)[] = []; // writes on their way: each answers true when its turn comes
   const loaded: (() => void)[] = []; // settles waiting for the stage to load what was written
-  const pending: { id: number; comp: Comp; cam: Cam | null }[] = [];
+  const pending: { id: number; comp: Comp; cam: Cam | null; d: Drag }[] = [];
+  // points asked of the stage and not answered yet: the drag that asked, and the load it asked on
+  const asks: { d: Drag; gen: number }[] = [];
+  // the orbit drawn now: whose drag, about whose point
+  let drawnAbout: { by: number; ab: number } | null = null;
   const doubles: [number, number][] = [];
   const trace: string[] = [];
   /** What the walk reached: each step that did something, each kind of write, and the interruptions that mattered. */
@@ -92,12 +100,14 @@ async function walk(seed: number, steps: number, arbiter: () => FrameGestures, t
     key,
     frame: 'tuned',
     doc: () => (landed() ? 'words' : undefined),
-    draw: () => {
+    draw: (v) => {
+      if (key === 'cam' && Array.isArray(v)) drawnAbout = { by: id, ab: (v as [number, number])[1] };
       tuned = { on: comp, key };
       shown = comp; // posted to the stage, which shows the front: another composition's value is drawn there
     },
     write: (v) => {
-      writes.push({ key, by: id, v: v as number, comp, cam });
+      const [moved, ab] = Array.isArray(v) ? (v as [number, number]) : [v as number, 0];
+      writes.push({ key, by: id, v: moved, comp, cam, ab });
       return new Promise<boolean>((ok) => back.push(() => ok(true)));
     },
     settle: (written) =>
@@ -122,7 +132,8 @@ async function walk(seed: number, steps: number, arbiter: () => FrameGestures, t
       }
     },
   });
-  const holdCam = (d: Drag) => held.hold(adapter('cam', d.id, d.comp, d.rig), d.id);
+  // an orbit is drawn once its rig and its point are both in (camera-tool.tsx draw)
+  const holdCam = (d: Drag) => d.about !== 'asking' && held.hold(adapter('cam', d.id, d.comp, d.rig), [d.id, d.about]);
   const holdBox = (b: Box) => held.hold(adapter('tr', b.id, b.comp, null), b.id);
 
   // camera-tool.tsx
@@ -135,8 +146,8 @@ async function walk(seed: number, steps: number, arbiter: () => FrameGestures, t
     const d = cd;
     if (!d) return false;
     camOver(d);
-    if (d.moved && d.rig) void held.commit('cam');
-    else if (d.moved) pending.push({ id: d.id, comp: d.comp, cam: null });
+    if (d.moved && d.rig && d.about !== 'asking') void held.commit('cam');
+    else if (d.moved) pending.push({ id: d.id, comp: d.comp, cam: d.rig, d });
     return true;
   };
   let escaping = false;
@@ -145,13 +156,14 @@ async function walk(seed: number, steps: number, arbiter: () => FrameGestures, t
     if (!d) return;
     camOver(d);
     if (escaping) escaped.add(d.id);
-    if (d.moved && d.rig) held.cancel('cam');
+    if (d.moved && d.rig && d.about !== 'asking') held.cancel('cam');
   };
   const begin = (kind: Drag['kind']) => {
     if (tool !== 'camera') return null;
     // the code before kept #1807's own end: a camera drag still on is written before another begins
     if (arbiter === none && cd) camRelease();
-    const d: Drag = { id: ++n, kind, comp: front, rig: null, moved: kind === 'wheel', token: 0 };
+    const d: Drag = { id: ++n, kind, comp: front, rig: null, moved: kind === 'wheel', token: 0, about: kind === 'left' ? 'asking' : 0 };
+    if (kind === 'left') asks.push({ d, gen });
     gcomp.set(d.id, front);
     d.token = owner.take(kind === 'left' ? 'camera' : kind === 'middle' ? 'pan' : 'wheel', (how) => {
       if (cd !== d) return;
@@ -378,11 +390,32 @@ async function walk(seed: number, steps: number, arbiter: () => FrameGestures, t
       return true;
     },
     pendingWrite: () => {
-      const i = pending.findIndex((x) => x.cam);
+      // it waits for its rig and its own point (camera-tool.tsx cameraRelease)
+      const i = pending.findIndex((x) => x.cam && x.d.about !== 'asking');
       if (i < 0) return false;
       const [p] = pending.splice(i, 1);
-      // move_camera names the camera the rig read (camera-tool.tsx cameraRelease)
-      writes.push({ key: 'cam', by: p!.id, v: p!.id, comp: p!.comp, cam: p!.cam });
+      // move_camera names the camera the rig read, about the point its own press asked for
+      writes.push({ key: 'cam', by: p!.id, v: p!.id, comp: p!.comp, cam: p!.cam, ab: p!.d.about as number });
+      return true;
+    },
+    pointCame: () => {
+      // the stage answers one point asked, in any order; for a load no longer on, nothing (the camera's own point)
+      if (!asks.length) return false;
+      const [a] = asks.splice(Math.floor(r() * asks.length), 1);
+      const p = a!.gen === gen ? a!.d.id : 0;
+      if (cd !== a!.d) hit('point after its drag');
+      if (ownAbout) {
+        // camera-tool.tsx begin: the answer is the asking drag's, drawn only while it has the frame
+        a!.d.about = p;
+        if (cd === a!.d && owner.mine(a!.d.token) && cd.moved && cd.rig) holdCam(cd);
+      } else {
+        // the code without it: one slot the drag on now reads, whoever asked
+        if (pending.some((x) => x.d === a!.d) && a!.d.about === 'asking') a!.d.about = p;
+        if (cd?.about === 'asking') {
+          cd.about = p;
+          if (cd.moved && cd.rig) holdCam(cd);
+        }
+      }
       return true;
     },
     writeBack: () => {
@@ -404,14 +437,16 @@ async function walk(seed: number, steps: number, arbiter: () => FrameGestures, t
     },
   };
   // the double click that opens a field takes several steps in a row: those come up more often
-  const names = [...Object.keys(steps_), 'click', 'click', 'pickCame', 'type', 'tool'];
+  const names = [...Object.keys(steps_), 'click', 'click', 'pickCame', 'type', 'tool', 'pointCame'];
 
   const broken = (): string | null => {
     if (!down.size && !resting && (cd || td || held.state('cam') === 'holding' || held.state('tr') === 'holding')) return 'NothingLeftHeld';
     for (const w of writes) {
       if (w.by !== w.v || w.comp !== gcomp.get(w.v)) return 'WriteIsOwn';
       if (w.key === 'cam' && w.cam !== (gcam.get(w.v) ?? null)) return 'WriteIsOwn';
+      if (w.ab !== 0 && w.ab !== w.v) return 'AboutIsOwn';
     }
+    if (held.state('cam') === 'holding' && drawnAbout && drawnAbout.ab !== 0 && drawnAbout.ab !== drawnAbout.by) return 'AboutIsOwn';
     const ids = writes.map((w) => w.v);
     if (new Set(ids).size !== ids.length) return 'OneWritePerGesture';
     if (shown && shown !== front) return 'DrawnOnFront';
@@ -448,7 +483,10 @@ test(`the frame's gestures keep their promises (${ONE ? `seed ${ONE}` : `${SEEDS
   for (const seed of ONE ? [Number(ONE)] : Array.from({ length: SEEDS }, (_, i) => i + 1)) {
     const { trace, broken, hits, writes } = await walk(seed, STEPS, frameGestures);
     for (const [k, v] of hits) reached.set(k, (reached.get(k) ?? 0) + v);
-    for (const w of writes) reached.set('write ' + w.key, (reached.get('write ' + w.key) ?? 0) + 1);
+    for (const w of writes) {
+      reached.set('write ' + w.key, (reached.get('write ' + w.key) ?? 0) + 1);
+      if (w.ab) reached.set('write about its point', (reached.get('write about its point') ?? 0) + 1);
+    }
     if (process.env.FRAME_TRACE) console.log(`seed ${seed}: ${trace.join(' ')}`);
     assert.equal(
       broken,
@@ -460,7 +498,18 @@ test(`the frame's gestures keep their promises (${ONE ? `seed ${ONE}` : `${SEEDS
   if (process.env.FRAME_TRACE) console.log(Object.fromEntries(reached));
   // a walk that never reached these proves nothing about them
   if (!ONE)
-    for (const k of ['write cam', 'write tr', 'write text', 'double click', 'rig after release', 'front over a gesture', 'escape over a gesture', 'outside'])
+    for (const k of [
+      'write cam',
+      'write tr',
+      'write text',
+      'write about its point',
+      'double click',
+      'rig after release',
+      'point after its drag',
+      'front over a gesture',
+      'escape over a gesture',
+      'outside',
+    ])
       assert.ok((reached.get(k) ?? 0) > 0, `the walk never reached: ${k}`);
 });
 
@@ -480,6 +529,17 @@ test('the same walk without the arbiter or the load rule breaks a promise (the c
     JSON.stringify([...found]),
   );
   assert.ok(found.has('load:DrawnOnFront'), JSON.stringify([...found]));
+});
+
+test("the same walk with an orbit's point taken by whichever drag is on breaks AboutIsOwn (#1768)", async () => {
+  let found: { seed: number; trace: string[] } | null = null;
+  for (let seed = 1; seed <= 1000 && !found; seed++) {
+    // two orbits and an answer between them take a longer walk
+    const a = await walk(seed, STEPS * 3, frameGestures, true, false);
+    if (a.broken === 'AboutIsOwn') found = { seed, trace: a.trace };
+  }
+  assert.ok(found, 'no seed of 1000 turned a drag about another press');
+  if (process.env.FRAME_TRACE) console.log(`seed ${found.seed}: ${found.trace.slice(-12).join(' ')}`);
 });
 
 test('the arbiter: one gesture at a time, the field first, leave and cancel', () => {

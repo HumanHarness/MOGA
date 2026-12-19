@@ -12,6 +12,7 @@ Two checks, one per layer:
 ```
 pnpm verify:sync                                  # TLA+: formal/sync/Room.tla, every order in a small model (about two minutes)
 SEEDS=200 COPIES=4 DROPS=1 node --test test/live-sync-order.test.ts   # the real code, random orders (pnpm test runs 12 seeds)
+WEAK_SCALE=20,50 node --import ./test/home.ts --test test/live-sync-weak-scale.test.ts  # 10/20/50 copies, weak network (fast list: 10)
 ```
 
 `verify:sync` needs `java`; it uses `TLA2TOOLS=<tla2tools.jar>` when set, else downloads TLC 1.7.4 once to `~/.cache/moga-tla` (formal/tlc.mjs checks its sha256). Each config prints `ok` or `DIFF`; exit 0 when every config gives the result in `EXPECT` in `formal/sync/check.mjs`.
@@ -92,6 +93,7 @@ The model abstracts a curve to four cells and the merge rule to "no common cell"
 - `DIFF` on `Room`: the change broke agreement, or the model no longer matches the code. TLC prints the shortest path: read it with the pstack `/statechart` skill and tell each step in the code's words. Reproduce it on the real code the way `test/live-sync-order.test.ts` does before calling it a bug; if it does not reproduce, fix the model, never the property.
 - `DIFF` on `Before` that reads `pass`: the model can no longer find the bug it was built to catch. Undo that change.
 - A failing seed in the random test prints which promise broke; rerun that seed alone with `--test-name-pattern="seed N:"`.
+- A failing weak-network session (`test/live-weak-session.ts`) prints its `WEAK_SEED=…` replay line and its last events (cuts, offline stretches, restarts, edits by copy).
 - When a change to the covered code is intended, update the action it changes in `Room.tla`, one indivisible step in the code per action, with the code reference in its comment.
 
 ## Coverage

@@ -199,6 +199,42 @@ means writing `linear(time, 3, 3.6, a, b)` by hand. MOGA keeps the expression an
   the frame's time; timing, eases and handles are unchanged. A live value reading its own camera through another
   element is a cycle and refused, as any.
 
+### 4b. Picking a focus target (issue 2001)
+
+Decided 2026-12-19. Authoring and reading `focusOn` from the Studio, agents and MCP, with nothing new to discover.
+
+- **In the lens group.** The Camera's 镜头 group in its tab shows 对焦目标: a list of the layers it may follow (those
+  of its container and of the groups in it, as the engine finds them; cameras are left out of the list, an agent may
+  still name one), with 无（手动距离） first. Beside a target, 定位目标 picks it on the preview and in the tab, and 清除目标
+  goes back to a distance. Under it, 跟随 kiko or 手动距离 and the distance in focus at the playhead, the engine's own
+  (`camera_rig`). Notes say when the focus cannot show: 光圈为 0 (every depth is drawn sharp, so focus changes
+  nothing on screen) and another camera filming at the playhead.
+- **One operation, no new tool.** `move_camera { camera, at, focus }`, beside orbit, pan and dolly: a layer id follows
+  it, `null` goes back to a distance, a number sets the distance (keyed at `at` when the distance has keys, as every
+  camera move is). It writes only `focusOn`, `focusDistance` and the parked line below, never where the camera stands
+  or looks. `camera_rig` answers `focus` per camera (`cuts: true`, with `camera` even while another films; and in its
+  pose read): `on`, `px` (the distance along that camera's view axis at `at`), how the distance is written, what is
+  parked, `filming` and `notes`. Agents and outside MCP clients already have both (`agent/tools.json`), so tool
+  discovery stays as it was.
+- **A switch that loses nothing and never leaves the file invalid.** The engine refuses `focusOn` with `focusDistance`
+  (`camera-focus-conflict`), so following a target takes the distance off in the same write and parks its source, as
+  written (keys, live keys or an expression), in a comment line right above the camera
+  (`{/* moga-parked focusDistance "…" */}`): it travels with the file through save, sync and reopen. Following
+  another target keeps it parked; clearing the target puts it back exactly and drops the line. With nothing parked,
+  clearing writes the distance it resolves to at `at`, so the frame at the playhead does not change. A number while
+  a target is followed brings back what was parked, then keys it; a distance written as an expression is refused
+  with what to do (`camera/focus_written`). One write is one undo.
+- **Refused with what to do, and nothing written.** The target is checked against the file now (not the list the
+  Studio last read), and the file is compiled before it is written: an unknown layer, the camera itself, or a loop
+  (`measure-cycle`) answers `camera/focus_target` with the layers it may follow and `focus: null`. `camera_rig` on a
+  file whose target was deleted by hand answers the same. Deleting a layer a camera follows is refused (the file would
+  not compile); renaming one renames it in the camera's `focusOn` too (`core/tsx-edits.ts`).
+- **Checked.** `formal/camera-focus` (`pnpm verify:camera-focus`: exclusive modes, atomic writes, undo, stale picks,
+  deletes and loops, each guard with a configuration that breaks it), `test/camera-focus.test.ts` (the read against
+  the view-axis distance of a parented, moving subject with a turned camera, at a cut, an overlap and a gap; an
+  inactive camera edited), the seeded `test/tsx-camera-focus-monkey.test.ts`, and `node scripts/test-kiko.ts --focus`
+  in the native Studio.
+
 ### 5. In depth or flat: the 3D switch
 
 - **A layer is in depth or flat.** In depth, the active camera sees it: it is a plane in the world, placed by its
@@ -353,8 +389,8 @@ three handle modes, named curves and springs as presets, and the source writes t
 ### 10. Camera tools on the preview
 
 - **Orbit, pan and dolly**, as After Effects' camera tools: orbit turns the active camera about its target (two-node) or
-  about the point under the cursor (one-node; until that point is read from the stage, about the point on its view axis
-  at the plane drawn at life size); pan moves it in its own x and y; dolly moves it along its view axis towards the
+  about the point of the scene under the cursor where the drag began (one-node; over nothing the camera sees, about the
+  point on its view axis at the plane drawn at life size, `move_camera`'s default); pan moves it in its own x and y; dolly moves it along its view axis towards the
   cursor, by a share of its distance to what it frames (a drag across the whole frame quarters it), so a drag feels
   the same near or far and never passes through (revised 2026-12-16, after a check on a real GPU: a fixed pixels per
   point went through the scene on a small preview). One key cycles them (Shift+V; revised 2026-12-16: C stays 评论, the Studio's comment key); with the pointer,
@@ -379,13 +415,119 @@ three handle modes, named curves and springs as presets, and the source writes t
   not move another camera. Checked by `formal/frame-gesture/FrameGesture.tla` (`pnpm verify:frame-gesture`, a config
   per protection that must fail) and replayed at random against the real held-value table in
   `test/frame-gesture.test.ts`.
+- **The point under the cursor is read from the stage** (2026-12-19, #1768). The engine's hit for a frame point, the
+  one a click picks by (`engine/format/src/boxes.rs` `hit`), says for each thing drawn there where it stands in the
+  space of the camera filming the composition: its point on the plane the element was drawn on (at its depth, or turned
+  with it), from the frame point back through that plane's projective map, in the camera's container, the space
+  `camera_rig` reads the pose in and `move_camera` takes `about` in. A fixed element, a line in depth and what is inside
+  a composition with a camera of its own have none. `pointUnder` (`core/pick-under.ts`) takes the nearest thing a person
+  sees there that has one, and the stage answers it as `point` (`preview-stage.ts` `pointAt`), so a handle that moves in
+  depth can be grabbed the same way. The orbit asks it once per press; its answer belongs to that drag (the arbiter's
+  number), is drawn only while that drag has the frame, and the orbit waits for it, so a drag never turns about one
+  point and then another, and an answer that comes late, out of order or for a load no longer on never turns another
+  drag (`formal/frame-gesture` AboutIsOwn). Over nothing, or with no answer in time, it turns about the default.
+  Agents pass the same `about` to `move_camera`; there is no new operation. After Effects' choice of around the cursor,
+  the scene or the point of interest is not offered yet.
+- **Axis handles move an element in depth along X, Y or Z** (2026-12-19, #2000). After Effects' 3D layer gizmo, on the
+  transform box rather than as a tool of its own: an element in depth picked alone shows three arrows from its anchor
+  (X red, Y green, Z blue, the label colour tokens) along the axes of the space it is in, its container's, the one
+  `camera_rig` reads a camera in. The engine says how it is seen with each box it measures (`boxes.rs` `Depth`, a
+  box's `depth`): the camera filming's whole projection to the frame (or, where no camera films, the layer's own 50 mm
+  lens), its anchor in that space, and where a step of its own x, y and z takes the anchor through the layers it
+  follows (scale, depth stretch, turns, mirroring), so the arrows and the drag work in frame pixels for any camera,
+  zoom, pan, clip, nesting or parent (`core/axis-handles.ts`). A press on an arrow's outer four fifths or tip takes it
+  (the nearest, the last drawn on a tie, before the box's handles and body; where two run nearly the same way on the
+  frame, as X and Z do with a camera looking along the X axis's plane, the one on top, Z, wins); the anchor itself
+  stays the box's. The
+  pointer is read back onto the axis through the camera, so the point pressed stays under the pointer's foot on the
+  arrow, near or far. An axis within about 8.6° of the line of sight (pulling under 15% of the longest arrow) has no
+  arrow, nor one that no change of the element's own values reaches (a zero depth stretch on the way); past the
+  axis's vanishing point the drag keeps its last good place. The write is a change of the element's own x, y and z
+  (`transform_elements { shift }`, only the components that move, keyed at the playhead when keyed, an expression or
+  a link refused), the values an agent edits in the file and reads with `element_params`; one drag is one step of
+  the history. Its geometry belongs to the press: arrows drawn from a load since replaced are not taken, and a cut
+  moved during the drag does not change what it writes; the write is refused, writing nothing, when the element was
+  changed since the press (an undo, an agent, another device). Escape, another tool or a lost pointer let it go as
+  every gesture on the frame does. A camera and a null have no arrows (a null is moved by what follows it; a camera
+  by the camera tools), nor does a flat layer or an element on a motion path. Checked by
+  `formal/frame-gesture/AxisHandle.tla` (a config per protection that must fail) and walked at random against the
+  engine in `test/axis-handles.test.ts`.
+- **Rotation rings turn an element in depth about X, Y or Z; the axes are the world's or its own** (2026-12-19,
+  #2000). After Effects' rotation tool rings and its world / local axis modes, on the same transform box: around the
+  arrows, three rings (X red, Y green, Z blue) about the point the element turns about, its anchor pushed by `originZ`
+  through what it follows. The tools menu of the preview chooses world or local axes (`axis-space.tsx`, kept between
+  sessions, no tool of its own): world axes are the container's, as the arrows were; local ones are the element's
+  own, turned by its own rotateX, rotateY and rotate and those of what it follows, mirrored where its scale or a
+  parent's is negative (a parent's scale stretches but does not turn them). The engine says how a box is turned
+  (`Depth.turn`: its own angles, the turn of what it follows, the point it turns about and its mirroring), and
+  `core/axis-rings.ts` draws and reads the rings from it. Hit order: an arrow (outer four fifths or tip) first, then a
+  ring's line, then the box; on a tie the last drawn. A ring seen within about 8.6° of edge on (its minor axis under
+  15% of its major) is a line: decided at the press, a drag along it turns by its length over the ring's half width
+  in radians, the ring's near side going with the hand; otherwise the point pressed on the ring is turned to where
+  the pointer's line of sight meets the ring's plane. Shift turns by 15° (the transform box's turn step); about its
+  own Z, the step lands its rotate on a multiple of 15°. A turn about any axis is read back as the rotateX, rotateY
+  and rotate nearest the old ones (of the two readings, across ±180°; at the quarter turn about Y, the old rotate
+  kept), so about its own Z only rotate changes. The readout beside the pointer (the hint's look) says the axis and
+  how far, in degrees or pixels. The write is `transform_elements { rotate: { x, y, z } }` (degrees added to its
+  rotateX, rotateY and rotate), only the angles that changed (to 4 places), keyed at the playhead when keyed, a link or
+  an expression refused; a camera and a null are refused as for a move; one drag is one step of the history, Escape
+  writes nothing, and the write is refused when the element was changed since the press. A switch of the axes during
+  a drag leaves it as pressed: the axes, the ring's way of being read (round or a line) and the geometry are the
+  press's. Checked by `formal/frame-gesture/AxisRotate.tla` and walked at random in `test/axis-handles.test.ts`.
 - **They edit the document.** Each drag is one operation (`move_camera { camera, at, orbit | pan | dolly }`), held and
   committed as the transform box (TB35) does through the held-value state machine; on a camera with keyframes it sets
   a keyframe at the playhead, as any value does.
-- **A second view.** The preview's view menu adds 自由视角 (After Effects' custom view): a view that is not saved and
-  not rendered, from which the active camera is drawn as a frustum with its target and its motion path (the 3D path
-  of section 7, with its handles editable, as TB36 does for elements). In that view the tools move the view, not the
-  camera.
+- **Viewpoints (#1769, _added 2026-12-19_).** The preview shows a depth space from the camera filming (摄像机, the
+  default: what renders) or from a viewpoint of the Studio's: 前 (front, looking along −z), 左 (left, along +x), 顶 (top,
+  down along +y, the frame's z going down the screen) or 自由 (free, After Effects' custom view), chosen in the
+  preview's tools menu (`studio/features/viewpoint.ts`, `viewpoint-view.tsx`; the geometry is `core/viewpoint.ts`). A
+  chip in the header names the viewpoint on and goes back to the camera. A viewpoint is **a mode of the one preview**:
+  the same canvas, the same stage, the same frame rect; and **it is not the document's**: kept per window and per
+  composition (each tab its own, as it was left when chosen again; chosen again while on, it is framed anew), never in a
+  project file, never in a render, never seen by another device. The output camera stays the document's Camera layers.
+  - _Drawn by the engine._ The stage sets a viewpoint on the composition it shows (`Comp::viewpoint`,
+    `engine/format/src/format/viewpoint.rs`, the protocol's `viewpoint`): it stands in for the camera filming the root
+    in `sampled`, so drawing, boxes, hits and the depth the axis handles read all see from it, through the same depth
+    projection (`Cam`), on the same nsh-gpu device and stage; renders never set it. Front, left and top are
+    near-orthographic: a long lens sixty frame widths away. A layer kept flat (`threeD={false}`) is left out, as After
+    Effects leaves 2D layers out of its 3D views: it is drawn by no camera. Each viewpoint set is numbered; the stage
+    says the number back with each answer, time and the boxes it follows, so boxes measured from another are never
+    taken for this one's (axis handles, `axis-gizmo.tsx`).
+  - _Every camera, its frustum and its path._ Over the frame in a viewpoint, each Camera layer is drawn as its frustum
+    at the playhead (its eye, and the frame it films on the plane it draws at life size, by its lens, zoom, roll and the
+    composition's size: `frustumOf`) and the path its eye travels over the composition's time; the camera filming at
+    the playhead in the primary colour, the others muted. The stage answers `cameraPoses { frames }` (each camera's eye,
+    axes, lens, zoom and roll, and which films, from the same `camera()` the drawing uses). **Sampling**: every frame
+    up to 240, else 240 evenly spaced with the last (`pathFrames`), so a long film costs no more. **Caching and
+    invalidation**: the paths are asked once per composition and load of the stage (`drawnRevision`: an edit, an undo,
+    an agent's write reloads), the frustums once per frame the playhead stands on and load; the last answer stays
+    drawn until the next comes. Moving the viewpoint asks nothing: the overlay is projected in the Studio (a few
+    hundred points a camera), so nothing is worked out in full each frame. A value held and not yet written (a drag of
+    a camera's value) is drawn by the stage at once; its path follows when it is written.
+  - _Navigation never writes._ With a viewpoint on, the camera tools (环绕 / 平移 / 推拉, Alt + wheel, Alt + middle
+    button) move the viewpoint instead (`moveView`): an orbit about the point under the press (#1768's `pointAt`, read
+    from the viewpoint), a pan by the frame's pixels, a dolly (in front, left and top a zoom). Turning a front, left or
+    top view makes it the free one, standing a frame and a half back. Nothing is read from the camera, nothing written:
+    no `move_camera`. Escape puts the viewpoint back as pressed. With the camera filming, the tools are as before.
+  - _Editing in a viewpoint writes the document._ The axis handles, rotation rings and transform box work as with the
+    camera, their geometry measured from the viewpoint (the boxes the stage measured from it), and write as before
+    (`transform_elements`), undone in one step.
+  - _A view switched mid-gesture._ Choosing a viewpoint ends the gesture on the frame first, written as drawn where it
+    began, as a tab switch does (`frameOwner().leave`). Checked by `formal/frame-gesture/Viewpoint.tla`
+    (DragInOneView, NavNeverWrites, AxisSeenAsShown, EscRestores) and walked at random in `test/viewpoint-monkey.test.ts`.
+  - _With the canvas (#1760)._ The canvas's zoom and pan are 2D, of the picture: they apply over whatever the frame rect
+    shows, camera or viewpoint, and are kept as they are when the viewpoint changes. A viewpoint's own dolly and pan
+    move the eye in 3D. The two compose: zoom the canvas to look closely at a top view's corner, dolly the viewpoint to
+    change what it frames.
+  - _Why not a split, nor another panel._ A split of the same canvas (two viewpoints side by side) halves each and needs
+    a second engine view drawing the same load with its own hit, boxes and gesture owner; another panel adds a second
+    stage to keep in step (load, time, held values) and a second place a gesture can be on. One preview in one mode
+    keeps one stage, one owner, one set of boxes; switching is one click or keystroke. A split remains possible later
+    as two frame rects of the same canvas; it is not built.
+  - _Agents and MCP._ No tool is added: `camera_rig { cuts: true, at }` reads each camera's world eye, forward, right,
+    down and roll and its lens and zoom (right and down added for this), which is all the overlay draws, so an agent
+    can say where each camera stands and what it films at any time. A look "from a viewpoint" is not added: what an
+    agent needs to see is what renders (the camera's picture); the frustum and the path are numbers it reads already.
 - **Boxes follow the camera that films.** The transform box's `PreviewBox.parent` (`core/preview-boxes.ts`, TB35) maps
   an element's x and y to frame pixels through the camera's projection at the element's depth; with camera layers,
   `boxes(t, ids)` takes it from the camera active at t, and moves on the preview are worked out in that space.
@@ -473,9 +615,12 @@ As of 2026-12-16 (issues 1637 and 1639):
   or down changes source order. The motion blur column preserves the authored shutter or blur angle with
   `motionBlurOff`. An initial press with no angle sets 180 degrees. The preview tab groups transform and lens
   properties. Alternate units edit literal values only, keeping expressions and animated tracks intact.
-- **Not yet.** Rotation about X or Y without a camera. Orbiting about the point under the
-  cursor needs the stage to report depth at the pointer. The free view with the frustum and the 3D path
-  (task 9) and the shutter A/B comparison (task 10) also remain open.
+- **Axis handles (#2000).** Moving an element in depth along X, Y or Z on the preview and turning it about them with
+  rotation rings, in the world's axes or its own (section 10).
+- **Viewpoints (#1769).** Front, left, top and free viewpoints of the preview, every camera's frustum and path drawn
+  over them; the camera tools move a viewpoint without writing (section 10).
+- **Not yet.** Rotation about X or Y without a camera. A split of the canvas into two viewpoints, a camera's path
+  edited by its handles in a viewpoint, and the shutter A/B comparison (task 10) remain open.
 
 ## Sources
 
