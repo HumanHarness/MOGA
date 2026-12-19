@@ -78,6 +78,8 @@ export function MediaBar(props: { time: TimeSource; title: string; disabled?: bo
       </View>
       <Text
         class="tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground"
+        // room for the longest time it counts through, so the bar beside it holds still
+        style={{ minWidth: 7 * (Math.max('9.9 s'.length, lengthOf(time().length()).length) + 3 + lengthOf(time().length()).length) }}
         testID={`${props.testID}-time`}
       >{`${lengthOf(time().at())} / ${lengthOf(time().length())}`}</Text>
     </View>
