@@ -582,6 +582,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/tsx-definitions.ts`
   - `ops/tsx-presets.ts`
   - `ops/live-link.ts`
+  - `ops/live-report.ts`
+  - `ops/live-upload.ts`
   - `ops/live-answer.ts`
   - `ops/live-files.ts`
   - `ops/live-sealed.ts`
@@ -596,6 +598,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/presence-live.ts`
   - `ops/project-link.ts`
   - `ops/cloud-sync.ts`
+  - `ops/sync-state.ts`
 - **FR9** Let someone try the whole loop (ask for a video, watch it change, take it home) with nothing to install.
   DP9 Browser trial: the operation registry, the stage and the export running in one tab on an in-memory copy of the project kept in browser storage, driven by an agent on the person's own model key, served by a stateless edge worker that only relays providers browsers cannot reach; and the same registry in the Hub's Worker, on an in-memory copy of a cloud project's files, for the signed-in MCP server.
   - `web/`
