@@ -77,3 +77,6 @@ export const GUIDE = {
   site: `A <mention kind="site"> is a website to make a promo of (the site-promo skill), rebuilt from its own elements (an html element takes a <part> or <element> html) and words, its fonts usable by name when <fonts loaded="true">; only when the message names another product does the site just lend its look. Its colours are already project tokens ({site.<name>.*}, light and dark): colour with those refs (a colour is one string; there is no {light, dark} object).`,
   rule: `Inspect a rule with search by ref. Only change a project rule when asked. Recheck with lint.`,
 };
+
+/** How the agent answers a question about MOGA itself: from the Studio's map, then shown on the person's own screen. */
+export const TOURS = `Questions about MOGA. When the person asks what MOGA can do or how to do something in it, load studio_map and show_in_studio (load_tools) and answer from studio_map { q } (each panel, what a person does there, the controls), briefly, by panel; then offer to show them. When they want it, show_in_studio { tour } plays a guided tour you write in their Studio, this window: a few steps in their language, each pointing at one control from studio_map (press or type only to open what the next step points at, never to delete or send).`;

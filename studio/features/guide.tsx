@@ -75,25 +75,24 @@ const check = (t: number) => {
   if (t !== token_ || !guide()) throw new Stopped();
 };
 
-/** Plays a guide: the onboarding, or a panel's by its id (it opens the panel and starts on its first task, with no card
- * before it); `auto` goes on by itself and skips the person's turns, for a recording. */
-export function startGuide(name = 'onboarding', opts: { auto?: boolean; at?: string } = {}) {
+/** Plays a guide: the onboarding, a panel's by its id (it opens the panel), or an agent's tour (agent-tour.ts); the last
+ * two start on their first task with no card before it. `auto` goes on by itself and skips the person's turns. */
+export function startGuide(name: string | Guide = 'onboarding', opts: { auto?: boolean; at?: string } = {}) {
   if (guide()) leaveGuide();
   token_++;
   playsIn.set(here());
-  const g = guideNamed(name);
-  if (g.panel) {
-    open(g.id);
-    g.enter?.();
-  } else remember();
+  const g = typeof name === 'string' ? guideNamed(name) : name;
+  if (g.panel) open(g.id);
+  if (g.panel || g.tour) g.enter?.();
+  else remember();
   const tasks = g.tasks;
   const i = Math.max(
     0,
     tasks.findIndex((t) => t.id === opts.at),
   );
-  guide.set({ guide: g, tasks, i, phase: opts.at || g.panel ? 'demo' : 'intro', done: tasks.map(() => false), auto: !!opts.auto });
+  guide.set({ guide: g, tasks, i, phase: opts.at || g.panel || g.tour ? 'demo' : 'intro', done: tasks.map(() => false), auto: !!opts.auto });
   caption.set('');
-  if (opts.at || opts.auto || g.panel) void playTask();
+  if (opts.at || opts.auto || g.panel || g.tour) void playTask();
 }
 // a panel's header offers its guide (ui/panel.tsx)
 panelGuide.has = hasGuide;
@@ -110,7 +109,7 @@ function leaveGuide() {
 }
 
 export function endGuide() {
-  const panel = untracked(guide)?.guide.panel;
+  const g = untracked(guide)?.guide;
   leaveGuide();
   token_++;
   batch(() => {
@@ -122,7 +121,7 @@ export function endGuide() {
     fingers.set(null);
     wheeling.set(false);
   });
-  if (!panel) void Storage.setItem(DONE_KEY, '1');
+  if (g && !g.panel && !g.tour) void Storage.setItem(DONE_KEY, '1');
   playsIn.set(null);
 }
 
@@ -678,9 +677,10 @@ function Caption() {
   );
 }
 
-/** Before the first task and after the last: what this is, and how it ends. */
+/** Before the first task and after the last: what this is, and how it ends (a panel's guide or a tour: by its name). */
 function Card(props: { last: boolean }) {
   const g = () => guide()!;
+  const own = () => g().guide.panel || g().guide.tour;
   return (
     <View class="absolute inset-0 items-center justify-center bg-scrim/30">
       <Enter from="grow">
@@ -694,19 +694,19 @@ function Card(props: { last: boolean }) {
             <Icon name={props.last ? 'check-check' : 'mouse-pointer-click'} size={24} tone="on-tertiary" />
           </View>
           <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) text-foreground">
-            {props.last ? (g().guide.panel ? tr('guide.panel.done_title', { name: g().guide.title }) : tr('guide.all_done')) : g().guide.title}
+            {props.last ? (own() ? tr('guide.panel.done_title', { name: g().guide.title }) : tr('guide.all_done')) : g().guide.title}
           </Text>
           <Text class={`${body} tabular-nums text-muted-foreground`}>
             {props.last
-              ? g().guide.panel
-                ? tr('guide.panel.done_body')
+              ? own()
+                ? tr(g().guide.tour ? 'guide.tour.done_body' : 'guide.panel.done_body')
                 : tr('guide.finished', { n: g().done.filter(Boolean).length })
               : tr('guide.intro', { n: g().tasks.length })}
           </Text>
           <View class="flex-row flex-wrap justify-end gap-(--space-2) pt-(--space-2)">
             {props.last ? (
               <>
-                <If when={g().guide.panel}>
+                <If when={own()}>
                   <Button label={tr('guide.panel.again')} variant="text" onPress={() => goTo(0)} testID="guide-again" />
                 </If>
                 <Button label={tr('guide.finish')} onPress={endGuide} testID="guide-finish" />

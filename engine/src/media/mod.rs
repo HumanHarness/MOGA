@@ -678,6 +678,41 @@ pub fn still_frames(timing: &Timing, rate: Rate) -> Vec<usize> {
 
 /// The frame times and end of a clip from its samples' presentation times and durations, in any order: sorted, the
 /// last one lasting as long as its own duration, or as the gap before it when it has none.
+/// The planes a camera Log clip decoded by FFmpeg (the `ffmpeg` and `libav` backends) is handed on in, from its pixel
+/// format's name: Y′CbCr as recorded, its own range and sampling, which the renderer reads as code values
+/// (yuv::Planes::reading). 16 bits for a clip deeper than 8, whose samples swscale shifts into the top bits; an 8-bit
+/// clip stays 8-bit (NV12, NV16 or NV24), because swscale widens 8-bit 4:2:0 to 16 bits by repeating its bits
+/// (v·257, 4:2:2 and 4:4:4 by a shift), which read in 8-bit steps of 256 put chroma half a code off its centre: a
+/// tint on every neutral grey, grown by the Log curve.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn log_planes(
+    pix: &str,
+    even: bool,
+    matrix: YuvMatrix,
+    full_range: bool,
+) -> crate::yuv::Packed {
+    use crate::yuv::{Chroma, Packed, Planes, Sampling};
+    let sampling = if pix.contains("444") {
+        Sampling::S444
+    } else if pix.contains("422") && even {
+        Sampling::S422
+    } else {
+        Sampling::S420
+    };
+    Packed {
+        planes: Planes {
+            matrix,
+            // deeper formats are named for their byte order (yuv420p10le, p010le); 8-bit ones are not
+            sixteen: pix.ends_with("le") || pix.ends_with("be"),
+            full_range,
+            chroma: Chroma::Linear,
+            codes: false,
+        },
+        sampling,
+        alpha: false,
+    }
+}
+
 /// What a backend read from a file once without decoding it (its frames' times, a sample table), kept for the process
 /// and shared by every clip that opens the file again while it is unchanged (the same length and modification time).
 /// A preview opens a file once per element that shows it: eight tracks cutting between four 4K files opened them 104
@@ -3107,6 +3142,42 @@ mod tests {
         // the round's end: the play starts again
         m.restart();
         for k in 0..30 {
+            m.next_frame();
+            reach(&mut m, k);
+        }
+    }
+
+    /// A play going round whose first draws come a few frames late still finds the clip's opening: it shows the
+    /// opening's last frame while the reader reads on, rather than nothing until a seek comes back.
+    #[test]
+    fn a_round_that_comes_in_past_the_opening_shows_it_while_reading_on() {
+        let (mut m, _) = counted(400, 20, Pace::Live);
+        m.set_real_time(true);
+        let reach = |m: &mut Media, k: i64| {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while m.still("c.mp4", k, 30.0).ok().map(|p| p.pixels[0]) != Some((k % 256) as u8) {
+                assert!(std::time::Instant::now() < until, "never reached {k}");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                m.next_frame();
+            }
+        };
+        m.preroll("c.mp4", 0, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        m.preroll("c.mp4", 0, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        for k in (0..5).chain(370..380) {
+            m.next_frame();
+            reach(&mut m, k);
+        }
+        // the round starts again, its first draw 6 frames in
+        m.restart();
+        m.next_frame();
+        let shown = m.still("c.mp4", 6, 30.0).map(|p| p.pixels[0]);
+        assert!(
+            matches!(shown, Ok(0..=5)),
+            "shown {shown:?} instead of the opening"
+        );
+        for k in 7..30 {
             m.next_frame();
             reach(&mut m, k);
         }

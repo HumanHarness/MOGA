@@ -90,6 +90,16 @@ export const chatTurnInputs = {
         description:
           'While the agent is still answering: wait for a turn of its own once this one ends. Without it, the message steers the turn: the agent reads it before its next step and goes on with it.',
       },
+      message: {
+        type: 'string',
+        description:
+          'The id the message keeps. A conversation that already answered a message with it (a finished reply) answers that reply and runs no turn (a request from another device delivered again); one left unanswered by a process that stopped runs again.',
+      },
+      confirm: {
+        type: 'string',
+        description:
+          'The id of an earlier message to this chat whose outcome is unknown (get_chat: state "unknown"): you have read the conversation and its commits, and it is to run again. Without it, chat_send to such a chat answers the error ask/unknown. With empty text only that message runs.',
+      },
       stream: {
         type: 'boolean',
         description:

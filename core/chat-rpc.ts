@@ -118,6 +118,12 @@ export type Message = {
   to?: { chat: string; title: string; how: 'started' | 'sent' }[];
   /** Sent while a turn ran: waiting to steer it (pending), read by it (steered), or waiting for its own turn (queued). */
   later?: 'pending' | 'steered' | 'queued';
+  /** An error MOGA gave a code (core/error-code.ts), worded in the Studio's language: a request from another device
+   * whose result was not written says why (ask/cancelled, ask/taken_over, …). */
+  code?: string;
+  /** A message sent to the chat's home device whose outcome nobody can confirm (live sync, sync.md#chats): its ask,
+   * the changes that landed under it, and what the person may do (run it again, give it up). */
+  unknown?: { ask: string; commits: { rev: number; commits?: { op: string; message: string }[] }[]; actions: ('confirm' | 'abandon')[] };
 };
 /** What fills a conversation's context (chat_context, agent/context-usage.ts). */
 export type ContextSource =

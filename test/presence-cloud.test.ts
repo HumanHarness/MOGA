@@ -97,7 +97,9 @@ test("the room tells the others an empty list as a copy's socket closes, unless 
   const mac = socket({ id: 's1', who, device: 'd-mac', copy: 'c-mac', read: 'x' });
   const pc = socket({ id: 's2', who, device: 'd-pc', copy: 'c-pc' });
   const sockets = [mac, pc];
-  const room = new Room({ acceptWebSocket() {}, getWebSockets: () => sockets, storage: {} } as never, {} as never);
+  // an empty room's storage: a copy's last socket closing loads the room to tell its waiting asks the device is away
+  const storage = { get: async () => undefined, list: async () => new Map(), put: async () => {}, delete: async () => 0 };
+  const room = new Room({ acceptWebSocket() {}, getWebSockets: () => sockets, storage } as never, {} as never);
   await room.webSocketClose(mac as never);
   assert.deepEqual(
     pc.got.map((t) => JSON.parse(t)),
