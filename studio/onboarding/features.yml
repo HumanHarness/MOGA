@@ -231,6 +231,16 @@ features:
     en: { title: 'Zoom the timeline', what: 'Zoom time in and out, show the whole composition, go to the previous or next cut.' }
     zh: { title: '缩放时间线', what: '放大缩小时间，显示整个合成，跳到上一个或下一个切镜点。' }
     controls: [timeline-zoom, timeline-zoom-in, timeline-zoom-out, timeline-zoom-fit, timeline-prev-cut, timeline-next-cut]
+  - id: timeline-tools
+    panel: timeline
+    en:
+      {
+        title: 'Editing tools',
+        what: 'Pick a tool for the track timeline (select, blade, ripple, slip, pick forward), and split, ripple delete, insert a gap or separate audio in one click.',
+      }
+    zh: { title: '剪辑工具', what: '为轨道时间线选择工具（选择、刀片、波纹、滑移、向前全选），一键分割、波纹删除、插入空隙或分离音频。' }
+    controls: [timeline-tool-*, timeline-action-*]
+    keywords: [blade, 刀片, ripple, 波纹, slip, 滑移]
   - id: timeline-keys
     panel: timeline
     en: { title: 'Keyframes', what: 'Go to the next or previous keyframe, copy, delete, and set the curve into one.' }

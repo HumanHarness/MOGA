@@ -115,7 +115,13 @@
       "insert-gap": null,
       "ripple-trim-head": "mod+shift+[",
       "ripple-trim-tail": "mod+shift+]",
-      "paste-insert": "mod+shift+v"
+      "paste-insert": "mod+shift+v",
+      "separate-audio": null,
+      "tool-select": null,
+      "tool-blade": null,
+      "tool-ripple": null,
+      "tool-slip": null,
+      "tool-pick": null
     },
     "layers": {
       "prev-cut": "up",

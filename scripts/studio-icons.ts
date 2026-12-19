@@ -241,6 +241,13 @@ export const ICONS = [
   'arrow-right-left',
   'shuffle',
   'chart-spline',
+  // a track composition's editing tools and actions (studio/features/timeline-tools.tsx)
+  'unfold-horizontal',
+  'move-horizontal',
+  'chevrons-right',
+  'square-split-horizontal',
+  'fold-horizontal',
+  'between-horizontal-start',
 ];
 /** MOGA's own marks, on Lucide's 24 px grid with its 2 px round stroke, where no Lucide icon says it plainly enough.
  * Each is one thing only, so no two of them are told apart by a detail: `send` an upward arrow (the chat's composer,
