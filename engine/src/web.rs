@@ -238,12 +238,13 @@ impl WebEngine {
                     bytes: Some(px),
                 })
             }
-            Step::Planes(frame) => {
+            Step::Planes(frame, size) => {
                 let (w, h, px) = protocol::planes(
                     &mut self.session.painter,
                     &mut self.gpu,
                     &mut self.convert,
                     &frame,
+                    size,
                 )
                 .await?;
                 let mut json = self.session.read_back(w, h);

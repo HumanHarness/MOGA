@@ -759,6 +759,14 @@ impl Painter {
     }
 
     pub fn paint(&mut self, frame: &Frame) -> (Prims, Tally) {
+        self.paint_at(frame, None)
+    }
+
+    /// [`Painter::paint`], drawn at `size` (width, height) in place of the frame's own: the whole frame scaled to
+    /// fill it, each axis on its own, so a smaller film is drawn at its size rather than drawn whole and resized
+    /// (one pass, no second resampling). Everything the painter turns into screen pixels — outlines, strokes, blurs,
+    /// text, pictures, pages, shaders — follows the frame's matrix, as it follows a scaled layer's.
+    pub fn paint_at(&mut self, frame: &Frame, size: Option<(u32, u32)>) -> (Prims, Tally) {
         self.no_glyph.clear();
         self.unsupported_glyphs.clear();
         if let Some(m) = &mut self.media {
@@ -767,9 +775,17 @@ impl Painter {
         let [before, now] = &mut self.held;
         std::mem::swap(before, now);
         now.clear();
+        let (width, height) =
+            size.unwrap_or((frame.width.round() as u32, frame.height.round() as u32));
+        let root = match size {
+            Some((w, h)) if frame.width > 0.0 && frame.height > 0.0 => {
+                Affine::scale_non_uniform(f64::from(w) / frame.width, f64::from(h) / frame.height)
+            }
+            _ => Affine::IDENTITY,
+        };
         let mut out = Prims {
-            width: frame.width.round() as u32,
-            height: frame.height.round() as u32,
+            width,
+            height,
             blend_space: frame.blend_space,
             ground: frame.ground.as_deref().and_then(color).unwrap_or([0.0; 4]),
             working: self.working,
@@ -796,7 +812,7 @@ impl Painter {
             std::hash::BuildHasherDefault<format::Fx>,
         > = HashMap::default();
         // the matrices pushed so far, innermost last, and whether each opened a layer to close with it
-        let mut stack: Vec<(Affine, bool)> = vec![(Affine::IDENTITY, false)];
+        let mut stack: Vec<(Affine, bool)> = vec![(root, false)];
         let locale = frame.lang.as_deref();
         // inside a push at no opacity: nothing up to its pop can show, so none of it is drawn (it would cost a layer)
         let mut unseen = 0usize;

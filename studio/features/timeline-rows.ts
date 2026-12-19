@@ -22,13 +22,18 @@ export const keyParams = scoped<Record<string, ElementParams>>({});
 /** What is picked, as the panel reads it for a track's picked clip (store.ts Selection). */
 export type Picked = { layer?: string; layers?: string[]; picks?: { layer: string }[] } | null | undefined;
 
+/** Whether the element picked is this clip on this row: the preview names a clip on a track by its own id (`title`, as
+ * the stage draws it), the timeline by its track's path (`v4/title`). */
+export const pickedClip = (picked: string | undefined, row: string, element: string) =>
+  picked === element || (!!picked && !picked.includes('/') && element === `${row}/${picked}`);
+
 /** The clip picked on a track's row (the first of the picked elements it holds), whose keyframe rows the track opens:
  * keyframes belong to the clip, not the track, which holds any element one after another (docs/decisions/timeline.md
  * §7.4). None on a layer's row. */
 export function pickedOn(r: TimelineRow, s: Picked): RowClip | undefined {
   if (r.layer) return undefined;
-  const ids = new Set([s?.layer, ...(s?.layers ?? []), ...(s?.picks ?? []).map((p) => p.layer)]);
-  return r.clips.find((c) => ids.has(c.element));
+  const ids = [s?.layer, ...(s?.layers ?? []), ...(s?.picks ?? []).map((p) => p.layer)];
+  return r.clips.find((c) => ids.some((id) => pickedClip(id, r.id, c.element)));
 }
 
 /** The element a row's keyframe rows are of: a layer's own, a track's picked clip's (none when nothing on it is). */

@@ -673,6 +673,14 @@ _Avoid_: priority number, QoS (the system's own setting)
 **Extension** (扩展):
 A contribution that gives a person or agent another way to work in MOGA, such as a control or a skill.
 
+**Extension manifest** (扩展清单):
+The file that says what an extension is, which MOGA versions it works with, what it contributes and which grants it asks for ([proposal](docs/decisions/tool-panels.md#extensions)).
+_Avoid_: plugin.json, package manifest (that describes a package's files)
+
+**Grant** (授权):
+What a person lets one extension do in one project. It is kept on their computer and ends when the extension is disabled or removed ([proposal](docs/decisions/tool-panels.md#extensions)).
+_Avoid_: permission (for the stored answer), scope, capability
+
 **Control console** (控制台):
 A set of controls recorded together on one playback clock. Each output parameter has its own keyframe track and can be recorded again independently.
 

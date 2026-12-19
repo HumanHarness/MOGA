@@ -583,11 +583,11 @@
       "panel": "timeline",
       "en": {
         "title": "Editing tools",
-        "what": "Pick a tool for the track timeline (select, blade, ripple, slip, pick forward), and split, ripple delete, insert a gap or separate audio in one click."
+        "what": "Pick a tool for the track timeline (select, blade, ripple trim), and split, ripple delete or insert a gap in one click."
       },
       "zh": {
         "title": "剪辑工具",
-        "what": "为轨道时间线选择工具（选择、刀片、波纹、滑移、向前全选），一键分割、波纹删除、插入空隙或分离音频。"
+        "what": "为轨道时间线选择工具（选择、刀片、波纹修剪），一键分割、波纹删除或插入空隙。"
       },
       "controls": ["timeline-tool-*", "timeline-action-*"],
       "keywords": ["blade", "刀片", "ripple", "波纹", "slip", "滑移"]
@@ -3029,6 +3029,12 @@
         "en": "Uploading to the cloud…",
         "zh": "正在上传到云端…"
       },
+      "file": "studio/features/cloud-panel.tsx"
+    },
+    {
+      "id": "cloud-waiting",
+      "panel": null,
+      "kind": "View",
       "file": "studio/features/cloud-panel.tsx"
     },
     {
