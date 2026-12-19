@@ -262,10 +262,14 @@ impl FrameCache {
         }
     }
 
-    /// Gives back, least recently shown first, what the ledger holds past its budget: the clips' read-ahead comes
-    /// first. A host calls it once a frame.
+    /// Gives back, least recently shown first, until the ledger holds no more than the cache fills it to: the clips'
+    /// read-ahead comes first, and finds its [`HEADROOM`] again by the next draw. A host calls it once a frame.
     pub fn give_way(&mut self) {
-        while self.ledger.over() && self.evict(|_| true) {}
+        let limit = self.limit();
+        while self.ledger.used() > limit
+            && self.ledger.held(Class::Later) > 0
+            && self.evict(|_| true)
+        {}
     }
 
     /// The most the cache fills the ledger to: [`HEADROOM`] short of its budget.
@@ -515,9 +519,9 @@ mod tests {
         assert!(!through(&mut cache, &mut gpu, &mut painter, &b).0);
         assert!(ledger.peak() <= ledger.budget());
         // the clips' read-ahead takes what the cache holds: it gives way, least recently shown first
-        let ahead = ledger.charge(Class::Ahead, ledger.budget() - each);
+        let ahead = ledger.charge(Class::Ahead, each);
         cache.give_way();
-        assert!(!ledger.over());
+        assert!(ledger.used() <= cache.limit());
         assert_eq!(cache.stats().frames, 1);
         assert!(through(&mut cache, &mut gpu, &mut painter, &a).0);
         drop((ahead, cache));

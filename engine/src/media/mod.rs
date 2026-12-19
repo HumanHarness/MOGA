@@ -2988,6 +2988,40 @@ mod tests {
         assert!(shown(&mut m, 201, 30.0) >= 200);
     }
 
+    /// Frames shown from the frame cache in real time still tell their clips where the film is
+    /// (`Painter::follow_clips`): the frame painted after the stretch finds its clip's own picture, not a reader left
+    /// where the stretch began.
+    #[test]
+    fn clips_follow_the_clock_through_frames_shown_from_the_cache() {
+        let (mut m, _) = counted(400, 2, Pace::Live);
+        m.set_real_time(true);
+        let mut painter = crate::Painter::new(false);
+        painter.media = Some(m);
+        let frame = |k: i64| -> crate::scene::Frame {
+            serde_json::from_value(serde_json::json!({"width":4,"height":4,"items":[
+                {"kind":"video","place":{"x":0,"y":0},"w":4,"h":4,"src":"c.mp4","still":k,"fps":30.0}
+            ]}))
+            .unwrap()
+        };
+        let on_time = |painter: &mut crate::Painter, k: i64| {
+            painter.paint(&frame(k));
+            painter.media.as_ref().unwrap().timeliness().on_time()
+        };
+        for k in 0..10 {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !on_time(&mut painter, k) {
+                assert!(std::time::Instant::now() < until, "never reached {k}");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        }
+        // a stretch shown from the cache, at the clock's pace
+        for k in 10..60 {
+            painter.follow_clips(&frame(k));
+            std::thread::sleep(std::time::Duration::from_millis(8));
+        }
+        assert!(on_time(&mut painter, 60), "the clip was left behind");
+    }
+
     #[test]
     fn a_clip_read_ahead_before_it_is_ever_shown_opens_at_once() {
         let (mut m, decoded) = counted(100, 80, Pace::Live);

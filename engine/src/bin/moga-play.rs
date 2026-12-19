@@ -345,6 +345,14 @@ impl App {
             Some(frame) if !cached => self.painter.paint(frame).0,
             _ => moga_gpu::Prims::default(),
         };
+        // shown from the cache in real time: the clips still follow the clock (Painter::follow_clips)
+        if cached && self.clips && self.painter.media.as_ref().is_some_and(|m| m.real_time()) {
+            let sampled = match frame {
+                Some(f) => f,
+                None => self.comp.frame_lay(t, &mut self.painter),
+            };
+            self.painter.follow_clips(&sampled);
+        }
         // A cold open and a seek can span more than one short shot. Keep sampling
         // the nearer cuts as well, so looking farther ahead never skips one.
         if self.clips && self.frame_ms.len() % 2 == 0 {

@@ -234,8 +234,13 @@ is copied into the view, texel for texel; one not found is painted into a textur
 copied into the view, and kept only when it was drawn whole (`painted_whole`: nothing missing, every clip at its own
 frame; every page at its time). Kept frames live on the GPU (no read back, so a hit costs one full-view copy) and are
 charged to the memory ledger as `later`, up to an eighth short of its budget (`HEADROOM`: readers count what the cache
-holds as room and take it before the cache gives it back, which took a full cache 56–64 MiB past 1 GiB). Past the
-budget the cache gives back, least recently shown first (`give_way`, each frame). Once full it keeps what it has
+holds as room and take it before the cache gives it back, which took a full cache 56–64 MiB past 1 GiB). Each frame
+the cache gives back, least recently shown first, whatever the ledger holds past that (`give_way`), so the readers
+find their headroom again by the next draw. A frame shown from the cache in a real-time preview still tells its clips
+where the film is (`Painter::follow_clips`, no painting): otherwise a stretch shown from the cache left each reader
+where it began, and on 16 tracks of 4K every clip of the frame after it waited on a seek at once (300–460 frames drawn
+without their clips' own, BEAR-PC). An exact preview does not tell them, since it would wait for frames the cached
+frame already shows. Once full it keeps what it has
 rather than let a new frame push out an older one: a looping play longer than the cache otherwise let each frame go
 just before it came round again, and on 4K, where 1 GiB holds about 31 frames, the second round found none. Frames
 last shown before the latest edit, or of another view size, make room for new ones. Each reader sets one frame's room

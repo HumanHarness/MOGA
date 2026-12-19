@@ -1228,6 +1228,18 @@ impl GpuRenderer for Stage {
                 Some(prims)
             }
         };
+        // shown from the cache in real time: the clips still follow the clock (`Painter::follow_clips`)
+        if prims.is_none()
+            && session
+                .painter
+                .media
+                .as_ref()
+                .is_some_and(|m| m.real_time())
+            && session.comp.as_ref().is_some_and(|c| c.has_clips())
+            && let Ok(sampled) = session.frame_at(at)
+        {
+            session.painter.follow_clips(&sampled);
+        }
         if prims.is_some()
             && !self.playback.playing()
             && let (Some(media), Some(waker)) = (&session.painter.media, &self.waker)
