@@ -1,4 +1,4 @@
-// 引用 on a node picked in the graph quotes the node in its layer (features/feedback.ts quoteSelection): the composer's
+// 引用 on a node picked in the graph (or several picked together) quotes them in their layer (features/feedback.ts quoteSelection): the composer's
 // chip says layer › node, and the agent reads the node with its own lines on the layer it cites (agent/tsx-pointed.ts,
 // test/chat-tsx.test.ts). In compositions/layers.tsx's `title`, its shadow. Pictures land in
 // out/studio-nsh/node-quote-*.png. Against `moga serve --project <a copy of examples/tobs with
@@ -59,4 +59,16 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:pick-quote');
     await app.waitUntil(() => app.texts().some((x) => x.startsWith('title › title-shadow')), { timeout: 5000 });
     await app.screenshot(out(`node-quote-${colorScheme}`));
+
+    // nodes picked together, by a box drawn from the middle of the graph's background to the glow, over it and the shadow: the quote is
+    // about both (Shift on a press adds one too; the web target cannot hold a key)
+    const sf = app.layout('id:graph-surface-title')!;
+    const glow = app.layout('id:graph-box-title-glow')!;
+    const from = { x: sf.x + sf.width / 2, y: sf.y + sf.height / 2 };
+    await app.drag('id:graph-surface-title', { x: glow.x + glow.width / 2 - from.x, y: glow.y + glow.height / 2 - from.y });
+    await app.waitFor('id:graph-node-title-glow-picked', { timeout: 3000 });
+    await app.waitFor('id:pick-quote', { timeout: 5000 });
+    await app.press('id:pick-quote');
+    await app.waitUntil(() => app.texts().some((x) => /^title › title-(shadow|glow)、title-(shadow|glow)/.test(x)), { timeout: 5000 });
+    await app.screenshot(out(`node-quote-many-${colorScheme}`));
   });
