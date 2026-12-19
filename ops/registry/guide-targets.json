@@ -620,6 +620,20 @@
       "controls": ["timeline-search", "timeline-name-*", "timeline-rename-*", "timeline-add", "timeline-volume-*"]
     },
     {
+      "id": "timeline-captions",
+      "panel": "timeline",
+      "en": {
+        "title": "Captions from speech",
+        "what": "Right-click a track (or the clips you picked) to put what is said in them on the timeline as texts, at the times they are heard however they were cut; made again after another cut, they keep their look. Nest the captions' track as a track composition to move, scale or add an effect to all of them at once."
+      },
+      "zh": {
+        "title": "从语音生成字幕",
+        "what": "右键轨道（或选中的片段），把里面说的话按听到的时间放到时间线上，剪得再碎也对得上；改了剪辑后重新生成，样式会保留。把字幕轨道嵌套为轨道合成，就能整体移动、缩放或加效果。"
+      },
+      "controls": ["timeline-track-number-*"],
+      "keywords": ["字幕", "captions", "subtitles", "生成字幕"]
+    },
+    {
       "id": "timeline-time",
       "panel": "timeline",
       "en": {
@@ -16345,7 +16359,8 @@
       "id": "timeline-track-number-*",
       "panel": "timeline",
       "kind": "View",
-      "file": "studio/features/timeline-panel.tsx"
+      "file": "studio/features/timeline-panel.tsx",
+      "features": ["timeline-captions"]
     },
     {
       "id": "timeline-type-*",

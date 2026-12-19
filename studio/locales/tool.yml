@@ -2762,6 +2762,16 @@ tool.describe:
   de: 'Beschreiben'
   fr: 'Décrire'
   pt: 'Descrever'
+tool.add_captions:
+  en: 'Make captions'
+  zh: '生成字幕'
+  zh-Hant: '產生字幕'
+  ja: '字幕を作成'
+  ko: '자막 만들기'
+  es: 'Crear subtítulos'
+  de: 'Untertitel erstellen'
+  fr: 'Créer des sous-titres'
+  pt: 'Criar legendas'
 tool.transcribe:
   en: 'Transcribe speech'
   zh: '语音转文字'

@@ -34,6 +34,7 @@
     "studio_map": "Answering what MOGA can do, and where, needs the Studio's own map of panels, features and controls (studio/onboarding/features.yml with the controls parsed from the Studio); no file in the project holds it (PR 2019 and 2116, agreed by VeReach).",
     "sync_state": "Whether the person's edits reached the cloud is this device's link to the room, which no project file holds; an agent asked if its work is synced reads it here, redacted (no device names, error text or absolute paths), and never says synced while a change waits or is unconfirmed (issue 2051, asked in issue 2041).",
     "show_in_studio": "Showing the person a guided tour of the Studio, or a composition or asset in it, happens in their open Studio window; no file edit can do it (PR 2019 and 2116, agreed by VeReach).",
+    "add_captions": "Captions of a cut recording need every word's time worked out through each clip's offset, speed and place, which an agent writing them by hand gets wrong (issue 1871, agreed by VeReach).",
     "transcribe": "Writing down what is said in a video or sound needs a speech model run over its sound, which no file edit can do; an agent cuts speech and captions it by the words (issue 1871, agreed by VeReach).",
     "transcript": "Reading what transcribe wrote a stretch at a time: the whole file of a long recording is more than a turn can hold (issue 1871, agreed by VeReach)."
   }
