@@ -482,9 +482,42 @@ test('a lease whose holder has been away too long ends at the next message to th
   home.partition();
   await until(() => shown(browser, 'caskl').at(-1)?.text.includes('离线') === true, 'away');
   // the holder has been away past the lease's time
-  (room.core.asks['asks'].get(ask.id) as { taken: { at: number } }).taken.at = Date.now() - LEASE_MS - 1;
+  const held = () => (room.core.asks['asks'].get(ask.id) as { taken: { away?: number } }).taken;
+  await until(() => held().away !== undefined, 'the room notes when the holder left');
+  held().away = Date.now() - LEASE_MS - 1;
   browser.ask('caskl2', mac, { text: 'something else' });
   await until(() => askState(room, ask.id) === 'waiting', 'nothing ran under it: it waits again');
+});
+
+// The lease's 30 minutes count from when its holder left the room, not from when it took the ask: a run longer than
+// that keeps its lease through a brief drop, and loses it only once its device has been away that long.
+test('a run past 30 minutes keeps its lease through a brief drop; its holder away past 30 minutes loses it', async (t) => {
+  const room = memoryRoom();
+  const browser = sender(t, room);
+  await until(() => browser.state === 'live', 'sender joins');
+  const home = homeDevice(t, room, ['took']).start();
+  await until(() => home.state === 'live', 'home joins');
+  const ask = browser.ask('caskt', mac, { text: 'make a title' });
+  await until(() => home.ran('caskt') === 1, 'took');
+  const held = () => room.core.asks['asks'].get(ask.id) as { taken?: { at: number; away?: number } } | undefined;
+  // the run has gone on past the lease's time
+  held()!.taken!.at = Date.now() - LEASE_MS - 60_000;
+  home.partition();
+  await until(() => shown(browser, 'caskt').at(-1)?.text.includes('离线') === true, 'away');
+  // another copy says something to the room during the drop
+  const other = browser.ask('caskt2', mac, { text: 'something else' });
+  await until(() => waits(room, other.id), 'the room has the other ask');
+  for (let i = 0; i < 10; i++) await tick();
+  assert.equal(askState(room, ask.id), 'taken', 'a few seconds away keeps the lease');
+  home.heal();
+  await until(() => home.state === 'live', 'home back');
+  await until(() => held()?.taken?.away === undefined, 'back: no longer away');
+  // away again, now past the lease's time
+  home.partition();
+  await until(() => held()?.taken?.away !== undefined, 'the room notes when it left');
+  held()!.taken!.away = Date.now() - LEASE_MS - 1;
+  browser.ask('caskt3', mac, { text: 'and another' });
+  await until(() => askState(room, ask.id) === 'waiting', 'away past the lease: it ends (nothing ran under it: waiting again)');
 });
 
 // ---- 2. Permission at the execution boundary ------------------------------------------------------------------

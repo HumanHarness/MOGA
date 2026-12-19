@@ -24,8 +24,9 @@
 \* ops/live-asks.ts advance); HomeExec's recheck is `check` from the tool gate
 \* (agent/turn.ts turnGates), which marks the ask acted; HomeWrite's fence is a
 \* change's `lease`, refused with `fenced`, and `done {id, epoch}`; Restart is a
-\* hello naming another `proc`; GiveUp is `giveup` (or LEASE_MS with the holder
-\* away); Confirm is `confirm` (chat_send confirm). A lease ends as waiting when
+\* hello naming another `proc`; GiveUp is `giveup`; LeaseExpire is LEASE_MS
+\* with the holder away (counted from when it left: Expiry); Confirm is
+\* `confirm` (chat_send confirm). A lease ends as waiting when
 \* nothing was done under it (acted), so a home killed before its tool runs it
 \* again (test/live-agent-handoff.test.ts (b)).
 \*
@@ -50,16 +51,16 @@
 \* kept; like any turn that fails, it is done with an error reply.
 EXTENDS Naturals
 
-CONSTANTS Off, Drops, Dedup
+CONSTANTS Off, Drops, Dedup, Expiry
 Guards == {"lease", "fence", "recheck"} \ (IF Off = "all" THEN {"lease", "fence", "recheck"} ELSE {Off})
 On(g) == g \in Guards
 
 VARIABLES room, holder, epoch, hUp, hNet, hStage, hEpoch, hFinished, crashes,
           sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted,
-          conv, ran, cached, recent, lateStrict, hAttempt
+          conv, ran, cached, recent, lateStrict, hAttempt, away, briefLapse
 vars == <<room, holder, epoch, hUp, hNet, hStage, hEpoch, hFinished, crashes,
           sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted,
-          conv, ran, cached, recent, lateStrict, hAttempt>>
+          conv, ran, cached, recent, lateStrict, hAttempt, away, briefLapse>>
 
 \* room: waiting (for its home), taken (lease held), unknown (a lease lost
 \* with no result), done, gone (taken back by the sender, or cancelled).
@@ -77,6 +78,7 @@ Init ==
   /\ execs = 0 /\ confirmed = 0 /\ member = TRUE /\ changes = 0
   /\ staleWrite = FALSE /\ lateExec = FALSE /\ acted = FALSE
   /\ conv = "none" /\ ran = FALSE /\ cached = FALSE /\ recent = FALSE /\ lateStrict = FALSE /\ hAttempt = 0
+  /\ away = "no" /\ briefLapse = FALSE
 
 \* The lease this home process holds is the room's current one.
 Holds == room = "taken" /\ holder = "home" /\ epoch = hEpoch
@@ -96,14 +98,14 @@ HomeTake ==
   /\ IF On("lease")
        THEN room' = "taken" /\ holder' = "home" /\ epoch' = epoch + 1 /\ hEpoch' = epoch + 1
        ELSE UNCHANGED <<room, holder, epoch, hEpoch>>
-  /\ UNCHANGED <<hUp, hNet, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, ran, cached, recent, lateStrict>>
+  /\ UNCHANGED <<hUp, hNet, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, ran, cached, recent, lateStrict, away, briefLapse>>
 
 \* A home that still holds its lease and is not running its turn (it stopped
 \* it itself, Drops = "refuse") starts the ask again under it.
 HomeResume ==
   /\ hUp /\ hNet /\ hStage = "idle" /\ ~hFinished /\ Holds
   /\ Start
-  /\ UNCHANGED <<room, holder, epoch, hUp, hNet, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, ran, cached, recent, lateStrict>>
+  /\ UNCHANGED <<room, holder, epoch, hUp, hNet, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, ran, cached, recent, lateStrict, away, briefLapse>>
 
 \* With recheck the home asks the room (so it must be reachable) that the
 \* asker may edit and, with a lease, that it still holds it; the room's answer
@@ -119,7 +121,7 @@ HomeExec ==
   \* the room learns of it from the check (hub/room-asks.ts check: acted)
   /\ acted' = (acted \/ On("recheck"))
   /\ cached' = On("recheck") /\ recent' = FALSE
-  /\ UNCHANGED <<room, holder, epoch, hUp, hNet, hEpoch, hFinished, crashes, sDone, confirmed, member, changes, staleWrite, conv, hAttempt>>
+  /\ UNCHANGED <<room, holder, epoch, hUp, hNet, hEpoch, hFinished, crashes, sDone, confirmed, member, changes, staleWrite, conv, hAttempt, away, briefLapse>>
 
 \* The second tool runs, on a fresh check or on the last one while it is good:
 \* access lost meanwhile (recent) is noticed past the bound.
@@ -129,11 +131,11 @@ HomeTool ==
   /\ hStage' = "tooled"
   /\ lateExec' = (lateExec \/ (~member /\ ~(cached /\ recent)))
   /\ lateStrict' = (lateStrict \/ ~member)
-  /\ UNCHANGED <<room, holder, epoch, hUp, hNet, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, acted, conv, ran, cached, recent, hAttempt>>
+  /\ UNCHANGED <<room, holder, epoch, hUp, hNet, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, acted, conv, ran, cached, recent, hAttempt, away, briefLapse>>
 
 \* The check's answer is no longer good: the bound passed.
 Expire == /\ cached /\ cached' = FALSE /\ recent' = FALSE
-          /\ UNCHANGED <<room, holder, epoch, hUp, hNet, hStage, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, lateStrict, hAttempt>>
+          /\ UNCHANGED <<room, holder, epoch, hUp, hNet, hStage, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, lateStrict, hAttempt, away, briefLapse>>
 
 \* The turn's result and done reach the room. Without a lease the room takes
 \* it while the ask still waits for its home (the code before: done forgets).
@@ -148,14 +150,14 @@ HomeWrite ==
      /\ conv' = IF Dedup = "any" \/ hAttempt = confirmed THEN "answered" ELSE conv
      \* done forgets the ask; a result refused leaves it as it was
      /\ acted' = IF accepted /\ room \in {"waiting", "taken"} THEN FALSE ELSE acted
-     /\ UNCHANGED <<epoch, hUp, hNet, hEpoch, crashes, sDone, execs, confirmed, member, changes, lateExec, ran, cached, recent, lateStrict, hAttempt>>
+     /\ UNCHANGED <<epoch, hUp, hNet, hEpoch, crashes, sDone, execs, confirmed, member, changes, lateExec, ran, cached, recent, lateStrict, hAttempt, away, briefLapse>>
 
 \* A home whose lease ended (cancelled, taken over, unknown) gives up the turn
 \* before its next tool runs; what it wrote is set aside.
 HomeAbandon ==
   /\ hUp /\ hNet /\ hStage \in {"took", "executed"} /\ ~(IF On("lease") THEN Holds ELSE room = "waiting")
   /\ hStage' = "idle" /\ hFinished' = TRUE
-  /\ UNCHANGED <<room, holder, epoch, hUp, hNet, hEpoch, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt>>
+  /\ UNCHANGED <<room, holder, epoch, hUp, hNet, hEpoch, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt, away, briefLapse>>
 
 \* Drops = "refuse": a tool's check that cannot reach the room stops the turn,
 \* with the lease still the home's (the code before review). Its turn ended
@@ -164,14 +166,15 @@ HomeDropRefuse ==
   /\ Drops = "refuse" /\ On("recheck")
   /\ hUp /\ ~hNet /\ hStage \in {"took", "executed"} /\ ~cached
   /\ hStage' = "idle"
-  /\ UNCHANGED <<room, holder, epoch, hUp, hNet, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt>>
+  /\ UNCHANGED <<room, holder, epoch, hUp, hNet, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt, away, briefLapse>>
 
 \* SIGKILL: the process's memory is gone; the room sees its socket close.
 Crash ==
   /\ hUp /\ crashes < 1
   /\ hUp' = FALSE /\ hNet' = FALSE /\ hStage' = "idle" /\ hFinished' = FALSE /\ hEpoch' = 0
   /\ crashes' = crashes + 1 /\ cached' = FALSE /\ recent' = FALSE
-  /\ UNCHANGED <<room, holder, epoch, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, lateStrict, hAttempt>>
+  /\ UNCHANGED <<room, holder, epoch, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, lateStrict, hAttempt, briefLapse>>
+  /\ away' = "short"
 
 \* A new process joins. With a lease, the room sees its earlier take never
 \* finished: the outcome is unknown when anything was done under it (a tool
@@ -182,12 +185,15 @@ Restart ==
   /\ IF On("lease") /\ room = "taken" /\ holder = "home"
        THEN room' = Lapsed /\ holder' = "none"
        ELSE UNCHANGED <<room, holder, hAttempt>>
-  /\ UNCHANGED <<epoch, hStage, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt>>
+  /\ UNCHANGED <<epoch, hStage, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt, briefLapse>>
+  /\ away' = "no"
 
 Drop == /\ hUp /\ hNet /\ hNet' = FALSE
-        /\ UNCHANGED <<room, holder, epoch, hUp, hStage, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt>>
+        /\ UNCHANGED <<room, holder, epoch, hUp, hStage, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt, briefLapse>>
+        /\ away' = "short"
 Rejoin == /\ hUp /\ ~hNet /\ hNet' = TRUE
-          /\ UNCHANGED <<room, holder, epoch, hUp, hStage, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt>>
+          /\ UNCHANGED <<room, holder, epoch, hUp, hStage, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt, briefLapse>>
+          /\ away' = "no"
 
 \* The sender sees its home offline and carries a waiting ask into a turn of
 \* its own (an API engine on this copy): its tool runs here.
@@ -195,14 +201,29 @@ SenderTakeBack ==
   /\ ~hNet /\ ~sDone /\ member /\ room = "waiting"
   /\ room' = "gone" /\ holder' = "sender" /\ sDone' = TRUE
   /\ execs' = execs + 1
-  /\ UNCHANGED <<epoch, hUp, hNet, hStage, hEpoch, hFinished, crashes, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt>>
+  /\ UNCHANGED <<epoch, hUp, hNet, hStage, hEpoch, hFinished, crashes, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt, away, briefLapse>>
 
-\* A person (or the room, past the lease's time) declares a silent holder's
-\* outcome unknown. Only with a lease is there a taken ask to declare.
+\* A person declares a silent holder's outcome unknown (`giveup`). Only with a
+\* lease is there a taken ask to declare.
 GiveUp ==
   /\ room = "taken" /\ ~hNet
   /\ room' = Lapsed /\ holder' = "none"
-  /\ UNCHANGED <<epoch, hUp, hNet, hStage, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt>>
+  /\ UNCHANGED <<epoch, hUp, hNet, hStage, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt, away, briefLapse>>
+
+\* The holder has been away past the lease's time (LEASE_MS, hub/room-asks.ts).
+AwayLong == /\ ~hNet /\ away = "short" /\ away' = "long"
+            /\ UNCHANGED <<room, holder, epoch, hUp, hNet, hStage, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt, briefLapse>>
+
+\* The room ends a silent holder's lease by itself. Expiry = "away": once its
+\* device has been away the lease's time (`away`, noted when its last socket
+\* closed). Expiry = "taken" (the code before): once that time passed since the
+\* take, so a run longer than that loses its lease on any drop at all.
+LeaseExpire ==
+  /\ room = "taken" /\ ~hNet
+  /\ Expiry = "taken" \/ away = "long"
+  /\ room' = Lapsed /\ holder' = "none"
+  /\ briefLapse' = (briefLapse \/ away # "long")
+  /\ UNCHANGED <<epoch, hUp, hNet, hStage, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt, away>>
 
 \* The person looked at the conversation and commits and asks for it again: a
 \* message of its own (Dedup = "answered"), or the same one (Dedup = "any").
@@ -211,7 +232,7 @@ Confirm ==
   /\ room' = "waiting" /\ confirmed' = confirmed + 1
   /\ hFinished' = FALSE /\ acted' = FALSE /\ ran' = FALSE
   /\ conv' = IF Dedup = "any" THEN conv ELSE "none"
-  /\ UNCHANGED <<holder, epoch, hUp, hNet, hStage, hEpoch, crashes, sDone, execs, member, changes, staleWrite, lateExec, cached, recent, lateStrict, hAttempt>>
+  /\ UNCHANGED <<holder, epoch, hUp, hNet, hStage, hEpoch, crashes, sDone, execs, member, changes, staleWrite, lateExec, cached, recent, lateStrict, hAttempt, away, briefLapse>>
 
 \* The asker leaves the organization: the room cancels what it keeps for them.
 Revoke ==
@@ -219,23 +240,23 @@ Revoke ==
   /\ member' = FALSE /\ changes' = changes + 1 /\ recent' = cached
   /\ room' = IF room \in {"waiting", "taken", "unknown"} THEN "gone" ELSE room
   /\ holder' = IF room \in {"waiting", "taken", "unknown"} THEN "none" ELSE holder
-  /\ UNCHANGED <<epoch, hUp, hNet, hStage, hEpoch, hFinished, crashes, sDone, execs, confirmed, staleWrite, lateExec, acted, conv, ran, cached, lateStrict, hAttempt>>
+  /\ UNCHANGED <<epoch, hUp, hNet, hStage, hEpoch, hFinished, crashes, sDone, execs, confirmed, staleWrite, lateExec, acted, conv, ran, cached, lateStrict, hAttempt, away, briefLapse>>
 
 \* The asker leaves and the room's notice is lost: the room hears of it only at
 \* the next check, take or hello (room-asks.ts verify).
 RevokeSilent ==
   /\ member /\ changes < 2
   /\ member' = FALSE /\ changes' = changes + 1 /\ recent' = cached
-  /\ UNCHANGED <<room, holder, epoch, hUp, hNet, hStage, hEpoch, hFinished, crashes, sDone, execs, confirmed, staleWrite, lateExec, acted, conv, ran, cached, lateStrict, hAttempt>>
+  /\ UNCHANGED <<room, holder, epoch, hUp, hNet, hStage, hEpoch, hFinished, crashes, sDone, execs, confirmed, staleWrite, lateExec, acted, conv, ran, cached, lateStrict, hAttempt, away, briefLapse>>
 
 Restore ==
   /\ ~member /\ changes < 2
   /\ member' = TRUE /\ changes' = changes + 1
-  /\ UNCHANGED <<room, holder, epoch, hUp, hNet, hStage, hEpoch, hFinished, crashes, sDone, execs, confirmed, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt>>
+  /\ UNCHANGED <<room, holder, epoch, hUp, hNet, hStage, hEpoch, hFinished, crashes, sDone, execs, confirmed, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt, away, briefLapse>>
 
 Next ==
   \/ HomeTake \/ HomeResume \/ HomeExec \/ HomeTool \/ Expire \/ HomeWrite \/ HomeAbandon \/ HomeDropRefuse
-  \/ Crash \/ Restart \/ Drop \/ Rejoin
+  \/ Crash \/ Restart \/ Drop \/ Rejoin \/ AwayLong \/ LeaseExpire
   \/ SenderTakeBack \/ GiveUp \/ Confirm \/ Revoke \/ RevokeSilent \/ Restore
 
 \* Every execution past the first is one a person confirmed.
@@ -252,5 +273,7 @@ Surfaced == room = "waiting" => execs <= confirmed
 \* A request the room completes ran (since a person last confirmed it): never
 \* done on the strength of a conversation that only had the message.
 DoneRan == room = "done" => ran
+\* The room never ends a lease by itself while its holder was only briefly away.
+NoBriefLapse == ~briefLapse
 Spec == Init /\ [][Next]_vars
 =========================================================================

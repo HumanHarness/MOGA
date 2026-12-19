@@ -49,6 +49,8 @@ const TAKEOVER = {
   // the conversation answers any message it has: a turn whose process stopped before its tool (the ask waiting again)
   // or a confirmed one is done without running
   DedupAny: 'DoneRan violated',
+  // the lease's time counted from the take: a run longer than that loses its lease the moment its network drops
+  BriefLapse: 'NoBriefLapse violated',
 };
 
 check(here, 'Agent', EXPECT, [

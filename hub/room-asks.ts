@@ -18,9 +18,9 @@ export interface AskStore {
   ask?(id: string, ask: Waiting | null): Promise<void>;
 }
 
-/** The copy holding an ask's lease: its name in the room, its device, the process it said hello from, the epoch and
- * when it was taken (ms). */
-export type Taken = { copy: string; device: string; proc?: string; epoch: number; at: number };
+/** The copy holding an ask's lease: its name in the room, its device, the process it said hello from, the epoch, when
+ * it was taken (ms), and since when its device has been away from the room (ms; none while it is there). */
+export type Taken = { copy: string; device: string; proc?: string; epoch: number; at: number; away?: number };
 /** from: the asking copy; state none: kept by a room from before leases (waiting); epoch: the last lease given;
  * acted: something was done under a lease since it last waited; commits: the changes that landed under it (the last
  * LANDED); confirmed: how many times a person asked for it again after an unknown outcome. */
@@ -39,8 +39,13 @@ export type Waiting = Ask & {
  * its name) only views now (undefined: not joined). */
 export type Peer = { device?: string | null; proc?: string; reads?: (copy: string) => boolean | undefined };
 
+/** The holder's device has been away for the lease's time. */
+const gone = (t: Taken) => t.away !== undefined && Date.now() - t.away > LEASE_MS;
+
 const retry: FromRoom = { t: 'error', code: 'retry', error: 'the room could not verify membership' };
-/** A lease whose holder has been away this long ends (ms): its outcome is unknown when anything was done under it. */
+/** A lease whose holder has been away this long ends (ms): its outcome is unknown when anything was done under it.
+ * Counted from when the holder's device left the room, never from the take: a run longer than this keeps its lease
+ * through a brief drop. */
 export const LEASE_MS = 30 * 60_000;
 /** The changes kept per ask that landed under its leases. */
 const LANDED = 50;
@@ -140,12 +145,12 @@ export class RoomAsks {
       // the lease ends, and every copy hears where the ask is now.
       const t = item.taken;
       const restarted = !!t && t.device === mine && !!proc && t.proc !== proc;
-      const expired = !!t && !online(t.device) && t.device !== mine && Date.now() - t.at > LEASE_MS;
+      const expired = !!t && !online(t.device) && t.device !== mine && gone(t);
       let lapsed = false;
       if (item.state === 'taken' && (restarted || expired)) {
         item = await this.lapse(item);
         lapsed = true;
-      }
+      } else if (item.state === 'taken' && t?.away !== undefined && t.device === mine) item = await this.back(item);
       // If the membership service was down after persistence, a home already online did not hear this ask.
       const connected = online(ask.home.id) || mine === ask.home.id;
       const resend = requester?.unsent && connected;
@@ -160,20 +165,35 @@ export class RoomAsks {
     return out;
   }
 
-  /** A device's last copy left the room: every copy hears that the asks for it wait on a device that is away. */
-  left(device: string, online: (device: string) => boolean): Out[] {
+  /** A device's last copy left the room: the leases it holds count its time away from now, and every copy hears that
+   * the asks for it wait on a device that is away. */
+  async left(device: string, online: (device: string) => boolean): Promise<Out[]> {
     if (online(device)) return [];
+    for (const a of this.asks.values())
+      if (a.state === 'taken' && a.taken?.device === device && a.taken.away === undefined) await this.put({ ...a, taken: { ...a.taken, away: Date.now() } });
     return [...this.asks.values()].filter((a) => a.home.id === device).map((a) => ({ to: 'all', msg: this.told(a, false) }));
   }
 
+  /** The holder's device is in the room again: its time away ends. */
+  private async back(a: Waiting): Promise<Waiting> {
+    const { away: _a, ...taken } = a.taken!;
+    const next: Waiting = { ...a, taken };
+    await this.put(next);
+    return next;
+  }
+
   /** Leases whose holder has been away LEASE_MS end (lapse): looked at with every ask message, as the room keeps no
-   * alarm of its own for them (a hello of the holder's device ends them too: pending). */
+   * alarm of its own for them (a hello of the holder's device ends them too: pending). A holder seen here again is no
+   * longer away; one away with no time noted (the room started again without its socket's close) is away from now. */
   private async expire(online: (device: string) => boolean): Promise<Out[]> {
     const out: Out[] = [];
     for (const a of this.asks.values()) {
       const t = a.taken;
-      if (a.state === 'taken' && t && !online(t.device) && Date.now() - t.at > LEASE_MS)
-        out.push({ to: 'all', msg: this.told(await this.lapse(a), online(a.home.id)) });
+      if (a.state !== 'taken' || !t) continue;
+      if (online(t.device)) {
+        if (t.away !== undefined) await this.back(a);
+      } else if (t.away === undefined) await this.put({ ...a, taken: { ...t, away: Date.now() } });
+      else if (gone(t)) out.push({ to: 'all', msg: this.told(await this.lapse(a), online(a.home.id)) });
     }
     return out;
   }
