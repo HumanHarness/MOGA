@@ -1070,7 +1070,9 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
     4. **Cache keys only on what a subtree reads** (1–2 weeks). Partly done: an outline that reads neither `t` nor `i`
        is kept on its element (PR 1052), and the path cache is keyed by parameter values. Still to do: the same static
        check for whole drawn subtrees (Graphite), with a many-entry LRU rather than Graphite's single entry, so
-       scrubbing back and forth doesn't redo work. Decided by: CPU sample time per frame while playing and while scrubbing back and forth.
+       scrubbing back and forth doesn't redo work. Done for top-level elements that read no time (#2228,
+       [layer cache](media.md#layer-cache)): sampled once and kept as GPU textures; nested steady subtrees
+       under a moving parent are not yet kept. Decided by: CPU sample time per frame while playing and while scrubbing back and forth.
     5. **GPUI's Slug-style analytic coverage for paths** (2–3 weeks): the CPU bins segments and records each bin's
        starting winding, the fragment shader works out exact coverage. No MSAA or triangulation, independent of scale,
        and it draws skrifa glyph outlines too. The engine already draws paths and glyphs with exact coverage and no
