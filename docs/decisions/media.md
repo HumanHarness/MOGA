@@ -230,7 +230,7 @@ played stretch had to be drawn again after each undo. The places of the last 32 
 carries over the places of every film frame it did not change (`Fingerprint::changed`): the fingerprint hashes each
 element at the top of the composition apart, with the seconds it is drawn in (its fixed `start` and `duration`, as
 `Node::drawn` bounds it) and the names it mentions, and two fingerprints give the frames of each element that differs,
-before and after, and of each element that names one of them, until no more do, widened by a frame each side. An element
+before and after, and of each element that names one of them, until no more do, widened by three frames each side (rounding, and a motion blur open up to 720°). An element
 whose own keyed values alone changed draws differently only over the segments that read a key that differs: a
 segment reads the keys at its ends, a smooth or bezier one the keys either side of those too (automatic handles), and
 a spring past the last key the one before it. What applies to every frame (size, rate, colours, component inputs,

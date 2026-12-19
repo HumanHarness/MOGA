@@ -11,11 +11,15 @@
 //! applies to every frame or elements put in another order change every frame. An element whose own keyed values
 //! alone changed draws differently only over the segments that read a key that differs (`eval::keys::sample`):
 //! moving one key of an element drawn the whole film draws again from the key before it to the key after it. The
-//! frames are widened by one on each side for a frame's rounding and a motion blur's shutter.
+//! frames are widened by three on each side for a frame's rounding and a motion blur's shutter.
 
 use std::fmt::Write;
 
 use crate::format::{Comp, Ease, Kind, Node, Param, Value};
+
+/// Film frames either side of a changed stretch that may still draw differently: one for a frame's rounding and two
+/// for a motion blur's shutter, open up to 720° (`motionBlur`, `shutter`).
+const MARGIN: f64 = 3.0;
 
 /// Keys either side of the ones an edit added or took away that the values between may still read: a segment reads
 /// the key it leaves and the one it arrives at, and an automatic handle reads the keys either side of its own.
@@ -263,8 +267,8 @@ impl Fingerprint {
                     continue;
                 }
             }
-            let first = (from * self.fps).floor() - 1.0;
-            let last = (until * self.fps).ceil() + 1.0;
+            let first = (from * self.fps).floor() - MARGIN;
+            let last = (until * self.fps).ceil() + MARGIN;
             ranges.push((
                 first.max(i64::MIN as f64) as i64,
                 last.min(i64::MAX as f64) as i64,
@@ -511,6 +515,12 @@ mod tests {
             include_str!("../fixture/source/media.tsx"),
             include_str!("../fixture/source/expressions.tsx"),
             include_str!("../fixture/source/displace.tsx"),
+            include_str!("../fixture/source/film.tsx"),
+            include_str!("../fixture/source/motion-path.tsx"),
+            include_str!("../fixture/source/blur.tsx"),
+            include_str!("../fixture/source/morph.tsx"),
+            include_str!("../fixture/source/containers.tsx"),
+            include_str!("../fixture/source/badges.tsx"),
         ] {
             let Some(a) = crate::format::compile(source).comp else {
                 continue;
@@ -564,6 +574,8 @@ mod tests {
       ]}
       opacity={[{ at: 0.5, value: 1 }, { at: 3.5, value: 0.5 }]} />
     <Ellipse id="still" w={30} h={30} x={160} y={40} fill="#f5a524" start={1} duration={2} />
+    <Rect id="blurred" w={20} h={20} y={150} motionBlur={720} start={0.5} duration={3}
+      x={[{ at: 0.5, value: 10 }, { at: 1.5, value: 200 }, { at: 2.5, value: 40 }, { at: 3.5, value: 300 }]} />
   </Composition>
 );"##;
         let none: [String; 0] = [];
@@ -579,6 +591,8 @@ mod tests {
             ("ease: 'out'", "ease: 'in'"),
             ("at: 2, ", "at: 2.2, "),
             ("value: 0.5", "value: 0.6"),
+            ("value: 200", "value: 210"),
+            ("start={0.5}", "start={0.6}"),
         ] {
             let edited = source.replacen(from, to, 1);
             let b = crate::format::compile(&edited).comp.unwrap();
@@ -600,7 +614,7 @@ mod tests {
         let edited = source.replacen("value: 160", "value: 170", 1);
         let b = crate::format::compile(&edited).comp.unwrap();
         let changed = Fingerprint::of(&b, &none, &none).changed(&before);
-        assert_eq!(changed, Frames::Some(vec![(29, 91)]));
+        assert_eq!(changed, Frames::Some(vec![(27, 93)]));
         assert!(kept > frames, "{kept} frames kept over the edits");
     }
 
