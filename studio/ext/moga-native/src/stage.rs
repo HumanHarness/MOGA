@@ -262,6 +262,8 @@ impl Loader {
                 let mut untuned: Option<Untuned> = None;
                 // the files the composition compiled last names ([`files_named`]): None, every file
                 let mut named: Option<Vec<String>> = None;
+                // the stamp of those files told last
+                let mut stamped = String::new();
                 // ends once the stage lets its loader go
                 while let Ok(first) = asked.recv() {
                     // of those waiting, the newest load and the newest tune after it: a tune before a load is of
@@ -278,12 +280,29 @@ impl Loader {
                     }
                     let mut answered = vec![];
                     if let Some((url, tuned)) = load {
+                        let origin = url
+                            .split_once("/api/engine-source")
+                            .map(|(o, _)| o.to_owned());
+                        let mut stamp_now = None;
                         let drawn = match fetch(&url) {
                             Ok(body) => {
                                 let hash = hash_of(&body);
-                                if hash == last && !tuned {
+                                // the same source naming files that stand as they did: nothing to open again. A file
+                                // it names replaced is opened again (a new `Media`), as the clips already open read
+                                // on from the file they opened, and drew the old clip again under the new stamp
+                                let same = hash == last && !tuned && {
+                                    let now = origin
+                                        .as_deref()
+                                        .map(|o| stamp(o, named.as_deref()))
+                                        .unwrap_or_default();
+                                    let same = now == stamped;
+                                    stamp_now = Some(now);
+                                    same
+                                };
+                                if same {
                                     Fetched::Unchanged(hash)
                                 } else {
+                                    stamp_now = None;
                                     match compile(&body) {
                                         Ok((compiled, base)) => {
                                             last = if tuned { 0 } else { hash };
@@ -298,8 +317,9 @@ impl Loader {
                             Err(message) => Fetched::Failed(message),
                         };
                         // the stamp of the files it names, before it is drawn: frames are kept under the stamp
-                        if let Some((origin, _)) = url.split_once("/api/engine-source") {
-                            answered.push(Fetched::Stamp(stamp(origin, named.as_deref())));
+                        if let Some(origin) = &origin {
+                            stamped = stamp_now.unwrap_or_else(|| stamp(origin, named.as_deref()));
+                            answered.push(Fetched::Stamp(stamped.clone()));
                         }
                         answered.push(drawn);
                     }
