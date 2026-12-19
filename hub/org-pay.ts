@@ -46,9 +46,13 @@ export type OrgProfile = {
   state?: OrgState;
   /** the subscription that pays for its seats (billing.ts), as its last verified event left it */
   sub?: OrgSubscription | null;
+  /** MOGA set its plan by hand, unpaid, until when (null: no end); none once a payment opens it (orgAfter) */
+  gift?: OrgGift | null;
   /** when it was deleted (state deleted) */
   deleted?: string | null;
 };
+/** A plan MOGA gives an organization without payment: until when it works, then suspended; null: no end. */
+export type OrgGift = { until: string | null };
 /** An organization's seat subscription: the seats paid for, by the month or the year, until when, and the provider's
  * order (to cancel it when the organization is deleted). */
 export type OrgSubscription = {
@@ -109,9 +113,13 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
   const status: OrgSubscription['status'] =
     to === 'active' ? 'active' : to === 'canceling' ? 'canceling' : to === 'past_due' ? 'past_due' : to === 'suspended' ? 'canceled' : 'pending';
   const working = to === 'active' || to === 'canceling' || to === 'past_due';
+  // late news of a subscription that ended takes nothing from what MOGA gave since
+  if (had.gift && from === 'active' && to !== 'active') return 'stale';
   return {
     ...had,
     state: to,
+    // paid for now: what MOGA gave by hand, and its end, are over
+    gift: working ? null : (had.gift ?? null),
     plan: working ? ev.plan : (had.plan ?? null),
     seats: working ? seats : had.seats,
     sub: {

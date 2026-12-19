@@ -27,6 +27,7 @@ export const ACCOUNT_ANYWHERE = [
   'e2ee_setup',
   'e2ee_unlock',
   'hub_plan',
+  'hub_org_give',
   ...RENDER_ANYWHERE,
 ];
 

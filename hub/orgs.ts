@@ -29,6 +29,9 @@
 //   DELETE /v1/orgs/<id>/invitations/<invitation>        take an invitation back                          (admin)
 //   PUT    /v1/orgs/<id>/members/<user> { role }         admin or member; owner hands the organization on  (admin; owner)
 //   DELETE /v1/orgs/<id>/members/<user>                  remove someone, or leave (yourself)              (admin; anyone)
+//   POST   /v1/admin/orgs { owner, name, seats?, plan?, until? }
+//                                                        MOGA gives someone (email or user id) an organization
+//                                                        that works at once, unpaid, until then or for good  (MOGA)
 //   PUT    /v1/admin/orgs/<id> { seats?, quota? }        MOGA changes an organization's seats or quota     (MOGA)
 import { profileOf } from './people.ts';
 import { fail, governs, json, now, type Env, type Role, type Who } from './base.ts';
@@ -36,9 +39,9 @@ import { billingRoute, cancelOrder, openOrgCheckout, type OrgBuy } from './billi
 import { listAsk, orgAsk, spaceUsed, type Member, type OrgProfile } from './space.ts';
 import { may, whoIs } from './who.ts';
 import { audit } from './audit.ts';
-import { orgQuota, planOf, planRoute } from './plans.ts';
+import { ORG_PLANS, orgPlanFault, orgQuota, planOf, planRoute, type OrgPlanName } from './plans.ts';
 import { endMemberships, memberLeft, refreshOrgs, workos, workosEvents, workosGone, workosList, workosPages, WorkosError } from './workos.ts';
-import { GRACE_DAYS, MAX_OWNED, MAX_PENDING, PENDING_DAYS, allowed, expired, orgStateOf, type OrgAct } from './org-life.ts';
+import { GRACE_DAYS, MAX_OWNED, MAX_PENDING, PENDING_DAYS, allowed, expired, moveOrg, orgStateOf, type OrgAct } from './org-life.ts';
 
 export const ORG_ID = /^org_[A-Za-z0-9]+$/;
 export { orgQuota, planOf };
@@ -81,7 +84,8 @@ async function view(env: Env, id: string, u: URL) {
   }
   const { list: invitations, whole } = await pendingInvitations(env, id);
   const state = orgStateOf(o);
-  const sub = o.sub ?? null;
+  // while MOGA gives it, what its owner once paid by says nothing of it
+  const sub = o.gift ? null : (o.sub ?? null);
   return {
     id,
     name: o.name,
@@ -92,6 +96,7 @@ async function view(env: Env, id: string, u: URL) {
     billing: sub
       ? { pay: sub.pay, interval: sub.pay === 'subscription' ? sub.interval : null, seats: sub.seats, status: sub.status, period_end: sub.periodEnd }
       : null,
+    ...(o.gift ? { gift: o.gift } : {}),
     ...(state === 'pending' ? { expires: new Date(Date.parse(o.created) + PENDING_DAYS * 86_400_000).toISOString() } : {}),
     ...(state === 'past_due' && sub?.periodEnd ? { suspends: new Date(Date.parse(sub.periodEnd) + GRACE_DAYS * 86_400_000).toISOString() } : {}),
     // the open invitations read: all of them unless invitations_complete is false
@@ -124,21 +129,66 @@ async function mayOwnAnother(env: Env, who: Who): Promise<string | null> {
   return null;
 }
 
+/** A new organization, pending, with `owner` its owner and only member: at WorkOS, in its space and in theirs. */
+async function make(env: Env, owner: string, name: string): Promise<{ org: { id: string }; profile: OrgProfile }> {
+  const org = await workos<{ id: string }>(env, '/organizations', { method: 'POST', body: JSON.stringify({ name }) });
+  const m = await workos<{ id: string }>(env, '/user_management/organization_memberships', {
+    method: 'POST',
+    body: JSON.stringify({ user_id: owner, organization_id: org.id }),
+  });
+  const profile: OrgProfile = { name, owner, seats: 0, quota: null, plan: null, created: now(), state: 'pending', sub: null };
+  await orgAsk(env, org.id, { op: 'org', set: profile });
+  await orgAsk(env, org.id, { op: 'member', user: owner, role: 'owner', membership: m.id, add: true });
+  await orgAsk(env, owner, { op: 'orgs', add: { org: org.id, role: 'owner', membership: m.id } });
+  return { org, profile };
+}
+
+/** The id of someone who has signed in to this Hub, by id or by the email they sign in with. */
+async function personOf(env: Env, owner: string): Promise<string | null> {
+  let id = owner;
+  if (owner.includes('@')) {
+    const found = await workos<{ data?: { id: string; email?: string }[] }>(env, `/user_management/users?email=${encodeURIComponent(owner)}`);
+    id = found.data?.find((x) => x.email?.toLowerCase() === owner.toLowerCase())?.id ?? '';
+  }
+  return /^user_[A-Za-z0-9_]+$/.test(id) && (await profileOf(env, id)) ? id : null;
+}
+
+/** MOGA gives someone an organization (docs/decisions/hub.md#org-gift): made with them its owner and working at once,
+ * with no payment, until `until` or for good. Opened last, so one that fails part way is an unpaid organization, deleted
+ * after PENDING_DAYS like any other. MOGA decides this one, so how many they own already does not refuse it; one of the
+ * same name does, since that is a second try of a gift that went through. */
+async function give(env: Env, who: Who, req: Request, u: URL): Promise<Response> {
+  const b = (await req.json().catch(() => ({}))) as { owner?: string; name?: string; seats?: number; plan?: string; until?: string | null };
+  const name = String(b.name ?? '').trim();
+  if (!name || name.length > 80) return fail(400, 'an organization is named in 1 to 80 characters');
+  const plan = b.plan ?? 'team';
+  const bad = orgPlanFault({ plan, until: b.until });
+  if (bad) return fail(400, bad);
+  const least = ORG_PLANS[plan as OrgPlanName].minSeats;
+  const seats = b.seats ?? least;
+  if (!Number.isInteger(seats) || seats < least || seats > 1000) return fail(400, `seats is a whole number from ${least} to 1000`);
+  const owner = await personOf(env, String(b.owner ?? '').trim());
+  if (!owner) return fail(404, 'nobody with that email or id has signed in to this Hub: ask them to sign in to MOGA once, then give it');
+  for (const [id, role] of Object.entries(await refreshOrgs(env, owner))) {
+    if (role !== 'owner') continue;
+    const o = (await orgAsk(env, id, { op: 'org' })).org;
+    if (o && o.name === name && orgStateOf(o) !== 'deleted' && !expired(o))
+      return fail(409, `they already own an organization named ${name} (${id}): set its plan and seats instead (hub_plan)`);
+  }
+  const { org } = await make(env, owner, name);
+  const gift = { until: b.until ? new Date(b.until).toISOString() : null };
+  await orgAsk(env, org.id, { op: 'org', set: { plan, seats, gift, state: moveOrg('pending', 'active') } });
+  await audit(env, who, 'org_give', org.id, { name, owner, plan, seats, until: gift.until });
+  return json(await view(env, org.id, u), 201, 'no-store');
+}
+
 async function create(env: Env, who: Who, req: Request, u: URL): Promise<Response> {
   const b = (await req.json().catch(() => ({}))) as { name?: string } & OrgBuy;
   const name = String(b.name ?? '').trim();
   if (!name || name.length > 80) return fail(400, 'an organization is named in 1 to 80 characters');
   const limit = await mayOwnAnother(env, who);
   if (limit) return fail(409, limit);
-  const org = await workos<{ id: string }>(env, '/organizations', { method: 'POST', body: JSON.stringify({ name }) });
-  const m = await workos<{ id: string }>(env, '/user_management/organization_memberships', {
-    method: 'POST',
-    body: JSON.stringify({ user_id: who.id, organization_id: org.id }),
-  });
-  const profile: OrgProfile = { name, owner: who.id, seats: 0, quota: null, plan: null, created: now(), state: 'pending', sub: null };
-  await orgAsk(env, org.id, { op: 'org', set: profile });
-  await orgAsk(env, org.id, { op: 'member', user: who.id, role: 'owner', membership: m.id, add: true });
-  await orgAsk(env, who.id, { op: 'orgs', add: { org: org.id, role: 'owner', membership: m.id } });
+  const { org, profile } = await make(env, who.id, name);
   await audit(env, who, 'org_create', org.id, { name });
   // with a way to pay, the checkout that opens it comes back with it; without one it waits (a checkout later)
   let checkout: unknown = null;
@@ -343,10 +393,14 @@ export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response
   // a person's or an organization's plan, as MOGA (later billing) sets it
   if (p.startsWith('/v1/admin/plans/')) return planRoute(req, env, u);
   const admin = /^\/v1\/admin\/orgs\/([^/]+)$/.exec(p);
-  if (!(p === '/v1/me/orgs' || p.startsWith('/v1/orgs') || admin)) return null;
+  if (!(p === '/v1/me/orgs' || p.startsWith('/v1/orgs') || p === '/v1/admin/orgs' || admin)) return null;
   const who = await whoIs(req, env);
   if (!who) return fail(401, 'sign in first');
   if (!env.WORKOS_API_KEY || !env.SPACES) return fail(503, 'organizations are not set up on this hub');
+  if (p === '/v1/admin/orgs') {
+    if (!governs(who)) return fail(403, 'only MOGA gives an organization');
+    return req.method === 'POST' ? give(env, who, req, u) : fail(405, 'not a method this route answers');
+  }
   if (admin) {
     if (!governs(who)) return fail(403, "only MOGA changes an organization's seats or quota");
     const b = (await req.json().catch(() => ({}))) as { seats?: number; quota?: number | null };

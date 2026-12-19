@@ -397,7 +397,9 @@ What applies a payment: the webhook finds the checkout a paid order belongs to (
 
 Open: whether Waffo takes a plan change to the same product with another price (a seat change on a subscription) is to be tried on its Test Mode; if not, each interval gets a second Team product to change to.
 
-Enforced by: [lifecycle](../../test/org-life.test.ts), [paying for an organization](../../test/hub-org-billing.test.ts), [organizations](../../test/hub-orgs.test.ts).
+<a id="org-gift"></a>**Given by MOGA, with no payment.** Decided 2026-12-20: MOGA must be able to give an organization away, and until now the person had to make a pending one first and staff then set its plan, with no way to say when it ends. `POST /v1/admin/orgs { owner, name, seats?, plan?, until? }` (`hub_org_give`, staff only, audited as `org_give`) makes it with them its owner and active in one step. `owner` is an email or a user id of someone who has signed in to this Hub: the Hub makes nobody an account, and WorkOS sends no email for it. The limits on how many one person owns do not refuse it, since MOGA decides each; a second one of the same name for the same owner is refused, so a retry makes no duplicate. `hub_plan` on an organization sets the same thing (`gift: { until }` on its profile) and now takes `until`, which it ignored before. Once `until` passes it is suspended, read only, with no grace (nothing failed to be paid), and its owner may pay for it; a payment ends the gift, and late news of a subscription that ended before the gift does not. An organization its owner is paying for takes no `until`. Changing only the seats keeps the end. One given by hand before this has no `gift` and no end, as before. It opens last, so a failure part way leaves an unpaid organization that goes after 7 days.
+
+Enforced by: [lifecycle](../../test/org-life.test.ts), [giving one](../../test/hub-org-give.test.ts), [paying for an organization](../../test/hub-org-billing.test.ts), [organizations](../../test/hub-orgs.test.ts).
 
 ## Plans: storage, cloud projects and devices at once, a 14-day Plus trial, organizations by the seat
 

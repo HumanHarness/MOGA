@@ -3,6 +3,7 @@
 ## Sub-features
 
 - `hub_org_create` (pending until paid; with `pay`, the checkout that opens it), `hub_org_checkout` (pay, renew, change seats), `hub_org_cancel`, `hub_org_delete` (cancels a renewing subscription first), `hub_orgs` / `hub_org` (`state`, `billing`). Limits: 3 owned, 1 unpaid; unpaid for 7 days, deleted.
+- `hub_org_give { owner, name, seats, until }` (staff): an organization with no payment, active at once, suspended after `until`; `hub_plan` on its id changes seats or the end, or takes it back ([why](../../../../docs/decisions/hub.md#org-gift)).
 - A person's own plan: `hub_test_checkout { plan, interval | months }`, `hub_test_change`, `hub_test_cancel`, `hub_test_portal`.
 - States and what each allows: `hub/org-life.ts`, [lifecycle](../../../../docs/decisions/hub.md#lifecycle); `pnpm verify:billing` model-checks the table.
 

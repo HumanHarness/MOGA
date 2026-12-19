@@ -247,7 +247,7 @@ export async function openOrgCheckout(env: Env, who: Who, org: { id: string; pro
       look,
     );
   }
-  if (!sub) return fail(409, 'MOGA set this organization up by hand; ask MOGA to change its seats');
+  if (!sub || org.profile.gift) return fail(409, 'MOGA set this organization up by hand; ask MOGA to change its seats');
   if (sub.pay === 'subscription') {
     if (body.months !== undefined || body.pay === 'prepaid')
       return fail(409, 'this organization renews by itself; cancel it and buy a prepaid period once it ends');

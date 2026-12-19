@@ -239,7 +239,7 @@ A person who runs MOGA Hub: the role org-moga-admin in MOGA's own WorkOS organiz
 _Avoid_: admin token (MOGA's break-glass key, not a person), superuser, moderator
 
 **Organization** (组织):
-A space several people share on MOGA Hub, its people kept by WorkOS, one owner who pays for it. It opens only once its seats are paid for, by a subscription or a period paid once; a person's own plan never pays for one ([lifecycle](docs/decisions/hub.md#lifecycle)).
+A space several people share on MOGA Hub, its people kept by WorkOS, one owner who pays for it. It opens only once its seats are paid for, by a subscription or a period paid once, or when staff give it; a person's own plan never pays for one ([lifecycle](docs/decisions/hub.md#lifecycle)).
 _Avoid_: team (Team is its plan), workspace, group
 
 **Seat** (席位):

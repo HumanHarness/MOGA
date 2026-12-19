@@ -46,6 +46,45 @@ test('time moves a state on: a period over, a grace run out, an unpaid one waite
   assert.equal(personStateOf({ plan: 'pro', trial: null, billing: { status: 'past_due' } }), 'past_due');
 });
 
+test('one MOGA gave works until its end, then is suspended at once; a payment ends the gift, old news does not', () => {
+  const lapsed = {
+    mode: 'test',
+    pay: 'subscription',
+    seats: 1,
+    interval: 'monthly',
+    orderId: 'old',
+    externalId: 'x',
+    periodEnd: day(1),
+    status: 'canceled',
+    eventAt: day(1),
+  } as const;
+  const gift = (until: string | null) => org({ state: 'active', plan: 'team', seats: 3, sub: lapsed, gift: { until } });
+  assert.equal(orgStateOf(gift(day(40)), day(39)), 'active', 'whatever an older payment says');
+  assert.equal(orgStateOf(gift(day(40)), day(40)), 'suspended', 'no grace');
+  assert.equal(orgStateOf(gift(null), day(4000)), 'active', 'no end');
+  const ev = (o: Partial<OrgSubEvent>): OrgSubEvent => ({
+    dedupKey: 'k',
+    eventType: 'subscription.canceled',
+    kind: 'subscription',
+    months: null,
+    mode: 'test',
+    orderId: 'old',
+    externalId: 'x',
+    seats: 2,
+    interval: 'monthly',
+    plan: 'team',
+    periodEnd: day(70),
+    eventAt: day(20),
+    now: day(20),
+    ...o,
+  });
+  assert.equal(orgAfter(gift(day(40)), ev({})), 'stale');
+  const paid = orgAfter(gift(day(40)), ev({ orderId: 'new', eventType: 'subscription.activated', eventAt: day(41), now: day(41) }));
+  assert.ok(paid !== 'stale');
+  assert.deepEqual([paid.state, paid.seats, paid.gift], ['active', 2, null]);
+  assert.equal(orgStateOf(paid, day(60)), 'active', "the gift's end no longer counts");
+});
+
 test('a paid event moves an organization as the table says, and an old one does not', () => {
   const ev = (o: Partial<OrgSubEvent>): OrgSubEvent => ({
     dedupKey: 'k',

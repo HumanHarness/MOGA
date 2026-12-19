@@ -1,6 +1,6 @@
 // Organizations on MOGA Hub (hub/orgs.ts, docs/decisions/hub.md#organizations), as this computer asks for them: a space
 // several people share, with its members, invitations, roles, seats and use. The operations are registry/orgs.ts.
-import { authed, call, token } from './hub.ts';
+import { adminAuthed, authed, call, token } from './hub.ts';
 import type { TestCheckoutResult } from './hub-billing.ts';
 import { coded } from '../core/error-code.ts';
 
@@ -44,6 +44,8 @@ export type Org = {
   expires?: string;
   suspends?: string;
   /** how many people it holds, open invitations included, and how many are taken */
+  /** MOGA gave it, unpaid: until when (null: no end) */
+  gift?: { until: string | null };
   seats: number;
   taken: number;
   used: number;
@@ -69,6 +71,11 @@ const at = (id: string) => `/v1/orgs/${encodeURIComponent(id)}`;
 export const orgs = () => send<{ orgs: OrgCard[] }>('/v1/me/orgs', 'GET');
 export const org = (id: string) => send<Org>(at(id), 'GET');
 export const createOrg = (name: string, buy: OrgBuy = {}) => send<Org & { checkout: unknown; note?: string }>('/v1/orgs', 'POST', { name, ...buy });
+/** Gives someone an organization, unpaid and working at once. Staff only, as themselves. */
+export const giveOrg = (to: { owner: string; name: string; seats?: number; plan?: string; until?: string | null }) => {
+  need();
+  return call<Org>('/v1/admin/orgs', { method: 'POST', headers: { ...adminAuthed(), 'content-type': 'application/json' }, body: JSON.stringify(to) });
+};
 export const orgCheckout = (id: string, buy: OrgBuy) => send<TestCheckoutResult>(`${at(id)}/checkout`, 'POST', buy);
 export const orgCancel = (id: string) => send<{ id: string; canceling: true; until: string | null }>(`${at(id)}/cancel`, 'POST', {});
 export const renameOrg = (id: string, name: string) => send<Org>(at(id), 'PATCH', { name });
