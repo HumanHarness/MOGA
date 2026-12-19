@@ -155,11 +155,13 @@ export class FetchStamps {
   }
   /** Puts rel on its way (`fetching`) to be `want`; when it was not, what is on disk now is what the fetch goes over
    * (`over`: its pointer as read here, which is the room's earlier one, else the change here would be kept on top). A
-   * file there that cannot be read now (live-unread.ts) may already hold a change made here: `over` is then what its
-   * change started from, and it is looked at by its bytes (`?`, never its stamp) until it can be read, so bytes other
-   * than those end the fetch and go as a change here. */
-  begin(dir: string, fetching: Map<string, Bytes>, rel: string, want: Bytes, over?: unknown) {
-    if (!fetching.has(rel) || !this.at.has(rel)) this.at.set(rel, lookOf(dir, rel) + (isBytes(over) ? ` ${over.$bytes.sha256}` : ''));
+   * file that could not be read and may hold a change made here (`mine`, live-unread.ts Unread.mine) is looked at by
+   * its bytes (`?`, never its stamp) while it cannot be opened: `over` is what its change started from, and bytes other
+   * than those (any, with none) end the fetch and go as a change here. Any other file is looked at by its stamp, even
+   * one that cannot be opened now: nothing here says it was changed, so only a write since (a new stamp) ends the fetch
+   * (by `?` with nothing to judge its bytes by, its own stamp ended it, and its old bytes went back over the room's). */
+  begin(dir: string, fetching: Map<string, Bytes>, rel: string, want: Bytes, over?: unknown, mine = false) {
+    if (!fetching.has(rel) || !this.at.has(rel)) this.at.set(rel, (mine ? lookOf : stampOf)(dir, rel) + (isBytes(over) ? ` ${over.$bytes.sha256}` : ''));
     fetching.set(rel, want);
   }
   /** Ends the fetches of the files on their way written here since they began (on disk, with another stamp and other

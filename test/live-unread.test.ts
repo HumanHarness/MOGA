@@ -39,12 +39,12 @@ function setup(keep?: number) {
   const room = memoryRoom('u1', keep);
   const data = new Map<string, Uint8Array>();
   const fetches = new Map<string, number>();
-  const hooks: { onFetch?: (rel: string) => void } = {};
+  const hooks: { onFetch?: (rel: string) => void | Promise<void> } = {};
   const media: MediaMover = {
     upload: async (abs, _rel, f) => void data.set(f.sha256, fs.readFileSync(abs)),
     fetch: async (rel, f) => {
       fetches.set(f.sha256, (fetches.get(f.sha256) ?? 0) + 1);
-      hooks.onFetch?.(rel);
+      await hooks.onFetch?.(rel);
       return data.get(f.sha256)!;
     },
   };
@@ -58,6 +58,19 @@ function setup(keep?: number) {
     return isBytes(v) ? v.$bytes.sha256 : undefined;
   };
   return { room, fetches, hooks, copy, roomSha };
+}
+/** As busy(), and a file renamed over it is refused too, as Windows refuses one another app holds open. */
+function held(abs: string) {
+  const free = busy(abs);
+  const { renameSync } = fs;
+  fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => {
+    if (typeof to === 'string' && path.resolve(to) === abs) throw Object.assign(new Error(`EBUSY: resource busy or locked, rename '${to}'`), { code: 'EBUSY' });
+    return renameSync(from, to);
+  }) as typeof fs.renameSync;
+  return () => {
+    fs.renameSync = renameSync;
+    free();
+  };
 }
 const write = (s: LiveSync, rel: string, bytes: Uint8Array) => {
   fs.mkdirSync(path.dirname(path.join(s.dir, rel)), { recursive: true });
@@ -107,6 +120,79 @@ for (const where of ['memory', 'a temporary file'] as const)
     assert.deepEqual(kept(two.dir), [], 'nothing left aside');
     assert.equal(roomSha(X), sha(b), 'and two sent nothing back');
   });
+
+test('a file nobody changed here that cannot be opened while another copy updates it gets the room’s version once it can be, and nothing goes back', async () => {
+  const { room, fetches, copy, roomSha } = setup();
+  const a = crypto.randomBytes(60_000);
+  const one = copy(project({ 'moga.json': '{"name":"P"}\n' }));
+  write(one, X, a);
+  await until(() => roomSha(X) === sha(a), 'a in the room');
+  const two = copy(project({}));
+  await until(() => shaHere(two.dir, X) === sha(a), 'two has a');
+  await two.idle();
+  // two looks at the file it fetched (unchanged here: not a change), and has no hash of it in memory (a copy hashes a
+  // file when it reads it as changed, and keeps those only while it runs), so reading it means opening it
+  await wait(100);
+  two.noteWrite(path.join(two.dir, X));
+  await wait(100);
+  await two.idle();
+  delete (two as unknown as { hashes: Record<string, unknown> }).hashes[X];
+  // an editor on two holds the file exclusively (Windows: opening and replacing it are refused), its stamp unchanged,
+  // while one changes it
+  const free = held(path.join(two.dir, X));
+  const b = crypto.randomBytes(70_000);
+  let rev: number;
+  try {
+    write(one, X, b);
+    await until(() => roomSha(X) === sha(b) && fetches.get(sha(b)) === 1, 'b in the room, and two fetching it');
+    rev = room.saved.rev;
+    await wait(400);
+    assert.equal(shaHere(two.dir, X), sha(a), 'nothing put over it while it is held');
+  } finally {
+    free();
+  }
+  // before, the fetch began over `?` with nothing to judge the bytes by: the file's own stamp ended it as a write here,
+  // b was dropped, and once it could be read a went back over the room's b
+  await until(() => shaHere(two.dir, X) === sha(b), 'once it can be, b lands');
+  await two.idle();
+  await wait(200);
+  assert.equal(roomSha(X), sha(b), 'the room keeps b');
+  assert.equal(room.saved.rev, rev, 'two sent nothing back');
+  assert.equal(fetches.get(sha(b)), 1, 'fetched once');
+  assert.equal(two.status().fetching, undefined);
+});
+
+test('bytes that arrive after the copy stopped are dropped: nothing kept aside or written', async () => {
+  Arrived.MEMORY = 1000;
+  const { hooks, copy, roomSha } = setup();
+  const a = crypto.randomBytes(50_000);
+  const one = copy(project({ 'moga.json': '{"name":"P"}\n' }));
+  write(one, X, a);
+  const two = copy(project({}));
+  await until(() => roomSha(X) === sha(a) && shaHere(two.dir, X) === sha(a), 'two has a');
+  await two.idle();
+  const abs = path.join(two.dir, X);
+  let free: (() => void) | undefined;
+  // the file is held as b starts to come, and the copy stops before b is here
+  hooks.onFetch = (rel) => {
+    if (rel !== X || free) return;
+    const later = new Date(Date.now() + 60_000);
+    fs.utimesSync(abs, later, later);
+    free = busy(abs);
+    two.stop();
+  };
+  const b = crypto.randomBytes(51_000);
+  try {
+    write(one, X, b);
+    await until(() => !!free, 'two starts fetching b');
+    await wait(300);
+  } finally {
+    free?.();
+  }
+  await wait(200);
+  assert.deepEqual(kept(two.dir), [], 'no temporary file left that no sweep takes while this process lives');
+  assert.equal(shaHere(two.dir, X), sha(a), 'nothing written by a stopped copy');
+});
 
 test('bytes kept for a file that cannot be read go when the room names newer ones', async () => {
   Arrived.MEMORY = 1000;
@@ -211,6 +297,51 @@ test('the room’s whole project heard while files here cannot be read writes no
   assert.equal(one.status().held, undefined, 'nothing held any more');
 });
 
+test('a file that could not be read at a restart, which the room removed meanwhile, is removed here once it can be read unless it changed here', async () => {
+  const { room, copy, roomSha } = setup();
+  const [D, E] = ['locales/gone.json', 'locales/mine.json'];
+  const one = copy(project({ 'moga.json': '{"name":"P"}\n', [D]: '{"a":"1"}\n', [E]: '{"a":"1"}\n' }));
+  write(one, X, crypto.randomBytes(40_000));
+  await until(() => !!roomSha(X) && room.saved.files[D] !== undefined && room.saved.files[E] !== undefined, 'all in the room');
+  const two = copy(project({}));
+  await until(() => [X, D, E].every((f) => fs.existsSync(path.join(two.dir, f))), 'two has them');
+  await two.idle();
+  await one.idle();
+  one.stop();
+  // while one is away, two removes them; the person changed only E on one
+  fs.writeFileSync(path.join(one.dir, E), '{"a":"2"}\n');
+  for (const f of [X, D, E]) {
+    fs.rmSync(path.join(two.dir, f));
+    two.noteWrite(path.join(two.dir, f));
+  }
+  await until(() => [X, D, E].every((f) => room.saved.files[f] === undefined), 'removed in the room');
+  await two.idle();
+  // another app holds all three as one starts again (in a new process: no hash of them in memory)
+  delete (one as unknown as { hashes: Record<string, unknown> }).hashes[X];
+  const frees = [X, D, E].map((f) => busy(path.join(one.dir, f)));
+  try {
+    one.start();
+    await until(() => one.status().state === 'live' && one.status().rev === room.saved.rev, 'one back');
+    await one.idle();
+    await wait(200);
+    assert.deepEqual(
+      [X, D, E].filter((f) => !fs.existsSync(path.join(one.dir, f))),
+      [],
+      'nothing removed while they cannot be read',
+    );
+  } finally {
+    frees.reverse().forEach((free) => free()); // each puts back what the one before it stubbed
+  }
+  // before, a file the room removed came back as an add once it could be read, though nobody here touched it
+  await until(() => !fs.existsSync(path.join(one.dir, D)) && !fs.existsSync(path.join(one.dir, X)), 'the untouched ones go here too');
+  await until(() => room.saved.files[E] !== undefined, 'the one changed here goes back as the person’s');
+  await one.idle();
+  await wait(200);
+  assert.equal(room.saved.files[D], undefined, 'the document is not sent back');
+  assert.equal(room.saved.files[X], undefined, 'nor are the bytes');
+  assert.deepEqual(room.saved.files[E], { a: '2' });
+});
+
 test('a run set aside while a file it changed cannot be read waits for it: not sent meanwhile, set aside once it can be', async () => {
   const dir = project({});
   const F = 'locales/x.json';
@@ -245,4 +376,38 @@ test('a run set aside while a file it changed cannot be read waits for it: not s
   const said = JSON.parse(fs.readFileSync(path.join(dir, 'chats', 'c1.json'), 'utf8')).messages.filter((m: { id: string }) => m.id === 'k1-fenced');
   assert.equal(said.length, 1, 'the conversation says it once');
   assert.deepEqual(said[0].kept.files, [F]);
+});
+
+test('a run waiting to be set aside writes nothing once its copy stopped, and is set aside when it starts again', async () => {
+  const dir = project({});
+  const F = 'locales/x.json';
+  const abs = path.join(dir, F);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, '{"a":"run"}\n');
+  const shadow: Files = { [F]: { a: '1' } };
+  const dirty = new Set([F]);
+  let held = true;
+  let chain = Promise.resolve();
+  const fences = new Fences(dir, {
+    queue: (fn) => void (chain = chain.then(fn).catch(() => {})),
+    lock: async (fn) => fn(),
+    changed: () => dirty,
+    shadow: () => shadow,
+    read: (files) => Object.fromEntries(files.map((f) => [f, held ? shadow[f] : JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))])),
+    unread: () => held,
+    write: (files, values) => files.forEach((f) => fs.writeFileSync(path.join(dir, f), JSON.stringify(values[f]) + '\n')),
+    wrote: () => {},
+  });
+  const ask = { id: 'k1', chat: 'c1', home: { id: 'mac', name: 'Mac' }, input: { text: 'x' }, at: new Date().toISOString() } as Ask;
+  await fences.set(ask, 'cancelled', [], { chat: 'c1', message: 'k1', since: new Date().toISOString() });
+  assert.ok(fences.waits(F));
+  fences.stop();
+  held = false;
+  await wait(Unread.RETRY * 4);
+  assert.equal(fs.readFileSync(abs, 'utf8'), '{"a":"run"}\n', 'a stopped copy writes nothing');
+  assert.deepEqual(fences.aside, []);
+  assert.ok(fences.waits(F), 'still waits, never sent as the person’s');
+  fences.start();
+  await until(() => !fences.waits(F) && fences.aside.length === 1, 'set aside once started again');
+  assert.deepEqual(JSON.parse(fs.readFileSync(abs, 'utf8')), { a: '1' });
 });

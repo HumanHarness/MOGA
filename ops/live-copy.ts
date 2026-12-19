@@ -115,6 +115,7 @@ export class LiveSync {
       kept: () => this.kept,
       fence: (ask, why, landed, run) => this.fences.set(ask, why, landed, run),
     });
+    this.unread.remove = (f) => this.writeLocal(new Set([f]), {}, false); // one the room removed, unchanged here: removed here too
     this.fences = new Fences(dir, {
       queue: (fn) => this.queue(fn),
       lock: (fn) => this.lock(fn),
@@ -150,6 +151,7 @@ export class LiveSync {
     if (this.stopped && this.shadow) for (const f of [...this.localPaths(), ...Object.keys(this.shadow)]) this.dirty.add(f);
     this.stopped = false;
     this.stamps.start(() => this.schedule());
+    this.fences.start();
     void this.tsx.ready().then(() => !this.stopped && this.open()); // TSX read as trees first (the web version loads its parser)
     // files whose bytes were on their way when this copy stopped
     if (this.o.media) for (const [f, b] of this.fetching) this.fetch(f, b, undefined);
@@ -159,6 +161,7 @@ export class LiveSync {
     this.stopped = true;
     this.stamps.stop();
     this.key.stop();
+    this.fences.stop();
     this.arrived.clear();
     this.watch.clear();
     this.turns.stop();
@@ -647,9 +650,9 @@ export class LiveSync {
 
   /** Gets a file's bytes the room points at, outside the lock (it may take minutes), and puts them in place whole once
    * they are here and still the ones the room points at; then the change is recorded. */
-  private fetch(f: string, want: Bytes, from: Origin | undefined | null, over?: unknown): Promise<void> {
+  private fetch(f: string, want: Bytes, from: Origin | undefined | null, over?: unknown, mine?: boolean): Promise<void> {
     const key = `${f}\0${want.$bytes.chunks.join()}`; // the same bytes sealed or plain are another fetch
-    this.arriving.begin(this.dir, this.fetching, f, want, over);
+    this.arriving.begin(this.dir, this.fetching, f, want, over, mine);
     this.arrived.sweep(this.fetching); // bytes kept for what this fetch takes over from
     this.emit();
     const going = this.active.get(key);
@@ -663,30 +666,36 @@ export class LiveSync {
       if (bytes === null) return void later(10_000);
       await new Promise<void>((done) =>
         this.queue(async () => {
-          await this.lock(() => {
-            for (const f of this.arriving.ended(this.dir, this.fetching, this.received, this.hashes)) this.dirty.add(f); // the person's bytes stay
-            if (this.dirty.size) this.schedule(); // and go as any change here
-            this.arrived.sweep(this.fetching);
-            if (!same(this.fetching.get(f), want) || !same(this.shadow?.[f], want)) return;
-            // unreadable now (being written?): nothing put over it; only this step is tried again, with the bytes kept
-            if (this.arriving.unsure.has(f)) return void later(this.arrived.keep(f, want, bytes));
-            const p = liveFile(this.dir, f);
-            if (!p) return;
-            fs.mkdirSync(path.dirname(p), { recursive: true });
-            this.writing = true;
-            try {
-              if (bytes) publish(p, bytes);
-              else if (!this.arrived.put(f, want, p, publish)) return void later(0); // the kept bytes went: fetched again
-              // a file brought on demand changes nothing in the project: no commit
-              if (from !== null) this.o.commit?.(from);
-            } finally {
-              this.writing = false;
-            }
-            this.fetching.delete(f);
-            this.received.delete(f);
-          });
-          this.o.onRemote?.([f]);
-          this.emit();
+          try {
+            const placed = await this.lock(() => {
+              if (this.stopped) return false; // the bytes go: kept, they could lie in .moga/arriving/ while this process runs
+              for (const f of this.arriving.ended(this.dir, this.fetching, this.received, this.hashes)) this.dirty.add(f); // the person's bytes stay
+              if (this.dirty.size) this.schedule(); // and go as any change here
+              this.arrived.sweep(this.fetching);
+              if (!same(this.fetching.get(f), want) || !same(this.shadow?.[f], want)) return;
+              // unreadable now (being written?): nothing put over it; only this step is tried again, with the bytes kept
+              if (this.arriving.unsure.has(f)) return void later(this.arrived.keep(f, want, bytes));
+              const p = liveFile(this.dir, f);
+              if (!p) return;
+              fs.mkdirSync(path.dirname(p), { recursive: true });
+              this.writing = true;
+              try {
+                if (bytes) publish(p, bytes);
+                else if (!this.arrived.put(f, want, p, publish)) return void later(0); // the kept bytes went: fetched again
+                // a file brought on demand changes nothing in the project: no commit
+                if (from !== null) this.o.commit?.(from);
+              } finally {
+                this.writing = false;
+              }
+              this.fetching.delete(f);
+              this.received.delete(f);
+            });
+            if (placed !== false) this.o.onRemote?.([f]);
+            this.emit();
+          } catch {
+            // not put in place (Windows refuses to replace a file another app holds): kept, tried again, the job settled
+            if (!this.stopped) later(this.arrived.keep(f, want, bytes));
+          }
           done();
         }),
       );
@@ -734,7 +743,7 @@ export class LiveSync {
   }
 
   /** Makes these paths on disk what `want` says (absent: removed), touching only those that differ; one commit from `from` when `record`. */
-  private writeLocal(files: Set<string>, want: Files, record: boolean, from: Origin | undefined, theirs: Change[], lost: Change[] = []) {
+  private writeLocal(files: Set<string>, want: Files, record: boolean, from?: Origin, theirs: Change[] = [], lost: Change[] = []) {
     // one that cannot be read now and may hold a change here is never written over: a document's change goes over the
     // room's once it can be read (as a held one's), and bytes are put in place only if it held none (FetchStamps)
     const kept = this.unread.mine(files);
@@ -746,7 +755,7 @@ export class LiveSync {
     try {
       for (const f of files) {
         if (kept.has(f) && !syncedBytes(f) && !branchHash(f)) this.tsx.hold(f, kept.get(f), want[f]);
-        else if (kept.has(f) && isBytes(want[f]) && !same(kept.get(f), want[f])) this.fetch(f, want[f], from, kept.get(f));
+        else if (kept.has(f) && isBytes(want[f]) && !same(kept.get(f), want[f])) this.fetch(f, want[f], from, kept.get(f), true);
         if (kept.has(f)) continue;
         if (!this.carries(f) || same(have[f], want[f]) || sameOnDisk(this.dir, f, have, want, this.fetching) || skipLegacyWrite(f, want[f], have[f])) continue;
         if (branchHash(f)) {

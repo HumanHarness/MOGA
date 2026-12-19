@@ -5,9 +5,10 @@
 // it can be read and goes as any change. Only a file that is not there (ENOENT) or replaced by a folder is removed here.
 // Nor is what the room sends written over it meanwhile (`mine`): it may hold a change made here, which goes over the room's
 // once it can be read (a document held as live-tsx.ts holds one, bytes fetched as live-sealed.ts FetchStamps begins one).
+// One the room removed meanwhile is removed here once it can be read, unless it changed here since (`each`).
 import fs from 'node:fs';
 import path from 'node:path';
-import { same, type Bytes, type Files } from '../core/sync-patch.ts';
+import { isBytes, same, type Bytes, type Files } from '../core/sync-patch.ts';
 import { renameWhenFree, tempBeside } from './write-atomic.ts';
 
 /** Whether a read's error says the file is not there: removed here, a folder on its path, or a folder in its place (a
@@ -33,6 +34,8 @@ export class Unread {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private readonly dirty: Set<string>;
   private readonly again: () => void;
+  /** Removes a file here as the room removed it (the copy sets it). */
+  remove: (f: string) => void = () => {};
   /** dirty: the copy's files changed here, which a file that cannot be read stays in; again: measures them again. */
   constructor(dirty: Set<string>, again: () => void) {
     this.dirty = dirty;
@@ -41,14 +44,21 @@ export class Unread {
 
   /** Each file read with `read` into a new Files. One there that cannot be read now takes its value in `known` (the
    * room's as this copy has it: unchanged for now), or is left out when known is null (its value is not known: a write
-   * here asks `mine` first). A file first found so with `known` keeps its value there as where its change here started. */
+   * here asks `mine` first). A file first found so with `known` keeps its value there as where its change here started.
+   * One the room removed since (not in `known` now) that reads as that value, nobody here changed: it is removed here
+   * too and left out (TsxFiles.write: removed by another copy, the typing goes with it), never sent back as added; one
+   * that changed here since goes back as the person's. */
   each(files: Iterable<string>, known: Files | null | undefined, read: (out: Files, f: string) => void): Files {
     const out: Files = {};
     for (const f of files) {
       try {
         read(out, f);
+        const was = this.from.get(f);
         this.files.delete(f);
         this.from.delete(f);
+        if (was === undefined || !known || known[f] !== undefined || !(f in out) || !alike(out[f], was)) continue;
+        delete out[f];
+        this.remove(f);
       } catch (e) {
         if (gone(e)) {
           this.files.delete(f);
@@ -98,6 +108,9 @@ export class Unread {
     return true;
   }
 }
+
+/** The same value; for bytes, the same bytes whatever their chunks (sealed or plain). */
+const alike = (a: unknown, b: unknown) => (isBytes(a) && isBytes(b) ? a.$bytes.size === b.$bytes.size && a.$bytes.sha256 === b.$bytes.sha256 : same(a, b));
 
 /** Bytes fetched for a file on its way that cannot be read when they arrive (FetchStamps `unsure`, live-sealed.ts): not
  * put over it, and not fetched again either (a download deletes its finished chunks, so each try fetched the whole

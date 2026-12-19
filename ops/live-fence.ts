@@ -38,9 +38,30 @@ export class Fences {
   waits(f: string): boolean {
     return this.later.has(f);
   }
+  /** The tries again waiting, each with its timer while the copy runs; a stopped copy writes nothing and keeps them
+   * for when it starts again (the files they wait for are never sent meanwhile). */
+  private readonly tries = new Map<() => void, ReturnType<typeof setTimeout> | undefined>();
+  private stopped = false;
   constructor(dir: string, copy: FenceCopy) {
     this.dir = dir;
     this.copy = copy;
+  }
+  stop() {
+    this.stopped = true;
+    for (const [again, timer] of this.tries) {
+      clearTimeout(timer);
+      this.tries.set(again, undefined);
+    }
+  }
+  start() {
+    this.stopped = false;
+    for (const again of this.tries.keys()) this.retry(again);
+  }
+  /** Runs `again` in the copy's turn in a while (Unread.RETRY), once the copy runs. */
+  private retry(again: () => void) {
+    const timer = this.stopped ? undefined : setTimeout(() => (this.tries.delete(again), again()), Unread.RETRY);
+    timer?.unref?.();
+    this.tries.set(again, timer);
   }
   /** A run lost its lease: what it changed here meanwhile is kept aside, its files go back to the room's (with the
    * person's edits to them since the run started), and the conversation says so; the person's own edits stay and sync
@@ -53,6 +74,7 @@ export class Fences {
   private async fence(ask: Ask, why: LeaseWhy, landed: Landed[], run: Run, only?: string[]): Promise<void> {
     const c = this.copy;
     const out = await c.lock(() => {
+      if (this.stopped) return 'stopped';
       const shadow = c.shadow();
       if (!shadow) return null;
       const dirty = c.changed();
@@ -69,9 +91,11 @@ export class Fences {
       const said = !only || kept.files.length;
       return { ...kept, later, chat: said ? noteFenced(this.dir, ask, why, landed, { dir: kept.dir, files: kept.files, person: kept.person }) : undefined };
     });
+    // stopped meanwhile: nothing written, set aside once the copy starts again
+    if (out === 'stopped') return this.retry(() => c.queue(() => this.fence(ask, why, landed, run, only)));
     if (out?.files.length) this.aside.push({ ask: ask.id, chat: ask.chat, files: out.files, dir: out.dir });
     if (out?.chat) c.wrote(out.chat, out.files);
-    if (out?.later.length) setTimeout(() => c.queue(() => this.fence(ask, why, landed, run, out.later)), Unread.RETRY).unref?.();
+    if (out?.later.length) this.retry(() => c.queue(() => this.fence(ask, why, landed, run, out.later)));
   }
 }
 
