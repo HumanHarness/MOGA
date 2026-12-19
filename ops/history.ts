@@ -444,49 +444,90 @@ export async function around<T>(
     for (const [h, b] of base.bodies) putObject(p, h, b);
   } else record(p, outsideOf(c.author));
   // a body the operation writes beside a file goes to the store before it replaces the file: a full disk there stops
-  // the operation with the file as it was (ops/write-atomic.ts beforeReplace)
+  // the operation with the file as it was (ops/write-atomic.ts beforeReplace). Each file it writes so is noted with
+  // what the disk held before and the body it wrote, so a failure puts back this operation's writes and nothing else.
   let unkept = false;
+  const wrote = new Map<string, { before: Buffer | null; after: string }>();
+  const stored = new Set<string>();
   const keep = (file: string, data: string | Buffer) => {
     const rel = path.relative(p.dir, file).split(path.sep).join('/');
     if (rel.startsWith('../') || path.isAbsolute(rel) || !keeps(p, rel)) return;
     const b = typeof data === 'string' ? Buffer.from(data) : data;
-    try {
-      fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
-      putObject(p, hash(b), b);
-    } catch (e) {
-      unkept = true;
-      throw e;
-    }
+    const h = hash(b);
+    // the same body written again in this operation is in the store already
+    if (!stored.has(h))
+      try {
+        fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
+        putObject(p, h, b);
+        stored.add(h);
+      } catch (e) {
+        unkept = true;
+        throw e;
+      }
+    const w = wrote.get(rel);
+    if (w) w.after = h;
+    else wrote.set(rel, { before: readOrNull(file), after: h });
   };
+  // under the lock nothing of MOGA's wrote beside it, and what changed outside MOGA was recorded first: every change
+  // since base is this operation's. An operation that runs without the lock (a conversation's whole turn) shares the
+  // project with every other one meanwhile.
+  const locked = holding.getStore() === p.dir;
+  const undo = (e: unknown) => putBack(p, locked ? base : null, wrote, e);
   let out: T;
   try {
     out = await beforeReplace.run(keep, run);
   } catch (e) {
     // a body the store could not take: what the operation replaced before it goes back
-    if (unkept) putBack(p, base, e);
+    if (unkept) undo(e);
     throw e;
   }
   try {
     record(p, c, base.tree);
   } catch (e) {
     // the files are in place but their commit is not: an operation that answers an error leaves nothing changed
-    putBack(p, base, e);
+    undo(e);
     throw e;
   }
   return out;
 }
+const readOrNull = (file: string): Buffer | null => {
+  try {
+    return fs.readFileSync(file);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw e;
+  }
+};
 
-/** Puts the project's files back as they were before an operation whose change could not be recorded (#2046): the
- * bodies from before are in memory and in history's store. Under the project's lock, so nothing else wrote them. When
- * the disk refuses that too, the error the operation answers says so: those files stay changed, and the next change
- * records them as made outside MOGA (undo takes them back). */
-function putBack(p: Project, base: { tree: Record<string, string>; bodies: Map<string, Buffer> }, cause: unknown) {
-  const files = diffTrees(base.tree, treeNow(p).tree).map((ch) => ch.path);
+/** Puts back the files an operation changed whose change could not be recorded (#2046). Under the project's lock
+ * (base given) that is every change since base, from the bodies in memory and in history's store. Without it, only
+ * the files this operation wrote through writeFileAtomic, as they were just before its first write, and only those
+ * the disk still holds this operation's body of: another operation's commit, a live sync apply or a person's edit
+ * meanwhile is never undone. A file still holding this operation's body that another wrote over in between cannot be
+ * told apart and goes back too. When the disk refuses, the error the operation answers says so: those files stay
+ * changed, and the next change records them as made outside MOGA (undo takes them back). */
+function putBack(
+  p: Project,
+  base: { tree: Record<string, string>; bodies: Map<string, Buffer> } | null,
+  wrote: Map<string, { before: Buffer | null; after: string }>,
+  cause: unknown,
+) {
+  const mine = (f: string) => {
+    const w = wrote.get(f);
+    if (!w) return true;
+    const now = readOrNull(path.join(p.dir, f));
+    return !!now && hash(now) === w.after;
+  };
+  const files = base
+    ? diffTrees(base.tree, treeNow(p).tree)
+        .map((ch) => ch.path)
+        .filter(mine)
+    : [...wrote.keys()].filter(mine);
   try {
     for (const f of files) {
       const abs = path.join(p.dir, f);
-      const h = base.tree[f];
-      if (h) writeFileAtomic(abs, base.bodies.get(h) ?? fs.readFileSync(objFile(p, h)));
+      const body = base ? (base.tree[f] ? (base.bodies.get(base.tree[f]) ?? fs.readFileSync(objFile(p, base.tree[f]))) : null) : wrote.get(f)!.before;
+      if (body) writeFileAtomic(abs, body);
       else fs.rmSync(abs, { force: true });
     }
     flushFiles(p.dir, files);

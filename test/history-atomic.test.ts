@@ -9,6 +9,7 @@ import path from 'node:path';
 import { tmpProject } from './helpers.ts';
 import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
+import { writeFileAtomic } from '../ops/write-atomic.ts';
 
 test('a commit log line another process is still appending is not read, and nothing fails on it', () => {
   const dir = tmpProject();
@@ -139,4 +140,56 @@ test('a read outside a change never writes back over a file another process wrot
     fs.readFileSync = read;
   }
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).meta.label, 'theirs');
+});
+
+// ---- an operation whose commit fails puts back only its own writes (#2046 review)
+
+const who = (op: string) => ({ author: { kind: 'agent' as const, by: 'a' }, op, message: op });
+/** appendFileSync on the commit log fails once with a full disk, as the record step meets it. */
+function failNextCommit() {
+  const append = fs.appendFileSync;
+  fs.appendFileSync = ((f: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    if (typeof f === 'string' && f.endsWith('commits.jsonl')) {
+      fs.appendFileSync = append;
+      throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    }
+    return (append as (...a: unknown[]) => void)(f, ...rest);
+  }) as typeof fs.appendFileSync;
+  return () => (fs.appendFileSync = append);
+}
+
+test("an unlocked operation whose commit fails puts back only what it wrote, never another operation's or a person's change", async () => {
+  const dir = tmpProject();
+  const p = createContext(dir).project;
+  history.checkpoint(p);
+  const at = (f: string) => path.join(dir, f);
+  const read = (f: string) => fs.readFileSync(at(f), 'utf8');
+  const was = { a: read('assets/cardLabel.json'), d: read('assets/ctaButton.json') };
+  const body = (label: string) => JSON.stringify({ ...JSON.parse(was.a), label }, null, 2) + '\n';
+  let resume!: () => void;
+  const paused = new Promise<void>((ok) => (resume = ok));
+  let started!: () => void;
+  const running = new Promise<void>((ok) => (started = ok));
+  // a conversation's turn (chat_send: mutates, unlocked) wraps a long run in one around, without the lock
+  const turn = history.around(p, who('chat_send'), async () => {
+    writeFileAtomic(at('assets/cardLabel.json'), body('turn'));
+    writeFileAtomic(at('assets/ctaButton.json'), body('turn-d'));
+    started();
+    await paused;
+  });
+  await running;
+  // meanwhile another operation commits under the lock, and a person edits a file the turn wrote
+  await history.exclusive(p, () => history.around(p, who('put_asset'), () => writeFileAtomic(at('assets/botCard.json'), body('locked'))));
+  fs.writeFileSync(at('assets/ctaButton.json'), body('person'));
+  const restore = failNextCommit();
+  resume();
+  try {
+    await assert.rejects(turn, /ENOSPC/);
+  } finally {
+    restore();
+  }
+  assert.equal(read('assets/botCard.json'), body('locked'), "the other operation's committed change stays");
+  assert.equal(read('assets/ctaButton.json'), body('person'), "the person's edit after the turn's write stays");
+  assert.equal(read('assets/cardLabel.json'), was.a, "the turn's own write, unchanged since, is put back");
+  assert.equal(history.commits(p).at(-1)!.op, 'put_asset');
 });
