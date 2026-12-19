@@ -86,6 +86,17 @@ The fixed cases try both room orders from the same revision. The seeded cases co
 
 The collection model treats order as immaterial. The reversal model starts with one prepared reversal and checks the room's choice of fields. Real history, transport retries and on-disk contents are checked separately by the implementation tests. Neither model covers deployed identities or physical device failures.
 
+### Replay many copies over a weak network
+
+```sh
+node --import ./test/home.ts --test test/live-sync-weak.test.ts
+WEAK_SEED=4 WEAK_COPIES=10 WEAK_STEPS=40 WEAK_ROUNDS=2 WEAK_KEEP=8 node --import ./test/home.ts --test test/live-sync-weak.test.ts
+WEAK_SCALE=20,50 WEAK_SEEDS=6 node --import ./test/home.ts --test test/live-sync-weak-scale.test.ts
+WEAK_SCALE=10 WEAK_MINUTES=1440 node --import ./test/home.ts --test --test-timeout=0 test/live-sync-weak-scale.test.ts
+```
+
+The fast file runs ten copies, five per account, through two rounds. The manual file runs 20 and 50 copies, or a session that keeps adding rounds for `WEAK_MINUTES` of real time. [The network](../../test/live-weak.ts) keeps each socket in order and delays every message on its own, so copies hear the room in different orders. It duplicates changes, cuts links with some of what they carried still arriving, cuts a link right after the room has a change so its answer is lost, holds a copy offline for a few steps or a whole round, and restarts the room once a round. `WEAK_KEEP=8` makes a long-offline copy rejoin from the whole state instead of a catch-up. After each round the network calms. [The session](../../test/live-weak-session.ts) then checks that every copy has the room's files and that the room applied each change once. Layers a copy added and kept must still exist, and layers it removed must stay gone. Each copy's own keyframe value on a shared element must match its last edit. Finally a cold copy joins and must get the same project. Each run prints its answer times, recovery after calm, peak backlog and peak memory. A failure prints its `WEAK_SEED=…` replay line and the last events. Everything runs in one process against an in-memory room and never reaches a deployed Hub.
+
 ### Replay a collaboration failure
 
 Tests using [schedules](../../test/collaboration-seeds.ts) print the seed in each test name. Run the failing file alone with that seed. For more schedules unset `SCHEDULE_SEED` and set `SCHEDULE_SEEDS` to the number of runs. The seed controls generated choices, not the OS scheduler or the browser.
