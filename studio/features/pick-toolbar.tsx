@@ -209,7 +209,7 @@ export function PickToolbar() {
           </If>
           <Button
             label={tr('pick.comment')}
-            icon="message-square-plus"
+            icon="feedback-pin"
             size={SIZE}
             variant="tonal"
             shortcut="C"
