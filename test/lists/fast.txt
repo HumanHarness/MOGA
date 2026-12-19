@@ -369,6 +369,7 @@ test/separate-compositions.test.ts
 test/sequence.test.ts
 test/server-unblocked.test.ts
 test/settings-rpc.test.ts
+test/setup-nsh.test.ts
 test/sfx.test.ts
 test/shapes.test.ts
 test/share-rpc.test.ts
