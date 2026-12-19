@@ -611,13 +611,13 @@
       "panel": "timeline",
       "en": {
         "title": "Layers and tracks",
-        "what": "Search the layers, rename them, add one."
+        "what": "Search the layers, rename them, add one; set a tall track's volume in decibels, dragged or typed."
       },
       "zh": {
         "title": "图层和轨道",
-        "what": "搜索图层、重命名、新建。"
+        "what": "搜索图层、重命名、新建；在调高的轨道上拖动或输入分贝数，调整整条轨道的音量。"
       },
-      "controls": ["timeline-search", "timeline-name-*", "timeline-rename-*", "timeline-add"]
+      "controls": ["timeline-search", "timeline-name-*", "timeline-rename-*", "timeline-add", "timeline-volume-*"]
     },
     {
       "id": "timeline-time",
@@ -6022,6 +6022,13 @@
       "file": "studio/features/market-items.tsx"
     },
     {
+      "id": "item-length-*",
+      "panel": null,
+      "panels": ["market", "preview"],
+      "kind": "Badge",
+      "file": "studio/features/market-items.tsx"
+    },
+    {
       "id": "item-open-*-*",
       "panel": null,
       "panels": ["market", "preview"],
@@ -7740,8 +7747,8 @@
       "panels": ["chat", "market", "preview", "timeline"],
       "kind": "Chip",
       "label": {
-        "en": "Elements",
-        "zh": "元素"
+        "en": "Layers and clips",
+        "zh": "图层/片段"
       },
       "file": "studio/features/palette.tsx"
     },
@@ -11073,6 +11080,18 @@
       "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/timeline-tools.tsx"
+    },
+    {
+      "id": "timeline-add",
+      "panel": null,
+      "panels": ["market", "preview", "timeline"],
+      "kind": "IconButton",
+      "label": {
+        "en": "New",
+        "zh": "新建"
+      },
+      "file": "studio/features/timeline-add.tsx",
+      "features": ["timeline-layers"]
     },
     {
       "id": "timeline-group-*-*",
@@ -15796,17 +15815,6 @@
       "file": "studio/features/timeline-panel.tsx"
     },
     {
-      "id": "timeline-add",
-      "panel": "timeline",
-      "kind": "IconButton",
-      "label": {
-        "en": "New",
-        "zh": "新建"
-      },
-      "file": "studio/features/timeline-add.tsx",
-      "features": ["timeline-layers"]
-    },
-    {
       "id": "timeline-blur-*",
       "panel": "timeline",
       "kind": "RowSwitch",
@@ -15904,6 +15912,12 @@
         "zh": "改为平面（2D）"
       },
       "file": "studio/features/timeline-depth.tsx"
+    },
+    {
+      "id": "timeline-fader-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-track-volume.tsx"
     },
     {
       "id": "timeline-folder-stripe-*",
@@ -16084,6 +16098,12 @@
         "zh": "关闭主轨磁吸"
       },
       "file": "studio/features/timeline-header.tsx"
+    },
+    {
+      "id": "timeline-meter-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-track-meter.tsx"
     },
     {
       "id": "timeline-name-*",
@@ -16350,6 +16370,23 @@
       "panel": "timeline",
       "kind": "View",
       "file": "studio/features/timeline-units.tsx"
+    },
+    {
+      "id": "timeline-volume-*",
+      "panel": "timeline",
+      "kind": "NumberField",
+      "label": {
+        "en": "Track volume",
+        "zh": "轨道音量"
+      },
+      "file": "studio/features/timeline-track-volume.tsx",
+      "features": ["timeline-layers"]
+    },
+    {
+      "id": "timeline-volume-reset-*",
+      "panel": "timeline",
+      "kind": "Press",
+      "file": "studio/features/timeline-track-volume.tsx"
     },
     {
       "id": "timeline-wave-**",

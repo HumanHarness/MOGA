@@ -198,7 +198,24 @@ length, less a pad at each side. Without a level, the level is half way between 
 The answer gives the level used, the noise floor and the speech level, to raise or lower it.
 
 Existing operations kept: `set_param` (one value, one keyframe), `edit_elements` (batch and scripts, names),
-`nest_elements`, `patch_composition`. A migration turns `sequence: true` / `attach` into tracks
+`nest_elements`, `patch_composition`.
+
+<a id="nest-clips"></a>
+
+**Nesting clips** (issue 2210; `ops/registry/tsx-nest.ts` nestClips). On a track composition `nest_elements` takes
+clips (`<clip>` or `<track>/<clip>`), from one track or several, none on a locked track (I7), and moves them into a new
+track composition of the same size, frame rate and theme, as Resolve's compound clip and Premiere's nest. Each picked
+track becomes a track of the same id there, in the same order (the lowest picked one is its track 1), keeping `off`,
+`muted` and `label`; the clips keep their keyframes, and their times shift so it starts at the first of them. One clip
+of it, from the first start to the last end, takes their place on the highest picked track when that track is free
+over that stretch once they are gone, else on a new track right above it (answered as `tracks`). Why the highest:
+what was drawn over the picked clips (a logo, a caption on a higher track) stays over them; a new track on top of all
+would cover it. What it costs: a clip of an unpicked track between the lowest and the highest picked one, at the same
+time, was drawn between them and is now drawn under all of them. The answer adds `track`, the new clip's track. One
+change, one undo. An effect or node on the new clip applies to everything in it, as on any composition clip. The
+Studio offers it on a clip's right-click menu as 嵌套为轨道合成 (for the picked clips when the clip is among them, else
+the clip alone), and as the key action `nest-clips`, unbound in every preset (Premiere's Nest and Resolve's compound
+clip have no default key); the snack bar's 打开 opens the new composition. A migration turns `sequence: true` / `attach` into tracks
 ([document model](document-model.md#tracks)); `timeline_tracks` becomes `asset_uses` and a note's `track` becomes
 `asset`.
 
@@ -528,9 +545,12 @@ an element moved on the frame ([§7.19](#transform-box)).
 - **A track's clip: title strip (_decided 2026-12-19 from the [clip style prototypes](https://claude.ai/artifact/UAGLaDgthESjGyXcKLVatx): A_).**
   On a track composition a clip has a 16 px strip of its colour along its top with its kind's icon, its name and its
   small marks (muted, slipped), and under the strip what it shows, at the height left: a video's stills, an image's
-  picture repeated along it (16:9 tiles), a text's words (a literal `text` only) in its colour; a sound's waveform goes
-  there too. A clip too low for a body (the small track height: under 10 px left) is all strip. A layer row's clip
-  keeps its flat bar with the stills behind its name.
+  picture repeated along it (16:9 tiles), a text's words (a literal `text` only) in its colour; a sound's waveform
+  goes there too. Each track height draws its own way, as in the prototype: small (24 px) is all strip, medium (32 px)
+  a thin line of stills under it, large (64 px, a track's own unless sized) stills 44 px high, where they read
+  (_decided 2026-12-19_). Stills are made in two sizes, 56 px high for a body up to 28 px and 112 px above (twice, for
+  a Retina screen), so dragging a track's height asks again for few. A layer row's clip keeps its flat bar with the
+  stills behind its name.
 - **Waveforms (#2165).** A file's sound is kept as a pyramid of peaks (`ops/waveform.ts`), as audio editors keep one:
   the finest level one bin each 10 ms (8 kHz mono, 80 samples), each level above one bin each four of the level below,
   up to a level of at most 512 bins; a bin keeps its lowest and highest sample and its loudness (root mean square, half
@@ -603,9 +623,17 @@ _Accepted (#2164)._
   queue (`holdPlace { class: 'later' }`) that starts only with no other heavy work running, not while a window plays
   late, and borrows its memory as `later`, giving it back (the batch stops) when something more pressing needs it. A
   slot scrolled away before its turn is never asked for. Its decoder runs one thread, below the drawing thread.
-- **Not yet.** Hardware scaling in the decoder (VideoToolbox, D3D11, VA-API), stills from a proxy when one exists, and
-  shrinking frames the preview already decoded (#2094) into the strip come next; a software decoder of one thread
-  already makes a 4K key frame in well under a second.
+- **The cheapest decoder.** Where the file has an H.264 proxy (any size, whatever the playback setting), the still is
+  decoded from it, exactly at the asked time: its key frames lie half a second apart, so a still costs 40–55 ms on the
+  Mac mini (M2 Pro, ffmpeg 9.1) and 80–100 ms on BEAR-PC (i5-12600KF, RTX 3090), against 170–360 and 260–560 ms for a
+  key frame of a 4K source (#2164). Without one, an HEVC file is decoded in hardware, its frame handed back to memory
+  and scaled on the CPU: VideoToolbox on macOS (half the time, about 60 % less CPU with the system's decoder service
+  counted), Direct3D 11 on Windows (a third less time; NVIDIA's CUDA halves it but only there). Other codecs stay in
+  software, where opening a hardware decoder for one small frame costs as much as the frame or more (H.264 the same or
+  50 % slower, ProRes slower or not decoded in hardware at all, a proxy two to four times slower), and VideoToolbox's
+  own scaler is about 30 ms slower than scaling the decoded frame.
+- **Not yet.** Hardware decoding on Linux (measured first, as above) and shrinking frames the preview already decoded
+  (#2094) into the strip.
 
 ### 7.5 Moving around
 
@@ -847,17 +875,29 @@ A track's header (track compositions) has no type icon, since a track holds anyt
 its **name** (untitled: 轨道, dimmed; renamed in place by a double press, `set_track { name }`), and five switch columns
 with the track's own fields: visible (`off`), solo, lock, sound (`muted`, every track has it: any track may hold sound),
 and **sync** (link / unlink: whether ripples and inserts move it). A drag down a column sets every track it passes in one
-`set_track`. Its right-click menu adds a track above or below it, moves it up or down (what is on it goes with it), and
+`set_track`. All five show by default on a track composition, always in view as Resolve and Premiere keep them (a layer
+composition shows visible and sound by default); each kind of composition keeps its own column picks on the device.
+A track tall enough for a second line (the large size) shows its **volume** there: a number in decibels from silent
+(−∞) to +6 dB, dragged across or typed in, with a button back to 0 dB while it is set elsewhere, written when let go as `set_track { volume }`, a gain from 0 to 2
+that every sound on the track is multiplied by after its own volume, keyed or still (`<Track volume>`, TSX only), so the export hears it too. It is a number and not a fader, and that line
+holds no speaker: the mute is the switch above it, and beside it is the track's **level meter**, as Resolve's mixer and
+Fairlight show beside their faders: how loud the track is at the playhead in dBFS (green, amber from −12, red from
+−3, the last second's highest marked), playing, paused or scrubbed. It reads the peaks the waveforms draw, each clip's
+over the moment before the playhead at its own volume and the track's, the clips summed as uncorrelated sounds, and
+nothing when the track is muted or another track's solo silences it. It does not listen to the sound played: the
+preview's sound is mixed into one output in the stage, the app or the desktop's player, and none of them can say what
+one track adds. Its right-click menu adds a track above or below it, moves it up or down (what is on it goes with it), and
 deletes it: at once when empty, after asking (saying how many clips go with it) when not; a locked track and the last
 track cannot be deleted.
 
 A track composition has the layer timeline's tools too (issue 2168). A press on a track's name picks the track (shaded
-`secondary-container`; picking a clip lets it go). A track's height is small, medium or large (24, 32 or 64 px), from
-its menu or by dragging its header's bottom edge; it is a view setting kept on this device per composition and track,
-not in the project. A clip's right-click menu has split at the playhead, trim the head or tail to the playhead, copy,
-duplicate, rename, a label, hide or show, open its composition (a nested one), freeze, its sound entries, ripple delete
-and delete, each acting on that clip as the matching key does. Search keeps every track and dims the clips it does not
-find, as it dims hidden clips; a clip's source span shows only while its edge is dragged.
+`secondary-container`; picking a clip lets it go). A track's height is small, medium or large (24, 32 or 64 px; large
+unless set), from its menu or by dragging its header's bottom edge; it is a view setting kept on this device per
+composition and track, not in the project. A clip's right-click menu has split at the playhead, trim the head or tail
+to the playhead, copy, duplicate, rename, a label, hide or show, open its composition (a nested one), freeze, its
+sound entries, ripple delete and delete, each acting on that clip as the matching key does. Search keeps every track
+and dims the clips it does not find, as it dims hidden clips; a clip's source span shows only while its edge is
+dragged.
 
 ### 7.13 Keyframe rows
 

@@ -1,0 +1,3 @@
+#!/bin/sh
+# A pull that moved the pinned NSH sets it up here (nsh-pin).
+exec "$(dirname "$0")/nsh-pin"

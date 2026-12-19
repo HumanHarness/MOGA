@@ -6,6 +6,8 @@
 //
 // Each expression repeats the strap's timeline: the name `delay` + 0.22 s in, the role 0.14 s later; it holds to read
 // both twice (or `hold` seconds), then leaves so it is gone at the element's end.
+// prettier-ignore
+export const meta = {"preview":{"duration":7.5}};
 export const params = {
   name: { type: 'string', default: 'Ada Lovelace', group: 'Text' },
   role: { type: 'string', default: 'Analyst, Analytical Engine', group: 'Text' },

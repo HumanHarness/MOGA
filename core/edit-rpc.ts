@@ -103,7 +103,7 @@ export const editInputs = {
         type: 'array',
         minItems: 1,
         items: { type: 'string' },
-        description: 'The elements to move, by id or name',
+        description: 'The elements to move, by id or name; in a track composition, its clips (id or <track>/<clip>), from one track or several',
       },
       name: { ...formatFields.name, description: 'The new composition' },
       id: {
@@ -160,7 +160,17 @@ export type ItemText = {
 
 export type EditResults = {
   edit_elements: { elements: EditedElement[]; script?: ScriptRun };
-  nest_elements: { composition: string; element: string; nested: string; moved: string[]; start: number; end: number };
+  nest_elements: {
+    composition: string;
+    element: string;
+    nested: string;
+    moved: string[];
+    start: number;
+    end: number;
+    /** A track composition's: the track the new clip is on, and the track added for it when the picked ones were busy. */
+    track?: string;
+    tracks?: string[];
+  };
   rename: { kind: 'composition' | 'asset' | 'component'; from: string; to: string; updated: string[] };
   update_original: { project: string; name: string; version?: string };
   read_item: ItemText;

@@ -6,6 +6,10 @@
 //   node scripts/setup-nsh.ts            # checkout and build once per revision, then print the folder to put on PATH
 //   node scripts/setup-nsh.ts --link     # the same, then link it as ~/.local/bin/nsh (scripts/dev-tools.sh); on Windows
 //                                        # ~/.cache/moga-nsh/current becomes its folder, to put on PATH once
+//   node scripts/setup-nsh.ts --link --if-stale
+//                                        # only when the pinned CLI is not built or not the linked one: what the Git hooks
+//                                        # (.githooks/post-merge, post-checkout) run, so a pull that moves the pin moves
+//                                        # each computer's nsh with it; with --dry it only exits 1 when there is work
 //
 // The checkout stays next to its build (~/.cache/moga-nsh/<rev>, or MOGA_NSH_DIR), as NSH's own `install.sh --source`
 // keeps it: the CLI builds development hosts and runtimes from it. On Linux x86_64 (the cloud, CI) the CLI itself is
@@ -112,17 +116,39 @@ function setup(): string {
   return bin;
 }
 
+/** Where `--link` puts the CLI. */
+const linkPath = () =>
+  process.platform === 'win32' ? path.join(os.homedir(), '.cache', 'moga-nsh', 'current') : path.join(os.homedir(), '.local', 'bin', 'nsh');
+
+/** Whether the pinned CLI is missing here, or (link) is not the one linked. */
+export function stale(link: boolean): boolean {
+  const { bin, nsh } = kept(pinnedRev());
+  if (!fs.existsSync(nsh)) return true;
+  if (!link) return false;
+  try {
+    const to = fs.realpathSync(linkPath());
+    return to !== fs.realpathSync(process.platform === 'win32' ? bin : nsh);
+  } catch {
+    return true;
+  }
+}
+
 if (import.meta.filename === process.argv[1]) {
+  // --dry: only say, by the exit code, whether there is anything to do (1) or not (0)
+  if (process.argv.includes('--if-stale')) {
+    const behind = stale(process.argv.includes('--link'));
+    if (!behind || process.argv.includes('--dry')) process.exit(behind ? 1 : 0);
+  }
   const bin = setup();
   console.log(`${execFileSync(path.join(bin, 'nsh'), ['-V'], { encoding: 'utf8' }).trim()} from ${bin}`);
   if (process.argv.includes('--link') && process.platform === 'win32') {
     // a junction needs no administrator; nsh finds its checkout through one
-    const current = path.join(os.homedir(), '.cache', 'moga-nsh', 'current');
+    const current = linkPath();
     fs.rmSync(current, { force: true, recursive: false });
     fs.symlinkSync(bin, current, 'junction');
     console.log(`linked ${current}: keep it on PATH, before any other nsh`);
   } else if (process.argv.includes('--link')) {
-    const link = path.join(os.homedir(), '.local', 'bin', 'nsh');
+    const link = linkPath();
     fs.mkdirSync(path.dirname(link), { recursive: true });
     fs.rmSync(link, { force: true });
     fs.symlinkSync(path.join(bin, 'nsh'), link);
