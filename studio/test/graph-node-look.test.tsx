@@ -106,5 +106,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:preview-look', { timeout: 3000 });
     await app.press('id:handle-library');
     await app.waitUntil(() => !app.shows('id:preview-look'), { timeout: 3000 });
+    // nor does the node's toolbar stay behind over what took the graph's place
+    expect(app.shows('id:pick-look')).toBe(false);
     await app.screenshot(out(`graph-node-look-hidden-${colorScheme}`));
   });

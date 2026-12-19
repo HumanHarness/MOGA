@@ -22,6 +22,7 @@ import { KeyActions } from './key-actions';
 import { looping } from './preview-stage';
 import { pickedBoxes, transforming } from './transform-box';
 import { pickedNode } from './node-pick';
+import { isOpen } from '../panels';
 import { lookingAt, toggleLook } from './held-mapping';
 import { textEdit } from './text-edit';
 
@@ -139,7 +140,9 @@ export function PickToolbar() {
     !subject() &&
     !launching() &&
     !settingsOpen() &&
-    !comparing();
+    !comparing() &&
+    // a node is picked where the graph shows it: with the graph hidden there is nothing for its toolbar to sit by
+    !(pickedNode() && !isOpen('graph'));
   const place = () => {
     const a = area();
     const s = size();
