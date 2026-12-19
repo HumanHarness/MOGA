@@ -151,11 +151,13 @@ export function record(
   wrote?: Map<string, Wrote>,
 ): Commit | null {
   let last = head(p);
-  // the start's bodies were stored before the operation ran (around): their folder, and history's that names it (made
-  // for this first change), reach the disk before the commit that names them
+  // the start's bodies were stored before the operation ran (around): their folder, history's that names it, and the
+  // project's that names history/ (both made for this first change, by around or the lock) reach the disk before the
+  // commit that names them. Once in a project's life
   if (!last && base) {
     syncFolder(path.join(dirOf(p), 'objects'));
     syncFolder(dirOf(p));
+    syncFolder(p.dir);
     last = write(p, {
       id: newId(),
       parent: null,

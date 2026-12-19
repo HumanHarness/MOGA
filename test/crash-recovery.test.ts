@@ -495,6 +495,9 @@ test("a project's first change: the bodies it starts from are in history's folde
   const objects = calls.findIndex((l) => /^fsyncSync .*history\/objects$/.test(l));
   assert.ok(start >= 0 && objects >= 0, calls.join('\n'));
   assert.ok(objects < start, 'the start bodies are flushed before the start commit');
+  // history/ was made for this change: the project's folder names it, and is flushed before the start commit too
+  const project = calls.findIndex((l) => l === `fsyncSync ${dir}`);
+  assert.ok(project >= 0 && project < start, `the project's folder is flushed before the start commit:\n${calls.join('\n')}`);
   assert.deepEqual(
     fs
       .readFileSync(path.join(dir, 'history', 'commits.jsonl'), 'utf8')
