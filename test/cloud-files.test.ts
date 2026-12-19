@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { hashRead, hereAlready, type ManifestFile } from '../ops/cloud-files.ts';
+import { hashRead, hereAlready, written, type ManifestFile } from '../ops/cloud-files.ts';
+import { fingerprint, newAccountKey, saveDeviceKey } from '../ops/seal.ts';
 
 const describe = (bytes: Uint8Array): ManifestFile => ({
   size: bytes.length,
@@ -40,4 +41,26 @@ test('a file already in place is hashed a piece at a time, never read whole, and
   assert.equal(await hereAlready(dir, 'media/clip.mp4', describe(other)), null);
   assert.equal(await hereAlready(dir, 'media/clip.mp4', { ...describe(bytes), size: bytes.length + 1 }), null);
   assert.equal(await hereAlready(dir, 'media/none.mp4', describe(bytes)), null);
+});
+
+test('an open of a sealed project keeps no hash of its sealed files, only of moga.json, which says how they are sealed', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-written-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const files: [string, ManifestFile][] = [];
+  const put = (rel: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), text);
+    files.push([rel, { ...describe(Buffer.from(text)), chunks: ['sha256-' + rel] }]);
+  };
+  put('compositions/a.tsx', 'export default 1;\n');
+  put('media/clip.mp4', 'not really a clip');
+  put('moga.json', JSON.stringify({ name: 'P' }));
+  // plain: every file written as the snapshot names it is known
+  assert.deepEqual(Object.keys(written(dir, files)).sort(), ['compositions/a.tsx', 'media/clip.mp4', 'moga.json']);
+  // sealed: the chunks the snapshot names are sealed ones; this device measures those files again
+  const key = newAccountKey();
+  saveDeviceKey(key);
+  files.pop();
+  put('moga.json', JSON.stringify({ name: 'P', e2ee: { key: fingerprint(key), salt: 'aabbccddeeff00112233445566778899' } }));
+  assert.deepEqual(Object.keys(written(dir, files)), ['moga.json']);
 });

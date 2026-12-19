@@ -258,11 +258,14 @@ export function scaleCopy(room: ReturnType<typeof scaleRoom>, id: string, dir: s
     /** the process is killed and started again: its downloads end with it (here: cancelled, their part chunk dropped;
      * a killed process leaves it on disk, download.ts, and resumes it), and the new one starts from the kept record */
     async rerun() {
-      sync.stop();
+      const old = sync;
+      old.stop();
       const going = () => listDownloads().filter((d) => d.status === 'downloading' || d.status === 'retrying' || d.status === 'checking');
       for (const d of going()) cancelDownload(d.id);
-      // gone before the next process starts, as a killed process's are: none of its downloads is joined
+      // gone before the next process starts, as a killed process's are: none of its downloads is joined, and none it had
+      // begun (its turn taken, its request not yet sent) asks for anything after it
       await until(() => !going().length, 'the killed downloads end');
+      await old.idle();
       sync = begin();
     },
     stop: () => sync.stop(),

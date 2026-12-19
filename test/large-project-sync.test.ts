@@ -3,7 +3,8 @@
 // live join end with every file, the four branch pins resolve to the versions they name, every composition compiles to
 // what the saving folder compiles and draws the same frames; no chunk is downloaded twice (but one two different files
 // share) and no more downloads run at once than the open's setting allows; a copy stopped or killed half way fetches
-// again only what was on its way; a reopened folder is not read again; a missing dependency and a damaged chunk are
+// again only the files that were coming then; a reopened or pulled folder is not read again (a sealed one's
+// files are: test/cloud-files.test.ts); a missing dependency and a damaged chunk are
 // reported, never taken; and a project one byte past its space refuses cleanly, then saves once the space fits.
 // The small scale runs in the fast list (about 4 s). A larger one by hand (medium: about a minute, 543 MB):
 //   LARGE_SCALE=medium node --import ./test/home.ts --test test/large-project-sync.test.ts
@@ -15,7 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ownQuota } from '../hub/people.ts';
 import { spaceUsed } from '../hub/space.ts';
-import { changesHere, cloudOpen, cloudSave, manifestOf, openTuning, projectInfo, type OwnCard } from '../ops/cloud.ts';
+import { changesHere, cloudOpen, cloudPull, cloudSave, manifestOf, openTuning, projectInfo, type OwnCard } from '../ops/cloud.ts';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 import { compileTsx, tsxBoxesAt } from '../ops/tsx-compile.ts';
@@ -30,6 +31,8 @@ const label = `LARGE_SCALE=${scale} LARGE_SEED=${seed}`;
 let hub: Awaited<ReturnType<typeof scaleHub>>;
 let p: LargeProject;
 let project: string;
+/** the folder the cold open made, pulled into later */
+let opened: string;
 /** the save's manifest: which chunks hold which file in the cloud */
 let manifest: ReturnType<typeof manifestOf>['manifest'];
 const dirs: string[] = [];
@@ -98,17 +101,17 @@ async function compilesAlike(dir: string) {
 }
 
 test(`a cold open has every file once, downloads no chunk twice and at most the open's setting at once; reopening reads no file again (${label})`, async (t) => {
-  const opened = await cloudOpen(project, { name: `large ${seed}` });
-  dirs.push(opened.dir);
+  opened = (await cloudOpen(project, { name: `large ${seed}` })).dir;
+  dirs.push(opened);
   const traffic = hub.take();
-  assert.deepEqual(synced(opened.dir), synced(p.dir));
+  assert.deepEqual(synced(opened), synced(p.dir));
   assert.ok(repeats(traffic.gets) <= sharedChunks(), `${label}: ${repeats(traffic.gets)} chunks downloaded more than once`);
   assert.ok(traffic.mostGets <= openTuning.atOnce, `${label}: ${traffic.mostGets} downloads at once`);
-  await pinsResolve(opened.dir);
-  await compilesAlike(opened.dir);
+  await pinsResolve(opened);
+  await compilesAlike(opened);
   // auto sync looks at the folder: what the open wrote and named is not read again
   const read = t.mock.method(fs, 'openSync');
-  assert.deepEqual(changesHere(opened.dir, 'large'), { any: false, work: false });
+  assert.deepEqual(changesHere(opened, 'large'), { any: false, work: false });
   const media = read.mock.calls.filter((c) => String(c.arguments[0]).includes(`${path.sep}media${path.sep}`));
   assert.equal(media.length, 0, `${label}: the reopened folder's media were read again`);
 });
@@ -174,17 +177,29 @@ test(`a cold live join that loses its connection half way ends with the room's p
 });
 
 for (const how of ['restart', 'rerun'] as const)
-  test(`a copy ${how === 'restart' ? 'stopped and started again' : 'whose process is killed and started again'} half way through a cold join downloads again only what was on its way, and starts nothing it had waiting (${label})`, async () => {
+  test(`a copy ${how === 'restart' ? 'stopped and started again' : 'whose process is killed and started again'} half way through a cold join downloads again only the files that were on their way, starts none it had waiting twice, and holds to the open's setting (${label})`, async (t) => {
     const room = scaleRoom(hub.env, project);
     const a = scaleCopy(room, project, p.dir);
+    // the files each chunk holds part of: a chunk two files share is fetched once for each
+    const holders = new Map<string, string[]>();
+    for (const [rel, f] of Object.entries(manifest.files)) for (const c of new Set(f.chunks)) holders.set(c, [...(holders.get(c) ?? []), rel]);
     try {
       await until(() => a.sync.status().state === 'live', 'the saving folder starts the room');
       await a.sync.idle();
       hub.take();
       const dir = fresh(how);
+      const looked = t.mock.method(fs.promises, 'stat');
       const b = scaleCopy(room, project, dir);
+      let inFlight: Set<string>;
       try {
         await until(() => hub.now().down >= p.stats.mediaBytes / 3, 'a third of the media is down');
+        // of the files on their way at the stop, those the copy had begun to fetch: a download's turn begins by looking
+        // at the file here (cloud-files.ts hereAlready), its first request a moment later. The rest were waiting.
+        const begun = new Set(looked.mock.calls.map((c) => path.relative(dir, String(c.arguments[0])).split(path.sep).join('/')));
+        const asked = new Set(hub.now().gets.keys());
+        inFlight = new Set(
+          Object.keys(b.sync.status().fetching ?? {}).filter((rel) => begun.has(rel) || manifest.files[rel]?.chunks.some((c) => asked.has(c))),
+        );
         await b[how]();
         await until(() => {
           const s = b.sync.status();
@@ -196,8 +211,12 @@ for (const how of ['restart', 'rerun'] as const)
       }
       const traffic = hub.take();
       assert.deepEqual(synced(dir), synced(p.dir));
-      assert.ok(repeats(traffic.gets) <= openTuning.atOnce, `${label}: ${repeats(traffic.gets)} chunks downloaded again`);
-      assert.ok(traffic.mostGets <= 2 * openTuning.atOnce, `${label}: ${traffic.mostGets} downloads at once`);
+      const again = [...traffic.gets].filter(([c, n]) => {
+        const files = holders.get(c) ?? [];
+        return n > files.length && !files.some((f) => inFlight.has(f));
+      });
+      assert.deepEqual(again, [], `${label}: chunks of files placed or waiting at the stop were downloaded again (${inFlight.size} on their way then)`);
+      assert.ok(traffic.mostGets <= openTuning.atOnce, `${label}: ${traffic.mostGets} downloads at once`);
     } finally {
       a.stop();
     }
@@ -272,4 +291,27 @@ test(`a project one byte past its space refuses cleanly with no snapshot, and sa
   } finally {
     await ownQuota(hub.env, OWNER, null);
   }
+});
+
+test(`a pull writes what another computer saved and names it: the folder's next look reads none of it again (${label})`, async (t) => {
+  assert.ok(opened, 'the cold open ran first');
+  // another computer (the saving folder) adds a clip and changes a composition
+  const clip = 'media/pulled.bin';
+  fs.writeFileSync(
+    path.join(p.dir, clip),
+    new Uint8Array(3 * 1024 * 1024).map((_, i) => (i * 31 + seed) & 0xff),
+  );
+  fs.appendFileSync(path.join(p.dir, BRANCHED), '\n// changed on the other computer\n');
+  await cloudSave(p.dir, 'large');
+  hub.take();
+  const pulled = await cloudPull(opened);
+  assert.ok('updated' in pulled, `${label}: the pull did not write`);
+  assert.ok(pulled.updated.includes(clip) && pulled.updated.includes(BRANCHED), `${label}: pulled ${pulled.updated.join(', ')}`);
+  assert.deepEqual(synced(opened), synced(p.dir));
+  const read = t.mock.method(fs, 'openSync');
+  assert.deepEqual(changesHere(opened, 'large'), { any: false, work: false });
+  const again = read.mock.calls
+    .map((c) => String(c.arguments[0]))
+    .filter((f) => f.endsWith(path.join(...clip.split('/'))) || f.endsWith(path.join(...BRANCHED.split('/'))));
+  assert.deepEqual(again, [], `${label}: the pulled files were read again`);
 });
