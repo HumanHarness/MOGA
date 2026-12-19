@@ -10,7 +10,8 @@ import path from 'node:path';
 import { tmpProject } from './helpers.ts';
 import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
-import { atomicWrites, writeFileAtomic } from '../ops/write-atomic.ts';
+import { atomicWrites, tempBeside, writeFileAtomic } from '../ops/write-atomic.ts';
+import { ATOMIC_TEMP, tempPid } from '../core/atomic-temp.ts';
 import crypto from 'node:crypto';
 import { syncKind } from '../ops/sync-kinds.ts';
 import { sweepTemps } from '../ops/history-files.ts';
@@ -618,3 +619,22 @@ for (const locked of [true, false])
       'nothing is left aside',
     );
   });
+
+test('a body written beside its file in a browser tab, whose process has no pid, is still known as MOGA’s temporary file', () => {
+  // the web version's process is the polyfill's shim (web/vite.config.ts nodePolyfills), which has no pid
+  const real = globalThis.process;
+  const tab = new Proxy(real, { get: (t, k) => (k === 'pid' ? undefined : Reflect.get(t, k)) });
+  let names: string[];
+  globalThis.process = tab;
+  try {
+    names = [tempBeside('/moga/project/moga.json'), tempBeside('/moga/project/a.tsx')];
+  } finally {
+    globalThis.process = real;
+  }
+  for (const n of names) assert.match(n, ATOMIC_TEMP, n);
+  // a number of the tab's own, the same for each, never a real process's 0
+  assert.ok(tempPid(names[0]!) > 0);
+  assert.equal(tempPid(names[0]!), tempPid(names[1]!));
+  // and a process with a pid names its own
+  assert.equal(tempPid(tempBeside('/x/moga.json')), process.pid);
+});

@@ -22,7 +22,12 @@ export const beforeReplace = new AsyncLocalStorage<(file: string, data: string |
 
 /** Where a body is written beside its file before it replaces it: MOGA's marker and this process's pid
  * (core/atomic-temp.ts), so a killed write's is known and swept, and nothing else is. */
-export const tempBeside = (file: string) => `${file}.moga-${process.pid}-${Math.random().toString(36).slice(2, 10)}.tmp`;
+export const tempBeside = (file: string) => `${file}.moga-${pid()}-${Math.random().toString(36).slice(2, 10)}.tmp`;
+/** A browser tab's process is the polyfill's shim (web/vite.config.ts), which has no pid: the tab names a number of its
+ * own, the same while it is open, so its temporary files still match ATOMIC_TEMP (`moga-undefined-…` did not, and was
+ * taken for a project's file). Given only here, not to the shim: the history lock compares pids (ops/history-lock.ts). */
+let ownPid: number | undefined;
+const pid = () => (Number.isInteger(process.pid) && process.pid > 0 ? process.pid : (ownPid ??= 1 + Math.floor(Math.random() * 0x7ffffffe)));
 
 export function writeFileAtomic(file: string, data: string | Buffer, options: { mode?: number } = {}) {
   write(file, data, options);

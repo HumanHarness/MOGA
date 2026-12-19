@@ -14,6 +14,7 @@ import { engineCommand, engineEncodeArgs, hasPages } from './engine-render.ts';
 import { projectWorking } from './project-working.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { heardFor, type PlacedSound } from '../core/sound-track.ts';
+import { soundReport, type SoundMaster } from '../core/sound-track.ts';
 import { RATE, conformSound } from './sound-conform.ts';
 import { hasSound, mixSounds } from './sound-mix.ts';
 import type { Target } from './project.ts';
@@ -39,7 +40,7 @@ const gpu = (args: string[], pages = false, project?: string): Promise<Ran> =>
   });
 const lastLine = (r: Ran) => (r.err || r.out).trim().split('\n').at(-1) ?? `exit ${r.code}`;
 
-type Format = { width: number; height: number; fps: number; frames: number; pages: boolean; sounds: PlacedSound[] };
+type Format = { width: number; height: number; fps: number; frames: number; pages: boolean; sounds: PlacedSound[]; master: SoundMaster };
 
 /** The composition's format, as the engine compiles it; an error names what does not compile. */
 async function formatOf(file: string): Promise<Format> {
@@ -52,6 +53,7 @@ async function formatOf(file: string): Promise<Format> {
       duration: number;
       elements?: { kind?: string }[];
       sounds?: PlacedSound[];
+      master?: SoundMaster;
     } | null;
     diagnostics: { message: string }[];
   };
@@ -70,6 +72,7 @@ async function formatOf(file: string): Promise<Format> {
     frames: Math.round(c.duration * c.fps),
     pages: hasPages(c.elements),
     sounds: c.sounds ?? [],
+    master: c.master ?? {},
   };
 }
 
@@ -228,7 +231,9 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
       if (s.video && !hasSound(file)) return 0;
       return (await conformSound(dir, file)).frames / RATE;
     });
-    if (sounds.length) await mixSounds(dir, partial, sounds, range.fromFrame / f.fps, total / f.fps, e.audio ?? d.audio);
+    const sound = soundReport(
+      sounds.length ? await mixSounds(dir, partial, sounds, range.fromFrame / f.fps, total / f.fps, e.audio ?? d.audio, f.master) : undefined,
+    );
     fs.renameSync(partial, o.out);
     o.onFrame?.(total, total);
     return {
@@ -241,6 +246,7 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
       rendered: total,
       cached: 0,
       seconds: +((Date.now() - t0) / 1000).toFixed(1),
+      ...(sound && { sound }),
     };
   } finally {
     fs.rmSync(partial, { force: true });

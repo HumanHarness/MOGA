@@ -13,13 +13,14 @@ import type { Context } from '../../ops/context.ts';
 import { openChats } from '../../ops/open-chats.ts';
 // the tab's engine module (agent/engines.ts is swapped for it in the bundle, so this is the same instance)
 import { bindEngine } from './engines.ts';
-import { boot, ensureProject, flush, HOME, hubSession, keepThrough, loadLibrary, PROJECT, resumeMirror, unloadedProjects } from './store.ts';
+import { boot, ensureProject, flush, HOME, hubSession, keepThrough, loadLibrary, local, PROJECT, resumeMirror, unloadedProjects } from './store.ts';
+import { localCopy } from '../../ops/cloud-sync.ts';
 import { HOME_OPS } from './home-ops.ts';
 import { ready } from './media.ts';
 import { runFlightInWorker } from './flight.ts';
 import { written } from './node/fs.ts';
 import { formatReady, loadFormat } from './node/format-load.ts';
-import { host, resumeLiveSync, setLiveSync, syncAccountChanged, writes } from '../../ops/live-sync.ts';
+import { host, resumeLiveSync, roomOf, setLiveSync, syncAccountChanged, writes } from '../../ops/live-sync.ts';
 import { setHubUrl } from '../../ops/hub-session.ts';
 import { configureWebHub, isUatRuntime } from './hub-config.ts';
 import { disableAnalytics } from '../../ops/analytics.ts';
@@ -39,8 +40,31 @@ writes.watch = (_dir, f) => {
 let ctx: Context | null = null;
 const listeners = new Set<() => void>();
 
+// what of each project is only in the tab, in its cloud status (the Studio's 未保存到本机), and the mark of the projects
+// browser storage keeps, by name and cloud project, which the page keeps for the next start (local-copy.ts)
+localCopy.of = (dir) => local.copy(dir);
+const described = (dir: string, name?: string) => {
+  const room = roomOf(dir);
+  return { name: name ?? nameIn(dir), ...(room ? { room } : {}) };
+};
+const nameIn = (dir: string) => {
+  try {
+    return String((JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8') as string) as { name?: string }).name ?? path.basename(dir));
+  } catch {
+    return path.basename(dir);
+  }
+};
+local.describe = (dir) => described(dir);
+local.marks = () =>
+  listProjects()
+    .filter((p) => !p.missing)
+    .map((p) => described(p.dir, p.name));
+
 /** Starts MOGA in the tab; `step` hears each part begin, for the loading tile's progress line. */
-export async function start(step: (s: 'worker' | 'project') => void = () => {}, o: { search?: string; app?: boolean } = {}): Promise<{ fresh: boolean }> {
+export async function start(
+  step: (s: 'worker' | 'project') => void = () => {},
+  o: { search?: string; app?: boolean; kept?: string | null } = {},
+): Promise<{ fresh: boolean }> {
   step('worker');
   // the phone app's engine is the app's one copy of each project, so it keeps who it is to each room across the system
   // ending it (sync.md#reconnect); a browser tab does not, since the other tabs share its storage
@@ -60,7 +84,7 @@ export async function start(step: (s: 'worker' | 'project') => void = () => {}, 
   if (isUatRuntime(hubConfig)) disableAnalytics();
   runFlightInWorker();
   step('project');
-  const r = await boot();
+  const r = await boot(o.kept);
   // writes that no operation reports (a conversation's turn as it streams) reach browser storage within a second
   setInterval(() => void flush(), 1000);
   if (typeof document !== 'undefined')
@@ -72,6 +96,9 @@ export async function start(step: (s: 'worker' | 'project') => void = () => {}, 
   // once only: marked opened on every load, it went to the top of 最近 over the project the person was really in
   if (!listProjects().some((p) => p.id === idOf(PROJECT))) openProject(PROJECT);
   bindEngine({ registry, ctx: (dir) => (dir ? contextOf(dir) : ctx!) });
+  // the start's own writes are made: from now on a write in a tab in memory is a change to lose, and the page keeps
+  // the mark of the stored projects (local-copy.ts)
+  local.started();
   // ?room=<id> opens another copy's synced project here (docs/decisions/sync.md); the link is only good to its owner
   const room = new URLSearchParams(o.search ?? location.search).get('room');
   if (room) setLiveSync(PROJECT, true, room).catch((err) => console.warn('[moga] live sync', err));

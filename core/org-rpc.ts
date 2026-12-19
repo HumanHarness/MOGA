@@ -89,6 +89,7 @@ export type OrgResults = {
   hub_org_invite: Org;
   hub_org_revoke: Org;
   hub_org_role: Org;
-  hub_org_remove: Org | { left: string };
-  hub_org_leave: Org | { left: string };
+  /** removed: WorkOS could not be read for the organization's view; the removal stands */
+  hub_org_remove: Org | { left: string } | { id: string; removed: string };
+  hub_org_leave: Org | { left: string } | { id: string; removed: string };
 };

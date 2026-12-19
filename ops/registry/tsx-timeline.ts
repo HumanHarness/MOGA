@@ -91,6 +91,7 @@ export type TsxTimelineInput = {
   at?: Time;
   edge?: 'head' | 'tail';
   track?: string;
+  new_track?: number;
   row?: string;
   overwrite?: boolean;
   insert?: boolean;
@@ -101,7 +102,8 @@ export type TsxTimelineInput = {
 };
 
 export function tsxMoveElements(ctx: Context, rel: string, i: TsxTimelineInput & { elements: string[]; by: number }) {
-  if (i.track !== undefined || i.overwrite || i.insert) throw new Error(`track, overwrite and insert ${TRACKS}`);
+  if (i.track !== undefined || i.new_track !== undefined || i.overwrite || i.insert || i.ripple)
+    throw new Error(`track, new_track, overwrite, insert and ripple ${TRACKS}`);
   if (i.row !== undefined) throw new Error('row is not yet for a TSX composition: move it under another parent with edit_tsx');
   const tree = apply(ctx, rel, (t) => [{ edit: 'move', elements: i.elements, by: i.by / fpsOf(t) }]);
   return { elements: windows(tree, i.elements) };

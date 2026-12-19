@@ -115,7 +115,8 @@ export function volumeEnvelope(
 
 /** A sound of a TSX composition as the engine places it on the film's clock (engine/format/src/sounds.rs `Sound`): `dur`
  * runs to where its group or the composition ends. */
-export type PlacedSound = Sound & { id: string; at: number; dur: number };
+/** A sound as placed: `clock` is the film second at 0 on the clock its volume keys are written on, when not 0. */
+export type PlacedSound = Sound & { id: string; at: number; dur: number; clock?: number };
 
 /** The sounds, each for as long as it is heard: until its group or the composition ends, or its file does, whichever
  * is first, so a fade out ends where it stops; a sound along a time map ends where the map reaches its file's end.
@@ -141,4 +142,50 @@ export function reaches(map: [number, number][], end: number): number {
     if (sb >= end) return a + ((b - a) * (end - sa)) / (sb - sa);
   }
   return Infinity;
+}
+
+/** What a composition does to its sounds' mix as a whole (engine/format sounds.rs `Master`,
+ * docs/decisions/media.md#loudness): `gain` dB, then a limiter holding the true peak under `truePeak` dBTP; `loudness`
+ * is the LUFS normalize_loudness brought it to, kept to tell when the mix has moved since. */
+export type SoundMaster = { loudness?: number; gain?: number; truePeak?: number };
+/** A mix's loudness (engine/src/loudness.rs `Measure`): LUFS, LU and dBTP; null where a silent mix has none. */
+export type Loudness = {
+  integrated: number | null;
+  range: number;
+  truePeak: number | null;
+  maxMomentary: number | null;
+  maxShortTerm: number | null;
+  silent: boolean;
+};
+
+/** Sound encoded at this many kbps or fewer peaks higher once decoded: its ceiling is a dB lower (Spotify keeps 1 dB
+ * of headroom for lossy encodings). */
+export const LOW_KBPS = 128;
+/** The ceiling a master's `truePeak` comes to in sound encoded at `kbps`. */
+export function ceilingAt(truePeak: number, kbps: number): number {
+  return kbps <= LOW_KBPS ? truePeak - 1 : truePeak;
+}
+
+/** What a mix came to: its loudness after its master, and the deepest its limiter went (dB, 0 when it never acted). */
+export type Mixed = { loudness: Loudness; limited: number };
+/** A render's sound as its answer tells it: the mix's loudness, with a warning when its true peak passes 0 dBTP. */
+export type SoundReport = Mixed & { warning?: string };
+
+/** The report of a mix written, its numbers to a tenth. */
+export function soundReport(m: Mixed | undefined): SoundReport | undefined {
+  if (!m) return undefined;
+  const r1 = (v: number | null) => (v === null ? null : Math.round(v * 10) / 10);
+  const l = m.loudness;
+  const loudness: Loudness = {
+    ...l,
+    integrated: r1(l.integrated),
+    range: r1(l.range) ?? 0,
+    truePeak: r1(l.truePeak),
+    maxMomentary: r1(l.maxMomentary),
+    maxShortTerm: r1(l.maxShortTerm),
+  };
+  const out: SoundReport = { loudness, limited: Math.round(m.limited * 10) / 10 };
+  if ((l.truePeak ?? -Infinity) > 0)
+    out.warning = `the sound's true peak is ${l.truePeak!.toFixed(1)} dBTP, over 0: it clips once decoded. Bring it down with normalize_loudness (a truePeak ceiling), or lower the loudest sounds' volume.`;
+  return out;
 }

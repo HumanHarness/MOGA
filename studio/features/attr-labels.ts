@@ -172,6 +172,42 @@ const ENGINE = new Set(
   ),
 );
 
+/** A sound's effects (docs/decisions/media.md#sound-effects, the format's sound_effects.rs): their values are an audio
+ * engineer's, named as a mixer names them. */
+const SOUND_TAGS = new Set('Denoise HighPass LowPass Eq Compressor Gate DeEsser DeHum Limiter Reverb PitchShift RingModulator Echo Distortion'.split(' '));
+const SOUND: Record<string, Key> = {
+  frequency: 'attr.sound_frequency',
+  gain: 'attr.gain',
+  mix: 'attr.mix',
+  output: 'attr.output',
+  drive: 'attr.drive',
+  feedback: 'attr.feedback',
+  predelay: 'attr.predelay',
+  damping: 'attr.damping',
+  q: 'attr.q',
+  range: 'attr.range',
+  ratio: 'attr.ratio',
+  threshold: 'attr.threshold',
+  attack: 'attr.attack',
+  release: 'attr.release',
+  knee: 'attr.knee',
+  makeup: 'attr.makeup',
+  ceiling: 'attr.ceiling',
+  harmonics: 'attr.harmonics',
+  reduce: 'attr.reduce',
+  semitones: 'attr.semitones',
+  slope: 'attr.slope',
+};
+/** Where an effect's value means something of its own. */
+const SOUND_BY_TAG: Record<string, Record<string, Key>> = {
+  DeHum: { frequency: 'attr.mains_frequency' },
+  Echo: { time: 'attr.delay_time' },
+  Gate: { hold: 'attr.gate_hold' },
+  Reverb: { size: 'attr.room_size', width: 'attr.stereo_width' },
+  Eq: { shape: 'attr.eq_shape' },
+  Denoise: { model: 'attr.denoise_model' },
+};
+
 /** An attribute's name with its axis: `x` → 位置 X, `scaleY` → 缩放 Y, `originZ` → 轴心 Z, `paddingX` → 内边距 X. */
 function axis(tag: string, attr: string): string | undefined {
   if (attr === 'x' || attr === 'y' || attr === 'z') {
@@ -201,6 +237,10 @@ export function attrLabel(tag: string | undefined, attr: string): string {
   const t = tag ?? '';
   const ax = axis(t, attr);
   if (ax) return ax;
+  if (SOUND_TAGS.has(t)) {
+    const key = SOUND_BY_TAG[t]?.[attr] ?? SOUND[attr];
+    return key ? tr(key) : attr;
+  }
   if (PLACE[attr]) return tr(PLACE[attr]);
   if (!ENGINE.has(t)) return attr;
   if (t === 'Camera') {
