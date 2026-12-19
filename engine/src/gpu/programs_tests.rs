@@ -36,13 +36,13 @@ fn programs() -> Vec<(String, Program)> {
 /// Colours run through programs on the GPU: each `(rgb, start)`.
 fn run(gpu: &mut Renderer, colours: &[([f32; 3], u32)]) -> Vec<[f32; 3]> {
     let device = &gpu.device;
-    let module = crate::wgsl::module(
-        device,
-        "ocio test",
-        &[
-            "@group(0) @binding(5) var colour_programs: texture_2d<f32>;\n",
-            include_str!("../ocio.wgsl"),
-            "@group(0) @binding(0) var<storage, read> input: array<vec4<f32>>;\n\
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("ocio test"),
+        source: wgpu::ShaderSource::Wgsl(
+            [
+                "@group(0) @binding(5) var colour_programs: texture_2d<f32>;\n",
+                include_str!("../ocio.wgsl"),
+                "@group(0) @binding(0) var<storage, read> input: array<vec4<f32>>;\n\
                  @group(0) @binding(1) var<storage, read_write> output: array<vec4<f32>>;\n\
                  @compute @workgroup_size(64)\n\
                  fn main(@builtin(global_invocation_id) id: vec3<u32>) {\n\
@@ -50,9 +50,11 @@ fn run(gpu: &mut Renderer, colours: &[([f32; 3], u32)]) -> Vec<[f32; 3]> {
                    let c = input[id.x];\n\
                    output[id.x] = vec4(ocio_run(c.rgb, bitcast<u32>(c.w)), 1.0);\n\
                  }\n",
-        ]
-        .concat(),
-    );
+            ]
+            .concat()
+            .into(),
+        ),
+    });
     let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some("ocio test"),
         layout: None,

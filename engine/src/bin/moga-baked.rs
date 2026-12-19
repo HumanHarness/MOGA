@@ -289,7 +289,10 @@ impl App {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        let shader = moga_gpu::wgsl::module(&device, "baked frame", SHADER);
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("baked frame"),
+            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+        });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("baked frame"),
             layout: None,

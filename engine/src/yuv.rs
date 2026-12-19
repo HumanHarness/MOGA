@@ -292,7 +292,10 @@ pub struct Yuv {
 
 impl Yuv {
     pub fn new(device: &wgpu::Device) -> Self {
-        let shader = crate::wgsl::module(device, "moga-gpu yuv", include_str!("yuv.wgsl"));
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("moga-gpu yuv"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("yuv.wgsl").into()),
+        });
         let texture = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
