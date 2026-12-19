@@ -13,7 +13,8 @@ import { compileTsx, tsxProps } from '../ops/tsx-compile.ts';
 import { createHandler, listen } from '../server/http.ts';
 import { pointUnder, type Point3 } from '../core/pick-under.ts';
 import { serveEngine } from '../test/engine-ask.ts';
-import { agentReads, mcpReads } from './kiko-axis-read.ts';
+import { axisWrites, checkAxisWrites, checkViewWrites, readAxisBack } from './kiko-axis-read.ts';
+import { convertOnOpen } from '../ops/registry/convert-project.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const run = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-kiko-'));
@@ -26,24 +27,31 @@ const along = process.argv.includes('--path');
 const multi = along || process.argv.includes('--multi');
 const orbit = multi || process.argv.includes('--orbit');
 const agent = process.argv.includes('--agent');
-// --axis: the preview's axis handles on Kiko's depth (#2000), screenshots in out/2000
+// --axis: the preview's 3D handles (arrows, then rings in world and local axes) on Kiko's depth (#2000), screenshots in
+// out/2000r
 const axis = process.argv.includes('--axis');
-const depth = axis || process.argv.includes('--depth');
-const check = axis
-  ? 'checkAxis'
-  : depth
-    ? 'checkDepth'
-    : agent
-      ? 'checkCameraAgent'
-      : orbit
-        ? 'checkOrbit'
-        : rig
-          ? 'checkControls'
-          : trace
-            ? 'checkTrace'
-            : process.argv.includes('--mapping')
-              ? 'checkMapping'
-              : 'checkKiko';
+// --views: the preview's top and free viewpoints with both cameras' frustums and paths, and the card's Z arrow dragged
+// in the top view (#1769), screenshots in out/1769
+const views = process.argv.includes('--views');
+const opened = axis || views;
+const depth = opened || process.argv.includes('--depth');
+const check = views
+  ? 'checkViews'
+  : axis
+    ? 'checkAxis'
+    : depth
+      ? 'checkDepth'
+      : agent
+        ? 'checkCameraAgent'
+        : orbit
+          ? 'checkOrbit'
+          : rig
+            ? 'checkControls'
+            : trace
+              ? 'checkTrace'
+              : process.argv.includes('--mapping')
+                ? 'checkMapping'
+                : 'checkKiko';
 const mapping = process.argv.includes('--mapping');
 const theme = process.argv.includes('--dark') ? 'dark' : 'light';
 process.env.MOGA_HOME = path.join(run, 'home');
@@ -111,26 +119,26 @@ if (along) {
 }
 if (depth) fs.writeFileSync(entryFile, fs.readFileSync(path.join(dir, 'compositions/depth.tsx'), 'utf8').replace('id="depth"', 'id="acceptance"'));
 if (agent) fs.copyFileSync(path.join(repo, 'engine/fixture/projects/kiko', file), entryFile);
-const ctx = createContext(dir);
+// --axis opens the project as `moga serve` does (opened, a project in an older format moved to today's before anything
+// else), so the reads by `moga mcp` and the Agent afterwards open it as it is: a format move made by the first of them
+// would be a migration, and undo stops at one (ops/history.ts MIGRATIONS)
+const ctx = createContext(dir, opened ? { opened: true } : undefined);
+if (opened)
+  await convertOnOpen(
+    ctx,
+    (n, i, c) => registry.runOp(n, i, c),
+    (m) => console.log('opened:', m),
+  );
 // what the Studio writes through the server: the camera tool's move_camera calls (#1768, --depth)
 const cameraMoves: Record<string, unknown>[] = [];
-// and the axis handles' transform_elements { shift } (#2000, --axis), each with whether it was written
-const shifts: { input: Record<string, unknown>; ok?: boolean }[] = [];
+// and the 3D handles' transform_elements { shift } and { rotate: { x, y, z } } (#2000, --axis)
+const handles = axisWrites(ctx, file);
+// the composition as the Studio opened it, before anything it wrote (--views: a viewpoint is never in it)
+const original = fs.readFileSync(entryFile, 'utf8');
 const runOp = registry.run.bind(registry);
 registry.run = (name, input, c) => {
   if (name === 'move_camera') cameraMoves.push(input as Record<string, unknown>);
-  if (name === 'transform_elements' && (input as { shift?: unknown }).shift) {
-    const s = { input: input as Record<string, unknown> } as (typeof shifts)[number];
-    shifts.push(s);
-    return runOp(name, input, c).then(
-      (r) => ((s.ok = true), r),
-      (e) => {
-        s.ok = false;
-        throw e;
-      },
-    );
-  }
-  return runOp(name, input, c);
+  return handles.watch(name, input, () => runOp(name, input, c)) ?? runOp(name, input, c);
 };
 // A Studio turn begins after projectForOpen has upgraded the fixture. A migration is an undo boundary.
 if (agent) await registry.run('separate_compositions', {}, ctx);
@@ -199,52 +207,6 @@ if (trace) {
   fs.writeFileSync(path.join(dir, 'chats', chat.id + '.json'), JSON.stringify(chat));
 }
 const out = path.join(repo, 'out/studio-nsh');
-// the card as Kiko's depth has it: x, y and z plain numbers, rotateY keyed, originZ and scaleZ set
-const CARD = { x: 828, y: 256, z: 85 };
-/** Each drag (studio/test/kiko-axis.tsx AXIS_DRAGS) wrote one transform_elements { shift } on the card alone, at its
- * moment, moving only the axis dragged (the card follows nothing, so the world's axes are its own), and was written. */
-function checkShifts() {
-  const want = [
-    { at: 0, axis: 'y' },
-    { at: 1.5, axis: 'z' },
-    { at: 2, axis: 'x' },
-  ];
-  assert.equal(shifts.length, want.length, JSON.stringify(shifts));
-  shifts.forEach(({ input, ok }, i) => {
-    assert.equal(ok, true, JSON.stringify(input));
-    assert.deepEqual(input.elements, ['card']);
-    assert.match(String(input.composition), /^(compositions\/)?acceptance(\.tsx)?$/);
-    assert.ok(Math.abs(Number(input.at) - want[i]!.at) < 0.02, JSON.stringify(input));
-    assert.deepEqual(Object.keys(input.shift as object), [want[i]!.axis], JSON.stringify(input));
-    assert.equal(typeof input.base, 'string', 'the drag carries the version it was pressed on');
-  });
-  console.log('axis drags written:', JSON.stringify(shifts.map((s) => s.input)));
-}
-/** What the drags wrote, read back by the Agent and an MCP client (the same values at every moment: the card's x, y
- * and z are plain numbers), the rest of the card and the caption untouched; then three undos take the three drags
- * back, one each, and three redos put them back. */
-async function readBack() {
-  const by = Object.fromEntries(shifts.map((s) => Object.entries(s.input.shift as Record<string, number>)[0]!));
-  const expected = { x: CARD.x + by.x!, y: CARD.y + by.y!, z: CARD.z + by.z! };
-  const times = [0, 1.5, 2];
-  // first, as the Studio left it (a project opened elsewhere since, as moga mcp does, can start a new undo history)
-  const moved = fs.readFileSync(entryFile, 'utf8');
-  for (let i = 0; i < 3; i++) await registry.run('undo', {}, ctx);
-  const back = (await tsxElementParams(ctx, file, { element: 'card', t: 0 })).now!;
-  assert.deepEqual([back.x, back.y, back.z], [CARD.x, CARD.y, CARD.z], 'three undos take the three drags back');
-  // and three redos put them back, for the project reopened
-  for (let i = 0; i < 3; i++) await registry.run('redo', {}, ctx);
-  assert.equal(fs.readFileSync(entryFile, 'utf8'), moved);
-  const agentSaid = await agentReads(ctx, 'acceptance', 'card', times);
-  const mcpSaid = await mcpReads(dir, 'acceptance', 'card', times);
-  for (const said of [...agentSaid, ...mcpSaid])
-    for (const a of ['x', 'y', 'z'] as const) assert.ok(Math.abs(said[a] - expected[a]) < 1e-3, JSON.stringify({ said, expected }));
-  console.log('read back:', JSON.stringify({ expected, agent: agentSaid, mcp: mcpSaid }));
-  const card = await tsxElementParams(ctx, file, { element: 'card', t: 1.5 });
-  assert.equal(card.params.find((p) => p.name === 'rotateY')?.stops?.length, 3, 'rotateY keeps its keys');
-  assert.match(fs.readFileSync(entryFile, 'utf8'), /originZ=\{-76\}[\s\S]*scaleZ=\{1\.25\}|scaleZ=\{1\.25\}[\s\S]*originZ=\{-76\}/);
-  assert.equal((await tsxElementParams(ctx, file, { element: 'caption' })).depth?.mode, '2d');
-}
 fs.mkdirSync(out, { recursive: true });
 try {
   const server = await listen(createHandler(ctx.project, { registry, ctx }));
@@ -274,10 +236,14 @@ try {
       }
       const result = await compileTsx(dir, file);
       assert(result.composition, JSON.stringify(result.diagnostics));
+      if (views) {
+        if (!reopen) await checkViewWrites(ctx, dir, file, entryFile, handles, cameraMoves, original);
+        continue;
+      }
       if (axis) {
         if (!reopen) {
-          checkShifts();
-          await readBack();
+          checkAxisWrites(handles.list);
+          await readAxisBack(ctx, dir, file, entryFile, handles);
         }
         continue;
       }
@@ -444,27 +410,29 @@ try {
     }
     const capture = path.join(
       out,
-      axis
-        ? 'axis-kiko'
-        : depth
-          ? 'depth-kiko'
-          : agent
-            ? 'agent-kiko'
-            : along
-              ? 'path-kiko'
-              : multi
-                ? 'multi-kiko'
-                : orbit
-                  ? 'orbit-kiko'
-                  : rig
-                    ? 'controls-kiko'
-                    : trace
-                      ? fanout
-                        ? 'fanout-kiko'
-                        : 'chain-kiko'
-                      : mapping
-                        ? 'mapped-kiko'
-                        : 'kiko',
+      views
+        ? 'views-kiko'
+        : axis
+          ? 'axis-kiko'
+          : depth
+            ? 'depth-kiko'
+            : agent
+              ? 'agent-kiko'
+              : along
+                ? 'path-kiko'
+                : multi
+                  ? 'multi-kiko'
+                  : orbit
+                    ? 'orbit-kiko'
+                    : rig
+                      ? 'controls-kiko'
+                      : trace
+                        ? fanout
+                          ? 'fanout-kiko'
+                          : 'chain-kiko'
+                        : mapping
+                          ? 'mapped-kiko'
+                          : 'kiko',
     );
     fs.cpSync(path.join(repo, 'engine/fixture/projects/kiko'), capture, { recursive: true });
     fs.cpSync(path.join(dir, 'components'), path.join(capture, 'components'), { recursive: true });

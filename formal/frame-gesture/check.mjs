@@ -1,6 +1,6 @@
 // Model-checks formal/frame-gesture/FrameGesture.tla with TLC (formal/tlc.mjs): who has the preview's frame and how
 // each gesture ends (studio/features/frame-gesture.ts, frame-owner.ts, camera-tool.tsx, preview.tsx, transform-box.tsx,
-// text-edit.tsx, preview-stage.ts, store.ts; the orbit's point under the press, #1768; the axis handles, #2000, AxisHandle.tla), once with the code's protections and once with each turned off.
+// text-edit.tsx, preview-stage.ts, store.ts; the orbit's point under the press, #1768; the axis handles, #2000, AxisHandle.tla; its rotation rings and world / local axes, AxisRotate.tla; the preview's viewpoints, #1769, Viewpoint.tla), once with the code's protections and once with each turned off.
 import { fileURLToPath } from 'node:url';
 import { check } from '../tlc.mjs';
 
@@ -52,6 +52,45 @@ check(
         AxisNoEscCancels: 'EscapedNeverWritten',
         // another tab (or the project reopened) during the drag: the drag goes on, drawn on the other composition
         AxisNoEndOnFront: 'DrawnOnFront',
+      },
+    },
+    {
+      // #2000: the rotation rings and the world / local switch (axis-gizmo.tsx, axis-space.tsx, held-axis.ts,
+      // core/axis-rings.ts, tsx-transform.ts rotate { x, y, z })
+      module: 'AxisRotate',
+      expect: {
+        AxisRotate: 'pass',
+        // a camera cut moved by an outside write, then a press on a ring the last load drew
+        RotNoOwnLoad: 'HandleFromFilming',
+        // pressed, turned, an undo (or an agent) changes the element, let go: the turn lands on values it never saw
+        RotNoBaseKept: 'WriteOnPressed',
+        // Escape and the turn goes on, written on release
+        RotNoEscCancels: 'EscapedNeverWritten',
+        // another tab during the turn: it goes on, drawn on the other composition
+        RotNoEndOnFront: 'DrawnOnFront',
+        // world / local switched during the drag: the write goes along axes the press never drew
+        RotNoSpaceAtPress: 'PressedSpace',
+        // a cut moved during a ring's drag: a ring read round at the press is read as a line, the turn jumps
+        RotNoGripAtPress: 'SteadyGrip',
+        // every value written, not only those turned: a keyed rotateX gets a key it never asked for
+        RotNoOnlyChanged: 'UntouchedKept',
+        // a turn of a value worked out in the file (a link) overwrites the link
+        RotNoRefuseWorked: 'WorkedKept',
+      },
+    },
+    {
+      // #1769: the preview's viewpoints (viewpoint.ts, camera-tool.tsx's viewpoint drags, axis-gizmo.tsx)
+      module: 'Viewpoint',
+      expect: {
+        Viewpoint: 'pass',
+        // another viewpoint chosen during a drag: the drag goes on, drawn from a view it was not pressed in
+        ViewNoEndOnSwitch: 'DragInOneView',
+        // the camera tools in a viewpoint move the camera: a navigation in a free view writes move_camera
+        ViewNoNavMovesView: 'NavNeverWrites',
+        // an arrow pressed on boxes the stage measured from the last viewpoint: the shift is read through the wrong view
+        ViewNoBoxesOfView: 'AxisSeenAsShown',
+        // Escape on an orbit in a top view: the free view it became stays
+        ViewNoEscRestore: 'EscRestores',
       },
     },
   ],

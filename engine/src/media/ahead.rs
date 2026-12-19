@@ -531,6 +531,12 @@ impl Reader {
         drop(pictures);
     }
 
+    /// The frames it holds decoded, in order.
+    #[cfg(test)]
+    pub(super) fn held(&self) -> Vec<usize> {
+        self.ready.keys().copied().collect()
+    }
+
     /// The playhead waits on frame `index`: when a worker takes it, it decodes it as fast as it can.
     pub fn urge(&mut self, index: usize) {
         self.wanted.queue.lock().unwrap().urgent = Some(index);
@@ -869,6 +875,21 @@ impl Reader {
             .filter(|&i| previous.replace(i) != Some(i))
             .take(depth)
             .collect();
+        // a frame still being decoded when a play went round comes back after `enter` let the rest of that run go:
+        // far past what is read from here, it would hold its room until the clock got there (11 frames of 16 tracks
+        // of 4K held 2 s and more, taking the ledger 2–5 % past its budget, BEAR-PC)
+        let reach = index.max(from) + FORWARD;
+        let far = |i: &usize| {
+            !frames.contains(i) && !self.pinned.contains(i) && !self.opening.contains(i)
+        };
+        if self.ready.range(reach + 1..).any(|(i, _)| far(i)) {
+            let keep: Vec<usize> = frames
+                .iter()
+                .copied()
+                .chain(self.ready.range(..=reach).map(|(&i, _)| i))
+                .collect();
+            self.shed(&keep, at);
+        }
         // before they are asked for: what is still held from before (frames ahead of where a jump back left) makes
         // room for them rather than going past the budget with them
         let each = held.1.layout.bytes(held.1.width, held.1.height).max(1) as u64;

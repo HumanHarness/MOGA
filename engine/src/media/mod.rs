@@ -3183,6 +3183,50 @@ mod tests {
         }
     }
 
+    /// A frame still decoding as a play goes round comes back after the round's first draw let the rest of the
+    /// run before go: the next draw lets it go too, rather than hold it until the clock gets there.
+    #[test]
+    fn a_frame_back_after_the_play_went_round_is_not_held() {
+        let (mut m, _) = counted(400, 30, Pace::Live);
+        m.set_real_time(true);
+        let reach = |m: &mut Media, k: i64| {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while m.still("c.mp4", k, 30.0).ok().map(|p| p.pixels[0]) != Some((k % 256) as u8) {
+                assert!(std::time::Instant::now() < until, "never reached {k}");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                m.next_frame();
+            }
+        };
+        m.preroll("c.mp4", 0, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        m.preroll("c.mp4", 0, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        for k in (0..5).chain(370..380) {
+            m.next_frame();
+            reach(&mut m, k);
+        }
+        m.restart();
+        m.next_frame();
+        let _ = m.still("c.mp4", 0, 30.0);
+        // what was decoding as the round turned comes back
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        for k in 0..12 {
+            m.next_frame();
+            reach(&mut m, k);
+        }
+        let held = match &m.clips.get(&Stream::file("c.mp4")) {
+            Some(Ok(Clip {
+                decoder: Source::Ahead(r),
+                ..
+            })) => r.held(),
+            _ => panic!("no reader"),
+        };
+        assert!(
+            held.iter().all(|&i| i < 300),
+            "frames from the round before held: {held:?}"
+        );
+    }
+
     #[test]
     fn a_clip_read_ahead_before_it_is_ever_shown_opens_at_once() {
         let (mut m, decoded) = counted(100, 80, Pace::Live);

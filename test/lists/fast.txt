@@ -227,6 +227,7 @@ test/live-sync-fail.test.ts
 test/live-sync-media.test.ts
 test/live-sync-order.test.ts
 test/live-sync-restart.test.ts
+test/live-sync-weak.test.ts
 test/live-sync.test.ts
 test/live-undo-delivery.test.ts
 test/live-undo.test.ts
@@ -457,6 +458,7 @@ test/value-tune.test.ts
 test/version-grid-sound.test.ts
 test/version-grid-time.test.ts
 test/video-sound.test.ts
+test/viewpoint-monkey.test.ts
 test/wait-feedback.test.ts
 test/web-alive.test.ts
 test/web-async-hooks.test.ts

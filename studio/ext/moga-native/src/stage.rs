@@ -16,7 +16,11 @@
 //! (`Comp::tune`, the next frame draws them), else compiled (`url`: the load's source fetched with them); `view`
 //! `{ x, y, width, height }`, where the whole frame is in the view as shares of its width and height (the Studio's
 //! preview canvas draws only the part of a zoomed or moved frame inside its body: studio/features/preview-view.ts), or
-//! null to fit it whole. Events: `loaded`
+//! null to fit it whole; `viewpoint` `{ n, view: { eye, axes, lens } | null }`, the Studio's viewpoint (#1769: a
+//! point of view that is not in the document), drawn, measured and hit from in place of the composition's cameras
+//! (none: they film), set again on each composition loaded or tuned, its number `n` said with every `answer` and
+//! `time` (`viewpoint`) so the Studio takes no box measured from another, and told with `viewpoint` `{ n }` once a frame
+//! is drawn from it. Events: `loaded`
 //! `{ width, height, fps, rate, duration, pickable, tracks }` (`tracks`: its videos are on tracks) once a source is drawn, `error` `{ message }` when one cannot be,
 //! `shown` `{ request, t }` once a frame is drawn for a request, `time` `{ t, boxes? }` each film frame drawn while
 //! playing (at the composition's rate, not the display's), `waiting` `{ waiting }` when exact playing starts or stops
@@ -63,10 +67,11 @@ struct Placed {
 }
 
 /// Where a frame is drawn, as the frame cache finds it ([`FrameCache::show_place`]): the film frame, the view's size
-/// and where the Studio puts the frame in it. What the composition is, the cache's edits count.
-fn place_of(film: i64, view: (u32, u32), placed: Option<Placed>) -> Place {
+/// where the Studio puts the frame in it, and the viewpoint it is drawn from (its number, 0: the cameras'). What the
+/// composition is, the cache's edits count.
+fn place_of(film: i64, view: (u32, u32), placed: Option<Placed>, seen: u64) -> Place {
     let mut h = DefaultHasher::new();
-    (film, view).hash(&mut h);
+    (film, view, seen).hash(&mut h);
     placed
         .map(|p| [p.x, p.y, p.width].map(f64::to_bits))
         .hash(&mut h);
@@ -655,6 +660,19 @@ pub struct Stage {
     print: Option<Fingerprint>,
     /// the project's files as the keys of the frames kept take them (`Fetched::Stamp`)
     stamp: String,
+    /// the Studio's viewpoint (`viewpoint`) and its number, set in every composition drawn; none: its cameras film
+    seen: Option<Seen>,
+    /// the number of the last viewpoint taken (0: none yet), said with each answer
+    seen_n: u64,
+    /// the viewpoint last drawn from, told with `viewpoint` once a frame is drawn from a new one
+    seen_told: u64,
+}
+
+/// The Studio's viewpoint (`viewpoint`), with its number.
+#[derive(serde::Deserialize, Clone, Copy, PartialEq, Debug)]
+struct Seen {
+    n: u64,
+    view: Option<format::Viewpoint>,
 }
 
 /// Values tuned set in place in the composition drawn: the tune, and what setting it replaced.
@@ -777,6 +795,7 @@ impl Stage {
                                 self.here = Some(Here { over: h.over, tuned });
                             }
                             self.shown = Some(loaded);
+                            self.see();
                             self.pickable = pickable;
                             self.playback.cue_again();
                             self.last = None;
@@ -831,6 +850,7 @@ impl Stage {
                         den: comp.rate.den,
                     };
                     shown.session.comp = Some(*comp);
+                    self.see();
                     self.here = None;
                     self.compiled_tuned = over;
                     // what is drawn is no longer a source the loader compiled whole
@@ -904,6 +924,14 @@ impl Stage {
         self.shown.as_ref().and_then(|s| s.session.comp.as_ref())
     }
 
+    /// The viewpoint taken set in the composition drawn (one loaded or tuned since too).
+    fn see(&mut self) {
+        let view = self.seen.and_then(|s| s.view);
+        if let Some(c) = self.shown.as_mut().and_then(|s| s.session.comp.as_mut()) {
+            c.viewpoint = view;
+        }
+    }
+
     /// Answers the requests asked since the last answered, as the engine worker answers them; a draw is the view's own.
     fn answer(&mut self, events: &mut Vec<(&'static str, JsonValue)>) {
         let Some(shown) = &mut self.shown else {
@@ -928,11 +956,12 @@ impl Stage {
                             .into(),
                     ),
                 });
+            // with the viewpoint it was measured from (#1769): the Studio takes boxes from the one shown only
             events.push((
                 "answer",
                 match answered {
-                    Ok(answer) => json!({ "id": id, "answer": answer }),
-                    Err(error) => json!({ "id": id, "error": error }),
+                    Ok(answer) => json!({ "id": id, "answer": answer, "viewpoint": self.seen_n }),
+                    Err(error) => json!({ "id": id, "error": error, "viewpoint": self.seen_n }),
                 },
             ));
         }
@@ -1027,6 +1056,15 @@ impl GpuRenderer for Stage {
             "view" => {
                 self.placed = value.and_then(|v| serde_json::from_value::<Placed>(v.clone()).ok());
                 self.last = None;
+            }
+            "viewpoint" => {
+                let seen = value.and_then(|v| serde_json::from_value::<Seen>(v.clone()).ok());
+                if seen != self.seen {
+                    self.seen_n = seen.map_or(0, |s| s.n);
+                    self.seen = seen;
+                    self.see();
+                    self.last = None;
+                }
             }
             // the listening volume (studio/features/volume.tsx): 0 to 1.5
             "volume" => {
@@ -1177,7 +1215,7 @@ impl GpuRenderer for Stage {
                     None => self.cache.as_mut().is_some_and(|cache| {
                         cache.show_place(
                             gpu,
-                            place_of(film, (width, height), self.placed),
+                            place_of(film, (width, height), self.placed, self.seen_n),
                             frame.target(),
                         )
                     }),
@@ -1188,7 +1226,7 @@ impl GpuRenderer for Stage {
                 }
                 return;
             }
-            let mut time = json!({ "t": t });
+            let mut time = json!({ "t": t, "viewpoint": self.seen_n });
             if !self.follow.is_empty()
                 && let Ok(Step::Done(boxes)) = session.answer(
                     Request::Boxes {
@@ -1218,7 +1256,7 @@ impl GpuRenderer for Stage {
             cache
         });
         cache.give_way();
-        let place = place_of(film, (width, height), self.placed);
+        let place = place_of(film, (width, height), self.placed, self.seen_n);
         let prims = if cache.show_place(gpu, place, frame.target()) {
             None
         } else {
@@ -1305,6 +1343,10 @@ impl GpuRenderer for Stage {
             .then_some((film, (width, height), self.placed, prims));
         if let Some(request) = self.request.take() {
             events.push(("shown", json!({ "request": request, "t": t })));
+        }
+        if self.seen_told != self.seen_n {
+            self.seen_told = self.seen_n;
+            events.push(("viewpoint", json!({ "n": self.seen_n })));
         }
         let behind = self.playback.playing() && self.behind;
         if behind != self.told {

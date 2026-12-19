@@ -45,7 +45,8 @@ import { Clock } from './preview-clock';
 import { DRAG_SLOP, secondPressAt, type CanvasPress } from './double-press';
 import { picksAlone } from './pick-mode';
 import { LASSO_STEP, Outline, outlineBox, pickTool } from './preview-pick';
-import { AxisMarks, frameCursor, TransformBox, transformCancel, transformCursor, transformMove, transformPress, transformRelease } from './transform-box';
+import { frameCursor, pickedBoxes, TransformBox, transformCancel, transformCursor, transformMove, transformPress, transformRelease } from './transform-box';
+import { AxisMarks } from './axis-gizmo';
 import {
   cameraCancel,
   cameraLeave,
@@ -59,6 +60,7 @@ import {
   hasCamera,
 } from './camera-tool';
 import { MotionPathView } from './motion-path';
+import { ViewpointOverlay } from './viewpoint-view';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
 import { fileWaiting } from './preview-media';
@@ -649,8 +651,9 @@ export function PreviewPane() {
                         {/* outlined, boxed and pathed over the whole canvas: an element off the frame shows its box there */}
                         <Outlines width={shown().image.width} area={canvasArea()} />
                         <MotionPathView width={shown().image.width} area={canvasArea()} />
+                        <ViewpointOverlay width={shown().image.width} area={canvasArea()} />
                         <TransformBox width={shown().image.width} area={canvasArea()} />
-                        <AxisMarks width={shown().image.width} />
+                        <AxisMarks width={shown().image.width} picked={pickedBoxes} />
                         <CropFrame k={shown().image.width / (previewFormat()?.width ?? 1920)} />
                         {/* the field a text is edited in, over the outlines and handles around it (text-edit.tsx) */}
                         <TextEditor k={shown().image.width / (previewFormat()?.width ?? 1920)} width={shown().image.width} height={shown().image.height} />
