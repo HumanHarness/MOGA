@@ -32,6 +32,7 @@ import { TOUCH } from '../ui/touch';
 import { countOf } from './assets-filters';
 import { openElement } from './open-element';
 import { feedbackOptions } from './chat-mentions';
+import { applyEffect, effectEntries, effectFor } from './palette-effects';
 import { iconOfEntry, inkOfEntry, Results, step, type ChipKind, type El, type Entry, type Group, type Item, type Layout } from './palette-results';
 import { Icon } from '../ui/icon';
 import { Button } from '../ui/button';
@@ -56,6 +57,13 @@ let field: InputRef | undefined;
 const isChecked = (key: string) => checked().some((e) => e.key === key);
 function toggleChecked(e: Entry) {
   checked.set(isChecked(e.key) ? checked().filter((x) => x.key !== e.key) : [...checked(), e]);
+}
+/** Opens the palette on these kinds' chips, its field empty (a layer's wand opens it on the effects). */
+export function openPaletteOn(on: ChipKind[]) {
+  query.set('');
+  kinds.set(on);
+  media.set([]);
+  paletteOpen.set(true);
 }
 /** Opens the palette to pick, its field holding `q` (what was typed after the @). */
 export function pick(request: PickRequest, q = '') {
@@ -156,9 +164,9 @@ export function matchScore(fields: string[], query: string): number {
 
 // ---- what can be found: the library's rows, and the elements of every composition (found by name and words)
 /** The chips: the library's kinds, and elements after compositions. */
-const CHIPS: ChipKind[] = [SHOWN[0]!, 'element', ...SHOWN.slice(1), 'feedback'];
+const CHIPS: ChipKind[] = [SHOWN[0]!, 'element', 'effect', ...SHOWN.slice(1), 'feedback'];
 /** The chips while picking: only kinds a note can name. */
-const PICK_CHIPS: ChipKind[] = CHIPS.filter((k) => k !== 'skill');
+const PICK_CHIPS: ChipKind[] = CHIPS.filter((k) => k !== 'skill' && k !== 'effect');
 /** Feedback already given (open comments on the composition in front, good and bad examples), as @ in the chat offers
  * it (chat-mentions.ts feedbackOptions), so the palette finds everything @ can name. */
 function feedbackEntries(): Entry[] {
@@ -263,7 +271,9 @@ const listed = scopedComputed<Item[]>(() => {
   if (picking() && drill()) return drillItems((f) => !q || matchScore(f, q) > 0);
   const on = kinds();
   const assetKinds = (e: Entry) => !media().length || !on.includes('asset') || e.chip !== 'asset' || (!!e.row?.media && media().includes(e.row.media));
-  const all = [...rows().map(ofRow), ...feedbackEntries(), ...(q ? elements().map(ofElement) : Object.values(recentElements()).map(ofElement))];
+  // effects to add (palette-effects.ts): found by words, or listed once their chip is on; never while picking
+  const fx = !picking() && (q || on.includes('effect')) ? effectEntries() : [];
+  const all = [...rows().map(ofRow), ...feedbackEntries(), ...fx, ...(q ? elements().map(ofElement) : Object.values(recentElements()).map(ofElement))];
   // a pick starts with what is on screen now, matched like the rest
   const now: Item[] =
     picking() && (!on.length || on.includes('element'))
@@ -342,14 +352,17 @@ const groupTitle = (g: Group) =>
         ? tr('palette.g.recent')
         : g === 'element'
           ? tr('palette.element')
-          : g === 'feedback'
-            ? tr('chat.g.feedback')
-            : KIND_TITLE(g);
+          : g === 'effect'
+            ? tr('effects.chip')
+            : g === 'feedback'
+              ? tr('chat.g.feedback')
+              : KIND_TITLE(g);
 const toggleKind = (k: ChipKind) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
 const toggleMedia = (m: Media) => media.set(media().includes(m) ? media().filter((x) => x !== m) : [...media(), m]);
 
 function close() {
   if (picking()) return endPick(null);
+  effectFor.set(null);
   paletteOpen.set(false);
   query.set('');
   kinds.set([]);
@@ -381,8 +394,10 @@ function choose(withShift: boolean, i = hi()) {
   const it = items()[i];
   if (!it) return;
   if (picking()) return withShift ? toggleChecked(it.entry) : confirmPick(it.entry);
-  close();
   const e = it.entry;
+  // an effect goes on the layers picked (or the wand's, which close() forgets: applyEffect reads them before it waits)
+  if (e.effect) return void (applyEffect(e.effect), close());
+  close();
   // an element opened is kept once it is picked, after its composition's tab
   if (!e.el || withShift) remember(e.key, e.el);
   if (citable(e) && (withShift || !tabbed(e))) return cite(e);
@@ -392,8 +407,8 @@ function choose(withShift: boolean, i = hi()) {
   else if (e.row) openRow(e.row);
 }
 
-/** What Enter does to it, in words: shown in a preview tab, or opened. */
-const enterWord = (e: Entry) => (citable(e) && tabbed(e) ? tr('palette.preview') : tr('palette.open'));
+/** What Enter does to it, in words: an effect added, shown in a preview tab, or opened. */
+const enterWord = (e: Entry) => (e.effect ? tr('effects.add') : citable(e) && tabbed(e) ? tr('palette.preview') : tr('palette.open'));
 /** Each item closes the palette first, as Enter and Shift+Enter do. */
 const closing = (m: MenuEntries): MenuEntries =>
   m.map((x) =>
@@ -635,10 +650,10 @@ export function Palette() {
       <View class="flex-row flex-wrap gap-(--space-2)" accessibilityLabel={tr('palette.filter')} testID="palette-kinds">
         {(picking() ? (picking()!.chips ?? PICK_CHIPS) : CHIPS).map((k) => (
           <Chip
-            label={k === 'element' ? tr('palette.element') : k === 'feedback' ? tr('chat.g.feedback') : KIND_TITLE(k)}
-            icon={k === 'element' ? 'box' : k === 'feedback' ? 'message-square' : KIND_ICON[k]}
-            ink={k === 'feedback' ? undefined : chipInk(k)}
-            count={k !== 'element' && k !== 'feedback' && countOf(counts(), k) ? String(countOf(counts(), k)) : undefined}
+            label={k === 'element' ? tr('palette.element') : k === 'effect' ? tr('effects.chip') : k === 'feedback' ? tr('chat.g.feedback') : KIND_TITLE(k)}
+            icon={k === 'element' ? 'box' : k === 'effect' ? 'wand-sparkles' : k === 'feedback' ? 'message-square' : KIND_ICON[k]}
+            ink={k === 'feedback' ? undefined : k === 'effect' ? 'label-green' : chipInk(k)}
+            count={k !== 'element' && k !== 'effect' && k !== 'feedback' && countOf(counts(), k) ? String(countOf(counts(), k)) : undefined}
             selected={kinds().includes(k)}
             onPress={() => toggleKind(k)}
             testID={`palette-kind-${k}`}

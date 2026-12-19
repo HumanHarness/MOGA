@@ -833,7 +833,7 @@
     {
       "id": "*-cancel",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Cancel",
@@ -869,7 +869,7 @@
     {
       "id": "*-create",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Create",
@@ -880,7 +880,7 @@
     {
       "id": "*-dark",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "ColorValue",
       "label": {
         "en": "Dark",
@@ -891,7 +891,7 @@
     {
       "id": "*-dom",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Row",
       "label": {
         "en": "Redrew most",
@@ -909,14 +909,14 @@
     {
       "id": "*-families",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Scroll",
       "file": "studio/features/model-picker.tsx"
     },
     {
       "id": "*-family-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Hint",
       "file": "studio/features/model-picker.tsx"
     },
@@ -930,7 +930,7 @@
     {
       "id": "*-font",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Combo",
       "label": {
         "en": "Value",
@@ -948,7 +948,7 @@
     {
       "id": "*-frames",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Row",
       "label": {
         "en": "Frames",
@@ -977,7 +977,7 @@
     {
       "id": "*-hidden",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/ui/key-field.tsx"
     },
@@ -998,7 +998,7 @@
     {
       "id": "*-label",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Name",
@@ -1009,7 +1009,7 @@
     {
       "id": "*-light",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "ColorValue",
       "label": {
         "en": "Light",
@@ -1020,7 +1020,7 @@
     {
       "id": "*-limit-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/model-picker.tsx"
     },
@@ -1038,7 +1038,7 @@
     {
       "id": "*-name",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "ID",
@@ -1099,14 +1099,14 @@
     {
       "id": "*-provider",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/providers.tsx"
     },
     {
       "id": "*-raised",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/ui/floating.tsx"
     },
@@ -1152,7 +1152,7 @@
     {
       "id": "*-stage",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Row",
       "label": {
         "en": "Preview",
@@ -1163,7 +1163,7 @@
     {
       "id": "*-star-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/model-picker.tsx"
     },
@@ -1205,28 +1205,28 @@
     {
       "id": "*-type",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/tokens.tsx"
     },
     {
       "id": "about-credits",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/about.tsx"
     },
     {
       "id": "about-github",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/about.tsx"
     },
     {
       "id": "about-open-github",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Open on GitHub",
@@ -1237,14 +1237,14 @@
     {
       "id": "about-stars",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/about.tsx"
     },
     {
       "id": "accept-version-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Accept this version",
@@ -1255,7 +1255,7 @@
     {
       "id": "account-bar",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/online.tsx"
     },
@@ -1313,7 +1313,7 @@
     {
       "id": "account-manage",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Account settings",
@@ -1324,7 +1324,7 @@
     {
       "id": "account-mine",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "label": {
         "en": "Mine",
@@ -1335,7 +1335,7 @@
     {
       "id": "account-org-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/online.tsx"
     },
@@ -1371,7 +1371,7 @@
     {
       "id": "account-sign-in",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Sign in",
@@ -1404,42 +1404,42 @@
     {
       "id": "active-filters",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/assets-filters.tsx"
     },
     {
       "id": "active-kind-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/assets-filters.tsx"
     },
     {
       "id": "active-media-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/assets-filters.tsx"
     },
     {
       "id": "active-scope-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/assets-filters.tsx"
     },
     {
       "id": "active-sort",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/assets-filters.tsx"
     },
     {
       "id": "active-tag",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/assets-filters.tsx"
     },
@@ -1468,14 +1468,14 @@
     {
       "id": "app-icon-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/app-icon.tsx"
     },
     {
       "id": "appearance-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/setup.tsx"
     },
@@ -1803,7 +1803,7 @@
     {
       "id": "beta-apply-about",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Field",
       "label": {
         "en": "Anything else",
@@ -1814,14 +1814,14 @@
     {
       "id": "beta-apply-contact",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "file": "studio/features/beta.tsx"
     },
     {
       "id": "beta-apply-email",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Field",
       "label": {
         "en": "Email",
@@ -1832,14 +1832,14 @@
     {
       "id": "beta-apply-form",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/beta.tsx"
     },
     {
       "id": "beta-apply-links",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Field",
       "label": {
         "en": "Your work",
@@ -1850,7 +1850,7 @@
     {
       "id": "beta-apply-name",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Field",
       "label": {
         "en": "Name",
@@ -1861,7 +1861,7 @@
     {
       "id": "beta-apply-platforms",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Ask",
       "label": {
         "en": "Where do you publish?",
@@ -1872,7 +1872,7 @@
     {
       "id": "beta-apply-reach",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Ask",
       "label": {
         "en": "Where else can we reach you?",
@@ -1883,7 +1883,7 @@
     {
       "id": "beta-apply-send",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Sending…",
@@ -1894,7 +1894,7 @@
     {
       "id": "beta-apply-tags",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Ask",
       "label": {
         "en": "What do you do?",
@@ -1905,7 +1905,7 @@
     {
       "id": "beta-apply-use-case",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Field",
       "label": {
         "en": "What you'd make with MOGA",
@@ -1916,7 +1916,7 @@
     {
       "id": "beta-code",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Field",
       "label": {
         "en": "Invite code",
@@ -1927,14 +1927,14 @@
     {
       "id": "beta-code-form",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/beta.tsx"
     },
     {
       "id": "beta-copy-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Copied",
@@ -1945,7 +1945,7 @@
     {
       "id": "beta-email",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Field",
       "label": {
         "en": "Email",
@@ -1956,7 +1956,7 @@
     {
       "id": "beta-engine-elapsed",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "label": {
         "en": "%{s} s",
@@ -1967,42 +1967,42 @@
     {
       "id": "beta-engine-failed",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/beta.tsx"
     },
     {
       "id": "beta-engine-progress",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "LinearProgress",
       "file": "studio/features/beta.tsx"
     },
     {
       "id": "beta-engine-starting",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/beta.tsx"
     },
     {
       "id": "beta-engine-step",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/beta.tsx"
     },
     {
       "id": "beta-invite-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/beta.tsx"
     },
     {
       "id": "beta-invites-card",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Card",
       "label": {
         "en": "Invite friends",
@@ -2013,42 +2013,42 @@
     {
       "id": "beta-lang",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "LanguagePick",
       "file": "studio/features/beta.tsx"
     },
     {
       "id": "beta-lock",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/beta.tsx"
     },
     {
       "id": "beta-platform-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "PlatformIcon",
       "file": "studio/features/beta.tsx"
     },
     {
       "id": "beta-problem",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/beta.tsx"
     },
     {
       "id": "beta-reach-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "PlatformIcon",
       "file": "studio/features/beta.tsx"
     },
     {
       "id": "beta-reach-none",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "label": {
         "en": "Email only",
@@ -2059,14 +2059,14 @@
     {
       "id": "beta-sent",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/beta.tsx"
     },
     {
       "id": "beta-sent-code",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "I have a code",
@@ -2077,7 +2077,7 @@
     {
       "id": "beta-sign-out",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Sign out",
@@ -2088,14 +2088,14 @@
     {
       "id": "beta-start-command",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/beta.tsx"
     },
     {
       "id": "beta-start-copy",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Copied",
@@ -2106,14 +2106,14 @@
     {
       "id": "beta-start-moga",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/beta.tsx"
     },
     {
       "id": "beta-start-waiting",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "label": {
         "en": "Waiting for MOGA at %{server}. This screen moves on by itself once it answers.",
@@ -2124,7 +2124,7 @@
     {
       "id": "beta-start-web",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Try it in the browser",
@@ -2135,7 +2135,7 @@
     {
       "id": "beta-status-card",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Card",
       "label": {
         "en": "Not unlocked",
@@ -2146,14 +2146,14 @@
     {
       "id": "beta-tag-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/beta.tsx"
     },
     {
       "id": "beta-tag-search",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Combo",
       "label": {
         "en": "Search or add your own",
@@ -2164,7 +2164,7 @@
     {
       "id": "beta-to-apply",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Join the waitlist",
@@ -2175,7 +2175,7 @@
     {
       "id": "beta-to-code",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "I have a code",
@@ -2186,7 +2186,7 @@
     {
       "id": "beta-unlock",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Unlocking…",
@@ -2197,7 +2197,7 @@
     {
       "id": "billing-buy-team",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Buy Team",
@@ -2208,21 +2208,21 @@
     {
       "id": "billing-org-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/billing-page.tsx"
     },
     {
       "id": "billing-page",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/billing-page.tsx"
     },
     {
       "id": "billing-sign-in",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Sign in",
@@ -2280,7 +2280,7 @@
     {
       "id": "camera-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/camera.tsx"
     },
@@ -2327,7 +2327,7 @@
     {
       "id": "camera-device",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Picker",
       "label": {
         "en": "Choose camera",
@@ -2345,21 +2345,21 @@
     {
       "id": "camera-feed",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/camera.tsx"
     },
     {
       "id": "camera-feed-view",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Feed",
       "file": "studio/features/camera.tsx"
     },
     {
       "id": "camera-fit",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Fill the panel",
@@ -2377,7 +2377,7 @@
     {
       "id": "camera-mirror",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Mirror",
@@ -2395,14 +2395,14 @@
     {
       "id": "camera-pan",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/camera.tsx"
     },
     {
       "id": "camera-picture",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/camera.tsx"
     },
@@ -2420,7 +2420,7 @@
     {
       "id": "camera-retry",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Try again",
@@ -2431,7 +2431,7 @@
     {
       "id": "camera-tool-shape",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/shape-menu.tsx"
     },
@@ -2445,14 +2445,14 @@
     {
       "id": "camera-video",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Video",
       "file": "studio/features/camera.tsx"
     },
     {
       "id": "camera-zoom-in",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Zoom in",
@@ -2463,7 +2463,7 @@
     {
       "id": "camera-zoom-level",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "label": {
         "en": "%{n}×",
@@ -2474,7 +2474,7 @@
     {
       "id": "camera-zoom-out",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Zoom out",
@@ -2535,7 +2535,7 @@
     {
       "id": "chat-choose-builtin",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Chat in MOGA",
@@ -2546,7 +2546,7 @@
     {
       "id": "chat-choose-mcp",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Copy MCP prompt",
@@ -2569,14 +2569,14 @@
     {
       "id": "chat-setup",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/providers.tsx"
     },
     {
       "id": "chat-setup-connect",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Checking…",
@@ -2587,28 +2587,28 @@
     {
       "id": "chat-setup-free",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/providers.tsx"
     },
     {
       "id": "chat-setup-free-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/providers.tsx"
     },
     {
       "id": "chat-setup-free-note",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/providers.tsx"
     },
     {
       "id": "chat-setup-get-key",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Get a key",
@@ -2619,7 +2619,7 @@
     {
       "id": "chat-setup-key",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "KeyField",
       "label": {
         "en": "API key",
@@ -2630,14 +2630,14 @@
     {
       "id": "chat-setup-login",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/providers.tsx"
     },
     {
       "id": "chat-setup-model-id",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Model ID, e.g. deepseek-v4.1",
@@ -2648,14 +2648,14 @@
     {
       "id": "chat-setup-more",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/providers.tsx"
     },
     {
       "id": "chat-setup-recheck",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Checking…",
@@ -2666,14 +2666,14 @@
     {
       "id": "chat-setup-status",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/providers.tsx"
     },
     {
       "id": "chat-setup-url",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "API address",
@@ -2691,7 +2691,7 @@
     {
       "id": "cloud-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/cloud.tsx"
     },
@@ -2708,7 +2708,7 @@
     {
       "id": "cloud-cover-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/library-cover.tsx"
     },
@@ -2761,7 +2761,7 @@
     {
       "id": "cloud-menu-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "RightMenu",
       "file": "studio/features/cloud.tsx"
     },
@@ -2786,7 +2786,7 @@
     {
       "id": "cloud-open-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Open",
@@ -2815,7 +2815,7 @@
     {
       "id": "cloud-public-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "label": {
         "en": "Public",
@@ -2872,14 +2872,14 @@
     {
       "id": "cloud-sync",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/cloud-sync.tsx"
     },
     {
       "id": "cloud-sync-auto",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Switch",
       "label": {
         "en": "Sync projects to the cloud automatically",
@@ -2890,7 +2890,7 @@
     {
       "id": "cloud-sync-last",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/cloud-sync.tsx"
     },
@@ -2903,12 +2903,12 @@
         "zh": "保留这台的"
       },
       "file": "studio/features/cloud-panel.tsx",
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"]
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"]
     },
     {
       "id": "cloud-sync-now",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Sync now",
@@ -2925,7 +2925,7 @@
         "zh": "打开云端版本"
       },
       "file": "studio/features/cloud-panel.tsx",
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"]
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"]
     },
     {
       "id": "cloud-turn-on",
@@ -2940,14 +2940,14 @@
     {
       "id": "collapse-hint",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/ui/collapse.tsx"
     },
     {
       "id": "collapse-label",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "label": {
         "en": "Let go to close %{me}",
@@ -3091,7 +3091,7 @@
     {
       "id": "compare-revert",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Undo",
@@ -3139,7 +3139,7 @@
     {
       "id": "connect-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/settings.tsx"
     },
@@ -3265,7 +3265,7 @@
     {
       "id": "cover-*-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "CutPicture",
       "file": "studio/features/library-cover.tsx"
     },
@@ -3370,7 +3370,7 @@
     {
       "id": "credit-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/about.tsx"
     },
@@ -3402,14 +3402,14 @@
     {
       "id": "crumb-top",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/assets-folders.tsx"
     },
     {
       "id": "crumbs",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/assets-folders.tsx"
     },
@@ -3437,7 +3437,7 @@
     {
       "id": "curve-fit",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Show it all",
@@ -3448,7 +3448,7 @@
     {
       "id": "curve-grip",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/curve-tools.tsx"
     },
@@ -3469,7 +3469,7 @@
     {
       "id": "curve-hand",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Hand",
@@ -3501,7 +3501,7 @@
     {
       "id": "curve-playhead",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Canvas",
       "file": "studio/features/curve-tools.tsx"
     },
@@ -3728,7 +3728,7 @@
     {
       "id": "describe-field-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Description",
@@ -3739,28 +3739,28 @@
     {
       "id": "diagnostics-analytics",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/diagnostics.tsx"
     },
     {
       "id": "diagnostics-analytics-card",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/diagnostics.tsx"
     },
     {
       "id": "diagnostics-error-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/diagnostics.tsx"
     },
     {
       "id": "diagnostics-errors",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Refresh",
@@ -3771,7 +3771,7 @@
     {
       "id": "diagnostics-export",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Exporting…",
@@ -3782,7 +3782,7 @@
     {
       "id": "diagnostics-export-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Export the steps around %{ref}",
@@ -3793,7 +3793,7 @@
     {
       "id": "diagnostics-export-card",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Exporting…",
@@ -3804,7 +3804,7 @@
     {
       "id": "diagnostics-feedback-export",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Exporting…",
@@ -3815,7 +3815,7 @@
     {
       "id": "diagnostics-feedback-export-card",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Exporting…",
@@ -3826,28 +3826,28 @@
     {
       "id": "diagnostics-feedback-saved",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/diagnostics.tsx"
     },
     {
       "id": "diagnostics-feedback-text",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/diagnostics.tsx"
     },
     {
       "id": "diagnostics-feedback-text-switch",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/diagnostics.tsx"
     },
     {
       "id": "diagnostics-perf",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Record",
@@ -3858,14 +3858,14 @@
     {
       "id": "diagnostics-perf-last",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Summary",
       "file": "studio/features/diagnostics-perf.tsx"
     },
     {
       "id": "diagnostics-perf-record",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Record",
@@ -3876,14 +3876,14 @@
     {
       "id": "diagnostics-perf-recorded",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Summary",
       "file": "studio/features/diagnostics-perf.tsx"
     },
     {
       "id": "diagnostics-refresh",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Refresh",
@@ -3894,21 +3894,21 @@
     {
       "id": "diagnostics-saved",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/diagnostics.tsx"
     },
     {
       "id": "diagnostics-share",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "ShareOptions",
       "file": "studio/features/diagnostics.tsx"
     },
     {
       "id": "diff-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Compare with now",
@@ -3919,7 +3919,7 @@
     {
       "id": "diff-close",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Exit compare",
@@ -3930,7 +3930,7 @@
     {
       "id": "diff-restore",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Restore",
@@ -3952,14 +3952,14 @@
     {
       "id": "doctor-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/doctor.tsx"
     },
     {
       "id": "doctor-card",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Refresh",
@@ -3970,14 +3970,14 @@
     {
       "id": "doctor-cmd-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/doctor.tsx"
     },
     {
       "id": "doctor-copy-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Copy command",
@@ -3988,7 +3988,7 @@
     {
       "id": "doctor-fix-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Downloading…",
@@ -3999,14 +3999,14 @@
     {
       "id": "doctor-notice",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/doctor.tsx"
     },
     {
       "id": "doctor-refresh",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Refresh",
@@ -4017,7 +4017,7 @@
     {
       "id": "draft-chip",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/draft.tsx"
     },
@@ -4135,63 +4135,63 @@
     {
       "id": "example-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/assets-example.tsx"
     },
     {
       "id": "example-clip-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Video",
       "file": "studio/features/assets-example.tsx"
     },
     {
       "id": "example-media-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/assets-example.tsx"
     },
     {
       "id": "explore-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/cloud.tsx"
     },
     {
       "id": "explore-by-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/cloud.tsx"
     },
     {
       "id": "explore-filters",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "ChipGroup",
       "file": "studio/features/cloud.tsx"
     },
     {
       "id": "explore-loading",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/cloud.tsx"
     },
     {
       "id": "explore-menu-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "RightMenu",
       "file": "studio/features/cloud.tsx"
     },
     {
       "id": "explore-more",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "More projects",
@@ -4202,14 +4202,14 @@
     {
       "id": "explore-none",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/cloud.tsx"
     },
     {
       "id": "explore-official-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "label": {
         "en": "Official",
@@ -4220,14 +4220,14 @@
     {
       "id": "explore-tags",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "HotTags",
       "file": "studio/features/cloud.tsx"
     },
     {
       "id": "export-advanced",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Advanced",
@@ -4238,28 +4238,28 @@
     {
       "id": "export-advanced-body",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/export-encoding.tsx"
     },
     {
       "id": "export-audio",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/export-encoding.tsx"
     },
     {
       "id": "export-body",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Scroll",
       "file": "studio/features/export.tsx"
     },
     {
       "id": "export-cloud-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Upload to the cloud",
@@ -4270,14 +4270,14 @@
     {
       "id": "export-codec",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/export-encoding.tsx"
     },
     {
       "id": "export-crf",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "CRF (0–51)",
@@ -4288,7 +4288,7 @@
     {
       "id": "export-deck-trusted",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Switch",
       "label": {
         "en": "Include executable components from projects you trust",
@@ -4299,14 +4299,14 @@
     {
       "id": "export-dialog",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Dialog",
       "file": "studio/features/export.tsx"
     },
     {
       "id": "export-dialog-cancel",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Cancel",
@@ -4317,7 +4317,7 @@
     {
       "id": "export-file",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "File name",
@@ -4328,14 +4328,14 @@
     {
       "id": "export-format",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/export-encoding.tsx"
     },
     {
       "id": "export-frame-bar",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Slider",
       "label": {
         "en": "Frame",
@@ -4346,14 +4346,14 @@
     {
       "id": "export-frame-picture",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Image",
       "file": "studio/features/export-frame.tsx"
     },
     {
       "id": "export-frame-playhead",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Back to the playhead",
@@ -4364,21 +4364,21 @@
     {
       "id": "export-image-format",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/export-frame.tsx"
     },
     {
       "id": "export-image-size",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/export.tsx"
     },
     {
       "id": "export-image-transparent",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Switch",
       "label": {
         "en": "Transparent background",
@@ -4389,7 +4389,7 @@
     {
       "id": "export-keyframe",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Keyframe every (s)",
@@ -4400,7 +4400,7 @@
     {
       "id": "export-kind",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "label": {
         "en": "Include executable components from projects you trust",
@@ -4411,28 +4411,28 @@
     {
       "id": "export-lang-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/export.tsx"
     },
     {
       "id": "export-lang-source",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/export.tsx"
     },
     {
       "id": "export-loudness",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/export-loudness.tsx"
     },
     {
       "id": "export-loudness-apply",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Measuring…",
@@ -4444,7 +4444,7 @@
     {
       "id": "export-loudness-preset",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Picker",
       "label": {
         "en": "Loudness",
@@ -4456,14 +4456,14 @@
     {
       "id": "export-loudness-said",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/export-loudness.tsx"
     },
     {
       "id": "export-mbps",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Target bitrate (Mbps)",
@@ -4474,7 +4474,7 @@
     {
       "id": "export-preset",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Picker",
       "label": {
         "en": "Encoder speed",
@@ -4485,7 +4485,7 @@
     {
       "id": "export-progress",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "label": {
         "en": "Exporting %{pct}% · %{n} more",
@@ -4496,28 +4496,28 @@
     {
       "id": "export-quality",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/export.tsx"
     },
     {
       "id": "export-range",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/export.tsx"
     },
     {
       "id": "export-rate",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/export-encoding.tsx"
     },
     {
       "id": "export-start",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Export picture",
@@ -4556,14 +4556,14 @@
     {
       "id": "export-target-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/export.tsx"
     },
     {
       "id": "export-transparent",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Switch",
       "label": {
         "en": "Transparent background",
@@ -4574,7 +4574,7 @@
     {
       "id": "export-video",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Export",
@@ -4668,14 +4668,14 @@
     {
       "id": "folder-cover-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconCover",
       "file": "studio/features/library-tile.tsx"
     },
     {
       "id": "folder-name",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Folder name",
@@ -4686,7 +4686,7 @@
     {
       "id": "folders-desktop-only",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "label": {
         "en": "Needs the MOGA desktop app: a browser tab cannot reach the folders on your computer.",
@@ -5218,28 +5218,28 @@
     {
       "id": "history",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Scroll",
       "file": "studio/features/history.tsx"
     },
     {
       "id": "history-here",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Scroll",
       "file": "studio/features/history.tsx"
     },
     {
       "id": "history-looking",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/history.tsx"
     },
     {
       "id": "history-looking-close",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Stop comparing",
@@ -5250,14 +5250,14 @@
     {
       "id": "history-pane",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/history.tsx"
     },
     {
       "id": "history-quiet",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Hide code-only changes",
@@ -5510,14 +5510,14 @@
     {
       "id": "home-package-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/cloud-space.tsx"
     },
     {
       "id": "home-package-state-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/cloud-space.tsx"
     },
@@ -5550,7 +5550,7 @@
     {
       "id": "home-render-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Delete",
@@ -5561,7 +5561,7 @@
     {
       "id": "home-render-delete-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Delete",
@@ -5572,7 +5572,7 @@
     {
       "id": "home-render-download-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Download",
@@ -5583,7 +5583,7 @@
     {
       "id": "home-render-share-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Picker",
       "label": {
         "en": "Share link",
@@ -5604,21 +5604,21 @@
     {
       "id": "home-renders-list",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/cloud-renders.tsx"
     },
     {
       "id": "home-renders-loading",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/cloud-renders.tsx"
     },
     {
       "id": "home-renders-note",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/cloud-renders.tsx"
     },
@@ -5657,14 +5657,14 @@
     {
       "id": "home-space-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/cloud-space.tsx"
     },
     {
       "id": "home-space-mine",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "label": {
         "en": "Mine",
@@ -5675,7 +5675,7 @@
     {
       "id": "home-space-no-packages",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "label": {
         "en": "Nothing published from this space yet.",
@@ -5686,7 +5686,7 @@
     {
       "id": "home-space-no-projects",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "label": {
         "en": "No cloud projects in this space yet.",
@@ -5697,21 +5697,21 @@
     {
       "id": "home-space-packages",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/cloud-space.tsx"
     },
     {
       "id": "home-space-packages-loading",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/cloud-space.tsx"
     },
     {
       "id": "home-space-packages-more",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "More: %{n}",
@@ -5722,14 +5722,14 @@
     {
       "id": "home-space-projects-loading",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "RowSkeleton",
       "file": "studio/features/cloud.tsx"
     },
     {
       "id": "home-space-projects-more",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "More: %{n}",
@@ -5740,7 +5740,7 @@
     {
       "id": "home-spaces",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "ChipGroup",
       "file": "studio/features/cloud-space.tsx"
     },
@@ -6065,7 +6065,7 @@
     {
       "id": "key-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/settings.tsx"
     },
@@ -6108,14 +6108,14 @@
     {
       "id": "key-edit-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/settings.tsx"
     },
     {
       "id": "key-input-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Shortcut for %{action}",
@@ -6126,7 +6126,7 @@
     {
       "id": "key-reset-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Reset %{action} to default",
@@ -6138,7 +6138,7 @@
     {
       "id": "key-taken-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "label": {
         "en": "In %{scope} this key does “%{action}”.",
@@ -6186,7 +6186,7 @@
     {
       "id": "keys-preset-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/settings.tsx",
       "features": ["shortcuts"]
@@ -6194,7 +6194,7 @@
     {
       "id": "keys-reset-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Reset to preset",
@@ -6206,7 +6206,7 @@
     {
       "id": "keys-search",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Search shortcuts",
@@ -6218,14 +6218,14 @@
     {
       "id": "kind-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/assets-filters.tsx"
     },
     {
       "id": "kinds",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "FilterSection",
       "label": {
         "en": "Type",
@@ -6243,7 +6243,7 @@
     {
       "id": "launch-*-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Badge",
       "file": "studio/features/home-cards.tsx"
     },
@@ -6272,63 +6272,63 @@
     {
       "id": "launch-cloud",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "SpaceSwitch",
       "file": "studio/features/cloud.tsx"
     },
     {
       "id": "launch-cloud-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/home-cards.tsx"
     },
     {
       "id": "launch-cloud-bar-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "LinearProgress",
       "file": "studio/features/home-cards.tsx"
     },
     {
       "id": "launch-cloud-cover",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "CoverBox",
       "file": "studio/features/home-cards.tsx"
     },
     {
       "id": "launch-cloud-detail-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/home-cards.tsx"
     },
     {
       "id": "launch-cloud-mark-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/home-cards.tsx"
     },
     {
       "id": "launch-cloud-menu-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "RightMenu",
       "file": "studio/features/home-cards.tsx"
     },
     {
       "id": "launch-cloud-opening-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/home-cards.tsx"
     },
     {
       "id": "launch-explore",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Shelf",
       "label": {
         "en": "Projects to explore",
@@ -6441,21 +6441,21 @@
     {
       "id": "launch-project-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/home-cards.tsx"
     },
     {
       "id": "launch-project-hold",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/home-cards.tsx"
     },
     {
       "id": "launch-project-menu-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "RightMenu",
       "file": "studio/features/home-cards.tsx"
     },
@@ -6569,14 +6569,14 @@
     {
       "id": "layout-dialog",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Dialog",
       "file": "studio/features/setup.tsx"
     },
     {
       "id": "layout-go",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Start",
@@ -6593,7 +6593,7 @@
     {
       "id": "library-export",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Picker",
       "label": {
         "en": "Export %{n}",
@@ -6604,14 +6604,14 @@
     {
       "id": "library-filter",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/assets-filters.tsx"
     },
     {
       "id": "library-filter-clear",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Clear filters",
@@ -6622,14 +6622,14 @@
     {
       "id": "library-filters",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/assets-filters.tsx"
     },
     {
       "id": "library-view",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/assets-filters.tsx"
     },
@@ -6761,7 +6761,7 @@
     {
       "id": "media",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "FilterSection",
       "label": {
         "en": "Asset type",
@@ -6772,7 +6772,7 @@
     {
       "id": "media-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/assets-filters.tsx"
     },
@@ -6828,14 +6828,14 @@
     {
       "id": "missing-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/missing.tsx"
     },
     {
       "id": "missing-close",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Done",
@@ -6846,28 +6846,28 @@
     {
       "id": "missing-cover",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/library-cover.tsx"
     },
     {
       "id": "missing-dialog",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Dialog",
       "file": "studio/features/missing.tsx"
     },
     {
       "id": "missing-list",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Scroll",
       "file": "studio/features/missing.tsx"
     },
     {
       "id": "missing-refetch-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Download again",
@@ -6878,7 +6878,7 @@
     {
       "id": "missing-relink-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Working…",
@@ -7158,70 +7158,70 @@
     {
       "id": "notify-kind-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/settings.tsx"
     },
     {
       "id": "online",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/online.tsx"
     },
     {
       "id": "online-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/online.tsx"
     },
     {
       "id": "online-contents-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "KindChips",
       "file": "studio/features/online.tsx"
     },
     {
       "id": "online-counts-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/online.tsx"
     },
     {
       "id": "online-description-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/online.tsx"
     },
     {
       "id": "online-details-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/online.tsx"
     },
     {
       "id": "online-download-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/online.tsx"
     },
     {
       "id": "online-grid",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/online.tsx"
     },
     {
       "id": "online-import-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Update to %{version}",
@@ -7232,7 +7232,7 @@
     {
       "id": "online-imported-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "label": {
         "en": "Imported %{version}",
@@ -7243,7 +7243,7 @@
     {
       "id": "online-link-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Copy link",
@@ -7254,21 +7254,21 @@
     {
       "id": "online-loading",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "CardSkeleton",
       "file": "studio/features/online.tsx"
     },
     {
       "id": "online-loading-more",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/online.tsx"
     },
     {
       "id": "online-manage-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Account settings",
@@ -7279,7 +7279,7 @@
     {
       "id": "online-open-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Open project",
@@ -7290,14 +7290,14 @@
     {
       "id": "online-progress-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "LinearProgress",
       "file": "studio/features/online.tsx"
     },
     {
       "id": "online-retry",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Try again",
@@ -7308,7 +7308,7 @@
     {
       "id": "online-stats-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "label": {
         "en": "%{version} · imported %{imports} times · %{projects} projects",
@@ -7319,7 +7319,7 @@
     {
       "id": "online-stop-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Stop download",
@@ -7330,7 +7330,7 @@
     {
       "id": "online-unlisted-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "label": {
         "en": "Off the Hub",
@@ -7379,14 +7379,14 @@
     {
       "id": "org-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/orgs.tsx"
     },
     {
       "id": "org-add-seats",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Add seats for $%{price}",
@@ -7397,21 +7397,21 @@
     {
       "id": "org-billing-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/org-billing.tsx"
     },
     {
       "id": "org-billing-line",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/org-billing.tsx"
     },
     {
       "id": "org-buy",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Buy Team",
@@ -7422,7 +7422,7 @@
     {
       "id": "org-buy-another",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Buy another Team",
@@ -7433,14 +7433,14 @@
     {
       "id": "org-buy-team",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/orgs.tsx"
     },
     {
       "id": "org-cancel",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Cancel renewal",
@@ -7451,7 +7451,7 @@
     {
       "id": "org-change-seats",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Change to %{seats} seats",
@@ -7462,7 +7462,7 @@
     {
       "id": "org-delete",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Delete organization",
@@ -7473,14 +7473,14 @@
     {
       "id": "org-detail-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/orgs.tsx"
     },
     {
       "id": "org-invitation-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "ListRow",
       "label": {
         "en": "Waiting to accept",
@@ -7491,7 +7491,7 @@
     {
       "id": "org-invite",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Invite people",
@@ -7502,7 +7502,7 @@
     {
       "id": "org-leave",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Leave organization",
@@ -7513,7 +7513,7 @@
     {
       "id": "org-member-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "ListRow",
       "label": {
         "en": "Make member",
@@ -7524,21 +7524,21 @@
     {
       "id": "org-members-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "ListCard",
       "file": "studio/features/orgs.tsx"
     },
     {
       "id": "org-pay",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "file": "studio/features/org-billing.tsx"
     },
     {
       "id": "org-portal",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Payment method",
@@ -7549,7 +7549,7 @@
     {
       "id": "org-remove-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Remove",
@@ -7560,7 +7560,7 @@
     {
       "id": "org-renew-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Renew",
@@ -7571,7 +7571,7 @@
     {
       "id": "org-revoke-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Take the invitation back",
@@ -7582,14 +7582,14 @@
     {
       "id": "org-role-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/orgs.tsx"
     },
     {
       "id": "org-seats",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Seats",
@@ -7600,7 +7600,7 @@
     {
       "id": "org-space",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Stat",
       "label": {
         "en": "Cloud space",
@@ -7611,14 +7611,14 @@
     {
       "id": "org-state-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/org-billing.tsx"
     },
     {
       "id": "org-to-billing",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Seats and billing",
@@ -7629,7 +7629,7 @@
     {
       "id": "org-toggle-admin-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Make member",
@@ -7640,7 +7640,7 @@
     {
       "id": "org-who",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "label": {
         "en": "You are %{role} · %{plan}",
@@ -7651,7 +7651,7 @@
     {
       "id": "orgs",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/orgs.tsx"
     },
@@ -7669,35 +7669,35 @@
     {
       "id": "palette",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "Dialog",
       "file": "studio/features/palette.tsx"
     },
     {
       "id": "palette-drill",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/palette-drill.tsx"
     },
     {
       "id": "palette-empty",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/palette-results.tsx"
     },
     {
       "id": "palette-group-*",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/palette-results.tsx"
     },
     {
       "id": "palette-input",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "KeyCap",
       "file": "studio/features/palette.tsx",
       "features": ["search"]
@@ -7705,21 +7705,21 @@
     {
       "id": "palette-input-key",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "KeyCap",
       "file": "studio/features/palette.tsx"
     },
     {
       "id": "palette-keys",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/palette.tsx"
     },
     {
       "id": "palette-kind-*",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "Chip",
       "label": {
         "en": "Elements",
@@ -7730,28 +7730,28 @@
     {
       "id": "palette-kinds",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/palette.tsx"
     },
     {
       "id": "palette-media-*",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/palette.tsx"
     },
     {
       "id": "palette-picture-*",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "Icon",
       "file": "studio/features/palette-results.tsx"
     },
     {
       "id": "palette-quote-*",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Add to chat",
@@ -7762,21 +7762,21 @@
     {
       "id": "palette-results",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "Scroll",
       "file": "studio/features/palette-results.tsx"
     },
     {
       "id": "palette-row-*",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "TileCard",
       "file": "studio/features/palette-results.tsx"
     },
     {
       "id": "palette-touch-hint",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "Text",
       "label": {
         "en": "Tap to preview · Hold for more",
@@ -7787,7 +7787,7 @@
     {
       "id": "palette-view",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/palette.tsx"
     },
@@ -7864,14 +7864,14 @@
     {
       "id": "perf-bar",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/perf-recorder.tsx"
     },
     {
       "id": "perf-bar-again",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Again",
@@ -7882,7 +7882,7 @@
     {
       "id": "perf-bar-close",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Close",
@@ -7893,14 +7893,14 @@
     {
       "id": "perf-bar-ground",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Ground",
       "file": "studio/features/perf-recorder.tsx"
     },
     {
       "id": "perf-bar-result",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "See result",
@@ -7911,7 +7911,7 @@
     {
       "id": "perf-bar-start",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Start recording",
@@ -7922,7 +7922,7 @@
     {
       "id": "perf-bar-stop",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Stop",
@@ -7933,7 +7933,7 @@
     {
       "id": "perf-bar-words",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/perf-recorder.tsx"
     },
@@ -8147,21 +8147,21 @@
     {
       "id": "pick-check-*",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/palette-results.tsx"
     },
     {
       "id": "pick-check-key-*",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "KeyCap",
       "file": "studio/features/palette-results.tsx"
     },
     {
       "id": "pick-confirm",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Insert %{n}",
@@ -8172,14 +8172,14 @@
     {
       "id": "pick-head",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/palette.tsx"
     },
     {
       "id": "pick-tool",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/preview-pick.tsx",
       "features": ["preview-pick"]
@@ -8187,14 +8187,14 @@
     {
       "id": "pick-tray",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/palette.tsx"
     },
     {
       "id": "pick-tray-*",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/palette.tsx"
     },
@@ -8572,21 +8572,21 @@
     {
       "id": "preset-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/setup.tsx"
     },
     {
       "id": "preset-shot-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Image",
       "file": "studio/features/setup.tsx"
     },
     {
       "id": "preview-hand",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/preview-zoom.tsx"
     },
@@ -8599,35 +8599,35 @@
     {
       "id": "preview-safe-area",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Canvas",
       "file": "studio/features/preview-zoom.tsx"
     },
     {
       "id": "preview-view",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/monitor-view.tsx"
     },
     {
       "id": "preview-view-bypass",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/monitor-view.tsx"
     },
     {
       "id": "preview-view-error",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/monitor-view.tsx"
     },
     {
       "id": "preview-view-lost",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "label": {
         "en": "The config no longer has %{view}, so the preview shows its first view.",
@@ -8639,14 +8639,14 @@
     {
       "id": "preview-view-now",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/monitor-view.tsx"
     },
     {
       "id": "preview-view-pick",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Picker",
       "label": {
         "en": "Monitor view",
@@ -8658,7 +8658,7 @@
     {
       "id": "price-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/usage.tsx"
     },
@@ -8709,14 +8709,14 @@
     {
       "id": "project-colour",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/project-colour.tsx"
     },
     {
       "id": "project-colour-choose",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Choose a config folder…",
@@ -8728,7 +8728,7 @@
     {
       "id": "project-colour-delivery",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Picker",
       "label": {
         "en": "Delivery view",
@@ -8740,21 +8740,21 @@
     {
       "id": "project-colour-delivery-note",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/project-colour.tsx"
     },
     {
       "id": "project-colour-error",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/project-colour.tsx"
     },
     {
       "id": "project-colour-mode",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "label": {
         "en": "MOGA built-in",
@@ -8766,7 +8766,7 @@
     {
       "id": "project-colour-path",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Path to the config folder or its .ocio file",
@@ -8778,14 +8778,14 @@
     {
       "id": "project-colour-problem",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/project-colour.tsx"
     },
     {
       "id": "project-colour-reset",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Back to built-in",
@@ -8797,7 +8797,7 @@
     {
       "id": "project-colour-use",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Use",
@@ -8809,7 +8809,7 @@
     {
       "id": "project-colour-working",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Picker",
       "label": {
         "en": "Working colour space",
@@ -8821,7 +8821,7 @@
     {
       "id": "project-menu",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Picker",
       "label": {
         "en": "Project",
@@ -8832,7 +8832,7 @@
     {
       "id": "project-settings",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Dialog",
       "file": "studio/features/project-settings.tsx",
       "features": ["project-settings"]
@@ -8840,7 +8840,7 @@
     {
       "id": "project-settings-about",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "About",
@@ -8851,7 +8851,7 @@
     {
       "id": "project-settings-cancel",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Cancel",
@@ -8862,14 +8862,14 @@
     {
       "id": "project-settings-folder",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/project-settings.tsx"
     },
     {
       "id": "project-settings-name",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Name",
@@ -8881,7 +8881,7 @@
     {
       "id": "project-settings-save",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Save",
@@ -8899,14 +8899,14 @@
     {
       "id": "public-part-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/public-share.tsx"
     },
     {
       "id": "public-share-allow-copy",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Switch",
       "label": {
         "en": "Allow copies",
@@ -8917,7 +8917,7 @@
     {
       "id": "public-share-allow-download",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Switch",
       "label": {
         "en": "Allow downloads",
@@ -8928,14 +8928,14 @@
     {
       "id": "public-share-body",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Scroll",
       "file": "studio/features/public-share.tsx"
     },
     {
       "id": "public-share-copy",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Copy link",
@@ -8946,35 +8946,35 @@
     {
       "id": "public-share-dialog",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Dialog",
       "file": "studio/features/public-share.tsx"
     },
     {
       "id": "public-share-go",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "file": "studio/features/public-share.tsx"
     },
     {
       "id": "public-share-link",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/public-share.tsx"
     },
     {
       "id": "public-share-problem",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/public-share.tsx"
     },
     {
       "id": "public-share-reset",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "New link",
@@ -8985,14 +8985,14 @@
     {
       "id": "public-share-state",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/public-share.tsx"
     },
     {
       "id": "public-share-stop",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Stop sharing",
@@ -9449,7 +9449,7 @@
     {
       "id": "reject-version-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Reject this version",
@@ -9574,7 +9574,7 @@
     {
       "id": "restore-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Restore this version",
@@ -9585,7 +9585,7 @@
     {
       "id": "revert-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Undo this change",
@@ -9733,21 +9733,21 @@
     {
       "id": "scheme-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/setup.tsx"
     },
     {
       "id": "scope-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/assets-filters.tsx"
     },
     {
       "id": "scopes",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "FilterSection",
       "label": {
         "en": "Projects",
@@ -9829,28 +9829,28 @@
     {
       "id": "settings",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Scroll",
       "file": "studio/features/settings.tsx"
     },
     {
       "id": "settings-added-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/providers.tsx"
     },
     {
       "id": "settings-added-models",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/providers.tsx"
     },
     {
       "id": "settings-assign-model",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Picker",
       "label": {
         "en": "Assignment model",
@@ -9861,14 +9861,14 @@
     {
       "id": "settings-assign-thinking",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/orchestration.tsx"
     },
     {
       "id": "settings-camera",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/settings.tsx"
     },
@@ -9904,7 +9904,7 @@
     {
       "id": "settings-check-update",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Checking…",
@@ -9915,7 +9915,7 @@
     {
       "id": "settings-close",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Back to workspace",
@@ -9926,7 +9926,7 @@
     {
       "id": "settings-engine",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Picker",
       "label": {
         "en": "Default agent",
@@ -9938,7 +9938,7 @@
     {
       "id": "settings-engine-preview",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Switch",
       "label": {
         "en": "Preview with the MOGA engine (beta)",
@@ -9949,7 +9949,7 @@
     {
       "id": "settings-folder",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Folder to index",
@@ -9960,7 +9960,7 @@
     {
       "id": "settings-guide",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Start",
@@ -9972,7 +9972,7 @@
     {
       "id": "settings-key",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "KeyField",
       "label": {
         "en": "API key",
@@ -9983,7 +9983,7 @@
     {
       "id": "settings-key-link",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Get a key",
@@ -9994,7 +9994,7 @@
     {
       "id": "settings-key-save",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Checking…",
@@ -10005,14 +10005,14 @@
     {
       "id": "settings-key-status",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/providers.tsx"
     },
     {
       "id": "settings-lang",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Picker",
       "label": {
         "en": "Preview language",
@@ -10024,21 +10024,21 @@
     {
       "id": "settings-launch",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/settings.tsx"
     },
     {
       "id": "settings-memory",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/settings.tsx"
     },
     {
       "id": "settings-model-id",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Model ID",
@@ -10049,28 +10049,28 @@
     {
       "id": "settings-nav",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Scroll",
       "file": "studio/features/settings.tsx"
     },
     {
       "id": "settings-nav-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/settings.tsx"
     },
     {
       "id": "settings-nav-community",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/social.tsx"
     },
     {
       "id": "settings-notify",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Switch",
       "label": {
         "en": "System notifications",
@@ -10082,21 +10082,21 @@
     {
       "id": "settings-notify-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Switch",
       "file": "studio/features/settings.tsx"
     },
     {
       "id": "settings-notify-blocked",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/settings.tsx"
     },
     {
       "id": "settings-notify-test",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Send a test",
@@ -10107,14 +10107,14 @@
     {
       "id": "settings-notify-tested",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/settings.tsx"
     },
     {
       "id": "settings-orchestrator",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Switch",
       "label": {
         "en": "Orchestrator (experimental)",
@@ -10125,14 +10125,14 @@
     {
       "id": "settings-remove-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/providers.tsx"
     },
     {
       "id": "settings-remove-custom",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Remove this address",
@@ -10143,21 +10143,21 @@
     {
       "id": "settings-reply-steps",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/settings.tsx"
     },
     {
       "id": "settings-screen",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/settings.tsx"
     },
     {
       "id": "settings-server",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Server address",
@@ -10168,28 +10168,28 @@
     {
       "id": "settings-tabs",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/settings.tsx"
     },
     {
       "id": "settings-ui-lang",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "LanguagePick",
       "file": "studio/features/settings.tsx"
     },
     {
       "id": "settings-update",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/update.tsx"
     },
     {
       "id": "settings-url",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "API address",
@@ -10200,7 +10200,7 @@
     {
       "id": "settings-zoom",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/settings.tsx",
       "features": ["settings"]
@@ -10208,7 +10208,7 @@
     {
       "id": "settings-zoom-in",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Zoom In",
@@ -10219,7 +10219,7 @@
     {
       "id": "settings-zoom-out",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Zoom Out",
@@ -10230,7 +10230,7 @@
     {
       "id": "settings-zoom-reset",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Actual Size",
@@ -10241,7 +10241,7 @@
     {
       "id": "setup-back",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Back",
@@ -10252,28 +10252,28 @@
     {
       "id": "setup-editor",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/setup.tsx"
     },
     {
       "id": "setup-lang",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "LanguagePick",
       "file": "studio/features/setup.tsx"
     },
     {
       "id": "setup-look",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/setup.tsx"
     },
     {
       "id": "setup-next",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Next",
@@ -10291,28 +10291,28 @@
     {
       "id": "shape-draft",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Canvas",
       "file": "studio/features/shape-tool.tsx"
     },
     {
       "id": "share-copy-body",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Scroll",
       "file": "studio/features/public-share.tsx"
     },
     {
       "id": "share-copy-dialog",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Dialog",
       "file": "studio/features/public-share.tsx"
     },
     {
       "id": "share-copy-go",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Copy",
@@ -10348,14 +10348,14 @@
     {
       "id": "share-view-banner",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/public-share.tsx"
     },
     {
       "id": "share-view-copy",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Copy to my cloud…",
@@ -10366,7 +10366,7 @@
     {
       "id": "share-view-download",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Download project",
@@ -10377,7 +10377,7 @@
     {
       "id": "share-view-refresh",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Show latest",
@@ -10460,7 +10460,7 @@
     {
       "id": "snapshot",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Save now as a version",
@@ -10471,7 +10471,7 @@
     {
       "id": "snapshot-name",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Version name",
@@ -10482,7 +10482,7 @@
     {
       "id": "snapshot-save",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Save",
@@ -10493,14 +10493,14 @@
     {
       "id": "social-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "PlatformIcon",
       "file": "studio/features/social.tsx"
     },
     {
       "id": "social-*-copy",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Copied",
@@ -10511,7 +10511,7 @@
     {
       "id": "social-*-open",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Open",
@@ -10522,21 +10522,21 @@
     {
       "id": "social-links",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "ListCard",
       "file": "studio/features/social.tsx"
     },
     {
       "id": "sort-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/assets-filters.tsx"
     },
     {
       "id": "sorts",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "FilterSection",
       "label": {
         "en": "Sort by",
@@ -10582,7 +10582,7 @@
     {
       "id": "stage-canvas",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/preview-zoom.tsx"
     },
@@ -10596,7 +10596,7 @@
     {
       "id": "stage-mask",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/preview-zoom.tsx"
     },
@@ -10609,14 +10609,14 @@
     {
       "id": "stage-underlay",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Image",
       "file": "studio/features/preview-zoom.tsx"
     },
     {
       "id": "stage-zoomed",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/preview-zoom.tsx"
     },
@@ -10635,35 +10635,35 @@
     {
       "id": "swatch-strip",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/library-cover.tsx"
     },
     {
       "id": "tag-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/assets-filters.tsx"
     },
     {
       "id": "tag-add-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/assets-tags.tsx"
     },
     {
       "id": "tag-own-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/assets-tags.tsx"
     },
     {
       "id": "tags",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "FilterSection",
       "label": {
         "en": "Tags",
@@ -10674,21 +10674,21 @@
     {
       "id": "tags-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/assets-tags.tsx"
     },
     {
       "id": "tags-editor-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/assets-tags.tsx"
     },
     {
       "id": "tags-field-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Add a tag",
@@ -11032,21 +11032,21 @@
     {
       "id": "timeline-group-*-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "file": "studio/features/timeline-group.tsx"
     },
     {
       "id": "timeline-group-bar-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/timeline-group.tsx"
     },
     {
       "id": "timeline-group-fold-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Unfold the group",
@@ -11057,14 +11057,14 @@
     {
       "id": "timeline-group-name-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/timeline-group.tsx"
     },
     {
       "id": "timeline-group-rename-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Rename",
@@ -11075,35 +11075,35 @@
     {
       "id": "timeline-head-group-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/timeline-group.tsx"
     },
     {
       "id": "timeline-row-group-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/timeline-group.tsx"
     },
     {
       "id": "token-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/tokens.tsx"
     },
     {
       "id": "token-clash",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Dialog",
       "file": "studio/features/assets-tokens.tsx"
     },
     {
       "id": "token-clash-cancel",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Cancel",
@@ -11114,7 +11114,7 @@
     {
       "id": "token-clash-copy",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Keep both",
@@ -11125,7 +11125,7 @@
     {
       "id": "token-clash-replace",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Replace",
@@ -11136,7 +11136,7 @@
     {
       "id": "token-delete-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Back to the design system",
@@ -11147,14 +11147,14 @@
     {
       "id": "token-edit-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "ValueEditor",
       "file": "studio/features/tokens.tsx"
     },
     {
       "id": "token-name-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Name",
@@ -11165,14 +11165,14 @@
     {
       "id": "token-open-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/tokens.tsx"
     },
     {
       "id": "token-replace-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Picker",
       "label": {
         "en": "Use instead",
@@ -11183,21 +11183,21 @@
     {
       "id": "tokens",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/tokens.tsx"
     },
     {
       "id": "tokens-kind",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/tokens.tsx"
     },
     {
       "id": "tokens-kit",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Section",
       "label": {
         "en": "Design system",
@@ -11208,7 +11208,7 @@
     {
       "id": "tokens-mine",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Section",
       "label": {
         "en": "This project",
@@ -11219,7 +11219,7 @@
     {
       "id": "tokens-new",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "New",
@@ -11694,7 +11694,7 @@
     {
       "id": "unindex-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Stop indexing %{folder}",
@@ -11705,14 +11705,14 @@
     {
       "id": "usage-bar-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/usage.tsx"
     },
     {
       "id": "usage-by-project",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Card",
       "label": {
         "en": "By project",
@@ -11723,7 +11723,7 @@
     {
       "id": "usage-cache-saved",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Figure",
       "label": {
         "en": "Saved by the cache",
@@ -11734,7 +11734,7 @@
     {
       "id": "usage-cache-share",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Figure",
       "label": {
         "en": "Input from cache",
@@ -11745,14 +11745,14 @@
     {
       "id": "usage-chart",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/usage.tsx"
     },
     {
       "id": "usage-focus",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "label": {
         "en": "%{when} · %{value}",
@@ -11763,28 +11763,28 @@
     {
       "id": "usage-legend",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/usage.tsx"
     },
     {
       "id": "usage-model-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/usage.tsx"
     },
     {
       "id": "usage-models",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/usage.tsx"
     },
     {
       "id": "usage-overview",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Refresh",
@@ -11795,21 +11795,21 @@
     {
       "id": "usage-prices",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/usage.tsx"
     },
     {
       "id": "usage-project-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/usage.tsx"
     },
     {
       "id": "usage-project-all",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Show recent only",
@@ -11820,14 +11820,14 @@
     {
       "id": "usage-project-cost",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/usage.tsx"
     },
     {
       "id": "usage-project-filter",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Filter projects",
@@ -11838,42 +11838,42 @@
     {
       "id": "usage-project-list",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/usage.tsx"
     },
     {
       "id": "usage-project-model-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/usage.tsx"
     },
     {
       "id": "usage-project-row-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/usage.tsx"
     },
     {
       "id": "usage-projects",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/usage.tsx"
     },
     {
       "id": "usage-recent",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/usage.tsx"
     },
     {
       "id": "usage-refresh",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Refresh",
@@ -11884,42 +11884,42 @@
     {
       "id": "usage-spend",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/usage.tsx"
     },
     {
       "id": "usage-spend-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Figure",
       "file": "studio/features/usage.tsx"
     },
     {
       "id": "usage-total",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/usage.tsx"
     },
     {
       "id": "used-in",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "UpMark",
       "file": "studio/features/used-in.tsx"
     },
     {
       "id": "used-in-*-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/used-in.tsx"
     },
     {
       "id": "used-in-list",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Command",
       "label": {
         "en": "Find a composition",
@@ -11930,28 +11930,28 @@
     {
       "id": "version-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Hint",
       "file": "studio/features/history.tsx"
     },
     {
       "id": "version-composition-*-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/history.tsx"
     },
     {
       "id": "version-compositions-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/history.tsx"
     },
     {
       "id": "version-feedback-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/history.tsx"
     },
@@ -11965,7 +11965,7 @@
     {
       "id": "version-row-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/history.tsx"
     },
@@ -12011,14 +12011,14 @@
     {
       "id": "zoom-chip",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/preview-zoom.tsx"
     },
     {
       "id": "zoom-fit",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Whole frame",
@@ -12029,7 +12029,7 @@
     {
       "id": "zoom-in",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Zoom in",
@@ -12040,28 +12040,28 @@
     {
       "id": "zoom-level",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/preview-zoom.tsx"
     },
     {
       "id": "zoom-menu",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/preview-zoom.tsx"
     },
     {
       "id": "zoom-menu-*",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "file": "studio/features/preview-zoom.tsx"
     },
     {
       "id": "zoom-menu-fit",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Whole frame",
@@ -12072,7 +12072,7 @@
     {
       "id": "zoom-out",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "IconButton",
       "label": {
         "en": "Zoom out",

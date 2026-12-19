@@ -177,6 +177,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/keyframe-merge.ts`
   - `core/tsx-tree.ts`
   - `core/node-edits.ts`
+  - `core/effect-presets.ts`
   - `core/presets.ts`
   - `core/tsx-attr.ts`
   - `core/tsx-edits.ts`

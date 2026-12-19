@@ -187,6 +187,7 @@
         "core/keyframe-merge.ts",
         "core/tsx-tree.ts",
         "core/node-edits.ts",
+        "core/effect-presets.ts",
         "core/presets.ts",
         "core/tsx-attr.ts",
         "core/tsx-edits.ts",

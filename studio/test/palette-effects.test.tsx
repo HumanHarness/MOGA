@@ -1,0 +1,65 @@
+// The effects ready to add, in the palette (studio/features/palette-effects.ts): a layer's wand opens the palette on
+// its 效果 chip, typed words find a preset and Enter adds it to that layer, picked; with layers picked, the palette's
+// search finds effects too and Enter adds one to each that takes it, saying in one notice which could not (a picture).
+// Against `moga serve --project <a copy of examples/tobs with engine/fixture/source/layers.tsx as
+// compositions/layers.tsx, a picture `photo` added at its end>` on port 8793:
+// nsh test --target web test/palette-effects.test.tsx. Pictures land in out/studio-nsh/palette-effects-*.png.
+import { expect, open, test } from 'nsh/test';
+
+const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8793';
+const out = (name: string) => `../out/studio-nsh/${name}.png`;
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`add effects from the palette (${colorScheme})`, async () => {
+    const app = await open('./palette-effects-entry.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: {
+        'moga.server': SERVER,
+        'moga.ask-analytics': 'off',
+        'moga.settings': JSON.stringify({ ui: 'zh-CN' }),
+        'moga.launcher': 'off',
+        'moga.tabs': JSON.stringify({ width: 360 }),
+      },
+    });
+    await app.waitFor('id:rail-chat', { timeout: 60000 });
+    await app.keyboard.press('f6');
+    await app.waitFor('id:tsx-phase-ready', { timeout: 20000 });
+    if (app.shows('id:error-notice-close')) await app.press('id:error-notice-close');
+
+    // the wand: the palette on the effects, all of them, for this layer
+    await app.press('id:layer-effect-add-badge');
+    await app.waitFor('id:palette-row-effect:glow-neon', { timeout: 5000 });
+    expect(app.shows('id:palette-row-effect:grade-film')).toBe(true);
+    await app.wait(500);
+    await app.screenshot(out(`palette-effects-wand-${colorScheme}`));
+    await app.type('id:palette-input', '霓虹');
+    await app.waitUntil(() => !app.shows('id:palette-row-effect:blur'), { timeout: 3000 });
+    await app.keyboard.press('enter');
+    // written after Draw, before Output, and picked: the layer's rows open on it
+    await app.waitUntil(() => app.shows('id:tsx-node-glow1') || app.shows('id:tsx-layer-badge-tree'), { timeout: 10000 });
+    if (!app.shows('id:tsx-node-glow1')) await app.press('id:tsx-layer-badge-tree');
+    await app.waitFor('id:tsx-node-glow1', { timeout: 5000 });
+    expect(app.texts().some((t: string) => t.includes('已给 1 个图层加上「霓虹光」'))).toBe(true);
+    await app.wait(400);
+    await app.screenshot(out(`palette-effects-added-${colorScheme}`));
+    await app.keyboard.press('mod+z');
+    await app.waitUntil(() => !app.shows('id:tsx-node-glow1'), { timeout: 5000 });
+
+    // two picked, one a picture: the search finds the effect, Enter adds it where it can and says where it could not
+    await app.keyboard.press('f8');
+    await app.press('id:rail-search');
+    await app.waitFor('id:palette-input', { timeout: 3000 });
+    await app.type('id:palette-input', '暖色');
+    await app.waitFor('id:palette-row-effect:grade-warm', { timeout: 5000 });
+    await app.wait(500);
+    await app.screenshot(out(`palette-effects-search-${colorScheme}`));
+    await app.keyboard.press('enter');
+    await app.waitUntil(() => app.texts().some((t: string) => t.includes('1 个已添加，1 个不支持画面效果：photo')), { timeout: 10000 });
+    await app.wait(300);
+    await app.screenshot(out(`palette-effects-skipped-${colorScheme}`));
+    await app.keyboard.press('mod+z');
+  }, 150000);
