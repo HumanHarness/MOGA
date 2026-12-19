@@ -8,7 +8,8 @@ export type ViewLoad = {
   app: string;
   /** One module of TSX that imports only NSH's. */
   code: string;
-  capabilities: { host: string[]; network?: { hosts: string[] } };
+  /** Never the network: what it fetches goes through MOGA (ops/panel/fetch.ts). */
+  capabilities: { host: string[] };
   dataDir: string;
   memoryMb: number;
   callMs: number;

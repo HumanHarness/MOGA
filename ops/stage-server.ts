@@ -220,8 +220,12 @@ export function createStageHandler(project: Project): RequestListener {
   };
 }
 
+/** On each request an extension's view makes (ops/panel/fetch.ts). */
+export const FROM_EXTENSION = 'x-moga-extension';
+
+/** Serves this computer. Nothing here asks who calls, so what an extension sends is refused: it has its grants. */
 export function listen(handler: RequestListener, port = 0, host = '127.0.0.1'): Promise<Server> {
-  const srv = http.createServer(handler);
+  const srv = http.createServer((req, res) => (FROM_EXTENSION in req.headers ? void res.writeHead(403).end() : handler(req, res)));
   if (!port) return listenFree(srv, host).then(() => srv);
   return new Promise((resolve, reject) => {
     srv.once('error', reject);

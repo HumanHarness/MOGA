@@ -1,7 +1,10 @@
 // A view an extension draws itself (ops/panel/view.ts), as the Studio opens it: the code it is handed, a saved version
 // tried before it is installed, and what its code may ask for. The sandbox itself is studio/test/extension-view.test.tsx.
 import assert from 'node:assert/strict';
+import dns from 'node:dns';
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import type { ViewShown } from '../core/view-rpc.ts';
@@ -9,11 +12,15 @@ import type { Context } from '../ops/context.ts';
 import { openLease } from '../ops/extension-access.ts';
 import { runAsExtension, runOperation, runRpcOperation } from '../ops/operation.ts';
 import { onPanelChanged } from '../ops/panel/live.ts';
+import { isHere, MAX_ANSWER, send } from '../ops/panel/fetch.ts';
 import { closeViews } from '../ops/panel/view.ts';
+import { listenFree } from '../ops/ports.ts';
 import { home } from '../ops/projects.ts';
-import '../ops/registry.ts';
 import { compileTsxSources } from '../ops/tsx-compile.ts';
 import { curveOf, eased, segments, stops } from '../examples/extensions/ease/curves.ts';
+import { registry } from '../ops/registry.ts';
+import { FROM_EXTENSION, listen } from '../ops/stage-server.ts';
+import { createHandler } from '../server/http.ts';
 import { closer, keys, read as readKeys, source as asSource, sway } from '../examples/extensions/handheld/shake.ts';
 import { extension, FILE, manifest, move, project, source } from './extensions-fixture.ts';
 
@@ -48,10 +55,10 @@ const installed = async (ctx: Context) => (await runRpcOperation('extensions', {
 
 beforeEach(() => fs.rmSync(path.join(home(), 'extensions'), { recursive: true, force: true }));
 
-test('the code handed over imports only NSH, and may reach only the sites accepted', async () => {
+test('the code handed over imports only NSH, and has no network of its own', async () => {
   const { ctx, folder, shown } = await opened(['read_tsx'], ['api.example.com']);
   const load = shown.load!;
-  assert.deepEqual(load.capabilities, { host: ['moga'], network: { hosts: ['api.example.com'] } });
+  assert.deepEqual(load.capabilities, { host: ['moga'] });
   assert.deepEqual([...new Set([...load.code.matchAll(/from "([^"]+)"/g)].map((m) => m[1]))], ['nsh']);
   assert.match(load.code, /<Text onPress/, 'its JSX is left for NSH');
   for (const [code, says] of [
@@ -67,8 +74,76 @@ test('the code handed over imports only NSH, and may reach only the sites accept
   }
 });
 
-test('one that asks for no site has no network at all', async () => {
-  assert.deepEqual((await opened(['read_tsx'])).shown.load!.capabilities, { host: ['moga'] });
+test('a view reaches the hosts accepted through MOGA, and not MOGA’s own server, which would run any operation', async (t) => {
+  const seen: { url?: string; method?: string; headers: object; body: string }[] = [];
+  const other = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    seen.push({ url: req.url, method: req.method, headers: req.headers, body });
+    if (req.url === '/away') return void res.writeHead(302, { location: 'http://example.com/' }).end();
+    if (req.url === '/picture') return void res.writeHead(200, { 'content-type': 'image/png' }).end(Buffer.from([137, 80]));
+    if (req.url === '/large') return void res.writeHead(200).end(Buffer.alloc(MAX_ANSWER + 1));
+    if (req.url === '/slow') return;
+    res.writeHead(200, { 'content-type': 'application/json' }).end('{"a":1}');
+  });
+  const port = await listenFree(other);
+  const { ctx, session } = await opened(['read_tsx'], ['127.0.0.1', '*.example.com']);
+  const studio = await listen(createHandler(ctx.project, { registry, ctx }));
+  t.after(() => [other, studio].forEach((s) => (s.closeAllConnections(), s.close())));
+  await event(ctx, session, 1, 'ready');
+  const at = `http://127.0.0.1:${port}`;
+  const ask = async (input: object) =>
+    (await call(ctx, session, 1, 'fetch', input)).value as { status: number; text?: string; base64?: string; headers: object };
+
+  const r = await ask({ url: `${at}/a?b=c`, method: 'POST', body: 'é', headers: { 'x-key': 'k', host: 'elsewhere', 'X-Moga-Extension': '' } });
+  assert.deepEqual([r.status, r.text], [200, '{"a":1}']);
+  assert.deepEqual([seen[0]!.url, seen[0]!.method, seen[0]!.body], ['/a?b=c', 'POST', 'é']);
+  assert.deepEqual(
+    Object.entries(seen[0]!.headers).filter(([k]) => ['x-key', 'host', FROM_EXTENSION].includes(k)),
+    [
+      ['x-key', 'k'],
+      [FROM_EXTENSION, '1'],
+      ['host', `127.0.0.1:${port}`],
+    ],
+    'it may not say it is someone else',
+  );
+  assert.equal((await ask({ url: `${at}/picture` })).base64, 'iVA=');
+  assert.equal((await ask({ url: `${at}/away` })).status, 302, 'a redirect is answered, not followed');
+  await assert.rejects(ask({ url: `${at}/large` }), /larger than 16 MB/);
+
+  const own = `http://127.0.0.1:${(studio.address() as AddressInfo).port}`;
+  const anyone = await fetch(`${own}/api/ops/read_tsx`, { method: 'POST', body: JSON.stringify({ path: FILE }) });
+  assert.equal(anyone.status, 200, 'the server asks nobody who they are');
+  assert.equal((await ask({ url: `${own}/api/ops/read_tsx`, method: 'POST', body: JSON.stringify({ path: FILE }) })).status, 403);
+
+  for (const url of [
+    `http://localhost:${port}/`,
+    'http://example.com/',
+    'http://127.0.0.1.example.org/',
+    'file:///etc/hosts',
+    'http://me:pw@127.0.0.1/',
+    'x',
+    7,
+  ])
+    await assert.rejects(ask({ url }), /may not reach this address/, String(url));
+  assert.equal(seen.length, 4, 'nothing refused was sent');
+
+  const waiting = assert.rejects(ask({ url: `${at}/slow` }));
+  await until(() => seen.length === 5);
+  await runRpcOperation('disable_extension', { id: ID }, ctx);
+  await waiting;
+});
+
+test('a name that leads to this computer is refused, unless it is localhost', async () => {
+  for (const a of ['127.0.0.1', '127.8.8.8', '::1', '::ffff:127.0.0.1', '0.0.0.0', '169.254.169.254', 'fe80::1']) assert.equal(isHere(a), true, a);
+  for (const a of ['93.184.216.34', '192.168.1.4', '2606:2800:220:1::1']) assert.equal(isHere(a), false, a);
+  const real = dns.lookup;
+  (dns as { lookup: unknown }).lookup = (_: string, __: object, done: (e: null, f: object[]) => void) => done(null, [{ address: '127.0.0.1', family: 4 }]);
+  try {
+    await assert.rejects(send(['api.example.com'], { url: 'http://api.example.com/' }, new AbortController().signal), /another name of this computer/);
+  } finally {
+    dns.lookup = real;
+  }
 });
 
 test('its code asks nothing before it shows, then what was accepted, in the compositions only, each with its undo', async () => {
