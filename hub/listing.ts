@@ -18,8 +18,7 @@ const bundleOf = (r: Row) => {
     return { contents, compositions: m.compositions ?? [] };
   }
   // a layer package (kind source): how many layers it brings, each its own item under kind layer (items.ts)
-  if (r.kind === 'source' && r.manifest)
-    return { contents: { layer: (JSON.parse(String(r.manifest)) as { components?: string[] }).components?.length ?? 0 } };
+  if (r.kind === 'source' && r.manifest) return { contents: { layer: (JSON.parse(String(r.manifest)) as { components?: string[] }).components?.length ?? 0 } };
   if ((r.kind !== 'bundle' && r.kind !== 'media') || !r.manifest) return {};
   const m = JSON.parse(String(r.manifest)) as { folder?: string; items?: { kind: string; media?: { type?: string } }[] };
   const contents: Record<string, number> = {};
