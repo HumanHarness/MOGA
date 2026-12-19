@@ -18,6 +18,9 @@ use crate::memory::{Charge, Class, Ledger};
 
 use super::{Backend, Decoder, Error, Frames, Picture, Timing, err};
 
+/// Sequential range of the native readers, in source frames ([`Reader::live`]).
+const FORWARD: usize = 48;
+
 /// Catch-ups a reader remembers the time of ([`Reader::catch_up_lead`]).
 const CATCH_UPS: usize = 8;
 
@@ -732,6 +735,30 @@ impl Reader {
             self.live = Some((index, *i));
             self.shown(*i);
             self.let_go(*i);
+            // the decoder reads on from here, not from where a run elsewhere in the clip ended: a play going round
+            // to a clip's opening kept from the round before asked on from the clip's end, and the clip stayed on
+            // its opening (about 20 s on 16 tracks of 4K, BEAR-PC). A run this entry started (a late first frame,
+            // sent on to the clock) is kept.
+            if self.forward <= *i || self.forward > *i + FORWARD {
+                self.forward = *i + 1;
+            }
+            // and what that run left held far on is not read on to: it would hold its room until the clock got there
+            let far: Vec<usize> = self
+                .ready
+                .range(*i + FORWARD + 1..)
+                .map(|(&f, _)| f)
+                .filter(|f| !self.pinned.contains(f) && !self.opening.contains(f))
+                .collect();
+            if !far.is_empty() {
+                let mut q = self.wanted.queue.lock().unwrap();
+                for f in &far {
+                    q.taken.remove(f);
+                }
+                drop(q);
+                for f in far {
+                    self.ready.remove(&f);
+                }
+            }
             return Ok(ready);
         }
         if let Some(e) = self.failed.remove(&first) {
@@ -754,7 +781,6 @@ impl Reader {
         held: &(usize, Arc<Picture>),
         depth: usize,
     ) -> (usize, Arc<Picture>) {
-        const FORWARD: usize = 48; // sequential range of the native readers, in source frames
         self.drain();
         let (due, mut first) = self.live.unwrap_or((held.0, held.0));
         let jumped = index < due || index > due + FORWARD;

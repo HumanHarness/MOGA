@@ -7,7 +7,7 @@ import type { TsxEl } from '../../core/tsx-tree.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import { videoPath } from '../media-ids.ts';
 import type { Project } from '../project.ts';
-import { tsxFiles } from './tsx-read.ts';
+import { tsxFiles } from '../tsx-files.ts';
 import { parseTsx } from '../tsx-parse.ts';
 
 // These are direct uses. A nested composition owns its own elements, however many times it is placed.

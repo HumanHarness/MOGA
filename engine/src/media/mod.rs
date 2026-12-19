@@ -45,6 +45,7 @@ mod craft;
     not(target_os = "android")
 ))]
 pub mod ffmpeg;
+mod inputs;
 #[cfg(all(
     feature = "libav",
     not(target_arch = "wasm32"),
@@ -945,7 +946,8 @@ fn path_in(root: &Path, src: &str) -> PathBuf {
 struct ProjectColours {
     /// when the table was written, as read; None when there is none
     modified: Option<std::time::SystemTime>,
-    by_path: HashMap<PathBuf, crate::colour::Source>,
+    /// a colour interpretation's id, or `ocio:` and a space of the project's config ([`inputs::Inputs::resolve`])
+    by_path: HashMap<PathBuf, String>,
 }
 
 impl ProjectColours {
@@ -961,20 +963,22 @@ impl ProjectColours {
                 .map_err(|e| eprintln!("moga-gpu: {}: {e}", file.display()))
         });
         if let Some(Ok(table)) = table {
-            for (id, e) in table {
-                let Some(colour) = e.colour.as_deref() else {
-                    continue;
-                };
-                match crate::colour::Source::interpret(colour) {
-                    Some(c) => {
-                        by_path.insert(path_in(root, &e.path), c);
-                    }
-                    None => eprintln!("moga-gpu: media {id}: no colour interpretation {colour}"),
+            for (_, e) in table {
+                if let Some(colour) = e.colour {
+                    by_path.insert(path_in(root, &e.path), colour);
                 }
             }
         }
         Self { modified, by_path }
     }
+}
+
+/// What a host said a file was recorded in.
+#[derive(Clone, Debug, PartialEq)]
+enum Said {
+    Source(crate::colour::Source),
+    /// a colour interpretation's id, or `ocio:` and a config's space, resolved through [`inputs::Inputs`]
+    Id(String),
 }
 
 /// The pictures and clips a project's frames draw, opened once and kept, with a backend to decode them.
@@ -991,8 +995,10 @@ pub struct Media {
     requested: HashMap<Stream, (u64, crate::clock::Instant)>,
     retiring: Vec<std::thread::JoinHandle<()>>,
     pictures: HashMap<String, Result<Arc<Picture>, Error>>,
-    /// colour interpretations the host said ([`Media::interpret`]), by the file's path
-    interpretations: HashMap<PathBuf, crate::colour::Source>,
+    /// colour interpretations the host said ([`Media::interpret`], [`Media::interpret_id`]), by the file's path
+    interpretations: HashMap<PathBuf, Said>,
+    /// the project's colour configuration, for files read in one of its spaces
+    inputs: inputs::Inputs,
     /// The reference preview alone may bypass the project interpretation while a press lasts.
     original: Option<PathBuf>,
     /// the project's own, from its media table ([`ProjectColours`]); None until first read
@@ -1066,6 +1072,7 @@ impl Media {
             frame: 0,
             pictures: HashMap::new(),
             interpretations: HashMap::new(),
+            inputs: inputs::Inputs::default(),
             original: None,
             project_colours: None,
             given: HashMap::new(),
@@ -1138,8 +1145,19 @@ impl Media {
     /// by its tags again: its clips and picture open again with it, and frames the host decodes take it. The host says
     /// it for each file the project interprets, by any src that names the file (`media/x.mov`, `/media/x.mov`).
     pub fn interpret(&mut self, src: &str, colour: Option<crate::colour::Source>) {
+        self.said(src, colour.map(Said::Source));
+    }
+
+    /// [`Media::interpret`] by what the project writes (`library/media.json` `colour`): a colour interpretation's
+    /// id, or `ocio:` and a space of the project's colour configuration ([`Media::set_colour_config`]). An id that
+    /// names nothing draws the file by its tags.
+    pub fn interpret_id(&mut self, src: &str, id: Option<&str>) {
+        self.said(src, id.map(|i| Said::Id(i.to_owned())));
+    }
+
+    fn said(&mut self, src: &str, colour: Option<Said>) {
         let path = self.path(src);
-        let before = match colour {
+        let before = match colour.clone() {
             Some(c) => self.interpretations.insert(path.clone(), c),
             None => self.interpretations.remove(&path),
         };
@@ -1147,6 +1165,40 @@ impl Media {
             return;
         }
         self.forget_source(path);
+    }
+
+    /// The colour configuration files are read through when they name one of its spaces (`ocio:<space>`), with the
+    /// working space its conversions end in; None for MOGA's built-in colour management. For an engine that reads no
+    /// files (the web's): a native one reads the config its project's moga.json names. Every picture and clip is
+    /// opened again.
+    pub fn set_colour_config(&mut self, config: Option<(moga_format::ocio::Config, String)>) {
+        self.inputs.set(config);
+        self.forget_all();
+    }
+
+    /// What a layer said to be recorded in `id` (its `logPreset`) is drawn from, resolved as a file's own is.
+    pub(crate) fn resolve_colour(&mut self, id: &str) -> Option<crate::colour::Source> {
+        self.read_project_colours(false);
+        self.inputs.resolve(id)
+    }
+
+    /// The config's conversion from the working space into `space` (without `ocio:`), for a layer's colour space
+    /// transform ([`inputs::Inputs::target`]).
+    pub(crate) fn cst_target(&mut self, space: &str) -> Option<Arc<moga_format::ocio::Program>> {
+        self.read_project_colours(false);
+        self.inputs.target(space)
+    }
+
+    /// The config's input a picture's [`crate::colour::InputRef::program`] names.
+    pub(crate) fn input(&self, program: u64) -> Option<&Arc<moga_format::ocio::Input>> {
+        self.inputs.get(program)
+    }
+
+    fn forget_all(&mut self) {
+        self.clips.clear();
+        self.opening.clear();
+        self.pictures.clear();
+        self.given.clear();
     }
 
     pub(crate) fn preview_original(&mut self, src: &str, held: bool) {
@@ -1174,7 +1226,7 @@ impl Media {
     }
 
     /// `picture` in `src`'s colour interpretation, if it has one.
-    fn interpreted(&self, src: &str, mut picture: Picture) -> Picture {
+    fn interpreted(&mut self, src: &str, mut picture: Picture) -> Picture {
         if let Some(c) = self.colour_of(src) {
             picture.tags = Some(picture.colour);
             picture.colour = c;
@@ -1184,15 +1236,17 @@ impl Media {
 
     /// `src`'s colour interpretation: the one the host said ([`Media::interpret`]), else the project's
     /// ([`ProjectColours`]).
-    fn colour_of(&self, src: &str) -> Option<crate::colour::Source> {
+    fn colour_of(&mut self, src: &str) -> Option<crate::colour::Source> {
         let path = self.path(src);
         if self.original.as_ref() == Some(&path) {
             return None;
         }
-        self.interpretations.get(&path).copied().or_else(|| {
-            let colours = self.project_colours.as_ref()?;
-            colours.by_path.get(&path).copied()
-        })
+        let id = match self.interpretations.get(&path) {
+            Some(Said::Source(c)) => return Some(*c),
+            Some(Said::Id(id)) => id.clone(),
+            None => self.project_colours.as_ref()?.by_path.get(&path)?.clone(),
+        };
+        self.inputs.resolve(&id)
     }
 
     /// [`Media::colour_of`], with the project's media table read if it has not been yet.
@@ -1207,6 +1261,11 @@ impl Media {
     fn read_project_colours(&mut self, again: bool) {
         if self.backend.fed() || (self.project_colours.is_some() && !again) {
             return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.inputs.read(&self.root.clone()) && self.project_colours.is_some() {
+            // the config changed: every file naming one of its spaces reads again
+            self.forget_all();
         }
         let file = self.root.join("library").join("media.json");
         let modified = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
@@ -1512,7 +1571,7 @@ impl Media {
     fn stream_colour(&mut self, key: &Stream) -> Option<crate::colour::Source> {
         match key.reading.as_deref() {
             None => self.colour_for(&key.src),
-            Some(id) => crate::colour::Source::interpret(id),
+            Some(id) => self.inputs.resolve(id),
         }
     }
 
@@ -2986,6 +3045,37 @@ mod tests {
         // and plays on from there
         m.next_frame();
         assert!(shown(&mut m, 201, 30.0) >= 200);
+    }
+
+    /// A play going round to the start finds the clip's opening cued and shows it, then plays on from there: the
+    /// reader asks for the frames after the opening, not for those after where the last round ended.
+    #[test]
+    fn a_clip_played_round_to_its_start_plays_on_past_its_opening() {
+        let (mut m, _) = counted(400, 2, Pace::Live);
+        m.set_real_time(true);
+        let reach = |m: &mut Media, k: i64| {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while m.still("c.mp4", k, 30.0).ok().map(|p| p.pixels[0]) != Some((k % 256) as u8) {
+                assert!(std::time::Instant::now() < until, "never reached {k}");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                m.next_frame();
+            }
+        };
+        // cued as a player cues its playhead: the opening is kept for the next round
+        m.preroll("c.mp4", 0, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        m.preroll("c.mp4", 0, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        for k in (0..20).chain(370..400) {
+            m.next_frame();
+            reach(&mut m, k);
+        }
+        // the round's end: the play starts again
+        m.restart();
+        for k in 0..30 {
+            m.next_frame();
+            reach(&mut m, k);
+        }
     }
 
     #[test]

@@ -3,6 +3,7 @@
 // like an asset, as one track of pixels: a person marks a stretch of it, and a part of its frame, as good or bad, and
 // that mark lands in the library next to the marks on compositions, so an agent can ask "what here is worth copying,
 // from when to when, and where on screen".
+import { lookOf } from './input-look.ts';
 import type { Media, MediaKind, Reference } from '../core/library.ts';
 export type { MediaKind, Reference } from '../core/library.ts';
 import { addedToClip, onClipGone, usedClip } from './footage-cache.ts';
@@ -129,14 +130,14 @@ export async function readReferences(dir: string, linked: string[] = []): Promis
 }
 
 /** One frame of a reference as a PNG: the whole frame with the region boxed, or (crop) only the region. */
-export function referenceFrame(dir: string, ref: string, t: number, out: string, o: { region?: Region; crop?: boolean } = {}) {
+export async function referenceFrame(dir: string, ref: string, t: number, out: string, o: { region?: Region; crop?: boolean } = {}) {
   const f = referenceFile(dir, ref);
   const r = o.region;
   const crop = r && o.crop ? `crop=${Math.round(r.w)}:${Math.round(r.h)}:${Math.round(r.x)}:${Math.round(r.y)}` : 'null';
   const box = r && !o.crop ? `drawbox=x=${Math.round(r.x)}:y=${Math.round(r.y)}:w=${Math.round(r.w)}:h=${Math.round(r.h)}:color=0x6750A4@0.9:t=6` : '';
   // footage recorded in camera Log drawn as the engine draws it, the box drawn on after in its own colour
-  const colour = colourAt(dir, ref);
-  const vf = [colour ? logLook(f, colour, crop) : crop, ...(box ? [box] : [])].join(',');
+  const look = await lookOf(dir, colourAt(dir, ref));
+  const vf = [look ? logLook(f, look, crop) : crop, ...(box ? [box] : [])].join(',');
   fs.mkdirSync(path.dirname(out), { recursive: true });
   const p = spawnSync(ffmpeg(), ['-v', 'error', '-y', '-ss', String(Math.max(0, t)), '-i', f, '-frames:v', '1', '-vf', vf, out]);
   if (p.status || !fs.existsSync(out)) throw new Error('ffmpeg: ' + p.stderr.toString().trim());

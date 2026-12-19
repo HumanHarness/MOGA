@@ -27,6 +27,7 @@ import { countPlanes, emptyCounts, SAMPLE_FRAMES, type CodeCounts } from '../../
 import { footageFps } from '../../core/rate.ts';
 import { ycbcr } from '../../runtime/engine-media.ts';
 import type { MediaProbe, StillOptions } from '../../ops/media-read.ts';
+import type { Look } from '../../ops/input-look.ts';
 
 export type { MediaProbe, StillOptions };
 
@@ -190,14 +191,15 @@ export async function frameShown(sample: VideoSample, bt601: boolean): Promise<S
 }
 
 /** The frame a video shows at t (its first at 0, its last past its end). */
-async function frameAt(v: InputVideoTrack, t: number, table?: Cube): Promise<Shown> {
+async function frameAt(v: InputVideoTrack, t: number, table?: Cube, camera = true): Promise<Shown> {
   const first = await v.getFirstTimestamp();
   const end = await v.computeDuration();
   const at = Math.min(Math.max(first, t), Math.max(first, end - 1e-3));
   const sample = await new VideoSampleSink(v).getSample(at);
   if (!sample) throw new Error(`no frame at ${t}s`);
   try {
-    if (table) {
+    // a camera's codes from the decoder's own planes; anything else as the browser decodes it, the look laid on after
+    if (table && camera) {
       const f = sample.toVideoFrame();
       try {
         const converted = await cameraFrame(f, await v.getColorSpace(), table);
@@ -238,9 +240,9 @@ function paintLook(g: OffscreenCanvasRenderingContext2D, x: number, w: number, h
 export async function stillOf(input: { file: string } | { bytes: Uint8Array }, o: StillOptions): Promise<Uint8Array> {
   const file = 'file' in input ? input.file : undefined;
   const v = file && !PICTURE.test(file) ? await inputOf(file).getPrimaryVideoTrack() : null;
-  const table = o.colour ? await cameraLook(o.colour) : undefined;
+  const table = o.look ? await cameraLook(o.look) : undefined;
   const src = v
-    ? await frameAt(v, o.at ?? 0, table)
+    ? await frameAt(v, o.at ?? 0, table, o.look?.camera)
     : pictureShown(
         await createImageBitmap(new Blob([(file ? fs.readFileSync(file) : (input as { bytes: Uint8Array }).bytes) as Uint8Array<ArrayBuffer>]), {
           colorSpaceConversion: table ? 'none' : 'default',
@@ -261,17 +263,17 @@ export async function stillOf(input: { file: string } | { bytes: Uint8Array }, o
 
 /** A video's `frames` frames side by side, each `width` wide, one from each equal stretch of it: a JPEG. Each is the
  * frame shown just before the middle of its stretch, the one ffmpeg's fps filter picks for it. */
-export async function stripOf(file: string, o: { frames: number; width: number; duration: number; colour?: string }): Promise<Uint8Array> {
+export async function stripOf(file: string, o: { frames: number; width: number; duration: number; look?: Look }): Promise<Uint8Array> {
   const v = await inputOf(file).getPrimaryVideoTrack();
   if (!v) throw new Error(`${path.basename(file)} has no video`);
   const d = o.duration > 0 ? o.duration : 1;
   const h = even((v.displayHeight * o.width) / v.displayWidth);
-  const table = o.colour ? await cameraLook(o.colour) : undefined;
+  const table = o.look ? await cameraLook(o.look) : undefined;
   const strip = new OffscreenCanvas(o.width * o.frames, h);
   const g = strip.getContext('2d')!;
   g.imageSmoothingQuality = 'high';
   for (let k = 0; k < o.frames; k++) {
-    const f = await frameAt(v, ((k + 0.5) * d) / o.frames - 1e-3, table);
+    const f = await frameAt(v, ((k + 0.5) * d) / o.frames - 1e-3, table, o.look?.camera);
     f.draw(g, k * o.width, 0, o.width, h);
     f.close();
   }

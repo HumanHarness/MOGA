@@ -3,7 +3,7 @@ import { mediaColour, showingOriginal } from './media-colour';
 import { proxyFeedback } from './proxy-demand';
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import type { PreviewFrame } from '../../runtime/protocol.ts';
-import { base, inAppStage, WEB, type Region } from '../api';
+import { base, inAppStage, rpc, WEB, type Region } from '../api';
 import { answerAsk, handsDoc, referenceFiles, stageDocument } from './stage-asks';
 import { activeTab, asset, composition, lang, reference, mode, playhead, playing, timeline, duration, tell, tellError } from '../store';
 import { directElements, layerSpan, openGroup } from './layer-focus';
@@ -615,16 +615,17 @@ export function load() {
   const server = base();
   if (reference()) {
     const ref = reference();
-    const colour = mediaColour(ref)?.id;
+    const colour = mediaColour(ref);
     if (!handsDoc()) return send({ type: 'load', reference: ref, seq });
-    // the stage's frame cannot fetch on the web: the app hands it the video as a file, read from storage as it plays
-    return void referenceFiles(server, ref, own.handed)
-      .then((files) =>
+    // the stage's frame cannot fetch on the web: the app hands it the video as a file, read from storage as it plays,
+    // and a colour configuration's look as its table (a built-in interpretation's it finds by its id)
+    return void Promise.all([referenceFiles(server, ref, own.handed), colour?.config ? rpc('media_look', { media: ref }, w) : colour?.id])
+      .then(([files, look]) =>
         w.run(() => {
           if (seq !== own.loadSeq) return;
           handFiles(files);
           mark(seq, 'document');
-          send({ type: 'load', reference: ref, seq, colour });
+          send({ type: 'load', reference: ref, seq, colour: look ?? undefined });
         }),
       )
       .catch((e: Error) => w.run(() => fail(seq, 'document', String(e?.message ?? e))));
