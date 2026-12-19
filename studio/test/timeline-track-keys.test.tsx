@@ -126,3 +126,38 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('mod+z');
     await app.waitUntil(() => !app.shows('id:timeline-key-titles/card/card-glow-opacity-0'), { timeout: 5000 });
   }, 180000);
+
+// As in After Effects, a keyframe drags to before its clip starts: it stays there, drawn faded, and still shapes the
+// value the clip shows. A wide window, so the pick toolbar, floated where the clip's chip was pressed, clears its keys.
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`a clip's keyframe drags to before it starts (${colorScheme})`, async () => {
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 2400,
+      height: 1200,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.server': SERVER, 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    });
+    await app.waitFor('id:rail-chat', { timeout: 60000 });
+    await app.keyboard.press('mod+k');
+    await app.type('id:palette-input', 'tracks');
+    await app.waitFor('id:palette-row-composition:tracks', { timeout: 5000 });
+    await app.press('id:palette-row-composition:tracks');
+    await app.press('id:rail-timeline');
+    await app.waitFor('id:timeline-clip-keys-titles/title', { timeout: 10000 });
+    if (app.shows('id:error-notice-close')) await app.press('id:error-notice-close');
+    await app.press('id:timeline-clip-keys-titles/title');
+    await app.waitFor('id:timeline-key-titles/title-opacity-1', { timeout: 10000 });
+    const k0 = app.layout('id:timeline-key-titles/title-opacity-0')!;
+    const k1 = app.layout('id:timeline-key-titles/title-opacity-1')!;
+    const clip = app.layout('id:timeline-clip-titles/title')!;
+    await app.drag('id:timeline-key-titles/title-opacity-0', { x: -(k1.x - k0.x) });
+    await app.waitUntil(() => app.layout('id:timeline-key-titles/title-opacity-0')!.x + k0.width / 2 < clip.x - 4, { timeout: 10000 });
+    // let go of it: drawn faded out there
+    await app.press('id:pick-close');
+    await app.wait(600);
+    await app.screenshot(out(`timeline-track-keys-outside-${colorScheme}`));
+    await app.keyboard.press('mod+z');
+    await app.waitUntil(() => Math.abs(app.layout('id:timeline-key-titles/title-opacity-0')!.x - k0.x) < 2, { timeout: 10000 });
+  });
