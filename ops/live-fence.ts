@@ -36,27 +36,26 @@ export class Fences {
    * person's edits to them since the run started), and the conversation says so; the person's own edits stay and sync
    * as usual. In the copy's turn, under its lock. */
   set(ask: Ask, why: LeaseWhy, landed: Landed[], run: Run): Promise<void> {
+    // the turn's work settles this promise either way: a fence that throws rejects it, never leaves its caller waiting
+    return new Promise<void>((resolve, reject) => this.copy.queue(() => this.fence(ask, why, landed, run).then(resolve, reject)));
+  }
+  private async fence(ask: Ask, why: LeaseWhy, landed: Landed[], run: Run): Promise<void> {
     const c = this.copy;
-    return new Promise<void>((resolve) =>
-      c.queue(async () => {
-        const out = await c.lock(() => {
-          const shadow = c.shadow();
-          if (!shadow) return null;
-          const dirty = c.changed();
-          const changed = [...dirty];
-          const theirs = c.theirs?.(run, changed) ?? new Set<string>();
-          const local = c.read(changed);
-          const aside = changed.filter((f) => !theirs.has(f) && !same(shadow[f], local[f]));
-          const kept = setAside(this.dir, ask, shadow, local, theirs, c.persons?.(run, aside));
-          c.write(kept.files, kept.back);
-          for (const f of kept.files) dirty.delete(f);
-          return { ...kept, chat: noteFenced(this.dir, ask, why, landed, { dir: kept.dir, files: kept.files, person: kept.person }) };
-        });
-        if (out?.files.length) this.aside.push({ ask: ask.id, chat: ask.chat, files: out.files, dir: out.dir });
-        if (out) c.wrote(out.chat, out.files);
-        resolve();
-      }),
-    );
+    const out = await c.lock(() => {
+      const shadow = c.shadow();
+      if (!shadow) return null;
+      const dirty = c.changed();
+      const changed = [...dirty];
+      const theirs = c.theirs?.(run, changed) ?? new Set<string>();
+      const local = c.read(changed);
+      const aside = changed.filter((f) => !theirs.has(f) && !same(shadow[f], local[f]));
+      const kept = setAside(this.dir, ask, shadow, local, theirs, c.persons?.(run, aside));
+      c.write(kept.files, kept.back);
+      for (const f of kept.files) dirty.delete(f);
+      return { ...kept, chat: noteFenced(this.dir, ask, why, landed, { dir: kept.dir, files: kept.files, person: kept.person }) };
+    });
+    if (out?.files.length) this.aside.push({ ask: ask.id, chat: ask.chat, files: out.files, dir: out.dir });
+    if (out) c.wrote(out.chat, out.files);
   }
 }
 
@@ -79,7 +78,8 @@ export function setAside(
     ask,
     Object.keys(local).filter((f) => !theirs.has(f) && !same(shadow[f], local[f])),
   );
-  const person = kept.files.filter((f) => persons.whole.has(f));
+  // a version whose object the history no longer has (pruned, or never copied here) is kept aside without it
+  const person = kept.files.filter((f) => persons.whole.has(f) && fs.existsSync(persons.whole.get(f)!));
   for (const f of person) {
     const to = path.join(dir, kept.dir, 'person', f);
     fs.mkdirSync(path.dirname(to), { recursive: true });

@@ -203,6 +203,58 @@ test("a whole value the person set over the run's edit is kept aside, not writte
   }
 });
 
+// A person's version kept aside whose object is gone from the history (pruned, never copied) leaves the file kept aside
+// with no person's copy, and a fence that fails anyway still settles: the run's turn of work never waits forever.
+test("a fenced run whose person's version is missing is still set aside, and setting it aside always settles", async () => {
+  const { Fences, setAside } = await import('../ops/live-fence.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-fence-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'TASTE.md'), 'base\nrun\nperson\n');
+    const ask = { id: 'ask-m', chat: 'cm', home: { id: 'mac', name: 'Mac' }, input: { text: 'x' }, at: new Date().toISOString() } as Parameters<
+      typeof setAside
+    >[1];
+    const room = { 'TASTE.md': 'base\n' };
+    const local = { 'TASTE.md': 'base\nrun\nperson\n' };
+    const missing = { edits: new Map(), whole: new Map([['TASTE.md', path.join(dir, 'no-such-object')]]) };
+    const kept = setAside(dir, ask, room, local, new Set(), missing);
+    assert.deepEqual(kept.files, ['TASTE.md']);
+    assert.deepEqual(kept.person, [], 'no person copy for a missing object');
+    assert.equal(kept.back['TASTE.md'], 'base\n');
+
+    let chain = Promise.resolve();
+    const copy = (over: Partial<ConstructorParameters<typeof Fences>[1]> = {}): ConstructorParameters<typeof Fences>[1] => ({
+      queue: (fn) => void (chain = chain.then(fn).catch(() => {})),
+      lock: async (fn) => fn(),
+      changed: () => new Set(['TASTE.md']),
+      shadow: () => room,
+      read: () => local,
+      write: () => {},
+      wrote: () => {},
+      persons: () => missing,
+      ...over,
+    });
+    const within = <T>(p: Promise<T>) => Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error('Fences.set never settled')), 2000))]);
+    const run = { chat: 'cm', message: 'ask-m', since: new Date().toISOString() };
+    const fences = new Fences(dir, copy());
+    await within(fences.set(ask, 'stale', [], run));
+    assert.deepEqual(
+      fences.aside.map((a) => a.files),
+      [['TASTE.md']],
+    );
+    const failing = new Fences(
+      dir,
+      copy({
+        read: () => {
+          throw new Error('disk gone');
+        },
+      }),
+    );
+    await assert.rejects(within(failing.set(ask, 'stale', [], run)), /disk gone/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // The ask's gate is its own turn's: a turn of the person's in the same chat on the home (while the ask waits behind
 // it, or after the ask's turn ended but before its end reached the room, as when the home is offline) is never checked
 // against the ask's lease, so it neither waits for the room nor is stopped.

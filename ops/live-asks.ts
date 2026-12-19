@@ -7,6 +7,7 @@
 // taken over) stops the turn; what the turn still wrote is kept aside here, not sent, and the conversation says so.
 // A room from before leases (its asks say no state) runs them as before, and the status says so.
 import crypto from 'node:crypto';
+import { logError } from '../core/log.ts';
 import type { Applied, Ask, AskState, Device, FromRoom, Landed, Lease, LeaseWhy, ToRoom } from '../core/sync-patch.ts';
 import type { LiveSyncOptions, Run } from './live-options.ts';
 
@@ -426,7 +427,8 @@ export class LiveAsks {
       }
       if (r.lost) {
         const { ask, lost, landed } = r;
-        void this.link.fence(ask, lost, landed, runOf(r));
+        // a fence that failed (a file it could not read or copy) is logged; what it had not set aside stays on disk
+        this.link.fence(ask, lost, landed, runOf(r)).catch((e) => logError('sync.fence', e));
       } else this.link.send({ t: 'done', id: r.ask.id, ...(r.epoch !== undefined ? { epoch: r.epoch } : {}) });
     }
     if (this.taking) return;
