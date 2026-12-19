@@ -849,9 +849,11 @@ with the track's own fields: visible (`off`), solo, lock, sound (`muted`, every 
 and **sync** (link / unlink: whether ripples and inserts move it). A drag down a column sets every track it passes in one
 `set_track`. All five show by default on a track composition, always in view as Resolve and Premiere keep them (a layer
 composition shows visible and sound by default); each kind of composition keeps its own column picks on the device.
-A track tall enough for a second line (the large size) shows its **fader** there: a slider in decibels from silent to
-+6 dB with its reading, pressed to go back to 0 dB, written when let go as `set_track { volume }`, a gain from 0 to 2
-that every sound on the track is multiplied by after its own volume, keyed or still (`<Track volume>`, TSX only). Its right-click menu adds a track above or below it, moves it up or down (what is on it goes with it), and
+A track tall enough for a second line (the large size) shows its **volume** there: a number in decibels from silent
+(−∞) to +6 dB, dragged across or typed in, with a button back to 0 dB while it is set elsewhere, written when let go as `set_track { volume }`, a gain from 0 to 2
+that every sound on the track is multiplied by after its own volume, keyed or still (`<Track volume>`, TSX only), so the export hears it too. It is a number and not a fader, and that line
+holds no speaker: the mute is the switch above it, and the place a fader would take is kept for a level meter showing
+what the track plays (a later issue), as Resolve's mixer and Fairlight show beside their faders. Its right-click menu adds a track above or below it, moves it up or down (what is on it goes with it), and
 deletes it: at once when empty, after asking (saying how many clips go with it) when not; a locked track and the last
 track cannot be deleted.
 

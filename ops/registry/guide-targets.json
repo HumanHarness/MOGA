@@ -597,11 +597,11 @@
       "panel": "timeline",
       "en": {
         "title": "Layers and tracks",
-        "what": "Search the layers, rename them, add one; set a tall track's volume with its fader."
+        "what": "Search the layers, rename them, add one; set a tall track's volume in decibels, dragged or typed."
       },
       "zh": {
         "title": "图层和轨道",
-        "what": "搜索图层、重命名、新建；在调高的轨道上用推子调整条轨道的音量。"
+        "what": "搜索图层、重命名、新建；在调高的轨道上拖动或输入分贝数，调整整条轨道的音量。"
       },
       "controls": ["timeline-search", "timeline-name-*", "timeline-rename-*", "timeline-add", "timeline-volume-*"]
     },
@@ -16229,7 +16229,7 @@
     {
       "id": "timeline-volume-*",
       "panel": "timeline",
-      "kind": "Slider",
+      "kind": "NumberField",
       "label": {
         "en": "Track volume",
         "zh": "轨道音量"
