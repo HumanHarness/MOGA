@@ -292,7 +292,7 @@ never make one.
 <a id="layer-cache"></a>
 **Parts of a frame that do not change (#2228).** The frame cache keeps whole frames, so the first play of a
 frame paid for every element in it, and one moving dot made the rest of the frame drawn again each frame. A
-top-level element that reads no time (a *steady element*, `Node::steady`) is now sampled once per document and
+top-level element that reads no time (a _steady element_, `Node::steady`) is now sampled once per document and
 view (`format::steady`, keyed by its own definition, the composition's size, rate and look and the faces the
 painter has loaded) and handed to the painter as one `Item::Steady`. The renderer draws it into a layer of its
 own and keeps that texture (`layer_cache::Layers`), keyed by the steady key, its matrix, the view's size and

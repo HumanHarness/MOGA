@@ -85,7 +85,15 @@ export default (
       <Star id="s78" x={245} y={245} points={5} radius={28} inner={0.5} fill="#4d5d8f" stroke="#ffffff" strokeWidth={3} />
       <Polygon id="s79" x={315} y={245} sides={6} radius={28} fill="#f5c26b" stroke="#ffffff" strokeWidth={3} />
     </Group>
-    <Text id="copy" x={1400} y={420} size={44} weight={600} color="#1d1b20" text={"每一帧都在 GPU 上画\nA block of text that holds\nthrough the whole shot\n不动的部分只画一次"} />
+    <Text
+      id="copy"
+      x={1400}
+      y={420}
+      size={44}
+      weight={600}
+      color="#1d1b20"
+      text={'每一帧都在 GPU 上画\nA block of text that holds\nthrough the whole shot\n不动的部分只画一次'}
+    />
     <Ellipse id="dot" x={(t) => 1100 + 300 * t} y={860} w={90} h={90} fill="#e8453c" />
   </Composition>
 );
