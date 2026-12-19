@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { thisDevice } from './device.ts';
+import { lastingId } from './device.ts';
 
 /** How often a held lock says it is still held, and how long without that before a waiter takes it as left behind (its
  * process ended). A change may take longer than the second (a site opened, a package fetched): only a lock that stopped
@@ -15,10 +15,11 @@ export const lockTiming = { beatMs: 5_000, staleMs: 30_000, hardMs: 10 * 60_000 
  * whose pids mean nothing to each other. Its name is kept for an older MOGA, which wrote a host and no machine, or
  * neither. */
 export type Owner = { pid: number; token: string; host?: string; machine?: string };
-/** This MOGA home's id; empty where there is none. */
+/** This MOGA home's id; empty where there is none, or where it could not be saved: a lock then names no machine, and
+ * is judged by its host and pid (a process of its own id would read as another computer's). */
 function machineId(): string {
   try {
-    return thisDevice().id;
+    return lastingId();
   } catch {
     return '';
   }
@@ -50,7 +51,8 @@ function running(pid: number): boolean {
   }
 }
 /** Breaks a lock left behind: at once when its process, on this computer, is not running; with no beat for staleMs
- * when it named no computer and its process is gone; or with no beat for hardMs whatever (a process that stopped
+ * when its process is gone and it named no computer, or named another machine id with this host name (a MOGA home that
+ * could not save its id gave each process its own); or with no beat for hardMs whatever (a process that stopped
  * answering, or one of another computer's syncing the folder, whose pid means nothing here). A process that is still
  * running but whose beat stalled (a long synchronous step, a long GC pause) keeps its lock until hardMs. The lock is renamed aside before it
  * is removed, so of two waiters that both found it left only one breaks it, and one that lost the race finds a new
@@ -66,7 +68,11 @@ export function breakIfLeft(lock: string) {
     const here = owner?.machine ? owner.machine === machineId() : !!owner?.host && owner.host === hostName();
     const gone = here && idle > 2 * lockTiming.beatMs && owner!.pid !== process.pid && !running(owner!.pid);
     if (!gone && idle <= lockTiming.staleMs) return;
-    const elsewhere = owner?.machine ? !here : !!owner?.host && owner.host !== hostName();
+    // another machine id waits hardMs only on another host too, or while a process of its pid runs here: one of this
+    // host name whose pid is gone may be this computer under an id it could not keep (a full disk), whose crashed
+    // lock must not hold every change for ten minutes
+    const sameHost = !!owner?.host && owner.host === hostName();
+    const elsewhere = owner?.machine ? !here && !(sameHost && !running(owner.pid)) : !!owner?.host && !sameHost;
     if (!gone && idle <= lockTiming.hardMs && owner && (elsewhere || (owner.pid !== process.pid && running(owner.pid)))) return;
     const aside = `${lock}.left-${crypto.randomBytes(4).toString('hex')}`;
     fs.renameSync(lock, aside);

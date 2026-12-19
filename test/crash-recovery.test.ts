@@ -204,6 +204,35 @@ test("a beating lock with this machine's id and a pid not running here (a cloned
   assert.ok(r.ownerLeft);
 });
 
+test('a lock of this host name and another machine id whose pid is not running here is taken once it stops beating', { timeout: 30_000 }, () => {
+  // a MOGA home that could not save its id (a full disk) gives each process a new one: its lock, left by a crash, must
+  // not wait the 10 minutes another computer's does
+  const dir = setup();
+  const lock = path.join(dir, 'history', 'lock');
+  fs.mkdirSync(lock);
+  fs.writeFileSync(path.join(lock, 'owner'), JSON.stringify({ pid: DEAD, token: 'unsaved', host: os.hostname(), machine: 'a-new-id-each-process' }));
+  const r = spawnSync(process.execPath, ['test/crash-child.ts', 'look', dir], {
+    cwd: repo,
+    encoding: 'utf8',
+    env: { ...process.env, MOGA_LOCK_STALE_MS: '500', MOGA_LOCK_BEAT_MS: '100' },
+    timeout: 4_000,
+  });
+  assert.equal(r.signal, null, 'still waiting for the lock after 4 s');
+  assert.equal((JSON.parse(r.stdout.trim().split('\n').at(-1)!) as Look).lockHeld, true, 'the lock was there when it started');
+});
+
+test('a MOGA home that cannot save its id names no machine in a lock', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+  // a place device.json can be neither read nor written, as a full disk or a read-only home leaves it
+  fs.mkdirSync(path.join(home, 'device.json'));
+  const r = spawnSync(
+    process.execPath,
+    ['--input-type=module', '-e', "const { newOwner } = await import('./ops/history-lock.ts'); process.stdout.write(JSON.stringify(newOwner()));"],
+    { cwd: repo, encoding: 'utf8', env: { ...process.env, MOGA_HOME: home } },
+  );
+  assert.equal(JSON.parse(r.stdout).machine, '', r.stderr);
+});
+
 test('a full disk while the new body is written: the operation fails and the file is as it was', { timeout: 120_000 }, () => {
   const dir = setup();
   const r = crash(dir, 'set_tsx_attr', SET_B, { call: 'writeFileSync', match: TMP, action: 'ENOSPC', keep: 0.5 });
