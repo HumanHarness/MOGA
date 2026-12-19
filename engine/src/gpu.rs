@@ -773,13 +773,13 @@ impl Renderer {
         let (mut boxes, mut paths, mut layers) = (vec![], vec![], vec![]);
         // the colour configuration's inputs its pictures are read through: where each program starts in
         // `colour_programs` (kept once, so a program drawn every frame is uploaded the first time only)
+        // and the conversions its colour space transforms end in, found the same way
         let inputs: Vec<(u64, u32)> = prims
             .inputs
             .iter()
-            .map(|i| {
-                let start = self.programs.start(&self.device, &self.queue, &i.program);
-                (i.program.key(), start)
-            })
+            .map(|i| &i.program)
+            .chain(prims.cst_targets.iter().map(|p| &**p))
+            .map(|p| (p.key(), self.programs.start(&self.device, &self.queue, p)))
             .collect();
         // a picture's colour as picture_fs reads it (uv_t.zw, original.xy): its transfer and primaries
         // (colour::Source::ids), or for one read in a config's space, minus one less its program's start and whether it
@@ -1032,8 +1032,14 @@ impl Renderer {
                         },
                         dest: b.dest,
                         original,
+                        // a configuration's target: minus one less its program's start (pictures.wgsl layer_cst);
+                        // the painter only sends one the frame carries
                         cst: b.cst.map_or([0.; 4], |c| {
-                            [c.source[0], c.source[1], c.target[0], c.target[1]]
+                            let target = c
+                                .target_program
+                                .and_then(|k| inputs.iter().find(|(key, _)| *key == k))
+                                .map_or(c.target, |(_, start)| [-(*start as f32) - 1.0, 0.0]);
+                            [c.source[0], c.source[1], target[0], target[1]]
                         }),
                     });
                 }
